@@ -13,6 +13,7 @@ import {
   type BulkImportReport,
   type BulkImportRowError,
   type BulkImportRowErrorDetail,
+  type BulkImportWarning,
   type CatalogAttributeReadPort,
   type CatalogBulkImportPort,
   type CategoryImportRow,
@@ -43,8 +44,17 @@ import {
   CATEGORY_URL_KEY_LOCKS_MAX,
   CategoryUrlKeyService,
   categoriesImportInProgress,
+  planOrNull,
   type CategoryInit,
 } from './category-url-key.service.js';
+import {
+  newlyLiveCategoryAddresses,
+  rulesAtCategoryAddresses,
+  writeCovers,
+  type NewlyLiveCategoryAddress,
+  type RedirectShadowSource,
+} from './category-redirect-shadows.js';
+import type { KeyRowLike } from './url-key.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
 import { withDeferredCategoryRevalidation, type CategoryRevalidator } from './category-revalidation-batch.js';
 import { firstDuplicateCell, planScopedImport, runScopedImport, type ScopedImportDeps } from './scoped-values-import.js';
@@ -161,10 +171,49 @@ function keyColumnOf(write: RowKeyWrite): string {
   return write.languageCode === null ? `urlKey@${write.channelId}` : `urlKey@${write.channelId}/${write.languageCode}`;
 }
 
+/** How narrow a key write's scope is: Channel × language, then Channel, then the Global key. */
+function specificity(write: CategoryUrlKeyWrite): number {
+  if (write.channelId === null) return 0;
+  return write.languageCode === null ? 1 : 2;
+}
+
 /** The field-error code of a key the writer did not write. */
 function keyRefusalCode(outcome: Extract<CategoryUrlKeyWriteOutcome, { written: false }>): string {
   if (outcome.issue.kind === 'limit_reached') return 'limit_reached';
   return outcome.channelId === null ? ERROR_CODES.CATEGORY_SLUG_TAKEN : ERROR_CODES.CATEGORY_URL_KEY_TAKEN;
+}
+
+/** A key a row of the categories file makes live at an address, and the cell that wrote it. */
+interface FileShadowCandidate {
+  index: number;
+  column: string;
+  address: NewlyLiveCategoryAddress;
+}
+
+/**
+ * Ruling OQ-4a (`contracts/csv-format.md` § *Warnings*) — the report's `url_key_shadows_redirect`
+ * warnings: each candidate a rule sits at, unless its cell was not written (a `fieldErrors` entry)
+ * or the file was refused. One warning per (row, column, key), naming every rule.
+ */
+function shadowWarnings(
+  report: BulkImportReport,
+  candidates: readonly FileShadowCandidate[],
+  rules: ReadonlyArray<ReadonlyArray<{ ruleId: string }>>,
+): BulkImportWarning[] {
+  if (report.imported === 0) return [];
+  const refused = new Set((report.fieldErrors ?? []).map((error) => `${error.index}\u0000${error.column}`));
+  const byCell = new Map<string, { index: number; column: string; key: string; ruleIds: Set<string> }>();
+  candidates.forEach((candidate, position) => {
+    const found = rules[position] ?? [];
+    if (found.length === 0 || refused.has(`${candidate.index}\u0000${candidate.column}`)) return;
+    const id = `${candidate.index}\u0000${candidate.column}\u0000${candidate.address.key}`;
+    const entry = byCell.get(id) ?? { index: candidate.index, column: candidate.column, key: candidate.address.key, ruleIds: new Set<string>() };
+    for (const rule of found) entry.ruleIds.add(rule.ruleId);
+    byCell.set(id, entry);
+  });
+  return [...byCell.values()]
+    .sort((a, b) => a.index - b.index || a.column.localeCompare(b.column) || a.key.localeCompare(b.key))
+    .map((entry) => ({ kind: 'url_key_shadows_redirect', index: entry.index, column: entry.column, key: entry.key, ruleIds: [...entry.ruleIds].sort() }));
 }
 
 export class CatalogBulkImportService implements CatalogBulkImportPort {
@@ -212,6 +261,11 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
     private readonly attributes?: Pick<CatalogAttributeReadPort, 'listAll'>,
     /** Feature 214 — the one category URL-key writer (T047). */
     private readonly categoryUrlKeys: CategoryUrlKeyService = new CategoryUrlKeyService(),
+    /**
+     * Feature 214, ruling OQ-4a — `url_redirects`' rule read: a categories file warns about a key
+     * written at a rule's source. Asked only while that module is present; absent, nothing warns.
+     */
+    private readonly redirectShadows?: RedirectShadowSource,
   ) {}
 
   /**
@@ -243,14 +297,92 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
    */
   async importCategories(rows: readonly CategoryImportRow[]): Promise<BulkImportReport> {
     if (rows.length === 0) return { imported: 0, errors: [] };
+    // Ruling OQ-4a — before the Command: the rules at the addresses the file makes live, one
+    // `rulesAtSources` call per channel for the whole file (nothing asked with url_redirects absent).
+    const candidates = await this.#redirectShadowCandidates(rows);
+    const rules =
+      candidates.length === 0 || this.redirectShadows === undefined
+        ? []
+        : await rulesAtCategoryAddresses(this.redirectShadows, null, candidates.map((candidate) => candidate.address));
     const revalidator = this.scoped?.categoryRevalidator;
     const apply = () => this.#importCategories(rows);
+    let report: BulkImportReport;
     try {
-      return revalidator ? await withDeferredCategoryRevalidation(revalidator, apply) : await apply();
+      report = revalidator ? await withDeferredCategoryRevalidation(revalidator, apply) : await apply();
     } catch (error) {
       if (error instanceof CategoryImportRefusal) return error.report;
       throw error;
     }
+    const warnings = shadowWarnings(report, candidates, rules);
+    return warnings.length === 0 ? report : { ...report, warnings: [...(report.warnings ?? []), ...warnings] };
+  }
+
+  /**
+   * Ruling OQ-4a (research R-19) — the redirect-shadow pre-flight of a categories file, read with no
+   * lock before its Command: each row's category as the import matches it (by id, else by its
+   * normalised slug, else one the file creates), its keys before and after the row, and the
+   * addresses that become live with the cell that wrote each. A row the import would refuse is
+   * skipped — the file then applies nothing, and warns about nothing. `[]` with `url_redirects`
+   * absent: nothing is read.
+   */
+  async #redirectShadowCandidates(rows: readonly CategoryImportRow[]): Promise<FileShadowCandidate[]> {
+    if (this.redirectShadows === undefined || !this.redirectShadows.isPresent() || !this.scoped) return [];
+    const em = this.scoped.emFactory();
+    const live = await em.execute<Array<{ id: string; slug: string }>>(
+      `select "id"::text as "id", "slug" from "categories" where "deleted_at" is null`,
+    );
+    const slugById = new Map(live.map((category) => [category.id, category.slug]));
+    const idBySlug = new Map(live.map((category) => [category.slug, category.id]));
+    const channels = await this.categoryUrlKeys.channelList(em);
+    const channelMap = new Map(channels.map((channel) => [channel.id, channel]));
+
+    // The stored key rows of the existing categories the file names, read once.
+    const named = new Set<string>();
+    for (const row of rows) {
+      const id = row.id !== undefined ? (slugById.has(row.id) ? row.id : undefined) : idBySlug.get(normaliseCategoryUrlKey(row.slug));
+      if (id !== undefined) named.add(id);
+    }
+    const stored = new Map<string, KeyRowLike[]>();
+    if (named.size > 0) {
+      const keyRows = await em.execute<Array<{ category_id: string; sales_channel_id: string; language_code: string | null; key: string }>>(
+        `select "category_id"::text, "sales_channel_id"::text, "language_code", "key" from "category_url_keys" where "category_id" = any(?::uuid[])`,
+        [uuidArrayLiteral([...named])],
+      );
+      for (const row of keyRows) {
+        stored.set(row.category_id, [...(stored.get(row.category_id) ?? []), { salesChannelId: row.sales_channel_id, languageCode: row.language_code, key: row.key }]);
+      }
+    }
+
+    const state = new Map<string, { slug: string; rows: KeyRowLike[] }>();
+    const out: FileShadowCandidate[] = [];
+    for (const [index, row] of rows.entries()) {
+      if (row.id !== undefined && !slugById.has(row.id)) continue;
+      const slug = normaliseCategoryUrlKey(row.slug);
+      const ident = row.id ?? idBySlug.get(slug) ?? `new:${slug}`;
+      const existing = !ident.startsWith('new:');
+      const before = state.get(ident) ?? (existing ? { slug: slugById.get(ident)!, rows: stored.get(ident) ?? [] } : null);
+      // A new category's Global key is the row's slug; a row matched by id renames it.
+      const base = before ?? { slug, rows: [] };
+      const writes: Array<CategoryUrlKeyWrite & { column: string }> = [
+        ...(existing && row.id !== undefined && slug !== base.slug ? [{ channelId: null, languageCode: null, key: slug, column: 'slug' }] : []),
+        ...(row.urlKeys ?? []).map((write) => ({ channelId: write.channelId, languageCode: write.languageCode, key: write.key, column: keyColumnOf(write) })),
+      ];
+      if (!categoryUrlKeySchema.safeParse(slug).success) continue;
+      const plan = planOrNull(base, writes, channelMap);
+      if (plan === null) continue;
+      const after = { slug: plan.slug, rows: plan.rows };
+      for (const address of newlyLiveCategoryAddresses(before, after, channels)) {
+        // The cell that put the key there: the most specific write of it covering the address, else
+        // the Global key's own column (a new category, a rename).
+        const covering = plan.writes
+          .map((write, position) => ({ write, column: writes[position]!.column }))
+          .filter(({ write }) => writeCovers(write, address))
+          .sort((a, b) => specificity(b.write) - specificity(a.write));
+        out.push({ index, column: covering[0]?.column ?? 'slug', address });
+      }
+      state.set(ident, after);
+    }
+    return out;
   }
 
   async #importCategories(rows: readonly CategoryImportRow[]): Promise<BulkImportReport> {
