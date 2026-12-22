@@ -215,7 +215,7 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T035)', () => {
   /** The port, called under the customer's own tenant context (roll-up: their subtree). */
   async function purchasesOf(
     key: keyof typeof accounts,
-    options: { limit?: number; placedAtOrBefore?: Date } = {},
+    options: { limit?: number; placedAtOrBefore?: Date; includeRefunded?: boolean } = {},
   ): Promise<Awaited<ReturnType<OrderReadPort['listPurchasesOfProductForCustomer']>>> {
     const organizationId = key.startsWith('head') ? ids.head : key.startsWith('branch') ? ids.branch : key.startsWith('other') ? ids.other : ids.org;
     const rollup = key === 'headViewer' || key === 'headPlain';
@@ -229,6 +229,7 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T035)', () => {
       port().listPurchasesOfProductForCustomer({ customerAccountId: accounts[key], organizationId }, PRODUCT, {
         placedAtOrBefore: options.placedAtOrBefore ?? CUT_OFF,
         limit: options.limit ?? 20,
+        ...(options.includeRefunded ? { includeRefunded: true } : {}),
       }),
     );
   }
@@ -245,6 +246,13 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T035)', () => {
   it('excludes a cancelled order, and awaiting_payment, failed and refunded, one case each', async () => {
     const keys = await keysOf('placer');
     for (const excluded of ['cancelled', 'awaiting', 'failed', 'refunded']) expect(keys).not.toContain(excluded);
+  });
+
+  it('answers an order refunded as a whole when asked to, marked, and still no other excluded one', async () => {
+    const purchases = await purchasesOf('placer', { includeRefunded: true });
+    expect(purchases.filter((p) => p.refunded).map((p) => p.orderId)).toEqual([orders['refunded']]);
+    for (const key of ['cancelled', 'awaiting', 'failed']) expect(purchases.map((p) => p.orderId)).not.toContain(orders[key]);
+    expect((await purchasesOf('placer')).some((p) => p.refunded)).toBe(false);
   });
 
   it('excludes an order placed after the cut-off, and one without a line of the product', async () => {
