@@ -701,14 +701,16 @@ The *Sitemap* card has a row per active sales channel: the index address and whe
 address comes from, whether `robots.txt` names the sitemap, the state of its build (not built,
 queued, building, built, failed), the last build, and its files, addresses and size. Expanding a row
 lists the files with their type, addresses, size and last change; each can be previewed or
-downloaded. A file of a module that is off is shown greyed as *withheld*: it is kept, not served.
-*Rebuild* asks for a new build and answers at once; the row follows the build until it is done.
+downloaded; the index itself is previewed or downloaded from the row's action menu. A file of a
+module that is off is shown greyed as *withheld*: it is kept, not served. *Rebuild* asks for a new
+build and answers at once; the row follows the build until it is done, and the screen says how it
+ended. While a build is queued, *Rebuild* is unavailable; one asked for during a build runs after it.
 
 A problem is shown on the row itself, as a badge and a message that names the fix:
 
 | Message | What to do |
 | --- | --- |
-| *Storefront URL not set* | Set the channel's storefront URL (`sales_channels.storefront_url`), or `STOREFRONT_BASE_URL` for the deployment |
+| *Storefront URL not set* | Enter the channel's *Storefront URL* in *Settings → Sales channels*, or have the deployment's default storefront address (`STOREFRONT_BASE_URL`) set |
 | *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must forward the original `Host` header. The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
 | *Sitemap rebuild failed* or *was interrupted* | The message names the reason — a module's content with no sitemap source, a worker that stopped, an error — and how old the sitemap still served is |
 

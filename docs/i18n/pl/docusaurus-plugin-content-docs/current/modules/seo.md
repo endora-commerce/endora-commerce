@@ -715,20 +715,23 @@ Przy wyłączonym `seo` nie ma mapy witryny i nic nie jest budowane.
 ### Na ekranie SEO
 
 Karta *Mapa witryny* ma wiersz dla każdego aktywnego kanału sprzedaży: adres indeksu i źródło adresu
-sklepu, informację, czy `robots.txt` wskazuje mapę, stan jej budowania (nie zbudowano, w kolejce,
-w budowie, zbudowano, błąd budowy), czas ostatniej budowy oraz liczbę plików, adresów i rozmiar.
-Po rozwinięciu wiersza widać pliki z typem, liczbą adresów, rozmiarem i datą ostatniej zmiany; każdy
-można podejrzeć lub pobrać. Plik wyłączonego modułu jest wyszarzony i oznaczony jako *wstrzymany*:
-pozostaje zapisany, ale nie jest udostępniany. *Przebuduj* zleca nowe zbudowanie mapy i od razu
-wraca; wiersz pokazuje postęp, dopóki budowa się nie skończy.
+sklepu, informację, czy `robots.txt` wskazuje mapę, stan jej generowania (nie wygenerowano,
+w kolejce, w trakcie generowania, wygenerowano, błąd generowania), czas ostatniego wygenerowania oraz
+liczbę plików, adresów i rozmiar. Po rozwinięciu wiersza widać pliki z typem, liczbą adresów,
+rozmiarem i datą ostatniej zmiany; każdy można podejrzeć lub pobrać, a sam indeks podejrzysz lub
+pobierzesz z menu akcji wiersza. Plik wyłączonego modułu jest wyszarzony i oznaczony jako
+*wstrzymany*: pozostaje zapisany, ale nie jest udostępniany. *Wygeneruj ponownie* zleca nowe
+wygenerowanie mapy i od razu wraca; wiersz pokazuje postęp, dopóki generowanie się nie skończy, a ekran
+informuje, jak się zakończyło. Gdy generowanie czeka w kolejce, *Wygeneruj ponownie* jest niedostępne;
+zlecone w trakcie generowania zostanie wykonane po nim.
 
 Problem jest widoczny w samym wierszu, jako plakietka i komunikat, który mówi, co zrobić:
 
 | Komunikat | Co zrobić |
 | --- | --- |
-| *Nie ustawiono adresu sklepu* | Ustaw adres sklepu kanału (`sales_channels.storefront_url`) albo `STOREFRONT_BASE_URL` dla całego wdrożenia |
-| *Nagłówek Host się nie zgadza* | Żądanie mapy witryny zgłosiło inny host niż host kanału. Jeśli to adres Twojego sklepu, serwer proxy przed nim musi przekazywać oryginalny nagłówek `Host`. Host podaje wysyłający żądanie i nie jest on weryfikowany; komunikat znika 24 godziny po ostatnim takim żądaniu |
-| *Przebudowa mapy witryny nie powiodła się* lub *została przerwana* | Komunikat podaje przyczynę — treści modułu bez źródła mapy witryny, zatrzymany proces roboczy, błąd — oraz wiek mapy, która jest nadal udostępniana |
+| *Nie ustawiono adresu sklepu* | Wpisz *adres sklepu* kanału w *Ustawienia → Kanały sprzedaży* albo poproś o ustawienie domyślnego adresu sklepu dla wdrożenia (`STOREFRONT_BASE_URL`) |
+| *Nagłówek Host się nie zgadza* | Żądanie mapy witryny zgłosiło inny host niż host kanału. Jeśli to adres Twojego sklepu, serwer proxy przed nim musi przekazywać oryginalny nagłówek `Host`. Host jest podawany przez nadawcę żądania i nie jest weryfikowany; komunikat znika 24 godziny po ostatnim takim żądaniu |
+| *Nie udało się wygenerować mapy witryny* lub *Generowanie mapy witryny zostało przerwane* | Komunikat podaje przyczynę — treści modułu bez źródła mapy witryny, zatrzymany proces roboczy, błąd — oraz wiek mapy, która jest nadal udostępniana |
 
 *Host nie został sprawdzony* oznacza, że w ciągu ostatnich 24 godzin żadne żądanie mapy witryny nie
 zgłosiło swojego hosta; sklep, który nie wysyła nagłówka `x-sitemap-request-host`, nigdy nie jest
