@@ -1,5 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { joinSegments, normalizeRequestPath, type RuleAtSource, type RuleAtSourceItem } from '@endora-commerce/contracts';
+import {
+  channelUrlLanguages,
+  joinSegments,
+  normalizeRequestPath,
+  storefrontPagePath,
+  type ChannelUrlFacts,
+  type RuleAtSource,
+  type RuleAtSourceItem,
+} from '@endora-commerce/contracts';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 
 /**
@@ -13,6 +21,13 @@ import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
  * answered by language-neutral rules only). Paths are compared as the compiled map compares them:
  * normalised, and case-folded unless the channel is case-sensitive. A rule targeting
  * `exceptTarget` is left out — the owner's own entity moving to the address is not a shadow.
+ *
+ * Each rule is compared with the path it is matched against at request time. A language rule
+ * meets the **logical** path (`/c/akku`; the storefront strips the language prefix first). A
+ * language-neutral rule meets the **browser** path — the item's page in its language as
+ * `storefrontPagePath` composes it (`/en/c/akku` where English sits under `/en`, `/c/akku` for an
+ * unprefixed default language) — or the logical path as given for an item with no language. An
+ * item in a language the channel does not serve has no browser path there: language rules only.
  */
 
 /** The columns of a stored rule this read looks at. */
@@ -34,6 +49,29 @@ export interface RuleAtSourceRow {
 export interface RulesAtSourcesChannel {
   readonly salesChannelId: string;
   readonly caseSensitive: boolean;
+  /** Where the channel serves each language; `null` for a channel not found — language rules only, then, for an item with a language. */
+  readonly urlFacts: ChannelUrlFacts | null;
+}
+
+/** An item's two keys, normalised (folded unless `caseSensitive`): what language rules and language-neutral rules meet. */
+interface ItemKeys {
+  readonly logical: string | null;
+  readonly browser: string | null;
+}
+
+function keyOf(path: string, caseSensitive: boolean): string | null {
+  const normalized = normalizeRequestPath(path, { caseSensitive });
+  return normalized === null ? null : joinSegments(normalized.folded);
+}
+
+function itemKeys(item: RuleAtSourceItem, caseSensitive: boolean, urlFacts: ChannelUrlFacts | null): ItemKeys {
+  const logical = keyOf(item.logicalPath, caseSensitive);
+  if (logical === null) return { logical: null, browser: null };
+  if (item.languageCode === null) return { logical, browser: logical };
+  const wanted = item.languageCode.toLowerCase();
+  const served = urlFacts !== null && channelUrlLanguages(urlFacts).some((l) => l.languageCode.toLowerCase() === wanted);
+  if (!served) return { logical, browser: null };
+  return { logical, browser: keyOf(storefrontPagePath({ path: logical, languageCode: item.languageCode, channel: urlFacts }), caseSensitive) };
 }
 
 /** The match over rows already read; one list per item, in the order asked, each ordered by rule id. */
@@ -55,43 +93,50 @@ export function matchRulesAtSources(
     .slice()
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return items.map((item) => {
-    const normalized = normalizeRequestPath(item.logicalPath, { caseSensitive: channel.caseSensitive });
-    if (normalized === null) return [];
-    const path = joinSegments(normalized.folded);
+    const keys = itemKeys(item, channel.caseSensitive, channel.urlFacts);
+    if (keys.logical === null) return [];
     const language = item.languageCode === null ? null : item.languageCode.toLowerCase();
     return candidates
       .filter((row) => {
-        if (row.languageCode !== null && row.languageCode.toLowerCase() !== language) return false;
-        return (channel.caseSensitive ? row.sourcePath : row.sourcePathFolded) === path;
+        const source = channel.caseSensitive ? row.sourcePath : row.sourcePathFolded;
+        if (row.languageCode === null) return source === keys.browser;
+        return row.languageCode.toLowerCase() === language && source === keys.logical;
       })
       .map((row) => ({ ruleId: row.id, applies: row.applies }));
   });
 }
 
-/** The folded source paths an item can match, for narrowing the read before {@link matchRulesAtSources}. */
-export function foldedSourcesOf(items: readonly RuleAtSourceItem[]): string[] {
+/**
+ * The folded source paths an item can match — its logical path and its browser path — for
+ * narrowing the read before {@link matchRulesAtSources}: at most two per item.
+ */
+export function foldedSourcesOf(items: readonly RuleAtSourceItem[], urlFacts: ChannelUrlFacts | null): string[] {
   const out = new Set<string>();
   for (const item of items) {
-    const normalized = normalizeRequestPath(item.logicalPath, { caseSensitive: false });
-    if (normalized !== null) out.add(joinSegments(normalized.folded));
+    const keys = itemKeys(item, false, urlFacts);
+    if (keys.logical !== null) out.add(keys.logical);
+    if (keys.browser !== null) out.add(keys.browser);
   }
   return [...out];
 }
 
 /**
- * The read: the channel's case sensitivity (the setting the compile reads), then only the rules
- * whose folded source an item can match, then {@link matchRulesAtSources}.
+ * The read: the channel's URL languages and case sensitivity (what the compile reads), then only
+ * the rules whose folded source an item can match, then {@link matchRulesAtSources}.
  */
 export async function readRulesAtSources(
   deps: {
     readonly emFactory: () => EntityManager;
     readonly caseSensitivity: (channelIds: readonly string[]) => Promise<Map<string, boolean>>;
+    /** Every channel with its URL facts, as the rule validator reads them. */
+    readonly channels: () => Promise<readonly (ChannelUrlFacts & { readonly id: string })[]>;
   },
   salesChannelId: string,
   items: readonly RuleAtSourceItem[],
   exceptTarget?: { readonly entityType: string; readonly entityId: string },
 ): Promise<RuleAtSource[][]> {
-  const folded = foldedSourcesOf(items);
+  const urlFacts = (await deps.channels()).find((channel) => channel.id === salesChannelId) ?? null;
+  const folded = foldedSourcesOf(items, urlFacts);
   if (folded.length === 0) return items.map(() => []);
   const caseSensitive = (await deps.caseSensitivity([salesChannelId])).get(salesChannelId) === true;
   const rows = await deps.emFactory().find(UrlRedirectRule, {
@@ -108,5 +153,5 @@ export async function readRulesAtSources(
     targetEntityType: row.targetEntityType ?? null,
     targetEntityId: row.targetEntityId ?? null,
   }));
-  return matchRulesAtSources(normalized, { salesChannelId, caseSensitive }, items, exceptTarget);
+  return matchRulesAtSources(normalized, { salesChannelId, caseSensitive, urlFacts }, items, exceptTarget);
 }
