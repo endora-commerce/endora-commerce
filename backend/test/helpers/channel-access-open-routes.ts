@@ -150,6 +150,16 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     reason:
       "A closed store still serves robots.txt and llms.txt, built for a store with nothing public.",
   },
+  'GET /api/v1/storefront/url-redirects/map': {
+    owner: 'url_redirects',
+    reason:
+      "The storefront middleware reads the map before any session exists; a closed store's public map is empty, because every one of its rules is in the lazy set (specs/213-url-redirects/contracts/storefront-map.md §1).",
+  },
+  'POST /api/v1/storefront/url-redirects/telemetry': {
+    owner: 'url_redirects',
+    reason:
+      "The storefront flushes rule hits and not-found paths with no session, a closed store's included; rate-limited per address, body-capped and quota-bound, with the storefront told from a direct caller by the trusted-peer check (storefront-map.md §5).",
+  },
 
   // links and downloads that name no storefront
   'GET /api/v1/public/product-feeds/:token': {

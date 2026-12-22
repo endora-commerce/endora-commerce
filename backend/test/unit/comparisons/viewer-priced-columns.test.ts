@@ -196,6 +196,7 @@ const catalogProductsStub: CatalogProductReadPort = {
   findPackagingUnitInProduct: async () => null,
   listPackagingUnitsByProductIds: async () => [],
   listLinksBySourceIds: async () => [],
+  listAccessoryLinksBySourceIds: async () => [],
   listValueOverridesByProductIds: async () => [],
   listProductIdsByAttributeValue: async () => [],
   pageProductsByAdminName: async () => ({ ids: [], total: 0 }),

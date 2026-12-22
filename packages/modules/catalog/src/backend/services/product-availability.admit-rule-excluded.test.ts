@@ -14,12 +14,16 @@ const EXCLUDED = 'aaaaaaaa-0000-4000-8000-000000000002';
 const OTHER = 'aaaaaaaa-0000-4000-8000-000000000003';
 const AUDIENCE = { organizationId: null, authenticated: true } as const;
 
+/** The ids a statement asks about: its one array parameter, wherever the condition's own values put it. */
+const askedIds = (params: readonly unknown[]): string =>
+  String(params.find((param) => typeof param === 'string' && param.startsWith('{')));
+
 function rig(ruleExcluded?: RuleExcludedSource) {
   const statements: Array<{ sql: string; params: unknown[] }> = [];
   const em = {
     execute: async (sql: string, params: unknown[]) => {
       statements.push({ sql, params });
-      const ids = String(params[0]).replace(/[{}"]/g, '').split(',').filter(Boolean);
+      const ids = askedIds(params).replace(/[{}"]/g, '').split(',').filter(Boolean);
       // The membership condition answers the member; the rule-excluded one every id it is asked about.
       return (sql.includes('sales_channel_products') ? ids.filter((id) => id === MEMBER) : ids).map((id) => ({ id }));
     },
@@ -57,8 +61,8 @@ describe('filterAvailable — admitRuleExcluded (spec 202, T091a)', () => {
     expect(source).toHaveBeenCalledWith(CHANNEL, [EXCLUDED, OTHER]);
     expect(statements).toHaveLength(2);
     expect(statements[1]!.sql).not.toContain('sales_channel_products');
-    expect(String(statements[1]!.params[0])).toContain(EXCLUDED);
-    expect(String(statements[1]!.params[0])).not.toContain(OTHER);
+    expect(askedIds(statements[1]!.params)).toContain(EXCLUDED);
+    expect(askedIds(statements[1]!.params)).not.toContain(OTHER);
   });
 
   it('an id the source names that today’s answer kept or nobody asked about is not re-judged', async () => {

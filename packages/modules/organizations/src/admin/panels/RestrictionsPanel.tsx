@@ -203,7 +203,7 @@ function Section(props: SectionProps): ReactNode {
       {props.options.length === 0 ? (
         <p className="text-xs text-muted-foreground">{own('restrictions.noneConfigured')}</p>
       ) : (
-        <div className="grid grid-cols-1 gap-1 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-1 md:max-w-2xl md:grid-cols-2">
           {props.options.map((opt) => (
             <label key={opt.id} className="flex items-center gap-2 text-sm">
               <input
