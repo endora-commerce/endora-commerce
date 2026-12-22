@@ -1626,9 +1626,9 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.onBoot(() => {
     const registry = lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry');
-    const { products, categories } = cradle().catalogSitemapSources;
-    registry.register(products);
-    registry.register(categories);
+    const sources = cradle().catalogSitemapSources;
+    registry.register(sources.products);
+    registry.register(sources.categories);
   });
 
   /** `specs/217-sitemap-index/` (research R-4) — what changes those pages, reported by their owner. */
