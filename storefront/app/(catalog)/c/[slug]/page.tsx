@@ -211,9 +211,11 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
         categorySlug: resolution.globalKey,
         ...(hasAttributeFilters ? { attributeFilters } : {}),
         ...(parsed.sort ? { sort: parsed.sort } : {}),
-        // A numbered page is read by position at the page size shown, page 1 included, so its
-        // "next" is page 2's address rather than a cursor.
-        ...(numbered ? { page, limit: pageSize } : parsed.limit ? { limit: parsed.limit } : {}),
+        // Always at the page size the toolbar shows, never the API's own default (FR-005). A
+        // numbered page is read by position, page 1 included, so its "next" is page 2's address
+        // rather than a cursor.
+        limit: pageSize,
+        ...(numbered ? { page } : {}),
         ...(parsed.cursor ? { cursor: parsed.cursor } : {}),
         ...(priceQuery.minPrice !== undefined ? { minPrice: priceQuery.minPrice } : {}),
         ...(priceQuery.maxPrice !== undefined ? { maxPrice: priceQuery.maxPrice } : {}),
@@ -308,7 +310,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
             shown={products.data.length}
             {...(pageInfo ? { page: pageInfo.page } : {})}
             sort={parsed.sort ?? 'relevance'}
-            limit={parsed.limit ?? 24}
+            limit={pageSize}
             view={parsed.view}
             baseQuery={parsed.baseQuery}
             locale={locale}

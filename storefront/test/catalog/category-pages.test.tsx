@@ -61,6 +61,7 @@ const catalog = vi.hoisted(() => ({
   getCategoryPageContent: vi.fn(),
 }));
 vi.mock('../../lib/api/catalog', () => catalog);
+vi.mock('../../lib/api/search', () => ({ recordPhrase: async () => undefined }));
 
 const RESOLVED: CategoryKeyResolution = {
   kind: 'category',
@@ -106,6 +107,7 @@ const never = (): Promise<number | null> => new Promise(() => undefined);
 
 const category = await import('../../app/(catalog)/c/[slug]/page');
 const catalogPage = await import('../../app/(catalog)/catalog/page');
+const search = await import('../../app/(catalog)/search/page');
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -115,6 +117,10 @@ function categoryPage(search: Search, slug = 'wiertarki'): Promise<ReactNode> {
 
 function wholeCatalog(search: Search): Promise<ReactNode> {
   return catalogPage.default({ searchParams: Promise.resolve(search) } as never);
+}
+
+function searchPage(query: Search): Promise<ReactNode> {
+  return search.default({ searchParams: Promise.resolve(query) } as never);
 }
 
 /** The first flush: what is ready before the count. */
@@ -295,12 +301,24 @@ describe.each([
     },
   );
 
-  it('?cursor= alone is served as today (FR-005)', async () => {
+  it('?cursor= alone continues by cursor, at the shown page size (FR-005)', async () => {
     const html = await complete(await open({ cursor: 'abc' }));
-    expect(catalog.listProducts.mock.calls[0]![0]).toMatchObject({ cursor: 'abc' });
+    expect(catalog.listProducts.mock.calls[0]![0]).toMatchObject({ cursor: 'abc', limit: 24 });
     expect(catalog.listProducts.mock.calls[0]![0]).not.toHaveProperty('page');
     expect(catalog.getProductCount).not.toHaveBeenCalled();
     expect(controlLinks(html).map((a) => a.href)).toEqual([`${address}?cursor=next-1`]);
+  });
+
+  it.each([
+    ['filtered', { 'filter[attr.brand]': 'acme' }],
+    ['re-sorted', { sort: 'name' }],
+    ['price-bounded', { minPrice: '10' }],
+  ])('a %s listing is read at 24 products, or at the size picked (FR-005, FR-011)', async (_state, query) => {
+    await open(query);
+    await open({ ...query, limit: '48' });
+    const reads = catalog.listProducts.mock.calls.map((call) => call[0] as { limit?: number; page?: number });
+    expect(reads.map((read) => read.limit)).toEqual([24, 48]);
+    expect(reads.every((read) => read.page === undefined)).toBe(true);
   });
 
   it('an answer without pageInfo — an older backend — renders today\'s page', async () => {
@@ -383,5 +401,24 @@ describe('/catalog — search keeps "Next"', () => {
   it('the count is asked with no narrowing', async () => {
     await wholeCatalog({ page: '2' });
     expect(catalog.getProductCount).toHaveBeenCalledWith({}, expect.anything());
+  });
+});
+
+describe('/search — no page numbers', () => {
+  it.each([
+    ['?page=1', { page: '1' }],
+    ['?page=2', { page: '2' }],
+    ['?q=drill&page=2', { q: 'drill', page: '2' }],
+    ['?page=abc', { page: 'abc' }],
+  ])('%s ignores page: no redirect, and "Next" by cursor', async (_address, query) => {
+    const html = await complete(await searchPage(query));
+    const read = catalog.listProducts.mock.calls.at(-1)![0];
+    expect(read).toMatchObject({ limit: 24 });
+    expect(read).not.toHaveProperty('page');
+    expect(catalog.getProductCount).not.toHaveBeenCalled();
+    expect(numberLinks(html)).toEqual([]);
+    const links = controlLinks(html).map((a) => a.href);
+    expect(links).toEqual([expect.stringContaining('cursor=next-1')]);
+    expect(links[0]).not.toContain('page=');
   });
 });
