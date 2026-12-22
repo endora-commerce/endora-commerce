@@ -46,7 +46,8 @@ function sequence(html: string): string[] {
     .map((m) => m[1] ?? '')
     .filter((item) => !/rel="(?:prev|next)"/.test(item))
     .map((item) => {
-      const text = item.replace(/<[^>]+>/g, '').trim();
+      // The current page's spoken name ("Page 5") is screen-reader text; the visible number is what is read here.
+      const text = item.replace(/<span class="sr-only">.*?<\/span>/g, '').replace(/<[^>]+>/g, '').trim();
       return /aria-current="page"/.test(item) ? `[${text}]` : text;
     });
 }
@@ -80,7 +81,7 @@ describe('Pagination — numbered mode with a known number of pages (FR-030, FR-
   it('marks the current page as text with aria-current, never as a link', () => {
     const html = renderToString(<Pagination {...BASE} page={3} totalPages={5} hasMore />);
 
-    expect(html).toMatch(/<span[^>]*aria-current="page"[^>]*>3<\/span>/);
+    expect(html).toMatch(/<span[^>]*aria-current="page"[^>]*>.*?<span aria-hidden="true">3<\/span><\/span>/);
     expect(anchors(html).some((a) => a.href.endsWith('page=3'))).toBe(false);
     expect((html.match(/aria-current=/g) ?? []).length).toBe(1);
   });
@@ -144,6 +145,38 @@ describe('Pagination — numbered mode with a known number of pages (FR-030, FR-
     ['no products', 0],
   ])('renders nothing for %s', (_name, totalPages) => {
     expect(renderToString(<Pagination {...BASE} page={1} totalPages={totalPages} hasMore={false} />)).toBe('');
+  });
+});
+
+describe('Pagination — numbered mode presentation (T035 designer review)', () => {
+  const html = renderToString(<Pagination {...BASE} page={50} totalPages={100} hasMore />);
+
+  it('draws the list without bullets or indentation — the storefront ships no list reset', () => {
+    expect(html).toMatch(/<ul class="[^"]*\bm-0\b[^"]*\blist-none\b[^"]*\bp-0\b/);
+  });
+
+  it('gives every link and the current page a 44 px floor in px — rem sizes shrink on the 14 px root', () => {
+    const items = [...html.matchAll(/<(?:a|span) [^>]*class="([^"]*)"[^>]*>/g)]
+      .map((m) => m[1] ?? '')
+      .filter((c) => c.includes('btn') || c.includes('bg-accent'));
+
+    expect(items.length).toBeGreaterThan(0);
+    for (const c of items) {
+      expect(c).toContain('min-h-[44px]');
+      expect(c).toContain('min-w-[44px]');
+      expect(c).not.toMatch(/\bmin-[hw]-11\b/);
+    }
+  });
+
+  it('names the current page like the links ("Page 50"), the visible number hidden from the reader', () => {
+    expect(html).toMatch(/aria-current="page"[^>]*><span class="sr-only">Page 50<\/span><span aria-hidden="true">50<\/span><\/span>/);
+    const pl = renderToString(<Pagination {...BASE} locale="pl-PL" page={50} totalPages={100} hasMore />);
+    expect(pl).toContain('<span class="sr-only">Strona 50</span>');
+  });
+
+  it('keeps the previous and next words in the markup but shows only the chevron on a phone', () => {
+    expect(html).toMatch(/rel="prev"[^>]*>.*?<span class="max-sm:sr-only">Previous page<\/span><\/a>/s);
+    expect(html).toMatch(/rel="next"[^>]*><span class="max-sm:sr-only">Next page<\/span>/);
   });
 });
 

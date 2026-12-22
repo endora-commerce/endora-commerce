@@ -90,8 +90,16 @@ export function listingPageHref(basePath: string, query: Record<string, string>,
   return qs ? `${basePath}?${qs}` : basePath;
 }
 
-const PAGE_ITEM =
-  'inline-flex min-h-11 min-w-11 items-center justify-center px-[10px] font-mono text-[13px]';
+/**
+ * A 44 × 44 px floor in px, not `min-h-11`: the storefront's root is 14 px, so
+ * `rem` spacing would land at 38.5 px, under the touch floor (Fitts).
+ */
+const TARGET = 'min-h-[44px] min-w-[44px] justify-center';
+
+const PAGE_ITEM = `inline-flex ${TARGET} items-center px-[10px] font-mono text-[13px]`;
+
+/** Previous and next keep their words for every reader; a phone shows the chevron only, so 14 numbers fit. */
+const STEP_LINK = `btn btn--outline btn--sm ${TARGET}`;
 
 /**
  * FR-030 – FR-033. With the number of pages known: previous, the numbers
@@ -115,7 +123,7 @@ function NumberedPagination(props: NumberedPaginationProps): ReactNode {
     for (const n of [...listingPageLinks(page, last), page].sort((a, b) => a - b)) {
       if (n - previous > 1) {
         items.push(
-          <li key={`gap-${n}`} className="inline-flex min-h-11 items-center px-[2px] text-muted" aria-hidden="true">
+          <li key={`gap-${n}`} className="inline-flex min-h-[44px] items-center px-[2px] text-muted" aria-hidden="true">
             …
           </li>,
         );
@@ -127,7 +135,9 @@ function NumberedPagination(props: NumberedPaginationProps): ReactNode {
               aria-current="page"
               className={`${PAGE_ITEM} rounded-md border border-accent bg-accent font-semibold text-white`}
             >
-              {n}
+              {/* Read as "Page 50", like the links around it; the bare number is for the eye. */}
+              <span className="sr-only">{format(t('commerce.listing.pageLink'), { page: String(n) })}</span>
+              <span aria-hidden="true">{n}</span>
             </span>
           ) : (
             <LocalizedLink
@@ -146,19 +156,20 @@ function NumberedPagination(props: NumberedPaginationProps): ReactNode {
 
   return (
     <nav className="mt-6" aria-label={t('commerce.listing.pagination')}>
-      <ul className="flex flex-wrap items-center justify-center gap-1.5">
+      {/* No list reset ships with the storefront (no Preflight), so the list clears its own bullets. */}
+      <ul className="m-0 flex list-none flex-wrap items-center justify-center gap-1.5 p-0">
         {hasPrevious ? (
           <li key="prev">
-            <LocalizedLink href={href(page - 1) as never} rel="prev" className="btn btn--outline btn--sm min-h-11">
-              <ChevLeftIcon /> {t('pagination.previous')}
+            <LocalizedLink href={href(page - 1) as never} rel="prev" className={STEP_LINK}>
+              <ChevLeftIcon /> <span className="max-sm:sr-only">{t('pagination.previous')}</span>
             </LocalizedLink>
           </li>
         ) : null}
         {items}
         {hasNext ? (
           <li key="next">
-            <LocalizedLink href={href(page + 1) as never} rel="next" className="btn btn--outline btn--sm min-h-11">
-              {t('pagination.next')} <ChevRightIcon />
+            <LocalizedLink href={href(page + 1) as never} rel="next" className={STEP_LINK}>
+              <span className="max-sm:sr-only">{t('pagination.next')}</span> <ChevRightIcon />
             </LocalizedLink>
           </li>
         ) : null}
