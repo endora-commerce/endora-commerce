@@ -1028,6 +1028,11 @@ export interface UrlRedirectMapPort {
  * and the blog keep on their own, as read-only rows (`origin` `product` or `blog`). Entity targets
  * are written as `target_type` and the entity's id.
  *
+ * `rulesAtSources` (issue #2682) answers, for addresses an owner is about to make live, which rules
+ * already sit at them — the read behind spec 214's redirect-shadow warning on category URL keys.
+ * It is not filtered by the caller's visibility: it answers rule ids and `applies` only, never a
+ * source, a target or a tier.
+ *
  * Module off ⇒ `MODULE_DISABLED`; a consumer offers the export only while `url_redirects` is
  * effectively present and resolves the port per use.
  */
@@ -1038,6 +1043,33 @@ export interface UrlRedirectRuleReadPort {
     cursor: string | null,
     limit: number,
   ): Promise<{ readonly rows: UrlRedirectCsvRow[]; readonly omittedNotVisible: number; readonly next: string | null }>;
+  /**
+   * Per item, in the order given, the enabled **exact** rules whose source is that logical path on
+   * the channel or on all channels, in the item's language or language-neutral (an item with no
+   * language: language-neutral rules only). Paths compare as the channel's map compares them —
+   * normalised, case-folded unless the channel is case-sensitive. A rule bound to a query
+   * (`queryHandling` `match`) is not answered: it never fires on the bare address. Rules targeting
+   * `exceptTarget` are left out. Each list is ordered by rule id; an address no rule sits at is `[]`.
+   * Scoped to `salesChannelId`: another channel's rule is never answered. Rules are platform-global
+   * (213 research R-14), so the channel is the boundary; there is no organisation to scope by.
+   */
+  rulesAtSources(
+    salesChannelId: string,
+    items: readonly RuleAtSourceItem[],
+    exceptTarget?: { readonly entityType: string; readonly entityId: string },
+  ): Promise<RuleAtSource[][]>;
+}
+
+/** One address asked of {@link UrlRedirectRuleReadPort.rulesAtSources}. */
+export interface RuleAtSourceItem {
+  readonly languageCode: string | null;
+  readonly logicalPath: string;
+}
+
+/** One rule at an asked address: its id and when it fires, in 213's own values. */
+export interface RuleAtSource {
+  readonly ruleId: string;
+  readonly applies: 'always' | 'if_not_found';
 }
 
 /**

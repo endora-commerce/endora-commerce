@@ -395,6 +395,12 @@ export interface InvoiceRecord {
   orderId: string | null;
   salesChannelId: string | null;
   kind: InvoiceKind;
+  /**
+   * Issued by the platform, or imported from an ERP connector (feature 119).
+   * Issue #2819 — `returns` makes a correction mandatory only after a VAT
+   * invoice the platform issued.
+   */
+  origin: InvoiceOrigin;
   number: string;
   issuedAt: Date;
   /** ISO date (no time) — the tax point, which is not the issue timestamp. */

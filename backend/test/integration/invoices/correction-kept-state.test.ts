@@ -12,7 +12,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
-import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
+import { ADMIN_COOKIE, setSellerSettings, settledPastTheMandatoryCorrection } from './helpers.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
 
 let CH: string;
@@ -529,7 +529,10 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       const x = await seedDiscountedBolts();
       const invoice = await issueInvoice(x.orderId);
       // Case 1, settled before the upgrade: 5.00 of 10.01, its correction carrying 2.31 × 5.00 / 10.01 = 1.15.
-      const first = await settleCase(x.orderId, oneBolt(x.items), { amounts: [5], createCorrectiveInvoice: false });
+      // Settled past the mandatory correction (#2819): the correction below stands in for its own.
+      const first = await settledPastTheMandatoryCorrection(h, x.orderId, () =>
+        settleCase(x.orderId, oneBolt(x.items), { amounts: [5], createCorrectiveInvoice: false }),
+      );
       const old = await withSystemScope('test: a correction issued before the upgrade', () =>
         port.createCorrection({
           orderId: x.orderId,
