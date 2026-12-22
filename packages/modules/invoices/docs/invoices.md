@@ -249,10 +249,11 @@ per-rate VAT method, the correction is worked out from what the invoice keeps:
 
 **A complaint** settled with money is a **price reduction**: the buyer keeps the
 goods, so their price is reduced and no quantity comes back. The correction's
-line is named *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny:
-product* on a Polish invoice and *Accepted complaint (RMA-… agreed 2026-12-10) –
-price reduction: product* on an English one, with the day the complaint was
-settled, and has quantity 0. The correction is
+line is named
+*Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny: product*
+on a Polish invoice and
+*Accepted complaint (RMA-… agreed 2026-12-10) – price reduction: product*
+on an English one, with the day the complaint was settled, and has quantity 0. The correction is
 recorded in the VAT period in which it is issued; the date the complaint was
 accepted is printed in its reason. Its net value is the reduction, and its unit
 price is the reduction spread over the units still on the invoice. It credits no
@@ -266,9 +267,9 @@ net and gross values. A VAT invoice never carries one.
 the whole document, why it corrects and what caused it:
 
 - `correctionReason` — the reason of its lines without the product, from the same
-  wording and in the invoice's language: *Zwrot towaru (zwrot RMA-… z dnia
-  2026-12-11)* for a return, *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) –
-  obniżka ceny* for a complaint. Lines that state different reasons (a fee withheld on
+  wording and in the invoice's language:
+  *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* for a return,
+  *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny* for a complaint. Lines that state different reasons (a fee withheld on
   one of them, say) give each reason once, joined with `; `. The text is at most 256
   characters, the length a structured e-invoice carries a correction's reason in. A
   longer one keeps as many whole reasons as fit and ends with `; …`, so a reason is

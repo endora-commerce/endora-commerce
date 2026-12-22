@@ -855,9 +855,9 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
   /**
    * A price reduction is named as one, in the document's language, with the
    * case it settles (issue #885) and the day the reduction was agreed (issue
-   * #2754): "Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny:
-   * Widget", the wording the tax adviser confirmed (issue #2820). A
-   * returned-goods line is named by {@link #returnedLineProse}.
+   * #2754), in the wording the tax adviser confirmed (issue #2820):
+   * "Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny: Widget".
+   * A returned-goods line is named by {@link #returnedLineProse}.
    */
   async #lineProse(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<LineProse | null> {
     if (line.basis !== 'price_reduction') return this.#returnedLineProse(line, input);
