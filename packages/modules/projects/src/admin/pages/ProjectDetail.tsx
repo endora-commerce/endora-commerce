@@ -13,7 +13,7 @@ import {
   PageHeader,
   RecordTabs,
 } from '@endora-commerce/admin-kit/ui';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { ModalDialog, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { projectsApi } from '../api.js';
@@ -193,6 +193,9 @@ export function ProjectDetail(): ReactNode {
     setLoading(true);
     void reload();
   }, [reload]);
+
+  // The breadcrumb names the Project ("…" until it has loaded).
+  useBreadcrumbTrail([{ label: project?.title ?? '' }]);
 
   const back = { label: t('detail.back'), to: LIST_PATH };
 

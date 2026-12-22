@@ -18,6 +18,10 @@ export const ERROR_CODES = {
   // outside this deployment's own origins (`platform/src/http/request-origin.ts`).
   REQUEST_ORIGIN_NOT_ALLOWED: 'REQUEST_ORIGIN_NOT_ALLOWED',
   VERSION_CONFLICT: 'VERSION_CONFLICT',
+  // Issue #2225 — Postgres deadlock (`40P01`) or serialization failure
+  // (`40001`) at the HTTP error boundary: a retryable 409, not an
+  // unclassified 500. Lock order stays the primary fix; this is the safety net.
+  TRANSACTION_CONFLICT: 'TRANSACTION_CONFLICT',
   // Issue #417 — a typed money amount with more than two decimal places
   // (`money-input.ts`). Refused, never rounded.
   AMOUNT_PRECISION_EXCEEDED: 'AMOUNT_PRECISION_EXCEEDED',

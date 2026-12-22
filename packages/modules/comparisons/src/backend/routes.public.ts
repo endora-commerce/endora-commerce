@@ -253,12 +253,14 @@ export async function registerComparisonsPublicRoutes(
       const comparison = await comparisonService.getForOwner(owner);
       if (!comparison) throw notFoundComparison();
       const channel = getResolvedChannel(request);
+      const placeholderIndices: number[] = [];
       const view = await comparisonService.buildOwnerView(
         comparison,
         channel.id,
         await buyerViewerOf(request),
         // Owner decision CMP-1 = A — `/me` is the owner's own comparison.
         'owner',
+        (index) => placeholderIndices.push(index),
       );
       if (view.products.length === 0) {
         throw new HttpError(
@@ -306,7 +308,7 @@ export async function registerComparisonsPublicRoutes(
         }
       } else {
         try {
-          bytes = await pdfRenderer.render(view, { language });
+          bytes = await pdfRenderer.render(view, { language, channelId: channel.id, placeholderIndices });
         } catch {
           throw new HttpError(
             503,
@@ -314,6 +316,7 @@ export async function registerComparisonsPublicRoutes(
             'PDF generation failed.',
           );
         }
+        reply.header('content-language', language);
       }
       const shortToken = comparison.shareToken.slice(0, 8);
       reply.header('content-type', 'application/pdf');
