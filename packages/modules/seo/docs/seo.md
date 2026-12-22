@@ -675,7 +675,7 @@ changed page are rendered again, and only those whose content changed are writte
 
 | What changed | In the sitemap within |
 | --- | --- |
-| A product, a category or a CMS page, a category's or product's place in a channel, the page chosen as home, a bulk import | 2 minutes |
+| A product, a category, a CMS page, a blog post or blog category, a category's or product's place in a channel, the page chosen as home, a bulk import | 2 minutes |
 | A product's publication window opens or closes | 7 minutes |
 | A redirect rule, or *URL redirects* switched on or off | 2 minutes and one refresh of the channel |
 | A change that touches more than ten files of a type, such as a large import | 2 minutes and one refresh of each channel it touches, one channel at a time |
