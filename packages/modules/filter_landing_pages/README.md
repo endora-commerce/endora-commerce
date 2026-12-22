@@ -27,6 +27,12 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@endora-commerce/contracts`
 - `@endora-commerce/platform`
 
+**Third-party**
+
+- `@mikro-orm/core` ^7.2.11
+- `@mikro-orm/decorators` ^7.2.11
+- `@mikro-orm/migrations` ^7.2.11
+
 ## What the tarball carries
 
 - `dist/` — the compiled JavaScript and its type declarations
