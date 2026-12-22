@@ -250,6 +250,10 @@ describe('product_reviews — erasure and maintenance', () => {
     await maintain(now);
 
     expect(await reviewRow(oldRejection)).toMatchObject({ internal_note: null, rejection_reason: 'spam' });
+    // A cleared note is a changed row: a screen still holding version 1 cannot write it back.
+    expect((await reviewRow(oldRejection))['version']).toBe(2);
+    expect(new Date((await reviewRow(oldRejection))['updated_at'] as string).getTime()).toBeGreaterThanOrEqual(now.getTime());
+    expect((await reviewRow(newRejection))['version']).toBe(1);
     expect((await reviewRow(newRejection))['internal_note']).toBe('S470-NOTE');
     expect((await reviewRow(oldApproval))['internal_note']).toBe('S470-NOTE');
     const ids = async (table: string) => (await readRows(h, `select "id" from "${table}"`)).map((row) => row['id']).sort();

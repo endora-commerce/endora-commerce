@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { raw } from '@mikro-orm/core';
 import type { Command } from '@endora-commerce/platform/commands';
 import { ProductReview } from '../entities/product-review.entity.js';
 import { ProductReviewAuthorWrite } from '../entities/product-review-author-write.entity.js';
@@ -47,10 +48,13 @@ export function pruneRetainedDataCommand(now: Date): Command<RetentionPruneResul
         status: { $ne: 'open' },
         resolvedAt: { $lt: cutoffs.reportsResolvedBefore },
       });
+      // A cleared note is a change of the review like any other: the version moves, so a screen that
+      // read the note before it was cleared cannot write it back with a stale `expectedVersion`.
       const internalNotes = await em.nativeUpdate(
         ProductReview,
         { status: 'rejected', internalNote: { $ne: null }, statusChangedAt: { $lt: cutoffs.rejectedBefore } },
-        { internalNote: null },
+        // `raw` is typed as possibly empty; the fragment here always is one.
+        { internalNote: null, version: raw('"version" + 1') as unknown as number, updatedAt: new Date() },
       );
       const authorWrites = await em.nativeDelete(ProductReviewAuthorWrite, { at: { $lt: cutoffs.writtenBefore } });
       const result: RetentionPruneResult = { reports, internalNotes, authorWrites };
