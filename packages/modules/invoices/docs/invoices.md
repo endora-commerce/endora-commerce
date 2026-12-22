@@ -187,6 +187,18 @@ credits gross amounts, at the VAT rate of the invoice line it corrects, and neve
 more than is left of the invoice. A replacement or a repair moves no money and
 issues no correction.
 
+Since 0.117.0 (issue #2819) that correction is **mandatory** after a VAT invoice
+this module issued (`origin: platform`): the *Returns* settlement cannot switch
+it off, and refuses `createCorrectiveInvoice: false` with
+`422 VALIDATION_FAILED`, `details.code` `corrective_invoice_required` (art.
+106j(1) of the Polish VAT Act: an issued invoice whose taxable amount goes down
+is corrected). An ERP-imported invoice (`origin: erp_import`) is corrected where
+it was issued, so the operator's choice stays there. A VAT invoice this module
+issued is never edited or cancelled in place: no route or Command changes its
+lines, its amounts or its number once it is `ready`, and a correction is the
+only way its value changes. `invoiceReadPort` records carry `origin`, so a module that reads
+them can tell the two apart.
+
 **A return** credits the goods that came back. Its line names the return and
 the day it was settled in the shop's time zone (`returns.time_zone`), never the
 day the goods were received: *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11):
