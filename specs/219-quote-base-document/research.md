@@ -782,3 +782,15 @@ T050's (block C).
   older statuses; recorded as a separate change.
 - The base row's `for share` lock could start later in the create transaction; the reason it starts early stands
   (reviewer accepted).
+
+## Moved onto upstream master (2026-12-22)
+
+- **Branch** `feat/219-quote-base-document`, rebased onto upstream `master` (889 commits ahead of the old merge base);
+  `feat/213-quote-base-document` is kept as it was. The spec is renumbered 213 → 219: 213 is the url-redirects spec on
+  master.
+- **The orders index migration is re-stamped** `20261217T111325` → `20261222T064211`: master added
+  `20261217T180424_orders_child_foreign_keys` to the same module, which sorted after ours. The quote_requests migration
+  `20261216T084045` still sorts after every quote_requests migration on master (`20261210T155458`) and keeps its stamp.
+- **Audit caller source**: master records a port caller's `source` in the entry's own `callerSource` column instead of
+  in the after state (`withSource` is gone). The create Command's base fields were kept in master's shape; none of our
+  Commands put `source` in their state.

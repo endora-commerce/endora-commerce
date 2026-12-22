@@ -14,7 +14,7 @@ import { Migration } from '@mikro-orm/migrations';
  * table fails the migration, which changes nothing, instead of queueing every write behind it; run
  * it again when the table is quiet.
  */
-export class Migration20261217T111325OrdersSourceQuoteRequestIndex extends Migration {
+export class Migration20261222T064211OrdersSourceQuoteRequestIndex extends Migration {
   override async up(): Promise<void> {
     this.addSql(`set local lock_timeout = '3s';`);
     this.addSql(

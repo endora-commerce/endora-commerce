@@ -14,7 +14,7 @@ import {
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { CUSTOMER_COOKIES, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { acceptedQuoteRequest } from '../../helpers/quote-conversion.js';
-import { Migration20261217T111325OrdersSourceQuoteRequestIndex } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261222T064211OrdersSourceQuoteRequestIndex } from '@endora-commerce/mod-orders/migrations';
 import { waitUntilBlocked } from '../../helpers/hold-command.js';
 
 const PLACEMENT = {
@@ -220,7 +220,7 @@ describe('orders — the lock a quote’s closure and an order placed at its pri
 
   it('the index migration hands the later migrations of its transaction the default lock_timeout', async () => {
     // The migrator runs every pending migration in one transaction; `set local` would outlive this one.
-    const migration = new Migration20261217T111325OrdersSourceQuoteRequestIndex(h.orm.em.getDriver(), h.orm.config);
+    const migration = new Migration20261222T064211OrdersSourceQuoteRequestIndex(h.orm.em.getDriver(), h.orm.config);
     await migration.up();
     const statements = migration.getQueries().map((query) => String(query));
     const after = await h.orm.em
