@@ -385,9 +385,9 @@ describe('check-storefront-indexability — a status decision under a boundary',
   });
 
   it('says nothing about a boundary over a page that decides nothing', () => {
-    // `/catalog` is this: it keeps its `loading.tsx` because it decides no
-    // status, and a rule that reported it would be a rule asking the storefront
-    // to give up every skeleton it has.
+    // A route that decides no status may keep its `loading.tsx`, and a rule that
+    // reported it would be a rule asking the storefront to give up every skeleton
+    // it has.
     const result = run(
       [CLEAN_CATALOG, deciding],
       ['/catalog'],

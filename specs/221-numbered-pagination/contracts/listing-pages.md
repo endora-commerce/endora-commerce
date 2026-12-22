@@ -27,7 +27,7 @@ FR-013's slug of another language, the state row below), else **308**; otherwise
 
 | Request (other parameters kept) | Answer | Status |
 | --- | --- | --- |
-| no `page` | page 1 (today's cursor rules if `cursor` present) | — |
+| no `page` | page 1 (by cursor, 24 products by default, if `cursor` present) | — |
 | `page=` or `page=1` (`page=0…01`) | → without `page` | 308 |
 | `page=0…0N`, N ≥ 2 | → `page=N` | 308 |
 | `page=N`, 2 ≤ N ≤ 25 000, digits only, numbered listing | render page N | — |

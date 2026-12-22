@@ -137,7 +137,7 @@ Never the API alone (ruling OQ-10): PR-1 – PR-5 reach `master` together with t
 
 ## PR-5 — Category and `/catalog` pages
 
-- [ ] T040 [P] [US1] [US3] [US6] Failing `SF/test/catalog/category-pages.test.tsx` (API mocked), for
+- [x] T040 [P] [US1] [US3] [US6] Failing `SF/test/catalog/category-pages.test.tsx` (API mocked), for
   `/c/<key>` and `/catalog`: `?page=2` answers 200 with page 2 (FR-010); an empty read for N ≥ 2, junk
   values, `25001` and a repeated `page` answer not found, decided in the body from the viewer's read
   and never in `generateMetadata` (FR-003); **with the count pending or slow (mocked to resolve after
@@ -150,25 +150,25 @@ Never the API alone (ruling OQ-10): PR-1 – PR-5 reach `master` together with t
   positions absolute and result line `25–48` (FR-015); the products render while the count is pending,
   and with the count failing or `null` the page shows previous/next (FR-033, SC-003, US1-8); an answer
   without `pageInfo` renders today's page.
-- [ ] T041 [P] [US4] Failing `SF/test/seo/listing-page-head.test.ts`: S of `contracts/listing-pages.md`
+- [x] T041 [P] [US4] Failing `SF/test/seo/listing-page-head.test.ts`: S of `contracts/listing-pages.md`
   §3 for category and `/catalog` — canonical pages 1, 2, last; view list; `sort=-createdAt`;
   `limit=48` → bare canonical (FR-021); no alternates for N ≥ 2 (FR-022); suffix after SEO overrides
   (FR-023); with `resolvePageHead` on the base, the same through it with `directives: null` (FR-024);
   channel default robots; SEO module off (FR-070); never `noindex` beside a canonical (SC-001).
-- [ ] T042 [P] [US4] Failing `SF/test/seo/sitemap-no-page.test.ts`: no sitemap entry carries `page`
+- [x] T042 [P] [US4] Failing `SF/test/seo/sitemap-no-page.test.ts`: no sitemap entry carries `page`
   (FR-027).
-- [ ] T043 [US1] `SF/lib/api/catalog.ts`: `page`, `pageInfo`, `getProductCount` (Data Cache as the
+- [x] T043 [US1] `SF/lib/api/catalog.ts`: `page`, `pageInfo`, `getProductCount` (Data Cache as the
   listing).
-- [ ] T044 [US1] `SF/app/(catalog)/c/[slug]/page.tsx` and `SF/app/(catalog)/catalog/page.tsx`:
+- [x] T044 [US1] `SF/app/(catalog)/c/[slug]/page.tsx` and `SF/app/(catalog)/catalog/page.tsx`:
   `readListingPageParam` first; one merged redirect; page and count read in parallel; the page read
   awaited and the 404 decided before the `Suspense` boundary that awaits the count; introductions page
   1 only. T040 green.
-- [ ] T045 [US4] Page N's head in both routes' `generateMetadata` (S; suffix). T041 green.
-- [ ] T046 [US4] T042 green (assertion only; a needed sitemap change stops the task — spec 217 owns it).
-- [ ] T047 [US1] Upgrade-note section EN + PL in `docs/docs/upgrading-an-instance/0.117.0.md` and its
+- [x] T045 [US4] Page N's head in both routes' `generateMetadata` (S; suffix). T041 green.
+- [x] T046 [US4] T042 green (assertion only; a needed sitemap change stops the task — spec 217 owns it).
+- [x] T047 [US1] Upgrade-note section EN + PL in `docs/docs/upgrading-an-instance/0.117.0.md` and its
   Polish counterpart, kept in the integration branch (rule until 0.117.0): what changes for category pages and `/catalog`, what crawlers see, page drift, `page`
   and `product-count` for custom storefronts, cursor unchanged (FR-061).
-- [ ] T048 Verify PR-5: storefront typecheck, lint, test; `check:storefront-indexability`; quickstart.
+- [x] T048 Verify PR-5: storefront typecheck, lint, test; `check:storefront-indexability`; quickstart.
 
 ## PR-6 — Landing pages
 
