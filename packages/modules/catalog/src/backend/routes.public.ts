@@ -12,6 +12,9 @@ import {
   listingPriceChannelContext,
   productLinkKindSchema,
   productListIdsSchema,
+  productListPageRefusals,
+  productListPageSchema,
+  PRODUCT_LIST_MAX_PAGE,
   productDetailQuerySchema,
   productListSortSchema,
   requestScopeLanguage,
@@ -244,7 +247,7 @@ export async function registerCatalogPublicRoutes(
 
   // GET /api/v1/catalog/products
   app.get('/api/v1/catalog/products', async (request, reply) => {
-    const { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice } =
+    const { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, page: requestedPage } =
       parseListQuery(request);
     const ctx = await pricedContext(request);
     // The page's prices are resolved for this caller, so a page resolved for a
@@ -327,6 +330,9 @@ export async function registerCatalogPublicRoutes(
       changedSince === undefined &&
       // Issue #590 — the index has no id filter; a read by id is Postgres's.
       ids === undefined &&
+      // `specs/221-numbered-pagination/` FR-044 — a numbered page is cut by position in the
+      // database's own ordering, whatever the search backend.
+      requestedPage === undefined &&
       !wantsPrice;
     if (useMeili) {
       const outcome = await searchQueryService.listProducts(
@@ -353,9 +359,16 @@ export async function registerCatalogPublicRoutes(
 
     // Issue #420 — the service refuses a price control on a page that hides
     // prices by itself; handing it the mode resolved above spares it asking twice.
+    //
+    // `specs/221-numbered-pagination/` FR-043 — a numbered page may be answered from the product
+    // count the cache holds for this caller, read and never computed.
+    const countCache = deps.productCountCache;
     const result = await queryService.listProducts(
-      { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice },
+      { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, page: requestedPage },
       priceControls.mode !== undefined ? { ...ctx, pageDisplayMode: priceControls.mode } : ctx,
+      requestedPage !== undefined && countCache !== undefined
+        ? { knownCount: (listing) => countCache.knownTotalItems(listing, ctx.audience) }
+        : {},
     );
     reply.header('x-search-backend', 'postgres');
     const page = await withListPlaceholder(result, ctx.resolvedChannel.code);
@@ -618,13 +631,16 @@ function parseListQuery(request: FastifyRequest): {
   changedSince?: string | undefined;
   minPrice?: number | undefined;
   maxPrice?: number | undefined;
+  page?: number | undefined;
 } {
   const raw = (request.query ?? {}) as Record<string, unknown>;
 
   const q = typeof raw['q'] === 'string' ? raw['q'] : undefined;
   const ids = parseIds(raw['ids']);
+  const page = parsePage(raw['page']);
   const limitRaw = typeof raw['limit'] === 'string' ? Number(raw['limit']) : undefined;
-  const limit = Number.isFinite(limitRaw) && limitRaw! > 0 ? Math.min(200, limitRaw!) : 50;
+  const limitAsked = Number.isFinite(limitRaw) && limitRaw! > 0 ? limitRaw! : undefined;
+  const limit = limitAsked !== undefined ? Math.min(200, limitAsked) : 50;
   const cursor = typeof raw['cursor'] === 'string' ? raw['cursor'] : undefined;
   const changedSince = typeof raw['changedSince'] === 'string' ? raw['changedSince'] : undefined;
 
@@ -646,6 +662,29 @@ function parseListQuery(request: FastifyRequest): {
   const minPrice = parseBound(raw['minPrice']);
   const maxPrice = parseBound(raw['maxPrice']);
 
+  // `specs/221-numbered-pagination/` FR-042 — what `page` may not be combined with, refused by the
+  // contract's own rule over what was read here. `limit` is the one asked for, before the cap of
+  // 200 above, so `limit=300&page=2` is refused rather than answered at 200 a page.
+  const refusals = productListPageRefusals({
+    page,
+    cursor,
+    q,
+    ids,
+    changedSince,
+    sort,
+    minPrice,
+    maxPrice,
+    limit: limitAsked,
+  });
+  if (refusals.length > 0) {
+    throw new HttpError(
+      400,
+      ERROR_CODES.VALIDATION_FAILED,
+      refusals.map((r) => `${r.path}: ${r.issue}`).join(' '),
+      refusals.map((r) => ({ path: r.path, issue: r.issue })),
+    );
+  }
+
   // Issue #1380 — the one parser `GET /catalog/filters` reads the same
   // narrowing with, so the counts and the list are asked one question.
   const { categorySlug, attributeFilters } = parseListingFilterQuery(raw);
@@ -653,7 +692,8 @@ function parseListQuery(request: FastifyRequest): {
   return {
     q,
     ids,
-    limit,
+    // A numbered page is cut at whole positions, so a fractional `limit` beside `page` is read down.
+    limit: page === undefined ? limit : Math.max(1, Math.floor(limit)),
     cursor,
     sort,
     categorySlug,
@@ -661,7 +701,23 @@ function parseListQuery(request: FastifyRequest): {
     changedSince,
     minPrice,
     maxPrice,
+    ...(page !== undefined ? { page } : {}),
   };
+}
+
+/**
+ * `specs/221-numbered-pagination/` — `?page=`, the contract's `productListPageSchema`. Refused
+ * rather than dropped, as `?ids=` is: a caller asking for a page is a program, and answering page 1
+ * silently would hide its bug. A repeated `page` is refused with the same issue.
+ */
+function parsePage(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = typeof value === 'string' ? productListPageSchema.safeParse(value) : null;
+  if (parsed === null || !parsed.success) {
+    const issue = `must be an integer between 1 and ${String(PRODUCT_LIST_MAX_PAGE)}`;
+    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `page: ${issue}`, [{ path: 'page', issue }]);
+  }
+  return parsed.data;
 }
 
 /**

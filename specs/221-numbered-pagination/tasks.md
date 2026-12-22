@@ -57,9 +57,9 @@ Never the API alone (ruling OQ-10): PR-1 – PR-5 reach `master` together with t
 
 ## PR-2 — Catalog: `page` on the listing
 
-- [ ] T010 [P] Changeset `.changeset/2698-numbered-pagination-catalog-page.md`
+- [x] T010 [P] Changeset `.changeset/2698-numbered-pagination-catalog-page.md`
   (`@endora-commerce/mod-catalog`: minor).
-- [ ] T011 [P] [US5] Failing `BT/contract/catalog/product-list-page.test.ts`: `page=3&limit=24` answers
+- [x] T011 [P] [US5] Failing `BT/contract/catalog/product-list-page.test.ts`: `page=3&limit=24` answers
   page 3 with `pageInfo { page, pageSize }`, a cursor the cursor path accepts, `hasMore` (FR-041);
   past the end ⇒ `200`, `data: []`, `hasMore: false` (FR-043); with a count cached for the caller's
   audience, a page starting at least one full page beyond it is answered without a product statement;
@@ -69,21 +69,21 @@ Never the API alone (ruling OQ-10): PR-1 – PR-5 reach `master` together with t
   the answer carries the limiter's `x-ratelimit-limit` header (FR-052); with
   `CATALOG_SEARCH_BACKEND=meilisearch` ⇒ `x-search-backend: postgres` (FR-044); a request without
   `page` answers exactly as before (SC-006).
-- [ ] T012 [P] [US1] Failing `BT/integration/catalog/product-list-page.test.ts`: on a 100-product
+- [x] T012 [P] [US1] Failing `BT/integration/catalog/product-list-page.test.ts`: on a 100-product
   category, pages 1 … 5 of 24 hold positions 1 – 24, 25 – 48, … in the default order and equal the
   cursor walk (FR-010); `sort=-createdAt` and no `sort` give the same pages; a product allow-listed to
   organisation A is on A's pages and on nobody else's (FR-013 for pages); a statement over the 5 s
   limit (forced with `pg_sleep` in a test-only narrowing) fails the request (FR-050).
-- [ ] T013 [US1] [US5] Page mode in `CatalogQueryService.listProducts`
+- [x] T013 [US1] [US5] Page mode in `CatalogQueryService.listProducts`
   (`CAT/src/backend/services/catalog-query.service.ts`): `offset (page − 1) × limit`, `limit + 1`,
   `statement_timeout` 5 s via `set_config(…, true)` in the statement's transaction, page-side checks
   and summaries as the cursor path, `pageInfo`, continuation cursor. T012 green.
-- [ ] T014 [US5] `CAT/src/backend/routes.public.ts`: parse `page` with `productListPageSchema` and the
+- [x] T014 [US5] `CAT/src/backend/routes.public.ts`: parse `page` with `productListPageSchema` and the
   refinement; `page === undefined` in `useMeili`. T011 green.
-- [ ] T015 [US5] Docs EN + PL: `CAT/docs/catalog.md` — `page`, its refusals, past-the-end, page drift
+- [x] T015 [US5] Docs EN + PL: `CAT/docs/catalog.md` — `page`, its refusals, past-the-end, page drift
   (a product added or removed between two page reads repeats or skips one), and what page N tells
   search engines; the Polish page and its cache entry; `check:docs-translations` (FR-061).
-- [ ] T019 Verify PR-2: typecheck, lint, T011 – T012 against `pnpm run dev:infra:test`,
+- [x] T019 Verify PR-2: typecheck, lint, T011 – T012 against `pnpm run dev:infra:test`,
   `check:module-docs`, `check:release-intent`.
 
 ## PR-3 — Catalog: the product count

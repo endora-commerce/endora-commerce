@@ -40,17 +40,29 @@ cached 308 would outlive that; the spelling rows are right whatever is ruled.
 
 ```ts
 // packages/contracts/src/listing-pages.ts
+/** The part of WHATWG `URLSearchParams` these rules read and write; a `URLSearchParams` is one. */
+export interface ListingPageQuery {
+  get(name: string): string | null;
+  getAll(name: string): string[];
+  has(name: string): boolean;
+  set(name: string, value: string): void;
+  delete(name: string): void;
+  toString(): string;
+}
+
+/** @extensible unknown values: answer the request as not found. */
+export type ListingPageParamKind = 'absent' | 'page' | 'redirect' | 'not-found';
 export type ListingPageParam =
   | { kind: 'absent' }
   | { kind: 'page'; page: number }                                     // N ≥ 2, canonical spelling
-  | { kind: 'redirect'; query: URLSearchParams; permanent: boolean }
+  | { kind: 'redirect'; query: ListingPageQuery; permanent: boolean }  // a URLSearchParams at run time
   | { kind: 'not-found' };
 
 export function isDefaultListingOrder(sort: string | undefined): boolean;
 export function isNumberedListing(state: {
   sort: string | undefined; priceBound: boolean; attributeFilterCount: number; q: boolean;
 }): boolean;                                             // attributeFilterCount beyond a landing page's own
-export function readListingPageParam(query: URLSearchParams, options: { numbered: boolean }): ListingPageParam;
+export function readListingPageParam(query: ListingPageQuery, options: { numbered: boolean }): ListingPageParam;
 export function isCanonicalListingState(state: { numbered: boolean; limit: number | undefined }): boolean;
 /** FR-030 — the page numbers linked from `current` in a series of `total`; ascending, no `current`. */
 export function listingPageLinks(current: number, total: number): number[];
