@@ -162,6 +162,16 @@ const spec = (levels: readonly ScopeLevel[], required: boolean, emptyable: boole
 export const SEO_PRODUCT_META_FIELDS = ['title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl'] as const;
 export type SeoProductMetaField = (typeof SEO_PRODUCT_META_FIELDS)[number];
 
+/**
+ * Spec 220 (`specs/220-page-robots-canonical/contracts/directives-api.md` §3) — the product page's
+ * directives, which the same save writes through `seo`'s port: the robots directive and the
+ * canonical override. A field set of its own, so the five metadata fields and every
+ * `Record<SeoProductMetaField, …>` stay as they are. Neither takes an empty override; at Global,
+ * where `inherit` is refused, the neutral values *Index, follow* and `self` behave as no value.
+ */
+export const SEO_PRODUCT_DIRECTIVE_FIELDS = ['robots', 'canonical'] as const;
+export type SeoProductDirectiveField = (typeof SEO_PRODUCT_DIRECTIVE_FIELDS)[number];
+
 /** The gallery roles a scope can reassign. */
 export const GALLERY_ROLE_LABELS = ['base_image', 'small_image', 'thumbnail'] as const;
 export type GalleryRoleLabel = (typeof GALLERY_ROLE_LABELS)[number];
@@ -186,6 +196,8 @@ export const PRODUCT_FIELD_SCOPE_SETS = Object.freeze({
   'seo:ogTitle': spec(ALL, false, true),
   'seo:ogDescription': spec(ALL, false, true),
   'seo:ogImageUrl': spec(ALL, false, true),
+  'seo:robots': spec(ALL, false, false),
+  'seo:canonical': spec(ALL, false, false),
   'gallery:altText': spec(ALL, false, true),
   'gallery:hidden': spec(ALL, false, false),
   galleryRole: spec(ALL, false, true),
@@ -211,6 +223,7 @@ export type FieldPath =
   | 'returnable'
   | 'urlKey'
   | `seo:${SeoProductMetaField}`
+  | `seo:${SeoProductDirectiveField}`
   | `attribute:${string}`
   | `gallery:${string}:altText`
   | `gallery:${string}:hidden`
