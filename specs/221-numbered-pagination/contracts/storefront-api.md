@@ -61,10 +61,11 @@ stays generic; which listings the reference storefront numbers is its own rule
 - Past the last page ⇒ `200`, `data: []`, `hasMore: false` (FR-043).
 - **Short-circuit on a known count** (FR-043): before reading, the route looks up the count cache
   (§2) for the request's key — a read only, never a computation. A cached count `C` and
-  `(page − 1) × limit ≥ C` ⇒ the past-the-end answer without a product statement. A cached count that
-  is stale low (the listing grew since) answers a page that now exists as past the end until the count
-  expires (≤ 5 minutes). No cached count, or a remembered "unknown" ⇒ the page is read as usual; the
-  request never waits for a count.
+  `(page − 1) × limit ≥ C + limit` ⇒ the past-the-end answer without a product statement. The margin of
+  one page lets a listing that has just grown answer its new last page; one that grew by more than a
+  page answers its furthest new pages as past the end until the count expires (≤ 5 minutes). A page
+  nearer than that, no cached count, or a remembered "unknown" ⇒ the page is read as usual; the request
+  never waits for a count.
 - No count is taken: `pageInfo` has no total. The number of pages is the count read's (§2).
 - The statement runs under `statement_timeout` 5 s (`set_config(…, true)` inside its transaction, the
   precedent of spec 208's attribute-filter bound in `catalog-admin.service.ts`); hitting it fails the
@@ -111,20 +112,11 @@ export const productCountResponseSchema = z.object({
   count can be short by the newly allowed products until then; its pages are read live and are right.
 - `markPersonalisedPricing` is not called: the answer holds no price.
 
-## 3. Rate limit (FR-052) — verified in the code
+## 3. Rate limit (FR-052)
 
-Both reads are under the platform's global limiter: `@fastify/rate-limit` registered on the root
-instance with no route exemption, `max: options.rateLimitMax ?? 1000` per `timeWindow: '1 minute'`
-(`packages/platform/src/http/server.ts` lines 205 – 209), keyed by the client address Fastify
-resolves under the trusted-proxy setting; the backend entry reads `BACKEND_RATE_LIMIT_MAX` and
-`BACKEND_RATE_LIMIT_DISABLED` (`backend/src/index.ts` lines 55 – 64, passed on lines 78 – 79). Neither
-route sets a route-level `config.rateLimit`. The reference storefront's listing calls
-(`storefront/lib/api/catalog.ts`) do not forward the visitor's address (only the form handlers do,
-e.g. `storefront/lib/api/forms.ts` line 109), so through the storefront the limit is one shared
-ceiling for all visitors. The per-request bounds — `page` ≤ 25 000, `limit` ≤ 96, the known-count
-short-circuit, the 5 s limit, the count cache and its 60 s "unknown" — are what this feature relies
-on; per-visitor limiting through the storefront would need the storefront to forward the visitor's
-address on these calls and the backend to trust the storefront as a proxy, which is out of scope.
+Both reads are under the platform's global limiter (setting `BACKEND_RATE_LIMIT_MAX`). This feature relies
+on its own per-request bounds: `page` ≤ 25 000, `limit` ≤ 96, the known-count short-circuit, the 5 s
+limit, and the count cache with its 60 s "unknown".
 
 ## 4. Compatibility
 

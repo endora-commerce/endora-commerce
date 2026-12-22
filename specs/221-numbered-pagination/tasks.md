@@ -62,8 +62,10 @@ Never the API alone (ruling OQ-10): PR-1 – PR-5 reach `master` together with t
 - [ ] T011 [P] [US5] Failing `BT/contract/catalog/product-list-page.test.ts`: `page=3&limit=24` answers
   page 3 with `pageInfo { page, pageSize }`, a cursor the cursor path accepts, `hasMore` (FR-041);
   past the end ⇒ `200`, `data: []`, `hasMore: false` (FR-043); with a count cached for the caller's
-  audience, a page beyond it is answered without a product statement, and with none cached the page is
-  read with no count taken (FR-043); the refusals, `limit=97&page=2` naming `limit` (FR-040, FR-042);
+  audience, a page starting at least one full page beyond it is answered without a product statement;
+  with a cached count of 48 at `limit=24` and a listing grown to 49, `page=3` is read and answers the
+  new product while `page=4` runs no product statement; with none cached the page is read with no count
+  taken (FR-043); the refusals, `limit=97&page=2` naming `limit` (FR-040, FR-042);
   the answer carries the limiter's `x-ratelimit-limit` header (FR-052); with
   `CATALOG_SEARCH_BACKEND=meilisearch` ⇒ `x-search-backend: postgres` (FR-044); a request without
   `page` answers exactly as before (SC-006).

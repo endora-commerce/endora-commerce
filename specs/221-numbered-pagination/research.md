@@ -106,10 +106,10 @@ background work, no stored boundaries.
 | Deep page read (≤ 2.2 s measured) | 5 s statement limit; the storefront Data Cache (60 s per anonymous URL) absorbs repeats | the ordinary server error, as any failed listing read today (ruling: no new code); crawlers retry later |
 | Count (≤ 1.3 s measured) | 5 s statement limit; five-minute cache; one computation per process per key | `totalItems: null`; the page renders its products with previous/next only (FR-033) |
 | Page 1 | never waits for the count (parallel read, control in a `Suspense` boundary) | — |
-| Far pages past the end | a count cached for the audience short-circuits them without a product read; with none cached they are read as usual | 404 (storefront) / empty answer (API); a listing that has just grown past a stale count answers its new last page as past the end for at most five minutes |
+| Far pages past the end | a page starting at least one full page beyond the count cached for the audience is answered without a product read; nearer pages, and every page with no count cached, are read as usual | 404 (storefront) / empty answer (API); a new last page of a listing that has just grown is read, so it answers; a listing that grew by more than a page answers its furthest new pages as past the end for at most five minutes |
 | Huge offsets | `PRODUCT_LIST_MAX_PAGE` (25 000) × `limit` ≤ 96 ⇒ offset < 2.4 million rows | 404 above the maximum; `400 VALIDATION_FAILED` naming `limit` above 96 |
 | A count that cannot finish | remembered as unknown for 60 s | `null` without a new attempt for a minute |
-| Request rate | the platform's global per-client limiter (`packages/platform/src/http/server.ts` 205 – 209, 1 000/min default, `BACKEND_RATE_LIMIT_MAX`) | `429 RATE_LIMITED`; through the reference storefront it is one shared ceiling (visitor addresses are not forwarded), so the per-request bounds above are what hold |
+| Request volume | the platform's global limiter (`BACKEND_RATE_LIMIT_MAX`) | `429 RATE_LIMITED`; this feature relies on the per-request bounds above |
 
 A depth limit is not used: it would hide the deep products the issue is about, and the measured worst
 case is under the time limit. A cross-process lock is not used: a cold count costs at most one

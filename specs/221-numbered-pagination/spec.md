@@ -192,9 +192,10 @@ product count.
   new product moves every later product down one position. Each page is correct as of its own read.
 - **The count is stale** (cached up to five minutes): the last-page link and the page-number ladder
   may be off by the products added or removed since; a page that no longer exists answers "not
-  found" (its own read decides). When the listing has just grown past the cached count, a new last
-  page is answered as past the end — "not found", though its products exist — until the count expires,
-  at most five minutes; its products stay on the earlier pages' neighbours and in the sitemap.
+  found" (its own read decides). A listing that has just grown shows its new last page at once: a page is
+  answered without a read only when it starts at least one full page beyond the cached count (FR-043).
+  Only a listing that grew by more than a page answers its furthest new pages as past the end, until
+  the count expires (at most five minutes).
 - **The count is not cached** — page N is read as usual; nothing waits for a count.
 - **Different visitors, different pages** — a buyer of an organisation named on an allow-list sees
   more products; whether page N exists is decided by the read for the requesting visitor.
@@ -294,8 +295,10 @@ product count.
   price bound MUST be refused `400 VALIDATION_FAILED` naming `page`; an out-of-range `page` likewise;
   `page` with a `limit` above 96 MUST be refused `400 VALIDATION_FAILED` naming `limit`.
 - **FR-043**: `page` past the last page MUST answer `200` with no product. When the listing's count is
-  cached for the caller's audience and page N starts beyond it, the answer MUST be given without
-  reading products; when no count is cached, the page MUST be read as any other, without waiting for
+  cached for the caller's audience and page N starts at least one full page beyond it —
+  (N − 1) × size ≥ count + size — the answer MUST be given without reading products; a page starting
+  nearer than that MUST be read, so that a listing that has just grown answers its new last page; when
+  no count is cached, the page MUST be read as any other, without waiting for
   a count.
 - **FR-044**: `page` and the count MUST be answered from the database whatever the search backend.
 - **FR-045**: The contract change MUST be additive and carry a changeset per published package.
@@ -313,13 +316,8 @@ product count.
   each request, and concurrent requests for an uncached count in one process MUST share one
   computation.
 - **FR-052**: Both public reads — the listing with `page` and the count — are covered by the
-  platform's global per-client rate limit (`packages/platform/src/http/server.ts` lines 205 – 209:
-  `@fastify/rate-limit`, 1 000 requests per minute per client address by default,
-  `BACKEND_RATE_LIMIT_MAX` in `backend/src/index.ts` lines 55 – 64). Requests the reference storefront
-  makes on a visitor's behalf do not forward the visitor's address, so through the storefront that
-  limit is one shared ceiling for all visitors, not a per-visitor bound; the bounds that hold per
-  request are FR-040 – FR-043, FR-050 and FR-051. Per-visitor limiting through the storefront is out
-  of scope (*Out of scope*).
+  platform's global limiter (setting `BACKEND_RATE_LIMIT_MAX`). This feature relies on its own
+  per-request bounds: FR-040 – FR-043, FR-050 and FR-051.
 
 **Documentation and languages**
 
@@ -377,8 +375,6 @@ product count.
 - A store of page boundaries, background rebuilds, or reading deep pages from the nearer end
   (research R-4).
 - Blog pagination; an operator setting for page size, count lifetime or link pattern.
-- Per-visitor rate limiting of storefront-originated reads (forwarding the visitor's address to the
-  backend); FR-052 states the limit that applies today.
 
 ## Rulings
 

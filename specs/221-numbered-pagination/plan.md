@@ -164,8 +164,8 @@ branch, and wires S.
   plan. SC-002 is re-measured (T026) before PR-2 and PR-3 merge.
 - **Release timing**: the whole feature rides `integration/217` into 0.117.0; if 217 slips, the
   feature slips with it — the API does not ship alone. PR-6 rides spec 218.
-- **Rate limit**: the global per-client limit (FR-052) is a shared ceiling for storefront traffic, not a
-  per-visitor bound; the per-request bounds of FR-040 – FR-043, FR-050, FR-051 carry the load.
+- **Request volume**: both reads are under the platform's global limiter (FR-052); this feature relies on
+  its own per-request bounds, FR-040 – FR-043, FR-050 and FR-051.
 
 ## Follow-ups
 
