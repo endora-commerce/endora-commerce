@@ -1,5 +1,8 @@
 // perf-weight: heavy — seeding 510 000 products with a main image each, then six passes over 1 500 000 addresses.
 import { randomUUID } from 'node:crypto';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { Redis } from 'ioredis';
 import { Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,12 +20,16 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  *   PERF_SITEMAP_PRODUCTS  — channel A's products (default 500 000)
  *   PERF_SITEMAP_OTHER     — channel B's (default 10 000)
  *   PERF_SITEMAP_BUDGET_MS — wall-clock budget of a full build (default 600 000)
- *   PERF_SITEMAP_RSS_MB    — peak growth of the process during a build (default 256)
+ *   PERF_SITEMAP_LIVE_MB   — peak growth of live memory during a build (default 256)
+ *
+ * Memory is what a build holds on to, measured after a forced collection each second, as
+ * `product_feeds`' benchmark does. The growth of the process is printed beside it and not asserted:
+ * it is mostly garbage V8 has not collected yet, which depends on the heap limit it was given.
  */
 const PRODUCTS = Number(process.env['PERF_SITEMAP_PRODUCTS'] ?? '500000');
 const OTHER = Number(process.env['PERF_SITEMAP_OTHER'] ?? '10000');
 const BUDGET_MS = Number(process.env['PERF_SITEMAP_BUDGET_MS'] ?? String(10 * 60_000));
-const RSS_MB = Number(process.env['PERF_SITEMAP_RSS_MB'] ?? '256');
+const LIVE_MB = Number(process.env['PERF_SITEMAP_LIVE_MB'] ?? '256');
 const VISIBLE_MS = 2 * 60_000;
 const MANIFEST = '/api/v1/storefront/seo/sitemap';
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -46,7 +53,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
   const state = async (channel: { id: string }) => (await sql<Record<string, string | number | null>>(`select * from sitemap_channel_state where sales_channel_id = ?`, [channel.id]))[0];
   const idle = async (channel: { id: string }) => {
     const s = await state(channel);
-    return s?.['status'] === 'idle' && s['generation_requested_at'] === null && s['refresh_requested_at'] === null;
+    return s?.['status'] === 'idle' && s['served_generation'] !== null && s['generation_requested_at'] === null && s['refresh_requested_at'] === null;
   };
   const versions = (channel: { id: string }) =>
     sql<{ part: number; version: string; hash: string }>(`select part, xmin::text as version, content_hash as hash from sitemap_file where sales_channel_id = ? and type = 'products' order by generation, part`, [channel.id]);
@@ -75,13 +82,23 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
       )
     ).length > 0;
 
-  /** The peak of the process while `run` lasts, over what it held before. */
-  async function peakRss<T>(run: () => Promise<T>): Promise<{ result: T; growthMb: number }> {
-    const before = process.memoryUsage().rss;
-    let peak = before;
-    const probe = setInterval(() => (peak = Math.max(peak, process.memoryUsage().rss)), 200);
+  /** The peaks while `run` lasts, over what the process held before. The time includes the collections. */
+  async function peakMemory<T>(run: () => Promise<T>): Promise<{ result: T; liveMb: number; rssMb: number }> {
+    setFlagsFromString('--expose-gc');
+    const collect = runInNewContext('gc') as () => void;
+    const live = () => {
+      collect();
+      const { heapUsed, external } = process.memoryUsage();
+      return heapUsed + external;
+    };
+    const before = { live: live(), rss: process.memoryUsage().rss };
+    const peak = { ...before };
+    const probe = setInterval(() => {
+      peak.rss = Math.max(peak.rss, process.memoryUsage().rss);
+      peak.live = Math.max(peak.live, live());
+    }, 1_000);
     try {
-      return { result: await run(), growthMb: (Math.max(peak, process.memoryUsage().rss) - before) / MB };
+      return { result: await run(), liveMb: (peak.live - before.live) / MB, rssMb: (peak.rss - before.rss) / MB };
     } finally {
       clearInterval(probe);
     }
@@ -129,13 +146,8 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
 
   afterAll(async () => {
     vi.unstubAllEnvs();
-    if (h) {
-      const perf = `id::text like 'a0000000-0000-4000-8000-%' or id::text like 'b0000000-0000-4000-8000-%'`;
-      await sql(`delete from sales_channels where id in (?, ?)`, [a.id, b.id]);
-      await sql(`delete from products where ${perf}`);
-      await sql(`delete from assets where ${perf.replaceAll('0000000-0000', '1000000-0000')}`);
-      await teardownBackendServer(h);
-    }
+    // The products go with this run's own database.
+    if (h) await teardownBackendServer(h);
     if (redis) {
       await forget();
       await redis.quit();
@@ -143,7 +155,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
   }, 15 * 60_000);
 
   it('builds it in ten minutes within its memory, every address once, no file over a limit (SC-001, SC-002)', async () => {
-    const { result: ms, growthMb } = await peakRss(async () => {
+    const { result: ms, liveMb, rssMb } = await peakMemory(async () => {
       await rebuild(a);
       return until(() => idle(a), BUDGET_MS + 60_000, 'the first build', 500);
     });
@@ -154,7 +166,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
     );
     const [disk] = await sql<{ bytes: string }>(`select pg_total_relation_size('sitemap_file') as bytes`);
     report(
-      `first build ${(ms / 1000).toFixed(1)}s, peak RSS +${growthMb.toFixed(0)}MB, ${size!.files} files, ${size!.urls} addresses, ` +
+      `first build ${(ms / 1000).toFixed(1)}s, live memory +${liveMb.toFixed(0)}MB, process +${rssMb.toFixed(0)}MB, ${size!.files} files, ${size!.urls} addresses, ` +
         `${(Number(size!.raw) / MB).toFixed(0)}MB of XML, largest file ${(size!.max_bytes / MB).toFixed(1)}MB, table ${(Number(disk!.bytes) / MB).toFixed(0)}MB`,
     );
     expect(size!.max_urls).toBeLessThanOrEqual(50_000);
@@ -174,7 +186,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
     expect(seen.subarray(1).every((bits) => bits === 0b111), 'every product in every language').toBe(true);
     expect(Number(size!.urls)).toBe(PRODUCTS * 3);
     expect(ms).toBeLessThan(BUDGET_MS);
-    expect(growthMb).toBeLessThan(RSS_MB);
+    expect(liveMb).toBeLessThan(LIVE_MB);
   }, 20 * 60_000);
 
   it('shows one change within two minutes, writing one file (SC-003)', async () => {
@@ -189,12 +201,13 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
   it('writes nothing when nothing changed (SC-009)', async () => {
     const before = await versions(a);
     await sql(`update sitemap_channel_state set refresh_requested_at = now() where sales_channel_id = ?`, [a.id]);
-    const { result: ms, growthMb } = await peakRss(() => until(() => idle(a), BUDGET_MS, 'the refresh', 500));
-    report(`refresh over unchanged data ${(ms / 1000).toFixed(1)}s, peak RSS +${growthMb.toFixed(0)}MB, nothing written`);
+    const { result: ms, liveMb } = await peakMemory(() => until(() => idle(a), BUDGET_MS, 'the refresh', 500));
+    report(`refresh over unchanged data ${(ms / 1000).toFixed(1)}s, live memory +${liveMb.toFixed(0)}MB, nothing written`);
     expect(await versions(a)).toEqual(before);
   }, 20 * 60_000);
 
   it('serves crawlers and keeps another channel fresh while it builds anew (SC-004, FR-067)', async () => {
+    await rebuild(b);
     await until(() => idle(b), 5 * 60_000, "channel B's build", 500);
     const served = Number((await state(a))!['served_generation']);
     const parts = (await versions(a)).length;
@@ -207,6 +220,8 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
     const changedAt = performance.now();
     await rename(idOf('b', 7), 'perf-sitemap-other');
     const startedAt = performance.now();
+    const loop = monitorEventLoopDelay({ resolution: 10 });
+    loop.enable();
     for (let n = 0; Number((await state(a))!['served_generation']) === served; n += 1) {
       const t0 = performance.now();
       expect((await get(a, '')).statusCode).toBe(200);
@@ -219,9 +234,10 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
       expect(performance.now() - startedAt).toBeLessThan(BUDGET_MS);
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
+    loop.disable();
     report(
       `during a rebuild of ${((performance.now() - startedAt) / 1000).toFixed(1)}s: index p95 ${p95(index).toFixed(0)}ms, file p95 ${p95(files).toFixed(0)}ms ` +
-        `(${index.length} samples), channel B's change after ${changeSeen === null ? 'the build' : `${(changeSeen / 1000).toFixed(1)}s`}, table peak ${(peakDisk / MB).toFixed(0)}MB`,
+        `(${index.length} samples), event loop p99 ${(loop.percentile(99) / 1e6).toFixed(0)}ms, max ${(loop.max / 1e6).toFixed(0)}ms, channel B's change after ${changeSeen === null ? 'the build' : `${(changeSeen / 1000).toFixed(1)}s`}, table peak ${(peakDisk / MB).toFixed(0)}MB`,
     );
     expect(changeSeen, "channel B's change, while channel A builds").not.toBeNull();
     expect(changeSeen!).toBeLessThan(VISIBLE_MS);

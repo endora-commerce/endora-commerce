@@ -12,7 +12,7 @@ import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapChannelContext } from './sitemap-channels.js';
 import { SITEMAP_WHOLE_TYPE } from './sitemap-dirty.js';
 import { SitemapLeaseLostError, fencedStateUpdate, fencedWrite, type SitemapHolder } from './sitemap-fence.js';
-import { ListedAddresses, type SitemapPipeline } from './sitemap-pipeline.js';
+import { ListedAddresses, inTurns, type SitemapPipeline } from './sitemap-pipeline.js';
 import { SitemapFileBuilder, SitemapRenderError, sitemapEntityBytes, type RenderedSitemapFile } from './sitemap-renderer.js';
 import { SITEMAP_PAGES_TYPE, type SitemapSourceRegistry } from './sitemap-source-registry.js';
 
@@ -349,7 +349,7 @@ export class SitemapBuildService {
     const { channel, origin } = context;
     const builder = new SitemapFileBuilder({ origin, log: this.deps.log, maxBytes: this.maxBytes });
     const input = { salesChannelId: channel.id, origin, defaultLanguage: channel.defaultLanguage, type, listed };
-    for (const entity of await this.deps.pipeline.filter(input, entities)) builder.add(entity);
+    for await (const entity of inTurns(await this.deps.pipeline.filter(input, entities), 200)) builder.add(entity);
     return builder.finish();
   }
 
