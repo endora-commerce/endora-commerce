@@ -127,7 +127,7 @@
   "categoryChannels.moreParents.one": "and {count} more",
   "categoryChannels.moreParents.other": "and {count} more",
   "categoryChannels.firstAssignment.title": "Restrict {channel} to assigned categories?",
-  "categoryChannels.firstAssignment.body": "{channel} has no category assigned yet, so it shows every category. Adding this category restricts {channel} to the assigned categories: every other category disappears from that channel's storefront until it is assigned there too.",
+  "categoryChannels.firstAssignment.body": "The {channel} channel has no category assigned yet, so it shows every category. Adding this category restricts {channel} to the assigned categories: every other category disappears from that channel's storefront until it is assigned there too.",
   "categoryChannels.firstAssignment.confirm": "Add and restrict",
   "settingLabels.sales_channels.storefront_url.name": "Storefront URL",
   "settingLabels.sales_channels.storefront_url.description": "Public base URL of this channel's storefront, used in sitemaps and links. Empty: STOREFRONT_BASE_URL.",
