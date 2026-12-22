@@ -135,6 +135,65 @@ export function readWorkflowJobs(source: string): readonly WorkflowJob[] {
   return jobs;
 }
 
+/** The ids of the jobs one job waits for: `needs: a` or `needs: [a, b]`. */
+export function jobNeeds(job: WorkflowJob): readonly string[] {
+  const value = /^ {4}needs:\s*(.+?)\s*(?:#.*)?$/m.exec(job.body)?.[1];
+  if (value === undefined) {
+    // The block form is not one these files use. Reading it as "waits for
+    // nothing" would shrink every population derived from this.
+    if (/^ {4}needs:/m.test(job.body)) throw new Error(`\`${job.id}\`: unreadable \`needs:\``);
+    return [];
+  }
+  return value
+    .replace(/^\[|\]$/g, '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '');
+}
+
+/**
+ * The jobs a check reports for: the job of that name and everything it waits
+ * for, directly or not, in file order. A required check whose work is done by
+ * other jobs is judged over all of them.
+ */
+export function jobsBehindCheck(jobs: readonly WorkflowJob[], name: string): readonly WorkflowJob[] {
+  const reached = new Set<string>();
+  const visit = (job: WorkflowJob): void => {
+    if (reached.has(job.id)) return;
+    reached.add(job.id);
+    for (const id of jobNeeds(job)) {
+      const needed = jobs.find((candidate) => candidate.id === id);
+      if (needed === undefined) throw new Error(`\`${job.id}\` needs \`${id}\`, which is not a job here`);
+      visit(needed);
+    }
+  };
+  const check = jobs.find((job) => job.name === name);
+  if (check !== undefined) visit(check);
+  return jobs.filter((job) => reached.has(job.id));
+}
+
+/**
+ * Whether a job takes the built packages from a job that built them: it
+ * downloads the `package-dist` artifact, and a job it needs runs the build and
+ * uploads that artifact. A download with no such job behind it is not a supply.
+ */
+export function receivesBuiltPackages(jobs: readonly WorkflowJob[], job: WorkflowJob): boolean {
+  const names = (candidate: WorkflowJob, action: string): boolean =>
+    candidate.uses.some((use) => use.startsWith(`actions/${action}@`)) &&
+    /^\s+name: package-dist\s*$/m.test(candidate.body);
+  return (
+    names(job, 'download-artifact') &&
+    jobNeeds(job).some((id) => {
+      const builder = jobs.find((candidate) => candidate.id === id);
+      return (
+        builder !== undefined &&
+        builder.runLines.includes('pnpm run build:packages') &&
+        names(builder, 'upload-artifact')
+      );
+    })
+  );
+}
+
 /**
  * The lines of a script that invoke this repository's own gate machinery.
  *

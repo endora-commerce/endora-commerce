@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { gateCommands, readWorkflowJobs } from '../../helpers/actions-workflows.js';
+import {
+  gateCommands,
+  jobsBehindCheck,
+  readWorkflowJobs,
+  receivesBuiltPackages,
+} from '../../helpers/actions-workflows.js';
 import { readJobs } from '../../helpers/ci-jobs.js';
 
 /**
@@ -27,7 +32,8 @@ import { readJobs } from '../../helpers/ci-jobs.js';
  * reviewer would update to make a failing run pass. So nothing here enumerates
  * a command. `.gitlab-ci.yml` is the source, `.github/workflows/quality.yml` is
  * the port, and the assertion is that the two are the same set in the same
- * order.
+ * order. Actions spreads a check over several jobs, so its side is the union of
+ * the jobs behind the check (`jobsBehindCheck`).
  *
  * ## How a reader verifies the port, in one chain
  *
@@ -127,10 +133,19 @@ function gitlabGateCommands(name: string): readonly string[] {
   return gateCommands(`${job.beforeScript}\n${job.script}`);
 }
 
+/** Every job that installs runs this, so it is the one line jobs may repeat. */
+const INSTALL = 'pnpm install --frozen-lockfile';
+
+/**
+ * What a floor check runs on Actions: the commands of every job behind it, in
+ * file order. A check may be split over jobs, so the **union** is compared; a
+ * command two of its jobs both run stays twice and fails the comparison.
+ */
 function actionsGateCommands(name: string): readonly string[] {
-  const job = QUALITY_JOBS.find((candidate) => candidate.name === name);
-  if (job === undefined) return [];
-  return gateCommands(job.runLines.join('\n'));
+  const commands = jobsBehindCheck(QUALITY_JOBS, name).flatMap((job) =>
+    gateCommands(job.runLines.join('\n')),
+  );
+  return commands.filter((line, index) => line !== INSTALL || commands.indexOf(line) === index);
 }
 
 describe('the floor parsed a population that looks like both hosts', () => {
@@ -191,7 +206,14 @@ describe('the floor parsed a population that looks like both hosts', () => {
     expect(DOCS_PUBLICATION_JOBS).toHaveLength(2);
     // The shards, the deployment overlays and the per-tree-root organizations run (177).
     expect(BACKEND_SUITE_JOBS).toHaveLength(3);
-    expect(QUALITY_JOBS.map((job) => job.name)).toEqual([...FLOOR]);
+    expect(QUALITY_JOBS.map((job) => job.name)).toEqual(expect.arrayContaining([...FLOOR]));
+    const behindTheFloor = new Set(
+      FLOOR.flatMap((name) => jobsBehindCheck(QUALITY_JOBS, name).map((job) => job.id)),
+    );
+    expect(
+      QUALITY_JOBS.filter((job) => !behindTheFloor.has(job.id)).map((job) => job.name ?? job.id),
+      'a job of `quality.yml` that no floor check waits for can fail without failing a required check',
+    ).toEqual([]);
     expect(PUBLISH_JOBS.map((job) => job.name)).toEqual(['publish:build', 'publish:packages']);
     expect(
       GITLAB_JOBS.map((job) => job.name),
@@ -238,13 +260,13 @@ describe('the ported jobs are given what their scripts need', () => {
    */
   const runsWorkspaceCode = (line: string): boolean => /\bpnpm\s+(--filter\b|-r\b)/.test(line);
 
-  for (const job of [
-    ...QUALITY_JOBS,
-    ...PUBLISH_JOBS,
-    ...TRANCHE_ONE_JOBS,
-    ...DOCS_PUBLICATION_JOBS,
-    ...BACKEND_SUITE_JOBS,
-  ]) {
+  for (const { job, siblings } of [
+    QUALITY_JOBS,
+    PUBLISH_JOBS,
+    TRANCHE_ONE_JOBS,
+    DOCS_PUBLICATION_JOBS,
+    BACKEND_SUITE_JOBS,
+  ].flatMap((siblings) => siblings.map((job) => ({ job, siblings })))) {
     it(`holds for \`${job.name ?? job.id}\``, () => {
       const first = job.runLines.findIndex(runsWorkspaceCode);
       if (first === -1) return;
@@ -261,10 +283,10 @@ describe('the ported jobs are given what their scripts need', () => {
           'and it is what fails on an unrendered package manifest.',
       ).toBe(true);
       // A job may take the built packages from the job that built them rather
-      // than build them itself; `publish:packages` does, so the build never
-      // runs where the publish credential can be read.
-      const receivesBuild =
-        job.body.includes('actions/download-artifact@') && /^\s+name: package-dist\s*$/m.test(job.body);
+      // than build them itself: the jobs of `quality.yml` do, so one run builds
+      // once, and `publish:packages` does, so the build never runs where the
+      // publish credential can be read.
+      const receivesBuild = receivesBuiltPackages(siblings, job);
       expect(
         (build !== -1 && build < first) || receivesBuild,
         `\`${job.name ?? job.id}\` runs a workspace script with no earlier ` +
@@ -365,7 +387,7 @@ describe('the refusals survive the port', () => {
    * look", which is the one thing this estate refuses everywhere.
    */
   it('`release:changeset` still refuses an unresolvable base ref', () => {
-    const job = QUALITY_JOBS.find((candidate) => candidate.name === 'release:changeset')!;
+    const job = QUALITY_JOBS.find((candidate) => candidate.name === 'release:changeset:run')!;
     const refusals = job.runLines.filter((line) =>
       line.includes('refusing to report a pass measured against nothing'),
     );
