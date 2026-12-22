@@ -28,6 +28,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/catalog/categories` | storefront | Zagnieżdżone drzewo kategorii |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
+| `GET /api/v1/catalog/product-count?filter[category]&filter[attr.<key>]` | storefront | Ile produktów ma dla wywołującego lista zawężona tymi samymi `filter[category]` i `filter[attr.<key>]`, wynik sprzed najwyżej pięciu minut: `{ totalItems }`, `null`, gdy nie dało się go policzyć na czas — zob. [Liczba produktów](#product-count) |
 | `GET /api/v1/catalog/sitemap.xml` | roboty wyszukiwarek | Mapa witryny dla SEO |
 | `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId`, `stock` i `filter[attr.<key>]` zawężają listę — zob. *Filtrowanie listy produktów* |
 | `GET /api/v1/admin/catalog/products/:id` | administrator | Szczegóły produktu |
@@ -137,6 +138,57 @@ osobnym zgłoszeniu:
   atrybutów produktu, a liczniki stosują wybór do wartości obowiązujących w kanale sprzedaży.
   Produkt, którego atrybut filtrowalny ma nadpisanie w kanale, może więc być policzony przy
   wartości, dla której lista go nie zwraca, i odwrotnie.
+
+### Liczba produktów {#product-count}
+
+Storefront, który numeruje strony listy, musi wiedzieć, ile jest stron.
+`GET /api/v1/catalog/product-count` odpowiada, ile produktów ma lista dla wywołującego, żeby
+storefront mógł podać odnośnik do ostatniej strony. To osobny odczyt, więc strona listy nigdy na
+niego nie czeka.
+
+| Parametr | Zawęża liczbę do |
+| --- | --- |
+| `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, tak jak pokazuje je lista. Slug, który nie wskazuje aktywnej kategorii, daje `0` |
+| `filter[attr.<key>]=<value>`, powtarzalny | Wybranych wartości, w znaczeniu listy: wartości jednego atrybutu są alternatywami, różne atrybuty muszą pasować wszystkie |
+
+Pozostałe parametry są pomijane. `filter[attr.<key>]` wskazujący atrybut, który nie jest
+filtrowalny, jest odrzucany z `400 FILTER_NOT_ALLOWED`, tak jak odrzuca go lista. Odpowiedź to
+`{ "totalItems": 240 }`:
+
+- **To liczba wywołującego.** Liczy produkty, które wywołujący może zobaczyć w aktywnym kanale
+  sprzedaży i języku, według tych samych reguł co lista. Produkt ograniczony do organizacji jest
+  liczony dla zalogowanego kupującego z tej organizacji i dla nikogo innego. Odpowiedź dla
+  zalogowanego kupującego ma nagłówek `Cache-Control: private, no-store`.
+- **Ma najwyżej pięć minut.** Liczba jest przechowywana przez pięć minut dla każdej listy, kanału
+  sprzedaży, języka i grupy odbiorców. Grupa to gość, zalogowany kupujący albo jedna organizacja
+  wskazana na liście dozwolonych. Nic jej wcześniej nie czyści: po dodaniu lub usunięciu produktów
+  liczba, a z nią ostatnia strona, do której storefront podaje odnośnik, może się różnić od
+  rzeczywistej przez najwyżej pięć minut. Same strony są odczytywane wtedy, gdy ktoś o nie prosi.
+- **`null` oznacza, że nie dało się jej policzyć na czas.** Liczenie ma limit czasu zapytania
+  5 sekund. Gdy go osiągnie, odpowiedź to `{ "totalItems": null }`, a ten wynik jest zapamiętywany
+  na minutę, więc lista nie jest liczona od nowa przy każdym żądaniu. Storefront pokazuje wtedy
+  odnośniki „poprzednia” i „następna” bez numerów stron.
+- **Jest zawsze odczytywana z PostgreSQL**, niezależnie od `CATALOG_SEARCH_BACKEND`.
+
+Jak każdy publiczny odczyt podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`).
+Odczyt opiera się na własnych ograniczeniach: limicie czasu, pięciominutowej pamięci podręcznej i
+minutowym zapamiętaniu liczenia, które się nie skończyło.
+
+**Dla programistów.** Trasa czyta parametry przez `parseListingFilterQuery`, tak jak lista i
+liczniki filtrów. Liczenie przygotowuje `CatalogQueryService.prepareProductCount`. To `count(*)`
+po zawężeniu samej listy, z warunkiem dostępności w postaci złączenia (`joined`,
+`product-availability.sql.ts`), bo czyta każdy pasujący wiersz. `ProductCountCache`
+(`src/backend/services/product-count-cache.ts`) przechowuje wynik w Redis pod
+`b2b:catalog:product-count:v1:<sha-256>`. Skrót jest liczony z kanału, języka, grupy odbiorców,
+posortowanych identyfikatorów kategorii i posortowanych filtrów atrybutów. Równoczesne żądania o
+liczbę, której nie ma w pamięci podręcznej, dzielą w każdym procesie jedno liczenie. Bez Redis albo
+gdy Redis zawodzi, liczba jest liczona przy każdym żądaniu i nic nie jest zapisywane. Organizacja
+dostaje własną liczbę tylko wtedy, gdy wskazuje ją lista dozwolonych w kanale: na produkcie albo w
+ustawieniach produktu dla kanału. Tylko lista dozwolonych pozwala organizacji zobaczyć więcej niż
+dowolny zalogowany kupujący, więc każda inna organizacja dzieli liczbę zalogowanych kupujących.
+Zbiór wskazanych organizacji jest przechowywany dla każdego kanału przez pięć minut pod
+`b2b:catalog:allow-listed-orgs:v1:<channel>`, więc organizacja, którą lista dozwolonych dopiero
+co wskazała, jest do tego czasu liczona jak zalogowany kupujący.
 
 ## Status produktu i archiwizacja
 
