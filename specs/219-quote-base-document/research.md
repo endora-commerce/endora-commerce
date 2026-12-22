@@ -794,3 +794,16 @@ T050's (block C).
 - **Audit caller source**: master records a port caller's `source` in the entry's own `callerSource` column instead of
   in the after state (`withSource` is gone). The create Command's base fields were kept in master's shape; none of our
   Commands put `source` in their state.
+  The base-quote Project link test reads the origin source from `callerSource`, as master's origin-link test does.
+- **Quote document texts** moved to the neutral `src/document/texts.ts` and are read from this module's bundle in any
+  enabled language (`src/backend/document/texts-in.ts`). The *Superseded* status joins `STATUS_KEYS` and the EN/PL
+  bundles as `documentTexts.status.superseded`, so the PDF prints it in an overridden or third language too; a test
+  holds every key the reader asks for to the EN and PL bundles.
+- **CRM trigger reasons** are read from the bundle (`quoteLed.trigger.<code>.reason`); the *Superseded* trigger's
+  label and reason were already there in EN and PL, and the table-equals-bundle test covers it.
+- **No follow needed**: number formatting in the reader's locale (#2604; our screens format no numbers), records named
+  in the request language (the derivation draft names products through the existing `lineNames`, which already takes
+  the request language), line attribute values (the derivation draft copies line snapshots, it does not render
+  attributes), and PDF product links narrowed to what the organisation can open (our PDF goes through the same
+  builder).
+- **Upgrade notes**: our section joins master's `0.117.0` page in EN and PL, with its steps renumbered.
