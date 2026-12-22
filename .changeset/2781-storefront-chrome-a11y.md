@@ -1,5 +1,4 @@
 ---
-"storefront": patch
 ---
 
 The header search field is announced as a combobox: it names the suggestion list
