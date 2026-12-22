@@ -14,7 +14,8 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
-import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
+import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
 import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
@@ -589,6 +590,18 @@ export function registerModule(ctx: ModuleContext): void {
   };
 
   /**
+   * Feature 214, ruling OQ-4a (research R-19) — the redirect-shadow check of a category key write.
+   * `catalog` declares `urlRedirectRuleReadPort` `degrades-without`: presence is decided here, in
+   * front of the resolution — absent, the port is not resolved and no key write asks or warns;
+   * present, a failing read is not caught, so the save fails rather than skipping the warning.
+   */
+  const urlRedirectRules = lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort');
+  const redirectShadowSource: RedirectShadowSource = {
+    isPresent: () => effectiveState.isPresent('url_redirects'),
+    port: () => urlRedirectRules,
+  };
+
+  /**
    * The three names a composition root supplied on this module's behalf until
    * `specs/117-instance-bring-up/` Phase 6 (FR-033).
    *
@@ -957,6 +970,8 @@ export function registerModule(ctx: ModuleContext): void {
             // Read the ruling here rather than re-raising it in review.
             isPageBuilderPresent: () => effectiveState.isPresent('cms'),
             categoryRevalidator: cradle().catalogCategoryRevalidator,
+            // Feature 214, ruling OQ-4a — the admin category saves' redirect-shadow check.
+            redirectShadows: redirectShadowSource,
             copyWarehouseThresholds,
             copySeoProductMeta,
             stockFilter,
@@ -1154,6 +1169,10 @@ export function registerModule(ctx: ModuleContext): void {
             },
             // Feature 172 (FR-041) — which keys are Page Builder content attributes.
             attributes,
+            // Feature 214 — the one category URL-key writer.
+            undefined,
+            // Feature 214, ruling OQ-4a — the categories file warns about keys at a rule's source.
+            redirectShadowSource,
           );
         },
       )
@@ -1345,6 +1364,8 @@ export function registerModule(ctx: ModuleContext): void {
             // Feature 214 — a write that announces two category events posts `catalog:categories`
             // once: catalog's subscribers record the tag inside the write's revalidation scope.
             catalogCategoryRevalidator,
+            // Feature 214, ruling OQ-4a — the URL redirects rules at a key's new address.
+            redirectShadowSource,
           ),
       )
       .singleton(),

@@ -231,8 +231,11 @@ describe('refusal details (admin-api §3)', () => {
   });
 
   it('CATEGORY_URL_KEY_SHADOWS_REDIRECT lists each shadowed address with its rule and effect, no rule target', () => {
-    const shadow = { channelId: C, languageCode: 'en-US', key: 'drills', path: '/en/c/drills', ruleId: R, applies: 'if_not_found' };
+    const shadow = { channelId: C, channelCode: 'retail', languageCode: 'en-US', key: 'drills', path: '/en/c/drills', ruleId: R, applies: 'if_not_found' };
     expect(categoryUrlKeyShadowsRedirectDetailsSchema.safeParse({ shadows: [shadow] }).success).toBe(true);
+    // The channel is named by code: the same path can be shadowed on several channels (review of PR #2834).
+    const { channelCode: _code, ...uncoded } = shadow;
+    expect(categoryUrlKeyShadowsRedirectDetailsSchema.safeParse({ shadows: [uncoded] }).success).toBe(false);
     expect(categoryUrlKeyShadowsRedirectDetailsSchema.safeParse({ shadows: [{ ...shadow, languageCode: null }] }).success).toBe(true);
     expect(categoryUrlKeyShadowsRedirectDetailsSchema.safeParse({ shadows: [{ ...shadow, applies: 'sometimes' }] }).success).toBe(false);
   });

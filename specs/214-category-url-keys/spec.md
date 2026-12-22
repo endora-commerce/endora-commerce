@@ -437,6 +437,11 @@ Channel × language key; request every former address in every language of every
   categories file and the command port MUST write the key and report a warning. A rule that already
   targets the same category is not reported. With URL redirects off or absent, nothing is checked
   and nothing is reported; catalog MUST NOT depend on URL redirects to save a key (ruling OQ-4a).
+  *Review of PR #2834 (T063–T067):* the command port's part is `catalogCategoryCommandPort.setUrlKeys`,
+  whose outcomes carry the warnings. The port's `create` and `update` do not check, because they
+  return nothing that could carry a warning. In the categories file a rule that targets the row's own
+  category is reported too: the file asks once per channel for all its rows, and the port leaves out
+  one target per call.
 - **FR-033**: The implementation MUST NOT reach a release before spec 213's automatic redirects
   (ruling OQ-4b).
 

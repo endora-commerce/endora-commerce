@@ -271,9 +271,18 @@ export function categoriesAdapter(ports: ImportExportPorts): ImportExportAdapter
       // validation living on each side must not weaken it.
       if (errors.length > 0) return { imported: 0, errors };
       const report = await ports.catalogBulkImport.importCategories(rows);
-      // `catalog` names the Global key's column `slug`; a file that spells it `urlKey` reads its own.
-      if (slugColumn === 'slug' || report.fieldErrors === undefined) return report;
-      return { ...report, fieldErrors: report.fieldErrors.map((e) => (e.column === 'slug' ? { ...e, column: slugColumn } : e)) };
+      // `catalog` names the Global key's column `slug`; a file that spells it `urlKey` reads its own,
+      // in its refused cells and in its warnings (a key written at a URL redirects rule's source).
+      if (slugColumn === 'slug' || (report.fieldErrors === undefined && report.warnings === undefined)) return report;
+      return {
+        ...report,
+        ...(report.fieldErrors !== undefined
+          ? { fieldErrors: report.fieldErrors.map((e) => (e.column === 'slug' ? { ...e, column: slugColumn } : e)) }
+          : {}),
+        ...(report.warnings !== undefined
+          ? { warnings: report.warnings.map((w) => (w.column === 'slug' ? { ...w, column: slugColumn } : w)) }
+          : {}),
+      };
     },
   };
 }
