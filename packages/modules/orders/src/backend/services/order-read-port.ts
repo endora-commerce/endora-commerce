@@ -1,16 +1,19 @@
+import { raw, type FilterQuery } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   EntityExtensionReadOptions,
   OrderCustomerContext,
   OrganizationPermissionPort,
   OrderItemRecord,
+  OrderProductPurchase,
   OrderReadPort,
   OrderRecord,
   OrderStatusDefinitionRecord,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
-import { escapeLikePattern } from '@endora-commerce/contracts';
+import { ORDER_STATUS_CANCELLED, escapeLikePattern } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { Order } from '../entities/order.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
@@ -39,6 +42,16 @@ import { isUuidShape } from '@endora-commerce/contracts';
  * `include` nothing is resolved.
  */
 const HOST = 'orders.Order';
+
+/** The bound {@link OrderReadService.listPurchasesOfProductForCustomer} publishes on `limit`. */
+const PURCHASES_LIMIT_MAX = 20;
+
+/**
+ * The payment statuses a purchase counts with (`specs/215-product-reviews/` ruling S2): paid, or
+ * placed on deferred payment terms. `awaiting_payment`, `failed` and `refunded` (the whole order,
+ * terminal) do not.
+ */
+const PURCHASE_PAYMENT_STATUSES: ReadonlyArray<Order['paymentStatus']> = ['paid', 'deferred'];
 
 export class OrderReadService implements OrderReadPort {
   readonly #access: OrderAccessService;
@@ -101,6 +114,71 @@ export class OrderReadService implements OrderReadPort {
     const em = this.emFactory();
     const order = await em.findOne(Order, where);
     return order ? this.#attachOne(toOrderRecord(order), options, em) : null;
+  }
+
+  /**
+   * `specs/215-product-reviews/` §1 (research R-5) — the candidate orders of a verified purchase.
+   *
+   * Two reads. The orders: `findByIdForCustomer`'s `where` from {@link OrderAccessService}, the
+   * cut-off, `orders`' own cancelled status and the two counting payment statuses, and a line of
+   * the product as an `id in (select order_id from order_items where product_id = ?)` semi-join —
+   * driven by the scope's `organization_id` / `placed_by_customer_account_id` index and probing
+   * `order_items_order_id_index`, newest first, at most `limit`. Then that page's lines of the
+   * product, by `order_id`. A variant line carries its parent product's id in `product_id`, so
+   * "the product or any of its variants" is that one column.
+   *
+   * The rule leaves a holder's Organization to the ambient tenant filter, which is what lets a
+   * roll-up login reach its subtree. Under any other ambient scope — a system scope, an admin's —
+   * that filter reaches further than the customer may, so the read is pinned to the customer's own
+   * Organization: never wider than the customer's own request would be.
+   */
+  async listPurchasesOfProductForCustomer(
+    customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
+    productId: string,
+    options: { placedAtOrBefore: Date; limit: number },
+  ): Promise<OrderProductPurchase[]> {
+    const { placedAtOrBefore, limit } = options;
+    if (!Number.isInteger(limit) || limit < 1 || limit > PURCHASES_LIMIT_MAX) {
+      throw new RangeError(`listPurchasesOfProductForCustomer: limit must be an integer from 1 to ${PURCHASES_LIMIT_MAX}, got ${limit}.`);
+    }
+    if (!(placedAtOrBefore instanceof Date) || Number.isNaN(placedAtOrBefore.getTime())) {
+      throw new RangeError('listPurchasesOfProductForCustomer: placedAtOrBefore must be a valid Date.');
+    }
+    if (!isUuidShape(productId)) return [];
+
+    const ambient = getTenantContext();
+    const ownScope = ambient?.actor.kind === 'customer' && ambient.customerAccountId === customer.customerAccountId;
+    const where = await this.#access.scopedWhere(customer, {
+      ...(ownScope ? {} : { organizationId: customer.organizationId }),
+      placedAt: { $lte: placedAtOrBefore },
+      status: { $ne: ORDER_STATUS_CANCELLED },
+      paymentStatus: { $in: [...PURCHASE_PAYMENT_STATUSES] },
+      id: { $in: raw('(select "order_id" from "order_items" where "product_id" = ?)', [productId]) },
+    });
+    const em = this.emFactory();
+    const orders = await em.find(Order, where as FilterQuery<Order>, {
+      fields: ['id', 'placedAt'],
+      orderBy: { placedAt: 'desc', id: 'desc' },
+      limit,
+    });
+    if (orders.length === 0) return [];
+
+    // Lines are `@TransitivelyScoped`: read by the ids of orders the scoped read above returned.
+    const items = await em.find(
+      OrderItem,
+      { orderId: { $in: orders.map((order) => order.id) }, productId },
+      { fields: ['id', 'orderId', 'quantity'], orderBy: { createdAt: 'asc', id: 'asc' } },
+    );
+    const linesByOrder = new Map<string, Array<{ orderItemId: string; quantity: number }>>();
+    for (const item of items) {
+      const list = linesByOrder.get(item.orderId) ?? [];
+      list.push({ orderItemId: item.id, quantity: item.quantity });
+      linesByOrder.set(item.orderId, list);
+    }
+    return orders.flatMap((order) => {
+      const lines = linesByOrder.get(order.id);
+      return lines ? [{ orderId: order.id, placedAt: order.placedAt, lines }] : [];
+    });
   }
 
   async findByIds(
