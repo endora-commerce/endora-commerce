@@ -15,9 +15,9 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
  * - `seo` off: the resolve's 307 and 308 answers, the legacy spelling's 308 included, are unchanged;
  * - `megamenu` off: a key write succeeds and no menu revalidation is posted;
  * - `search` off: `filter[category]` by the Global key still narrows;
- * - `url_redirects` is not composed on this branch (spec 213 lands before 214's integration merge
- *   request); the legacy 308 answers with it absent. Installed-and-off and on are spec 213's
- *   interplay (PR-5, T054) and are asserted there.
+ * - `url_redirects` (composed since spec 213 merged): the legacy 308 answers the same with it on,
+ *   installed-and-off (`deactivated`) and platform-unavailable (T054's remainder of T035). What a
+ *   key change leaves in its rules is `BT/integration/url_redirects/category-url-key-moves.test.ts`.
  */
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
 const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];

@@ -22,15 +22,18 @@ links are named in the guard as Global keys (review N5).
 
 Context: the request's resolved sales channel and language (as `…/products/resolve/:key`); a
 request whose sales channel does not resolve is answered `400 UNKNOWN_SALES_CHANNEL` by the
-platform before the route runs. Until issue #2741 raises Fastify's `maxParamLength`, the route is
-registered as the wildcard `…/resolve/*` so a 160-character key reaches it (plan.md § *Release
-gate*, part 4). `channel` and `language` are cache discriminators (review S5): the
+platform before the route runs. The route is the named parameter `:key`: issue #2741 raised the
+router's `maxParamLength` to 320 UTF-16 code units, so a 160-character key in any script reaches it
+(it was the wildcard `…/resolve/*` until then — plan.md § *Release gate*, part 4); a decoded segment
+longer than 320 code units is refused `414 FST_ERR_MAX_PARAM_LENGTH` by the router before the route.
+`channel` and `language` are cache discriminators (review S5): the
 storefront's Data Cache keys a `fetch` by its URL, so the reference storefront always sends both.
 `channel` must equal the resolved channel's code (case-insensitive), else `400 VALIDATION_FAILED`.
 `language` is the requested tag: L = `resolveScopeLanguage(channel, language ?? Accept-Language)` —
 `en` on an `en-US` channel is `en-US`, a tag the channel does not offer is the channel default; never
 a 400 (re-review N-A). `:key` is decoded once (a
-malformed escape ⇒ 404); over 160 code points ⇒ 404 without a read.
+malformed escape is refused `400 FST_ERR_BAD_URL` by the router, before the route); over 160 code
+points ⇒ 404 without a read.
 
 ```ts
 categoryPagePathsSchema = z.object({

@@ -10066,7 +10066,7 @@
         }
       }
     },
-    "/api/v1/catalog/categories/resolve/*": {
+    "/api/v1/catalog/categories/resolve/{key}": {
       "get": {
         "responses": {
           "200": {

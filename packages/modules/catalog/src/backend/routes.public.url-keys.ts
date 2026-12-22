@@ -68,12 +68,13 @@ export async function registerCatalogUrlKeyPublicRoutes(
    * storefront key names at the request's (channel, language), or where it redirects. The answer
    * holds nothing personal (categories have no audience), so it stays shared-cacheable.
    *
-   * Registered on a wildcard rather than `:key`: the router refuses a parameter longer than 100
-   * characters before any handler runs, and a category key may have 160. The rest of the path is
-   * the key, decoded once; a `/` in it is no key (`/c/<one segment>`).
+   * `:key` is one path segment, decoded once by the router; an encoded `/` in it is no key
+   * (`/c/<one segment>`). The router passes a parameter of up to 320 UTF-16 code units (issue
+   * #2741), so a 160-character key reaches the route in any script; a longer one is answered
+   * `414` before it.
    */
-  app.get<{ Params: { '*': string }; Querystring: Record<string, unknown> }>(
-    '/api/v1/catalog/categories/resolve/*',
+  app.get<{ Params: { key: string }; Querystring: Record<string, unknown> }>(
+    '/api/v1/catalog/categories/resolve/:key',
     async (request) => {
       const ctx = await readContext(request);
       const query = categoryResolveQuerySchema.safeParse(request.query ?? {});
@@ -91,7 +92,7 @@ export async function registerCatalogUrlKeyPublicRoutes(
           { path: 'channel', issue: 'must be the sales channel the request resolved to' },
         ]);
       }
-      return { data: await categoryResolutionService.resolve(request.params['*'] ?? '', ctx, language) };
+      return { data: await categoryResolutionService.resolve(request.params.key, ctx, language) };
     },
   );
 }
