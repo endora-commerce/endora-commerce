@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -33,8 +34,12 @@ import { LocalizedAnchor, useLocalizedPath } from '../lib/i18n/localized-link';
  * Keyboard model: Arrow up/down moves selection; Enter on a selected
  * suggestion navigates to its product (and on no selection, falls
  * through to the form's native submit which lands on `/search?q=…`);
- * Escape closes the popup and returns focus to the input; clicking
+ * Escape closes the popup and leaves focus in the input; clicking
  * outside the component hides the popup.
+ *
+ * Announced as a WAI-ARIA combobox (issue #2781): the input names the
+ * listbox it controls (`aria-controls`) and, while focus stays in the
+ * input, the highlighted suggestion (`aria-activedescendant`).
  */
 
 const DEBOUNCE_MS = 200;
@@ -99,6 +104,8 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
   const [appleKeyboard, setAppleKeyboard] = useState(true);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listboxId = useId();
+  const optionId = (index: number): string => `${listboxId}-option-${index}`;
 
   const minimumQueryLength =
     response?.meta.minimumQueryLength ?? props.initialMinimumQueryLength ?? 3;
@@ -232,7 +239,6 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
     } else if (e.key === 'Escape') {
       setOpen(false);
       setActiveIndex(-1);
-      inputRef.current?.blur();
     }
   }
 
@@ -247,9 +253,14 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
         onFocus={(): void => setOpen(true)}
         onKeyDown={onKeyDown}
         placeholder={props.placeholder}
+        role="combobox"
         aria-label={props.searchActionLabel}
         aria-autocomplete="list"
         aria-expanded={showPopup}
+        aria-controls={listboxId}
+        aria-activedescendant={
+          showPopup && !unavailable && activeIndex >= 0 ? optionId(activeIndex) : undefined
+        }
         autoComplete="off"
       />
       {props.showKeyboardHint ? (
@@ -263,6 +274,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
       {showPopup ? (
         <ul
           className="absolute left-0 right-0 top-full z-50 m-0 mt-1 max-h-[400px] list-none overflow-auto rounded-md border border-line bg-surface py-1 shadow-lg"
+          id={listboxId}
           role="listbox"
           aria-label={props.searchActionLabel}
         >
@@ -275,6 +287,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
               {response?.data.map((p, i) => (
                 <li
                   key={p.id}
+                  id={optionId(i)}
                   role="option"
                   aria-selected={i === activeIndex}
                   className={`text-[13px] ${
