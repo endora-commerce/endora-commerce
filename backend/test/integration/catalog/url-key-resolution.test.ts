@@ -308,15 +308,15 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
   // a key that differs from one only in letter case names that key's product and can collide with
   // no other. It is never served: it answers what its canonical spelling answers, as a redirect.
   it('redirects a case variant of a current key permanently to the effective key at (C, L)', async () => {
-    const p = await insertProduct(k('wrench'));
-    await putKeys(p, { channelKeys: inBoth('pl-PL', k('klucz')) });
+    const p = await insertProduct(k('spanner'));
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('klucz-nasadowy')) });
 
     // The effective key itself, in another case.
-    await expectRedirect(k('wrench').toUpperCase(), c1, 'en-US', k('wrench'));
-    await expectRedirect(k('Klucz'), c1, 'pl-PL', k('klucz'));
-    await expectRedirect(k('Klucz'), c2, 'pl-PL', k('klucz'));
+    await expectRedirect(k('spanner').toUpperCase(), c1, 'en-US', k('spanner'));
+    await expectRedirect(k('Klucz-Nasadowy'), c1, 'pl-PL', k('klucz-nasadowy'));
+    await expectRedirect(k('Klucz-Nasadowy'), c2, 'pl-PL', k('klucz-nasadowy'));
     // The exact spelling is unchanged.
-    await expectServed(k('klucz'), c1, 'pl-PL', p);
+    await expectServed(k('klucz-nasadowy'), c1, 'pl-PL', p);
   });
 
   it('a case variant answers what its canonical spelling answers: a former key 308, another language 307', async () => {
