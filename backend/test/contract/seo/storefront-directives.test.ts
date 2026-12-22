@@ -157,6 +157,23 @@ describe('storefront page directives (220 T014)', () => {
     expect(res.json().error.code).toBe(ERROR_CODES.NOT_FOUND);
   });
 
+  it('404 for a product allowed to one organisation only', async () => {
+    const restrict = (organizationIds: string[]) =>
+      sql(`update products set allowed_organization_ids = ?::jsonb where id = ?`, [JSON.stringify(organizationIds), retailProductId]);
+    await restrict([randomUUID()]);
+    try {
+      const res = await read(retail, 'product', retailProductId, '?language=en-US');
+      expect(res.statusCode, res.body).toBe(404);
+      // Nor is it named as another page's canonical target.
+      const category = await read(retail, 'category', categoryId, '?language=en-US');
+      expect(storefrontPageDirectivesResponseSchema.parse(category.json()).data.canonicalPath).toBeNull();
+      expect(category.body).not.toContain(retailSlug);
+    } finally {
+      await restrict([]);
+    }
+    expect((await read(retail, 'product', retailProductId, '?language=en-US')).statusCode).toBe(200);
+  });
+
   it('404 for a CMS page while cms is off, 200 again once it is back', async () => {
     await withModuleOff('cms', 'deactivated', async () => {
       const res = await read(retail, 'cms_page', cmsPageId, '?language=en-US');
@@ -165,8 +182,7 @@ describe('storefront page directives (220 T014)', () => {
     expect((await read(retail, 'cms_page', cmsPageId, '?language=en-US')).statusCode).toBe(200);
   });
 
-  // The contract asks for `salesChannelAccess: 'open'`; held back pending a ruling, the route keeps
-  // the channel's access rule, as the meta read does: a closed store's pages are not public.
+  // As the meta read does: a closed store's pages, and the addresses their overrides name, are not public.
   it("keeps the channel's access rule: a closed channel refuses an anonymous read", async () => {
     await setChannelAnonymousAccess(h, retail.code, false);
     try {
