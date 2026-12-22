@@ -426,7 +426,7 @@ export async function registerSeoRoutes(
   // a channel = Channel, both = Channel × language; a language alone, a channel the product is
   // not sold in or a language the channel does not offer is `422`. `scoped` is each field's view
   // at that scope; `resolved` is what the storefront would show there, the derived value filling
-  // what no row holds.
+  // what no row holds; `directives` (spec 220) is the page directives' views and status there.
   app.get<{ Params: { entityId: string } }>(
     '/api/v1/admin/seo/meta/product/:entityId',
     { preHandler: requireAdmin('catalog:read') },
@@ -449,7 +449,10 @@ export async function registerSeoRoutes(
         channelId: scope.level === 'global' ? null : scope.channelId,
         locale: scope.level === 'channel_language' ? scope.languageCode : null,
       });
-      return { data: { scope, scoped, resolved, sources } };
+      // Spec 220 (`directives-api.md` §3) — the page directives at the scope and their state on the
+      // scope's channel(s); an additive member.
+      const directives = await metaResolver.readDirectivesScoped(entityId, scope);
+      return { data: { scope, scoped, resolved, sources, directives } };
     },
   );
 

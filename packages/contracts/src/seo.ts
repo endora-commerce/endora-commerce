@@ -4,6 +4,7 @@ import { SalesChannelCodeSchema } from './sales-channels.js';
 import type { ScopeRef, ScopedSource, SeoProductDirectiveField, SeoProductMetaField } from './product-scope-model.js';
 import type { ScopedFieldView } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
+import type { SeoDirectiveStatus } from './seo-page-directives.js';
 import { scopeRequestSchema } from './product-scopes.js';
 import {
   SITEMAP_FILE_NAME_RE,
@@ -651,6 +652,13 @@ export interface SeoProductMetaPort {
   /** Admin: each field's view at one scope; an invalid scope → `422 SCOPE_INVALID`, never an empty view. */
   readScoped(productId: string, scope: ScopeRef): Promise<Record<SeoProductMetaField, ScopedFieldView<string>>>;
   /**
+   * Spec 220 (`contracts/directives-api.md` §3) — the page directives at one scope: each field's view
+   * (the canonical as its §1 cell) and the canonical override's state on the scope's channel(s) —
+   * every active channel serving the product at Global, the channel's languages at Channel, the one
+   * language at Channel × language. An invalid scope → `422 SCOPE_INVALID`, as {@link readScoped}.
+   */
+  readDirectivesScoped(productId: string, scope: ScopeRef): Promise<SeoProductDirectivesScoped>;
+  /**
    * Overview: every scope holding a product row, with the metadata fields it holds and (spec 220) the
    * page directives it holds — a list of its own, so `fields` keeps its element type.
    */
@@ -664,6 +672,12 @@ export interface SeoProductMetaPort {
  * the page directives.
  */
 export type SeoProductWritableField = SeoProductMetaField | SeoProductDirectiveField;
+
+/** Spec 220 — {@link SeoProductMetaPort.readDirectivesScoped}'s answer, as the product SEO read carries it. */
+export interface SeoProductDirectivesScoped {
+  scoped: Record<SeoProductDirectiveField, ScopedFieldView<string>>;
+  status: SeoDirectiveStatus[];
+}
 
 /** A field's own value at a scope for an audit before-state: a text, an empty override, or none. */
 export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inherited: true };

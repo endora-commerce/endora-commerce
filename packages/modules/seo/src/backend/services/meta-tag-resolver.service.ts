@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   channelLanguageNamed,
+  channelUrlLanguages,
   formatSeoCanonicalOverride,
   parseSeoCanonicalOverride,
   requestScopeLanguage,
@@ -26,6 +27,7 @@ import type {
   ResolvedMeta,
   SeoEntityType,
   SeoProductDirectiveField,
+  SeoProductDirectivesScoped,
   SeoProductMetaField,
   SeoProductMetaPort,
   SeoProductMetaSource,
@@ -541,6 +543,59 @@ export class MetaTagResolverService implements SeoProductMetaPort {
       out[field] = { ...resolved, levels: ['G', 'C', 'CL'], supportedHere: true, required: false };
     }
     return out;
+  }
+
+  /**
+   * Spec 220 (`contracts/directives-api.md` §3) — the product's page directives at one scope: each
+   * field's view along C×L → C → G (the canonical as its §1 cell), and the canonical override's state
+   * on every channel × language the scope covers that serves the product. No status without the
+   * directive dependencies (a hand-built service).
+   */
+  async readDirectivesScoped(productId: string, scope: ScopeRef): Promise<SeoProductDirectivesScoped> {
+    if (scope.level !== 'global') {
+      await this.#checkScope({
+        entityType: 'product',
+        entityId: productId,
+        channelId: scope.channelId,
+        locale: scope.level === 'channel_language' ? scope.languageCode : null,
+      });
+    }
+    const rows = await this.emFactory().find(SeoMetaOverride, { entityType: 'product', entityId: productId });
+    const cellOf: Record<SeoProductDirectiveField, (row: SeoMetaOverride) => string | null> = {
+      robots: (row) => row.robots ?? null,
+      canonical: (row) => canonicalCellOf(row),
+    };
+    const global = rows.find((r) => (r.salesChannelId ?? null) === null && (r.locale ?? null) === null);
+    const scoped = {} as Record<SeoProductDirectiveField, ScopedFieldView<string>>;
+    for (const field of ['robots', 'canonical'] as const) {
+      const scopedRows: ScopedRow<string>[] = rows.flatMap((r) => {
+        const value = r.salesChannelId == null ? null : cellOf[field](r);
+        return value === null ? [] : [{ channelId: r.salesChannelId!, languageCode: r.locale ?? null, value: { kind: 'value' as const, value } }];
+      });
+      const resolved = resolveScoped<string>({
+        global: global ? cellOf[field](global) : null,
+        rows: scopedRows,
+        scope,
+        levels: ['G', 'C', 'CL'],
+      });
+      scoped[field] = { ...resolved, levels: ['G', 'C', 'CL'], supportedHere: true, required: false };
+    }
+    return { scoped, status: await this.#productDirectiveStatus(productId, scope) };
+  }
+
+  async #productDirectiveStatus(productId: string, scope: ScopeRef): Promise<SeoDirectiveStatus[]> {
+    if (!this.directives) return [];
+    const page = { entityType: 'product' as const, entityId: productId };
+    const status: SeoDirectiveStatus[] = [];
+    for (const channel of await this.directives.activeChannels()) {
+      if (scope.level !== 'global' && channel.id !== scope.channelId) continue;
+      const languages =
+        scope.level === 'channel_language' ? [scope.languageCode] : channelUrlLanguages(channel).map((language) => language.languageCode);
+      const served: string[] = [];
+      for (const language of languages) if (await this.directives.resolver.servedIn(page, channel, language)) served.push(language);
+      if (served.length > 0) status.push(...(await this.directives.resolver.status(page, channel, served)));
+    }
+    return status;
   }
 
   async listScopesForProduct(productId: string): Promise<
