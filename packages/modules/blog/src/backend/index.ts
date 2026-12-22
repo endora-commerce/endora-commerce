@@ -15,6 +15,7 @@ import type {
   PermissionReadPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { EventBus } from '@endora-commerce/platform/events';
 import type {
   ModuleContext,
   RequireAdminFactory,
@@ -26,6 +27,7 @@ import {
 } from '@endora-commerce/platform/kernel';
 
 import { BlogCacheService } from './services/blog-cache.js';
+import { createBlogContentChanged } from './services/blog-content-events.js';
 import {
   BlogSettingsResolver,
   type SettingsServicePort,
@@ -109,6 +111,8 @@ export interface BlogCradle {
   readonly dictionaryValidator: DictionaryValidator | undefined;
   /** Platform-owned: the audited write path (Constitution XIII). */
   readonly commandBus: CommandBus;
+  /** Platform-owned: where `blog.content_changed.v1` is published (spec 217). */
+  readonly eventBus: EventBus;
   /**
    * Owned by `cms`: the first segments other modules serve, which a page slug may
    * not take (feature 171). An ungated contribution registry.
@@ -129,6 +133,9 @@ export interface BlogCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // Spec 217 — every committed write that changes what the storefront blog shows says so on the bus.
+  const contentChanged = createBlogContentChanged(() => ctx.cradle<BlogCradle>().eventBus);
+
   ctx.di.register({
     // Singletons, matching what the composition root constructed once at boot.
     // They take `emFactory` rather than an `EntityManager`, so a single
@@ -167,6 +174,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Feature 166 (FR-006) — a main image the caller may not see is not linked.
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
             blogAuthors,
+            contentChanged,
           ),
       )
       .singleton(),
@@ -180,6 +188,7 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<DictionaryValidator>(ctx, 'dictionaryValidator'),
             // Feature 166 (FR-006) — a main image the caller may not see is not linked.
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            contentChanged,
           ),
       )
       .singleton(),
@@ -222,6 +231,8 @@ export function registerModule(ctx: ModuleContext): void {
               prefixFor(await blogSettingsResolver.getResolved(salesChannelId), languageCode),
             invalidate: async () => {
               await blogCacheService?.invalidateAll();
+              // A key is the entity's address on each of its channels.
+              await contentChanged(null);
             },
           }),
       )
@@ -286,6 +297,7 @@ export function registerModule(ctx: ModuleContext): void {
       else await blogUrlPrefixService.syncChannels(event?.salesChannelIds ?? []);
     }
     await blogCacheService?.invalidateAll();
+    await contentChanged(event?.globalValueUpdated ? null : (event?.salesChannelIds ?? []));
   });
 
   /**
