@@ -123,6 +123,7 @@ const isPolled = (row: SitemapChannelStatus): boolean => row.state === 'queued' 
 export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode {
   const pollMs = props.pollMs ?? SITEMAP_POLL_MS;
   const t = useTranslation('seo');
+  const { language } = useTranslationContext();
   const [rows, setRows] = useState<SitemapChannelStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -205,8 +206,8 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
           showStatus(
             t('sitemap.rebuilt', {
               channel: row.salesChannelName,
-              count: (res.data.urlCount ?? 0).toLocaleString(),
-              size: formatBytes(res.data.byteSize ?? 0),
+              count: (res.data.urlCount ?? 0).toLocaleString(language),
+              size: formatBytes(res.data.byteSize ?? 0, language),
             }),
           );
           await load();
@@ -214,7 +215,7 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
           setError(err instanceof ApiError ? err.envelope.error.message : t('sitemap.error.rebuild'));
         }
       }),
-    [withBusy, showStatus, load, t],
+    [withBusy, showStatus, load, t, language],
   );
 
   const preview = useCallback(
@@ -399,7 +400,7 @@ function SitemapChannelRows(props: {
         <TableCell>{row.generatedAt ? formatDateTime(row.generatedAt, language) : '—'}</TableCell>
         <TableCell className="text-right">{row.fileCount.toLocaleString(language)}</TableCell>
         <TableCell className="text-right">{row.urlCount === null ? '—' : row.urlCount.toLocaleString(language)}</TableCell>
-        <TableCell className="text-right">{row.byteSize === null ? '—' : formatBytes(row.byteSize)}</TableCell>
+        <TableCell className="text-right">{row.byteSize === null ? '—' : formatBytes(row.byteSize, language)}</TableCell>
         <TableCell className="text-right">
           <div className="flex flex-wrap justify-end gap-2">
             <Button size="sm" variant="outline" disabled={busy} onClick={(): void => void props.onRebuild(row)}>
@@ -647,7 +648,7 @@ function SitemapFiles(props: {
             </TableCell>
             <TableCell>{sitemapTypeLabels.label(t, file.type)}</TableCell>
             <TableCell className="text-right">{file.urlCount.toLocaleString(language)}</TableCell>
-            <TableCell className="text-right">{formatBytes(file.byteSize)}</TableCell>
+            <TableCell className="text-right">{formatBytes(file.byteSize, language)}</TableCell>
             <TableCell>{formatDateTime(file.lastModified, language)}</TableCell>
             <TableCell className="text-right">
               <div className="flex justify-end gap-2">
@@ -776,9 +777,11 @@ function EntityPicker(props: {
   }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+/** A size in binary units, with the language's decimal separator. */
+function formatBytes(bytes: number, language: string): string {
+  const one = (value: number): string => value.toLocaleString(language, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+  if (bytes < 1024) return `${bytes.toLocaleString(language)} B`;
+  if (bytes < 1024 * 1024) return `${one(bytes / 1024)} KiB`;
+  return `${one(bytes / (1024 * 1024))} MiB`;
 }
 export default SeoPage;
