@@ -380,7 +380,8 @@ export function registerModule(ctx: ModuleContext): void {
   /**
    * Spec 220 PR-1p — a canonical target changed at its owner (address, availability, deletion): drop
    * the storefront's cached directives of every page naming it by identity, found through the reverse
-   * lookup on the target index. The events are the owners' own; with an owner off none arrives.
+   * lookup on the target index. The events are the owners' own; with an owner off none arrives. A
+   * product event naming `seo` is announced as the product's own directive change instead.
    */
   for (const event of Object.keys(DIRECTIVE_TARGET_CHANGE_EVENTS)) {
     ctx.subscribe(
@@ -396,6 +397,7 @@ export function registerModule(ctx: ModuleContext): void {
               { fields: ['entityType', 'entityId'] },
             ),
         revalidator: () => ctx.cradle<SeoCradle>().seoStorefrontRevalidator,
+        announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
       }),
     );
   }

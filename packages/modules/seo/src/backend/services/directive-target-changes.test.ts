@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CMS_CONTENT_CHANGED_EVENT, SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS, type SeoEntityType } from '@endora-commerce/contracts';
+import { CMS_CONTENT_CHANGED_EVENT, SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS, type SeoEntityType, type SeoPageDirectivesChangedEvent } from '@endora-commerce/contracts';
 import { DIRECTIVE_TARGET_CHANGE_EVENTS, directiveTargetChangedHandler } from './directive-target-changes.js';
 
 /**
@@ -15,18 +15,20 @@ const P2 = '00000000-0000-4000-8000-000000000002';
 const NAMER = '00000000-0000-4000-8000-0000000000aa';
 const envelope = { eventId: 'e-1', occurredAt: '2026-12-22T00:00:00.000Z' };
 
-function harness() {
+function harness(names: Array<{ entityType: SeoEntityType; entityId: string }> = [{ entityType: 'product', entityId: NAMER }]) {
+  const announced: SeoPageDirectivesChangedEvent[] = [];
   const asked: Array<{ entityType: SeoEntityType; ids: readonly string[] | '*' }> = [];
   const revalidated: string[][] = [];
   const handle = (event: string) =>
     directiveTargetChangedHandler(event, {
       namers: async (entityType, ids) => {
         asked.push({ entityType, ids });
-        return [{ entityType: 'product', entityId: NAMER }];
+        return names;
       },
+      announce: (event) => void announced.push(event),
       revalidator: () => ({ revalidate: async (tags) => void revalidated.push(tags) }),
     });
-  return { asked, revalidated, handle };
+  return { asked, announced, revalidated, handle };
 }
 
 describe('directive target changes (220 PR-1p)', () => {
@@ -47,6 +49,27 @@ describe('directive target changes (220 PR-1p)', () => {
     await h.handle('product.updated.v1')({ ...envelope, productId: P1, changedFields: ['urlKeys'] });
     expect(h.asked).toEqual([{ entityType: 'product', ids: [P1] }]);
     expect(h.revalidated).toEqual([[SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('product', NAMER)]]);
+  });
+
+  it("a product's own SEO change is announced for it and every page naming it (directives-api.md §5)", async () => {
+    const h = harness();
+    await h.handle('product.updated.v1')({ ...envelope, productId: P1, changedFields: ['seo', 'urlKeys'] });
+    expect(h.announced).toHaveLength(1);
+    expect(h.announced[0]).toMatchObject({
+      targets: [
+        { entityType: 'product', entityId: P1 },
+        { entityType: 'product', entityId: NAMER },
+      ],
+      salesChannelIds: null,
+    });
+    // The announcement's own subscriber drops the cache; it is not dropped twice.
+    expect(h.revalidated).toEqual([]);
+  });
+
+  it("a product's own SEO change is announced when no page names it", async () => {
+    const h = harness([]);
+    await h.handle('product.updated.v1')({ ...envelope, productId: P1, changedFields: ['seo'] });
+    expect(h.announced[0]?.targets).toEqual([{ entityType: 'product', entityId: P1 }]);
   });
 
   it('a category key change and a category deletion name the category', async () => {
@@ -74,6 +97,7 @@ describe('directive target changes (220 PR-1p)', () => {
     const revalidated: string[][] = [];
     await directiveTargetChangedHandler('product.deleted.v1', {
       namers: async () => [],
+      announce: () => undefined,
       revalidator: () => ({ revalidate: async (tags) => void revalidated.push(tags) }),
     })({ ...envelope, productId: P1 });
     expect(revalidated).toEqual([]);

@@ -215,7 +215,7 @@ export const SEO_PAGE_DIRECTIVES_CHANGED_EVENT = 'seo.page_directives.changed';
 
 - Emitted after commit by `seo_meta_override.upsert` / `.delete` when `robots` or `canonical` changed
   (category / CMS page), and by `seo`'s existing `product.updated.v1` subscriber
-  (`packages/modules/seo/src/backend/index.ts`) when the event's `changedFields` contains `seo` — it
+  (`packages/modules/seo/src/backend/services/directive-target-changes.ts`) when the event's `changedFields` contains `seo` — it
   cannot tell which SEO field moved, so it treats every such save as a directive change of that product
   (one cache drop and one sitemap mark; cheap). Never emitted by `catalog`.
 - `targets` = the written page **plus every page whose stored canonical names it by identity** (reverse
