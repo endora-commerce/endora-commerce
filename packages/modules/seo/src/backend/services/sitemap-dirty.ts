@@ -22,7 +22,7 @@ export const SITEMAP_WHOLE_TYPE = '*';
 const PAGE = 1_000;
 /**
  * Ids held in memory for one type and one set of channels while Redis is slow. Above it the whole
- * type is marked instead: one part render each is cheaper than an unbounded set.
+ * type is marked instead, so memory stays bounded.
  */
 export const SITEMAP_COLLECTED_IDS_LIMIT = 10_000;
 
