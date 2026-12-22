@@ -1293,7 +1293,8 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
   przez ten port. `listPurchasesOfProductForCustomer` zwraca zamówienia jednego produktu, które
   klient może odczytać — nieanulowane, ze statusem płatności `paid` lub `deferred`, złożone nie później
   niż w podanym momencie, od najnowszych, najwyżej 20 — każde z jego pozycjami tego produktu, łącznie
-  z pozycjami wariantów.
+  z pozycjami wariantów. Z opcją `includeRefunded` zwraca też zamówienia zrefundowane w całości,
+  oznaczone jako `refunded`.
 - **Panele na ekranie zamówienia** — strefa panelu administracyjnego `order.detail.after` jest
   osadzona raz, na końcu ekranu zamówienia, pod jego zakładkami, i przekazuje wkładowi
   `{ orderId }`. Moduł dodaje panel, deklarując `zoneComponent('order.detail.after', …)` we

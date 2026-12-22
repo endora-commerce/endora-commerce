@@ -1389,7 +1389,9 @@ sent (best effort).
   and `returns` reach it through that port. `listPurchasesOfProductForCustomer`
   answers the orders of one product the customer may read — not cancelled,
   `paid` or `deferred`, placed no later than a given time, newest first, at most
-  20 — each with its lines of that product, a variant's included.
+  20 — each with its lines of that product, a variant's included. With
+  `includeRefunded` it also answers orders refunded as a whole, marked
+  `refunded`.
 - **Panels on the order screen** — the admin zone `order.detail.after` is
   mounted once at the end of an order's screen, below its tabs, and hands a
   contribution `{ orderId }`. A module adds a panel by declaring

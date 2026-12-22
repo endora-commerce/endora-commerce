@@ -63,8 +63,9 @@ its variants) that:
 - was not cancelled, not refunded as a whole and not returned in full.
 
 An order awaiting payment or whose payment failed does not count. A partial return keeps the marker,
-and so does a complaint settled with money while the customer kept the goods: only a full return or
-a full refund means the customer does not have the product.
+and so does a complaint settled with money, in part or in full: that customer bought and used the
+product. It makes no difference whether the money went back by bank transfer or through a payment
+gateway. An order refunded in full without a complaint does not count.
 
 The purchase is checked again at every edit, in both directions: a review can gain the marker or
 lose it. While the **Returns** module is not present nothing counts as returned, so the marker

@@ -61,8 +61,9 @@ wariantów), które:
 - nie zostało anulowane, zwrócone w całości ani w całości zrefundowane.
 
 Zamówienie oczekujące na płatność albo z nieudaną płatnością się nie liczy. Częściowy zwrot zachowuje
-oznaczenie, podobnie jak reklamacja rozliczona pieniędzmi, gdy klient zatrzymał towar: tylko pełny
-zwrot albo pełna refundacja oznaczają, że klient nie ma produktu.
+oznaczenie, podobnie jak reklamacja rozliczona pieniędzmi, w części albo w całości: ten klient kupił
+produkt i go używał. Nie ma znaczenia, czy pieniądze wróciły przelewem, czy przez bramkę płatniczą.
+Zamówienie zrefundowane w całości bez reklamacji się nie liczy.
 
 Zakup jest sprawdzany ponownie przy każdej zmianie, w obu kierunkach: opinia może zyskać oznaczenie
 albo je stracić. Gdy moduł **Zwroty** nie jest obecny, nic nie liczy się jako zwrócone, więc
