@@ -102,7 +102,7 @@ describe('built-in sitemap sources (217)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    registry = h.container.resolve('seoSitemapSourceRegistry');
+    registry = h.container.resolve('seoSitemapSourceRegistry') as typeof registry;
     for (const id of [X, Y, empty]) {
       await sql(
         `insert into sales_channels (id, code, name, default_language, languages, prefix_default_language, currencies, default_currency, active, created_at, updated_at)
@@ -114,6 +114,10 @@ describe('built-in sitemap sources (217)', () => {
   afterAll(async () => {
     if (!h) return;
     await teardownBackendServer(h);
+  });
+
+  it('names the SEO entity type whose page directives apply to each (spec 220)', () => {
+    expect(['products', 'categories', 'cms'].map((type) => registry.get(type)?.seoEntityType)).toEqual(['product', 'category', 'cms_page']);
   });
 
   describe('products', () => {

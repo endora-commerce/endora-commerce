@@ -1,0 +1,579 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { createSitemapChangeRelay, type SitemapEntity, type SitemapSource } from '@endora-commerce/contracts';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { SitemapBuildService } from '../../../../packages/modules/seo/src/backend/services/sitemap-build.service.js';
+import { SitemapChannels } from '../../../../packages/modules/seo/src/backend/services/sitemap-channels.js';
+import {
+  SitemapLeaseLostError,
+  fencedStateUpdate,
+  fencedWrite,
+  takeSitemapToken,
+} from '../../../../packages/modules/seo/src/backend/services/sitemap-fence.js';
+import type { SitemapLeaseStore } from '../../../../packages/modules/seo/src/backend/services/sitemap-lease.js';
+import { SitemapPipeline } from '../../../../packages/modules/seo/src/backend/services/sitemap-pipeline.js';
+import { SitemapSourceRegistry } from '../../../../packages/modules/seo/src/backend/services/sitemap-source-registry.js';
+import { SitemapWork, type SitemapWorkDeps } from '../../../../packages/modules/seo/src/backend/services/sitemap-work.js';
+
+/**
+ * `specs/217-sitemap-index/` T017, T017b, T019a, T020 — the builder and its work loop over a real
+ * PostgreSQL, with fixture sources: a generation is served whole or not at all, a refresh writes only
+ * what changed, a module that is off keeps its files, and a holder that lost the channel writes nothing.
+ */
+
+type Presence = 'present' | 'off' | 'absent';
+const DAY = new Date('2026-01-02T03:04:05Z');
+const ORIGIN = 'https://shop.test';
+
+describe('the sitemap builder and its work loop (217)', () => {
+  let h: BackendServerHandle;
+  let channelId: string;
+  let presence: Record<string, Presence>;
+  let registry: SitemapSourceRegistry;
+  let redirected: Set<string>;
+  let redirectCalls: string[][];
+  let log: { info: Mock<PlatformLogger['info']>; warn: Mock<PlatformLogger['warn']>; error: Mock<PlatformLogger['error']> };
+  let settings: Record<string, unknown>;
+  const channels: string[] = [];
+
+  const sql = async <T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> =>
+    (await h.em().getConnection().execute(text, params)) as T[];
+  const state = async (id = channelId) => (await sql<Record<string, never>>(`select * from sitemap_channel_state where sales_channel_id = ?`, [id]))[0] as unknown as Record<string, any>;
+  const files = (id = channelId) =>
+    sql<Record<string, any>>(
+      `select f.*, f.content_changed_at::text as changed, f.xmin::text as version from sitemap_file f
+         join sitemap_channel_state s on s.sales_channel_id = f.sales_channel_id and s.served_generation = f.generation
+        where f.sales_channel_id = ? order by type, part`,
+      [id],
+    );
+  const locs = async () => (await files()).flatMap((f) => [...String(f['payload']).matchAll(/<loc>https:\/\/shop\.test([^<]*)<\/loc>/g)].map((m) => m[1]!));
+
+  const entity = (key: string, over: Partial<SitemapEntity> = {}): SitemapEntity => ({
+    key,
+    entityId: key,
+    entries: [
+      { languageCode: 'pl-PL', path: `/w/${key}`, logicalPath: `/w/${key}`, lastModified: DAY },
+      { languageCode: 'en-US', path: `/en/w/${key}`, logicalPath: `/w/${key}`, lastModified: DAY },
+    ],
+    xDefaultPath: `/w/${key}`,
+    ...over,
+  });
+  /** A source over a mutable list, which filters nothing: the pipeline must. */
+  const source = (type: string, contributorModuleId: string, entities: SitemapEntity[], onList?: () => Promise<void>): SitemapSource => ({
+    ...createSitemapChangeRelay(),
+    type,
+    contributorModuleId,
+    async list(_channel, range, limit) {
+      await onList?.();
+      const all = [...entities].sort((a, b) => (a.key < b.key ? -1 : 1));
+      const rows = all.filter((e) => (range.after === null || e.key > range.after) && (range.before === null || e.key < range.before)).slice(0, limit);
+      return { entities: rows, next: rows.length < limit ? null : rows[rows.length - 1]!.key };
+    },
+  });
+  const isPresent = (id: string) => (presence[id] ?? 'absent') === 'present';
+  const newRegistry = () => new SitemapSourceRegistry({ isPresent, onChange: () => undefined, log });
+
+  const make = (over: Partial<SitemapWorkDeps> = {}, target = 4, reg = registry) => {
+    const emFactory = () => h.em().fork();
+    const pipeline = new SitemapPipeline({
+      redirectFilter: async (_channel, entries) => {
+        redirectCalls.push(entries.map((e) => e.address.rawPath));
+        return entries.filter((e) => !redirected.has(e.address.rawPath));
+      },
+      indexability: async (_channel, entries) => entries.map((e) => !e.path.includes('unlisted')),
+      log,
+    });
+    const build = new SitemapBuildService({ emFactory, registry: reg, pipeline, presenceOf: (id) => presence[id] ?? 'absent', log, targetUrls: target, pageSize: 3 });
+    const read = async (code: string) => {
+      const value = settings[code];
+      if (value instanceof Error) throw value;
+      return value as never;
+    };
+    const sitemapChannels = new SitemapChannels({
+      emFactory,
+      address: {
+        resolve: async () =>
+          settings['origin'] === null ? { url: 'http://localhost:3000', source: 'fallback' as const } : { url: String(settings['origin']), source: 'setting' as const },
+      },
+      settings: { get: read },
+      log,
+    });
+    return { build, pipeline, channels: sitemapChannels, work: new SitemapWork({ emFactory, channels: sitemapChannels, build, lease: null, staleAfterMs: 0, log, wake: () => undefined, ...over }) };
+  };
+
+  const newChannel = async (): Promise<string> => {
+    const id = randomUUID();
+    await sql(
+      `insert into sales_channels (id, code, name, default_language, languages, prefix_default_language, currencies, default_currency, active, created_at, updated_at)
+       values (?, ?, '{"en-US":"217 build"}'::jsonb, 'pl-PL', '["pl-PL","en-US"]'::jsonb, false, '["PLN"]'::jsonb, 'PLN', true, now(), now())`,
+      [id, `smb-${id.slice(0, 8)}`],
+    );
+    channels.push(id);
+    return id;
+  };
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+  });
+  afterAll(async () => {
+    if (h) await teardownBackendServer(h);
+  });
+  beforeEach(async () => {
+    channelId = await newChannel();
+    presence = { widgets: 'present', gadgets: 'present' };
+    log = { info: vi.fn<PlatformLogger['info']>(), warn: vi.fn<PlatformLogger['warn']>(), error: vi.fn<PlatformLogger['error']>() };
+    registry = newRegistry();
+    redirected = new Set();
+    redirectCalls = [];
+    settings = { origin: ORIGIN, 'seo.default_robots': 'INDEX, FOLLOW' };
+  });
+  afterEach(async () => {
+    for (const id of channels.splice(0)) await sql(`delete from sales_channels where id = ?`, [id]);
+  });
+
+  describe('a new generation', () => {
+    it('cuts parts at the target, keeps an entity in one file, and serves them all at once', async () => {
+      registry.register(source('widgets', 'widgets', ['a', 'b', 'c', 'd', 'e'].map((k) => entity(k))));
+      registry.register(source('empty', 'gadgets', []));
+      const { work } = make();
+      expect(await work.runChannel(channelId)).toBe('built');
+      const rows = await files();
+      expect(rows.map((r) => [r['type'], r['part'], r['first_key'], r['url_count'], r['contributor_module_id']])).toEqual([
+        ['widgets', 1, '', 4, 'widgets'],
+        ['widgets', 2, 'c', 4, 'widgets'],
+        ['widgets', 3, 'e', 2, 'widgets'],
+      ]);
+      expect(await state()).toMatchObject({ served_generation: 1, generation_seq: 1, building_generation: null, status: 'idle', origin: ORIGIN, origin_source: 'setting' });
+      expect((await state())['scope_signature']).toMatch(/^[0-9a-f]{64}$/);
+      expect(rows[0]!['payload']).toContain('<lastmod>2026-01-02T03:04:05Z</lastmod>');
+    });
+
+    it('retires the previous generation for 300 s and changes no file time over unchanged data', async () => {
+      registry.register(source('widgets', 'widgets', ['a', 'b', 'c'].map((k) => entity(k))));
+      const { work } = make();
+      await work.runChannel(channelId);
+      const before = await files();
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('built');
+      const s = await state();
+      expect(s).toMatchObject({ served_generation: 2, retired_generation: 1 });
+      expect((new Date(s['retired_until']).getTime() - new Date(s['last_built_at']).getTime()) / 1000).toBe(300);
+      const after = await files();
+      expect(after.map((r) => [r['payload'], r['changed']])).toEqual(before.map((r) => [r['payload'], r['changed']]));
+      // Its rows go with the first holder after it expires.
+      await sql(`update sitemap_channel_state set retired_until = now() - interval '1 second' where sales_channel_id = ?`, [channelId]);
+      await work.runChannel(channelId);
+      expect((await sql(`select distinct generation from sitemap_file where sales_channel_id = ?`, [channelId])).map((r) => r['generation'])).toEqual([2]);
+    });
+
+    it('keeps serving the previous one when a build fails, and records why', async () => {
+      const list = [entity('a')];
+      let broken = false;
+      registry.register(source('widgets', 'widgets', list, async () => {
+        if (broken) throw new Error('select secret from table');
+      }));
+      const { work } = make();
+      await work.runChannel(channelId);
+      broken = true;
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('failed');
+      const s = await state();
+      expect(s).toMatchObject({ served_generation: 1, building_generation: null, status: 'failed', last_failure_code: 'error' });
+      expect(s['last_error']).not.toContain('secret');
+      expect(await sql(`select 1 from sitemap_file where sales_channel_id = ? and generation = 2`, [channelId])).toEqual([]);
+      broken = false;
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('built');
+      expect(await state()).toMatchObject({ served_generation: 3, status: 'idle', last_failure_code: null, last_error: null });
+    });
+  });
+
+  describe('a type whose module is off, gone or silent', () => {
+    const build = async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      registry.register(source('gadgets', 'gadgets', [entity('g')]));
+      const made = make();
+      await made.work.runChannel(channelId);
+      return made;
+    };
+
+    it('carries the files of a switched-off module forward, byte for byte', async () => {
+      const { work } = await build();
+      const before = (await files()).find((r) => r['type'] === 'gadgets')!;
+      presence['gadgets'] = 'off';
+      await work.requestGeneration(channelId);
+      await work.runChannel(channelId);
+      const after = (await files()).find((r) => r['type'] === 'gadgets')!;
+      expect(after['generation']).toBe(2);
+      expect([after['payload'], after['changed']]).toEqual([before['payload'], before['changed']]);
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('refreshed');
+      expect((await files()).map((r) => r['type'])).toEqual(['gadgets', 'widgets']);
+    });
+
+    it('drops them instead when the addresses changed, and renders the type whole once it is back', async () => {
+      const { work } = await build();
+      presence['gadgets'] = 'off';
+      settings['origin'] = 'https://shop.test:8443';
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('built');
+      expect((await files()).map((r) => r['type'])).toEqual(['widgets']);
+      presence['gadgets'] = 'present';
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('refreshed');
+      expect((await files()).map((r) => [r['type'], r['part']])).toEqual([['gadgets', 1], ['widgets', 1]]);
+    });
+
+    it('drops the files of a module that is gone, in a generation and in a refresh', async () => {
+      const { work } = await build();
+      presence['gadgets'] = 'absent';
+      await work.requestRefresh([channelId]);
+      await work.runChannel(channelId);
+      expect((await files()).map((r) => r['type'])).toEqual(['widgets']);
+    });
+
+    it('fails, naming the type and the module, when a present module registered no source for it', async () => {
+      await build();
+      const silent = newRegistry();
+      silent.register(source('widgets', 'widgets', [entity('a')]));
+      silent.register(source('widgets', 'gadgets', [entity('g')])); // refused: a duplicate
+      log.error.mockClear();
+      const { work } = make({}, 4, silent);
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('failed');
+      expect(await state()).toMatchObject({ served_generation: 1, last_failure_code: 'source_missing', last_failure_type: 'gadgets', last_failure_module: 'gadgets' });
+      expect((await state())['last_error']).toMatch(/gadgets/);
+      const failures = log.error.mock.calls.filter(([fields]) => (fields as Record<string, unknown>)['event'] === 'seo.sitemap.build_failed');
+      expect(failures).toHaveLength(1);
+      expect(failures[0]![0]).toMatchObject({ salesChannelId: channelId, type: 'gadgets', contributorModuleId: 'gadgets' });
+      expect((await files()).map((r) => r['type'])).toEqual(['gadgets', 'widgets']);
+    });
+  });
+
+  describe('an in-place refresh', () => {
+    it('writes nothing over unchanged data, and one part when one entity changed', async () => {
+      const list = ['a', 'b', 'c', 'd', 'e'].map((k) => entity(k));
+      registry.register(source('widgets', 'widgets', list));
+      const { work } = make();
+      await work.runChannel(channelId);
+      const before = await files();
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('refreshed');
+      expect((await files()).map((r) => r['version'])).toEqual(before.map((r) => r['version']));
+
+      list[2] = entity('c', { xDefaultPath: null });
+      list.push(entity('cc'));
+      list.splice(0, 1);
+      await work.requestRefresh([channelId]);
+      await work.runChannel(channelId);
+      const after = await files();
+      expect(after.map((r) => [r['part'], r['url_count']])).toEqual([[1, 2], [2, 6], [3, 2]]);
+      expect(after[2]!['version']).toBe(before[2]!['version']);
+      expect(after[1]!['changed']).not.toBe(before[1]!['changed']);
+      expect(await locs()).toEqual(expect.arrayContaining(['/w/cc', '/en/w/cc']));
+      expect(await locs()).not.toContain('/w/a');
+    });
+
+    it('rebuilds instead when a part outgrew twice the target, or the parts became too small', async () => {
+      const list = ['a', 'c', 'e'].map((k) => entity(k));
+      registry.register(source('widgets', 'widgets', list));
+      const { work } = make();
+      await work.runChannel(channelId);
+      list.push(...['a1', 'a2', 'a3', 'a4'].map((k) => entity(k)));
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('built');
+      expect((await files()).map((r) => r['url_count'])).toEqual([4, 4, 4, 2]);
+
+      list.splice(0, list.length, entity('a'));
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('built');
+      expect((await files()).map((r) => r['url_count'])).toEqual([2]);
+
+      list.splice(0);
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('refreshed');
+      expect(await files()).toEqual([]);
+    });
+  });
+
+  describe('the pipeline, for every type and for the fixed pages alike', () => {
+    it('asks once per part, drops redirected and unlisted addresses, and never points an alternate at one', async () => {
+      redirected.add('/en/w/a');
+      redirected.add('/w/b');
+      registry.register(source('widgets', 'widgets', [entity('a'), entity('b'), entity('unlisted')]));
+      registry.register(source('gadgets', 'gadgets', [entity('g')]));
+      const { work } = make({}, 10);
+      await work.runChannel(channelId);
+      expect(await locs()).toEqual(['/w/g', '/en/w/g', '/w/a', '/en/w/b']);
+      expect(redirectCalls).toEqual([
+        ['/w/g', '/en/w/g'],
+        ['/w/a', '/en/w/a', '/w/b', '/en/w/b', '/w/unlisted', '/en/w/unlisted'],
+      ]);
+      const widgets = (await files()).find((r) => r['type'] === 'widgets')!['payload'];
+      expect(widgets).not.toContain('hreflang');
+    });
+
+    it('lists an address two types give once, under the type that sorts first, and says so', async () => {
+      const same = () => ({ entries: [{ languageCode: 'pl-PL', path: '/same', logicalPath: '/same', lastModified: null }], xDefaultPath: null });
+      registry.register(source('widgets', 'widgets', [entity('w', same()), entity('x', same())]));
+      registry.register(source('gadgets', 'gadgets', [entity('g', same())]));
+      const { work } = make();
+      await work.runChannel(channelId);
+      expect((await files()).map((r) => [r['type'], r['url_count']])).toEqual([['gadgets', 1]]);
+      expect(log.warn.mock.calls.map(([f]) => f)).toContainEqual(expect.objectContaining({ event: 'seo.sitemap.duplicate_address', type: 'widgets', alsoIn: 'gadgets', count: 2 }));
+    });
+
+    it('renders the storefront pages through the same steps', async () => {
+      redirected.add('/en/kontakt');
+      const { build, channels: ch } = make();
+      const context = (await ch.describeById(channelId))!;
+      const file = await build.renderPages(context, ['/', '/kontakt']);
+      expect([...file.payload.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual([`${ORIGIN}/`, `${ORIGIN}/en`, `${ORIGIN}/kontakt`]);
+      expect(file.payload).toContain(`hreflang="x-default" href="${ORIGIN}/"`);
+      expect(file.payload).not.toContain('<lastmod>');
+    });
+  });
+
+  describe('the channel gate', () => {
+    it.each([
+      ['closed', (): Promise<unknown> => sql(`update sales_channels set anonymous_access = false where id = ?`, [channelId])],
+      ['closed', (): Promise<unknown> => sql(`update sales_channels set active = false where id = ?`, [channelId])],
+      ['noindex', async (): Promise<void> => void (settings['seo.default_robots'] = 'NOINDEX, FOLLOW')],
+      ['noindex', async (): Promise<void> => void (settings['seo.default_robots'] = 'garbage')],
+      ['origin_unconfigured', async (): Promise<void> => void (settings['origin'] = null)],
+    ] as const)('%s: nothing is built', async (reason, arrange) => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      await arrange();
+      const { work, channels: ch } = make();
+      expect((await ch.describeById(channelId))!.advertised).toBe(reason);
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('not_advertised');
+      expect(await files()).toEqual([]);
+      expect(await state()).toMatchObject({ served_generation: null, generation_requested_at: null, status: 'idle' });
+    });
+
+    it('warns about a missing address once an hour per channel', async () => {
+      settings['origin'] = null;
+      const { channels: ch } = make();
+      for (let i = 0; i < 3; i += 1) await ch.describeById(channelId);
+      expect(log.warn.mock.calls.filter(([f]) => (f as Record<string, unknown>)['event'] === 'seo.sitemap.origin_unconfigured')).toHaveLength(1);
+    });
+  });
+
+  describe('requests, the lease and the fence', () => {
+    /** One lease per channel, whose holder a test can evict. */
+    const lease = () => {
+      const held = new Map<string, string>();
+      const store: SitemapLeaseStore = {
+        acquire: async (channel, token) => (held.has(channel) ? false : (held.set(channel, token), true)),
+        extend: async (channel, token) => held.get(channel) === token,
+        release: async (channel, token) => void (held.get(channel) === token && held.delete(channel)),
+      };
+      return { held, store };
+    };
+
+    it('a request already waiting is not renewed, and one made during a pass survives it', async () => {
+      const list = [entity('a')];
+      let during: (() => Promise<void>) | undefined;
+      registry.register(source('widgets', 'widgets', list, async () => { await during?.(); during = undefined; }));
+      const { work } = make();
+      await work.requestGeneration(channelId);
+      const [{ at: first }] = (await sql(`select generation_requested_at::text as at from sitemap_channel_state where sales_channel_id = ?`, [channelId])) as [{ at: string }];
+      await work.requestGeneration(channelId);
+      expect(await sql(`select generation_requested_at::text as at from sitemap_channel_state where sales_channel_id = ?`, [channelId])).toEqual([{ at: first }]);
+      during = async () => {
+        await sql(`update sitemap_channel_state set generation_requested_at = clock_timestamp() where sales_channel_id = ?`, [channelId]);
+      };
+      await work.runChannel(channelId);
+      expect(await state()).toMatchObject({ served_generation: 1, status: 'queued' });
+      expect((await work.dueChannels()).includes(channelId)).toBe(true);
+      await work.runChannel(channelId);
+      expect(await state()).toMatchObject({ served_generation: 2, generation_requested_at: null, status: 'idle' });
+      expect((await work.dueChannels()).includes(channelId)).toBe(false);
+    });
+
+    it('does nothing on a channel held elsewhere, and leaves the request', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      const { held, store } = lease();
+      held.set(channelId, 'somebody');
+      const { work } = make({ lease: store });
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('leased_elsewhere');
+      expect(await state()).toMatchObject({ served_generation: null, status: 'queued', build_token: null });
+      expect((await state())['generation_requested_at']).not.toBeNull();
+    });
+
+    it('trusts its lease for 45 s after the last confirmed extend, then writes nothing', async () => {
+      const { store } = lease();
+      let now = 0;
+      registry.register(source('widgets', 'widgets', [entity('a')], async () => { now = 45_000; }));
+      const { work } = make({ lease: store, now: () => now, heartbeat: () => () => undefined });
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('lease_lost');
+      expect(await sql(`select 1 from sitemap_file where sales_channel_id = ?`, [channelId])).toEqual([]);
+      expect((await state())['served_generation']).toBeNull();
+    });
+
+    it('a holder that lost the channel to another writes, deletes and records nothing; the other serves', async () => {
+      const { held, store } = lease();
+      let release!: () => void;
+      let reached!: () => void;
+      const blocked = new Promise<void>((resolve) => { reached = resolve; });
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let calls = 0;
+      // A stops at its third page: one part of its generation is already written.
+      const list = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((k) => entity(k));
+      registry.register(source('widgets', 'widgets', list, async () => {
+        calls += 1;
+        if (calls === 3) { reached(); await gate; }
+      }));
+      const a = make({ lease: store }).work;
+      const b = make({ lease: store }).work;
+      await a.requestGeneration(channelId);
+      const first = a.runChannel(channelId);
+      await blocked;
+      expect(await state()).toMatchObject({ status: 'building', building_generation: 1 });
+      expect((await sql(`select 1 from sitemap_file where sales_channel_id = ? and generation = 1`, [channelId])).length).toBeGreaterThan(0);
+      held.delete(channelId); // its lease expired in Redis, and it does not know
+      expect(await b.runChannel(channelId)).toBe('built');
+      const served = await files();
+      release();
+      expect(await first).toBe('lease_lost');
+      expect(await state()).toMatchObject({ served_generation: 2, status: 'idle', last_failure_code: null });
+      expect(await files()).toEqual(served);
+      expect(await sql(`select 1 from sitemap_file where sales_channel_id = ? and generation = 1`, [channelId])).toEqual([]);
+      expect(log.error.mock.calls.filter(([f]) => (f as Record<string, unknown>)['code'] === 'interrupted')).toHaveLength(1);
+    });
+
+    it('taking the channel waits for the write the last holder has open, and refuses every later one', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      const { work, build } = make();
+      await work.runChannel(channelId);
+      const served = await files();
+      const em = () => h.em().fork();
+      const token = randomUUID();
+      const holder = { channelId, token, passStart: (await takeSitemapToken(em(), channelId, token))!, isLeaseLost: () => false };
+      let finish!: () => void;
+      let opened!: () => void;
+      const open = new Promise<void>((resolve) => { opened = resolve; });
+      const hold = new Promise<void>((resolve) => { finish = resolve; });
+      const writing = fencedWrite(em(), holder, async () => { opened(); await hold; });
+      await open;
+      let taken = false;
+      const next = takeSitemapToken(em(), channelId, randomUUID()).then((started) => { taken = true; return started; });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(taken).toBe(false);
+      finish();
+      await writing;
+      expect(await next).not.toBeNull();
+
+      const before = await state();
+      await expect(fencedWrite(em(), holder, (tx) => tx.execute(`delete from sitemap_file where sales_channel_id = ?`, [channelId]))).rejects.toThrow(SitemapLeaseLostError);
+      await expect(fencedStateUpdate(em(), holder, `served_generation = null`)).rejects.toThrow(SitemapLeaseLostError);
+      await expect(build.recover(holder)).rejects.toThrow(SitemapLeaseLostError);
+      await expect(build.finishWithoutBuilding(holder)).rejects.toThrow(SitemapLeaseLostError);
+      expect(await build.fail(holder, new Error('late'))).toBe(false);
+      expect(await state()).toEqual(before);
+      expect(await files()).toEqual(served);
+    });
+
+    it('recovers a channel a killed build left behind, without reusing its number', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      await sql(`insert into sitemap_channel_state (sales_channel_id, status, building_generation, generation_seq, build_token) values (?, 'building', 1, 1, ?)`, [channelId, randomUUID()]);
+      await sql(
+        `insert into sitemap_file (id, sales_channel_id, generation, type, contributor_module_id, part, first_key, url_count, byte_size, content_hash, content_changed_at, rendered_at, payload)
+         values (?, ?, 1, 'widgets', 'widgets', 1, '', 1, 1, ?, now(), now(), 'x')`,
+        [randomUUID(), channelId, 'a'.repeat(64)],
+      );
+      const { work } = make();
+      expect(await work.runChannel(channelId)).toBe('built');
+      expect(await state()).toMatchObject({ served_generation: 2, status: 'idle', last_failure_code: null, generation_requested_at: null });
+      expect((await sql(`select generation from sitemap_file where sales_channel_id = ?`, [channelId])).map((r) => r['generation'])).toEqual([2]);
+    });
+
+    it('is due again 6 h after the last pass, and waits after a failure unless asked anew', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      const { work } = make();
+      await work.runChannel(channelId);
+      const due = async () => (await work.dueChannels()).includes(channelId);
+      expect(await due()).toBe(false);
+      await sql(`update sitemap_channel_state set last_reconciled_at = now() - interval '361 minutes' where sales_channel_id = ?`, [channelId]);
+      expect(await due()).toBe(true);
+      await sql(`update sitemap_channel_state set status = 'failed', last_failure_code = 'error', last_failed_at = now() where sales_channel_id = ?`, [channelId]);
+      expect(await due()).toBe(false);
+      await work.requestGeneration(channelId);
+      expect(await due()).toBe(true);
+      expect(await work.runChannel(channelId)).toBe('built');
+    });
+
+    it('asks for a build of every active channel never built or built for other addresses, at boot', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      const { work } = make();
+      await work.requestMissing();
+      expect((await state())['generation_requested_at']).not.toBeNull();
+      await work.runChannel(channelId);
+      await work.requestMissing();
+      expect((await state())['generation_requested_at']).toBeNull();
+      settings['origin'] = 'https://other.test';
+      await work.requestMissing();
+      expect((await state())['generation_requested_at']).not.toBeNull();
+    });
+
+    it('a crawler storm on a never-built channel costs one request write in 30 s', async () => {
+      let now = 0;
+      const wake = vi.fn();
+      const { store } = lease();
+      const { work } = make({ lease: store, now: () => now, wake });
+      const spy = vi.spyOn(work, 'requestGeneration');
+      for (let i = 0; i < 1_000; i += 1) await work.requestFirstBuild(channelId);
+      expect(spy).toHaveBeenCalledTimes(1);
+      now = 30_001;
+      await work.requestFirstBuild(channelId);
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(wake).toHaveBeenCalled();
+    });
+
+    it('runs one full pass per process at a time where a queue feeds it', async () => {
+      const { store } = lease();
+      let release!: () => void;
+      let reached!: () => void;
+      const blocked = new Promise<void>((resolve) => { reached = resolve; });
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      registry.register(source('widgets', 'widgets', [entity('a')], async () => { reached(); await gate; }));
+      const other = await newChannel();
+      const { work } = make({ lease: store });
+      await work.requestGeneration(channelId);
+      await work.requestGeneration(other);
+      const first = work.runChannel(channelId);
+      await blocked;
+      expect(await work.runChannel(other)).toBe('busy');
+      expect((await state(other))['generation_requested_at']).not.toBeNull();
+      release();
+      expect(await first).toBe('built');
+      expect(await work.runChannel(other)).toBe('built');
+    });
+  });
+
+  describe('without a queue', () => {
+    it('builds on the first request, once for concurrent ones, and again only when stale', async () => {
+      let lists = 0;
+      registry.register(source('widgets', 'widgets', [entity('a')], async () => { lists += 1; }));
+      const { work, channels: ch } = make({ staleAfterMs: 60_000 });
+      const context = (await ch.describeById(channelId))!;
+      await Promise.all([work.ensureFresh(context), work.ensureFresh(context), work.ensureFresh(context)]);
+      expect(lists).toBe(1);
+      await work.ensureFresh(context);
+      expect(lists).toBe(1);
+      work.changed({ salesChannelIds: [randomUUID()], entityIds: null });
+      await work.ensureFresh(context);
+      expect(lists).toBe(1);
+      work.changed({ salesChannelIds: null, entityIds: ['a'] });
+      await work.ensureFresh(context);
+      expect(lists).toBe(2);
+      await sql(`update sitemap_channel_state set last_reconciled_at = now() - interval '2 minutes' where sales_channel_id = ?`, [channelId]);
+      await work.ensureFresh(context);
+      expect(lists).toBe(3);
+    });
+  });
+});

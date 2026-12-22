@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoDateTimeSchema } from './common.js';
+import type { SeoEntityType } from './seo.js';
 import type { ChannelUrlFacts } from './storefront-language-path.js';
 
 /**
@@ -113,6 +114,11 @@ export interface SitemapSource {
   readonly contributorModuleId: string;
   /** {@link SITEMAP_TYPE_RE}, unique, never `pages`. */
   readonly type: string;
+  /**
+   * The SEO entity type whose page directives apply to this source's entities, keyed by
+   * {@link SitemapEntity.entityId}. Absent: no per-page directive applies, and every other step does.
+   */
+  readonly seoEntityType?: SeoEntityType;
   /**
    * Entities an anonymous visitor may open on the channel **now**, ordered by `key`, at most
    * `limit` of them. Applies the owner's reachability in full and **no** crawler policy: redirects,

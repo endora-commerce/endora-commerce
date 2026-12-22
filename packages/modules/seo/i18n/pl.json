@@ -60,6 +60,7 @@
   "crawlerPreview.llms.notice.notServedNoindex": "Plik llms.txt nie jest serwowany dla tego kanału sprzedaży, dopóki jego ustawienie „Domyślne robots” prosi wyszukiwarki, aby go nie indeksowały. Twoja treść pozostaje zapisana i będzie serwowana, gdy indeksowanie znów będzie dozwolone.",
   "crawlerPreview.llms.notice.notServed": "Sklep nie serwuje obecnie pliku llms.txt dla tego kanału sprzedaży. Jeśli ustawienie „Domyślne robots” zostało zmienione przed chwilą, sprawdź ponownie za minutę lub dwie.",
   "errors.SEO_CRAWLER_TEXT_TOO_LARGE": "Rozmiar tekstu to {actualBytes} B. Można zapisać najwyżej {maxBytes} B (64 KiB).",
+  "errors.SITEMAP_NOT_BUILT": "Mapa witryny nie została jeszcze zbudowana. Budowa została zlecona; spróbuj ponownie za kilka minut.",
   "metaScope.language": "Język",
   "metaScope.effectiveHeading": "Obowiązujące wartości",
   "metaScope.column.field": "Pole",

@@ -53,6 +53,7 @@ export function createCmsSitemapSource(deps: CmsSitemapSourceDeps): CmsSitemapSo
   return {
     ...createSitemapChangeRelay(),
     type: 'cms',
+    seoEntityType: 'cms_page',
     contributorModuleId: 'cms',
 
     async list(channel, range, limit) {

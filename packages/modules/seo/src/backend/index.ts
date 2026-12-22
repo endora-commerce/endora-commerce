@@ -1,12 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   SEO_META_CHANGED_EVENT,
-  URL_REDIRECTS_MAP_COMPILED_EVENT,
-  URL_REDIRECTS_RULES_CHANGED_EVENT,
   type CatalogCategoryReadPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
-  type CatalogProductUrlKeyReadPort,
   type CmsPageReadPort,
   type SeoProductMetaPort,
   type SeoProductMetaWritePort,
@@ -20,10 +17,15 @@ import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
-import {
-  SitemapGeneratorService,
-  type SitemapGeneratorOptions,
-} from './services/sitemap-generator.service.js';
+import type { Queue } from 'bullmq';
+import type { Redis } from 'ioredis';
+import { SitemapBuildService } from './services/sitemap-build.service.js';
+import { SitemapChannels, type SitemapChannelSettings } from './services/sitemap-channels.js';
+import { createRedisSitemapLeaseStore } from './services/sitemap-lease.js';
+import { SitemapPipeline, everyPageIndexable } from './services/sitemap-pipeline.js';
+import { SitemapServeService } from './services/sitemap-serve.service.js';
+import { SitemapWork } from './services/sitemap-work.js';
+import { createSitemapQueue, createSitemapWake, startSitemapWorker, type SitemapJobData } from './workers/sitemap-worker.js';
 import {
   StorefrontAddressService,
   type StorefrontAddressSettingsPort,
@@ -36,8 +38,9 @@ import {
 import { registerSeoRoutes, type SeoRouteSettingsPort } from './routes.js';
 import { createCrawlerTextValidator } from './services/crawler-text-validator.js';
 import { SeoMetaOverride } from './entities/seo-meta-override.entity.js';
-import { SitemapCache } from './entities/sitemap-cache.entity.js';
-import { marksSitemapStale } from './services/sitemap-staleness.js';
+import { SitemapChannelHostCheck } from './entities/sitemap-channel-host-check.entity.js';
+import { SitemapChannelState } from './entities/sitemap-channel-state.entity.js';
+import { SitemapFile } from './entities/sitemap-file.entity.js';
 import { SitemapSourceRegistry } from './services/sitemap-source-registry.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
@@ -47,7 +50,7 @@ import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
  * `seo` — the sitemap that only read its setting in production (feature 072,
  * wave 2, T117).
  *
- * `SitemapGeneratorService` resolves a channel's base URL in three steps:
+ * The sitemap resolves a channel's base URL in three steps:
  * the per-channel `sales_channels.storefront_url` setting, then
  * `STOREFRONT_BASE_URL`, then a fallback. The settings port that makes the
  * first step possible was an optional constructor argument, `composition.ts`
@@ -61,7 +64,7 @@ import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
  *
  * `sitemapOptions` stays a contribution point rather than becoming env-derived.
  * It is genuinely composition-specific — the harness pins `staleAfterMs: 0` so
- * regeneration is deterministic and a fixed `baseUrl` so an assertion has
+ * every read refreshes first and a fixed `baseUrl` so an assertion has
  * something stable to match — and a module should not have to know which of its
  * callers is a test.
  *
@@ -70,6 +73,12 @@ import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
  * before and after — rather than through a hand-held audit sink.
  */
 
+export interface SitemapOptions {
+  /** The last rung of a channel's storefront address. A sitemap is never advertised at it. */
+  readonly baseUrl?: string;
+  /** Without a queue: how old a served sitemap may be before the next request refreshes it. */
+  readonly staleAfterMs?: number;
+}
 
 export interface SeoCradle {
   readonly emFactory: () => EntityManager;
@@ -78,9 +87,16 @@ export interface SeoCradle {
   readonly requireAdmin: RequireAdminFactory;
   readonly settingsReadPort: StorefrontAddressSettingsPort;
   /** Composition-specific sitemap tuning; `{}` in production. */
-  readonly sitemapOptions: SitemapGeneratorOptions;
+  readonly sitemapOptions: SitemapOptions;
+  /** The host's queue connection; `undefined` where the composition has no queue. */
+  readonly moduleQueueRedis: Redis | undefined;
   readonly seoMetaResolver: MetaTagResolverService;
-  readonly seoSitemapService: SitemapGeneratorService;
+  readonly seoSitemapChannels: SitemapChannels;
+  readonly seoSitemapBuild: SitemapBuildService;
+  /** Where a build request wakes a worker; `undefined` without a queue. */
+  readonly seoSitemapQueue: Queue<SitemapJobData> | undefined;
+  readonly seoSitemapWork: SitemapWork;
+  readonly seoSitemapServe: SitemapServeService;
   /** The sources modules contributed: the only place sitemap types come from (spec 217, FR-081). */
   readonly seoSitemapSourceRegistry: SitemapSourceRegistry;
   /** Where a channel's storefront is, and which rung said so. */
@@ -92,7 +108,7 @@ export interface SeoCradle {
 
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
-    sitemapOptions: ctx.asFunction((): SitemapGeneratorOptions => ({})).singleton(),
+    sitemapOptions: ctx.asFunction((): SitemapOptions => ({})).singleton(),
 
     seoMetaResolver: ctx
       .asFunction(
@@ -152,35 +168,82 @@ export function registerModule(ctx: ModuleContext): void {
         () =>
           new SitemapSourceRegistry({
             isPresent: (moduleId) => effectiveState.isPresent(moduleId),
-            onChange: () => undefined,
+            onChange: (_type, change) => ctx.cradle<SeoCradle>().seoSitemapWork.changed(change),
             log: ctx.log,
           }),
       )
       .singleton(),
 
-    seoSitemapService: ctx
+    seoSitemapChannels: ctx
       .asFunction(
-        ({ emFactory, sitemapOptions, seoStorefrontAddress }: SeoCradle) =>
-          new SitemapGeneratorService(
+        ({ emFactory, seoStorefrontAddress }: SeoCradle) =>
+          new SitemapChannels({
             emFactory,
-            seoStorefrontAddress,
-            lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
-            lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
-            lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
-            lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
-            // Feature 163 — what is available to a crawler, per channel language.
-            lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
-            // Feature 163 — each product's URL key per channel language.
-            lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
-            sitemapOptions,
-            // Spec 213 (FR-038, research R-11) — `degrades-without`: presence is asked first and
-            // the port, resolved per call, only when URL redirects is present. Absent, nothing
-            // redirects, so every address is listed.
-            createSitemapRedirectFilter({
-              isPresent: () => effectiveState.isPresent('url_redirects'),
-              redirects: lazyPort<UrlRedirectMapPort>(ctx, 'urlRedirectMapPort'),
+            address: seoStorefrontAddress,
+            settings: lazyPort<SitemapChannelSettings>(ctx, 'settingsReadPort'),
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
+    seoSitemapBuild: ctx
+      .asFunction(
+        ({ emFactory, seoSitemapSourceRegistry }: SeoCradle) =>
+          new SitemapBuildService({
+            emFactory,
+            registry: seoSitemapSourceRegistry,
+            pipeline: new SitemapPipeline({
+              // Spec 213 (FR-038, research R-11) — `degrades-without`: presence is asked first and
+              // the port, resolved per call, only when URL redirects is present. Absent, nothing
+              // redirects, so every address is listed.
+              redirectFilter: createSitemapRedirectFilter({
+                isPresent: () => effectiveState.isPresent('url_redirects'),
+                redirects: lazyPort<UrlRedirectMapPort>(ctx, 'urlRedirectMapPort'),
+              }),
+              indexability: everyPageIndexable,
+              log: ctx.log,
             }),
-          ),
+            presenceOf: (moduleId) => {
+              if (effectiveState.isPresent(moduleId)) return 'present';
+              return effectiveState.presence(moduleId)?.platformAvailable === true ? 'off' : 'absent';
+            },
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
+    seoSitemapQueue: ctx
+      .asFunction(({ moduleQueueRedis }: SeoCradle) => (moduleQueueRedis ? createSitemapQueue(moduleQueueRedis) : undefined))
+      .singleton(),
+
+    seoSitemapWork: ctx
+      .asFunction(
+        ({ emFactory, seoSitemapChannels, seoSitemapBuild, seoSitemapQueue, moduleQueueRedis, sitemapOptions }: SeoCradle) =>
+          new SitemapWork({
+            emFactory,
+            channels: seoSitemapChannels,
+            build: seoSitemapBuild,
+            lease: moduleQueueRedis ? createRedisSitemapLeaseStore(moduleQueueRedis) : null,
+            staleAfterMs: sitemapOptions.staleAfterMs,
+            wake: seoSitemapQueue
+              ? createSitemapWake({ add: (name, data, options) => seoSitemapQueue.add(name, data, options), log: ctx.log })
+              : () => undefined,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
+    seoSitemapServe: ctx
+      .asFunction(
+        ({ emFactory, seoSitemapChannels, seoSitemapBuild, seoSitemapWork }: SeoCradle) =>
+          new SitemapServeService({
+            emFactory,
+            channels: seoSitemapChannels,
+            build: seoSitemapBuild,
+            work: seoSitemapWork,
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            log: ctx.log,
+          }),
       )
       .singleton(),
 
@@ -230,44 +293,6 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   /**
-   * Feature 163 (security review, carry 4) — a sitemap lists what an anonymous
-   * crawler may open now, so a change to that answer marks the cached documents
-   * stale: the scoped status, the publication window (the catalogue's window
-   * sweep emits `publicationWindow` for every bound it crosses), the audience and
-   * the URL keys, and the global status, archive and audience (`marksSitemapStale`,
-   * S-W1). `ctx.subscribe` gates the handler on this module's presence.
-   */
-  ctx.subscribe('product.updated.v1', async (payload) => {
-    const { changedFields } = payload as { changedFields?: readonly string[] };
-    if (!marksSitemapStale(changedFields)) return;
-    await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
-  });
-  // S-W1 — an archived product leaves every sitemap (its `product.updated.v1`
-  // `['archivedAt']` does too; this one also covers an emitter that announces only it).
-  ctx.subscribe('product.archived.v1', async () => {
-    await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
-  });
-  // Feature 214 (FR-011) — a category URL is its effective key at the channel language: a
-  // Channel or Channel × language key change (`category.url_keys.updated.v1`) and a Global key
-  // change or activation change (`category.updated.v1`, which also carries the upgrade
-  // announcement) both move what a sitemap lists.
-  ctx.subscribe('category.url_keys.updated.v1', async () => {
-    await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
-  });
-  ctx.subscribe('category.updated.v1', async () => {
-    await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
-  });
-
-  // Spec 213 (FR-039) — a redirect rule changed, or a channel's compiled map did: the addresses a
-  // sitemap may list moved. The map event carries no revision and names no tier, and the
-  // regeneration is lazy and per channel, so every cached document is marked stale.
-  for (const event of [URL_REDIRECTS_RULES_CHANGED_EVENT, URL_REDIRECTS_MAP_COMPILED_EVENT]) {
-    ctx.subscribe(event, async () => {
-      await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
-    });
-  }
-
-  /**
    * Issue #2688 — a category's or CMS page's overrides changed: drop the storefront's cached read
    * of each. `SEO_META_CHANGED_EVENT` is the one signal for it — the editor's override Commands
    * emit it on commit, and any other writer of those rows (a bulk import, its undo) announces
@@ -281,17 +306,36 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   ctx.routes(async (app) => {
-    const { seoMetaResolver, seoSitemapService, seoCrawlerFilePreview, seoStorefrontRevalidator, requireAdmin } =
+    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, requireAdmin } =
       ctx.cradle<SeoCradle>();
     // The route registrar is where `app.log` exists, so the revalidator picks it up here.
     seoStorefrontRevalidator.setLogger(app.log);
     await registerSeoRoutes(app, {
       metaResolver: seoMetaResolver,
-      sitemap: seoSitemapService,
+      sitemap: seoSitemapServe,
       crawlerFilePreview: seoCrawlerFilePreview,
       requireAdmin,
       // Resolved per call, like the sitemap's own read of the same port.
       settings: lazyPort<SeoRouteSettingsPort>(ctx, 'settingsReadPort'),
+    });
+  });
+
+  /**
+   * Spec 217 (research R-3) — the sitemap builder, where this process runs workers and the
+   * composition offers a queue connection; attached with `ctx.worker`, so it stops with the module
+   * and builds what was asked for meanwhile once it is back (Principle XVII).
+   */
+  ctx.routes(async (app) => {
+    const { moduleQueueRedis, seoSitemapQueue, seoSitemapWork } = ctx.cradle<SeoCradle>();
+    if (moduleQueueRedis === undefined || seoSitemapQueue === undefined) return;
+    app.addHook('onClose', () => seoSitemapQueue.close());
+    await startSitemapWorker({
+      runWorkers: process.env['BACKEND_ROLE'] !== 'api',
+      redis: moduleQueueRedis,
+      queue: seoSitemapQueue,
+      work: seoSitemapWork,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
     });
   });
 
@@ -335,5 +379,7 @@ export function registerModule(ctx: ModuleContext): void {
  */
 export const entities = [
   SeoMetaOverride,
-  SitemapCache,
+  SitemapChannelState,
+  SitemapChannelHostCheck,
+  SitemapFile,
 ];

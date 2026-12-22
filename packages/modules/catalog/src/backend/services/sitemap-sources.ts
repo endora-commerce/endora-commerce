@@ -102,6 +102,7 @@ export function createProductsSitemapSource(deps: ProductsSitemapSourceDeps): Ca
   return {
     ...createSitemapChangeRelay(),
     type: 'products',
+    seoEntityType: 'product',
     contributorModuleId: 'catalog',
 
     async list(channel, range, limit) {
@@ -194,6 +195,7 @@ export function createCategoriesSitemapSource(deps: CategoriesSitemapSourceDeps)
   return {
     ...createSitemapChangeRelay(),
     type: 'categories',
+    seoEntityType: 'category',
     contributorModuleId: 'catalog',
 
     async list(channel, range, limit) {
