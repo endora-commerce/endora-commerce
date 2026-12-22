@@ -4,6 +4,8 @@ Measured against `origin/master` `370d2c84a3` (2026-12-22). Specs 216, 217 and 2
 documents with their implementations not yet merged; spec 214 is on
 `origin/integration/214-category-url-keys` (`8a71e7ad82`); `origin/integration/218-filter-landing-pages`
 has no commit of its own beyond 214 at this point, so nothing of spec 218's PR-9 exists in code yet.
+`origin/integration/217-sitemap-index` — this feature's base — carries spec 214 and none of spec 217's
+own code yet; its copies of spec 217's documents are identical to `master`'s.
 Every decision below is stated as decision → rationale → alternatives rejected.
 
 ## What exists today (verified in code)
@@ -41,7 +43,7 @@ to cancel an inherited page-level `noindex` at a narrower product scope. **Rejec
 
 ## R-3 — Canonical target kinds (OQ-1)
 
-**Decision (recommended)**: `self`, identity (`product` / `category` / `cms_page` + id), or a storefront
+**Decision (ruled 2026-12-22)**: `self`, identity (`product` / `category` / `cms_page` + id), or a storefront
 path **kept as written, language prefix included**, active only for pages in the language that prefix
 denotes on the request's channel (unprefixed = the channel's default language); elsewhere inactive with
 `target_language`. **Rationale**: identity follows URL-key changes (spec 214) and every language, and
@@ -60,9 +62,53 @@ and gives nothing a path does not: the rendered canonical is on the request's ho
 cut under Principle IV); a stored language column beside the path (a prefix's language is per channel,
 so the column would be wrong on a channel whose default language differs).
 
+## R-3a — A path that is a page address: checked at evaluation, not stored (ruling OQ-1 refinement)
+
+**Decision (ruled 2026-12-22)**: the path stays stored as written. Wherever it is evaluated — one
+channel, one language — `seo` asks the address owners which product, category or CMS page holds
+(language, path without its prefix) there: a current address is evaluated exactly as an identity target
+to that page (`contracts/page-head-resolution.md` §4 step 3); a former key the owner still redirects is
+`target_redirected`; no answer leaves the path unverified, as before. The question is answered by a new
+optional member `entitiesAtPaths` of spec 217's `SitemapSource` (`contracts/sitemap-indexability.md`
+§1), implemented by the `catalog` products and categories sources and the `cms` source over the
+lookups they already run for spec 213's `UrlAddressSource.classifyPaths`.
+
+**Rationale — check rather than store.**
+- *Per channel and language*: a key is per channel × language (214 for categories, product keys
+  alike), so one path names different pages, or none, on different channels; a product row at Global
+  and a category or CMS language row serve every channel. One stored identity would be right on one
+  channel and wrong on the others.
+- *Key changes* (214): a stored identity would silently follow the page the operator happened to reach
+  at save; the operator wrote an address, and identity is already on offer when following the page is
+  what is wanted. Checked, a path that stops being the page's address becomes its former key and is
+  reported as redirecting — the honest answer, with the editor recommending identity.
+- *Resolvable later*: a path saved or imported ahead of its target (a page created afterwards, a
+  migration loading overrides before keys) becomes verified at the first evaluation after the target
+  takes it, with no second save.
+- *Imports and audit*: the stored value is what the operator or the file wrote, so the audit, the export
+  and the round trip of spec 216 stay exact, and the import needs no resolution step of its own.
+- *Cost*: one batched owner call per source per evaluation — the storefront read (cached 300 s), the
+  admin status, one call per sitemap part that holds a path override — and only for rows holding a path.
+
+**Why `SitemapSource` carries the lookup.** No legal reverse lookup exists today:
+`UrlAddressSource.classifyPaths` (`packages/contracts/src/url-redirects.ts`) answers only `live` /
+`former`, without the entity, and is registered with `url_redirects`, which `seo` only degrades without;
+the catalogue's key resolutions (`/api/v1/catalog/products/resolve/:key`, 214's category resolve) are
+public routes over services internal to `catalog`, not ports; `cmsPageReadPort.findByPath` answers one
+CMS page by its page path, not by a channel's localized address. `SitemapSource` is the contribution
+`seo` already consumes from exactly the owners of the three types, keyed by `seoEntityType` (ruling
+OQ-7), so one optional member reaches all three without a list of types in `seo` (217 FR-081), a new
+port per owner or a new edge.
+
+**Rejected**: rewriting a resolvable path to an identity at save or import (the four points above);
+a reverse-lookup port per owner (three contract changes and a type list in `seo` to call them);
+reading `url_redirects`' address registry from `seo` (owned by another module, no entity in the answer,
+absent when that module is off); resolving through the storefront's routes (an HTTP round trip from
+the backend to itself, and the storefront applies the visitor's audience).
+
 ## R-4 — Inactive targets and chains (OQ-3)
 
-**Decision (recommended)**: one hop, evaluated per (channel, language); an override whose target is
+**Decision (ruled 2026-12-22)**: one hop, evaluated per (channel, language); an override whose target is
 missing, unreachable, itself, `noindex`, carries a canonical override of its own, or is a public
 redirect source is *inactive* and behaves as *this page*; the editor reports where and why.
 **Rationale**: never emit a canonical to a page that will not be indexed or that points elsewhere
@@ -88,7 +134,7 @@ spec 218 measures).
 
 ## R-6 — The channel layer stays a layer (OQ-2; constraint C-2)
 
-**Decision (recommended)**: *Default robots* is applied by the middleware to every response exactly as
+**Decision (ruled 2026-12-22)**: *Default robots* is applied by the middleware to every response exactly as
 today and never changes canonical or alternates. That a page-level *Index* cannot loosen it is not a
 choice here: `specs/144-seo-search-engine-robots/` FR-012, FR-013 and assumption A3 already rule it
 (constraint C-2). **Rationale**: a channel at `NOINDEX` serves no sitemap (217 FR-025) and has nothing
@@ -112,7 +158,7 @@ canonical target (cross-entity hreflang, which the head of the target would not 
 
 ## R-8 — Sitemap: the step and its freshness (OQ-7)
 
-**Decision (recommended)**: an optional `seoEntityType` member on 217's `SitemapSource` — a deliberate
+**Decision (ruled 2026-12-22)**: an optional `seoEntityType` member on 217's `SitemapSource` — a deliberate
 amendment of 217 `research.md` R-6 step 4 ("No contract change is needed then"); the step queries rows
 for the part's ids through the existing `entity_id` index and computes exclusions with the same service as
 the storefront; directive writes mark the sources whose `seoEntityType` matches, for the written page
@@ -120,7 +166,9 @@ and for pages naming it. **Rationale**: 217 forbids a list of types inside `seo`
 the additive change the interface's tier permits, and it moves the mapping to the contributor that
 knows it. **Rejected**: lookup by entity id across all types (works on v4 UUIDs but is an implicit
 contract; a contributor without directives would pay a query per part); a mapping table in `seo`
-(the forbidden list); per-source filtering (FR-028).
+(the forbidden list); per-source filtering (FR-028). **Delivery**: the member, and the omission of
+`xDefaultPath` when the default-language entry is dropped (constraint C-1), are added by spec 217's
+PR-1; this feature consumes them, and 217's `research.md` R-6 step 4 points to ruling OQ-7 here.
 
 ## R-9 — Product directives in the product save (constraint C-3)
 
@@ -172,7 +220,7 @@ address (a canonical to a redirect).
 
 ## R-12 — Landing pages out (OQ-8)
 
-**Decision (recommended)**: no directive override on landing pages; their rule stays 218 FR-019/FR-023;
+**Decision (ruled 2026-12-22)**: no directive override on landing pages; their rule stays 218 FR-019/FR-023;
 a category's directives do not reach its landing pages. **Rationale**: a landing page is created to be
 indexed; its own module owns its SEO fields; adding it would put a fourth entity type, owned by another
 module, into `seo`'s store and its storefront read. A landing page can still be a canonical *target* by
@@ -181,7 +229,7 @@ content; spec 218 FR-019 says it is indexable "subject only to the channel's def
 
 ## R-13 — Import/export (OQ-4)
 
-**Decision (recommended)**: define the columns now (`contracts/import-export-columns.md`), ship them in
+**Decision (ruled 2026-12-22)**: define the columns now (`contracts/import-export-columns.md`), ship them in
 PR-6 after spec 216 merges. Undo follows 216: the SEO sheet is undoable as a whole, the products file is
 not (216 FR-033); a product's Global directive is reset with the neutral values, since 174 refuses
 `inherit` at Global. **Rationale**: the issue names bulk; spec 216 ruled the columns out "until

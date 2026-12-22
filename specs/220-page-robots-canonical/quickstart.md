@@ -1,6 +1,6 @@
 # Quickstart: per-page robots and canonical overrides
 
-Manual walk-through for a reviewer once PR-1, PR-1c and PR-2 – PR-4 are on a dev stack
+Manual walk-through for a reviewer once PR-0, PR-1, PR-1p and PR-2 – PR-4 are on a dev stack
 (`pnpm run build:packages && pnpm run dev`). The automated tests are listed in `tasks.md`.
 
 ## 1. Prerequisites
@@ -27,6 +27,10 @@ curl -s https://retail.localhost/en/c/drills    | grep -E 'canonical|hreflang'  
 3. Change *B*'s English URL key; after the cache window, *A*'s canonical follows.
 4. Set *B* to *Noindex, follow* at Global: the status list on *A* says "target not indexed"; *A* is
    self-canonical again.
+5. Replace *A*'s canonical with the path of *B*'s English address (`/en/p/<B's key>`): the status list
+   says "resolves to product *B*" on *Retail* in English, and still "target not indexed" while *B* is
+   *Noindex, follow*. Change *B*'s English key again: the stored path is unchanged and the status says
+   "target redirects" (ruling OQ-1).
 
 ## 4. One rule (US3)
 

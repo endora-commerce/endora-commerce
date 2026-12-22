@@ -1,7 +1,11 @@
 # Contract: directive overrides — values, admin API, product save, storefront read, change event
 
-Owner: `seo`. Types in `packages/contracts/src/seo-page-directives.ts` (new, exported from the package
-index) unless stated. Contract-surface rules: `specs/conventions/contract-surface.md`; the instrument
+Owner: `seo`. Types in `packages/contracts/src/seo-page-directives.ts` (new) unless stated. The file is
+added on its own first (`plan.md` § Delivery, PR-0) and is reachable at once through the package's
+`./*` subpath export (`@endora-commerce/contracts/seo-page-directives`, as
+`@endora-commerce/contracts/url-redirect-matcher` is today); the barrel line in
+`packages/contracts/src/index.ts` follows in PR-1 with the members that edit existing files.
+Contract-surface rules: `specs/conventions/contract-surface.md`; the instrument
 is `pnpm --filter backend run check:release-intent --since <base>` (its contract-surface comparison,
 `backend/scripts/lib/contract-surface.ts`). Every change is an **addition**: new exports, optional
 request members, new response members, a new route, a new event.
@@ -99,8 +103,19 @@ export const seoDirectiveStatusSchema = z.object({
   languageCode: z.string(),
   canonical: z.discriminatedUnion('state', [
     z.object({ state: z.literal('none') }),
-    z.object({ state: z.literal('active'), path: z.string(), verified: z.boolean() }),
-    z.object({ state: z.literal('inactive'), reason: seoCanonicalInactiveReasonSchema }),
+    z.object({
+      state: z.literal('active'),
+      path: z.string(),
+      /** `false` only for a path that is no product, category or CMS page address there (ruling OQ-1). */
+      verified: z.boolean(),
+      /** The page the override names there: its identity target, or the page a path is the address of; `null` for an unverified path. */
+      target: z.object({ entityType: seoEntityTypeSchema, entityId: uuidSchema }).nullable(),
+    }),
+    z.object({
+      state: z.literal('inactive'),
+      reason: seoCanonicalInactiveReasonSchema,
+      target: z.object({ entityType: seoEntityTypeSchema, entityId: uuidSchema }).nullable(),
+    }),
   ]),
   /** The version is excluded (not listed, not an alternate) — P `noindex` or C active. */
   excluded: z.boolean(),
@@ -157,11 +172,12 @@ channel does not serve, a page the channel does not serve (product: member and a
 anonymous audience; category: reachable and member; CMS page: `findStorefrontLinks`), or an owner
 module that is not present. `seo` off ⇒ `503 MODULE_DISABLED` at the registration seam.
 
-**`cms` presence.** On `master` `cms` is a binding dependency of `seo`, so a `cms_page` request needs no
-gate of its own. Once spec 217 T025a/T025b make it `degrades-without`, every `cms_page` path of this
-route, of the admin `GET`/`PUT` above and of `PageDirectiveResolver` is gated on
-`effectiveState.isPresent('cms')` exactly as 217 T025b gates the meta-tag resolver (never in a `catch`);
-whichever of the two lands second adds the gate to the other's paths.
+**`cms` presence.** This feature is built on spec 217's PR-1, whose T025a/T025b make `cms` a
+`degrades-without` edge of `seo`. Every `cms_page` path of this route, of the admin `GET`/`PUT` above
+and of `PageDirectiveResolver` (a CMS identity target, a path answered by the `cms` source) is gated on
+`effectiveState.isPresent('cms')` exactly as 217 T025b gates the meta-tag resolver (never in a
+`catch`): with `cms` off a `cms_page` request answers as for an unknown page and a CMS target is
+`target_missing`.
 
 ```ts
 export const storefrontPageDirectivesSchema = z.object({
@@ -196,7 +212,9 @@ export const SEO_PAGE_DIRECTIVES_CHANGED_EVENT = 'seo.page_directives.changed';
   cannot tell which SEO field moved, so it treats every such save as a directive change of that product
   (one cache drop and one sitemap mark; cheap). Never emitted by `catalog`.
 - `targets` = the written page **plus every page whose stored canonical names it by identity** (reverse
-  lookup on the index of `data-model.md`), chunked as `chunkSeoMetaChangedTargets` does.
+  lookup on the index of `data-model.md`), chunked as `chunkSeoMetaChangedTargets` does. A page naming
+  it by a path is not found this way (the path is resolved per channel at evaluation, ruling OQ-1); its
+  answer follows within the storefront's 300 s and the sitemap's bounds (`sitemap-indexability.md` §3).
 - `seo` answers it itself: drops `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity` of each target through the
   existing storefront revalidation, and marks the sitemap (`sitemap-indexability.md` §3).
 - Internal (in-process EventBus), not offered to webhooks: added to the internal list of
@@ -206,8 +224,10 @@ export const SEO_PAGE_DIRECTIVES_CHANGED_EVENT = 'seo.page_directives.changed';
 
 - `errorCodes` gains `SEO_CANONICAL_INVALID` (sentence in `i18n/{en,pl}.json`, naming the reason).
 - `description` (and `module.description` in both bundles) gains: switching it off also withdraws every
-  page's own robots directive and canonical override; nothing is deleted. Spec 217 T057a/T057b and spec
-  218 PR-9 edit the same sentence: whichever lands last keeps every clause.
+  page's own robots directive and canonical override; nothing is deleted. Spec 217's T057a/T057b clause
+  is kept as found on the base (merged in from `integration/217-sitemap-index`); spec 218 PR-9 edits the
+  same sentence on its own branch, and whichever of 218 and this feature reaches `master` second keeps
+  every clause.
 - The `open-seo` action's `keywords` / `keywordsKey` gain "noindex" and "canonical". No new action,
   permission, setting or nav entry.
 - `nonBindingDependencies`: no new edge. `url_redirects` (`urlRedirectMapPort`) is already

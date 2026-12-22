@@ -16,7 +16,7 @@ cross-module foreign key, no change to another module's data. Migration planning
 | `canonical_kind` | varchar(8) | yes | `self` \| `entity` \| `path`; `NULL` = inherit |
 | `canonical_entity_type` | varchar(32) | yes | `product` \| `category` \| `cms_page` when `canonical_kind = 'entity'` |
 | `canonical_entity_id` | uuid | yes | the target's id when `canonical_kind = 'entity'` (no foreign key: the target is another module's row, and a deleted target is a reported state, not a cascade) |
-| `canonical_path` | varchar(2048) | yes | the storefront path **as written, language prefix included**, when `canonical_kind = 'path'`; the language it denotes is derived per channel at render (`contracts/page-head-resolution.md` §4.3) — no language column, because the same prefix can denote the default language on one channel and nothing on another |
+| `canonical_path` | varchar(2048) | yes | the storefront path **as written, language prefix included**, when `canonical_kind = 'path'`; the language it denotes is derived per channel at render (`contracts/page-head-resolution.md` §4.3) — no language column, because the same prefix can denote the default language on one channel and nothing on another. Never rewritten to an identity: which page it is the address of, if any, is also looked up per channel at evaluation (ruling OQ-1), so no column caches it |
 
 Constraints (in the migration; no decorator expresses them):
 

@@ -18,8 +18,7 @@ declaration.
 | `storefront/app/(content)/[...slug]/page.tsx` | `generateMetadata`: `own` = the page's `url` and `hreflangAlternates`; directives by page id in `page.language` |
 | `storefront/lib/seo/page-head.test.ts` (new) | runs `seo-page-head.vectors.ts`; one test per route above with directives `null` ⇒ byte-identical head (SC-002); with `seo` absent from the presence projection ⇒ the same heads as with no override stored (SC-006, storefront half) |
 
-Not edited: `storefront/app/page.tsx` (the home page has no directives, spec FR-018), `middleware.ts`, `lib/seo/robots-directive.ts` (layer D is unchanged, ruling OQ-2
-recommendation), `/search`, `/catalog`, the landing route, the blog.
+Not edited: `storefront/app/page.tsx` (the home page has no directives, spec FR-018), `middleware.ts`, `lib/seo/robots-directive.ts` (layer D is unchanged, ruling OQ-2), `/search`, `/catalog`, the landing route, the blog.
 
 A custom storefront that ignores the new endpoint keeps today's heads; the module documentation and
 the upgrade note say what it adds: one read per page, one call of `resolvePageHead`.

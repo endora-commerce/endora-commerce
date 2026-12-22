@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [ ] No open questions remain — OQ-1 – OQ-4, OQ-7, OQ-8 await rulings (OQ-5, OQ-6, OQ-9 closed as constraints); the spec is written against their
-  recommendations
+- [x] No open questions remain — OQ-1 – OQ-4, OQ-7, OQ-8 ruled 2026-12-22 (OQ-1 with a refinement);
+  OQ-5, OQ-6, OQ-9 closed as constraints C-1 – C-3
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)

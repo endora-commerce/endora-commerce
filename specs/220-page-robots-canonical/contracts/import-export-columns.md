@@ -1,6 +1,6 @@
 # Contract: import and export columns (after spec 216 ships)
 
-Ruling OQ-4 recommendation: the columns are defined here and shipped in PR-6 (with its documentation
+Ruling OQ-4: the columns are defined here and shipped in PR-6 (with its documentation
 updates, English and Polish), which waits for
 `specs/216-seo-metadata-import-export/` to be merged. Until then spec 216's rule stands: `robots`,
 `canonical` and `seo:robots` columns are unknown and refuse the file (216 spec, ruling OQ-3), and spec
@@ -13,11 +13,12 @@ Two optional columns, after `ogImageUrl`, exported always:
 | Column | Cell | Rule |
 | --- | --- | --- |
 | `robots` | `INDEX, FOLLOW` \| `NOINDEX, FOLLOW` \| `INDEX, NOFOLLOW` \| `NOINDEX, NOFOLLOW` (case-insensitive on import, written upper case) | else cell refused `invalid_robots` |
-| `canonical` | the `directives-api.md` §1 cell: `self`, `<entityType>:<uuid>`, or a storefront path with its language prefix (`/en/c/drills`) | §1 problems refused per cell (`malformed` — an absolute address included —, `unsafe_path`, `has_query`, `protected_path`, `too_long`); `target_self`, `target_missing` likewise. A path in another language than the row's is accepted and is simply not active there (`target_language` in the editor's status) |
+| `canonical` | the `directives-api.md` §1 cell: `self`, `<entityType>:<uuid>`, or a storefront path with its language prefix (`/en/c/drills`) | §1 problems refused per cell (`malformed` — an absolute address included —, `unsafe_path`, `has_query`, `protected_path`, `too_long`); `target_self`, `target_missing` likewise. A path in another language than the row's is accepted and is simply not active there (`target_language` in the editor's status). A path is imported as written and never rewritten to an identity, whether or not it is a page's address (ruling OQ-1); the dry run does not resolve it, because the answer differs per channel and may change later |
 
 Spec 216's cell grammar applies unchanged: empty = no change, `INHERIT` = remove the value, `NULL` =
 refused `not_emptyable`. A row whose resulting override holds no field (directives included) removes
-the override. The export writes the identity form for identity targets and the stored path for paths,
+the override. The export writes the identity form for identity targets and the stored path for paths
+(never the page a path resolves to),
 so export → import of an unchanged file changes nothing (216 SC-equivalent).
 
 ## 2. Products file

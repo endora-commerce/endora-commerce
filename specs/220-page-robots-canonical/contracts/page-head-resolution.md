@@ -17,7 +17,7 @@ every output equals today's (FR-013, SC-002).
 | **C** page | canonical override state at (channel, language): `none` (inherit or *this page*), `active`, `inactive` | `seo` | this feature: §4 |
 | **S** state | the state's own canonical and alternates | route | bare category/product/CMS path (today), landing bare path (218 FR-018), page N (spec 221) |
 
-**D is a layer, not a row input** (ruling OQ-2 recommendation): it is applied to every response by the
+**D is a layer, not a row input** (ruling OQ-2): it is applied to every response by the
 middleware as today, never removes or adds a canonical or alternate, and a crawler applies the most
 restrictive of D and the page's own meta. P can only restrict (spec constraint C-2): *Index, follow* is "no page-level
 directive" and never loosens D, R, E or F.
@@ -117,7 +117,8 @@ Computed by `seo`, one hop, no recursion:
      with `memberOnly`, which follows the #2680 decision; CMS pages: `cmsPageReadPort.findStorefrontLinks`);
    - `target_self` — T is X;
    - `target_noindex` — T's own walked robots at (channel, L) is `noindex`;
-   - `target_canonicalised` — T's own walked canonical at (channel, L) is an identity or path target;
+   - `target_canonicalised` — T's own walked canonical at (channel, L) is an identity or path target
+     as **stored** (whether T's override is itself active is never asked — one hop);
    - `target_redirected` — T's address in L is a source of a public URL redirect rule
      (`urlRedirectMapPort.redirectSources`, asked only when `url_redirects` is effectively present).
    Otherwise **active**, with T's address in L built by its owner's helper (`productPath`,
@@ -125,14 +126,31 @@ Computed by `seo`, one hop, no recursion:
    (`homepage_cms_page_slug`, read through `settingsReadPort`, which `seo` already resolves), its
    address is the home address in L (`storefrontPagePath({ path: '/', … })`) and its own directives
    are not consulted (spec FR-018).
-3. **Path target** p, stored as written with its prefix. The language it denotes on the request's
-   channel is the channel URL language whose prefix p starts with, else the channel's default language
-   (`channelUrlLanguages`, `specs/167-storefront-locale-path/`). *Inactive* with
-   - `target_language` — that language is not L (a key is valid only in its own language; another
-     language's spelling would be a key redirect that the redirect filter cannot see);
-   - `target_self` — p equals X's own address in L;
-   - `target_redirected` — as above, asked with p's raw path, L and p without its prefix;
-   otherwise **active**, reported to the editor as `verified: false`.
+3. **Path target** p, stored as written with its prefix, never rewritten (ruling OQ-1). The language it
+   denotes on the request's channel is the channel URL language whose prefix p starts with, else the
+   channel's default language (`channelUrlLanguages`, `specs/167-storefront-locale-path/`).
+   1. *Inactive* with `target_language` when that language is not L (a key is valid only in its own
+      language; another language's spelling would be a key redirect that the redirect filter cannot
+      see).
+   2. **Page address lookup** (ruling OQ-1): ask every registered `SitemapSource` that has
+      `seoEntityType` and `entitiesAtPaths` (`sitemap-indexability.md` §1) for (L, p without its prefix)
+      on the channel — one call per source per evaluation batch, never per page.
+      - `live` for entity T ⇒ evaluate **exactly as the identity target T** of step 2 (every reason,
+        `target_self` when T is X, the home rule included), and report `target: { entityType, entityId }`
+        on the status. The address emitted is p as stored, which is T's address in L.
+      - `former` for entity T ⇒ *inactive*, `target_redirected` (the owner's key redirect answers
+        it), with `target` reported.
+      - no answer ⇒ item 3.
+   3. Any other path: *inactive* with `target_self` when p equals X's own address in L, or
+      `target_redirected` when a public URL redirect rule has p as its source (asked with p's raw path,
+      L and p without its prefix; only when `url_redirects` is present); otherwise **active**,
+      `verified: false`, `target: null`.
+
+   The lookup is evaluated per (channel, L) at every evaluation — the storefront read, the admin
+   status, the sitemap step — so the same stored path may be T on one channel and unverified on
+   another, and a path no page held when it was saved becomes T from the first evaluation after T
+   takes it. Staleness is bounded as for identity targets (`sitemap-indexability.md` §3; the storefront
+   keeps an answer 300 s).
 
 ## 5. Sitemap (spec 217 step 4)
 

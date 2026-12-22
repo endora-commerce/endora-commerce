@@ -2,11 +2,11 @@
 
 **Feature Branch**: `feat/220-page-robots-canonical`
 **Created**: 2026-12-22
-**Status**: Draft, revised 2026-12-22 after the product-owner review (§ *Applied after review*).
-Open questions OQ-1 – OQ-4, OQ-7 and OQ-8 await rulings (technical ones by the coordinator, business
-ones by the owner); OQ-5, OQ-6 and OQ-9 are closed — already answered by earlier specs and stated as
-constraints. Each open question carries a recommendation; the rest of this document is written
-against the recommendations, and a ruling that differs names the requirements it changes.
+**Status**: Ready for implementation — revised 2026-12-22 after the product-owner review (§ *Applied
+after review*) and ruled the same day: every open question is closed (§ *Open questions*, each with
+its **Ruling**). OQ-2, OQ-3, OQ-4, OQ-7 and OQ-8 were ruled as recommended; OQ-1 as recommended with
+one refinement (a path that is a product, category or CMS page address is checked as that page);
+OQ-5, OQ-6 and OQ-9 were already answered by earlier specs and are stated as constraints C-1 – C-3.
 **Input**: GitHub issue #2689 ("seo: per-page robots (noindex/nofollow) and canonical overrides for
 products, categories and CMS pages"), raised by `specs/216-seo-metadata-import-export/` ruling OQ-3.
 Related: `specs/213-url-redirects/` (the target guard and the redirect filter),
@@ -50,7 +50,14 @@ the same time.
   *Noindex, nofollow*, or *inherit* (no value at this scope).
 - **Canonical override** — *inherit*, *this page* (cancels an inherited override), another page by
   identity (a product, category or CMS page), or a storefront path **as written, language prefix
-  included** (`/en/c/drills`; an unprefixed path is the channel's default language).
+  included** (`/en/c/drills`; an unprefixed path is the channel's default language). A path is stored
+  as written and never rewritten; wherever it is evaluated — a channel and a language — it is first
+  looked up among that channel's product, category and CMS page addresses in that language.
+- **Path that is a page address** — a path override that, on the request's channel and in its
+  language, is the current address of a product, category or CMS page. It is checked as an override
+  to that page by identity (the target conditions below all apply) and shown as such. A path that is
+  not one — a landing page, a blog page, an address no page holds yet — is *unverified*. The same
+  stored path may be a page address on one channel and unverified on another, or become one later.
 - **Page-level noindex** — a page in a language carries `noindex` because of something about the page
   itself: its robots directive, the listing robots policy of `specs/218-filter-landing-pages/`, a
   route's own declaration (search), or an empty landing page. The sales channel's *Default robots* is
@@ -59,8 +66,11 @@ the same time.
   language on the request's channel, is reachable by an anonymous visitor, carries no `noindex`
   directive of its own, carries no canonical override of its own (other than *this page*), is not the
   page itself, and is not the source of a public URL redirect rule. A path target is active only for
-  pages in the language its prefix denotes on the request's channel; of the other conditions only the
-  last two can be checked for it (it is active but *unverified*). No second hop is ever evaluated.
+  pages in the language its prefix denotes on the request's channel; a path that is a page address
+  meets every condition as that page, a former URL key of one counts as a redirect, and of any other
+  path only the last two conditions can be checked (it is active but *unverified*). Whether a target
+  carries a canonical override is read from what is **stored** for it, never from whether that
+  override is active: no second hop is ever evaluated.
 - **Excluded language version** — a language in which the page's **own robots directive** says
   `noindex` or its canonical override is active — those two values only (the listing policy, search
   and empty landing pages are states of a request, not of a language version). It is not a language
@@ -121,9 +131,9 @@ languages; change B's address; open A again.
 3. **Given** B is not available to anonymous visitors in German, **When** A is opened in German,
    **Then** the override is not active there: A carries its own canonical and alternates, and the editor
    shows "target not available in German on *Retail*".
-4. **Given** B carries a page-level noindex, or its own active canonical override, or B's address is the
-   source of a public URL redirect rule, **When** A is opened, **Then** A's override is not active (A is
-   self-canonical) and the editor says why. No chain is followed.
+4. **Given** B carries a page-level noindex, or a stored canonical override of its own, or B's address
+   is the source of a public URL redirect rule, **When** A is opened, **Then** A's override is not
+   active (A is self-canonical) and the editor says why. No chain is followed.
 5. **Given** a canonical override written as the path `/en/c/cordless-drills` on a channel where `/en`
    is English, **When** A is opened in English, **Then** the canonical is that path on the request's
    storefront; **When** A is opened in Polish, **Then** the override is not active there ("the path is
@@ -136,8 +146,16 @@ languages; change B's address; open A again.
 7. **Given** A has both *Noindex, follow* and a canonical override, **Then** A carries `noindex,
    follow` and no canonical; the editor warns that the canonical has no effect while the page is
    `noindex`.
-
----
+8. **Given** A's canonical override is the path `/en/p/drill-1-pack`, which on *Retail* is product B's
+   current English address, **When** A is opened in English on *Retail*, **Then** the path is checked
+   as B — it is active only if B meets every condition of scenario 4 and is available there — and the
+   editor shows "resolves to product *Drill 1-pack*" rather than "unverified". **When** B's English key
+   later changes, **Then** the stored path is not rewritten: it is now B's former key, which the
+   storefront redirects, so the override is reported as redirecting and is not active — an override to
+   B by identity would have followed the change (scenario 2), and the editor says so.
+9. **Given** the same stored path on a second channel where no page holds it, **When** A is opened
+   there, **Then** the override is active and *unverified* on that channel; **When** a page later takes
+   that address there, **Then** the path is checked as that page from then on, with no new save.
 
 ### User Story 3 — One answer when several rules disagree (Priority: P1)
 
@@ -228,14 +246,17 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
   that language becomes an excluded version and leaves its siblings' alternates and the sitemap; the
   other languages are untouched.
 - **Chains and loops** (A → B → C, A ↔ B): never followed. An override whose target has a canonical
-  override of its own is not active; for A ↔ B, both pages are therefore self-canonical, and the editor
+  override of its own stored is not active; for A ↔ B, both pages are therefore self-canonical, and the editor
   says so on both.
-- **Self-reference**: refused on save for an identity target; a path equal to the page's own address in
-  that language is not active at render (`target_self`).
-- **A category key changes** (`specs/214-category-url-keys/`): an override by identity follows the
-  category; an override by path to the old key becomes a redirect source when URL redirects is on and
-  is then not active ("target redirects — point the override at the category"). With URL redirects
-  off, a stale path cannot be detected; the editor recommends identity targets for that reason.
+- **Self-reference**: refused on save for an identity target; a path that is the page's own address
+  on a channel in that language is not active there (`target_self`) — it is not refused on save,
+  because the same path may be another page's address on another channel.
+- **A URL key changes** (`specs/214-category-url-keys/` for categories, product keys alike): an
+  override by identity follows the page; an override by path to the old key is now that page's former
+  key, which the storefront redirects, and is not active ("target redirects — point the override at
+  the page"), whether or not URL redirects is on. A path that no page held and that a URL redirect rule
+  now redirects is not active either; one that nothing redirects stays unverified. The editor
+  recommends identity targets for these reasons.
 - **The home page** `/`: no directive applies to it (FR-018). A CMS page chosen as home keeps its stored
   directives, which have no effect while it is home — its own address answers a permanent redirect to
   `/` today (`storefront/app/(content)/[...slug]/page.tsx`), and the editor says so; they apply again
@@ -265,14 +286,17 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
   *Noindex, nofollow*. A page-level directive MUST only restrict: it MUST never loosen the channel's
   *Default robots*, the listing policy or a route's own declaration (constraint C-2, formerly OQ-6).
 - **FR-003**: The canonical override MUST be one of: *this page*; another product, category or CMS page
-  by identity; or a storefront path *(OQ-1)*. A path MUST be stored as written, language prefix
+  by identity; or a storefront path (ruling OQ-1). A path MUST be stored as written, language prefix
   included, and MUST be refused when it does not start with a single `/` (absolute addresses are not
   accepted), is protocol-relative, holds a backslash, a control character, a dot segment, a query or a
   fragment, is longer than 2 048 characters, or is a technical path the redirect rules also refuse as
   a source — the path half of the guard of `specs/213-url-redirects/` FR-019. A path override MUST be
   active only for pages in the language its prefix denotes on the request's channel (an unprefixed
   path: the channel's default language), and MUST NOT be active in any other language
-  (`target_language`).
+  (`target_language`). Wherever a path override is evaluated (a channel and a language), a path that is
+  there the current address of a product, category or CMS page MUST be treated as an override to that
+  page by identity, and a path that is there a former URL key of one MUST be treated as redirecting;
+  the path MUST NOT be rewritten on save or import.
 - **FR-004**: A canonical override naming the page itself by identity, or naming a page that does not
   exist, MUST be refused — in the SEO screen's save and in the product save alike. An editor showing a
   canonical override beside a `noindex` directive in force at the same scope MUST warn that the
@@ -288,8 +312,9 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
 - **FR-007**: For a canonical override, the editor MUST show, per channel × language, whether it is
   active and, where it is not, why: target missing, target not available there, target not indexed,
   target has its own canonical override, target redirects, target is the page itself, or (for a path)
-  the path is in another language. A path override that is active MUST be shown as active and
-  *unverified* (its target's reachability and directives cannot be checked).
+  the path is in another language. A path override that is a page address there MUST be shown with
+  the page it resolves to; any other active path override MUST be shown as active and *unverified* (its
+  target's reachability and directives cannot be checked).
 
 **One rule for robots, canonical and alternates**
 
@@ -308,16 +333,16 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
   is today.
 - **FR-014**: The channel's *Default robots* MUST keep applying to every response exactly as it does
   today, on top of the page-level answer; it MUST NOT add or remove a canonical or an alternate
-  *(OQ-2)*.
+  (ruling OQ-2).
 - **FR-015**: A category's directive override MUST apply to every state of its listing — filters, sort,
   page size, view, cursor and page number: a page-level `noindex` makes every state `noindex` with no
   canonical; an active canonical override makes every state that is not `noindex` canonicalise to the
   target's bare address; otherwise the listing's own rules apply (spec 218's threshold, spec 221's
   page-number rule).
 - **FR-016**: A canonical override MUST NOT be followed through its target's own override, and an
-  override that is not active (per *Terms*) MUST behave as *this page* *(OQ-3)*.
+  override that is not active (per *Terms*) MUST behave as *this page* (ruling OQ-3).
 - **FR-017**: Search pages, the catalogue listing and filter landing pages MUST answer exactly as their
-  own specifications say; no directive override applies to them *(OQ-8)*.
+  own specifications say; no directive override applies to them (ruling OQ-8).
 - **FR-018**: A directive override MUST NOT apply to the home page `/`. A CMS page's directives MUST
   have no effect while it is the page chosen as home (its own address redirects to `/`, and spec 217's
   CMS source does not list it); as a canonical target, that page MUST resolve to the
@@ -346,7 +371,7 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
 - **FR-040**: Once spec 216 is shipped, the SEO sheet MUST gain `robots` and `canonical` columns and the
   products file `seo:robots` and `seo:canonical` scoped columns, validated as the editor validates,
   with spec 216's cell grammar (`INHERIT` removes the value; at a product's Global scope, where spec 174
-  refuses `inherit`, the neutral values *Index, follow* and *this page* reset it) *(OQ-4)*. Only the SEO
+  refuses `inherit`, the neutral values *Index, follow* and *this page* reset it) (ruling OQ-4). Only the SEO
   sheet's import is undoable as a whole; the products file has no whole-import undo (216 FR-033).
 
 **Off-state and compatibility**
@@ -383,11 +408,10 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
 
 ## Assumptions
 
-- `specs/214-category-url-keys/` is on `master` before the category half ships — category identity
-  targets and the category head; products and CMS pages do not wait for it (category addresses per
-  channel × language, the resolve's `paths`).
-- `specs/217-sitemap-index/` provides the central pipeline and its indexability step; until it ships,
-  the backend sitemap is not filtered by this feature and the upgrade note says so.
+- This feature is built on top of `specs/217-sitemap-index/`, which already carries
+  `specs/214-category-url-keys/` (category addresses per channel × language), and reaches `master`
+  after spec 217: its central sitemap pipeline and indexability step, its sources and their
+  `seoEntityType` member, and 214's category keys are all present when this feature ships.
 - Spec 218's listing policy and spec 221's page-number rule are inputs to the same resolver; whichever
   lands second wires its input.
 - Sales-channel content scoping (Principle XII): every target is resolved on the request's channel.
@@ -426,44 +450,58 @@ constraints. Their numbers are kept so citations stay stable.
 
 ## Open questions
 
-Each question carries options, a recommendation and a tag: **technical** (ruled by the coordinator)
-or **business** (ruled by the owner).
+All ruled on 2026-12-22 (technical questions by the coordinator, business questions by the owner);
+none is open. Tags are kept for traceability.
 
-- **OQ-1 — Canonical target kinds** *(business)*. (a) A page by identity and a storefront path kept in
-  the language it was written in; (b) a page by identity only; (c) a path only. **Recommendation:
-  (a).** Identity survives URL-key changes (214), applies in every language, and can be verified
-  (reachable, indexable, not redirected); a path is the explicit same-site URL the issue asks for, is
-  what a file import naturally carries, and is the only way to name a page that is not a product,
-  category or CMS page (a landing page, a blog post). Keys are per language, so a path is active only
-  in its own language (FR-003). Research R-3.
+- **OQ-1 — Canonical target kinds** *(business)*. **Ruling: (a) — a page by identity and a storefront
+  path kept in the language it was written in — with one refinement: a path that is a product,
+  category or CMS page address is checked as that page, so only paths to other pages stay
+  unverified.** Identity survives URL-key changes (214), applies in every language, and can be
+  verified; a path is the explicit same-site URL the issue asks for, is what a file import naturally
+  carries, and is the only way to name a page that is not a product, category or CMS page (a landing
+  page, a blog post). **Checked, not stored**: the path is stored as written and looked up each time it
+  is evaluated, on the request's channel and in its language (FR-003, FR-007; *Path that is a page
+  address* in *Terms*). Storing the identity at save was rejected because a path names a page only on
+  one channel in one language while the row holding it may be Global (a product) or serve every
+  channel (a category or CMS language row); because keys change per channel and language (214), so a
+  stored identity would silently move the override when the operator wrote an address; because a path
+  that names no page when saved (a page created later, an import ahead of its targets) could never
+  become one; and because a file import would need a second resolution path. The lookup is answered by
+  the address owners through one optional member of spec 217's `SitemapSource`, the contribution `seo`
+  already consumes (research R-3a). *Alternatives considered*: (b) identity only; (c) path only;
+  rewriting a resolvable path to an identity at save.
 - **OQ-2 — Does a channel-wide `noindex` also withdraw canonicals and alternates?** *(technical)*.
-  (a) No: the channel layer stays as `specs/144-seo-search-engine-robots/` built it, on every response,
-  independent of the page; (b) yes: every page reads the channel directive and drops canonical and
-  alternates. **Recommendation: (a).** A channel-wide `noindex` withdraws the whole channel from search
-  and its sitemap (217 FR-025), so no canonical inside it can mislead; (b) changes every page of every
-  such channel for no crawler benefit and couples every route to the middleware header. Research R-6.
-- **OQ-3 — A canonical override whose target is not indexable** *(business)*. (a) The override is not
-  active: the page is self-canonical and indexable, and the editor flags it; (b) the page becomes
-  `noindex`; (c) follow the chain to the first indexable page. **Recommendation: (a).** It never emits
-  a canonical to a page that will not be indexed, never removes a page from search on the strength of
-  another page's state, and keeps every page's answer computable from one hop. Research R-4.
-- **OQ-4 — Import and export** *(business)*. (a) Define the columns here and ship them in a pull
-  request that waits for spec 216; (b) leave them to a follow-up issue. **Recommendation: (a).** The
-  issue's migration case is a bulk case; the columns are small once 216's grammar exists, and defining
-  them now keeps 216's sheet from needing a second design pass.
+  **Ruling: no** (as recommended): the channel layer stays as `specs/144-seo-search-engine-robots/`
+  built it, on every response, independent of the page (FR-014). A channel-wide `noindex` withdraws the
+  whole channel from search and its sitemap (217 FR-025), so no canonical inside it can mislead.
+  *Alternative considered*: every page reads the channel directive and drops canonical and alternates —
+  it changes every page of every such channel for no crawler benefit and couples every route to the
+  middleware header. Research R-6.
+- **OQ-3 — A canonical override whose target is not indexable** *(business)*. **Ruling: not active**
+  (as recommended): the page is self-canonical and indexable, and the editor flags it (FR-007,
+  FR-016). It never emits a canonical to a page that will not be indexed, never removes a page from
+  search on the strength of another page's state, and keeps every page's answer computable from one
+  hop. *Alternatives considered*: the page becomes `noindex`; follow the chain to the first indexable
+  page. Research R-4.
+- **OQ-4 — Import and export** *(business)*. **Ruling: defined here, shipped after spec 216** (as
+  recommended; FR-040). The issue's migration case is a bulk case; the columns are small once 216's
+  grammar exists, and defining them now keeps 216's sheet from needing a second design pass.
+  *Alternative considered*: a follow-up issue.
 - **OQ-5** — closed, see C-1.
 - **OQ-6** — closed, see C-2.
-- **OQ-7 — How the sitemap step knows which override applies to an entry** *(technical)*. (a) An
-  optional `seoEntityType` member on spec 217's `SitemapSource`, set by the catalogue and CMS sources;
-  (b) look overrides up by entity id alone across types. **Recommendation: (a)** — additive and allowed
-  by the interface's tier, explicit, and keeps a contributor without directives (landing pages, blog)
-  out of the lookup. **This deliberately amends** `specs/217-sitemap-index/research.md` R-6 step 4,
-  which says "No contract change is needed then": (a) is one optional member of a contract 217 owns.
-  Research R-8.
-- **OQ-8 — Filter landing pages** *(business)*. (a) Out of scope: they keep spec 218's automatic rule
-  and their own SEO fields; (b) in scope. **Recommendation: (a).** A landing page exists to be indexed;
-  its only `noindex` case is automatic (empty listing). Adding them would add a fourth entity type owned
-  by another module to `seo`'s store. Spec 218 already lists it as a follow-up.
+- **OQ-7 — How the sitemap step knows which override applies to an entry** *(technical)*. **Ruling: an
+  optional `seoEntityType` member on spec 217's `SitemapSource`**, set by the catalogue and CMS sources
+  (as recommended) — additive and allowed by the interface's tier, explicit, and keeps a contributor
+  without directives (landing pages, blog) out of the lookup. The member, and the omission of
+  `xDefaultPath` when the default-language entry is dropped (C-1), are added by spec 217's own first
+  pull request; this feature consumes them. `specs/217-sitemap-index/research.md` R-6 step 4 is amended
+  to point here. *Alternative considered*: look overrides up by entity id alone across types. Research
+  R-8.
+- **OQ-8 — Filter landing pages** *(business)*. **Ruling: out of scope** (as recommended; FR-017): they
+  keep spec 218's automatic rule and their own SEO fields. A landing page exists to be indexed; its
+  only `noindex` case is automatic (empty listing), and adding them would add a fourth entity type
+  owned by another module to `seo`'s store. Spec 218 already lists it as a follow-up. A path override
+  may still name a landing page (it is then unverified).
 - **OQ-9** — closed, see C-3.
 
 ## Applied after review (2026-12-22)
@@ -478,3 +516,8 @@ product save's refusals and the `noindex` warning (FR-004), tests for SC-002 (si
 SC-006, an honest pull-request split (`plan.md`). OQ-5, OQ-6 and OQ-9 closed as C-1 – C-3. Cuts:
 absolute-address input, the separate alternates helper export, the second partial index and the
 separate admin status route.
+
+Review of the pull request, the same day: a target is disqualified by a canonical override **stored**
+for it, not by an active one (US2-4, *Terms*; the one-hop reading); the rulings above, with OQ-1's
+refinement (US2-8, US2-9, FR-003, FR-007); delivery on top of spec 217's integration branch
+(`plan.md` § Delivery).
