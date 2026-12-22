@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -232,11 +232,68 @@ describe('the floor parsed a population that looks like both hosts', () => {
   });
 });
 
+/** The workspace members that have a `test` script, by package name. */
+const TESTED_MEMBERS: readonly string[] = ['backend', 'admin', 'storefront', 'docs']
+  .concat(
+    ['packages', 'packages/modules'].flatMap((parent) =>
+      readdirSync(join(REPO_ROOT, parent)).map((entry) => `${parent}/${entry}`),
+    ),
+  )
+  .filter((directory) => existsSync(join(REPO_ROOT, directory, 'package.json')))
+  .map(
+    (directory) =>
+      JSON.parse(readFileSync(join(REPO_ROOT, directory, 'package.json'), 'utf8')) as {
+        name: string;
+        scripts?: Record<string, string>;
+      },
+  )
+  .filter((manifest) => manifest.scripts?.['test'] !== undefined)
+  .map((manifest) => manifest.name);
+
+/** `pnpm --filter … run test`, whole or one shard of it. */
+const MEMBER_TESTS = /^pnpm((?: --filter '?!?[\w@/-]+'?)+) run test(?: --shard=(\S+|\$\{\{.*\}\}\/\d+))?$/;
+
+/**
+ * The members a list of `run test` commands runs, one entry per run of a
+ * member's suite. A sharded command counts as one run only when its job's
+ * matrix holds every shard from 1 to the count the command names; anything else
+ * throws, because the missing shard's files would run nowhere.
+ */
+function membersTested(jobs: ReadonlyArray<{ commands: readonly string[]; body: string }>): readonly string[] {
+  return jobs
+    .flatMap(({ commands, body }) =>
+      commands.flatMap((command) => {
+        const match = MEMBER_TESTS.exec(command);
+        if (match === null) return [];
+        const filters = [...match[1]!.matchAll(/--filter '?(!?)([\w@/-]+)'?/g)];
+        const named = filters.filter((filter) => filter[1] === '').map((filter) => filter[2]!);
+        const excluded = filters.filter((filter) => filter[1] === '!').map((filter) => filter[2]!);
+        for (const name of [...named, ...excluded]) {
+          if (!TESTED_MEMBERS.includes(name)) throw new Error(`\`${command}\` names no tested member: ${name}`);
+        }
+        if (match[2] !== undefined) {
+          const count = Number(/^\$\{\{ matrix\.shard \}\}\/(\d+)$/.exec(match[2])?.[1]);
+          const shards = /^ {8}shard: \[([\d, ]+)\]$/m.exec(body)?.[1]?.split(',').map(Number) ?? [];
+          const every = Array.from({ length: count || 0 }, (_, index) => index + 1);
+          if (every.length === 0 || shards.join() !== every.join()) {
+            throw new Error(`\`${command}\` runs shards [${shards.join()}], not every one it divides into`);
+          }
+        }
+        return (named.length > 0 ? named : TESTED_MEMBERS).filter((name) => !excluded.includes(name));
+      }),
+    )
+    .sort();
+}
+
+const isMemberTests = (command: string): boolean => MEMBER_TESTS.test(command);
+
 describe('every floor job runs exactly what its GitLab twin runs', () => {
   for (const name of FLOOR) {
     it(`holds for \`${name}\``, () => {
-      const gitlab = gitlabGateCommands(name);
-      const actions = actionsGateCommands(name);
+      // `run test` over a filter is compared by the suites it runs, below: one
+      // job may name them all and several may share them out.
+      const gitlab = gitlabGateCommands(name).filter((command) => !isMemberTests(command));
+      const actions = actionsGateCommands(name).filter((command) => !isMemberTests(command));
       expect(gitlab.length, `\`${name}\` runs nothing on GitLab, so this compared nothing`).
         toBeGreaterThan(0);
       expect(
@@ -248,6 +305,33 @@ describe('every floor job runs exactly what its GitLab twin runs', () => {
       ).toEqual([...gitlab]);
     });
   }
+});
+
+describe('the split frontend tests run every suite the one job ran, once', () => {
+  const actionsJobs = jobsBehindCheck(QUALITY_JOBS, 'test:frontend').map((job) => ({
+    commands: gateCommands(job.runLines.join('\n')),
+    body: job.body,
+  }));
+
+  it('covers every member but `backend`, with none missing and none twice', () => {
+    const gitlab = membersTested([{ commands: gitlabGateCommands('test:frontend'), body: '' }]);
+    expect(gitlab.length, 'the GitLab job names no suite, so this compared nothing').toBeGreaterThan(50);
+    expect(gitlab).toEqual(TESTED_MEMBERS.filter((name) => name !== 'backend').sort());
+    expect(membersTested(actionsJobs)).toEqual(gitlab);
+  });
+
+  it('refuses a shard no job runs', () => {
+    const command = 'pnpm --filter admin run test --shard=${{ matrix.shard }}/3';
+    expect(() => membersTested([{ commands: [command], body: '        shard: [1, 2]' }])).toThrow(/not every one/);
+    expect(membersTested([{ commands: [command], body: '        shard: [1, 2, 3]' }])).toEqual(['admin']);
+  });
+
+  it('reads every test command of the check', () => {
+    // A spelling the pattern does not know would drop out of both comparisons.
+    for (const command of actionsJobs.flatMap((job) => job.commands).filter((line) => /\btest\b/.test(line))) {
+      expect(isMemberTests(command), command).toBe(true);
+    }
+  });
 });
 
 describe('the ported jobs are given what their scripts need', () => {

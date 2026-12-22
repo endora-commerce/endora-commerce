@@ -353,8 +353,8 @@ jobs:
             if [ "$result" != "success" ]; then exit 1; fi
           done
 
-  test-frontend-run:
-    name: test:frontend:run
+  test-frontend-packages:
+    name: test:frontend:packages
     needs: packages-build
     runs-on: ubuntu-24.04
     permissions:
@@ -378,17 +378,52 @@ jobs:
           name: package-dist
           path: ${{ runner.temp }}
       - run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
-      # Every workspace member that is not `backend` — the packages included.
-      # AGENTS.md's working agreement says in as many words that a package's
-      # failure that is not a type error is reachable by nothing else an author
-      # is told to run.
-      - run: pnpm --filter '!backend' run test
+      # Every workspace member that is neither `backend` nor `admin`: the
+      # packages and the storefront. AGENTS.md's working agreement says in as many
+      # words that a package's failure that is not a type error is reachable by
+      # nothing else an author is told to run.
+      - run: pnpm --filter '!backend' --filter '!admin' run test
+
+  test-frontend-admin:
+    # The admin suite is more than half of the frontend tests. `pnpm` runs
+    # members in dependency order, so in one job it started only after every
+    # package had finished.
+    name: test:frontend:admin (shard ${{ matrix.shard }}/2)
+    needs: packages-build
+    runs-on: ubuntu-24.04
+    strategy:
+      # Both shards report, so one run names every failure.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.22.2'
+      - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
+      - id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-dist
+          path: ${{ runner.temp }}
+      - run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
+      - run: pnpm --filter admin run test --shard=${{ matrix.shard }}/2
 
   test-frontend:
     # The required check. See *One build, and the four checks that report for
     # it* at the top of this file.
     name: test:frontend
-    needs: [packages-build, test-frontend-run]
+    needs: [packages-build, test-frontend-packages, test-frontend-admin]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
