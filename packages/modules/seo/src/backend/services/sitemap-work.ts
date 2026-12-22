@@ -40,7 +40,7 @@ export type SitemapPassResult =
   | 'failed'
   | 'leased_elsewhere'
   | 'lease_lost'
-  /** Another full pass runs in this process, so this one waits for a later tick; the marks do not. */
+  /** Another full pass runs in this process, so this one, or a type with many marked parts, waits for a later tick. */
   | 'busy'
   /** The channel no longer exists. */
   | 'gone';
@@ -73,6 +73,7 @@ interface StateRow extends SitemapServedState {
 export class SitemapWork {
   private readonly now: () => number;
   private readonly staleAfterMs: number;
+  /** One full pass at a time per process; a render of many marked parts counts as one. */
   private fullPassRunning = false;
   /** Without a queue: channels somebody reported a change of (`null`: every one not refreshed since). */
   private stale: { readonly all: boolean; readonly except: Set<string>; readonly ids: Set<string> } = { all: false, except: new Set(), ids: new Set() };
@@ -318,14 +319,30 @@ export class SitemapWork {
         await completeAll();
         return 'updated';
       }
+      let postponed = false;
       for (const type of await marks!.dirtyTypes(channelId)) {
         await claim(type);
-        const fits = await build.refreshDirty(holder, context, served, type, marks!.claimed(channelId, type, token));
-        if (!fits) await this.requestGeneration(channelId);
-        await marks!.complete(channelId, type, token);
-        claims.delete(type);
+        let slot = false;
+        const takeSlot = (): boolean => {
+          if (this.fullPassRunning) return false;
+          slot = this.fullPassRunning = true;
+          return true;
+        };
+        try {
+          const outcome = await build.refreshDirty(holder, context, served, type, marks!.claimed(channelId, type, token), takeSlot);
+          if (outcome === 'rebuild') await this.requestGeneration(channelId);
+          if (outcome === 'busy') {
+            postponed = true;
+            await marks!.putBack(channelId, type, token);
+          } else {
+            await marks!.complete(channelId, type, token);
+          }
+          claims.delete(type);
+        } finally {
+          if (slot) this.fullPassRunning = false;
+        }
       }
-      return waiting ? 'busy' : 'updated';
+      return waiting || postponed ? 'busy' : 'updated';
     } catch (error) {
       for (const type of claims) await marks!.putBack(channelId, type, token);
       // The refresh that retries it is also what clears the failure.

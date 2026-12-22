@@ -386,6 +386,11 @@ copy.
   only where the channel advertises a sitemap. A pass over a channel that advertises none clears its
   signature, so a channel that opens again is built anew; identity, lifecycle, storefront address,
   default robots, boot and `seo` switched on all ask this one question.
+- *A large dirty render is a full pass*: one that would render more than ten parts of a type (about
+  100 000 addresses), or a type that has no file yet, takes the process's one full-pass slot, and
+  where it is taken puts its marks back for a later tick. A bulk import marks products and categories
+  whole on every channel, and four such renders would otherwise run at once. The bound is a number of
+  parts and not a share of the type, so a type of a few files never waits for another channel's build.
 - *A failed dirty render* puts its marks back, records the failure and requests a refresh, which is
   tried after five minutes and clears the failure.
 - *A part the filters emptied stays*, with no address in it: no index names it, its key range keeps the

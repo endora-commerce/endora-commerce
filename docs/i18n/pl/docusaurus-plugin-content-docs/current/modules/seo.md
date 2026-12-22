@@ -695,6 +695,7 @@ pliki zawierające zmienioną stronę, a zapisywane są tylko te, których treś
 | Produkt, kategoria lub strona CMS, przypisanie kategorii lub produktu do kanału, strona wybrana jako główna, import zbiorczy | 2 minutach |
 | Otwarcie lub zamknięcie okna publikacji produktu | 7 minutach |
 | Reguła przekierowania albo włączenie lub wyłączenie *URL redirects* | 2 minutach i jednym odświeżeniu kanału |
+| Zmiana, która dotyka więcej niż dziesięciu plików jednego typu, na przykład duży import | 2 minutach i jednym odświeżeniu każdego kanału, którego dotyczy, po jednym kanale naraz |
 | Adres sklepu, języki lub ich prefiksy | 2 minutach i jednym pełnym budowaniu |
 
 Każdy kanał jest też odświeżany w całości co 6 godzin, co naprawia pominiętą zmianę, na przykład

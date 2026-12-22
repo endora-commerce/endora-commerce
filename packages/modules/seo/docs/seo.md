@@ -678,6 +678,7 @@ changed page are rendered again, and only those whose content changed are writte
 | A product, a category or a CMS page, a category's or product's place in a channel, the page chosen as home, a bulk import | 2 minutes |
 | A product's publication window opens or closes | 7 minutes |
 | A redirect rule, or *URL redirects* switched on or off | 2 minutes and one refresh of the channel |
+| A change that touches more than ten files of a type, such as a large import | 2 minutes and one refresh of each channel it touches, one channel at a time |
 | The storefront address, the languages or their prefixes | 2 minutes and one full build |
 
 Every channel is also refreshed whole every 6 hours, which repairs a change that was missed, for

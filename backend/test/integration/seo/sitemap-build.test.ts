@@ -941,6 +941,62 @@ describe('the sitemap builder and its work loop (217)', () => {
       expect(await work.runChannel(other)).toBe('built');
       expect(await work.runChannel(never)).toBe('built');
     });
+
+    it('never renders a large type whole on two channels at once, and holds up no small change meanwhile', async () => {
+      const ids = [channelId, await newChannel(), await newChannel(), await newChannel()];
+      const reading = new Set<string>();
+      let most = 0;
+      let gate: Promise<void> | null = null;
+      let entered = () => {};
+      const large = source('widgets', 'widgets', 'abcdefghijkl'.split('').map((k) => entity(k)));
+      registry.register({
+        ...large,
+        async list(channel, range, limit) {
+          // One part's read is a small change; a whole render starts at the first part.
+          if (gate !== null && range.after === null) {
+            reading.add(channel.id);
+            most = Math.max(most, reading.size);
+            entered();
+            await gate;
+            reading.delete(channel.id);
+          }
+          return large.list(channel, range, limit);
+        },
+      });
+      const pages = [entity('page')];
+      registry.register(source('gadgets', 'gadgets', pages));
+      const work = queued({}, 2);
+      for (const id of ids) {
+        await work.requestGeneration(id);
+        expect(await work.runChannel(id)).toBe('built');
+      }
+      expect((await files()).filter((f) => f['type'] === 'widgets')).toHaveLength(12);
+
+      let open = () => {};
+      gate = new Promise((resolve) => (open = resolve));
+      const started = new Promise<void>((resolve) => (entered = resolve));
+      // What one bulk import marks.
+      await marks.mark(ids, 'widgets', ['*'], 1);
+      const first = work.runChannel(ids[0]!);
+      await started;
+      pages[0] = later('page');
+      await marks.mark([ids[1]!], 'gadgets', ['*'], 1);
+      expect(await Promise.all(ids.slice(1).map((id) => work.runChannel(id)))).toEqual(['busy', 'busy', 'busy']);
+      expect((await files(ids[1])).find((f) => f['type'] === 'gadgets')!['payload']).toContain('2026-05-05');
+      expect(await marks.dirtyTypes(ids[1]!)).toEqual(['widgets']);
+      await marks.mark([ids[2]!], 'gadgets', ['page'], 1);
+      expect(await work.dueChannels()).toEqual(expect.arrayContaining(ids.slice(1)));
+      open();
+      expect(await first).toBe('updated');
+
+      for (let left = ids.slice(1); left.length > 0; ) {
+        const results = await Promise.all(left.map((id) => work.runChannel(id)));
+        expect(results).toContain('updated');
+        left = left.filter((_, i) => results[i] === 'busy');
+      }
+      expect(most).toBe(1);
+      expect(await marks.dirtyChannels()).toEqual([]);
+    });
   });
 
   describe('the worker and the lease on Redis (T021)', () => {

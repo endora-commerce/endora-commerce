@@ -100,6 +100,9 @@ const CLEAR_REQUESTS = `
   building_generation = null, last_reconciled_at = now(),
   last_error = null, last_failure_code = null, last_failure_type = null, last_failure_module = null`;
 
+/** A dirty render of more parts than this is as heavy as a full pass: about 100 000 addresses. */
+const PARTS_WITHOUT_SLOT = 10;
+
 export class SitemapBuildService {
   private readonly targetUrls: number;
   private readonly pageSize: number;
@@ -156,8 +159,9 @@ export class SitemapBuildService {
 
   /**
    * Render again the parts of a type that hold a marked entity. `claimed` is read before the
-   * database is, so what commits later is a mark of its own. `false` as for {@link refresh}: the
-   * channel needs a new generation.
+   * database is, so what commits later is a mark of its own. `rebuild` as for {@link refresh}: the
+   * channel needs a new generation. `busy`: this is as much work as a full pass, and `takeSlot` said
+   * another one runs, so nothing was rendered.
    *
    * Addresses are compared within the part only; the next pass over the channel compares them all.
    */
@@ -167,10 +171,11 @@ export class SitemapBuildService {
     generation: number,
     type: string,
     claimed: AsyncIterable<readonly string[]>,
-  ): Promise<boolean> {
+    takeSlot: () => boolean,
+  ): Promise<'done' | 'rebuild' | 'busy'> {
     const source = this.deps.registry.get(type);
     // A contributor that is off keeps its files, and marks its whole type when it comes back.
-    if (source === undefined || this.deps.presenceOf(source.contributorModuleId) !== 'present') return true;
+    if (source === undefined || this.deps.presenceOf(source.contributorModuleId) !== 'present') return 'done';
     const parts = await this.servedParts(holder.channelId, generation, type);
     const dirty = new Set<number>();
     for await (const members of claimed) {
@@ -180,11 +185,13 @@ export class SitemapBuildService {
       }
       if (dirty.size >= parts.length) break;
     }
+    // A type without a file yet may hold any number of pages.
+    if ((parts.length === 0 || dirty.size > PARTS_WITHOUT_SLOT) && !takeSlot()) return 'busy';
     if (parts.length === 0) {
       await this.writeType(holder, context, source, generation, null, new ListedAddresses());
-      return true;
+      return 'done';
     }
-    if (dirty.size === parts.length) return this.refreshType(holder, context, source, parts, new ListedAddresses());
+    if (dirty.size === parts.length) return (await this.refreshType(holder, context, source, parts, new ListedAddresses())) ? 'done' : 'rebuild';
 
     let total = parts.reduce((sum, part) => sum + part.url_count, 0);
     let thinned = false;
@@ -192,12 +199,12 @@ export class SitemapBuildService {
       const part = parts[index]!;
       const after = keyBefore(part.first_key) ?? parts[index - 1]?.first_key ?? null;
       const rendered = await this.refreshPart(holder, context, source, part, after, parts[index + 1]?.first_key ?? null, new ListedAddresses());
-      if (rendered === null) return false;
+      if (rendered === null) return 'rebuild';
       total += rendered.urlCount - part.url_count;
       // The last part is as small as what is left over, and says nothing about the others.
       thinned ||= index < parts.length - 1 && rendered.filled < 1 / 4;
     }
-    return !thinned || total / parts.length >= this.targetUrls / 4;
+    return !thinned || total / parts.length >= this.targetUrls / 4 ? 'done' : 'rebuild';
   }
 
   /** The pass had nothing to build, or refreshed in place. */
