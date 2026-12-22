@@ -321,8 +321,8 @@ the whole document, why it corrects and what caused it:
   middle. A correction that credits only the delivery or the surcharge states its
   return. A caller that sends no return day gets the same wording without the day,
   such as *Zwrot towaru (zwrot RMA-…)*, so every correction issued from 0.117.0 on
-  has a reason. A fee is stated in the generic wording, *…; potrącono 2,00 PLN
-  brutto: opłata związana ze zwrotem towaru)*, even when the line names it with the
+  has a reason. A fee is stated in the generic wording, *…; 2.00 PLN gross
+  withheld: return-related fee)* on an English invoice, even when the line names it with the
   reason the operator typed: that free text stays on the line, never in the
   reason or the event. Damages withheld on a return name nothing here, since the
   correction credits the goods in full: the reason is the return's, or the
