@@ -1,6 +1,6 @@
 # Endora Commerce (b2b-platform) — Agent Instructions
 
-Last updated: 2026-12-17
+Last updated: 2026-12-22
 
 **This file is the single source of truth for every AI coding agent working in this
 repository, and since 2026-09-11 it is a *router*.** It holds what an agent needs before its
@@ -294,5 +294,5 @@ See "Repo map" above.
 
 ## Recent Changes
 - 221-numbered-pagination
+- 220-page-robots-canonical
 - 218-filter-landing-pages
-- 217-sitemap-index
