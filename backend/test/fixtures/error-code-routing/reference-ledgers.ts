@@ -3301,6 +3301,47 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
       'read the running storefront (502); the stored copy stays. Sits in the platform block.',
   },
+  // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
+  STOCK_SYNC_NOT_FOUND: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a stock synchronisation id no session holds (404). ' +
+      'The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_NOT_OPEN: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a batch or a completion sent to a session that is ' +
+      'completed, superseded or expired (409, `details.status`). The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_INCOMPLETE: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a completion whose staged batches are not exactly ' +
+      '`1..batchCount` (409); the session stays open. The noun is the stock synchronisation, which ' +
+      '`inventory` owns and raises.',
+  },
+  STOCK_SYNC_EMPTY: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a completion that recognised no product, which ' +
+      'would set the whole warehouse to 0 (422); the session stays open. The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_DUPLICATE_SKU: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a SKU sent twice in one synchronisation (422, ' +
+      '`details.skus`). The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_SNAPSHOT_INVALID: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a `snapshotAt` in the future or not later than the ' +
+      'last completed synchronisation of the warehouse (422). The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
 };
 
 /**
