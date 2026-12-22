@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CanonicalLandingFilter } from '@endora-commerce/contracts';
+import { FilterLandingPageLanguage } from '../entities/filter-landing-page-language.entity.js';
 import type { LandingIndexSource, StoredLandingVersion } from './landing-page-index.js';
 import type { LandingPageHolder, LandingPageStore } from './landing-page-writer.js';
 
@@ -93,12 +94,9 @@ export function createLandingPageReadStore(emFactory: () => EntityManager): Pick
     },
 
     async content(versionId) {
-      const rows = await execute<{ intro_content: unknown; footer_content: unknown }>(
-        `select "intro_content", "footer_content" from "filter_landing_page_languages" where "id" = ?`,
-        [versionId],
-      );
-      const row = rows[0];
-      return row === undefined ? null : { introContent: row.intro_content ?? null, footerContent: row.footer_content ?? null };
+      // The documents are lazy columns: this is the one read that asks for them.
+      const version = await emFactory().findOne(FilterLandingPageLanguage, { id: versionId }, { populate: ['introContent', 'footerContent'] });
+      return version === null ? null : { introContent: version.introContent ?? null, footerContent: version.footerContent ?? null };
     },
   };
 }

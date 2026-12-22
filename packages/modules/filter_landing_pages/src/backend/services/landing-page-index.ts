@@ -71,6 +71,12 @@ export interface LandingEmptinessQuery {
   readonly languageCode: string;
 }
 
+/** A version's two Page Builder documents. */
+export interface LandingVersionContent {
+  readonly introContent: Record<string, unknown> | null;
+  readonly footerContent: Record<string, unknown> | null;
+}
+
 /** What the index reads; each member bound to the module's tables or a published port per call. */
 export interface LandingIndexSource {
   /** `salesChannelResolutionPort.getById`. */
@@ -84,7 +90,7 @@ export interface LandingIndexSource {
   /** The emptiness read — {@link createLandingEmptinessRead}. */
   hasProducts(query: LandingEmptinessQuery): Promise<boolean>;
   /** A version's two Page Builder documents, or `null` once it is gone. */
-  content(versionId: string): Promise<{ introContent: unknown; footerContent: unknown } | null>;
+  content(versionId: string): Promise<LandingVersionContent | null>;
 }
 
 /** The part of a Redis client the index publishes with. */
