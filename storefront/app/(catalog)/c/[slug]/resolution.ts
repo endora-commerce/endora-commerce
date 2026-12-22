@@ -26,8 +26,8 @@ export type CategorySearchParams = Record<string, string | string[] | undefined>
  * another current key of the category at this channel language, a case variant or a spelling the
  * upgrade respelled; temporarily (307) for the key of another channel language. The request's
  * query — filters, sort, cursor — is carried onto the redirect (storefront-api §4). A key of no
- * reachable category (404) answers spec 213's redirect for the address, or the page's not-found;
- * anything else is the error page.
+ * reachable category (404, or 414 for a key over the route's length cap) answers spec 213's
+ * redirect for the address, or the page's not-found; anything else is the error page.
  *
  * `permanentRedirect`, `redirect` and `notFoundOrRedirect` throw: none may be called inside a `try` that
  * would catch it.
@@ -41,8 +41,11 @@ export async function categoryForKey(
   try {
     resolution = await resolveCategoryKey(key, ctx);
   } catch (err) {
-    // Spec 213 — a key of no reachable category may still be a redirect rule's source.
-    if (err instanceof StorefrontApiError && err.status === 404) return await notFoundOrRedirect();
+    // Spec 213 — a key of no reachable category may still be a redirect rule's source. A key over
+    // the route's length cap (414 from the router, before the resolve runs) names no category either.
+    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 414)) {
+      return await notFoundOrRedirect();
+    }
     throw err;
   }
   if (resolution.kind === 'redirect') {
