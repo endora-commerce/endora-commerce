@@ -818,8 +818,10 @@ T050's (block C).
   *Create and share*, through the same sentence) checks a closed base before the stored choice. No
   contract change.
 - **After the share, what happened.** The stored choice of a shared quote is now its share's outcome:
-  `close` only when that share closed A, `keep_open` when it left an open A open, `null` otherwise (A
-  already closed, an Order naming A, or A not this share's to close). The share's audit state records
+  `close` only when that share closed A, `keep_open` when it left open an A it could have closed (open,
+  of B's Organization, in the administrator's reach — the close branch's own conditions, so B's audit
+  entry says nothing of an A its reader may not see), `null` otherwise (A already closed, an Order naming
+  A, or A not this share's to act on). The share's audit state records
   the choice before and after. *Related quotes* then states the outcome in the past tense; before this,
   B2 shared over a closed A would have kept `close` and read as the quote that closed A. The feature is
   unreleased, so no stored row needs rewriting.

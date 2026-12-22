@@ -96,8 +96,10 @@ derivedQuotes: RelatedQuote[]            // newest first, readable ones only
 derivedQuotesOutOfReach: boolean         // at least one exists; never how many
 ```
 
-`baseQuoteOnShare` is `null` when `baseQuoteOutOfReach` is `true` or the two
-quotes are of different Organizations, whatever is stored: the share would not close the base. In `events[].payload`,
+`baseQuoteOnShare` is, until the share, the draft's choice; from the share on, what the share did: `close` it
+closed the base, `keep_open` it left an open, reachable base of the same Organization open, `null` otherwise (fix
+round 3). It is `null` when `baseQuoteOutOfReach` is `true` or the two quotes are of different Organizations,
+whatever is stored: the share would not close the base. In `events[].payload`,
 `sourceRfqId`, `newRfqId`, `baseRfqId` and `supersededByRfqId` are left out when the caller may not read the quote they
 name. `supersededAt: string | null` is added beside the other lifecycle dates. `status` may be `Superseded`
 here, in the list, in the list filter and in saved views. The list gains no chain field.

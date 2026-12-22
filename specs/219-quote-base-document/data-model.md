@@ -12,7 +12,7 @@ Nothing under `packages/platform/src/migrations/`, so `platform-schema.ts` is no
 | Column | Type | Rule |
 | --- | --- | --- |
 | `base_quote_request_id` | `uuid null`, FK to `quote_requests(id)` `on delete set null` | set at insert, never updated by application code |
-| `base_quote_on_share` | `varchar(16) null`, check `in ('close','keep_open')` | `null` when there is no base, when A was closed at creation, and for *Submit again* |
+| `base_quote_on_share` | `varchar(16) null`, check `in ('close','keep_open')` | Until the share, the draft's choice; `null` when there is no base, when A was closed at creation, and for *Submit again*. From the share on, what the share did: `close` it closed A, `keep_open` it left an open, reachable A of the same Organization open, `null` otherwise (fix round 3) |
 | `superseded_at` | `timestamptz null` | set with the status |
 
 Checks: `quote_requests_base_not_self_check` (`base_quote_request_id <> id`);

@@ -369,7 +369,7 @@ fields as optional:
 | --- | --- | --- |
 | Admin detail | `baseQuote`, `baseQuoteOutOfReach` | the base quote, or `null`; `true` when one exists the caller may not read |
 | Admin detail | `derivedQuotes`, `derivedQuotesOutOfReach` | readable derived quotes, newest first; `true` when at least one is not readable |
-| Admin detail | `baseQuoteOnShare` | before the share: `close`, `keep_open`, or `null` when the share would not close the base quote; once shared, what the share did: `close` only when it closed the base quote, `keep_open` when it left an open base quote open, `null` otherwise |
+| Admin detail | `baseQuoteOnShare` | before the share: `close`, `keep_open`, or `null` when the share would not close the base quote; once shared, what the share did: `close` only when it closed the base quote, `keep_open` when it left open a base quote it could have closed (open, of the same Organization, in the administrator's reach), `null` otherwise |
 | Admin detail | `supersededAt` | when the quote became `Superseded` |
 | Admin history | `relatedQuote` | the quote an entry names, or `null` |
 | Customer detail | `baseQuote`, `derivedQuotes` | only quotes this user may open; no flag tells that another exists |

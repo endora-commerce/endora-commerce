@@ -360,7 +360,7 @@ otworzyć — traktuj te pola jako opcjonalne:
 | --- | --- | --- |
 | Szczegóły administratora | `baseQuote`, `baseQuoteOutOfReach` | oferta bazowa albo `null`; `true`, gdy istnieje, ale wywołujący nie może jej odczytać |
 | Szczegóły administratora | `derivedQuotes`, `derivedQuotesOutOfReach` | czytelne oferty pochodne, od najnowszej; `true`, gdy co najmniej jednej nie można odczytać |
-| Szczegóły administratora | `baseQuoteOnShare` | przed udostępnieniem: `close`, `keep_open` albo `null`, gdy udostępnienie nie zamknęłoby oferty bazowej; po udostępnieniu to, co ono zrobiło: `close` tylko wtedy, gdy zamknęło ofertę bazową, `keep_open`, gdy zostawiło otwartą ofertę bazową otwartą, w pozostałych przypadkach `null` |
+| Szczegóły administratora | `baseQuoteOnShare` | przed udostępnieniem: `close`, `keep_open` albo `null`, gdy udostępnienie nie zamknęłoby oferty bazowej; po udostępnieniu to, co ono zrobiło: `close` tylko wtedy, gdy zamknęło ofertę bazową, `keep_open`, gdy zostawiło otwartą ofertę bazową, którą mogło zamknąć (otwartą, tej samej organizacji, w zasięgu administratora), w pozostałych przypadkach `null` |
 | Szczegóły administratora | `supersededAt` | kiedy oferta otrzymała status `Superseded` |
 | Historia administratora | `relatedQuote` | oferta wskazana przez wpis albo `null` |
 | Szczegóły klienta | `baseQuote`, `derivedQuotes` | tylko oferty, które ten użytkownik może otworzyć; żaden znacznik nie mówi, że istnieje inna |

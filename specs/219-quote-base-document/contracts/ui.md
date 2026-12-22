@@ -26,9 +26,12 @@ native `fieldset` with `input type="radio"` (the repo has none in admin-kit; do 
   after the list, never a count. The panel is absent when there is nothing to show. Rows wrap, links are
   real `<a>`, targets `min-h-11` on small screens (Fitts).
 - The choice on an unshared draft is `BaseQuoteChoice` in the same panel (§ 2). It saves on change with
-  `PUT .../base-quote-choice` and `If-Match`; a `role="status"` line announces the result. After share it
-  is read-only text. When `baseQuoteOnShare` is `null` and `baseQuote` is present and closed, one
-  sentence says the base is already closed, with its status from `baseQuote.status`. When
+  `PUT .../base-quote-choice` and `If-Match`; a `role="status"` line announces the result. On an unshared
+  draft whose `baseQuote` is closed — at creation or since — there is no choice, whatever
+  `baseQuoteOnShare` holds: one sentence says the base is already closed, with its status from
+  `baseQuote.status`. After the share, `baseQuoteOnShare` is what the share did, stated in the past
+  tense: `close` it closed the base, `keep_open` it left the base open, `null` with a closed base: the
+  base was already closed (fix round 3). When
   `baseQuoteOutOfReach`, there is no choice and the share confirmation states no outcome for the base.
 
 **Create screen, `RfqCreatePage.tsx`** (opened with `?baseQuoteId=`; data from `derivation-draft`)

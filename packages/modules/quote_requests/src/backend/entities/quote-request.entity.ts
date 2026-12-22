@@ -253,9 +253,11 @@ export class QuoteRequest {
   baseQuoteRequestId?: string | null;
 
   /**
-   * `specs/219-quote-base-document/` (FR-052, FR-053) — what this quote's share does to its base:
-   * `close` sets it to `Superseded`, `keep_open` leaves it. `null` without a base, when the base
-   * was closed at creation, and for *Submit again*.
+   * `specs/219-quote-base-document/` (FR-052, FR-053) — until the share, the draft's choice of what
+   * its share does to the base: `close` sets it to `Superseded`, `keep_open` leaves it. From the
+   * share on, what the share did: `close` it closed the base, `keep_open` it left an open, reachable
+   * base of the same Organization open, `null` otherwise. `null` without a base, when the base was
+   * closed at creation, and for *Submit again*.
    */
   @Property({ type: 'string', length: 16, nullable: true })
   baseQuoteOnShare?: 'close' | 'keep_open' | null;
