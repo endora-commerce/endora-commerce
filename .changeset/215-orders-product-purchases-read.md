@@ -1,0 +1,8 @@
+---
+'@endora-commerce/contracts': minor
+'@endora-commerce/mod-orders': minor
+---
+
+`OrderReadPort` gains `listPurchasesOfProductForCustomer(customer, productId, { placedAtOrBefore, limit })`, answering `OrderProductPurchase[]` (new type: `orderId`, `placedAt`, `lines: { orderItemId, quantity }[]`). It returns the orders the customer may read under the same rule as `findByIdForCustomer` that hold a line of the product (itself or a variant), are not cancelled, have payment status `paid` or `deferred`, and were placed no later than `placedAtOrBefore`; newest first, at most `limit`, which must be an integer from 1 to 20 (anything else throws a `RangeError`). Under an ambient scope that is not the customer's own (a system or admin scope) the read is kept to the customer's Organization.
+
+Additive for callers. A module or test that implements `OrderReadPort` itself, rather than resolving `orderReadPort`, has to add the method.

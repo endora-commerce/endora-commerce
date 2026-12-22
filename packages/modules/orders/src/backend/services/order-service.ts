@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  ORDER_PAYMENT_STATUS_CHANGED_EVENT,
   compareDecimals,
   lineAmountHalfUp,
   moneySum,
@@ -15,6 +16,7 @@ import {
   type InventoryStockReadPort,
   type NextAction,
   type OrderCreatedEventPayload,
+  type OrderPaymentStatusChangedEventV1,
   type OrderPlaceOrigin,
   type OriginReference,
   type PlaceOrderRequest,
@@ -243,6 +245,13 @@ export interface OrderEvents extends Record<string, EventBase> {
     reason: string | null;
     businessId?: string | null;
   };
+  /**
+   * An operator's whole-order payment-status change committed and moved the
+   * status (`specs/215-product-reviews/` §1d). Emitted by
+   * {@link OrderService.transitionPaymentStatus} after the Command returned;
+   * in-process only.
+   */
+  'order.payment_status_changed.v1': OrderPaymentStatusChangedEventV1;
   // Feature 045 (T092) — fired post-commit per finalized promotion redemption.
   'promotion.used.v1': EventBase & {
     orderId: string;
@@ -3409,12 +3418,31 @@ export class OrderService {
     if (!this.commandBus) {
       throw new Error('OrderService: a payment-status change runs on the Command Bus, and none was supplied.');
     }
-    const { order, owes } = await this.commandBus.run(
+    const { order, owes, from } = await this.commandBus.run(
       withCallerOptions(
         makeOrderPaymentStatusTransitionCommand({ effects: this.transitionEffects }, { orderId, to }),
         caller,
       ),
     );
+
+    // `specs/215-product-reviews/` §1d (review S3) — announced here, once
+    // `run` has returned: a Command has no after-commit step of its own, so a
+    // refused or rolled-back change, which makes `run` throw, announces
+    // nothing. A request for the status the order already has moved nothing
+    // and announces nothing either. Ids, both statuses and the kind of the
+    // ambient actor — never the actor's id.
+    if (from !== order.paymentStatus) {
+      this.events.emit(ORDER_PAYMENT_STATUS_CHANGED_EVENT, {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        orderId: order.id,
+        organizationId: order.organizationId,
+        salesChannelId: order.salesChannelId,
+        from,
+        to: order.paymentStatus,
+        actor: getTenantContext()?.actor.kind === 'admin' ? 'admin' : 'system',
+      });
+    }
 
     if (owes && this.transitionEffects) {
       try {
