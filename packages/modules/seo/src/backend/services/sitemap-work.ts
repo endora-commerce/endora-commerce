@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { SitemapChange } from '@endora-commerce/contracts';
-import { effectiveState, type PlatformLogger } from '@endora-commerce/platform/kernel';
+import { effectiveState, rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapBuildService, SitemapServedState } from './sitemap-build.service.js';
 import type { SitemapChannelContext, SitemapChannels } from './sitemap-channels.js';
 import { takeSitemapToken, type SitemapHolder } from './sitemap-fence.js';
@@ -80,25 +80,29 @@ export class SitemapWork {
     return this.deps.lease !== null;
   }
 
-  /** Ask for a new generation. Nothing changes while an earlier request still waits. */
+  /**
+   * Ask for a new generation. Nothing changes while an earlier request still waits for its pass; one
+   * that a pass has started on is renewed, because that pass may have read past what changed.
+   */
   async requestGeneration(channelId: string): Promise<void> {
     await this.deps.emFactory().execute(
       `insert into sitemap_channel_state as s (sales_channel_id, status, generation_requested_at) values (?, 'queued', now())
        on conflict (sales_channel_id) do update
           set generation_requested_at = now(), updated_at = now(),
               status = case when s.status = 'building' then s.status else 'queued' end
-        where s.generation_requested_at is null or s.generation_requested_at <= s.last_failed_at`,
+        where s.generation_requested_at is null or s.generation_requested_at <= s.last_failed_at
+           or s.generation_requested_at <= s.pass_started_at`,
       [channelId],
     );
     this.deps.wake();
   }
 
-  /** Ask for an in-place refresh of the channels, or of every channel that has a sitemap. */
+  /** Ask for an in-place refresh of the channels, or of every channel that has a sitemap. Renewed likewise. */
   async requestRefresh(channelIds: readonly string[] | null): Promise<void> {
     if (channelIds?.length === 0) return;
     await this.deps.emFactory().execute(
       `update sitemap_channel_state set refresh_requested_at = now(), updated_at = now()
-        where served_generation is not null and (refresh_requested_at is null or refresh_requested_at <= last_failed_at)
+        where served_generation is not null and (refresh_requested_at is null or refresh_requested_at <= last_failed_at or refresh_requested_at <= pass_started_at)
           ${channelIds === null ? '' : `and sales_channel_id in (${channelIds.map(() => '?').join(', ')})`}`,
       [...(channelIds ?? [])],
     );
@@ -252,7 +256,9 @@ export class SitemapWork {
       await build.newGeneration(holder, context, state, scopeChanged);
       return 'built';
     } catch (error) {
-      return (await build.fail(holder, error)) ? 'failed' : 'lease_lost';
+      const recorded = await build.fail(holder, error);
+      rethrowIfModuleDisabled(error);
+      return recorded ? 'failed' : 'lease_lost';
     }
   }
 

@@ -133,6 +133,11 @@ describe('built-in sitemap sources (217)', () => {
         `insert into product_channel_language_scopes (product_id, sales_channel_id, language_code, status, created_at, updated_at) values (?, ?, 'en-US', 'inactive', ?, ?)`,
         [polishOnly, X, T0, T0],
       );
+      const englishOnly = await product('english-only');
+      await sql(
+        `insert into product_channel_language_scopes (product_id, sales_channel_id, language_code, status, created_at, updated_at) values (?, ?, 'pl-PL', 'inactive', ?, ?)`,
+        [englishOnly, X, T0, T0],
+      );
       const onHere = await product('on-here', { status: 'inactive' });
       await sql(`insert into product_channel_scopes (product_id, sales_channel_id, status, created_at, updated_at) values (?, ?, 'active', ?, ?)`, [onHere, X, T0, T0]);
       await product('restricted', { visibility: 'organization_restricted', allowed_organization_ids: JSON.stringify([ORG]) });
@@ -146,7 +151,7 @@ describe('built-in sitemap sources (217)', () => {
       const elsewhere = await product('elsewhere', {}, [Y]);
 
       const listed = await list('products');
-      expect(listed.map((e) => e.entityId)).toEqual([open, keyed, polishOnly, onHere].sort());
+      expect(listed.map((e) => e.entityId)).toEqual([open, keyed, polishOnly, englishOnly, onHere].sort());
       expect(listed.every((e) => e.key === e.entityId)).toBe(true);
       const byId = new Map(listed.map((e) => [e.entityId, e]));
       expect(paths(byId.get(open))).toEqual([`/p/${s('open')}`, `/en/p/${s('open')}`]);
@@ -155,6 +160,9 @@ describe('built-in sitemap sources (217)', () => {
       expect(paths(byId.get(polishOnly))).toEqual([`/p/${s('polish-only')}`]);
       // As the product page declares it: the unprefixed address of the default language's key.
       expect(byId.get(keyed)!.xDefaultPath).toBe(`/p/${s('keyed')}`);
+      // Its default-language address answers 404, so no alternate may name it.
+      expect(paths(byId.get(englishOnly))).toEqual([`/en/p/${s('english-only')}`]);
+      expect(byId.get(englishOnly)!.xDefaultPath).toBeNull();
       expect((await list('products', Y)).map((e) => e.entityId)).toEqual([elsewhere]);
     });
 

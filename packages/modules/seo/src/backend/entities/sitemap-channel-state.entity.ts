@@ -38,6 +38,10 @@ export class SitemapChannelState {
   @Property({ type: 'uuid', nullable: true })
   buildToken?: string | null;
 
+  /** When the token was taken: a request made up to then is done by that pass, a later one is not. */
+  @Property({ type: 'datetime', nullable: true })
+  passStartedAt?: Date | null;
+
   @Property({ type: 'string', length: 16, default: 'idle' })
   status: SitemapBuildStatus = 'idle';
 

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { SitemapEntity, SitemapEntry } from '@endora-commerce/contracts';
-import { SitemapFileBuilder, SitemapRenderError, sitemapLoc } from './sitemap-renderer.js';
+import { SitemapFileBuilder, SitemapRenderError, sitemapEntityBytes, sitemapLoc } from './sitemap-renderer.js';
 
 /** `specs/217-sitemap-index/tasks.md` T005 — one `<urlset>` file. */
 
@@ -102,6 +102,21 @@ describe('SitemapFileBuilder', () => {
     expect(urlCount).toBe(2);
     expect(byteSize).toBe(Buffer.byteLength(payload, 'utf8'));
     expect(contentHash).toBe(createHash('sha256').update(payload).digest('hex'));
+  });
+
+  it('never writes more for an entity than was estimated, nor less than half of it', () => {
+    const at = new Date('2026-01-02T03:04:05Z');
+    const images = ['https://cdn.example.com/a.jpg?w=1&h=2', 'https://cdn.example.com/zażółć.jpg'];
+    const samples = [
+      entity('a', [entry('pl', '/p/a')], '/p/a'),
+      entity('b', [entry('pl', "/p/zażółć-gęślą-&-'jaźń'", { lastModified: at, images }), entry('en-US', '/en/p/日本語', { lastModified: at })], '/p/zażółć'),
+      entity('c', Array.from({ length: 30 }, (_, i) => entry(`l${i}`, `/l${i}/p/${'long-key-'.repeat(20)}`, { lastModified: at })), '/p/x'),
+    ];
+    for (const sample of samples) {
+      const written = render([sample]).byteSize - render([]).byteSize;
+      expect(sitemapEntityBytes(ORIGIN, sample)).toBeGreaterThanOrEqual(written);
+      expect(sitemapEntityBytes(ORIGIN, sample)).toBeLessThan(written * 2 + 200);
+    }
   });
 
   it('refuses a file over the protocol limits', () => {

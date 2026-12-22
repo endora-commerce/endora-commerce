@@ -36,7 +36,7 @@ export async function takeSitemapToken(em: EntityManager, channelId: string, tok
     [channelId],
   );
   const taken = await em.execute<Array<{ started: string }>>(
-    `update sitemap_channel_state set build_token = ?, updated_at = now()
+    `update sitemap_channel_state set build_token = ?, pass_started_at = now(), updated_at = now()
       where sales_channel_id = ? and build_token is not distinct from ?::uuid returning now()::text as started`,
     [token, channelId, previous?.build_token ?? null],
   );

@@ -77,7 +77,7 @@ describe('the sitemap builder and its work loop (217)', () => {
   const isPresent = (id: string) => (presence[id] ?? 'absent') === 'present';
   const newRegistry = () => new SitemapSourceRegistry({ isPresent, onChange: () => undefined, log });
 
-  const make = (over: Partial<SitemapWorkDeps> = {}, target = 4, reg = registry) => {
+  const make = (over: Partial<SitemapWorkDeps> = {}, target = 4, reg = registry, maxBytes?: number) => {
     const emFactory = () => h.em().fork();
     const pipeline = new SitemapPipeline({
       redirectFilter: async (_channel, entries) => {
@@ -87,7 +87,7 @@ describe('the sitemap builder and its work loop (217)', () => {
       indexability: async (_channel, entries) => entries.map((e) => !e.path.includes('unlisted')),
       log,
     });
-    const build = new SitemapBuildService({ emFactory, registry: reg, pipeline, presenceOf: (id) => presence[id] ?? 'absent', log, targetUrls: target, pageSize: 3 });
+    const build = new SitemapBuildService({ emFactory, registry: reg, pipeline, presenceOf: (id) => presence[id] ?? 'absent', log, targetUrls: target, pageSize: 3, ...(maxBytes === undefined ? {} : { maxBytes }) });
     const read = async (code: string) => {
       const value = settings[code];
       if (value instanceof Error) throw value;
@@ -385,15 +385,51 @@ describe('the sitemap builder and its work loop (217)', () => {
       const [{ at: first }] = (await sql(`select generation_requested_at::text as at from sitemap_channel_state where sales_channel_id = ?`, [channelId])) as [{ at: string }];
       await work.requestGeneration(channelId);
       expect(await sql(`select generation_requested_at::text as at from sitemap_channel_state where sales_channel_id = ?`, [channelId])).toEqual([{ at: first }]);
-      during = async () => {
-        await sql(`update sitemap_channel_state set generation_requested_at = clock_timestamp() where sales_channel_id = ?`, [channelId]);
-      };
+      during = () => work.requestGeneration(channelId);
       await work.runChannel(channelId);
       expect(await state()).toMatchObject({ served_generation: 1, status: 'queued' });
       expect((await work.dueChannels()).includes(channelId)).toBe(true);
       await work.runChannel(channelId);
       expect(await state()).toMatchObject({ served_generation: 2, generation_requested_at: null, status: 'idle' });
       expect((await work.dueChannels()).includes(channelId)).toBe(false);
+
+      // FR-047 for a refresh too: what changes after its page was read is in the next pass.
+      await work.requestRefresh([channelId]);
+      during = async () => {
+        list.push(entity('b'));
+        await work.requestRefresh([channelId]);
+      };
+      list.splice(0);
+      registry = newRegistry();
+      registry.register(source('widgets', 'widgets', list));
+      const seen: string[][] = [];
+      const read = make({}, 4, registry).work;
+      registry.register({ ...source('zlast', 'widgets', []), list: async () => { await during?.(); during = undefined; seen.push(await locs()); return { entities: [], next: null }; } });
+      list.push(entity('a'));
+      expect(await read.runChannel(channelId)).toBe('refreshed');
+      expect(await locs()).not.toContain('/w/b');
+      expect((await read.dueChannels()).includes(channelId)).toBe(true);
+      expect(await read.runChannel(channelId)).toBe('refreshed');
+      expect(await locs()).toContain('/w/b');
+      expect((await read.dueChannels()).includes(channelId)).toBe(false);
+    });
+
+    it('cuts files by their size too, and builds anew when a part outgrew the limit', async () => {
+      const long = (key: string) => entity(`${key}${'x'.repeat(700)}`);
+      const list = ['a', 'b', 'c', 'd'].map(long);
+      registry.register(source('widgets', 'widgets', list));
+      const maxBytes = 30_000;
+      const { work } = make({}, 100, registry, maxBytes);
+      expect(await work.runChannel(channelId)).toBe('built');
+      const before = await files();
+      expect(before.length).toBeGreaterThan(1);
+      list.push(long('aa'), long('ab'), long('ac'));
+      expect(await work.runChannel(channelId)).toBe('built');
+      const after = await files();
+      expect(after.length).toBeGreaterThan(before.length);
+      expect(Math.max(...after.map((f) => Number(f['byte_size'])))).toBeLessThanOrEqual(maxBytes);
+      expect(await locs()).toHaveLength(14);
+      expect(await state()).toMatchObject({ status: 'idle', last_failure_code: null });
     });
 
     it('does nothing on a channel held elsewhere, and leaves the request', async () => {
