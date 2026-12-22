@@ -132,6 +132,24 @@ describe('174 US10 — SEO in the scoped save (T122, T123)', () => {
       expect(await directives(id)).toEqual([]);
     });
 
+    it('announces product.updated.v1 naming seo for a directive-only save, as for the other SEO fields', async () => {
+      const id = await product();
+      const seen: string[][] = [];
+      const off = h.eventBus.on('product.updated.v1', (payload) => {
+        const p = payload as unknown as { productId: string; changedFields: string[] };
+        if (p.productId === id) seen.push(p.changedFields);
+      });
+      try {
+        await fx.save(id, { channelId: channel }, { seo: { robots: 'NOINDEX, FOLLOW' } });
+        await fx.save(id, { channelId: channel, languageCode: 'pl-PL' }, { seo: { canonical: 'self' } });
+        await fx.save(id, { channelId: channel, languageCode: 'pl-PL' }, { seo: { title: 'Tytuł' } });
+      } finally {
+        off();
+      }
+      // One event per save; a directive is named exactly as a metadata field is: `seo`.
+      expect(seen).toEqual([['seo'], ['seo'], ['seo']]);
+    });
+
     it('a canonical naming the product itself refuses the whole save: nothing written, no audit', async () => {
       const id = await product();
       const before = await fx.read(id, { channelId: channel });
