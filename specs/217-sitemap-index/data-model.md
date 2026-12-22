@@ -25,7 +25,7 @@ One row per sales channel that has ever been asked for a sitemap.
 | `sales_channel_id` | uuid PK, FK → `sales_channels(id)` ON DELETE CASCADE | |
 | `served_generation` | integer NULL | the generation readers serve; `NULL` = never built |
 | `retired_generation` | integer NULL | the previous served generation, still answerable until `retired_until` (R-15, review S7) |
-| `retired_until` | timestamptz NULL | flip time + 300 s (the index's `max-age`); its rows are deleted by the first holder after it |
+| `retired_until` | timestamptz NULL | flip time + 300 s (the index's `max-age`); from then on the channel is due, so its rows are deleted by the next tick's pass, which clears both columns |
 | `building_generation` | integer NULL | set while a new generation is written; cleared on flip or failure |
 | `generation_seq` | integer NOT NULL default 0 | the last generation number allocated; incremented when a build starts, **never reused**, so a killed build's orphans cannot collide with a later build (review S5) |
 | `build_token` | uuid NULL | fencing token of the lease holder writing now; taken by compare-and-set; **every** holder write is conditional on it (§ *Fencing*, R-3) |

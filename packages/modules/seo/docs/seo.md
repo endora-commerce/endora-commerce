@@ -669,9 +669,20 @@ switches are independent.
 ### When it is built
 
 The files are built in the background, by the process that runs the workers, and stored; a request
-reads them. A channel is built once when it has no sitemap yet, refreshed every 6 hours, and rebuilt
-when an administrator asks. A refresh rewrites only the files whose content changed. A failed build
-leaves the previous files in service and is tried again after five minutes.
+reads them. A channel is built once when it has no sitemap yet, and again when its storefront address,
+languages or language prefixes change or an administrator asks. In between, only the files that hold a
+changed page are rendered again, and only those whose content changed are written.
+
+| What changed | In the sitemap within |
+| --- | --- |
+| A product, a category or a CMS page, a category's or product's place in a channel, the page chosen as home, a bulk import | 2 minutes |
+| A product's publication window opens or closes | 7 minutes |
+| A redirect rule, or *URL redirects* switched on or off | 2 minutes and one refresh of the channel |
+| The storefront address, the languages or their prefixes | 2 minutes and one full build |
+
+Every channel is also refreshed whole every 6 hours, which repairs a change that was missed, for
+example one written to the database directly. A failed build leaves the previous files in service and
+is tried again after five minutes.
 
 Without a queue, as in a single-process development setup, the request that finds the sitemap
 missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds it.

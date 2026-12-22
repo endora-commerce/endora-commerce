@@ -370,6 +370,30 @@ copy.
   either; the 6-hour reconcile is the bound for a lost mark, never for a lost request (requests are
   rows, R-3).
 
+**As built** (PR-2; where the code differs from the decision above, this list holds):
+- *One claim per type*: the Lua step moves the whole pending set to the holder's in-flight key and the
+  holder reads it back 1 000 ids at a time, so all dirty parts of a type are rendered in one pass
+  whatever the number of ids. The exit script keeps a channel dirty while any claim on it exists.
+- *Categories*: `category.updated.v1`, `category.url_keys.updated.v1` and a category's membership mark
+  the whole type (the membership's channel only); created and deleted mark the id. The payloads name
+  only the category, its descendants move with it, and the first assignment on a channel or the
+  removal of the last one changes the channel's whole list (#2680).
+- *Modules switched on or off* are followed through the presence each process installs
+  (`effectiveState.onPresenceInstalled`), not through `module.activation.changed`: the event leaves
+  before the new presence is installed, so a worker could answer it with the old one, and `seo`'s own
+  subscriber is still gated when `seo` is switched on.
+- *One rule for a new generation* (`requestOutdated`): never built, or built for another signature, and
+  only where the channel advertises a sitemap. A pass over a channel that advertises none clears its
+  signature, so a channel that opens again is built anew; identity, lifecycle, storefront address,
+  default robots, boot and `seo` switched on all ask this one question.
+- *A failed dirty render* puts its marks back, records the failure and requests a refresh, which is
+  tried after five minutes and clears the failure.
+- *A part the filters emptied stays*, with no address in it: no index names it, its key range keeps the
+  next part from growing past twice the target, and a crawler that holds the index which named it gets
+  an empty file instead of a `404`.
+- *A file is also cut by its size*, estimated from above while it fills: a new generation aims at half
+  of 50 MB, and a refresh that would pass the limit asks for a new generation instead of failing.
+
 **Rationale**: a large shop's ERP sync emits `product.updated.v1` continuously; re-rendering a
 10 000-URL part costs seconds, a full build minutes. The owner knows which of its writes change its
 pages. Subscriptions stay static and inside each module's own seam, so `check:subscribe-seam` holds
