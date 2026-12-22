@@ -14,7 +14,7 @@ import {
   QuoteRequestOrgPolicy,
 } from '../../helpers/package-entities.js';
 import { QUOTE_REQUESTS_SETTING_CODES } from '../../../../packages/modules/quote_requests/src/manifest.js';
-import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { SEED_PRODUCT_101_ID, SEED_PRODUCT_103_ID } from '../../helpers/seed-catalog.js';
 import {
   CUSTOMER_COOKIES,
   TEST_CUSTOMER_ID,
@@ -146,6 +146,85 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
         cookies: admin,
       },
     });
+  });
+
+  /**
+   * `specs/208-quote-line-editing/` T046 (row 3; FR-031) — both line-catalogue routes answer as
+   * never installed while the module is off, on either axis, and answer again after. Probed on a
+   * real quote and a valid body, so the positive control before and after is a 200.
+   */
+  it('208 — both line-catalogue routes are absent while off, and restored after', async () => {
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: admin,
+      payload: {
+        organizationId: TEST_ORGANIZATION_ID,
+        customerAccountId: TEST_CUSTOMER_ID,
+        items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }],
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as { data: { id: string } }).data.id;
+    await expectModuleAbsent(h, 'quote_requests', {
+      routes: [
+        { url: `/api/v1/admin/quote-requests/${id}/line-catalog`, cookies: admin },
+        {
+          method: 'POST',
+          url: '/api/v1/admin/quote-requests/line-catalog',
+          cookies: admin,
+          payload: { lines: [{ productId: SEED_PRODUCT_101_ID, variantId: null }] },
+        },
+      ],
+    });
+  });
+
+  /**
+   * `specs/208-quote-line-editing/` T046 (row 4; FR-031) — the accessory suggestions route answers as
+   * every module route does while `quote_requests` is off, on both axes, and is restored after.
+   */
+  it('208 — the accessory suggestions route is absent while off, and restored after', async () => {
+    await expectModuleAbsent(h, 'quote_requests', {
+      routes: [
+        {
+          method: 'POST',
+          url: '/api/v1/admin/quote-requests/accessory-suggestions',
+          cookies: admin,
+          payload: { productIds: [SEED_PRODUCT_101_ID] },
+        },
+      ],
+    });
+  });
+
+  /**
+   * `specs/208-quote-line-editing/` T046 (row 4; FR-031 edge case) — the catalogue's accessory links are
+   * `catalog`'s, so they stay readable and editable while `quote_requests` is off, on either axis.
+   */
+  it('208 — accessory links stay editable in the catalogue while quote_requests is off', async () => {
+    for (const axis of ['deactivated', 'platform-unavailable'] as const) {
+      await withModuleOff('quote_requests', axis, async () => {
+        const created = await h.app.inject({
+          method: 'POST',
+          url: `/api/v1/admin/catalog/products/${SEED_PRODUCT_101_ID}/links`,
+          cookies: admin,
+          payload: { links: [{ targetProductId: SEED_PRODUCT_103_ID, kind: 'accessory' }] },
+        });
+        expect(created.statusCode, `${axis}: ${created.body}`).toBe(201);
+        const linkId = (created.json() as { data: Array<{ id: string }> }).data[0]!.id;
+        const listed = await h.app.inject({
+          method: 'GET',
+          url: `/api/v1/admin/catalog/products/${SEED_PRODUCT_101_ID}/links?kind=accessory`,
+          cookies: admin,
+        });
+        expect((listed.json() as { data: Array<{ id: string }> }).data.map((l) => l.id)).toContain(linkId);
+        const removed = await h.app.inject({
+          method: 'DELETE',
+          url: `/api/v1/admin/catalog/products/${SEED_PRODUCT_101_ID}/links/${linkId}`,
+          cookies: admin,
+        });
+        expect(removed.statusCode, axis).toBe(204);
+      });
+    }
   });
 
   /**

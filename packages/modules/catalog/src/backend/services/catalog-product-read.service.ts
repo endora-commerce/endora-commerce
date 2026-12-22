@@ -1,5 +1,6 @@
 import { QueryOrder, type EntityManager, type FilterQuery } from '@mikro-orm/postgresql';
 import type {
+  CatalogAccessoryLinkRow,
   CatalogProductPricingRef,
   CatalogAttributeValueQuery,
   CatalogAdminNamePageQuery,
@@ -24,6 +25,7 @@ import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
+import { isPublicLinkKind, publicLinkKindWhere } from './public-link-kinds.js';
 import { predicateClause, requireVisibility, SYSTEM_PRODUCT_SCOPE, type CatalogAdminProductVisibility } from './admin-product-visibility.js';
 
 /** The host name side-table loaders register against (`specs/187-side-table-extensions/`). */
@@ -276,15 +278,38 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     kind?: ProductLinkKind,
   ): Promise<CatalogProductLinkRow[]> {
     if (sourceProductIds.length === 0) return [];
+    // Spec 208 (FR-035, S3) — the positive allow-list of public kinds: never an `accessory`.
     const links = await this.emFactory().find(
       ProductLink,
       {
         sourceProductId: { $in: [...sourceProductIds] },
-        ...(kind === undefined ? {} : { kind }),
+        ...publicLinkKindWhere(kind),
       },
       { orderBy: { position: 'asc', id: 'asc' } },
     );
-    return links.map(toCatalogProductLinkRow);
+    return links.flatMap((link) => {
+      const kind = link.kind;
+      return isPublicLinkKind(kind) ? [toCatalogProductLinkRow(link, kind)] : [];
+    });
+  }
+
+  /**
+   * Spec 208 (R-5) — the admin-only accessory links out of the given products, by position then id. No
+   * policy: the caller passes ids it has already vetted (see the port).
+   */
+  async listAccessoryLinksBySourceIds(sourceProductIds: readonly string[]): Promise<CatalogAccessoryLinkRow[]> {
+    if (sourceProductIds.length === 0) return [];
+    const links = await this.emFactory().find(
+      ProductLink,
+      { sourceProductId: { $in: [...sourceProductIds] }, kind: 'accessory' },
+      { orderBy: { position: 'asc', id: 'asc' } },
+    );
+    return links.map((l) => ({
+      id: l.id,
+      sourceProductId: l.sourceProductId,
+      targetProductId: l.targetProductId,
+      position: l.position,
+    }));
   }
 
   async listValueOverridesByProductIds(
@@ -537,12 +562,13 @@ export function toCatalogPackagingUnitRecord(
   };
 }
 
-export function toCatalogProductLinkRow(link: ProductLink): CatalogProductLinkRow {
+/** Spec 208 — the caller has narrowed the stored kind to a public one (`isPublicLinkKind`). */
+export function toCatalogProductLinkRow(link: ProductLink, kind: ProductLinkKind): CatalogProductLinkRow {
   return {
     id: link.id,
     sourceProductId: link.sourceProductId,
     targetProductId: link.targetProductId,
-    kind: link.kind,
+    kind,
     position: link.position,
   };
 }

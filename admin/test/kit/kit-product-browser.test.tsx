@@ -1030,3 +1030,297 @@ describe('the "no fixed price" marker (FR-043)', () => {
     expect(onConfirm.mock.calls[0]?.[0]?.[0]).not.toHaveProperty('noFixedPrice');
   });
 });
+
+// ---------------------------------------------------------------- spec 208 (FR-012 – FR-014, FR-016, R-9)
+
+type Pick = Item & { quantity: number };
+
+interface QuantityHarnessProps {
+  alreadyAddedIds?: string[];
+  alreadyAddedSelectable?: boolean;
+  showNoFixedPriceMarker?: boolean;
+  onConfirm?: (items: Pick[]) => void;
+}
+
+/** A quote screen: quantities on, the host closes inside `onConfirm`. */
+function QuantityHarness(props: QuantityHarnessProps): ReactNode {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <ProductBrowserTrigger onOpen={(): void => setOpen(true)} />
+      <ProductBrowserDialog
+        open={open}
+        rules={ORDER_RULES}
+        alreadyAddedIds={props.alreadyAddedIds ?? []}
+        quantities
+        alreadyAddedSelectable={props.alreadyAddedSelectable}
+        showNoFixedPriceMarker={props.showNoFixedPriceMarker}
+        onConfirm={(items): void => {
+          props.onConfirm?.(items);
+          setOpen(false);
+        }}
+        onCancel={(): void => setOpen(false)}
+      />
+    </>
+  );
+}
+
+function quantityInput(name: string): HTMLInputElement {
+  return screen.getByRole('textbox', { name: `Quantity of ${name}` }) as HTMLInputElement;
+}
+
+async function setQuantity(user: ReturnType<typeof userEvent.setup>, name: string, value: string): Promise<void> {
+  const input = quantityInput(name);
+  await user.clear(input);
+  if (value !== '') await user.type(input, value);
+}
+
+describe('quantities (spec 208, FR-012)', () => {
+  it('gives each selected row a quantity input defaulting to 1, kept across pages and filter changes', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    renderHarness(<QuantityHarness />);
+    const dialog = await openPicker(user);
+
+    expect(within(dialog).getByRole('columnheader', { name: 'Quantity' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /^Quantity of/ })).toBeNull();
+    await user.click(rowCheckbox('Widget 01'));
+    const input = quantityInput('Widget 01');
+    expect(input.value).toBe('1');
+    // No native validation bubble: a plain text field with a numeric keypad.
+    expect(input.type).toBe('text');
+    expect(input.inputMode).toBe('numeric');
+    expect(input.hasAttribute('required')).toBe(false);
+    expect(input.hasAttribute('min')).toBe(false);
+    expect(screen.queryByRole('textbox', { name: 'Quantity of Widget 02' })).toBeNull();
+
+    await setQuantity(user, 'Widget 01', '3');
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    await waitFor(() => expect(screen.getByText('Widget 11')).toBeTruthy());
+    await user.click(screen.getByRole('button', { name: /Previous/ }));
+    await waitFor(() => expect(quantityInput('Widget 01').value).toBe('3'));
+
+    await user.type(screen.getByRole('searchbox'), 'widget 0');
+    await waitFor(() => expect(requestedUrls().at(-1)).toContain('q=widget+0'));
+    await waitFor(() => expect(quantityInput('Widget 01').value).toBe('3'));
+
+    // Unticking forgets the quantity; ticking again starts from 1.
+    await user.click(rowCheckbox('Widget 01'));
+    expect(screen.queryByRole('textbox', { name: 'Quantity of Widget 01' })).toBeNull();
+    await user.click(rowCheckbox('Widget 01'));
+    expect(quantityInput('Widget 01').value).toBe('1');
+  });
+
+  it('shows the selection on one view, where a quantity is changed and a product removed (FR-013)', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    renderHarness(<QuantityHarness />);
+    const dialog = await openPicker(user);
+
+    await user.click(rowCheckbox('Widget 01'));
+    await user.click(rowCheckbox('Widget 03'));
+    await setQuantity(user, 'Widget 03', '5');
+    await user.click(within(dialog).getByRole('button', { name: 'Selected (2)' }));
+
+    expect(screen.queryByText('Widget 02')).toBeNull();
+    expect(quantityInput('Widget 01').value).toBe('1');
+    expect(quantityInput('Widget 03').value).toBe('5');
+    await setQuantity(user, 'Widget 01', '2');
+    expect(quantityInput('Widget 01').value).toBe('2');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove Widget 03 from the selection' }));
+    expect(screen.queryByText('Widget 03')).toBeNull();
+    expect(screen.getByText('1 selected')).toBeTruthy();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Show all products' }));
+    await waitFor(() => expect(screen.getByText('Widget 02')).toBeTruthy());
+    expect(quantityInput('Widget 01').value).toBe('2');
+    expect(rowCheckbox('Widget 03').checked).toBe(false);
+  });
+
+  it('confirms {...item, quantity} in pick order (FR-014)', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    renderHarness(<QuantityHarness onConfirm={onConfirm} />);
+    const dialog = await openPicker(user);
+
+    await user.click(rowCheckbox('Widget 05'));
+    await user.click(rowCheckbox('Widget 02'));
+    await setQuantity(user, 'Widget 02', '4');
+    await user.click(within(dialog).getByRole('button', { name: 'Add 2 products' }));
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm.mock.calls[0]?.[0]).toEqual([
+      { id: 'a05', sku: 'SKU-A05', slug: 'a05', name: 'Widget 05', status: 'active', type: 'simple', archivedAt: null, quantity: 1 },
+      { id: 'a02', sku: 'SKU-A02', slug: 'a02', name: 'Widget 02', status: 'active', type: 'simple', archivedAt: null, quantity: 4 },
+    ]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('refuses 0, 1.5 or an empty quantity, naming those products, and keeps the selection', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    renderHarness(<QuantityHarness onConfirm={onConfirm} />);
+    const dialog = await openPicker(user);
+
+    for (const name of ['Widget 01', 'Widget 02', 'Widget 03', 'Widget 04']) await user.click(rowCheckbox(name));
+    await setQuantity(user, 'Widget 01', '0');
+    await setQuantity(user, 'Widget 02', '1.5');
+    await setQuantity(user, 'Widget 03', '');
+    await user.click(within(dialog).getByRole('button', { name: 'Add 4 products' }));
+
+    expect(onConfirm).not.toHaveBeenCalled();
+    const alert = within(dialog).getByRole('alert');
+    expect(alert.textContent).toContain('Enter a whole number of 1 or more');
+    expect(alert.textContent).toContain('Widget 01');
+    expect(alert.textContent).toContain('Widget 02');
+    expect(alert.textContent).toContain('Widget 03');
+    expect(alert.textContent).not.toContain('Widget 04');
+    expect(quantityInput('Widget 01').getAttribute('aria-invalid')).toBe('true');
+    expect(quantityInput('Widget 04').getAttribute('aria-invalid')).toBeNull();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('4 selected')).toBeTruthy();
+
+    await setQuantity(user, 'Widget 01', '2');
+    await setQuantity(user, 'Widget 02', '1');
+    await setQuantity(user, 'Widget 03', '7');
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull());
+    await user.click(within(dialog).getByRole('button', { name: 'Add 4 products' }));
+    expect(onConfirm.mock.calls[0]?.[0]?.map((p: Pick) => [p.id, p.quantity])).toEqual([
+      ['a01', 2],
+      ['a02', 1],
+      ['a03', 7],
+      ['a04', 1],
+    ]);
+  });
+
+  it('offers a Selected (n) toggle, a sticky "Add n products" button, and goes full-screen below sm (U5)', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    const { container } = renderHarness(<QuantityHarness />);
+    const dialog = await openPicker(user);
+
+    expect(within(dialog).getByRole('button', { name: 'Add 0 products' })).toBeDisabled();
+    await user.click(rowCheckbox('Widget 01'));
+    const confirmButton = within(dialog).getByRole('button', { name: 'Add 1 product' });
+    expect(confirmButton.closest('.sticky')).not.toBeNull();
+    expect(confirmButton.closest('.bottom-0')).not.toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Selected (1)' })).toBeTruthy();
+    expect(dialog).toHaveClass('max-sm:w-screen!');
+    expectNoRawKeys(container);
+  });
+
+  it('reads in Polish, with Polish plural forms', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    const { container } = renderHarness(<QuantityHarness />, { language: 'pl' });
+    const dialog = await openPicker(user, 'Przeglądaj produkty');
+
+    for (const name of ['Widget 01', 'Widget 02']) {
+      await user.click(screen.getByRole('checkbox', { name: `Zaznacz ${name}` }));
+    }
+    expect(within(dialog).getByRole('button', { name: 'Dodaj 2 produkty' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Zaznaczone (2)' })).toBeTruthy();
+    expect(within(dialog).getByRole('columnheader', { name: 'Ilość' })).toBeTruthy();
+    for (const name of ['Widget 03', 'Widget 04', 'Widget 05']) {
+      await user.click(screen.getByRole('checkbox', { name: `Zaznacz ${name}` }));
+    }
+    expect(within(dialog).getByRole('button', { name: 'Dodaj 5 produktów' })).toBeTruthy();
+    expectNoRawKeys(container);
+  });
+
+  it('without quantities the dialog behaves as before: no input, the old labels, items without a quantity', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    renderHarness(<Harness onConfirm={onConfirm} />);
+    const dialog = await openPicker(user);
+
+    await user.click(rowCheckbox('Widget 01'));
+    expect(within(dialog).queryByRole('columnheader', { name: 'Quantity' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /^Quantity of/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Show selected only' })).toBeTruthy();
+    expect(dialog).not.toHaveClass('max-sm:w-screen!');
+    await user.click(within(dialog).getByRole('button', { name: 'Add 1' }));
+    expect(onConfirm.mock.calls[0]?.[0]?.[0]).not.toHaveProperty('quantity');
+  });
+});
+
+describe('already-added rows that stay selectable (spec 208, FR-016)', () => {
+  it('marks the row and lets it be picked again', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const { container } = renderHarness(
+      <QuantityHarness alreadyAddedIds={['a01']} alreadyAddedSelectable onConfirm={onConfirm} />,
+    );
+    const dialog = await openPicker(user);
+
+    const cell = screen.getByText('Widget 01').closest('td')!;
+    expect(within(cell).getByText('Already added — picking it again adds another line')).toBeTruthy();
+    expect(within(cell).queryByText('Already added')).toBeNull();
+    expect(rowCheckbox('Widget 01').disabled).toBe(false);
+    await user.click(rowCheckbox('Widget 01'));
+    await user.click(within(dialog).getByRole('button', { name: 'Selected (1)' }));
+    // The marker follows the row into the selection view.
+    expect(within(dialog).getByText('Already added — picking it again adds another line')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Add 1 product' }));
+    expect(onConfirm).toHaveBeenCalledWith([expect.objectContaining({ id: 'a01', quantity: 1 })]);
+    expectNoRawKeys(container);
+  });
+
+  it('says it in Polish', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    renderHarness(<QuantityHarness alreadyAddedIds={['a01']} alreadyAddedSelectable />, { language: 'pl' });
+    await openPicker(user, 'Przeglądaj produkty');
+    expect(
+      within(screen.getByText('Widget 01').closest('td')!).getByText('Już dodany — ponowny wybór doda kolejną pozycję'),
+    ).toBeTruthy();
+  });
+
+  it('without the prop an already-added row stays refused', async () => {
+    useCatalog();
+    const user = userEvent.setup();
+    renderHarness(<QuantityHarness alreadyAddedIds={['a01']} />);
+    await openPicker(user);
+    expect(rowCheckbox('Widget 01').disabled).toBe(true);
+    expect(within(screen.getByText('Widget 01').closest('td')!).getByText('Already added')).toBeTruthy();
+  });
+});
+
+describe('the "no fixed price" marker with quantities (spec 202 FR-043 × spec 208)', () => {
+  const MARKED: Row[] = CATALOG.map((row) => (row.id === 'a02' ? { ...row, noFixedPrice: true } : row));
+
+  it('shows the marker in the selection view under the same prop, and the pick carries the flag unchanged', async () => {
+    useCatalog(MARKED);
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    renderHarness(<QuantityHarness showNoFixedPriceMarker onConfirm={onConfirm} />);
+    const dialog = await openPicker(user);
+
+    await user.click(rowCheckbox('Widget 02'));
+    await user.click(rowCheckbox('Widget 03'));
+    await user.click(within(dialog).getByRole('button', { name: 'Selected (2)' }));
+    const cell = screen.getByText('Widget 02').closest('td')!;
+    expect(within(cell).getByText('no fixed price')).toBeTruthy();
+    expect(within(dialog).getAllByText('no fixed price')).toHaveLength(1);
+
+    await setQuantity(user, 'Widget 02', '3');
+    await user.click(within(dialog).getByRole('button', { name: 'Add 2 products' }));
+    expect(onConfirm.mock.calls[0]?.[0]?.[0]).toEqual(expect.objectContaining({ id: 'a02', noFixedPrice: true, quantity: 3 }));
+    expect(onConfirm.mock.calls[0]?.[0]?.[1]).not.toHaveProperty('noFixedPrice');
+  });
+
+  it('shows no marker in the selection view without the prop', async () => {
+    useCatalog(MARKED);
+    const user = userEvent.setup();
+    renderHarness(<QuantityHarness />);
+    const dialog = await openPicker(user);
+    await user.click(rowCheckbox('Widget 02'));
+    await user.click(within(dialog).getByRole('button', { name: 'Selected (1)' }));
+    expect(within(dialog).queryByText('no fixed price')).toBeNull();
+  });
+});
