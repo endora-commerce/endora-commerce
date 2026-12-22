@@ -147,5 +147,8 @@
   "directives.reason.target_redirected": "the address redirects",
   "directives.reason.target_language": "the path is in another language",
   "directives.warning.noindexCanonical": "A canonical page has no effect while this page is kept out of search: search engines drop the page and ignore where it points.",
-  "directives.canonical.cmsUnavailable": "CMS pages cannot be listed here: it takes CMS switched on and permission to read CMS pages."
+  "directives.canonical.cmsUnavailable": "CMS pages cannot be listed here: it takes CMS switched on and permission to read CMS pages.",
+  "directives.productTab.title": "Indexing",
+  "directives.productTab.inForce": "In force here: {value}",
+  "directives.productTab.globalNeutral": "For all sales channels, “Index, follow” and “This page” clear the setting."
 }

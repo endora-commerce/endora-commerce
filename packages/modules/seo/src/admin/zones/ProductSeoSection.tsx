@@ -5,6 +5,7 @@ import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { Button, EditorSection, Input, Textarea } from '@endora-commerce/admin-kit/ui';
 import { ScopedField, ScopedFieldGrid } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { ProductIndexingGroup, type ProductDirectivesRead } from './ProductIndexingGroup.js';
 
 /**
  * Feature 174 (T125; US10, FR-090…FR-093, `contracts/editor-ui.md` §5) — `seo`'s section of
@@ -16,6 +17,9 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
  *
  * When the host's read already carries the SEO views (`view`), those are shown, so the section
  * and the editor agree after a save; the section's own read then supplies the derived values.
+ *
+ * Spec 220 (T036) — a third group, *Indexing*, holds the page directives (`ProductIndexingGroup`),
+ * staged through the same `onStage` under `robots` / `canonical`.
  */
 
 export type ProductSeoSectionProps = AdminZoneProps<'product.editor.seo'>;
@@ -33,6 +37,8 @@ interface SeoProductRead {
   scope: ScopeRef;
   scoped: Record<SeoField, ScopedFieldView<string>>;
   resolved: ResolvedMeta;
+  /** Spec 220 — absent from a backend that predates the page directives: no *Indexing* group then. */
+  directives?: ProductDirectivesRead;
 }
 
 function query(scope: ScopeRef): string {
@@ -172,6 +178,18 @@ export function ProductSeoSection(props: ProductSeoSectionProps): ReactNode {
           <ScopedFieldGrid>{group.fields.map(renderField)}</ScopedFieldGrid>
         </EditorSection>
       ))}
+      {read.directives ? (
+        <ProductIndexingGroup
+          productId={productId}
+          scope={scope}
+          directives={read.directives}
+          staged={staged}
+          onStage={(field, op): void => onStage(field, op)}
+          readOnly={readOnly}
+          errors={errors}
+          version={version}
+        />
+      ) : null}
     </div>
   );
 }

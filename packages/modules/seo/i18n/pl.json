@@ -147,5 +147,8 @@
   "directives.reason.target_redirected": "adres przekierowuje",
   "directives.reason.target_language": "ścieżka jest w innym języku",
   "directives.warning.noindexCanonical": "Strona kanoniczna nie działa, gdy ta strona jest wykluczona z wyszukiwania: wyszukiwarki pomijają stronę i ignorują to, co wskazuje.",
-  "directives.canonical.cmsUnavailable": "Nie można tu wyświetlić stron CMS: wymaga to włączonego CMS i uprawnienia do odczytu stron CMS."
+  "directives.canonical.cmsUnavailable": "Nie można tu wyświetlić stron CMS: wymaga to włączonego CMS i uprawnienia do odczytu stron CMS.",
+  "directives.productTab.title": "Indeksowanie",
+  "directives.productTab.inForce": "Obowiązuje tutaj: {value}",
+  "directives.productTab.globalNeutral": "Dla wszystkich kanałów sprzedaży „Indeksuj, podążaj” i „Ta strona” czyszczą ustawienie."
 }
