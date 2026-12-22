@@ -206,7 +206,21 @@ export async function classifyCategoryPaths(
   channel: { id: string; languages: readonly string[] },
   items: readonly { languageCode: string; logicalPath: string }[],
 ): Promise<Set<number>> {
-  const live = new Set<number>();
+  return new Set((await categoriesAtPaths(em, channel, items)).keys());
+}
+
+/**
+ * The lookup behind {@link classifyCategoryPaths}, with the holder: item index → the reachable
+ * category whose live address at (C, L) the item is. Feature 220's `entitiesAtPaths` of the
+ * `categories` sitemap source answers from it. Two statements whatever the number of items, none
+ * when no item is a category path. Categories keep no former key.
+ */
+export async function categoriesAtPaths(
+  em: EntityManager,
+  channel: { id: string; languages: readonly string[] },
+  items: readonly { languageCode: string; logicalPath: string }[],
+): Promise<Map<number, string>> {
+  const live = new Map<number, string>();
   const keys = [...new Set(items.map((item) => categoryKeyOfLogicalPath(item.logicalPath)).filter((key): key is string => key !== null))];
   if (keys.length === 0) return live;
   // The reachable holders of any of the keys: by their Global key or by a key row on the channel.
@@ -223,7 +237,7 @@ export async function classifyCategoryPaths(
     if (key === null || !channel.languages.some((code) => sameLanguage(code, item.languageCode))) return;
     for (const holder of holders) {
       if (liveCategoryKeysAt(rows.get(holder.id) ?? [], holder.slug, channel.id, item.languageCode).has(key)) {
-        live.add(index);
+        live.set(index, holder.id);
         return;
       }
     }

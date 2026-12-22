@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isoDateTimeSchema } from './common.js';
 import type { SeoEntityType } from './seo.js';
 import type { ChannelUrlFacts } from './storefront-language-path.js';
+import type { AddressClass } from './url-redirects.js';
 
 /**
  * A sales channel's sitemap: the source registry its owners contribute to, the public answers the
@@ -130,6 +131,18 @@ export interface SitemapSource {
    * calling `notify` from its own subscribers. Build the source around {@link createSitemapChangeRelay}.
    */
   connect(notify: SitemapChangeNotify): void;
+  /**
+   * Feature 220 (ruling OQ-1) — which of this source's entities holds each (language, logical path)
+   * on the channel: as its current address (`live`) or as a former key its owner still redirects
+   * (`former`). Keyed by `addressClassKey(languageCode, logicalPath)`; a pair no entity holds is
+   * absent. Applies no availability and no audience: the caller checks the entity as an identity
+   * target. A fixed number of statements per call, whatever the number of items. Absent: a path into
+   * this source's addresses stays unverified.
+   */
+  entitiesAtPaths?(
+    channel: SitemapSourceChannel,
+    items: readonly { readonly languageCode: string; readonly logicalPath: string }[],
+  ): Promise<ReadonlyMap<string, { readonly entityId: string; readonly class: AddressClass }>>;
 }
 
 /** Container name: `seoSitemapSourceRegistry`. Owner: `seo`. Contribution-only: push at boot. */
