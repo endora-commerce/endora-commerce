@@ -17,9 +17,9 @@ export const manifest = defineModuleManifest({
     'Filter landing pages: chosen filter combinations of a category, each with its own address and content. Switching it off makes every landing page address answer "not found"; to retire landing pages, import redirect rules for their addresses into URL redirects first.',
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port the admin routes are gated by; `catalog` owns categories,
-  // attributes and the product filter port; `settings` stores the activation setting. All three
-  // are non-deactivatable, so the binding edges cost no operator a switch (research R-1).
-  dependencies: ['auth', 'catalog', 'settings'],
+  // attributes and the product filter port; `settings` stores the activation setting;
+  // `assets_library` answers which files a document may embed. All are non-deactivatable, so the binding edges cost no operator a switch (research R-1).
+  dependencies: ['assets_library', 'auth', 'catalog', 'settings'],
   settings: {
     moduleCode: 'filter_landing_pages',
     groups: [{ code: 'filter_landing_pages', name: 'Filter landing pages' }],

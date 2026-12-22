@@ -73,6 +73,14 @@ A create or update body holds at most 2 × `PAGE_BUILDER_CONTENT_MAX_BYTES` + 64
 other content routes. `validate` keeps the server's default limit: the editor leaves the Page Builder
 documents out of that call.
 
+The two Page Builder documents hold what every other Page Builder content holds, on create, on update
+and in `validate` when it is sent one:
+
+- a block's `customCss` the render would drop, or that leaves its block, is refused with
+  `422 PAGE_BUILDER_BLOCK_CSS_INVALID` (spec 195 FR-005);
+- a library file the save newly embeds and the caller may not see — hidden or missing — is refused with
+  `404 ASSET_NOT_FOUND`; a file the page already stores is kept (spec 166 FR-006, issue #544).
+
 The category picker uses the existing catalogue tree endpoint (hence the advisory `requires:
 ['catalog:read']`).
 
@@ -89,7 +97,8 @@ Audit state: `data-model.md` §8.
 
 ## 4. Manifest (`packages/modules/filter_landing_pages/src/manifest.ts`)
 
-- `id: 'filter_landing_pages'`, `dependencies: ['auth', 'catalog', 'settings']`.
+- `id: 'filter_landing_pages'`, `dependencies: ['assets_library', 'auth', 'catalog', 'settings']`
+  (`assets_library`: §2, the documents).
 - `description` (shown beside the switch on the platform modules screen; `module.description` in
   `i18n/{en,pl}.json` carries the same sentence) — ruling OQ-9, FR-052. English, e.g.: "Filter landing
   pages: chosen filter combinations of a category, each with its own address, content and sitemap

@@ -44,7 +44,7 @@ tag for traceability.
 ## R-1 — A new module, `filter_landing_pages` (OQ-7)
 
 **Decision**: a new module `filter_landing_pages` (package `@endora-commerce/mod-filter-landing-pages`,
-`packages/modules/filter_landing_pages/`). `dependencies: ['auth', 'catalog', 'settings']`; every
+`packages/modules/filter_landing_pages/`). `dependencies: ['assets_library', 'auth', 'catalog', 'settings']`; every
 other relation is non-binding (R-8, R-9, R-10, R-13).
 
 **Rationale**: the domain is "operator-chosen listing pages with content": it owns records,

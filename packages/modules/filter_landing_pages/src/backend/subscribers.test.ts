@@ -89,7 +89,7 @@ function harness(pages: LandingPageRef[], tree: LandingCategoryNode[] = TREE) {
   const emitted: FilterLandingPagesChangedEvent[] = [];
   const listCategories = vi.fn(async () => tree);
   const landingPagesOf = vi.fn(async (categoryIds: readonly string[]) => pagesOn(categoryIds, pages));
-  const deps = { listCategories, landingPagesOf, emit: (event: FilterLandingPagesChangedEvent) => void emitted.push(event) };
+  const deps = { listCategories, hasLandingPages: async () => pages.length > 0, landingPagesOf, emit: (event: FilterLandingPagesChangedEvent) => void emitted.push(event) };
   return { emitted, listCategories, landingPagesOf, deps };
 }
 
@@ -137,6 +137,14 @@ describe('the category subscribers re-announce the landing pages they affect', (
     await createCategoryChangeHandler('category.updated.v1', h.deps)({ categoryId: DORMANT });
     await createCategoryChangeHandler('category.url_keys.updated.v1', h.deps)({ categoryId: ROOT });
     expect(h.emitted).toEqual([]);
+  });
+
+  it('reads no category tree while there is no landing page', async () => {
+    const h = harness([]);
+    await createCategoryChangeHandler('category.updated.v1', h.deps)({ categoryId: PARENT });
+    await createCategoryChangeHandler('category.deleted.v1', h.deps)({ categoryId: PARENT });
+    expect(h.emitted).toEqual([]);
+    expect(h.listCategories).not.toHaveBeenCalled();
   });
 
   it('a payload without a category id announces nothing and reads nothing', async () => {

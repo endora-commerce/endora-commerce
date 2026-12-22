@@ -110,6 +110,8 @@ export function landingChangedEvents(pages: readonly LandingPageRef[], cause: Fi
 export interface CategoryChangeHandlerDeps {
   /** `catalogCategoryReadPort.listAll` — one read of the whole tree, deleted categories included or not. */
   listCategories(): Promise<readonly LandingCategoryNode[]>;
+  /** Whether any landing page exists — a category import then costs no tree read per category. */
+  hasLandingPages(): Promise<boolean>;
   /** The landing pages of those categories, every channel, in id order (the module's own table). */
   landingPagesOf(categoryIds: readonly string[]): Promise<LandingPageRef[]>;
   /** `eventBus.emit(FILTER_LANDING_PAGES_CHANGED_EVENT, event)`. */
@@ -121,7 +123,9 @@ export function createCategoryChangeHandler(eventName: LandingCategoryEventName,
   return async (payload) => {
     const categoryId = (payload as { categoryId?: unknown } | null)?.categoryId;
     if (typeof categoryId !== 'string') return;
-    const categories = eventName === 'category.url_keys.updated.v1' ? [] : await deps.listCategories();
+    const readsTree = eventName !== 'category.url_keys.updated.v1';
+    if (readsTree && !(await deps.hasLandingPages())) return;
+    const categories = readsTree ? await deps.listCategories() : [];
     const pages = await deps.landingPagesOf(affectedCategoryIds(eventName, categoryId, categories));
     for (const event of landingChangedEvents(pages, 'category')) deps.emit(event);
   };

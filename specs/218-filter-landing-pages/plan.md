@@ -75,7 +75,7 @@ breaking-change upgrade note. No new dependency.
 
 | # | Question | Decision |
 | --- | --- | --- |
-| R-1 | Owner (ruling OQ-7) | New module `filter_landing_pages`; binding only on non-deactivatable `auth`, `catalog`, `settings`; owns no robots policy |
+| R-1 | Owner (ruling OQ-7) | New module `filter_landing_pages`; binding only on non-deactivatable `assets_library`, `auth`, `catalog`, `settings`; owns no robots policy |
 | R-2 | Address (OQ-1) | `/c/<effective category key>/<slug>`, slug unique per channel × category × language; storefront route `c/[slug]/[landing]`; 214's `categoryForKey` then this module's resolve; one hop by construction |
 | R-3 | Filters (OQ-4) | 1–8 option/boolean values over ≤ 4 filterable attributes; brand is an attribute; no price range; canonical signature shared by contracts, backend, storefront, file |
 | R-4 | Query form (ruling OQ-5) | Permanent redirect (308) to the clean address, non-filter parameters carried; the clean address's canonical stays bare; chip/clear links and "popular selections" link it; the landing page's form submits to the category path |

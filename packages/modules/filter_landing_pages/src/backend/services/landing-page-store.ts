@@ -50,6 +50,11 @@ export function createLandingPageStore(emFactory: () => EntityManager): LandingP
       const rows = await execute<{ n: string }>(`select count(*)::text as "n" from "filter_landing_pages" where "sales_channel_id" = ?`, [channelId]);
       return Number(rows[0]?.n ?? 0);
     },
+
+    async storedDocuments(pageId) {
+      const versions = await emFactory().find(FilterLandingPageLanguage, { filterLandingPageId: pageId }, { populate: ['introContent', 'footerContent'] });
+      return versions.flatMap((version) => [version.introContent, version.footerContent]).filter((document) => document !== null && document !== undefined);
+    },
   };
 }
 
@@ -99,6 +104,12 @@ export function createLandingPageReadStore(emFactory: () => EntityManager): Pick
       return version === null ? null : { introContent: version.introContent ?? null, footerContent: version.footerContent ?? null };
     },
   };
+}
+
+/** Whether the module holds any landing page, on any channel. */
+export async function anyLandingPage(emFactory: () => EntityManager): Promise<boolean> {
+  const rows = await emFactory().getConnection().execute<unknown[]>(`select 1 from "filter_landing_pages" limit 1`);
+  return rows.length > 0;
 }
 
 /** The landing pages of the categories, every channel, in id order — what a category event names. */

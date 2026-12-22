@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
+  type AssetReadPort,
   type CatalogAttributeReadPort,
   type CatalogCategoryReadPort,
   type CatalogProductFilterPort,
@@ -28,7 +29,7 @@ import {
   type LandingIndexPublisher,
   type LandingIndexSubscriber,
 } from './services/landing-page-index.js';
-import { createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
+import { anyLandingPage, createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
 import { createCategoryChangeHandler, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS } from './subscribers.js';
 
@@ -65,6 +66,8 @@ export function registerModule(ctx: ModuleContext): void {
   const channelPort = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
   const membershipPort = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
 
+  const assetPort = lazyPort<AssetReadPort>(ctx, 'assetReadPort');
+
   const catalog: LandingCatalog = {
     attributes: () => attributePort.listAll(),
     categories: (ids) => (ids.length === 0 ? Promise.resolve([]) : categoryPort.findByIds(ids)),
@@ -90,6 +93,7 @@ export function registerModule(ctx: ModuleContext): void {
             },
             categoryExists: async (id) => (await categoryPort.findById(id, { liveOnly: true })) !== null,
             attributes: () => catalog.attributes(),
+            assets: assetPort,
           }),
       )
       .singleton(),
@@ -160,6 +164,7 @@ export function registerModule(ctx: ModuleContext): void {
         const { emFactory, eventBus } = ctx.cradle<FilterLandingPagesCradle>();
         return createCategoryChangeHandler(eventName, {
           listCategories: () => categoryPort.listAll(),
+          hasLandingPages: () => anyLandingPage(emFactory),
           landingPagesOf: (categoryIds) => landingPagesOfCategories(emFactory, categoryIds),
           emit: (event) => eventBus.emit(FILTER_LANDING_PAGES_CHANGED_EVENT as never, event as never),
         })(payload);
