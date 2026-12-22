@@ -75,6 +75,11 @@ export * from './webhooks.js';
 export * from './analytics.js';
 export * from './seo.js';
 export * from './seo-sitemap.js';
+// Feature 220 — per-page robots directives and canonical overrides (values, schemas, the change
+// event) and the one resolver of a page's robots, canonical and alternates
+// (`specs/220-page-robots-canonical/`). Also reachable by their own subpaths.
+export * from './seo-page-directives.js';
+export * from './seo-page-head.js';
 export * from './i18n.js';
 export * from './platform-language.js';
 export * from './accept-language.js';

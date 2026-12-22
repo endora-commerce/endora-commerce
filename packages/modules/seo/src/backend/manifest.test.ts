@@ -311,3 +311,43 @@ describe('seo bundles', () => {
     );
   });
 });
+
+/**
+ * `specs/220-page-robots-canonical/` T020 — `contracts/directives-api.md` §6: the refusal's code, what
+ * switching the module off now also withdraws, the words that find the SEO screen, and the redirect
+ * edge's reason (FR-006, FR-051).
+ */
+describe('seo manifest — page robots and canonical (220)', () => {
+  const bundle = (language: 'en' | 'pl') =>
+    JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+
+  it('declares SEO_CANONICAL_INVALID, with a sentence in both bundles', () => {
+    expect(manifest.errorCodes).toContainEqual({ code: 'SEO_CANONICAL_INVALID' });
+    for (const language of ['en', 'pl'] as const) {
+      expect(bundle(language)['errors.SEO_CANONICAL_INVALID']).toBeTruthy();
+    }
+  });
+
+  it("says switching it off withdraws every page's own directives and deletes nothing", () => {
+    expect(manifest.description).toMatch(/every page's own robots directive and canonical override/);
+    expect(manifest.description).toMatch(/nothing is deleted/);
+    // The 144 consequence stays.
+    expect(manifest.description).toMatch(/Switching it off withdraws the default robots directive/);
+    expect(bundle('en')['module.description']).toBe(manifest.description);
+    expect(bundle('pl')['module.description']).toMatch(/kanoniczn/);
+  });
+
+  it('is found by noindex and canonical, in both languages', () => {
+    const openSeo = manifest.actions?.find((a) => a.id === 'open-seo');
+    expect(openSeo?.keywords).toEqual(expect.arrayContaining(['noindex', 'canonical']));
+    const polish = parseBundleKeywords(bundle('pl')[openSeo?.keywordsKey ?? ''] ?? '');
+    expect(polish).toEqual(expect.arrayContaining(['noindex', 'kanoniczny']));
+  });
+
+  it('adds no edge, and the redirect edge says what it now also withholds', () => {
+    expect(manifest.dependencies).toEqual(['auth', 'catalog']);
+    expect(manifest.nonBindingDependencies?.map((edge) => edge.moduleId)).toEqual(['cms', 'url_redirects']);
+    const redirects = manifest.nonBindingDependencies?.find((edge) => edge.moduleId === 'url_redirects');
+    expect(redirects?.reason).toMatch(/and a canonical override whose target redirects is not active/);
+  });
+});

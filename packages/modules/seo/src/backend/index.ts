@@ -1,9 +1,11 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   SEO_META_CHANGED_EVENT,
+  SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
   type CatalogCategoryReadPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
+  type CatalogProductUrlKeyReadPort,
   type CmsPageReadPort,
   type SeoProductMetaPort,
   type SeoProductMetaWritePort,
@@ -44,7 +46,8 @@ import { SitemapFile } from './entities/sitemap-file.entity.js';
 import { SitemapSourceRegistry } from './services/sitemap-source-registry.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
-import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
+import { seoMetaChangedHandler, seoPageDirectivesChangedHandler } from './services/storefront-revalidation.js';
+import { PageDirectiveResolver } from './services/page-directive-resolver.service.js';
 
 /**
  * `seo` — the sitemap that only read its setting in production (feature 072,
@@ -104,6 +107,17 @@ export interface SeoCradle {
   readonly seoCrawlerFilePreview: CrawlerFilePreviewService;
   /** Posts cache tags at the storefront's revalidate endpoint; see its registration. */
   readonly seoStorefrontRevalidator: StorefrontRevalidator;
+  /** `specs/220-page-robots-canonical/` — a page's robots directive and canonical override state per channel and language. */
+  readonly seoPageDirectives: PageDirectiveResolver;
+  /** The in-process bus; an emit inside a Command is dispatched once it commits. */
+  readonly eventBus: { emit(eventName: string, payload: never): void };
+}
+
+/** The one setting the page directives read: which CMS page a channel shows at `/`. */
+const HOMEPAGE_CMS_PAGE_SETTING_CODE = 'homepage_cms_page_slug';
+
+interface HomePageSettingsPort {
+  getMany(codes: string[], salesChannelId: string | null): Promise<Map<string, { ok: boolean; value?: unknown }>>;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -128,8 +142,53 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
             // PR #2710 review — the storefront read asks a page's owner is present before its port.
             (moduleId) => effectiveState.isPresent(moduleId),
+            // Spec 220 — the directive change is announced from inside the override Commands, so
+            // the bus holds it until the write commits; resolved per call, never captured.
+            {
+              announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
+              resolver: {
+                status: (page, channel, languages) => ctx.cradle<SeoCradle>().seoPageDirectives.status(page, channel, languages),
+                servedIn: (page, channel, language) => ctx.cradle<SeoCradle>().seoPageDirectives.servedIn(page, channel, language),
+              },
+              activeChannels: async () =>
+                (await ctx.cradle<SeoCradle>().seoSitemapChannels.listActive()).map((channel) => ({
+                  id: channel.id,
+                  languages: channel.languages,
+                  defaultLanguage: channel.defaultLanguage,
+                  prefixDefaultLanguage: channel.prefixDefaultLanguage,
+                })),
+            },
           ),
       )
+      .singleton(),
+
+    // Spec 220 (`contracts/page-head-resolution.md` §4) — every owner port resolved per call, and
+    // the CMS and URL redirect ports only once their module's presence has been asked.
+    seoPageDirectives: ctx
+      .asFunction(({ emFactory }: SeoCradle) => {
+        const productRead = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
+        const productKeys = lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort');
+        const productAvailability = lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort');
+        const settings = lazyPort<HomePageSettingsPort>(ctx, 'settingsReadPort');
+        return new PageDirectiveResolver({
+          rows: (entityType, entityIds) =>
+            entityIds.length === 0 ? Promise.resolve([]) : emFactory().find(SeoMetaOverride, { entityType, entityId: { $in: [...entityIds] } }),
+          products: {
+            findByIds: (ids, options) => productRead.findByIds(ids, options),
+            effectiveKeys: (ids, channelId) => productKeys.effectiveKeys(ids, channelId),
+            describeChannelAvailability: (ids, channelId) => productAvailability.describeChannelAvailability(ids, channelId),
+          },
+          categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+          cmsPages: () => lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
+          // `''` where no page is chosen or the setting cannot be read, as `cms`' sitemap source answers.
+          homePageSlug: async (channelId) => {
+            const stored = (await settings.getMany([HOMEPAGE_CMS_PAGE_SETTING_CODE], channelId)).get(HOMEPAGE_CMS_PAGE_SETTING_CODE);
+            return stored?.ok === true && typeof stored.value === 'string' ? stored.value : '';
+          },
+          redirects: () => lazyPort<UrlRedirectMapPort>(ctx, 'urlRedirectMapPort'),
+          isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+        });
+      })
       .singleton(),
 
     // One resolution of a channel's storefront address, for the sitemap that
@@ -305,8 +364,18 @@ export function registerModule(ctx: ModuleContext): void {
     seoMetaChangedHandler(() => ctx.cradle<SeoCradle>().seoStorefrontRevalidator),
   );
 
+  /**
+   * Spec 220 (FR-030) — a page's robots directive or canonical override changed: drop the
+   * storefront's cached directives of the page and of every page naming it. The override Commands
+   * emit it inside their scope, so it is dispatched once the write has committed.
+   */
+  ctx.subscribe(
+    SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
+    seoPageDirectivesChangedHandler(() => ctx.cradle<SeoCradle>().seoStorefrontRevalidator),
+  );
+
   ctx.routes(async (app) => {
-    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, requireAdmin } =
+    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, seoPageDirectives, requireAdmin } =
       ctx.cradle<SeoCradle>();
     // The route registrar is where `app.log` exists, so the revalidator picks it up here.
     seoStorefrontRevalidator.setLogger(app.log);
@@ -317,6 +386,7 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       // Resolved per call, like the sitemap's own read of the same port.
       settings: lazyPort<SeoRouteSettingsPort>(ctx, 'settingsReadPort'),
+      pageDirectives: seoPageDirectives,
     });
   });
 

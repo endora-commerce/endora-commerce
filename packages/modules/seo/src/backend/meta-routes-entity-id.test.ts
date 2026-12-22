@@ -12,6 +12,8 @@ const metaResolver = {
   readScoped: vi.fn(async () => ({})),
   resolveWithSources: vi.fn(async () => ({ resolved: {}, sources: {} })),
   getOverride: vi.fn(async () => null),
+  // Spec 220 — the directives the generic GET adds; `null` without the directive dependencies.
+  directivesFor: vi.fn(async () => null),
   upsertOverride: vi.fn(async () => ({ id: '00000000-0000-4000-8000-000000000009' })),
   deleteOverride: vi.fn(async () => undefined),
 };
@@ -34,6 +36,7 @@ beforeAll(async () => {
     crawlerFilePreview: { preview: vi.fn() },
     requireAdmin: () => async () => undefined,
     settings: {},
+    pageDirectives: { storefront: vi.fn(), servedIn: vi.fn(async () => false) },
   } as unknown as SeoRoutesDeps);
   await app.ready();
 });

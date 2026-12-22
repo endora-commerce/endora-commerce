@@ -17,11 +17,9 @@ import { httpsTargetHost, isProtectedPath, normalizeRequestPath } from './url-re
 // §1 Values
 // ---------------------------------------------------------------------------
 
-/** The stored spellings; interpreted only in `packages/modules/seo/src/backend/services/robots-policy.ts`. */
-export const SEO_PAGE_ROBOTS_TOKENS = ['INDEX, FOLLOW', 'NOINDEX, FOLLOW', 'INDEX, NOFOLLOW', 'NOINDEX, NOFOLLOW'] as const;
-export const seoPageRobotsTokenSchema = z.enum(SEO_PAGE_ROBOTS_TOKENS);
-/** A page's robots directive; `null` where it is stored means inherit. */
-export type SeoPageRobotsToken = z.infer<typeof seoPageRobotsTokenSchema>;
+// The robots tokens live in `seo.ts`, beside the upsert request that carries them, so that file
+// does not import this one (which imports `seoEntityTypeSchema` from it); they are re-exported here.
+export { SEO_PAGE_ROBOTS_TOKENS, seoPageRobotsTokenSchema, type SeoPageRobotsToken } from './seo.js';
 
 /** The longest canonical override path, as written. */
 export const SEO_CANONICAL_OVERRIDE_MAX_LENGTH = 2048;
@@ -93,6 +91,19 @@ export function formatSeoCanonicalOverride(value: SeoCanonicalOverride): string 
       return value.path;
   }
 }
+
+/**
+ * `details` of `422 SEO_CANONICAL_INVALID` (`contracts/directives-api.md` §2): the cell's problem, or
+ * an identity target that is the page itself (`target_self`) or that does not exist
+ * (`target_missing`). Reachability is reported by the status, never refused.
+ */
+export const seoCanonicalInvalidDetailsSchema = z.object({
+  /**
+   * @extensible unknown values: show the cell as refused, without a reason.
+   */
+  reason: z.enum(['malformed', 'unsafe_path', 'has_query', 'protected_path', 'too_long', 'target_self', 'target_missing']),
+});
+export type SeoCanonicalInvalidDetails = z.infer<typeof seoCanonicalInvalidDetailsSchema>;
 
 // ---------------------------------------------------------------------------
 // §2 Status of an override, per channel and language

@@ -15,7 +15,8 @@ export const manifest = defineModuleManifest({
   // switch, so what switching the module off withdraws is said here
   // (`specs/144-seo-search-engine-robots/`, FR-033).
   description:
-    'SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; custom robots.txt instructions and llms.txt are withdrawn with it.',
+    // Spec 220 adds the page directives: every page's own robots directive and canonical override.
+    "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; custom robots.txt instructions, llms.txt and every page's own robots directive and canonical override are withdrawn with it, and nothing is deleted.",
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port the admin routes are gated by. Feature
   // 072 made it a container resolution rather than a constructor argument.
@@ -53,8 +54,8 @@ export const manifest = defineModuleManifest({
         'Spec 213 (FR-038, research R-11). The sitemap omits the addresses a public URL redirect ' +
         'rule would redirect, asking the map port once per generation in booleans. Presence is ' +
         'asked before the port is resolved, so with URL redirects absent nothing is omitted — ' +
-        'which is right, because nothing redirects. Not `dependencies`: the two modules are ' +
-        'independent switches (ruling OQ-1).',
+        'which is right, because nothing redirects, and a canonical override whose target redirects is not ' +
+        'active (spec 220). Not `dependencies`: the two modules are independent switches (ruling OQ-1).',
     },
   ],
   settings: {
@@ -137,7 +138,12 @@ export const manifest = defineModuleManifest({
   // The refusals this module raises; each sentence is `errors.<code>` in
   // `i18n/{en,pl}.json`. A crawler text over the size limit names the limit
   // from the raise's own `details`.
-  errorCodes: [{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }, { code: 'SITEMAP_NOT_BUILT' }],
+  errorCodes: [
+    { code: 'SEO_CRAWLER_TEXT_TOO_LARGE' },
+    { code: 'SITEMAP_NOT_BUILT' },
+    // Spec 220 — a canonical override cell refused by the admin write (`contracts/directives-api.md` §2).
+    { code: 'SEO_CANONICAL_INVALID' },
+  ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   activation: { settingCode: 'seo.enabled', default: true },
@@ -152,7 +158,7 @@ export const manifest = defineModuleManifest({
       targetRoute: '/seo',
       // The code the screen's own routes are gated by.
       requiredPermission: 'catalog:write',
-      keywords: ['seo', 'sitemap', 'meta', 'search engines'],
+      keywords: ['seo', 'sitemap', 'meta', 'search engines', 'noindex', 'canonical'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },

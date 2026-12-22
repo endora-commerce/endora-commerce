@@ -81,6 +81,7 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
+import { categoryIdsShownInChannel } from './services/category-channel-scope.js';
 import { createCategoriesSitemapSource, createProductsSitemapSource } from './services/sitemap-sources.js';
 import { createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
@@ -1026,7 +1027,29 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogCategoryReadPort>(
     'catalogCategoryReadPort',
     ctx
-      .asFunction(({ emFactory }: CatalogCradle) => new CatalogCategoryReadService(emFactory, extensionReads()))
+      .asFunction(
+        ({ emFactory }: CatalogCradle) =>
+          new CatalogCategoryReadService(emFactory, extensionReads(), {
+            // Feature 218 — `reachableStorefrontPaths` reads the channel's languages and the
+            // category membership through the kernel's ports, resolved per call.
+            channel: async (channelId) => {
+              const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(channelId);
+              return channel === null
+                ? null
+                : { id: channel.id, languages: channel.languages, defaultLanguage: channel.defaultLanguage };
+            },
+            // Spec 220 T010a — the categories the channel **shows** (issue #2680): the assigned ones,
+            // and every one on a channel with none assigned. Strict membership would hide every
+            // category of an unassigned channel, where the storefront and the sitemap show them.
+            membersOf: (channelId, categoryIds) =>
+              categoryIdsShownInChannel(
+                emFactory(),
+                lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+                channelId,
+                categoryIds,
+              ),
+          }),
+      )
       .singleton(),
   );
 
