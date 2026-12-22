@@ -80,5 +80,6 @@ export const FIRST_PARTY_MODULE_PACKAGES: readonly { readonly moduleId: string; 
   { moduleId: 'tasks', packageName: '@endora-commerce/mod-tasks' },
   { moduleId: 'taxes', packageName: '@endora-commerce/mod-taxes' },
   { moduleId: 'transactional_emails', packageName: '@endora-commerce/mod-transactional-emails' },
+  { moduleId: 'url_redirects', packageName: '@endora-commerce/mod-url-redirects' },
   { moduleId: 'webhooks', packageName: '@endora-commerce/mod-webhooks' },
 ];

@@ -520,6 +520,10 @@ import { Migration20260629T113442TransactionalEmailsInit } from '@endora-commerc
 import { Migration20260801T111001TransactionalEmailsEmailDefaultsReseed } from '@endora-commerce/mod-transactional-emails/migrations';
 import { Migration20260903T101748TransactionalEmailsNamespaceBlockNames } from '@endora-commerce/mod-transactional-emails/migrations';
 
+// ── url_redirects ───────────────────────────────────────────────────────────
+import { Migration20261217T160245UrlRedirectsInit } from '@endora-commerce/mod-url-redirects/migrations';
+import { Migration20261220T080011UrlRedirectsOperations } from '@endora-commerce/mod-url-redirects/migrations';
+
 // ── webhooks ────────────────────────────────────────────────────────────────
 import { Migration20260425T091359WebhooksUs7Init } from '@endora-commerce/mod-webhooks/migrations';
 import { Migration20260724T203140WebhooksOrgFilter } from '@endora-commerce/mod-webhooks/migrations';
@@ -1019,6 +1023,10 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('transactional_emails', Migration20260629T113442TransactionalEmailsInit),
   migration('transactional_emails', Migration20260801T111001TransactionalEmailsEmailDefaultsReseed),
   migration('transactional_emails', Migration20260903T101748TransactionalEmailsNamespaceBlockNames),
+
+  // ── url_redirects ───────────────────────────────────────────────────────────
+  migration('url_redirects', Migration20261217T160245UrlRedirectsInit),
+  migration('url_redirects', Migration20261220T080011UrlRedirectsOperations),
 
   // ── webhooks ────────────────────────────────────────────────────────────────
   migration('webhooks', Migration20260425T091359WebhooksUs7Init),

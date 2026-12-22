@@ -307,6 +307,13 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     pickers: ['AssetFieldPicker'],
   },
   {
+    // `specs/213-url-redirects/` — a rule's entity target is chosen with the
+    // shared product, category and CMS page pickers in the rule form.
+    file: 'packages/modules/url_redirects/src/admin/components/EntityTargetPicker.tsx',
+    codes: ['url_redirects:write'],
+    pickers: ['CategorySelect', 'CmsPagePicker', 'ProductPicker'],
+  },
+  {
     file: 'packages/modules/webhooks/src/admin/pages/WebhookCreatePage.tsx',
     codes: ['integrations:manage'],
     pickers: ['OrganizationPicker'],

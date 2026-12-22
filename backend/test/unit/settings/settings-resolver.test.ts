@@ -219,4 +219,59 @@ describe('SettingsService resolver (T048)', () => {
       await db.rollbackTx();
     }
   });
+
+  /**
+   * Review of #2726 (`specs/213-url-redirects/`), finding 3: a read on a caller's transaction goes
+   * past the cache. `settings` drops its cache only after a write commits, so a caller that has
+   * waited for that write under a lock must read the committed row itself — and must not put what
+   * it read on its own transaction into the cache.
+   */
+  it('getMany with `em` reads on that entity manager, past the cache, and caches nothing', async () => {
+    try {
+      const em = db.em();
+      await new ManifestReconciler(em).apply([
+        settingsManifest,
+        defineModuleSettingsManifest({
+          moduleCode: 'us3_resolver',
+          groups: [],
+          settings: [{ code: 'us3.flag', name: 'Flag', valueType: 'boolean', defaultValue: false }],
+        }),
+      ]);
+      const channel = await ensureChannel('us3_a');
+      const setting = await em.findOneOrFail(Setting, { code: 'us3.flag' });
+      em.create(SettingValue, { setting, salesChannel: channel, value: false });
+      await em.flush();
+
+      const calls: string[] = [];
+      const stale = {
+        get: async () => {
+          calls.push('get');
+          return { hit: true, notRegistered: false, value: true };
+        },
+        set: async () => {
+          calls.push('set');
+        },
+        setNotRegistered: async () => {
+          calls.push('setNotRegistered');
+        },
+      };
+      let factoryCalls = 0;
+      const service = new SettingsService(() => {
+        factoryCalls++;
+        return db.em();
+      }, stale as never);
+
+      // Without `em`, the cache answers.
+      expect((await service.getMany(['us3.flag'], channel.id)).get('us3.flag')).toEqual({ ok: true, value: true });
+      calls.length = 0;
+
+      const read = await service.getMany(['us3.flag', 'us3.missing'], channel.id, { em: db.em() });
+      expect(read.get('us3.flag')).toEqual({ ok: true, value: false });
+      expect(read.get('us3.missing')).toEqual({ ok: false, error: 'not_registered' });
+      expect(calls).toEqual([]);
+      expect(factoryCalls).toBe(0);
+    } finally {
+      await db.rollbackTx();
+    }
+  });
 });

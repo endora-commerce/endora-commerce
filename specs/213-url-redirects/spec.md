@@ -294,6 +294,45 @@ a storefront the platform knows, and download the report.
 4. **Given** it is switched back on, **Then** every rule, log entry and setting is as it was, and
    the storefront applies the rules again within the bound of Story 1 scenario 6.
 
+---
+
+### User Story 9 — Undo a bulk delete (Priority: P2)
+
+An operator selects a few hundred rules in the list and deletes them, then realises the selection
+was wrong. They undo the deletion: the rules come back as they were, and any rule that can no longer
+come back safely is named with the reason (Owner ruling OD-1).
+
+**Why this priority**: a bulk delete can remove up to 1 000 rules in one click; without an undo, a
+wrong selection is repaired by hand from the audit log, while old addresses answer "not found".
+
+**Independent Test**: bulk-delete 300 rules, re-create one of their sources by hand, undo the
+deletion, and check that 299 rules are back with their ids, values and hit counts, and the
+re-created one is reported as a conflict and left as it is.
+
+**Acceptance Scenarios**:
+
+1. **Given** the operator bulk-deletes rules, **When** the deletion completes, **Then** the rule
+   list says how many were deleted and offers **Undo** beside that message until the operator
+   leaves the list or starts another bulk action; the deletion is also listed on the *Bulk
+   deletions* page for 180 days, with **Undo**.
+2. **Given** a bulk deletion of 300 rules, **When** the operator undoes it and nothing has changed
+   since, **Then** all 300 rules are back with their ids, values, hit counts and last hits, and the
+   storefront applies them again within the bound of Story 1 scenario 6.
+3. **Given** a rule with the same source, scope, language and match type as a deleted rule was
+   created since, **When** the deletion is undone, **Then** that deleted rule is not restored and is
+   listed as a conflict naming the newer rule; the newer rule is unchanged; every other rule is
+   restored.
+4. **Given** restoring a deleted rule would now form a loop or a chain with the rules in force, or
+   would be refused if saved today (protected source, off-site target, missing target, language no
+   longer served, channel limit reached), **When** the deletion is undone, **Then** that rule is
+   listed as a conflict with the reason and not restored; the rest are restored.
+5. **Given** an undo that left conflicts, **When** the operator removes their cause and chooses
+   **Undo** again, **Then** only the rules this deletion has never restored are retried — a rule
+   restored by an earlier undo and deleted again since stays deleted; an undo that restored
+   everything cannot be repeated.
+6. **Given** a bulk enable or disable, or the delete of a single rule, **Then** no undo is offered:
+   the opposite bulk action reverses an enable or disable, and a single delete is confirmed first.
+
 ### Edge Cases
 
 - **Two rules with the same source** at the same scope: refused (`409`), naming the existing rule.
@@ -481,7 +520,8 @@ a storefront the platform knows, and download the report.
   deleted, refused (with reason: invalid source, protected source, regular expression not
   supported, invalid target, off-site target, unknown target, duplicate in file, loop, chain,
   limit) and warnings (shadows a live
-  page, overrides a product or blog redirect, target unavailable on the channel).
+  page, overrides a product or blog redirect, target unavailable on the channel). Each refused row
+  and each warning carries its code and a sentence in the language of the request.
 - **FR-030**: Entity targets in a file MUST be addressable by the entity's id or a business key:
   product SKU, category path of slugs or the category's own address key, CMS page slug, blog entry
   slug — resolved only among the
@@ -556,6 +596,33 @@ a storefront the platform knows, and download the report.
   the storefront MUST receive only the rules of its resolved channel (plus all-channels rules), and
   an unresolved channel MUST receive none.
 
+**Undo of a bulk delete (Owner ruling OD-1)**
+
+- **FR-044**: A bulk delete of rules MUST be undoable by an operator, as a whole, for 180 days after
+  it ran (Story 9, research R-22):
+  - the undo restores each deleted rule with its id, values, hit count and last hit, unless the rule
+    can no longer come back safely, which is then a **conflict** with its reason and is not
+    restored: a rule with the same natural key exists, or on a channel that ignores case a rule
+    whose source differs only in case (Owner ruling OD-2), naming it; a rule with the same id exists
+    and differs; restoring it would form a loop or a chain with the rules in force (FR-014,
+    FR-015); or saving it today would be refused (FR-013, FR-019 – FR-020, a missing entity target,
+    a language not served, the channel limit — reached in the order the deleted rules were
+    created). Every other rule is restored — the undo is partial, never all-or-nothing over the set,
+    and never changes a rule that is not one of the deleted ones;
+  - a restored rule keeps its creation time, so among rules of equal specificity that match the same
+    address it ranks by age as it did before the delete (FR-007);
+  - an undo with conflicts MAY be repeated and retries only the rules that deletion has never
+    restored, so a rule restored and deleted again is not brought back; the deletion counts as
+    undone only once every rule of it has been restored, and an undo that restored every rule MUST
+    NOT be repeatable;
+  - a rule created at the same moment as the undo on a deleted rule's source MUST end either as a
+    conflict of the undo or refused itself, never as a failed undo;
+  - the undo is one audited Command (FR-040) and puts the restored rules in force within the bound
+    of SC-002;
+  - with the module off, no undo is possible and nothing is deleted; the 180 days run on;
+  - bulk enable and disable, single-rule create, update and delete, and automatic rules' own
+    removal are **not** operator-undoable (Story 9 scenario 6); an import's undo stays FR-031's.
+
 ### Key Entities
 
 - **Redirect rule** — a source (path or pattern) on a channel (or all channels) and optionally a
@@ -564,6 +631,8 @@ a storefront the platform knows, and download the report.
 - **Channel redirect map** — the rules of one channel as the storefront applies them, with entity
   targets already resolved to addresses and a revision that changes whenever the outcome changes.
 - **Redirect import** — one applied file: who, when, counts, and what is needed to undo it.
+- **Bulk deletion** — one bulk delete of rules: who, when, how many, what is needed to undo it
+  (kept 180 days), and whether it has been undone in whole or in part.
 - **Not-found address** — a channel, a normalised path, hit count, first and last seen, dismissed or
   resolved by a rule.
 - **Tester run** — a list of addresses, a mode (simulated or live against a storefront address), and
@@ -589,8 +658,10 @@ a storefront the platform knows, and download the report.
   variants are outside the promise, FR-010).
 - **SC-005**: No URL in either sitemap of a channel is the source of a rule in force on that channel
   (checked over a fixture with "always" rules over live pages of every entity type, and with rules
-  whose target only some buyers may see, which never hide a live page), and both sitemaps of a
-  channel list the same addresses.
+  whose target only some buyers may see, which never hide a live page), and the redirect filtering
+  of the two sitemaps agrees: the storefront's public map, applied to the unfiltered backend sitemap,
+  gives exactly the filtered backend sitemap. (What each sitemap enumerates in the first place —
+  static routes, blog addresses, the product cap — differs today and is not this criterion's.)
 - **SC-006**: After a category or CMS page address change made while the module is on, 100 % of the
   former addresses still in place 15 minutes later answer one permanent redirect to the new address
   by then, with change notifications deliberately dropped in the test; with nothing dropped, within
@@ -689,3 +760,30 @@ of PR #2676. The ids are kept for traceability (`OQ-n`, `Rn` in research.md, pla
   for signed-in visitors, one shared key for anonymous visitors; a negative answer is never shared
   between a signed-in visitor and anyone else (FR-022c, research R-20).
 - **R4 — This section's heading line** reads as above; the rulings are not called owner rulings.
+
+## Owner rulings
+
+Rulings made by the owner. Unlike § *Rulings* above, these are the owner's own.
+
+- **OD-1 — Bulk delete of URL redirect rules gets an operator undo, from the start (owner ruling,
+  2026-12-17).** The undo ships with feature 213, not as a follow-up (FR-044, User Story 9). Its
+  window, conflict handling and limits were designed in the amendment that records this ruling
+  (research R-22); single-rule create, update and delete are not operator-undoable, and imports keep
+  their own undo (FR-031).
+- **OD-2 — Case in rule sources: stored as written, compared by the channel's setting (owner ruling,
+  2026-12-17), option A.**
+  - A rule's source is stored normalised with its **case preserved**; the natural key and its
+    unique constraint are on that form.
+  - On a channel where addresses ignore case (`url_redirects.case_sensitive` off), a rule whose
+    source differs from an existing rule's only in case is refused as a duplicate, on save and on
+    import.
+  - Turning `url_redirects.case_sensitive` off on a channel is refused while case-variant duplicates
+    exist on it, and the refusal lists them.
+  - The validator and the graph check read the setting per channel; honouring it at match time is
+    PR-2's. PR-1 (#2706) implements the storage side and records the detail in research R-5. The
+    undo of a bulk delete applies the same duplicate checks (FR-044).
+- **OD-3 — SC-005 is narrowed to the redirect filtering of the two sitemaps (owner ruling,
+  2026-12-18).** The backend and the storefront sitemaps list different addresses today (static
+  routes, blog addresses, the product cap — #2667's). What must hold is that their redirect
+  filtering agrees: the storefront's public map, applied to the unfiltered backend sitemap, gives
+  exactly the filtered backend sitemap. T059 asserts it.

@@ -1,7 +1,8 @@
-import { notFound, permanentRedirect, redirect } from 'next/navigation';
+import { permanentRedirect, redirect } from 'next/navigation';
 import type { ProductDetail, ProductPagePaths } from '@endora-commerce/contracts';
 import { getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
 import { StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
+import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 
 /**
  * Feature 163 (`specs/163-product-data-scopes/contracts/url-keys-and-redirects.md`
@@ -27,7 +28,7 @@ import { StorefrontApiError, type RequestContext } from '../../../../lib/api/cli
  * with a 404 status — the App Router page has no way to answer 410 itself.
  * Anything else (a backend failure) is the error page.
  *
- * `permanentRedirect` and `notFound` throw: neither may be called inside a
+ * `permanentRedirect` and `notFoundOrRedirect` throw: neither may be called inside a
  * `try` that would catch it. The 308 is not shared-cacheable: the page reads the
  * request's cookies (`getServerContext`), so Next renders it dynamically and sends
  * `Cache-Control: private, no-cache, no-store`.
@@ -37,14 +38,14 @@ export async function productIdForKey(key: string, ctx: RequestContext): Promise
   try {
     resolution = await resolveProductKey(key, ctx);
   } catch (err) {
-    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410)) notFound();
+    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410)) return await notFoundOrRedirect();
     throw err;
   }
   if (resolution.kind === 'redirect') {
     // Checkpoint E security review (I3) — a redirect never leaves the product pages:
     // a path the backend did not build as `/p/<key>` (protocol-relative, absolute,
     // backslash or another route) is answered as a key of no product.
-    if (!isProductPagePath(resolution.path)) notFound();
+    if (!isProductPagePath(resolution.path)) return await notFoundOrRedirect();
     if (resolution.permanent) permanentRedirect(resolution.path);
     // The backend built this path for this request's language; it already carries
     // the prefix, so it is not localized again.
@@ -63,7 +64,7 @@ export async function productById(productId: string, ctx: RequestContext): Promi
     // Feature 172 — the page's own read is the one that draws content attributes.
     return await getProductBySlug(productId, ctx, { include: ['content'] });
   } catch (err) {
-    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410)) notFound();
+    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410)) return await notFoundOrRedirect();
     throw err;
   }
 }

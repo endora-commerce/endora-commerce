@@ -15,6 +15,7 @@ import { settingsManifest } from '../../../../packages/modules/settings/src/mani
 import { SettingsAdminService } from '../../../../packages/modules/settings/src/backend/services/settings-admin.service.js';
 import { SettingWriteValidatorRegistry } from '../../../../packages/modules/settings/src/backend/services/setting-write-validators.js';
 import { settingsTransactionBoundCommandBus } from '../../helpers/settings-command-bus.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 
 /**
  * Feature 078, D-95.2 — the seam, exercised with a **fake** validator.
@@ -256,6 +257,52 @@ describe('settings — contributed write validators', () => {
 
       const [input] = seenAll.seen;
       expect([...(input!.currentValues ?? [])].sort()).toEqual(['its own', 'stored globally']);
+    } finally {
+      await db.rollbackTx();
+    }
+  });
+
+  it('runs a `transactional: true` validator inside the write\'s own Command and hands its transaction over as `em` (213 T136, review N6)', async () => {
+    try {
+      await seed();
+      const commandEms: unknown[] = [];
+      const inner = settingsTransactionBoundCommandBus(() => db.em());
+      const bus: Pick<CommandBus, 'run'> = {
+        run: (command) =>
+          inner.run({
+            ...command,
+            run: async (ctx) => {
+              commandEms.push(ctx.em);
+              return command.run(ctx);
+            },
+          }),
+      };
+      const inside = recorder();
+      const plain = recorder();
+      // How many Commands had started when each validator ran.
+      const startedAt: Record<'inside' | 'plain', number[]> = { inside: [], plain: [] };
+      const registry = new SettingWriteValidatorRegistry();
+      registry.register({ ...inside.validator, transactional: true, validate: async (input) => {
+        startedAt.inside.push(commandEms.length);
+        await inside.validator.validate(input);
+      } });
+      registry.register({ ...plain.validator, validate: async (input) => {
+        startedAt.plain.push(commandEms.length);
+        await plain.validator.validate(input);
+      } });
+      const service = new SettingsAdminService(() => db.em(), new EventBus(), noCache, bus, undefined, undefined, registry);
+
+      await service.setValueForAllChannels(CODE, 'global', null, ACTOR);
+      const channel = await db.em().findOneOrFail(SalesChannel, { systemDefault: true });
+      await service.setValueForSubset(CODE, [channel.code], 'own', null, ACTOR);
+
+      expect(commandEms).toHaveLength(2);
+      expect(inside.seen.map((input) => input.em)).toEqual(commandEms);
+      expect(inside.seen.every((input) => input.em !== undefined && input.em !== db.em())).toBe(true);
+      expect(startedAt.inside).toEqual([1, 2]);
+      // Review of #2726, finding 2: one that does not opt in runs before the Command, on no transaction.
+      expect(plain.seen.map((input) => input.em)).toEqual([undefined, undefined]);
+      expect(startedAt.plain).toEqual([0, 1]);
     } finally {
       await db.rollbackTx();
     }
