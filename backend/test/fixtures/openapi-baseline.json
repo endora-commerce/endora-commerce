@@ -12117,6 +12117,15 @@
         }
       }
     },
+    "/api/v1/storefront/seo/directives/{entityType}/{entityId}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/storefront/seo/meta/{entityType}/{entityId}": {
       "get": {
         "responses": {
