@@ -174,6 +174,7 @@ describe('220 — the write port and the page directives', () => {
     expect(error.code).toBe(ERROR_CODES.SCOPED_VALUE_INVALID);
     expect(scopedValueInvalidDetailsSchema.parse(error.details).fields).toEqual([{ field: 'seo:canonical', scope: C, reason: 'invalid' }]);
     expect(error.message).toContain(specific);
+    expect(error.details).toMatchObject({ code: `canonical_${specific}` });
     expect(targetExists).not.toHaveBeenCalled();
     expect(writes()).toHaveLength(0);
   });
@@ -187,6 +188,7 @@ describe('220 — the write port and the page directives', () => {
     expect(targetExists).toHaveBeenCalledWith({ entityType: 'cms_page', entityId: OTHER });
     expect(scopedValueInvalidDetailsSchema.parse(error.details).fields).toEqual([{ field: 'seo:canonical', scope: CL, reason: 'invalid' }]);
     expect(error.message).toContain('target_missing');
+    expect(error.details).toMatchObject({ code: 'canonical_target_missing' });
     expect(writes()).toHaveLength(0);
   });
 

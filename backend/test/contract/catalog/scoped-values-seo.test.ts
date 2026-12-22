@@ -101,4 +101,66 @@ describe('174 US10 — SEO in the scoped save (T122, T123)', () => {
     expect(after.version).toBe(before.version);
     expect(await audits(id)).toEqual([]);
   });
+
+  // Spec 220 T033 (FR-004, FR-005, US6-2; `directives-api.md` §3) — the page directives ride the same save.
+  describe('220 — the page directives in the scoped save', () => {
+    const directives = (productId: string) =>
+      fx.sql<{ robots: string | null; canonical_kind: string | null; canonical_path: string | null }>(
+        `select robots, canonical_kind, canonical_path from seo_meta_overrides where entity_type = 'product' and entity_id = ? and sales_channel_id = ? and locale is null`,
+        [productId, channel],
+      );
+
+    it('writes robots and canonical through the port in the save, audited once with seo:robots and seo:canonical', async () => {
+      const id = await product();
+      await fx.save(id, { channelId: channel }, { name: 'Kanał', seo: { robots: 'NOINDEX, FOLLOW', canonical: '/pl/c/wiertarki' } });
+      expect(await directives(id)).toEqual([{ robots: 'NOINDEX, FOLLOW', canonical_kind: 'path', canonical_path: '/pl/c/wiertarki' }]);
+      const rows = await audits(id);
+      expect(rows).toHaveLength(1);
+      const key = `C:${channel}`;
+      expect(rows[0]!.before_state).toMatchObject({
+        cells: { [`seo:robots@${key}`]: { inherited: true }, [`seo:canonical@${key}`]: { inherited: true } },
+        changes: { seo: { robots: { inherit: true }, canonical: { inherit: true } } },
+      });
+      expect(rows[0]!.after_state).toMatchObject({
+        cells: { [`seo:robots@${key}`]: 'NOINDEX, FOLLOW', [`seo:canonical@${key}`]: '/pl/c/wiertarki' },
+        changes: { name: 'Kanał', seo: { robots: 'NOINDEX, FOLLOW', canonical: '/pl/c/wiertarki' } },
+        changedFields: expect.arrayContaining(['name', 'seo']),
+      });
+
+      // Back to inherit: the row holding only the directives goes.
+      await fx.save(id, { channelId: channel }, { seo: { robots: { inherit: true }, canonical: { inherit: true } } });
+      expect(await directives(id)).toEqual([]);
+    });
+
+    it('a canonical naming the product itself refuses the whole save: nothing written, no audit', async () => {
+      const id = await product();
+      const before = await fx.read(id, { channelId: channel });
+      const res = await fx.put(id, { channelId: channel }, { name: 'Nowa nazwa', seo: { robots: 'NOINDEX, FOLLOW', canonical: `product:${id}` } });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.json()).toMatchObject({
+        error: {
+          code: ERROR_CODES.SCOPED_VALUE_INVALID,
+          // The envelope's refusal token keeps the specific reason in the translated sentence.
+          message: expect.stringContaining('cannot point to itself'),
+          details: { code: 'canonical_target_self', fields: [{ field: 'seo:canonical', reason: 'invalid' }] },
+        },
+      });
+      const after = await fx.read(id, { channelId: channel });
+      expect(after.fields.name).toEqual(before.fields.name);
+      expect(after.version).toBe(before.version);
+      expect(await directives(id)).toEqual([]);
+      expect(await audits(id)).toEqual([]);
+    });
+
+    it('refuses an empty directive (not_emptyable) and inherit at Global (inherit_at_global)', async () => {
+      const id = await product();
+      const empty = await fx.put(id, { channelId: channel }, { seo: { robots: null } });
+      expect(empty.statusCode, empty.body).toBe(422);
+      expect(empty.json()).toMatchObject({ error: { details: { fields: [{ field: 'seo:robots', reason: 'not_emptyable' }] } } });
+      const inheritAtGlobal = await fx.put(id, {}, { seo: { canonical: { inherit: true } } });
+      expect(inheritAtGlobal.statusCode, inheritAtGlobal.body).toBe(422);
+      expect(inheritAtGlobal.json()).toMatchObject({ error: { details: { fields: [{ field: 'seo:canonical', reason: 'inherit_at_global' }] } } });
+      expect(await audits(id)).toEqual([]);
+    });
+  });
 });

@@ -11,6 +11,7 @@ import {
   type ScopedValueInvalidDetails,
   type ScopedWriteOp,
   type SeoCanonicalOverride,
+  type SeoCanonicalProblem,
   type SeoEntityType,
   type SeoPageRobotsToken,
   type SeoProductDirectiveField,
@@ -97,15 +98,23 @@ function refuse(field: SeoProductMetaField, reason: string): HttpError {
   });
 }
 
-/** A directive refusal in the save's own shape (`scopedValueInvalidDetailsSchema`), on `seo:<field>`. */
+/**
+ * A directive refusal in the save's own shape (`scopedValueInvalidDetailsSchema`), on `seo:<field>`.
+ * A canonical refusal also names its specific reason as the envelope's refusal token,
+ * `details.code = 'canonical_<reason>'`: the envelope replaces the written message with the code's
+ * translated sentence, and the token is what keeps the reason in it (`errors.SCOPED_VALUE_INVALID.<token>`).
+ */
 function refuseDirective(
   field: SeoProductDirectiveField,
   scope: ScopeRef,
   reason: ScopedValueInvalidDetails['fields'][number]['reason'],
-  specific: string = reason,
+  specific?: SeoCanonicalProblem | 'target_self' | 'target_missing',
 ): HttpError {
-  const details: ScopedValueInvalidDetails = { fields: [{ field: `seo:${field}`, scope, reason }] };
-  return new HttpError(422, ERROR_CODES.SCOPED_VALUE_INVALID, `The ${field} directive is not valid: ${specific}.`, details);
+  const details: ScopedValueInvalidDetails & { code?: string } = {
+    fields: [{ field: `seo:${field}`, scope, reason }],
+    ...(specific !== undefined ? { code: `canonical_${specific}` } : {}),
+  };
+  return new HttpError(422, ERROR_CODES.SCOPED_VALUE_INVALID, `The ${field} directive is not valid: ${specific ?? reason}.`, details);
 }
 
 function address(scope: ScopeRef): { channelId: string | null; locale: string | null } {
