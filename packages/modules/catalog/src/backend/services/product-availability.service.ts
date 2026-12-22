@@ -31,7 +31,12 @@ import type {
 import { Product } from '../entities/product.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
 import { ProductChannelLanguageScope } from '../entities/product-channel-language-scope.entity.js';
-import { availabilityCondition, ruleExcludedAvailabilityCondition, type AvailabilitySqlScope } from './product-availability.sql.js';
+import {
+  availabilityCondition,
+  ruleExcludedAvailabilityCondition,
+  type AvailabilityCondition,
+  type AvailabilitySqlScope,
+} from './product-availability.sql.js';
 import { loadChannelOverridesByProduct } from './storefront-value-overrides.js';
 import { inIdChunks, uuidArrayLiteral } from './sql-id-arrays.js';
 
@@ -265,13 +270,16 @@ export class ProductAvailabilityService implements CatalogProductAvailabilityPor
   }
 
   /** The ids among `ids` meeting `condition`, in one statement. */
-  async #idsMeeting(ids: readonly string[], condition: ReturnType<typeof availabilityCondition>): Promise<Set<string>> {
+  async #idsMeeting(ids: readonly string[], condition: AvailabilityCondition): Promise<Set<string>> {
     // One array parameter whatever the size of the set — the sitemap, a
     // reindex and a feed's count hand a whole channel (code review W2).
+    // Every match is wanted, so the joined form: the filter costs a whole channel
+    // twice the time (issue #2845).
+    const { joins, where } = condition.joined('p');
     const rows = await this.emFactory().execute<Array<{ id: string }>>(
-      `select p.id::text as id from products p ` +
-        `where p.id = any(?::uuid[]) and ${condition.sql('p')}`,
-      [uuidArrayLiteral(ids), ...condition.params],
+      `select p.id::text as id from products p ${joins.sql} ` +
+        `where p.id = any(?::uuid[]) and ${where.sql}`,
+      [...joins.params, uuidArrayLiteral(ids), ...where.params],
     );
     return new Set(rows.map((row) => row.id));
   }

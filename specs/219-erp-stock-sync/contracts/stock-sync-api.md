@@ -119,4 +119,5 @@ Refusal: `404 STOCK_SYNC_NOT_FOUND`.
   product-level `stock_levels` in `id` order before writing, so it serialises with order placement and
   with cancellation's release. The new `on_hand` never touches `reserved` except through FR-016, and
   FR-016's decrement is relative to the locked row.
-- A deadlock or a 5xx leaves the session open; the caller repeats the completion.
+- A deadlock (`409 TRANSACTION_CONFLICT`) or a 5xx leaves the session as it was; the caller repeats
+  the request.

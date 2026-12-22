@@ -241,7 +241,8 @@ po przekroczeniu czasu jest bezpieczne.
   pusta albo błędnie zakluczona synchronizacja nigdy nie wyzeruje magazynu.
 - Ponowne zatwierdzenie udanej synchronizacji zwraca to samo podsumowanie i niczego nie stosuje
   drugi raz.
-- Zakleszczenie albo odpowiedź `5xx` pozostawia synchronizację otwartą; ponów zatwierdzenie.
+- `409 TRANSACTION_CONFLICT` (przeszkodził równoległy zapis) albo odpowiedź `5xx`
+  pozostawia synchronizację otwartą; ponów zatwierdzenie.
 
 `200` zwraca poniższe podsumowanie ze `status: "completed"`.
 
@@ -285,6 +286,7 @@ przywróci tę ilość w kolejnych stanach.
 | `STOCK_SYNC_NOT_FOUND` | 404 | Nie ma takiej synchronizacji |
 | `STOCK_SYNC_NOT_OPEN` | 409 | Synchronizacja jest `completed`, `superseded` albo `expired` (`details.status`); rozpocznij nową |
 | `STOCK_SYNC_INCOMPLETE` | 409 | Brakuje paczek albo są paczki powyżej `batchCount`; nic się nie zmieniło, synchronizacja pozostaje otwarta |
+| `TRANSACTION_CONFLICT` | 409 | Równoległy zapis zablokował żądanie; nic się nie zmieniło, wyślij je ponownie |
 | `STOCK_SYNC_DUPLICATE_SKU` | 422 | To samo SKU wysłane dwa razy (`details.skus`) |
 | `STOCK_SYNC_EMPTY` | 422 | Nie rozpoznano żadnego SKU; nic się nie zmieniło, synchronizacja pozostaje otwarta |
 | `STOCK_SYNC_SNAPSHOT_INVALID` | 422 | `snapshotAt` jest ponad 5 minut w przyszłości albo nie jest późniejsze niż ostatnia zatwierdzona synchronizacja magazynu |

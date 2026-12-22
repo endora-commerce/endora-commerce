@@ -36,6 +36,14 @@ listPurchasesOfProductForCustomer(
 ): Promise<OrderProductPurchase[]>;
 ```
 
+**Caller context** *(coordinator ruling of 2026-12-22, superseding review S14's "stored
+organisation" rule)*: `orders` pins this read to the customer's Organization under any scope that is
+not the customer's own. So `product_reviews` calls it inside the author's own customer
+`TenantContext` — at writing, the request's; at re-verification and in the daily run, the author's
+**current** account and organisation, resolved for the run. An account or a membership that no longer
+resolves does not confirm the purchase; a buyer who moved from organisation A to B can lose the badge
+on a review written under A, and the review stays. The port is not widened for it.
+
 Additive (a new method on a published port is not a contract break, `contract-surface.md`); changesets
 `@endora-commerce/contracts` minor, `@endora-commerce/mod-orders` minor. `orders` is
 non-deactivatable, so no consumer probes presence. Tests in `orders`' port tests: own order;
@@ -95,13 +103,14 @@ Additive; changesets `@endora-commerce/contracts` minor, `@endora-commerce/mod-r
 | `payment.failed.v1` (`payments`) | revoke | reviews with `verified_order_id = orderId` |
 | `payment.refunded.v1` (`payments`) | revoke | reviews with `verified_order_id = orderId` |
 | `return.refund.settled.v1` (`returns`) | revoke | reviews with `verified_order_id = orderId` |
-| `payment.received.v1` (`payments`) | grant | unverified storefront reviews whose stored `organization_id` is the order's organisation, on the order's products, written no earlier than the order's placement; R-5 then decides per author whether the order is theirs to count |
+| `payment.received.v1` (`payments`) | grant | unverified storefront reviews whose stored `organization_id` is the order's organisation, on the order's products, written no earlier than the order's placement (a candidate set only); R-5, asked in each author's current context, then decides whether the order is theirs to count |
 | `order.payment_status_changed.v1` (`orders`, §1d) | grant when `to` is `paid` or `deferred`, revoke otherwise | as the two rows above, by direction |
 
 Each reads `orderId` defensively (`typeof === 'string'`, else ignore), selects under
 `enterSystemScope(PRODUCT_REVIEWS_REVERIFY_REASON)`, and runs one `product_review.reverify` Command per
-review (R-5a), which re-applies FR-012 in the review's **stored** attribution (research R-5a, review
-S14). A grant-direction subscriber reads the order and its lines through `orderReadPort.findById` and
+review (R-5a), which re-applies FR-012 in the author's **current** customer `TenantContext`, resolved
+for the run — an account or membership that no longer resolves does not confirm the purchase
+(*coordinator ruling of 2026-12-22*, superseding review S14's stored-attribution rule; §1). A grant-direction subscriber reads the order and its lines through `orderReadPort.findById` and
 `listItems` (existing methods); it never reads `orders`' or `payments`' tables. The
 daily maintenance run backs every row up within its windows (FR-019), including orders that stay in
 `awaiting_payment`.

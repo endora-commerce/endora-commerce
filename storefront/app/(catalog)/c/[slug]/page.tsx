@@ -71,7 +71,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   });
   return {
     title: head.title,
-    description: head.description,
+    // Only when an override holds one: a `description` key set to `undefined` would replace
+    // the layout's default with nothing (issue #2781).
+    ...(head.description !== undefined ? { description: head.description } : {}),
     openGraph: head.openGraph,
     alternates: { ...alternates, canonical: alternates.canonical },
   };

@@ -262,7 +262,8 @@ arrive in any order and in parallel. Sending the same number again
   stays open — an empty or wrongly keyed run never sets a warehouse to 0.
 - Repeating a successful completion answers the same summary and applies
   nothing again.
-- A deadlock or a `5xx` leaves the synchronisation open; repeat the completion.
+- `409 TRANSACTION_CONFLICT` (a concurrent write got in the way) or a `5xx`
+  leaves the synchronisation open; repeat the completion.
 
 `200` answers the summary below with `status: "completed"`.
 
@@ -310,6 +311,7 @@ stock.
 | `STOCK_SYNC_NOT_FOUND` | 404 | No such synchronisation |
 | `STOCK_SYNC_NOT_OPEN` | 409 | The synchronisation is `completed`, `superseded` or `expired` (`details.status`); start a new one |
 | `STOCK_SYNC_INCOMPLETE` | 409 | Batches missing or above `batchCount`; nothing changed, still open |
+| `TRANSACTION_CONFLICT` | 409 | A concurrent write blocked the request; nothing changed, send it again |
 | `STOCK_SYNC_DUPLICATE_SKU` | 422 | One SKU sent twice (`details.skus`) |
 | `STOCK_SYNC_EMPTY` | 422 | No SKU recognised; nothing changed, still open |
 | `STOCK_SYNC_SNAPSHOT_INVALID` | 422 | `snapshotAt` more than 5 minutes in the future, or not later than the last completed synchronisation of the warehouse |

@@ -315,7 +315,7 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       }).format(settledCase.resolvedAt as Date);
       expect(lines.map((l) => [l.name, l.quantity, l.unitNetPrice, l.taxRate, l.netValue, l.grossValue])).toEqual([
         // Named in the invoice's language (owner answer N5).
-        [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${agreedOn}): Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],
+        [`Uznana reklamacja (${rmaNumber} uzgodniona ${agreedOn}) – obniżka ceny: Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],
       ]);
       const refund = await withSystemScope('test: read the refund', () => h.em().fork().findOneOrFail(Refund, { returnCaseId: caseId }));
       expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', correction.id]);

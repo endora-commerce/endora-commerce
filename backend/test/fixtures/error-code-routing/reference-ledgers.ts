@@ -272,6 +272,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'packaging unit would take past the bound. `VALIDATION_FAILED` is not reused: the envelope ' +
       'never translates that code.',
   },
+  TRANSACTION_CONFLICT: {
+    to: '_i18n',
+    reason:
+      'Minted by issue #2225 for a Postgres deadlock (`40P01`) or serialization failure (`40001`) ' +
+      'that used to answer unclassified `500 INTERNAL`. One retryable 409 for every module, so it ' +
+      'sits in the platform block; its raiser is the HTTP error envelope. The Command Bus does not ' +
+      'retry — hooks, the outbox and audit are not built to re-run. Lock order stays the primary fix.',
+  },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     to: '_i18n',
     reason:
@@ -3342,6 +3350,42 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'last completed synchronisation of the warehouse (422). The noun is the stock ' +
       'synchronisation, which `inventory` owns and raises.',
   },
+  PRODUCT_REVIEW_NOT_FOUND: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: no review of the caller\'s with this id; another customer\'s review answers the same.',
+  },
+  PRODUCT_REVIEW_ALREADY_EXISTS: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: the caller has already reviewed the product, on any channel (FR-014).',
+  },
+  PRODUCT_REVIEW_PURCHASE_REQUIRED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a channel that collects reviews from verified buyers only, and no qualifying order (FR-012).',
+  },
+  PRODUCT_REVIEW_RATE_LIMITED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: the 31st author write of an account within 24 hours (FR-016).',
+  },
+  PRODUCT_REVIEWS_NOT_OFFERED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a write on a sales channel that does not collect reviews (FR-003).',
+  },
+  PRODUCT_REVIEW_ON_BEHALF_REFUSED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
+  },
 };
 
 /**
@@ -4292,6 +4336,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'shopping lists, returns, external pricing and the promotion preview. The noun is the ' +
       'request\'s line quantity, which no one module owns; the raisers are the error envelope reading ' +
       'the Zod issue `line-bounds.ts` tags and `carts` for a merged or packaging-unit line.',
+  },
+  TRANSACTION_CONFLICT: {
+    tier: 'T3',
+    reason:
+      'A Postgres deadlock (`40P01`) or serialization failure (`40001`) (issue #2225), mapped at ' +
+      'the HTTP error boundary to a retryable 409. The noun is a concurrent write no one module ' +
+      'owns; the raiser is the error envelope. Lock order stays the primary fix; this is the safety net.',
   },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     tier: 'T3',

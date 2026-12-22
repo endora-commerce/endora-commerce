@@ -1,0 +1,12 @@
+/**
+ * The `./migrations` subpath — every migration class this module owns, as one ordered `migrations`
+ * array. The platform reads the array when the package is installed; a class that is in neither the
+ * array nor the barrel is a migration that does not run. The host's generated registry imports each
+ * class by name from this specifier.
+ */
+
+import { Migration20261222T144536ProductReviewsInit } from './20261222T144536_product_reviews_init.js';
+
+export const migrations = [Migration20261222T144536ProductReviewsInit];
+
+export { Migration20261222T144536ProductReviewsInit };
