@@ -26,6 +26,7 @@ export class Migration20261222T144943SeoSitemapIndex extends Migration {
         "building_generation" int null,
         "generation_seq" int not null default 0,
         "build_token" uuid null,
+        "pass_started_at" timestamptz null,
         "status" varchar(16) not null default 'idle',
         "generation_requested_at" timestamptz null,
         "refresh_requested_at" timestamptz null,

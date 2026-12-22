@@ -178,7 +178,10 @@ export function createProductsSitemapSource(deps: ProductsSitemapSourceDeps): Ca
                 ...(image === null ? {} : { images: [image] }),
               };
             }),
-          xDefaultPath: productDefaultPath(effectiveKeyAt(own, row.slug, channel.id, channel.defaultLanguage)),
+          // Not live in the default language: that address answers 404, so nothing points at it.
+          xDefaultPath: live.some((code) => sameLanguage(code, channel.defaultLanguage))
+            ? productDefaultPath(effectiveKeyAt(own, row.slug, channel.id, channel.defaultLanguage))
+            : null,
         };
       });
       return { entities, next };

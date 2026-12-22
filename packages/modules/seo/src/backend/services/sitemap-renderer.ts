@@ -144,6 +144,39 @@ export class SitemapFileBuilder {
   }
 }
 
+/**
+ * At least what {@link SitemapFileBuilder.add} writes for the entity, in bytes: a file is cut by this
+ * before it is filtered, so it reaches no protocol limit whatever the filters leave.
+ */
+export function sitemapEntityBytes(origin: string, entity: SitemapEntity): number {
+  const locOf = (path: string): number => {
+    try {
+      return escapeSitemapXml(origin + encodeURI(path)).length;
+    } catch {
+      return origin.length + 3 * Buffer.byteLength(path, 'utf8');
+    }
+  };
+  const { entries, xDefaultPath } = entity;
+  let own = 0;
+  let links = xDefaultPath === null ? 0 : LINK_BYTES + locOf(xDefaultPath);
+  for (const { languageCode, path, images } of entries) {
+    const loc = locOf(path);
+    own += URL_BYTES + loc;
+    links += LINK_BYTES + languageCode.length + loc;
+    for (const image of images ?? []) own += IMAGE_BYTES + escapeSitemapXml(encodeImage(image)).length;
+  }
+  return entries.length < 2 ? own : own + links * entries.length;
+}
+
+/** The markup around one address, its `lastmod` included; around one alternate; around one image. */
+const URL_BYTES = 100;
+const LINK_BYTES = 80;
+const IMAGE_BYTES = 80;
+
+function encodeImage(image: string): string {
+  return URL.canParse(image) ? new URL(image).href : '';
+}
+
 function alternate(hreflang: string, loc: string): string {
   return `    <xhtml:link rel="alternate" hreflang="${escapeSitemapXml(hreflang)}" href="${escapeSitemapXml(loc)}"/>\n`;
 }

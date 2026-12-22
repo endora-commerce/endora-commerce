@@ -108,7 +108,10 @@ export class SitemapServeService {
     return this.indexOf(await this.context(channelId));
   }
 
-  /** One stored file, of the served generation or of the one it replaced a moment ago. `null` ⇒ `404`. */
+  /**
+   * One stored file, of the served generation or of the one it replaced a moment ago. `null` ⇒ `404`.
+   * A file that was emptied is still answered, empty: an index a crawler holds may name it.
+   */
   async file(channelId: string, name: string): Promise<SitemapDocument | null> {
     const address = SITEMAP_FILE_NAME_RE.test(name) ? /^sitemap-([a-z0-9]+)-([0-9]+)\.xml$/.exec(name) : null;
     if (address === null) return null;
@@ -116,7 +119,7 @@ export class SitemapServeService {
     const [row] = await this.deps.emFactory().execute<Array<{ contributor_module_id: string; payload: string; content_hash: string; content_changed_at: Date | string }>>(
       `select f.contributor_module_id, f.payload, f.content_hash, f.content_changed_at
          from sitemap_file f join sitemap_channel_state s on s.sales_channel_id = f.sales_channel_id
-        where f.sales_channel_id = ? and f.type = ? and f.part = ? and f.url_count > 0
+        where f.sales_channel_id = ? and f.type = ? and f.part = ?
           and (f.generation = s.served_generation or (f.generation = s.retired_generation and s.retired_until > now()))
         order by f.generation desc limit 1`,
       [channelId, address[1], Number(address[2])],
@@ -250,7 +253,7 @@ export class SitemapServeService {
         lastMismatchAt: iso(state?.mismatch_at),
         lastMatchAt: iso(state?.match_at),
       },
-      fileCount: files.length,
+      fileCount: files.filter((file) => file.url_count > 0).length,
       indexUrl: `${context.origin}/sitemap.xml`,
       sharedHostWith:
         configured === null

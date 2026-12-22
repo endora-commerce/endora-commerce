@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  SITEMAP_MAX_BYTES,
   sitemapChannelUrlFacts,
   storefrontPagePath,
   type SitemapEntity,
@@ -12,7 +13,7 @@ import type { SitemapChannelContext } from './sitemap-channels.js';
 import { SITEMAP_WHOLE_TYPE } from './sitemap-dirty.js';
 import { SitemapLeaseLostError, fencedStateUpdate, fencedWrite, type SitemapHolder } from './sitemap-fence.js';
 import { ListedAddresses, type SitemapPipeline } from './sitemap-pipeline.js';
-import { SitemapFileBuilder, SitemapRenderError, type RenderedSitemapFile } from './sitemap-renderer.js';
+import { SitemapFileBuilder, SitemapRenderError, sitemapEntityBytes, type RenderedSitemapFile } from './sitemap-renderer.js';
 import { SITEMAP_PAGES_TYPE, type SitemapSourceRegistry } from './sitemap-source-registry.js';
 
 /**
@@ -34,6 +35,8 @@ export const SITEMAP_TARGET_URLS = 10_000;
 /** `xhtml:link` rows per file: with many languages these, not the addresses, fill the 50 MB. */
 const TARGET_ALTERNATES = 200_000;
 const PAGE_SIZE = 1_000;
+/** What the head and the tail of a file take, with room to spare. */
+const FILE_OVERHEAD_BYTES = 1_000;
 export const SITEMAP_RETIRED_SECONDS = 300;
 
 /** `off`: installed, switched off. `absent`: not in this composition. */
@@ -57,6 +60,7 @@ export interface SitemapBuildDeps {
   readonly log: PlatformLogger;
   readonly targetUrls?: number;
   readonly pageSize?: number;
+  readonly maxBytes?: number;
 }
 
 /** The part of the state row a pass reads. */
@@ -76,8 +80,8 @@ interface PartRow {
 
 /** What rendering one stored part again found. */
 interface RenderedPart {
-  /** Addresses the source listed, before the filters. */
-  readonly candidates: number;
+  /** How full what the source lists would make it, before the filters: 1 is the target. */
+  readonly filled: number;
   readonly urlCount: number;
   /** The last key the source listed. */
   readonly last: string | null;
@@ -99,10 +103,12 @@ const CLEAR_REQUESTS = `
 export class SitemapBuildService {
   private readonly targetUrls: number;
   private readonly pageSize: number;
+  private readonly maxBytes: number;
 
   constructor(private readonly deps: SitemapBuildDeps) {
     this.targetUrls = deps.targetUrls ?? SITEMAP_TARGET_URLS;
     this.pageSize = deps.pageSize ?? PAGE_SIZE;
+    this.maxBytes = deps.maxBytes ?? SITEMAP_MAX_BYTES;
   }
 
   async newGeneration(holder: SitemapHolder, context: SitemapChannelContext, served: SitemapServedState, scopeChanged: boolean): Promise<void> {
@@ -142,7 +148,7 @@ export class SitemapBuildService {
       const own = parts.filter((part) => part.type === plan.type);
       if (plan.action === 'drop') await this.deleteType(holder, generation, plan.type);
       else if (own.length === 0) await this.writeType(holder, context, plan.source, generation, null, listed);
-      else if (!(await this.refreshType(holder, context, plan.source, own, generation, listed))) return false;
+      else if (!(await this.refreshType(holder, context, plan.source, own, listed))) return false;
     }
     await this.finishWithoutBuilding(holder);
     return true;
@@ -178,7 +184,7 @@ export class SitemapBuildService {
       await this.writeType(holder, context, source, generation, null, new ListedAddresses());
       return true;
     }
-    if (dirty.size === parts.length) return this.refreshType(holder, context, source, parts, generation, new ListedAddresses());
+    if (dirty.size === parts.length) return this.refreshType(holder, context, source, parts, new ListedAddresses());
 
     let total = parts.reduce((sum, part) => sum + part.url_count, 0);
     let thinned = false;
@@ -189,10 +195,9 @@ export class SitemapBuildService {
       if (rendered === null) return false;
       total += rendered.urlCount - part.url_count;
       // The last part is as small as what is left over, and says nothing about the others.
-      thinned ||= index < parts.length - 1 && rendered.candidates < this.targetUrls / 4;
+      thinned ||= index < parts.length - 1 && rendered.filled < 1 / 4;
     }
-    if (total === 0) await this.deleteType(holder, generation, type);
-    return total === 0 || !thinned || total / parts.length >= this.targetUrls / 4;
+    return !thinned || total / parts.length >= this.targetUrls / 4;
   }
 
   /** The pass had nothing to build, or refreshed in place. */
@@ -211,8 +216,8 @@ export class SitemapBuildService {
   }
 
   /**
-   * A build the previous holder left behind — it died or lost the channel. Its rows go, and so do
-   * those of an expired retired generation; the interrupted build is asked for again.
+   * A build the previous holder left behind — it died or lost the channel. Its rows go and it is asked
+   * for again. The rows of an expired retired generation go too: a channel can be due for just that.
    */
   async recover(holder: SitemapHolder): Promise<void> {
     const em = this.deps.emFactory();
@@ -222,6 +227,10 @@ export class SitemapBuildService {
           where s.sales_channel_id = f.sales_channel_id and f.sales_channel_id = ?
             and f.generation is distinct from s.served_generation
             and not (f.generation is not distinct from s.retired_generation and coalesce(s.retired_until > now(), false))`,
+        [holder.channelId],
+      );
+      await tx.execute(
+        `update sitemap_channel_state set retired_generation = null, retired_until = null where sales_channel_id = ? and retired_until <= now()`,
         [holder.channelId],
       );
       return tx.execute<unknown[]>(
@@ -338,13 +347,23 @@ export class SitemapBuildService {
 
   private async render(context: SitemapChannelContext, type: string, entities: readonly SitemapEntity[], listed: ListedAddresses): Promise<RenderedSitemapFile> {
     const { channel, origin } = context;
-    const builder = new SitemapFileBuilder({ origin, log: this.deps.log });
+    const builder = new SitemapFileBuilder({ origin, log: this.deps.log, maxBytes: this.maxBytes });
     const input = { salesChannelId: channel.id, origin, defaultLanguage: channel.defaultLanguage, type, listed };
     for (const entity of await this.deps.pipeline.filter(input, entities)) builder.add(entity);
     return builder.finish();
   }
 
-  /** Write a type whole, from part 1. A type that lists nothing has no file. */
+  /** An empty file of `scale` times the target. By size the target is half of what a file may be. */
+  private batch({ origin }: SitemapChannelContext, scale: 1 | 2): Batch {
+    const bytes = ((this.maxBytes - FILE_OVERHEAD_BYTES) * scale) / 2;
+    return new Batch(this.targetUrls * scale, TARGET_ALTERNATES * scale, bytes, (entity) => sitemapEntityBytes(origin, entity));
+  }
+
+  /**
+   * Write a type whole, from part 1. A part the filters emptied is stored too: no index names it, but
+   * without it the next part's range would grow by its keys, past what one file may list. A type that
+   * lists nothing has no file.
+   */
   private async writeType(
     holder: SitemapHolder,
     context: SitemapChannelContext,
@@ -353,23 +372,23 @@ export class SitemapBuildService {
     previousGeneration: number | null,
     listed: ListedAddresses,
   ): Promise<void> {
-    let batch = new Batch(this.targetUrls);
+    let batch = this.batch(context, 1);
     let firstKey = '';
     let part = 1;
-    const flush = async (): Promise<boolean> => {
+    const flush = async (): Promise<void> => {
       const file = await this.render(context, source.type, batch.entities, listed);
-      batch = new Batch(this.targetUrls);
-      if (file.urlCount === 0) return false;
+      batch = this.batch(context, 1);
       await this.insertPart(holder, { source, generation, previousGeneration, part, firstKey, file });
       part += 1;
-      return true;
     };
     for await (const entity of this.entities(holder, context, source, null, null)) {
-      // A part the filters emptied is not written: the next one's range starts where it did.
-      if (!batch.fits(entity) && (await flush())) firstKey = entity.key;
+      if (!batch.fits(entity)) {
+        await flush();
+        firstKey = entity.key;
+      }
       batch.add(entity);
     }
-    await flush();
+    if (batch.entities.length > 0) await flush();
   }
 
   private async insertPart(
@@ -417,11 +436,9 @@ export class SitemapBuildService {
     context: SitemapChannelContext,
     source: SitemapSource,
     parts: readonly PartRow[],
-    generation: number,
     listed: ListedAddresses,
   ): Promise<boolean> {
-    let candidates = 0;
-    let written = 0;
+    let filled = 0;
     // `list` excludes its lower bound and a part includes its own, so the walk goes on from the last
     // key it saw.
     let after: string | null = null;
@@ -429,12 +446,9 @@ export class SitemapBuildService {
       const rendered = await this.refreshPart(holder, context, source, part, after, parts[index + 1]?.first_key ?? null, listed);
       if (rendered === null) return false;
       after = rendered.last ?? after;
-      candidates += rendered.candidates;
-      written += rendered.urlCount;
+      filled += rendered.filled;
     }
-    if (written === 0) await this.deleteType(holder, generation, source.type);
-    else if (parts.length > 1 && candidates / parts.length < this.targetUrls / 4) return false;
-    return true;
+    return parts.length === 1 || filled / parts.length >= 1 / 4;
   }
 
   /**
@@ -451,7 +465,7 @@ export class SitemapBuildService {
     before: string | null,
     listed: ListedAddresses,
   ): Promise<RenderedPart | null> {
-    const batch = new Batch(this.targetUrls * 2, TARGET_ALTERNATES * 2);
+    const batch = this.batch(context, 2);
     let last: string | null = null;
     for await (const entity of this.entities(holder, context, source, after, before)) {
       last = entity.key;
@@ -470,7 +484,7 @@ export class SitemapBuildService {
         ),
       );
     }
-    return { candidates: batch.urls, urlCount: file.urlCount, last };
+    return { filled: batch.filled * 2, urlCount: file.urlCount, last };
   }
 }
 
@@ -502,19 +516,34 @@ class Batch {
   readonly entities: SitemapEntity[] = [];
   urls = 0;
   private alternates = 0;
+  private bytes = 0;
 
   constructor(
     private readonly maxUrls: number,
-    private readonly maxAlternates = TARGET_ALTERNATES,
+    private readonly maxAlternates: number,
+    private readonly maxBytes: number,
+    private readonly bytesOf: (entity: SitemapEntity) => number,
   ) {}
 
-  fits({ entries: { length } }: SitemapEntity): boolean {
-    return this.entities.length === 0 || (this.urls + length <= this.maxUrls && this.alternates + length * length <= this.maxAlternates);
+  fits(entity: SitemapEntity): boolean {
+    const { length } = entity.entries;
+    return (
+      this.entities.length === 0 ||
+      (this.urls + length <= this.maxUrls &&
+        this.alternates + length * length <= this.maxAlternates &&
+        this.bytes + this.bytesOf(entity) <= this.maxBytes)
+    );
+  }
+
+  /** How full it is, by the limit it is nearest to. */
+  get filled(): number {
+    return Math.max(this.urls / this.maxUrls, this.alternates / this.maxAlternates, this.bytes / this.maxBytes);
   }
 
   add(entity: SitemapEntity): void {
     this.entities.push(entity);
     this.urls += entity.entries.length;
     this.alternates += entity.entries.length ** 2;
+    this.bytes += this.bytesOf(entity);
   }
 }
