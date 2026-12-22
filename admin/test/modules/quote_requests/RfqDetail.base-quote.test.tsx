@@ -258,11 +258,43 @@ describe('RfqDetail — the base quote panel (T041, T042)', () => {
     const line = within(region).queryByText(quote('base.panel.supersededBy'));
     if (named) {
       expect(within(line!.closest('div')!).getByRole('link', { name: 'QR-000013' })).toHaveAttribute('href', `/quote-requests/${DERIVED_NEW}`);
+      // Fix round 3: named once, under *Replaced by*; the other derived quote stays listed.
+      expect(within(region).getAllByRole('link', { name: 'QR-000013' })).toHaveLength(1);
+      expect(within(within(region).getByRole('list')).getAllByRole('link').map((link) => link.textContent)).toEqual(['QR-000012']);
     } else {
       expect(line).toBeNull();
       // Control: the derived quotes are still listed.
       expect(within(region).getByRole('link', { name: 'QR-000013' })).toBeInTheDocument();
     }
+  });
+
+  it('a Superseded quote whose only derived quote replaced it: no Derived quotes heading left empty', async () => {
+    serve(
+      payload({
+        status: 'Superseded',
+        sharedWithCustomer: true,
+        baseQuote: null,
+        baseQuoteOnShare: null,
+        derivedQuotes: [{ id: DERIVED_NEW, businessId: 'QR-000013', status: 'Pending' }],
+        events: [
+          {
+            id: '00000000-0000-4000-8000-0000000000f9',
+            eventType: 'superseded',
+            actorAdminUserId: null,
+            actorCustomerAccountId: null,
+            actorRoleLabel: null,
+            payload: { type: 'superseded', supersededByRfqId: DERIVED_NEW },
+            revisionId: null,
+            createdAt: '2026-12-02T10:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    renderDetail();
+    const region = await panel();
+    expect(within(region).getAllByRole('link', { name: 'QR-000013' })).toHaveLength(1);
+    expect(within(region).getByText(quote('base.panel.supersededBy'))).toBeInTheDocument();
+    expect(within(region).queryByText(quote('base.panel.derived'))).toBeNull();
   });
 
   it('a related quote out of reach: one sentence, no number, no count, no choice; the share names no outcome', async () => {
@@ -287,12 +319,33 @@ describe('RfqDetail — the base quote panel (T041, T042)', () => {
     expect(screen.queryByRole('region', { name: quote('base.panel.title') })).toBeNull();
   });
 
-  it('the choice is editable on an unshared draft only; a shared quote shows it as text', async () => {
-    serve(payload({ status: 'Pending', sharedWithCustomer: true, baseQuoteOnShare: 'keep_open' }));
+  it.each([
+    ['closed the base', 'close', 'Superseded', 'base.choice.closedByShare'],
+    ['kept the base open', 'keep_open', 'Pending', 'base.choice.keptOpenAtShare'],
+    ['found the base already closed', null, 'Superseded', 'base.choice.closedBeforeShare'],
+  ] as const)('a shared quote whose share %s says what happened, with no choice', async (_name, outcome, baseStatus, key) => {
+    serve(payload({ status: 'Pending', sharedWithCustomer: true, baseQuote: { ...BASE, status: baseStatus }, baseQuoteOnShare: outcome }));
     renderDetail();
     const region = await panel();
     expect(within(region).queryByRole('radio')).toBeNull();
-    expect(region).toHaveTextContent(quote('base.choice.keep', { id: BASE.businessId }));
+    expect(region).toHaveTextContent(quote(key, { id: BASE.businessId, status: core('rfq.status.superseded') }));
+    // Not the draft's question, in the future tense.
+    expect(region).not.toHaveTextContent(quote('base.choice.close', { id: BASE.businessId }));
+    expect(region).not.toHaveTextContent(quote('base.choice.keep', { id: BASE.businessId }));
+  });
+
+  it('an unshared draft whose base was closed meanwhile offers no choice, and its share says nothing of closing it', async () => {
+    // Owner walk: B1 and B2 from one A; B1's share closed A while B2 still held *close*.
+    serve(payload({ baseQuote: { ...BASE, status: 'Superseded' }, baseQuoteOnShare: 'close' }));
+    renderDetail();
+    const region = await panel();
+    const closed = quote('base.choice.closed', { id: BASE.businessId, status: core('rfq.status.superseded') });
+    expect(within(region).queryByRole('radio')).toBeNull();
+    expect(region).toHaveTextContent(closed);
+    await userEvent.click(await shareButton());
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(closed);
+    expect(dialog).not.toHaveTextContent(quote('base.share.closes', { id: BASE.businessId }));
   });
 
   it('a change saves at once with If-Match, the group busy meanwhile, and says it was saved', async () => {

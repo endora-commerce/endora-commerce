@@ -210,10 +210,24 @@ export function makeShareQuoteRequestCommand(
 
       const now = (deps.now ?? (() => new Date()))();
       quote.payerFixedAt = now;
+      // Fix round 3 (owner walk) — from the share on, the stored choice says what the share did:
+      // `close` only when it closed A, `keep_open` when it left an open A open, and nothing when
+      // there was nothing to do (A already closed, ordered, or not this share's to close).
+      const choiceBefore = quote.baseQuoteOnShare ?? null;
+      const outcome =
+        base === undefined
+          ? choiceBefore
+          : supersede
+            ? 'close'
+            : choiceBefore === 'keep_open' && OPEN.has(base.status)
+              ? 'keep_open'
+              : null;
+      quote.baseQuoteOnShare = outcome;
       const before = {
         sharedWithCustomer: false,
         expiresAt: quote.expiresAt?.toISOString() ?? null,
         version: quote.version,
+        ...(base === undefined ? {} : { baseQuoteOnShare: choiceBefore }),
       };
       await applyShare(
         em,
@@ -241,7 +255,12 @@ export function makeShareQuoteRequestCommand(
         result: { quote },
         // `specs/conventions/audit-state.md` list 1: a boolean, a date, a count.
         before,
-        after: { sharedWithCustomer: true, expiresAt: quote.expiresAt?.toISOString() ?? null, version: quote.version },
+        after: {
+          sharedWithCustomer: true,
+          expiresAt: quote.expiresAt?.toISOString() ?? null,
+          version: quote.version,
+          ...(base === undefined ? {} : { baseQuoteOnShare: quote.baseQuoteOnShare ?? null }),
+        },
       };
     },
     event: ({ quote }) => {

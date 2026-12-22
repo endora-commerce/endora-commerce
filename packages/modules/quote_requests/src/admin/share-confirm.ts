@@ -62,8 +62,11 @@ export function baseQuoteShareSentence(
 ): string | null {
   const base = input.baseQuote;
   if (!base) return null;
+  // A base closed meanwhile is said as closed, whatever choice the draft still holds (fix round 3).
+  if (!(OPEN_QUOTE_REQUEST_STATUSES as readonly string[]).includes(base.status)) {
+    return t('base.choice.closed', { id: base.businessId, status: statusLabel(base.status) });
+  }
   if (input.choice === 'close') return t('base.share.closes', { id: base.businessId });
   if (input.choice === 'keep_open') return t('base.share.keeps', { id: base.businessId });
-  if ((OPEN_QUOTE_REQUEST_STATUSES as readonly string[]).includes(base.status)) return null;
-  return t('base.choice.closed', { id: base.businessId, status: statusLabel(base.status) });
+  return null;
 }

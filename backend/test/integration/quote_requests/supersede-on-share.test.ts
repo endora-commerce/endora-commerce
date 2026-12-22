@@ -59,6 +59,10 @@ describe('sharing a derived quote closes its base', () => {
         [id],
       )
     )[0]!;
+  /** What a shared B records its share did to A: `close` only when it closed A (fix round 3). */
+  const outcomeOf = async (id: string) =>
+    (await sql<Array<{ base_quote_on_share: string | null }>>(`select "base_quote_on_share" from "quote_requests" where "id" = ?`, [id]))[0]!
+      .base_quote_on_share;
   const eventsOf = (id: string, type: string) =>
     sql<Array<{ payload: Record<string, unknown>; actor_admin_user_id: string | null }>>(
       `select "payload", "actor_admin_user_id" from "quote_request_events" where "quote_request_id" = ? and "event_type" = ?`,
@@ -216,6 +220,7 @@ describe('sharing a derived quote closes its base', () => {
     expect(await row(a)).toEqual(before);
     expect(announced).toEqual([]);
     expect((res.json() as { data: { baseQuote: { id: string } | null } }).data.baseQuote?.id).toBe(a);
+    expect(await outcomeOf(b)).toBeNull();
   });
 
   it('keep open leaves A alone; discarding B leaves A alone', async () => {
@@ -225,6 +230,7 @@ describe('sharing a derived quote closes its base', () => {
     const shared = await share(kept);
     expect(shared.statusCode, shared.body).toBe(200);
     expect(await row(a)).toEqual(before);
+    expect(await outcomeOf(kept)).toBe('keep_open');
 
     const discarded = await deriveB(a);
     const cancel = await h.app.inject({ method: 'POST', url: `${QR}/${discarded}/cancel`, cookies: ADMIN, payload: {} });
@@ -244,6 +250,9 @@ describe('sharing a derived quote closes its base', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(await row(a)).toEqual(closed);
     expect(announced).toEqual([]);
+    // B records that its share closed A; C, set to close too, records that it closed nothing.
+    expect(await outcomeOf(b)).toBe('close');
+    expect(await outcomeOf(c)).toBeNull();
   });
 
   it('a refused share changes nothing of A', async () => {
@@ -308,6 +317,7 @@ describe('sharing a derived quote closes its base', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(await row(accepted.id)).toEqual(before);
     expect(announced).toEqual([]);
+    expect(await outcomeOf(b)).toBeNull();
   });
 
   it('the closure is not offered to webhooks', async () => {

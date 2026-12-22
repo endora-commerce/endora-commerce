@@ -7,7 +7,9 @@ choice is *close* (the default for an open base) and the base is open, of the sa
 administrator's reach. `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` changes the choice on an
 unshared draft (`If-Match`). An `Approved` base is closed only when the share body's
 `confirmedBaseQuoteStatus` says `Approved`, else `409 RFQ_BASE_QUOTE_ACCEPTED`: an API client that shares
-such a quote must send it. A base an Order already names counts as completed and is not closed.
+such a quote must send it. A base an Order already names counts as completed and is not closed. Once
+shared, a quote's `baseQuoteOnShare` says what its share did: `close` only when it closed the base,
+`keep_open` when it left an open base open, `null` otherwise.
 
 A `Superseded` quote is final: accept, reject, the customer's edit, modify, share, approve, cancel, a change
 of parties, the PDF send and both baskets answer `409 RFQ_SUPERSEDED`; the expiry sweep, the completion

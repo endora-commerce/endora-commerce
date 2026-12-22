@@ -80,10 +80,17 @@ export function BaseQuotePanel(props: {
   if (!hasBaseQuoteChain(quote)) return null;
 
   const base = quote.baseQuote ?? null;
-  const derived = quote.derivedQuotes ?? [];
   const replacedBy = supersedingQuote(quote);
+  // The quote that replaced this one is named once, under *Replaced by*.
+  const derived = (quote.derivedQuotes ?? []).filter((related) => related.id !== replacedBy?.id);
   const choice = quote.baseQuoteOnShare ?? null;
-  const editable = base !== null && choice !== null && quote.sharedWithCustomer === false && quote.status === 'Created from admin';
+  const baseClosed = base !== null && !(OPEN_QUOTE_REQUEST_STATUSES as readonly string[]).includes(base.status);
+  const shared = quote.sharedWithCustomer !== false;
+  // Fix round 3 (owner walk) — a base closed meanwhile (by another derived quote's share, say)
+  // leaves nothing to choose, whatever choice the draft still holds.
+  const editable = base !== null && !baseClosed && choice !== null && !shared && quote.status === 'Created from admin';
+  const closedSentence = (key: string): string =>
+    t(key, { id: base?.businessId ?? '', status: rfqStatusLabels.label(core, (base?.status ?? '') as never) });
 
   const save = async (next: BaseQuoteOnShare, version: number, stored: BaseQuoteOnShare | null): Promise<void> => {
     if (next === stored) {
@@ -155,7 +162,7 @@ export function BaseQuotePanel(props: {
           {relatedLink(replacedBy)}
         </div>
       ) : null}
-            {derived.length > 0 || quote.derivedQuotesOutOfReach === true ? (
+      {derived.length > 0 || quote.derivedQuotesOutOfReach === true ? (
         <div className="space-y-1">
           <p className="text-muted-foreground">{t('base.panel.derived')}</p>
           {derived.length > 0 ? (
@@ -176,10 +183,18 @@ export function BaseQuotePanel(props: {
           busy={saving !== null}
           disabled={props.disabled ?? false}
         />
-      ) : base !== null && choice !== null ? (
-        <p>{t(choice === 'close' ? 'base.choice.close' : 'base.choice.keep', { id: base.businessId })}</p>
-      ) : base !== null && quote.baseQuoteOutOfReach !== true && choice === null && !(OPEN_QUOTE_REQUEST_STATUSES as readonly string[]).includes(base.status) ? (
-        <p>{t('base.choice.closed', { id: base.businessId, status: rfqStatusLabels.label(core, base.status as never) })}</p>
+      ) : base !== null && shared ? (
+        // After the share, what it did: the stored choice is its outcome (`close` only when it
+        // closed the base; nothing when the base was closed already).
+        choice === 'close' ? (
+          <p>{t('base.choice.closedByShare', { id: base.businessId })}</p>
+        ) : choice === 'keep_open' ? (
+          <p>{t('base.choice.keptOpenAtShare', { id: base.businessId })}</p>
+        ) : baseClosed ? (
+          <p>{closedSentence('base.choice.closedBeforeShare')}</p>
+        ) : null
+      ) : base !== null && baseClosed ? (
+        <p>{closedSentence('base.choice.closed')}</p>
       ) : null}
       {/* Mounted before it has text, so the result is announced (WCAG 4.1.3). */}
       {editable ? (
