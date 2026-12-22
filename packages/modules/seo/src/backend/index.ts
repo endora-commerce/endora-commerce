@@ -38,6 +38,7 @@ import { createCrawlerTextValidator } from './services/crawler-text-validator.js
 import { SeoMetaOverride } from './entities/seo-meta-override.entity.js';
 import { SitemapCache } from './entities/sitemap-cache.entity.js';
 import { marksSitemapStale } from './services/sitemap-staleness.js';
+import { SitemapSourceRegistry } from './services/sitemap-source-registry.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
 import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
@@ -80,6 +81,8 @@ export interface SeoCradle {
   readonly sitemapOptions: SitemapGeneratorOptions;
   readonly seoMetaResolver: MetaTagResolverService;
   readonly seoSitemapService: SitemapGeneratorService;
+  /** The sources modules contributed: the only place sitemap types come from (spec 217, FR-081). */
+  readonly seoSitemapSourceRegistry: SitemapSourceRegistry;
   /** Where a channel's storefront is, and which rung said so. */
   readonly seoStorefrontAddress: StorefrontAddressService;
   readonly seoCrawlerFilePreview: CrawlerFilePreviewService;
@@ -139,6 +142,19 @@ export function registerModule(ctx: ModuleContext): void {
             createCrawlerFilePreviewStore(emFactory),
             seoStorefrontAddress,
           ),
+      )
+      .singleton(),
+
+    // Plain `register`, never gated: a contributor's boot hook pushes here whatever this module's
+    // state is, and each contributor's presence is answered at enumeration.
+    seoSitemapSourceRegistry: ctx
+      .asFunction(
+        () =>
+          new SitemapSourceRegistry({
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            onChange: () => undefined,
+            log: ctx.log,
+          }),
       )
       .singleton(),
 

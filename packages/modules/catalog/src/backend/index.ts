@@ -14,7 +14,7 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
-import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
 import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
@@ -80,6 +80,7 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
+import { createCategoriesSitemapSource, createProductsSitemapSource } from './services/sitemap-sources.js';
 import { createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
 import { AttributeSetAttribute } from './entities/attribute-set-attribute.entity.js';
@@ -1573,6 +1574,26 @@ export function registerModule(ctx: ModuleContext): void {
       }),
       'catalog',
     );
+  });
+
+  /**
+   * `specs/217-sitemap-index/` — the `products` and `categories` sources of every channel's
+   * sitemap. A **contribution** hook, like the one above: it pushes inert sources and carries no
+   * presence probe.
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry');
+    const emFactory = () => cradle().emFactory();
+    const membership = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
+    registry.register(
+      createProductsSitemapSource({
+        emFactory,
+        membership,
+        availability: lazyPort<ProductAvailabilityService>(ctx, 'catalogProductAvailabilityPort'),
+        assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+      }),
+    );
+    registry.register(createCategoriesSitemapSource({ emFactory, membership }));
   });
 
   /**

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoDateTimeSchema } from './common.js';
+import type { ChannelUrlFacts } from './storefront-language-path.js';
 
 /**
  * A sales channel's sitemap: the source registry its owners contribute to, the public answers the
@@ -31,6 +32,21 @@ export interface SitemapSourceChannel {
   /** Channel URL languages, in channel order (`channelUrlLanguages`). */
   readonly languages: readonly { languageCode: string; prefix: string | null }[];
   readonly defaultLanguage: string;
+}
+
+/** The channel's URL-language facts, for the page-address builders (`productPath`, `storefrontPagePath`, …). */
+export function sitemapChannelUrlFacts(channel: SitemapSourceChannel): ChannelUrlFacts {
+  return {
+    languages: channel.languages.map((language) => language.languageCode),
+    defaultLanguage: channel.defaultLanguage,
+    prefixDefaultLanguage: channel.languages.find((language) => language.languageCode === channel.defaultLanguage)?.prefix != null,
+  };
+}
+
+/** The latest of the times given, `null` when none is known. */
+export function latestModified(...times: readonly (Date | string | null | undefined)[]): Date | null {
+  const known = times.flatMap((time) => (time == null ? [] : [new Date(time).getTime()]));
+  return known.length === 0 ? null : new Date(Math.max(...known));
 }
 
 /**

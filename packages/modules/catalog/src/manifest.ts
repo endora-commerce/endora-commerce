@@ -418,6 +418,15 @@ export const manifest = defineModuleManifest({
         'non-deactivatable, so that would make `url_redirects.enabled` a dead switch.',
     },
     {
+      moduleId: 'seo',
+      name: 'seoSitemapSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'Lists this module’s pages in each channel’s sitemap: a push, from its contribution-only ' +
+        'boot hook, of the `products` and `categories` sources. Nothing is read back. Not ' +
+        '`dependencies`: `seo` declares this module, and this module is non-deactivatable.',
+    },
+    {
       moduleId: 'admin_search',
       name: 'adminSearchProviderRegistry',
       kind: 'contributes-to',

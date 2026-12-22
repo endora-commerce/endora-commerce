@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as contract from './seo-sitemap.js';
 import {
+  latestModified,
+  sitemapChannelUrlFacts,
   SITEMAP_FILE_NAME_RE,
   SITEMAP_TYPE_RE,
   createSitemapChangeRelay,
   renderSitemapIndex,
   sitemapManifestSchema,
 } from './seo-sitemap.js';
+import { channelUrlLanguages } from './storefront-language-path.js';
 
 /** `specs/217-sitemap-index/tasks.md` T003. */
 
@@ -96,5 +99,23 @@ describe('createSitemapChangeRelay', () => {
 describe('the contract holds no list (FR-081)', () => {
   it('exports no list of types or of events', () => {
     expect(Object.entries(contract).filter(([, value]) => Array.isArray(value) || value instanceof Set)).toEqual([]);
+  });
+});
+
+describe('what a source builds its answers with', () => {
+  it('gives the page-address builders the channel facts back', () => {
+    const facts = { languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: false };
+    for (const prefixDefaultLanguage of [false, true]) {
+      const languages = channelUrlLanguages({ ...facts, prefixDefaultLanguage }).map((l) => ({
+        languageCode: l.languageCode,
+        prefix: l.prefixed ? l.prefix : null,
+      }));
+      expect(sitemapChannelUrlFacts({ id: 'c', code: 'c', languages, defaultLanguage: 'pl-PL' })).toEqual({ ...facts, prefixDefaultLanguage });
+    }
+  });
+
+  it('takes the latest known time, and none when none is known', () => {
+    expect(latestModified('2026-01-01T00:00:00Z', null, new Date('2026-01-03T00:00:00Z'), undefined)).toEqual(new Date('2026-01-03T00:00:00Z'));
+    expect(latestModified(null, undefined)).toBeNull();
   });
 });
