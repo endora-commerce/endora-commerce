@@ -150,19 +150,19 @@ lists them.
 
 ## Phase 3: Storefront API (PR-2) — US1, US2, US3 backend
 
-- [ ] T020 [P] [US1] Failing `FLP/src/backend/services/landing-page-index.test.ts`: per-channel index
+- [x] T020 [P] [US1] Failing `FLP/src/backend/services/landing-page-index.test.ts`: per-channel index
   (category → servable pages with paths per language on effective keys via `reachableStorefrontPaths`),
   servable rules of `data-model.md` §3, drop on `b2b:filter_landing_pages:changed`, 60 s TTL fallback;
   the emptiness record of research R-20 (one `listSellable` with `limit: 1` and the channel/language
   scope per (page, L), refreshed when missing or older than 15 minutes, at most 8 reads in flight, a
   read failure leaving the previous answer and a first failure counting as non-empty).
-- [ ] T021 [P] [US1] [US2] Failing `BT/contract/filter_landing_pages/storefront-api.test.ts`:
+- [x] T021 [P] [US1] [US2] Failing `BT/contract/filter_landing_pages/storefront-api.test.ts`:
   `…/categories/:categoryId` (order, only servable in L, empty for unknown category, no robots member), `…/resolve` steps 1–4 of `contracts/storefront-api.md` §3 (case ⇒
   permanent, other-language slug ⇒ temporary, 404 cases) `[OQ-1]`, `channel` mismatch ⇒ 400,
   **channel isolation**: a page of channel A is never answered on B; unresolved channel ⇒ 404.
-- [ ] T022 Implement `landing-page-addresses.ts` and `landing-page-index.ts`; T020 green.
-- [ ] T023 Implement `FLP/src/backend/routes.storefront.ts`; T021 green.
-- [ ] T024 [P] [US6] Failing `FLP/src/backend/subscribers.test.ts`: `category.updated.v1`,
+- [x] T022 Implement `landing-page-addresses.ts` and `landing-page-index.ts`; T020 green.
+- [x] T023 Implement `FLP/src/backend/routes.storefront.ts`; T021 green.
+- [x] T024 [P] [US6] Failing `FLP/src/backend/subscribers.test.ts`: `category.updated.v1`,
   `category.url_keys.updated.v1`, `category.deleted.v1` ⇒ `filter_landing_pages.changed.v1` with
   `cause: 'category'`, nothing when no landing page is affected; `category.updated.v1` on a parent ⇒ the
   landing ids of the parent **and every descendant** (fixture: deactivating a parent, re-activating it,
@@ -172,10 +172,16 @@ lists them.
   events (research R-9); every Command ⇒
   the event after commit (`cause: 'write'`); both ⇒ pub/sub publish and storefront revalidation of
   `all` + `category(id)`.
-- [ ] T025 Implement the subscribers (`ctx.subscribe` in `backend/index.ts`, under `enterSystemScope`),
+- [x] T025 Implement the subscribers (`ctx.subscribe` in `backend/index.ts`, under `enterSystemScope`),
   the event emission and `filterLandingPagesRevalidator` (`StorefrontRevalidator`); T024 green.
-- [ ] T026 [P] Add `filter_landing_pages.changed.v1` to the internal list of
+- [x] T026 [P] Add `filter_landing_pages.changed.v1` to the internal list of
   `CON/webhook-offered-events.test.ts`.
+  *Notes on PR-2:* the resolve's `alternates` always name the version asked for (the page decides
+  its own directive, FR-023); only the other versions are read in the emptiness record. A channel
+  that does not resolve never reaches the routes in the composed server — the resolver answers
+  `400 UNKNOWN_SALES_CHANNEL` first — so the route's own `404` is held by
+  `FLP/src/backend/routes.storefront.test.ts`. A malformed `categoryId` on `…/categories/:categoryId`
+  is `400 VALIDATION_FAILED`; on `…/resolve` it is `404`.
 - [ ] T027 PR-2 verification (incl. `check:subscribe-seam`, `check:entry-presence`).
 
 ## Phase 4: Admin UI (PR-3) — US5
