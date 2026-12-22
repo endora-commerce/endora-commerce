@@ -9,7 +9,7 @@ import { registerCustomersAdminRoutes, type CustomersAdminDeps } from './routes.
  * `customer_account.password_reset_requested` Command. The Command Bus writes
  * the one audit entry, so the route writes none by hand — it no longer holds
  * an audit port at all, and does not fall back to the by-address
- * `requestReset`.
+ * `issueResetToken`.
  *
  * A throttle refusal is the owner's answer and reaches the operator as it did:
  * 429, and no e-mail.
@@ -30,7 +30,7 @@ afterEach(async () => {
 
 async function serve(issue: (id: string) => Promise<{ rawToken: string | null }>) {
   const issueResetTokenForAccount = vi.fn(issue);
-  const requestReset = vi.fn(async () => ({ rawToken: 'from-request-reset' }));
+  const issueResetToken = vi.fn(async () => ({ rawToken: 'from-the-address' }));
   const send = vi.fn(async () => ({ status: 'sent' as const }));
   app = Fastify();
   // The composition root's Zod compiler is not this test's subject.
@@ -56,7 +56,7 @@ async function serve(issue: (id: string) => Promise<{ rawToken: string | null }>
     impersonationService: {} as never,
     deletionService: {} as never,
     presenceService: {} as never,
-    passwordResetService: { issueResetTokenForAccount, requestReset } as never,
+    passwordResetService: { issueResetTokenForAccount, issueResetToken } as never,
     mailer: { send } as never,
     storefrontBaseUrl: 'https://shop.example.test',
     customFieldValues: {} as never,
@@ -64,12 +64,12 @@ async function serve(issue: (id: string) => Promise<{ rawToken: string | null }>
     schemaExtensionReads: {} as never,
     customFieldDefinitions: {} as never,
   } satisfies CustomersAdminDeps);
-  return { issueResetTokenForAccount, requestReset, send };
+  return { issueResetTokenForAccount, issueResetToken, send };
 }
 
 describe('the operator’s password-reset request runs as a Command (#2474)', () => {
   it('asks for a token by the account id, not by the address', async () => {
-    const { issueResetTokenForAccount, requestReset, send } = await serve(async () => ({
+    const { issueResetTokenForAccount, issueResetToken, send } = await serve(async () => ({
       rawToken: 'raw-token-2474',
     }));
 
@@ -79,7 +79,7 @@ describe('the operator’s password-reset request runs as a Command (#2474)', ()
     expect(res.json()).toEqual({ data: { ok: true } });
     expect(issueResetTokenForAccount).toHaveBeenCalledTimes(1);
     expect(issueResetTokenForAccount).toHaveBeenCalledWith(ID);
-    expect(requestReset).not.toHaveBeenCalled();
+    expect(issueResetToken).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(send.mock.calls[0])).toContain('raw-token-2474');
   });
