@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
  * Both are read here from the rules that paint them, against the background that sits behind
  * them, in every theme and in dark mode.
  *
- * Issue #2835 — the `text-subtle` token itself, on every surface a theme sets.
+ * Issue #2835 — the `text-subtle` and `text-muted` tokens themselves, on every surface a theme sets.
  */
 const css = readFileSync(resolve(__dirname, '../../app/globals.css'), 'utf8');
 const footer = readFileSync(resolve(__dirname, '../../components/Footer.tsx'), 'utf8');
@@ -106,13 +106,17 @@ describe('small secondary text in the storefront chrome meets 4.5:1 (#2781)', ()
     }
   }
 
-  // Every background a page can put behind the token: the page itself, a card or a panel, a
+  // Every background a page can put behind these tokens: the page itself, a card or a panel, a
   // tinted row, header cell or search field, and the pale brand tint of a selected row.
   for (const theme of themes) {
     for (const dark of [false, true]) {
       for (const surface of ['--bg', '--surface', '--surface-alt', ...(dark ? [] : ['--brand-50'])]) {
-        it(`\`text-subtle\` on ${surface}, ${theme} ${dark ? 'dark' : 'light'} (#2835)`, () => {
-          expect(contrast(token(SEMANTIC.subtle!, theme, dark), token(surface, theme, dark))).toBeGreaterThanOrEqual(FLOOR);
+        it(`subtle, muted and body text on ${surface}, ${theme} ${dark ? 'dark' : 'light'}: readable, and in that order (#2835)`, () => {
+          const on = (name: string): number => contrast(token(SEMANTIC[name]!, theme, dark), token(surface, theme, dark));
+          expect(on('subtle')).toBeGreaterThanOrEqual(FLOOR);
+          expect(on('muted')).toBeGreaterThan(on('subtle'));
+          // Told apart from the body text at a glance, not only by a measurement.
+          expect(on('fg-soft') / on('muted')).toBeGreaterThan(1.15);
         });
       }
     }

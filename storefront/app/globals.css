@@ -136,11 +136,10 @@
   --ink-100: #f5f5f5;
   --ink-200: #e5e7eb;
   --ink-300: #d4d4d8;
-  /* `text-subtle`, and text only: at least 4.5:1 on every surface a theme here
-     sets (issue #2835). About as dark as `--ink-500`: on `--surface-alt` a
-     lighter grey fails, so subtle text is told apart by its size, not its tone. */
+  /* `text-subtle` and `text-muted`: each at least 4.5:1 on every surface a theme
+     here sets, and subtle the lighter of the two (issue #2835). */
   --ink-400: #6e6e77;
-  --ink-500: #71717a;
+  --ink-500: #636369;
   --ink-600: #52525b;
   --ink-700: #3f3f46;
   --ink-800: #27272a;
@@ -434,7 +433,7 @@
      Colour never carries the refusal on its own — the reason is always rendered
      as text beside the control, because a `disabled` button is out of the tab
      order and announces nothing. This only stops the control from *inviting* a
-     click it cannot honour. `--ink-500` on `--surface-alt` is 5.0:1, so the
+     click it cannot honour. `--ink-500` on `--surface-alt` is at least 5.4:1, so the
      label stays readable, and both tokens follow `:root.is-dark`. */
   .btn:disabled {
     @apply cursor-not-allowed border-line bg-surface-alt text-muted shadow-none;
