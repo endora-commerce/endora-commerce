@@ -59,6 +59,16 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  // `specs/212-staff-announcements/` R-7 — an entry a module wrote is shown
+  // only while that module is effectively present (both axes), asked per
+  // request so switching a module takes effect on the next call. The unread
+  // cap asks the same, so a hidden entry neither counts nor is archived.
+  const presentModuleIds = (): readonly string[] =>
+    effectiveState
+      .all()
+      .filter((p) => p.platformAvailable && p.operatorActivated)
+      .map((p) => p.moduleId);
+
   ctx.di.providePort(
     'adminNotificationService',
     ctx
@@ -66,6 +76,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory }: AdminNotificationsCradle) =>
           new AdminNotificationService(emFactory, {
             maxUnreadPerAudience: MAX_UNREAD_PER_AUDIENCE,
+            presentModuleIds,
           }),
       )
       .singleton(),
@@ -94,14 +105,7 @@ export function registerModule(ctx: ModuleContext): void {
         );
         return held.includes(ADMIN_PERMISSION_WILDCARD) || held.includes(code);
       },
-      // `specs/212-staff-announcements/` R-7 — an entry a module wrote is shown
-      // only while that module is effectively present (both axes), asked per
-      // request so switching a module takes effect on the next call.
-      presentModuleIds: () =>
-        effectiveState
-          .all()
-          .filter((p) => p.platformAvailable && p.operatorActivated)
-          .map((p) => p.moduleId),
+      presentModuleIds,
     });
   });
 }

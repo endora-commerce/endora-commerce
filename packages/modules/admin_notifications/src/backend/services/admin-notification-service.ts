@@ -118,16 +118,28 @@ export interface ListNotificationsResult {
  * `maxUnreadPerAudience` per `audience`. Default cap = 50. The pruner is
  * intended to run on a schedule or on each new write; the first iteration
  * runs it inline on every `record()` call which keeps the table small
- * without a separate job.
+ * without a separate job. Entries of a module that is not present are left out
+ * of that count and are not archived (212 review): nobody can see them, so they
+ * must not use up the cap, and they come back as they were when the module does.
  */
 export class AdminNotificationService {
   private readonly maxUnreadPerAudience: number;
+  private readonly presentModuleIds: () => readonly string[];
 
   constructor(
     private readonly emFactory: () => EntityManager,
-    options?: { maxUnreadPerAudience?: number },
+    options: {
+      maxUnreadPerAudience?: number;
+      /**
+       * The modules effectively present now, as the feed's {@link FeedAccess}
+       * has them; the cap ranks only the entries they show. Required, like
+       * {@link FeedAccess}.
+       */
+      presentModuleIds: () => readonly string[];
+    },
   ) {
-    this.maxUnreadPerAudience = options?.maxUnreadPerAudience ?? 50;
+    this.maxUnreadPerAudience = options.maxUnreadPerAudience ?? 50;
+    this.presentModuleIds = options.presentModuleIds;
   }
 
   async record(input: RecordNotificationInput): Promise<AdminNotification> {
@@ -506,22 +518,26 @@ export class AdminNotificationService {
 
   /**
    * Soft-archive entries beyond `maxUnreadPerAudience` for the given audience.
-   * Keeps the most-recent N alive; older ones get `archived_at = now()`.
+   * Keeps the most-recent N alive; older ones get `archived_at = now()`. Only
+   * entries a reader could see now are ranked; see the class comment.
    */
   private async pruneStale(
     audience: AdminNotificationAudience,
     targetAdminUserId: string | null,
   ): Promise<void> {
     const em = this.emFactory();
+    const present = `and ${SOURCE_MODULE_PRESENT}`;
+    const presentParams = [presentModulesLiteral(this.presentModuleIds())];
     if (audience === 'all_admins') {
       await em.execute(
         `
         with ranked as (
           select "id",
                  row_number() over (order by "created_at" desc, "id" desc) as "rn"
-            from "admin_notifications"
+            from "admin_notifications" n
            where "audience" = 'all_admins'
              and "archived_at" is null
+             ${present}
         )
         update "admin_notifications" n
            set "archived_at" = now()
@@ -529,7 +545,7 @@ export class AdminNotificationService {
          where n."id" = ranked."id"
            and ranked."rn" > ?;
       `,
-        [this.maxUnreadPerAudience],
+        [...presentParams, this.maxUnreadPerAudience],
       );
     } else if (targetAdminUserId) {
       await em.execute(
@@ -537,10 +553,11 @@ export class AdminNotificationService {
         with ranked as (
           select "id",
                  row_number() over (order by "created_at" desc, "id" desc) as "rn"
-            from "admin_notifications"
+            from "admin_notifications" n
            where "audience" = 'admin_user'
              and "target_admin_user_id" = ?
              and "archived_at" is null
+             ${present}
         )
         update "admin_notifications" n
            set "archived_at" = now()
@@ -548,7 +565,7 @@ export class AdminNotificationService {
          where n."id" = ranked."id"
            and ranked."rn" > ?;
       `,
-        [targetAdminUserId, this.maxUnreadPerAudience],
+        [targetAdminUserId, ...presentParams, this.maxUnreadPerAudience],
       );
     }
   }

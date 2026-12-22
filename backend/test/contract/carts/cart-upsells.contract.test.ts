@@ -47,12 +47,12 @@ describe('GET /api/v1/cart/upsells', () => {
     }
   });
 
-  async function seedUpsell(sourceId: string, targetId: string): Promise<void> {
+  async function seedUpsell(sourceId: string, targetId: string, kind: 'up_sell' | 'accessory' = 'up_sell'): Promise<void> {
     const em = h.em();
     const link = em.create(ProductLink, {
       sourceProductId: sourceId,
       targetProductId: targetId,
-      kind: 'up_sell',
+      kind,
     });
     await em.persist(link).flush();
     createdLinkIds.push(link.id);
@@ -142,6 +142,33 @@ describe('GET /api/v1/cart/upsells', () => {
     });
     const body = res.json() as { data: Array<{ productId: string }> };
     expect(body.data.find((d) => d.productId === SEED_PRODUCT_103_ID)).toBeUndefined();
+  });
+
+  // `specs/208-quote-line-editing/` (FR-035, review fix round 1 finding 6) — an `accessory` link is admin-only:
+  // a product linked to a cart line only as an accessory is never offered as an up-sell.
+  it('never returns a product linked to a cart line only as an accessory', async () => {
+    await seedUpsell(SEED_PRODUCT_101_ID, SEED_PRODUCT_103_ID, 'accessory');
+    await seedUpsell(SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID);
+
+    const anonToken = `anon-upsell-accessory-${Date.now()}`;
+    const added = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/cart/items',
+      payload: { productId: SEED_PRODUCT_101_ID, quantity: 1 },
+      cookies: { b2b_cart_anon: anonToken },
+    });
+    expect(added.statusCode, added.body).toBeLessThan(300);
+
+    const res = await h.app.inject({
+      method: 'GET',
+      url: '/api/v1/cart/upsells',
+      cookies: { b2b_cart_anon: anonToken },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const body = res.json() as { data: Array<{ productId: string }> };
+    // The positive control: the same source's up_sell link is offered, so the accessory's absence is the kind.
+    expect(body.data.map((d) => d.productId)).toContain(SEED_PRODUCT_102_ID);
+    expect(body.data.map((d) => d.productId)).not.toContain(SEED_PRODUCT_103_ID);
   });
 
   it('respects the limit query parameter', async () => {
