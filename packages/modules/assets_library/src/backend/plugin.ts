@@ -9,7 +9,6 @@ import { AssetsLibraryService } from './services/assets-library.service.js';
 import { FoldersService } from './services/folders.service.js';
 import { AssetReferenceRegistry } from './services/reference-registry.js';
 import { HmacSigner } from './services/hmac.js';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AdminUserReadPort, PermissionReadPort } from '@endora-commerce/contracts';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
@@ -20,6 +19,7 @@ import {
   type AssetRetentionSweeper,
 } from './jobs/retention-sweeper.js';
 import { createSettingsView } from './services/storage/settings-view.js';
+import { NO_CAP_PARSER_FILE_SIZE_BYTES } from './services/upload-pipeline.js';
 import { registerAssetsLibraryAdminRoutes } from './routes.admin.js';
 import { registerAssetsLibraryPublicRoutes } from './routes.public.js';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -55,13 +55,12 @@ export interface AssetsLibraryModuleOptions {
    * modules already use for their callback origins.
    */
   publicApiBaseUrl: string;
-  /** Feature 054 — audits asset/folder writes co-transactionally when provided. */
-  auditLog?: AuditPort;
   /**
-   * Runs the Commands of feature 156 (`asset.replace`). Optional: a
-   * composition without it serves everything except a replace.
+   * Runs every asset and folder write as a Command, which records the write's
+   * one audit entry (issue #2474; feature 156's replace and permalink).
+   * Required: without it nothing could be written.
    */
-  commandBus?: CommandBus;
+  commandBus: Pick<CommandBus, 'run'>;
   /** Where a failed replace compensation is reported. */
   logError?: (message: string, context: Record<string, unknown>) => void;
   /** Names who replaced an asset's previous version; `replacedBy: null` without it. */
@@ -127,44 +126,35 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
     visibility,
     loadUploadPolicy: () => settings.uploadPolicy(),
     loadRetentionDays,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
-    ...(options.commandBus ? { commandBus: options.commandBus } : {}),
+    commandBus: options.commandBus,
     ...(options.logError ? { logError: options.logError } : {}),
     ...(options.adminUserReadPort ? { adminUsers: options.adminUserReadPort } : {}),
     ...(options.announceAssetsChanged ? { announceAssetsChanged: options.announceAssetsChanged } : {}),
   });
   const folders = new FoldersService(
-    options.emFactory, referenceRegistry, visibility, options.auditLog, loadRetentionDays,
+    options.emFactory, referenceRegistry, visibility, options.commandBus, loadRetentionDays,
   );
 
   const requireAdmin = options.requireAdmin;
 
   const plugin = async (app: FastifyInstance) => {
-    // Resolve the upload policy ONCE at registration so the multipart
-    // parser's hard cap matches the operator-configured maximum. Without
-    // an explicit `fileSize`, @fastify/multipart silently falls back to
-    // its 1 MiB default and tears down the file stream on anything larger
-    // — which surfaces as a 500 from the awaited adapter pipeline rather
-    // than a clean 413 (the symptom that motivated this code).
+    // The multipart parser's file size limit. Without an explicit `fileSize`,
+    // @fastify/multipart falls back to its 1 MiB default and tears down the
+    // file stream on anything larger — which surfaces as a 500 from the
+    // awaited adapter pipeline rather than a clean 413.
     //
-    // The pipeline's per-request size check still runs against the LIVE
-    // setting on every upload, so tightening the cap takes effect without
-    // a restart. Loosening it (or switching from a finite cap to "no cap")
-    // requires a backend restart for the multipart parser to pick up the
-    // new `fileSize` value.
-    const initialPolicy = await settings.uploadPolicy();
-    const FALLBACK_HARD_CEILING_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB
-    const multipartFileSize =
-      initialPolicy.maxFileSizeMb > 0
-        ? initialPolicy.maxFileSizeMb * 1024 * 1024
-        : FALLBACK_HARD_CEILING_BYTES;
+    // Issue #2515 — the figure here is only the default. The upload and
+    // replace routes pass the limit `assets.max_file_size_mb` sets now on
+    // every request, so raising, lowering or removing the cap applies to the
+    // next upload without a restart. It used to be read once, here, and a cap
+    // raised later let the parser cut a file short at the old one.
 
     // Multipart is registered in a child encapsulation context so other modules'
     // routes are unaffected by its options.
     await app.register(async (childApp) => {
       await childApp.register(fastifyMultipart, {
         // Keep memory bounded; upload-pipeline streams directly to the adapter.
-        limits: { files: 1, fields: 10, fileSize: multipartFileSize },
+        limits: { files: 1, fields: 10, fileSize: NO_CAP_PARSER_FILE_SIZE_BYTES },
       });
       await registerAssetsLibraryAdminRoutes(childApp, {
         service,
@@ -173,6 +163,7 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
         emFactory: options.emFactory,
         requireAdmin,
         visibility,
+        loadUploadPolicy: () => settings.uploadPolicy(),
       });
     });
     await registerAssetsLibraryPublicRoutes(app, {

@@ -1,7 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  adminNameLanguage,
   foldAdminName,
   priceBookAudienceKindSchema,
   priceBookSelectionKind,
@@ -498,8 +497,9 @@ export class PriceBookReads {
    *    seam, counted from `price_list_product_lines` when nothing narrows it;
    * 4. rows and labels read for the page's lines only.
    *
-   * The labels and the order use the admin language (`en` or `pl`), so a
-   * product line's label (`pickName`) is the name its key was built from.
+   * The attribute and category labels, and the order they set, are in the
+   * admin language, whichever it is (issue #2598); a product line is labelled
+   * and ordered by the Global name its stored key is built from (feature 174).
    */
   /**
    * The named products that have a line in the book (161, Checkpoint 5
@@ -538,9 +538,6 @@ export class PriceBookReads {
     const kinds = new Set<PriceBookSelectionKind>(query.kind ?? []);
     const wants = (kind: PriceBookSelectionKind) => kinds.size === 0 || kinds.has(kind);
     const search = query.search?.trim() ? foldAdminName(query.search.trim()) : null;
-    // The admin language the catalogue keys, the labels and the order are read in.
-    language = adminNameLanguage(language);
-
     // 1. The few selections that name no product: all, attribute, category, category ∩ attribute.
     const smallKinds = (['all', 'attribute', 'category', 'category_attribute'] as const).filter(wants);
     const small =

@@ -76,8 +76,10 @@ export const FIRST_PARTY_MODULE_PACKAGES: readonly { readonly moduleId: string; 
   { moduleId: 'settings', packageName: '@endora-commerce/mod-settings' },
   { moduleId: 'shipments', packageName: '@endora-commerce/mod-shipments' },
   { moduleId: 'shopping_lists', packageName: '@endora-commerce/mod-shopping-lists' },
+  { moduleId: 'staff_announcements', packageName: '@endora-commerce/mod-staff-announcements' },
   { moduleId: 'tasks', packageName: '@endora-commerce/mod-tasks' },
   { moduleId: 'taxes', packageName: '@endora-commerce/mod-taxes' },
   { moduleId: 'transactional_emails', packageName: '@endora-commerce/mod-transactional-emails' },
+  { moduleId: 'url_redirects', packageName: '@endora-commerce/mod-url-redirects' },
   { moduleId: 'webhooks', packageName: '@endora-commerce/mod-webhooks' },
 ];

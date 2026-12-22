@@ -5,7 +5,11 @@ import {
   type StoredNotificationMessage,
 } from '../entities/admin-notification.entity.js';
 import { AdminNotificationRead } from '../entities/admin-notification-read.entity.js';
-import { isUuidShape } from '@endora-commerce/contracts';
+import {
+  isUuidShape,
+  type MarkAdminNotificationsReadBySubjectInput,
+  type RemoveAdminNotificationsBySubjectInput,
+} from '@endora-commerce/contracts';
 
 export interface RecordNotificationInput {
   audience: AdminNotificationAudience;
@@ -20,6 +24,11 @@ export interface RecordNotificationInput {
   titleMessage?: NotificationMessageInput | null;
   /** `body`, translatable. Refused without a `body`. */
   bodyMessage?: NotificationMessageInput | null;
+  /**
+   * The writing module's id (`specs/212-staff-announcements/` R-7): the entry is
+   * shown, counted and bulk-marked only while that module is present.
+   */
+  sourceModuleId?: string | null;
 }
 
 export interface NotificationMessageInput {
@@ -41,7 +50,31 @@ export interface BroadcastAccess {
   includeBroadcasts: boolean;
 }
 
-export interface ListNotificationsInput extends BroadcastAccess {
+/**
+ * Which modules are effectively present for this request
+ * (`specs/212-staff-announcements/` R-7, Principle XVII). An entry whose
+ * `sourceModuleId` is not among them is hidden: not listed, not counted, not
+ * acknowledgeable, and left alone by mark-all-read, so it comes back unread
+ * when its module does. Required, like {@link BroadcastAccess}: a caller that
+ * forgot to ask must not be answered with hidden rows.
+ */
+export interface FeedAccess extends BroadcastAccess {
+  presentModuleIds: readonly string[];
+}
+
+/**
+ * The SQL fragment {@link FeedAccess} adds to every statement over the feed,
+ * bound to {@link presentModulesLiteral}: `em.execute` spreads a JavaScript
+ * array into a list of values, so the set travels as one array literal.
+ */
+const SOURCE_MODULE_PRESENT = `(n."source_module_id" is null or n."source_module_id" = any(?::text[]))`;
+
+/** A Postgres text-array literal of module ids, every element quoted and escaped. */
+function presentModulesLiteral(ids: readonly string[]): string {
+  return `{${ids.map((id) => `"${id.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`).join(',')}}`;
+}
+
+export interface ListNotificationsInput extends FeedAccess {
   adminUserId: string;
   unread?: boolean;
   limit?: number;
@@ -85,16 +118,28 @@ export interface ListNotificationsResult {
  * `maxUnreadPerAudience` per `audience`. Default cap = 50. The pruner is
  * intended to run on a schedule or on each new write; the first iteration
  * runs it inline on every `record()` call which keeps the table small
- * without a separate job.
+ * without a separate job. Entries of a module that is not present are left out
+ * of that count and are not archived (212 review): nobody can see them, so they
+ * must not use up the cap, and they come back as they were when the module does.
  */
 export class AdminNotificationService {
   private readonly maxUnreadPerAudience: number;
+  private readonly presentModuleIds: () => readonly string[];
 
   constructor(
     private readonly emFactory: () => EntityManager,
-    options?: { maxUnreadPerAudience?: number },
+    options: {
+      maxUnreadPerAudience?: number;
+      /**
+       * The modules effectively present now, as the feed's {@link FeedAccess}
+       * has them; the cap ranks only the entries they show. Required, like
+       * {@link FeedAccess}.
+       */
+      presentModuleIds: () => readonly string[];
+    },
   ) {
-    this.maxUnreadPerAudience = options?.maxUnreadPerAudience ?? 50;
+    this.maxUnreadPerAudience = options.maxUnreadPerAudience ?? 50;
+    this.presentModuleIds = options.presentModuleIds;
   }
 
   async record(input: RecordNotificationInput): Promise<AdminNotification> {
@@ -140,6 +185,7 @@ export class AdminNotificationService {
     // writer's defect, and it is refused here rather than found by a reader.
     const titleMessage = normalizeMessage('titleMessage', input.titleMessage);
     const bodyMessage = normalizeMessage('bodyMessage', input.bodyMessage);
+    const sourceModuleId = normalizeSourceModuleId(input.sourceModuleId);
     if (bodyMessage && !input.body) {
       throw new Error(
         'AdminNotificationService.record: bodyMessage requires a body — the finished sentence shown when the message cannot be resolved.',
@@ -156,6 +202,7 @@ export class AdminNotificationService {
       linkPath: input.linkPath ?? null,
       titleMessage,
       bodyMessage,
+      sourceModuleId,
     });
   }
 
@@ -170,7 +217,7 @@ export class AdminNotificationService {
     // the final params array is assembled below.
     const whereParams: (string | number | boolean | null)[] = [];
 
-    const { includeBroadcasts } = input;
+    const { includeBroadcasts, presentModuleIds } = input;
 
     // Visible to this admin: their personal rows, and broadcasts when they may
     // read them.
@@ -182,6 +229,8 @@ export class AdminNotificationService {
     whereParams.push(input.adminUserId);
 
     whereParts.push(`n."archived_at" is null`);
+    whereParts.push(SOURCE_MODULE_PRESENT);
+    whereParams.push(presentModulesLiteral(presentModuleIds));
 
     if (input.unread === true) {
       whereParts.push(
@@ -258,7 +307,10 @@ export class AdminNotificationService {
       ? this.serializeCursor({ createdAt: new Date(visibleRows[visibleRows.length - 1]!.createdAt), id: visibleRows[visibleRows.length - 1]!.id })
       : null;
 
-    const unreadCount = await this.countUnreadForAdmin(input.adminUserId, { includeBroadcasts });
+    const unreadCount = await this.countUnreadForAdmin(input.adminUserId, {
+      includeBroadcasts,
+      presentModuleIds,
+    });
 
     return { items, nextCursor, unreadCount };
   }
@@ -266,7 +318,7 @@ export class AdminNotificationService {
   async markRead(
     notificationId: string,
     adminUserId: string,
-    access: BroadcastAccess,
+    access: FeedAccess,
   ): Promise<void> {
     // command-coverage-ignore: admin notification bookkeeping — system-generated
     // alert record / read-state, not an audited domain-state mutation.
@@ -279,6 +331,10 @@ export class AdminNotificationService {
       throw new NotificationNotFoundError(notificationId);
     }
     if (!this.isVisibleToAdmin(entry, adminUserId, access.includeBroadcasts)) {
+      throw new NotificationNotFoundError(notificationId);
+    }
+    // An entry of an absent module answers exactly like an invisible one.
+    if (entry.sourceModuleId && !access.presentModuleIds.includes(entry.sourceModuleId)) {
       throw new NotificationNotFoundError(notificationId);
     }
     if (entry.audience === 'admin_user') {
@@ -300,22 +356,23 @@ export class AdminNotificationService {
     await em.persist(cursor).flush();
   }
 
-  async markAllRead(adminUserId: string, access: BroadcastAccess): Promise<number> {
+  async markAllRead(adminUserId: string, access: FeedAccess): Promise<number> {
     const em = this.emFactory();
     let count = 0;
 
     // Personal rows.
     const personalUpdate = await em.execute<Array<{ id: string }>>(
       `
-      update "admin_notifications"
+      update "admin_notifications" n
       set "read_at" = now()
-      where "audience" = 'admin_user'
-        and "target_admin_user_id" = ?
-        and "read_at" is null
-        and "archived_at" is null
-      returning "id";
+      where n."audience" = 'admin_user'
+        and n."target_admin_user_id" = ?
+        and n."read_at" is null
+        and n."archived_at" is null
+        and ${SOURCE_MODULE_PRESENT}
+      returning n."id";
     `,
-      [adminUserId],
+      [adminUserId, presentModulesLiteral(access.presentModuleIds)],
     );
     count += personalUpdate.length;
 
@@ -329,6 +386,7 @@ export class AdminNotificationService {
         from "admin_notifications" n
         where n."audience" = 'all_admins'
           and n."archived_at" is null
+          and ${SOURCE_MODULE_PRESENT}
           and not exists (
             select 1 from "admin_notification_reads" r
             where r."notification_id" = n."id" and r."admin_user_id" = ?
@@ -336,26 +394,28 @@ export class AdminNotificationService {
       on conflict do nothing
       returning "notification_id";
     `,
-      [adminUserId, adminUserId],
+      [adminUserId, presentModulesLiteral(access.presentModuleIds), adminUserId],
     );
     count += broadcastInsert.length;
 
     return count;
   }
 
-  async countUnreadForAdmin(adminUserId: string, access: BroadcastAccess): Promise<number> {
+  async countUnreadForAdmin(adminUserId: string, access: FeedAccess): Promise<number> {
     const em = this.emFactory();
+    const present = presentModulesLiteral(access.presentModuleIds);
     if (!access.includeBroadcasts) {
       const personal = await em.execute<Array<{ count: number }>>(
         `
         select count(*)::int as "count"
           from "admin_notifications" n
          where n."archived_at" is null
+           and ${SOURCE_MODULE_PRESENT}
            and n."audience" = 'admin_user'
            and n."target_admin_user_id" = ?
            and n."read_at" is null;
       `,
-        [adminUserId],
+        [present, adminUserId],
       );
       return personal[0]?.count ?? 0;
     }
@@ -363,6 +423,7 @@ export class AdminNotificationService {
       select count(*)::int as "count"
         from "admin_notifications" n
        where n."archived_at" is null
+         and ${SOURCE_MODULE_PRESENT}
          and (
            (n."audience" = 'admin_user'
              and n."target_admin_user_id" = ?
@@ -374,28 +435,109 @@ export class AdminNotificationService {
              ))
          );
     `;
-    const result = await em.execute<Array<{ count: number }>>(sql, [adminUserId, adminUserId]);
+    const result = await em.execute<Array<{ count: number }>>(sql, [present, adminUserId, adminUserId]);
     return result[0]?.count ?? 0;
   }
 
   /**
+   * Delete the entries about a subject — every recipient's (`subjectId`), one
+   * person's (`targetAdminUserId`), or one person's about one subject (both) —
+   * on the **caller's** EntityManager and transaction
+   * (`specs/212-staff-announcements/contracts/bell-port.md` §3). The per-admin
+   * read cursors go with them (`admin_notification_reads` cascades). Hidden or
+   * archived entries are removed too: this is the subject's end, not a view.
+   *
+   * Only the caller's own entries (`source_module_id` = `sourceModuleId`,
+   * required), and only personal (`admin_user`) ones unless `includeBroadcasts`
+   * — another module's entry about the same subject, or a broadcast, is not the
+   * caller's to delete (212 review F2).
+   */
+  async removeBySubjectWithin(
+    em: EntityManager,
+    input: RemoveAdminNotificationsBySubjectInput,
+  ): Promise<number> {
+    // Admin notification bookkeeping on the caller's unit of work — the
+    // caller's Command is what commits it.
+    if (!input.subjectId && !input.targetAdminUserId) {
+      throw new Error(
+        'AdminNotificationService.removeBySubjectWithin: name a subjectId, a targetAdminUserId, or both — a subject type alone would remove every entry of it.',
+      );
+    }
+    const where = [`"subject_type" = ?`, `"source_module_id" = ?`];
+    const sourceModuleId = requireSourceModuleId('removeBySubjectWithin', input.sourceModuleId);
+    const params: string[] = [input.subjectType, sourceModuleId];
+    if (input.includeBroadcasts !== true) where.push(`"audience" = 'admin_user'`);
+    if (input.subjectId) {
+      where.push(`"subject_id" = ?`);
+      params.push(input.subjectId);
+    }
+    if (input.targetAdminUserId) {
+      where.push(`"target_admin_user_id" = ?`);
+      params.push(input.targetAdminUserId);
+    }
+    const removed = await em.execute<Array<{ id: string }>>(
+      `delete from "admin_notifications" where ${where.join(' and ')} returning "id";`,
+      params,
+    );
+    return removed.length;
+  }
+
+  /**
+   * Mark one person's entries about one subject read, on the **caller's**
+   * EntityManager and transaction (`bell-port.md` §3). Only entries still
+   * unread change, so a repeat answers 0. Only the caller's own entries
+   * (`source_module_id` = `sourceModuleId`, required, 212 review F2).
+   */
+  async markReadBySubjectWithin(
+    em: EntityManager,
+    input: MarkAdminNotificationsReadBySubjectInput,
+  ): Promise<number> {
+    // command-coverage-ignore: admin notification read-state on the caller's
+    // unit of work — the caller's Command is what commits it.
+    const marked = await em.execute<Array<{ id: string }>>(
+      `
+      update "admin_notifications"
+         set "read_at" = now()
+       where "subject_type" = ?
+         and "subject_id" = ?
+         and "source_module_id" = ?
+         and "audience" = 'admin_user'
+         and "target_admin_user_id" = ?
+         and "read_at" is null
+      returning "id";
+    `,
+      [
+        input.subjectType,
+        input.subjectId,
+        requireSourceModuleId('markReadBySubjectWithin', input.sourceModuleId),
+        input.targetAdminUserId,
+      ],
+    );
+    return marked.length;
+  }
+
+  /**
    * Soft-archive entries beyond `maxUnreadPerAudience` for the given audience.
-   * Keeps the most-recent N alive; older ones get `archived_at = now()`.
+   * Keeps the most-recent N alive; older ones get `archived_at = now()`. Only
+   * entries a reader could see now are ranked; see the class comment.
    */
   private async pruneStale(
     audience: AdminNotificationAudience,
     targetAdminUserId: string | null,
   ): Promise<void> {
     const em = this.emFactory();
+    const present = `and ${SOURCE_MODULE_PRESENT}`;
+    const presentParams = [presentModulesLiteral(this.presentModuleIds())];
     if (audience === 'all_admins') {
       await em.execute(
         `
         with ranked as (
           select "id",
                  row_number() over (order by "created_at" desc, "id" desc) as "rn"
-            from "admin_notifications"
+            from "admin_notifications" n
            where "audience" = 'all_admins'
              and "archived_at" is null
+             ${present}
         )
         update "admin_notifications" n
            set "archived_at" = now()
@@ -403,7 +545,7 @@ export class AdminNotificationService {
          where n."id" = ranked."id"
            and ranked."rn" > ?;
       `,
-        [this.maxUnreadPerAudience],
+        [...presentParams, this.maxUnreadPerAudience],
       );
     } else if (targetAdminUserId) {
       await em.execute(
@@ -411,10 +553,11 @@ export class AdminNotificationService {
         with ranked as (
           select "id",
                  row_number() over (order by "created_at" desc, "id" desc) as "rn"
-            from "admin_notifications"
+            from "admin_notifications" n
            where "audience" = 'admin_user'
              and "target_admin_user_id" = ?
              and "archived_at" is null
+             ${present}
         )
         update "admin_notifications" n
            set "archived_at" = now()
@@ -422,7 +565,7 @@ export class AdminNotificationService {
          where n."id" = ranked."id"
            and ranked."rn" > ?;
       `,
-        [targetAdminUserId, this.maxUnreadPerAudience],
+        [targetAdminUserId, ...presentParams, this.maxUnreadPerAudience],
       );
     }
   }
@@ -450,6 +593,26 @@ export class AdminNotificationService {
       return null;
     }
   }
+}
+
+/**
+ * A writer's module id, or a refusal (`specs/212-staff-announcements/` R-7) —
+ * the shape and length of a message scope, since both are module ids.
+ */
+/** A subject method's required `sourceModuleId`, or a refusal (212 review F2). */
+function requireSourceModuleId(method: string, value: string | null | undefined): string {
+  if (typeof value !== 'string' || value.length > MESSAGE_SCOPE_MAX_LENGTH || !MESSAGE_SCOPE_RE.test(value)) {
+    throw new Error(`AdminNotificationService.${method}: sourceModuleId is required and must be a module id.`);
+  }
+  return value;
+}
+
+function normalizeSourceModuleId(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || value.length > MESSAGE_SCOPE_MAX_LENGTH || !MESSAGE_SCOPE_RE.test(value)) {
+    throw new Error('AdminNotificationService.record: sourceModuleId must be a module id.');
+  }
+  return value;
 }
 
 /** A bundle namespace: a module id (`crm`, `_i18n`, `product_feeds`) or `core`. */

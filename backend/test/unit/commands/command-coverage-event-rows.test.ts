@@ -43,11 +43,10 @@ const DRAINED = [
 
 /**
  * What stays on the ledger in these files: the lifecycle operations, for the
- * rows of their own writes, and the confirmation of a password reset, which
- * is drained separately.
+ * rows of their own writes. The confirmation of a password reset left it as
+ * the `customer_account.password_reset` Command.
  */
 const STILL_LEDGERED = [
-  `${PASSWORD_RESET}:confirmReset`,
   `${ORCHESTRATOR}:disable`,
   `${ORCHESTRATOR}:enable`,
   `${ORCHESTRATOR}:install`,

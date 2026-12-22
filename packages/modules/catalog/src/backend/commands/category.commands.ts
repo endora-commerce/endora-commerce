@@ -96,21 +96,66 @@ async function assertParentExists(em: EntityManager, parentId: string): Promise<
   }
 }
 
-/** Moving a category MUST NOT create a cycle: walk up the new parent's chain. */
-async function assertNoCycle(em: EntityManager, movedId: string, newParentId: string): Promise<void> {
+/**
+ * The advisory lock every write that moves an existing category under a parent
+ * takes first (issue #1999): `category.update` with a parent, and the
+ * categories import. One key for the whole tree, so two moves cannot each pass
+ * {@link assertNoCycle} against a tree the other is changing — A under B and B
+ * under A at once. The second waits for the first to commit, then walks the
+ * committed tree and is refused `409 CATEGORY_MOVE_CYCLE`. Held to the end of
+ * the transaction. A create needs none: a new category has no descendants, so
+ * its parent cannot be one.
+ *
+ * There is no depth limit on a write; the reads cap the depth they walk
+ * (`ancestorsOf`).
+ */
+export const CATEGORY_TREE_LOCK_KEY = 'catalog.category-tree';
+
+/** Takes {@link CATEGORY_TREE_LOCK_KEY}; must run inside the write's transaction. */
+export async function lockCategoryTree(em: EntityManager): Promise<void> {
+  await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [CATEGORY_TREE_LOCK_KEY]);
+}
+
+/**
+ * Whether putting `movedId` under `newParentId` closes a cycle: walks up the
+ * new parent's chain through `parentOf` and answers `true` on meeting
+ * `movedId` (the parent itself included, so a category named as its own
+ * parent is one). A loop the walk meets that does not pass `movedId` — one
+ * already in the tree — ends the walk rather than spinning on it.
+ *
+ * The one walk behind `CATEGORY_MOVE_CYCLE`: a move reads each parent from the
+ * database ({@link assertNoCycle}); the categories import reads them from the
+ * tree as its whole file leaves it (issue #2657).
+ */
+export async function closesCategoryCycle(
+  movedId: string,
+  newParentId: string,
+  parentOf: (id: string) => string | null | Promise<string | null>,
+): Promise<boolean> {
   let cursor: string | null = newParentId;
   const seen = new Set<string>();
   while (cursor) {
-    if (cursor === movedId) {
-      throw new HttpError(409, ERROR_CODES.CATEGORY_MOVE_CYCLE, 'Cannot move category beneath one of its descendants.', {
-        categoryId: movedId,
-        parentCategoryId: newParentId,
-      });
-    }
-    if (seen.has(cursor)) break; // defensive guard against pre-existing cycles
+    if (cursor === movedId) return true;
+    if (seen.has(cursor)) return false; // defensive guard against pre-existing cycles
     seen.add(cursor);
-    const parent: Category | null = await em.findOne(Category, { id: cursor });
-    cursor = parent?.parentCategoryId ?? null;
+    cursor = await parentOf(cursor);
+  }
+  return false;
+}
+
+/**
+ * Moving a category MUST NOT create a cycle: walk up the new parent's chain.
+ * The caller holds {@link lockCategoryTree}, so no other move changes the chain
+ * during the walk.
+ */
+async function assertNoCycle(em: EntityManager, movedId: string, newParentId: string): Promise<void> {
+  const parentOf = async (id: string): Promise<string | null> =>
+    (await em.findOne(Category, { id }))?.parentCategoryId ?? null;
+  if (await closesCategoryCycle(movedId, newParentId, parentOf)) {
+    throw new HttpError(409, ERROR_CODES.CATEGORY_MOVE_CYCLE, 'Cannot move category beneath one of its descendants.', {
+      categoryId: movedId,
+      parentCategoryId: newParentId,
+    });
   }
 }
 
@@ -219,6 +264,9 @@ export function makeUpdateCategoryCommand(
     objectType: 'category',
     objectId: id,
     run: async ({ em }) => {
+      // Before anything is read: the walk below must see the tree as the last
+      // move committed it.
+      if (patch.parentCategoryId) await lockCategoryTree(em);
       const cat = await loadLiveCategory(em, id);
       const before = {
         name: cat.name,

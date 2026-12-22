@@ -916,10 +916,58 @@ export type ProductStockFilter = z.infer<typeof productStockFilterSchema>;
  *   MODULE_DISABLED` while `inventory` is off, never ignored; the list answers
  *   `stockFilterAvailable: false` beside its page so a client does not offer it.
  */
+/** `specs/208-quote-line-editing/` R-8 — at most this many attribute keys per admin list request. */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_KEYS_MAX = 10;
+/** At most this many values for one attribute key. */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_VALUES_MAX = 20;
+/** At most this many values across every key of one request (S8). */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX = 50;
+
+/**
+ * `specs/208-quote-line-editing/` R-8 (Q-10, Q-12) — the admin list's attribute filter, as one entry per
+ * attribute key: OR within an entry's `values`, AND across entries and with every other filter.
+ *
+ * The key must name an attribute with `isFilterable = true` (else `400 FILTER_NOT_ALLOWED`, path
+ * `filter[attr.<key>]`) and each value must fit the attribute's type (a number parses, a boolean is
+ * `true`/`false`, a select or multiselect value is one of its options; else `400 VALIDATION_FAILED`).
+ * An attribute with `isVariantAxis = true` is matched on the product's live variants, every such key on
+ * one and the same variant; any other on the product's own values.
+ *
+ * On `GET /api/v1/admin/catalog/products` it is sent as repeatable `filter[attr.<key>]=<value>` query
+ * parameters; in the `resolve-ids` body as this list. A list rather than a record, so a key such as
+ * `__proto__` is refused by name instead of being dropped by an object parse — an ignored filter would
+ * hand "select all matching" more products than the list shows.
+ */
+export const adminProductAttributeFiltersSchema = z
+  .array(
+    z
+      .object({
+        key: z.string().min(1).max(200),
+        values: z.array(z.string().min(1).max(200)).min(1).max(ADMIN_PRODUCT_ATTRIBUTE_FILTER_VALUES_MAX),
+      })
+      .strict(),
+  )
+  .max(ADMIN_PRODUCT_ATTRIBUTE_FILTER_KEYS_MAX)
+  .superRefine((entries, ctx) => {
+    const seen = new Set<string>();
+    let terms = 0;
+    entries.forEach((entry, i) => {
+      if (seen.has(entry.key)) ctx.addIssue({ code: 'custom', path: [i, 'key'], message: 'Each attribute key may be named once.' });
+      seen.add(entry.key);
+      terms += entry.values.length;
+    });
+    if (terms > ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX) {
+      ctx.addIssue({ code: 'custom', path: [], message: `At most ${ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX} attribute values per request.` });
+    }
+  });
+export type AdminProductAttributeFilters = z.infer<typeof adminProductAttributeFiltersSchema>;
+
 export const adminProductListFiltersSchema = z.object({
   categoryId: uuidSchema.optional(),
   salesChannelId: uuidSchema.optional(),
   stock: productStockFilterSchema.optional(),
+  /** Spec 208 — {@link adminProductAttributeFiltersSchema}. */
+  attributeFilters: adminProductAttributeFiltersSchema.optional(),
 });
 export type AdminProductListFilters = z.infer<typeof adminProductListFiltersSchema>;
 
@@ -1797,9 +1845,9 @@ export type ProductListQuery = z.infer<typeof productListQuerySchema>;
  * care, and a control that offers an ordering the API refuses is a worse defect
  * than no control.
  *
- * It is **not** on the filter-definitions endpoint, which is anonymous and
- * shared (FR-010): a per-viewer answer may not travel on a response whose cache
- * key omits the viewer.
+ * It is **not** on the filter-definitions endpoint, which is shared for
+ * anonymous callers (FR-010): a per-viewer answer may not travel on a response
+ * whose cache key omits the viewer.
  */
 export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */
@@ -2115,11 +2163,23 @@ export type ReorderPackagingUnitsRequest = z.infer<typeof reorderPackagingUnitsR
 export const productLinkKindSchema = z.enum(['related', 'up_sell', 'cross_sell']);
 export type ProductLinkKind = z.infer<typeof productLinkKindSchema>;
 
+/**
+ * `specs/208-quote-line-editing/` R-5 — every stored link kind, as the admin HTTP surface reads and
+ * writes it: the three public kinds plus `accessory`, which is admin-only (it drives quote accessory
+ * suggestions) and never reaches a storefront, API-key or port read (FR-035).
+ *
+ * Deliberately a second schema, not a fourth member of {@link productLinkKindSchema}: that set sits in
+ * read positions of published ports (`CatalogProductLinkRow.kind`), where a new member is a break.
+ * Use this one in admin HTTP schemas only.
+ */
+export const adminProductLinkKindSchema = z.enum(['related', 'up_sell', 'cross_sell', 'accessory']);
+export type AdminProductLinkKind = z.infer<typeof adminProductLinkKindSchema>;
+
 export const productLinkSchema = z.object({
   id: uuidSchema,
   sourceProductId: uuidSchema,
   targetProductId: uuidSchema,
-  kind: productLinkKindSchema,
+  kind: adminProductLinkKindSchema,
   position: z.number().int().nonnegative(),
 });
 export type ProductLink = z.infer<typeof productLinkSchema>;
@@ -2135,7 +2195,7 @@ export const bulkCreateLinksRequestSchema = z.object({
     .array(
       z.object({
         targetProductId: canonicalUuidSchema,
-        kind: productLinkKindSchema,
+        kind: adminProductLinkKindSchema,
         position: z.number().int().nonnegative().optional(),
       }),
     )
@@ -2640,6 +2700,18 @@ export interface CatalogProductLinkRow {
 }
 
 /**
+ * `specs/208-quote-line-editing/` R-5 — an admin-only accessory link
+ * ({@link CatalogProductReadPort.listAccessoryLinksBySourceIds}). It carries no `kind`: every row is an
+ * accessory, and the public {@link ProductLinkKind} stays closed.
+ */
+export interface CatalogAccessoryLinkRow {
+  id: string;
+  sourceProductId: string;
+  targetProductId: string;
+  position: number;
+}
+
+/**
  * A product as pricing resolves it ({@link CatalogProductReadPort.listPricingRefs}):
  * the id, and the attribute values an attribute row of a price book matches.
  */
@@ -2774,11 +2846,26 @@ export interface CatalogProductReadPort {
    */
   listPackagingUnitsByProductIds(productIds: readonly string[]): Promise<CatalogPackagingUnitRecord[]>;
 
-  /** Links out of the given products, optionally narrowed to one kind. */
+  /**
+   * Links out of the given products, optionally narrowed to one kind. Only the public kinds
+   * (`related`, `up_sell`, `cross_sell`): an admin-only `accessory` link is never returned
+   * (`specs/208-quote-line-editing/` FR-035) — read those through {@link listAccessoryLinksBySourceIds}.
+   */
   listLinksBySourceIds(
     sourceProductIds: readonly string[],
     kind?: ProductLinkKind,
   ): Promise<CatalogProductLinkRow[]>;
+
+  /**
+   * `specs/208-quote-line-editing/` R-5 — the admin-only `accessory` links out of the given products,
+   * ordered by `position`, then id. Unknown ids contribute nothing. The target's status, archive and
+   * deletion are not consulted: the caller filters the targets it reads.
+   *
+   * **No policy, like every method of this port: it answers for any id.** Callers MUST pass only
+   * product ids they have already vetted (an administrator's visible products, or lines of a document
+   * the caller owns). Accessory links are admin data: never surface them to a buyer.
+   */
+  listAccessoryLinksBySourceIds(sourceProductIds: readonly string[]): Promise<CatalogAccessoryLinkRow[]>;
 
   /**
    * Attribute-value overrides for the given products — every channel's, or
@@ -3507,7 +3594,7 @@ export type CatalogProductCreateInput = Omit<CreateProductRequest, 'extensions'>
  * product's editor version (`products.scope_version`, which the admin `PATCH`
  * takes as `version`); `update` and `setCustomFieldValues` honour it, and a
  * product that has moved on is refused `409 VERSION_CONFLICT`. Every other
- * method ignores it. `source` is recorded on the audit entry beside the actor;
+ * method ignores it. `source` is recorded as the audit entry's `callerSource`, beside the actor;
  * a code outside `aggregateCommandSourceSchema` is refused
  * `422 VALIDATION_FAILED` before anything is read or written. `extensions`
  * reach the method's Command: `create`, `update`, `setCustomFieldValues` and
@@ -3761,7 +3848,9 @@ export type CategoryDeletedEvent = z.infer<typeof categoryDeletedEventSchema>;
  *
  * **Options** ({@link AggregateCommandOptions}): `expectedVersion` is
  * **ignored** — a category has no `version` column and no admin route checks
- * one. `source` is recorded on the audit entry beside the actor; a code
+ * one — but a value that is not a non-negative integer is refused
+ * `422 VALIDATION_FAILED` before anything is read or written, as
+ * {@link CatalogProductCommandPort} refuses it. `source` is recorded as the audit entry's `callerSource`, beside the actor; a code
  * outside `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED`
  * before anything is read or written. `extensions` reaches the command hooks
  * of the action; no category action is declared hookable, so today every key
@@ -3792,7 +3881,8 @@ export interface CatalogCategoryCommandPort {
   /**
    * `category.update` — the admin `PATCH`; an absent key is left as it is.
    * `customFieldValues` is a patch merged over the stored bag and validated
-   * with the administrator's rules, as in the admin editor. A slug in the
+   * with the administrator's rules, as in the admin editor; a key whose value
+   * is `undefined` counts as absent, and `null` clears the field. A slug in the
    * input must pass the admin schema's kebab-case pattern.
    */
   update(id: string, input: UpdateCategoryInput, options?: AggregateCommandOptions): Promise<CatalogCategoryRecord>;
@@ -3824,7 +3914,9 @@ export interface CatalogCategoryCommandPort {
    * `category.inventory_thresholds.set` — the category's three inventory
    * display-band thresholds, as `inventory`'s threshold admin sets them
    * (research R-20.3). An absent key is left alone and `null` clears the
-   * override; a patch that changes nothing writes and records nothing. Emits
+   * override; a patch that changes nothing writes and records nothing. A value
+   * is an integer or an integer written as a string (`"5"`); a key other than
+   * the three is ignored; a non-integer is refused `422 VALIDATION_FAILED`. Emits
    * no event: no product document carries the thresholds.
    */
   setInventoryThresholds(
@@ -3987,6 +4079,27 @@ export interface CatalogGalleryPort {
     channelId: string | null,
     languageCode?: string | null,
   ): Promise<Map<string, CatalogBaseImage | null>>;
+  /**
+   * `specs/208-quote-line-editing/` (R-7) — the admin/listing thumbnail of each
+   * of a batch of products: the gallery's `thumbnail`, else its `base_image`,
+   * else its first item by position, else the first legacy `product_assets` row
+   * by position (the chain the catalogue's own listings use). Unlike
+   * {@link baseImageUrls} it falls back.
+   *
+   * The returned map holds **one entry per requested id**, as
+   * {@link baseImageUrls}: `null` where the product has no image or is gone.
+   * `channelId` and `languageCode` as {@link listForProducts}: an item hidden at
+   * that scope is never a candidate; `null` answers the global gallery.
+   *
+   * **No policy.** It answers for any id, whatever the caller may see, so a
+   * caller passes vetted ids only — never ids straight from a request body
+   * without its own visibility check.
+   */
+  primaryImageUrls(
+    productIds: readonly string[],
+    channelId: string | null,
+    languageCode?: string | null,
+  ): Promise<Map<string, string | null>>;
   create(
     productId: string,
     req: CreateGalleryItemRequest,

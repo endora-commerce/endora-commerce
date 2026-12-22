@@ -12,6 +12,7 @@ import {
   type OrganizationMergeRecord,
   type OrganizationMergeRecordResponse,
   type OrganizationMergeView,
+  type MergeViewer,
 } from '@endora-commerce/contracts';
 import { actorFromContext } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -61,8 +62,20 @@ export async function registerOrganizationMergeRoutes(
   app: FastifyInstance,
   deps: OrganizationMergeRoutesDeps,
 ): Promise<void> {
-  const views = (records: readonly OrganizationMergeRecord[]): Promise<OrganizationMergeView[]> =>
-    organizationMergeViews(records, { organizationNames: deps.organizationNames, adminNames: deps.adminNames });
+  /**
+   * Issue #2071 — the administrator a preview or a merge record is answered for, from the
+   * request's own actor (never the body). Absent outside an admin request.
+   */
+  const viewer = (): MergeViewer | undefined => {
+    const context = getTenantContext();
+    const adminUserId = context === undefined ? null : actorFromContext(context).actorAdminUserId;
+    return adminUserId ? { adminUserId } : undefined;
+  };
+  const views = async (records: readonly OrganizationMergeRecord[]): Promise<OrganizationMergeView[]> =>
+    organizationMergeViews(await deps.merges().forViewer(records, viewer()), {
+      organizationNames: deps.organizationNames,
+      adminNames: deps.adminNames,
+    });
   const view = async (record: OrganizationMergeRecord): Promise<OrganizationMergeView> => (await views([record]))[0]!;
 
   const survivorInReach = organizationInReach({ emFactory: deps.emFactory, salesRepScope: deps.salesRepScope, param: 'id' });
@@ -98,7 +111,8 @@ export async function registerOrganizationMergeRoutes(
     async (request): Promise<OrganizationMergePreviewResponse> => {
       const { loserId } = organizationMergePreviewBodySchema.parse(request.body);
       await assertLoser(request, loserId);
-      const preview = await deps.merges().preview(request.params.id, loserId);
+      const asked = viewer();
+      const preview = await deps.merges().preview(request.params.id, loserId, asked !== undefined ? { viewer: asked } : {});
       // T107 — per offered field, whether this administrator may change it, as
       // the start's field-rule check would answer; never the control. #2169 —
       // and the e-mail union's, when it changes the survivor's recipients.
@@ -117,8 +131,10 @@ export async function registerOrganizationMergeRoutes(
     async (request, reply): Promise<OrganizationMergeRecordResponse> => {
       const body = organizationMergeStartBodySchema.parse(request.body);
       await assertLoser(request, body.loserId);
+      const starter = viewer();
       const record = await deps.merges().start(request.params.id, {
         loserId: body.loserId,
+        ...(starter !== undefined ? { viewer: starter } : {}),
         ...(body.fieldChoices ? { fieldChoices: body.fieldChoices } : {}),
         ...(body.customFieldChoices ? { customFieldChoices: body.customFieldChoices } : {}),
         ...(body.acknowledgeIrreversible !== undefined ? { acknowledgeIrreversible: body.acknowledgeIrreversible } : {}),

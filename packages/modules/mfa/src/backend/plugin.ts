@@ -228,7 +228,7 @@ export function mfaModule(options: MfaModuleOptions): {
   );
 
   const enrolmentService = cipher
-    ? new MfaEnrolmentService(options.emFactory, cipher, options.auditLogService)
+    ? new MfaEnrolmentService(options.emFactory, cipher, options.commandBus)
     : null;
 
   const verifySecondFactor = enrolmentService
@@ -302,19 +302,16 @@ export function mfaModule(options: MfaModuleOptions): {
     await registerMfaSelfServiceRoutes(app, {
       pathPrefix: '/api/v1/account/mfa',
       subjectType: 'customer',
-      auditObjectType: 'customer_account',
       sessionCookieName: SESSION_COOKIE_NAME,
       withdrawFactorGrants,
       requireGuard: options.requireCustomer,
       resolveSubjectId: (req) => options.resolveCustomerActor(req).customerAccountId,
       resolveOrganizationId: (req) => options.resolveCustomerActor(req).organizationId,
       isOnBehalf: isCustomerSessionOnBehalf,
-      emFactory: options.emFactory,
       enrolmentService,
       verifySecondFactor,
       policyResolver,
       socialLinkService,
-      auditLogService: options.auditLogService,
       resolveAccountEmail: options.resolveAccountEmail,
       verifyAccountPassword: options.verifyAccountPassword,
     });
@@ -336,7 +333,7 @@ export function mfaModule(options: MfaModuleOptions): {
       const socialIdentityService = new SocialIdentityService(
         options.emFactory,
         options.socialAccountResolvers,
-        options.auditLogService,
+        options.commandBus,
         options.customerChannelAccess,
       );
       await registerMfaOAuthRoutes(app, {
@@ -381,25 +378,20 @@ export function mfaModule(options: MfaModuleOptions): {
       await registerMfaSelfServiceRoutes(app, {
         pathPrefix: '/api/v1/admin/account/mfa',
         subjectType: 'admin',
-        auditObjectType: 'admin_user',
         sessionCookieName: ADMIN_SESSION_COOKIE_NAME,
         withdrawFactorGrants,
         requireGuard: requireAdmin(),
         resolveSubjectId: (req) => resolveAdminActor(req).adminUserId,
-        emFactory: options.emFactory,
         enrolmentService,
         verifySecondFactor,
         policyResolver,
         socialLinkService,
-        auditLogService: options.auditLogService,
         resolveAccountEmail: options.resolveAccountEmail,
         verifyAccountPassword: options.verifyAccountPassword,
       });
       await registerMfaAdminRoutes(app, {
         enrolmentService,
-        auditLogService: options.auditLogService,
         requireAdmin,
-        resolveAdminActor,
         withdrawFactorGrants,
         resolveOrganizationCustomerIds: options.resolveOrganizationCustomerIds,
         resolveCustomerOrganization: options.resolveCustomerOrganization,

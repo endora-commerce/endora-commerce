@@ -1392,7 +1392,7 @@ export interface CustomerAccountLifecycleWritePort {
  *
  * **Options** ({@link AggregateCommandOptions}): an account has no `version`
  * column, so `expectedVersion` is ignored by every method. `source` is
- * recorded on the audit entry beside the actor; a code outside
+ * recorded as the audit entry's `callerSource`, beside the actor; a code outside
  * `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED` before
  * anything is read or written. `extensions` reaches the command hooks of the
  * action; a key no present hook module claims is refused
@@ -1550,7 +1550,8 @@ export interface CustomerAccountCommandPort {
    * `customer_account.set_preferred_language` — overwrites the stored value
    * with `language`, a BCP-47 tag the caller has checked against the sales
    * channel it means and passes in that channel's spelling; stored as given.
-   * The entry names the field and `source`, never the tag. Refusals:
+   * The entry names the field and its own `source`, `null` for this method,
+   * never the tag; the caller's code is the entry's `callerSource` (issue #2672). Refusals:
    * `404 NOT_FOUND`.
    */
   setPreferredLanguage(

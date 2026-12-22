@@ -256,7 +256,7 @@ export function ProductBasePrices({ productId, saveSession }: ProductBasePricesP
   const t = useTranslation('price_lists');
   const api = usePriceBooksApi();
   const { language: adminLanguage } = useTranslationContext();
-  const language: PriceCellLanguage = adminLanguage === 'pl' ? 'pl' : 'en';
+  const language: PriceCellLanguage = adminLanguage;
   const { hasPermission } = useAuth();
   const id = useId();
   const mayReadCatalog = hasPermission('catalog:read');

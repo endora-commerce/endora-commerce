@@ -1,7 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import {
-  supportedLanguageOf,
   TaskTimeZoneSchema,
   type AdminI18nTranslatePort,
   type AdminNotificationRecordPort,
@@ -480,10 +479,10 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<AdminSearchProviderRegistryPort>(ctx, 'adminSearchProviderRegistry').register(
       createTaskAdminSearchProvider({
         search: (query) => ctx.cradle<TasksCradle>().tasksTaskService.searchForAdmin(query),
-        // The workflow names its statuses in the shipped languages; any other
-        // enabled admin language (spec 206) reads the English name.
-        statusLabel: (code, language) =>
-          ctx.cradle<TasksCradle>().tasksTaskService.statusLabel(code, supportedLanguageOf(language)),
+        // The reader's translation language, passed through: the status name
+        // is operator text and follows `pickOperatorText` in any enabled
+        // language (#2557), not only the shipped two.
+        statusLabel: (code, language) => ctx.cradle<TasksCradle>().tasksTaskService.statusLabel(code, language),
       }),
     );
   });
@@ -756,12 +755,11 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     // Issue #505 — due dates and relative reminders re-derived once the zone has changed.
     tasksTimeZoneRederiveService: ctx
-      .asFunction(({ emFactory, commandBus, auditLogService }: TasksCradle) => {
+      .asFunction(({ emFactory, commandBus }: TasksCradle) => {
         const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
         return new TaskTimeZoneRederiveService({
           emFactory,
           commandBus,
-          auditLog: auditLogService,
           timeZone: () => settings.get('tasks.time_zone', null, TaskTimeZoneSchema.shape.timeZone),
         });
       })

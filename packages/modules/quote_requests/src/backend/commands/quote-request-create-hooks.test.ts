@@ -277,9 +277,9 @@ describe('quote_request.create — the buyer’s create-and-submit (issue #1906)
 
     expect(rfq.assignedAdminUserId).toBe(REP_ID);
     expect(h.deps.assigneeEligibility).toHaveBeenCalledWith(REP_ID, ORG_ID);
-    expect(h.world.audits.map((entry) => [entry['action'], entry['stateBefore'], entry['stateAfter']])).toEqual([
-      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: REP_ID, source: HOOK_MODULE }],
-      ['quote_request.create', null, { status: 'Pending', itemCount: 2, salesChannelId: CHANNEL_ID }],
+    expect(h.world.audits.map((entry) => [entry['action'], entry['stateBefore'], entry['stateAfter'], entry['callerSource'] ?? null])).toEqual([
+      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: REP_ID }, HOOK_MODULE],
+      ['quote_request.create', null, { status: 'Pending', itemCount: 2, salesChannelId: CHANNEL_ID }, null],
     ]);
     // Recorded once without an assignee, then the operators' side again, for the assignee.
     expect(h.world.notifications).toEqual([
@@ -432,9 +432,9 @@ describe('quote_request.resubmit — the buyer’s submit-again (issue #1906)', 
     const rfq = await h.resubmit();
     expect(seen).toEqual([SOURCE_ID]);
     expect(rfq.assignedAdminUserId).toBe(REP_ID);
-    expect(h.world.audits.map((entry) => [entry['action'], entry['stateAfter']])).toEqual([
-      ['quote_request.assign', { assignedAdminUserId: REP_ID, source: HOOK_MODULE }],
-      ['quote_request.resubmit', { status: 'Pending', itemCount: 2, salesChannelId: CHANNEL_ID }],
+    expect(h.world.audits.map((entry) => [entry['action'], entry['stateAfter'], entry['callerSource'] ?? null])).toEqual([
+      ['quote_request.assign', { assignedAdminUserId: REP_ID }, HOOK_MODULE],
+      ['quote_request.resubmit', { status: 'Pending', itemCount: 2, salesChannelId: CHANNEL_ID }, null],
     ]);
     expect(h.world.notifications).toEqual([
       { kind: 'record', assignee: null, change: 'resubmitted' },

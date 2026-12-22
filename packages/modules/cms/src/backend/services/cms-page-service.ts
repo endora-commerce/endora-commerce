@@ -319,7 +319,7 @@ export class CmsPageService {
     }
     // R19D: the computed paths too — a nested page is cached under its path.
     const { addresses } = await this.addressSnapshot(em, ids);
-    await this.invalidateForSlugs([...slugs, ...addresses]);
+    await this.invalidateForSlugs([...slugs, ...addresses], { pageIds: ids });
   }
 
   /** Every slug a page is served under — its own and each channel's. */
@@ -445,7 +445,14 @@ export class CmsPageService {
     return rows.map((row) => row.slug);
   }
 
-  private async invalidateForSlugs(slugs: Iterable<string>, options: { addressesMoved?: boolean } = {}): Promise<void> {
+  /**
+   * `pageIds` (213 T089a): the pages the write wrote and the descendants whose
+   * address it can move — what the URL address source reconciles.
+   */
+  private async invalidateForSlugs(
+    slugs: Iterable<string>,
+    options: { addressesMoved?: boolean; pageIds: Iterable<string> },
+  ): Promise<void> {
     await this.invalidator?.pagesChanged(slugs, options);
   }
 
@@ -646,7 +653,7 @@ export class CmsPageService {
       },
     });
 
-    await this.invalidateForSlugs(createdAddresses);
+    await this.invalidateForSlugs(createdAddresses, { pageIds: [id] });
     return this.get(id);
   }
 
@@ -780,7 +787,7 @@ export class CmsPageService {
       },
     });
 
-    await this.invalidateForSlugs(createdAddresses);
+    await this.invalidateForSlugs(createdAddresses, { pageIds: [id] });
     return this.get(id);
   }
 
@@ -824,6 +831,8 @@ export class CmsPageService {
     }
     const translations = input.translations !== undefined ? normalizeTranslations(input.translations) : undefined;
     const slugsToInvalidate = new Set<string>();
+    // The page and its descendants: a slug, a parent or the parent-path option moves them all.
+    let writtenIds: ReadonlySet<string> = new Set([id]);
     let addressesMoved = false;
     await this.commandBus.run<void>({
       action: 'cms_page.update',
@@ -869,6 +878,7 @@ export class CmsPageService {
         // page's or a language's — is in the descendants' trails, and they are
         // cached under their language addresses as well as their slugs.
         const subtree = new Set([id, ...(await this.descendantIds(id, tx))]);
+        writtenIds = subtree;
         const pathsBefore = await this.addressSnapshot(tx, subtree);
 
         const meta = input.meta !== undefined ? this.splitMeta(input.meta ?? null) : null;
@@ -929,7 +939,7 @@ export class CmsPageService {
       },
     });
 
-    await this.invalidateForSlugs(slugsToInvalidate, { addressesMoved });
+    await this.invalidateForSlugs(slugsToInvalidate, { addressesMoved, pageIds: writtenIds });
     return this.get(id);
   }
 
@@ -1011,6 +1021,8 @@ export class CmsPageService {
     // the slugs cascade with it. Invalidated after the commit, so a storefront
     // read racing the delete cannot re-cache a page that is about to be gone.
     let slugs: string[] = [];
+    // Read before the row goes: its children lose their parent, and with it their address.
+    let deletedIds: string[] = [id];
     let movedOnDelete = false;
     await this.commandBus.run<void>({
       action: 'cms_page.delete',
@@ -1026,14 +1038,15 @@ export class CmsPageService {
         // so their trails change with it.
         slugs = [...(await this.slugsOf(id, em)), ...(await this.descendantSlugs(id, em))];
         // R19D: and the paths, which move for every nested descendant.
-        const snapshot = await this.addressSnapshot(em, new Set([id, ...(await this.descendantIds(id, em))]));
+        deletedIds = [id, ...(await this.descendantIds(id, em))];
+        const snapshot = await this.addressSnapshot(em, new Set(deletedIds));
         slugs.push(...snapshot.addresses);
         movedOnDelete = snapshot.nested;
         await em.execute('delete from cms_pages where id = ?', [id]);
         return { result: undefined, before, after: null };
       },
     });
-    await this.invalidateForSlugs(slugs, { addressesMoved: movedOnDelete });
+    await this.invalidateForSlugs(slugs, { addressesMoved: movedOnDelete, pageIds: deletedIds });
   }
 
   private async transition(

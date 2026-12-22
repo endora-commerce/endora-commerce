@@ -1,5 +1,5 @@
 import { StrictMode, type ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ScopeRef, ScopedFieldView, ScopedWriteOp } from '@endora-commerce/contracts';
@@ -97,6 +97,21 @@ function wrap(
   );
 }
 
+/**
+ * The section's chunk, loaded before any test waits on the DOM (issue #1416).
+ *
+ * `AdminZone` renders a contribution through `React.lazy` with a `null` fallback, so until the
+ * chunk arrives the body is an empty `<div />`. Under vitest that chunk is vite-node transforming
+ * the section's module graph on demand, a cost the browser does not have; on a loaded runner it
+ * took longer than the first test's whole `findBy*` budget, which then failed on an empty body.
+ * Awaiting the contribution's own factory puts the module in the cache the lazy component
+ * imports from, so every wait below covers the section's render and its read, and nothing else.
+ */
+beforeAll(async () => {
+  const zones = (seo.contributions.zones ?? []).filter((z) => z.zone === 'product.editor.seo');
+  await Promise.all(zones.map((z) => z.component()));
+});
+
 beforeEach(() => {
   get.mockReset();
   get.mockResolvedValue(READ);
@@ -112,8 +127,7 @@ describe('ProductSeoSection (feature 174, US10)', () => {
 
   it('#1 reads the SEO fields at the editor scope and shows each with its source', async () => {
     render(wrap());
-    // The lazy zone import is paid here, so the first query waits longer than the default 1 s.
-    const title = await screen.findByLabelText(seoEn['productSeo.field.title'], {}, { timeout: 14_000 });
+    const title = await screen.findByLabelText(seoEn['productSeo.field.title']);
     expect(get).toHaveBeenCalledWith(`/api/v1/admin/seo/meta/product/${PRODUCT_ID}?channelId=${CH}&languageCode=pl-PL`);
     expect(title).toHaveValue('Wiertarka | Sklep');
     // An own value is marked by the "Overridden" badge; no "Set at this scope" line repeats it (#1508).
@@ -123,8 +137,7 @@ describe('ProductSeoSection (feature 174, US10)', () => {
       expect.stringContaining('Derived drill description'),
     );
     expect(screen.queryByRole('link')).toBeNull();
-    // The first case pays the lazy zone / editor import; under a loaded runner that exceeds 5 s.
-  }, 15_000);
+  });
 
   it('reads again when the host\'s version moves (a Save or a copy), not on every render', async () => {
     const view = render(wrap({ version: '1' }));

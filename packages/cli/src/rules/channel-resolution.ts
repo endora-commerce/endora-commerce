@@ -230,6 +230,28 @@ function isSentHeaderName(node: ts.Node): boolean {
 }
 
 /**
+ * Naming the header in a response's `Vary` is not reading it.
+ *
+ * A route whose answer differs per request channel says so to every cache in
+ * between — `reply.header('Vary', 'X-Sales-Channel')`, the storefront redirect
+ * map (`specs/213-url-redirects/`). The shape exempted is the literal as the
+ * **second** argument of a `.header(…)` or `.setHeader(…)` call whose first
+ * argument is the literal `Vary`, in any case. The name as the value of any
+ * other header, as a header's name, or passed to anything that is not such a
+ * method call is not exempt.
+ */
+function isVaryHeaderValue(node: ts.Node): boolean {
+  const call = node.parent;
+  if (call === undefined || !ts.isCallExpression(call)) return false;
+  if (call.arguments[1] !== node) return false;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee)) return false;
+  if (callee.name.text !== 'header' && callee.name.text !== 'setHeader') return false;
+  const name = call.arguments[0];
+  return name !== undefined && ts.isStringLiteralLike(name) && name.text.toLowerCase() === 'vary';
+}
+
+/**
  * Whether `literal` is, or is nested inside, the pattern of a destructuring
  * assignment: the left operand of `=`, or the variable of a `for…of` /
  * `for…in`.
@@ -458,7 +480,8 @@ export function analyzeSource(source: string, relPath: string): Violation[] {
       ts.isStringLiteralLike(node) &&
       CHANNEL_HEADERS.has(node.text.toLowerCase()) &&
       !isCorsHeaderDeclaration(node) &&
-      !isSentHeaderName(node)
+      !isSentHeaderName(node) &&
+      !isVaryHeaderValue(node)
     ) {
       violations.push({
         file: relPath,

@@ -1,5 +1,151 @@
 # @endora-commerce/mod-mfa
 
+## 0.116.0
+
+### Patch Changes
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 5fdf002: Two-step verification enrolment writes run as Commands, each recording one audit-log entry about the account (`customer_account` or `admin_user`, by id), committed together with the write: setting up (`mfa.setup`), activating (`mfa.enabled`), new recovery codes (`mfa.recovery_codes_regenerated`) and disabling (`mfa.disabled`), from the storefront and Admin UI account settings and from the enrolment a sign-in requires; and an administrator's reset of a customer (`mfa.reset`, with `{ affected }`). A bulk reset (`POST /api/v1/admin/mfa/reset-bulk`) is one `mfa.reset_bulk` Command running an `mfa.reset` child per account that had something to reset, so its resets and its summary entry commit together, and the sessions of the accounts reset end after that commit. The second entry the enrolment service wrote about the enrolment (`objectType: 'mfa_enrolment'`, `objectId: '<subjectType>:<subjectId>'`, actions `mfa.setup`, `mfa.activate`, `mfa.disable`, `mfa.regenerate_recovery_codes` and `mfa.reset`) is no longer recorded. The enrolment a sign-in requires now records `mfa.enabled` on the account where it recorded `mfa.activate` on the enrolment, and `mfa.setup` is recorded on the account on every surface. An entry an administrator causes now carries the request's IP address and user agent; a customer's carries neither, as before. A refused write, such as a wrong confirmation code, records nothing, as before. No entry records the secret, a code or the account's e-mail address. `MfaEnrolmentService` takes the Command Bus as its third constructor argument in place of the audit-log writer and gains `resetCustomers`; the account-settings routes no longer take `auditObjectType`, `emFactory` or `auditLogService`, and the reset routes no longer take `auditLogService` or `resolveAdminActor`. A federated sign-in writes the identity's link as a Command too, recording its one entry as before: `mfa.social_linked` on the admin user at every administrator sign-in, now with the request's IP address and user agent, and `mfa.social_account_created` on a customer account the sign-in created, beside `customer_accounts`' own `customer_account.register_social` entry and with no network details. Both entries now record the link's id, the provider, when it was linked and the names of the fields written; the administrator's also records the e-mail address the provider reported, the customer's never does. `SocialIdentityService` takes the Command Bus as its third constructor argument in place of the audit-log writer. The second sign-in step's `mfa.second_step_locked` and `mfa.recovery_code_used` entries and `mfa.admin_sessions_ended_for_requirement` are unchanged. A customer's sign-in through an identity they linked, when the provider now reports a different e-mail address, writes the new address through the `mfa.social_link_refreshed` Command, which records one entry on the customer account naming the field (`changedFields: ['email']`) and neither address, with no network details; a sign-in that only marks the link as used records nothing, as before. An administrator's sign-in already records the address change in its `mfa.social_linked` entry.
+- 7b16d0e: Two-factor audit-log entries caused by a customer no longer record an IP address: `mfa.second_step_locked` and `mfa.recovery_code_used` from the storefront's second sign-in step, and `mfa.enabled`, `mfa.recovery_codes_regenerated` and `mfa.disabled` from the customer's own account settings. Entries caused by an administrator keep the operator's address: `mfa.reset` and `mfa.reset_bulk`, and the same actions on the administrator's own sign-in and account settings. Entries recorded before the upgrade are unchanged. No migration, no setting.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

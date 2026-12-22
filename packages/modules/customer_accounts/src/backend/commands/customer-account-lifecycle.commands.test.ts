@@ -300,7 +300,9 @@ describe('customer_account.blocked / .unblocked', () => {
     await asWorker(() => h.port.block(account.id, {}, { source: 'erp.credit-hold' }));
 
     expect(account.blockedByAdminUserId).toBeNull();
-    expect(h.entries[0]).toMatchObject({ actorAdminUserId: null, stateAfter: { source: 'erp.credit-hold' } });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(h.entries[0]).toMatchObject({ actorAdminUserId: null, callerSource: 'erp.credit-hold' });
+    expect(h.entries[0]!.stateAfter).not.toHaveProperty('source');
     expect(h.ended).toEqual([account.id]);
   });
 
@@ -637,14 +639,27 @@ describe('customer_account.register_standalone', () => {
     expect(h.provisioned).toEqual([{ em: h.em, customerAccountId: record.id, ran: true }]);
     expect(record).toMatchObject({ email: 'ada@example.test', organizationId: ORG, organizationRoleId: ADMINISTRATOR });
     expect(h.em.accounts[0]).toMatchObject({ passwordHash: 'hashed:pw', preferredLanguage: 'pl-PL' });
-    expect(h.entries).toHaveLength(1);
-    expect(h.entries[0]).toMatchObject({
-      action: 'customer_account.register_standalone',
+    // Issue #2023 — the account row is written by the child
+    // `customer_account.create`, whose entry is recorded beside the root's.
+    expect(h.entries.map((entry) => entry.action).sort()).toEqual([
+      'customer_account.create',
+      'customer_account.register_standalone',
+    ]);
+    const root = h.entries.find((entry) => entry.action === 'customer_account.register_standalone');
+    const child = h.entries.find((entry) => entry.action === 'customer_account.create');
+    expect(root).toMatchObject({
       objectId: record.id,
       actorAdminUserId: null,
       stateBefore: null,
       stateAfter: { organizationRoleId: ADMINISTRATOR, emailVerified: false },
     });
+    expect(child).toMatchObject({
+      objectId: record.id,
+      actorAdminUserId: null,
+      stateBefore: null,
+      stateAfter: { organizationRoleId: ADMINISTRATOR, emailVerified: false },
+    });
+    expect(child?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
     expect(JSON.stringify(h.entries)).not.toContain('ada@example.test');
   });
 
@@ -656,7 +671,13 @@ describe('customer_account.register_standalone', () => {
     );
     expect(record.organizationId).toBe(ORG);
     // Issue #2250 — the entry names the module whose call grant was checked.
-    expect(h.entries[0]?.stateAfter).toMatchObject({ buyerSelfServiceCaller: 'customers' });
+    // The child `customer_account.create` inherits the claim and names no caller.
+    expect(h.entries.find((entry) => entry.action === 'customer_account.register_standalone')?.stateAfter).toMatchObject({
+      buyerSelfServiceCaller: 'customers',
+    });
+    expect(h.entries.find((entry) => entry.action === 'customer_account.create')?.stateAfter).not.toHaveProperty(
+      'buyerSelfServiceCaller',
+    );
     // Refused outright where no manifest lists the action: the claim did reach the Command.
     const undeclared = harness({ buyerSelfServiceActions: [] });
     await expect(
@@ -671,7 +692,7 @@ describe('customer_account.register_standalone', () => {
     const bare = harness({ buyerSelfServiceActions: [] });
     await asWorker(() => bare.port.createStandalone({ email: 'system@example.test', password: 'pw', firstName: 'S', lastName: 'Y' }));
     expect(bare.provisioned).toHaveLength(1);
-    expect(bare.entries[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
+    for (const entry of bare.entries) expect(entry.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
   });
 
   it('refuses an address already registered, provisioning nothing', async () => {

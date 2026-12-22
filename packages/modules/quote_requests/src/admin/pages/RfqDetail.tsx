@@ -46,6 +46,7 @@ import {
   StickyFormActions,
   canSplitLine,
   splitLineInto,
+  useBreadcrumbTrail,
   useConfirmDialog,
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
@@ -429,6 +430,8 @@ export function RfqDetail(): ReactNode {
     }
   });
   const rfq = resource.data;
+  // The breadcrumb names the quote request as the page title does ("…" until it has loaded).
+  useBreadcrumbTrail([{ label: rfq === null ? '' : t('rfq.detail.title', { id: rfq.businessId ?? rfq.id.slice(0, 8) }) }]);
   const reread = resource.refresh;
   // `specs/192-quote-request-draft-share/` — once the quote is shared, however the
   // screen learns it (its own share, a re-read), the Modify card starts again from
@@ -1102,8 +1105,14 @@ export function RfqDetail(): ReactNode {
                   </div>
                 )}
 
+                {/* Issue #2628 — a quote a sales rep created carries a note written to the
+                    customer, not one from them: the title follows who created the request. */}
                 {rfq.headerNote ? (
-                  <Section title={t('rfq.detail.sections.buyerNote')}>
+                  <Section
+                    title={t(
+                      rfq.createdByAdminUserId ? 'rfq.detail.sections.noteForCustomer' : 'rfq.detail.sections.buyerNote',
+                    )}
+                  >
                     <p className="text-sm">{rfq.headerNote}</p>
                   </Section>
                 ) : null}

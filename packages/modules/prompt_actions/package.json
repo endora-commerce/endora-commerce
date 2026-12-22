@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-prompt-actions",
-  "version": "0.115.0",
+  "version": "0.116.0",
   "type": "module",
   "sideEffects": false,
   "description": "Natural-language prompt mode for the admin command palette: interpret an operator instruction with an LLM, preview the plan, execute it through existing module services after explicit confirmation.",
@@ -62,6 +62,7 @@
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/llm-client": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
+    "@endora-commerce/test-kit": "workspace:*",
     "@mikro-orm/core": "^7.2.13",
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/migrations": "^7.2.13",

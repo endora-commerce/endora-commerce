@@ -411,23 +411,39 @@ export const manifest = defineModuleManifest({
  * static check script and by `src/db/configured-migrations.ts`; a static import
  * of `I18nService` would pull an ORM-dependent graph into all of them.
  *
- * A fresh `I18nService` per call is correct and not a lost cache:
- * `getMergedBundleForLanguage` revalidates against `MAX(version)` in the table
- * on every read, so the running server picks the new rows up on its next
- * request without having been the instance that wrote them.
+ * A fresh `I18nService` per call is correct and not a lost cache: the running
+ * backends do not read these rows per request, they serve a translation
+ * snapshot, and every one of them drops it on the module state change the
+ * orchestrator publishes after this pass — on a first install and on the
+ * refresh of an installed module alike (D-174, issue #2483).
+ *
+ * **The bundle refresh is all this does.** Moving operators' overrides to the
+ * keys a module renamed (FR-071) runs Commands through the Command Bus, and
+ * re-deriving override statuses (FR-041) reads the sales channels and every
+ * module's overlay sources; a platform command has no composed container to
+ * reach either (D-157.2). Both are completed by the next boot composition or
+ * `i18n:reload` (spec 206 FR-041, amended), so when a bundle changed this pass
+ * says so — on `module:install` the line reaches the command's error channel.
  */
 export const lifecycleParticipant: ModuleLifecycleParticipant<EntityManager> = {
-  async onModuleInstalled({ moduleId, manifest: installed, modulePath, em }) {
+  async onModuleInstalled({ moduleId, manifest: installed, modulePath, em, log }) {
     // The declaration belongs to the module being installed, so the decision
     // is this one's to make: a manifest with no `i18n` block ships no bundle.
     if (!installed.i18n) return;
     const { I18nService } = await import('./backend/services/i18n-service.js');
-    await new I18nService({ em: () => em }).installBundlesForModule(
+    const { changed } = await new I18nService({ em: () => em }).installBundlesForModule(
       moduleId,
       modulePath,
       installed.i18n.bundlesDir,
       em,
     );
+    if (changed.length > 0) {
+      log.info(
+        `translation bundles of "${moduleId}" changed (${changed.join(', ')}); ` +
+          `run \`i18n:reload\` to apply its key renames and re-derive override statuses now, ` +
+          `or they are applied at the next start`,
+      );
+    }
   },
   async onModuleHardUninstalled({ moduleId, em }) {
     // Unconditional, and deliberately not gated on the manifest's `i18n`

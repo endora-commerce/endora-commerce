@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import { Archive, ArchiveRestore, Info } from 'lucide-react';
-import { ApiError, apiClient, cn } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, cn, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { CategoryTreePicker, ModalDialog } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -90,8 +90,11 @@ interface SalesChannel {
   name: Record<string, string> | string;
 }
 
-function channelLabel(c: SalesChannel): string {
-  return typeof c.name === 'string' ? c.name : (c.name['en-US'] ?? c.name['pl-PL'] ?? c.code);
+/** A record's name in the admin's language (issue #2602): `useAdminName`'s answer. */
+type AdminName = ReturnType<typeof useAdminName>;
+
+function channelLabel(c: SalesChannel, adminName: AdminName): string {
+  return adminName(c.name, c.code);
 }
 
 /** A channel's languages, loaded when it is chosen: the list endpoint does not carry them. */
@@ -170,6 +173,7 @@ export function isReportedResult(r: BulkUpdateResultRow): boolean {
 
 export function ProductsBulkEditDialog(props: ProductsBulkEditDialogProps): ReactNode {
   const t = useTranslation('catalog');
+  const adminName = useAdminName();
   const {
     productIds,
     selectionScope,
@@ -434,7 +438,7 @@ export function ProductsBulkEditDialog(props: ProductsBulkEditDialogProps): Reac
       const languageCode = scopedLanguage === '' ? null : scopedLanguage;
       fields.scopedStatus = { channelId: scopedChannelId, languageCode, value: scopedValue };
       const channel = channels.find((c) => c.id === scopedChannelId);
-      scope = { channelName: channel ? channelLabel(channel) : scopedChannelId.slice(0, 8), languageCode };
+      scope = { channelName: channel ? channelLabel(channel, adminName) : scopedChannelId.slice(0, 8), languageCode };
     }
     if (touchVisibility) fields.visibility = visibility;
     if (touchChannels) {
@@ -463,6 +467,7 @@ export function ProductsBulkEditDialog(props: ProductsBulkEditDialogProps): Reac
     scopedLanguage,
     scopedValue,
     channels,
+    adminName,
     touchVisibility,
     visibility,
     touchChannels,
@@ -679,7 +684,7 @@ export function ProductsBulkEditDialog(props: ProductsBulkEditDialogProps): Reac
               />
               <ChannelChecklist
                 label={t('productsList.bulkEdit.section.salesChannels')}
-                options={channels.map((c) => ({ id: c.id, label: channelLabel(c) }))}
+                options={channels.map((c) => ({ id: c.id, label: channelLabel(c, adminName) }))}
                 selected={channelIds}
                 onChange={setChannelIds}
                 disabled={!touchChannels}
@@ -761,7 +766,7 @@ export function ProductsBulkEditDialog(props: ProductsBulkEditDialogProps): Reac
                 <option value="">{t('productsList.bulkEdit.attributeSet.none')}</option>
                 {attributeSets.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name['en-US'] ?? s.name['pl-PL'] ?? Object.values(s.name)[0] ?? s.code}
+                    {adminName(s.name, s.code)}
                   </option>
                 ))}
               </Select>
@@ -775,7 +780,7 @@ export function ProductsBulkEditDialog(props: ProductsBulkEditDialogProps): Reac
                 <div className="flex flex-col gap-2.5">
                   {attrs.map((a) => {
                     const touched = touchedAttrs.has(a.key);
-                    const label = a.label['en-US'] ?? a.labelDefault;
+                    const label = adminName(a.label, a.key, a.labelDefault);
                     return (
                       <div key={a.id} className="flex items-center gap-2.5 rounded-md bg-muted p-2.5">
                         {/* The label wraps its checkbox, so the name is a target too (Fitts). */}
@@ -936,6 +941,7 @@ interface ScopedStatusFieldsProps {
  */
 function ScopedStatusFields(props: ScopedStatusFieldsProps): ReactNode {
   const { idPrefix, t } = props;
+  const adminName = useAdminName();
   const channelId = `${idPrefix}-scoped-channel`;
   const channelErrorId = `${idPrefix}-scoped-channel-error`;
   const languageId = `${idPrefix}-scoped-language`;
@@ -963,7 +969,7 @@ function ScopedStatusFields(props: ScopedStatusFieldsProps): ReactNode {
           <option value="">{t('productsList.bulkEdit.scopedStatus.channelPlaceholder')}</option>
           {props.channels.map((c) => (
             <option key={c.id} value={c.id}>
-              {channelLabel(c)}
+              {channelLabel(c, adminName)}
             </option>
           ))}
         </Select>

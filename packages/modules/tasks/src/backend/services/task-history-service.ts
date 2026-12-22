@@ -97,6 +97,15 @@ export function withoutCustomFields(state: unknown): unknown {
  * history **leaves out** a `tasks.reminder.*` entry altogether, as the
  * reminders list leaves the reminder out — redacting its state would still
  * say that a reminder exists. Paging counts the entries the reader is shown.
+ * A relative reminder moved or removed with the due moment is such an entry
+ * too, `tasks.reminder.moved_with_due` / `.removed_with_due`, written by the
+ * Command that moved the due moment (issue #2535).
+ *
+ * Entries the time-zone pass wrote before #2535 counted the reminders it
+ * moved as `remindersMoved` on the `tasks.task.update` entry every reader is
+ * shown. The stored rows stay as they are (O-4); the history serves them
+ * without the count, and leaves out one that recorded nothing else — its due
+ * date unchanged ({@link recordsOnlyRemindersMoved}) — before paging.
  */
 const CONTEXT_KEYS = ['contextType', 'contextId', 'contextGroupId', 'contextNote'] as const;
 
@@ -121,20 +130,60 @@ function taskIdsOf(state: unknown): string[] {
  * Whether `reader` may be shown a reminder entry: they set the reminder or it
  * names them. The setter is recorded as `createdById`; an entry recording a
  * reminder being set names no setter but its actor, who set it.
+ *
+ * Both are read from the side that carries them, not from whichever side is
+ * not `null`: a removal may record an after-state holding only notes about
+ * the write — never a field of the removed reminder
+ * (`specs/conventions/audit-state.md` §8), as a port write recorded before
+ * issue #2672 did with its caller's `source` — beside the reminder in
+ * `stateBefore` (issue #1989).
  */
-function showsReminder(
+export function showsReminder(
   entry: { action: string; actorAdminUserId?: string | null; stateBefore?: unknown; stateAfter?: unknown },
   reader: string | null,
 ): boolean {
   if (!entry.action.startsWith(REMINDER_ACTION_PREFIX)) return true;
   if (reader === null) return false;
-  const state = asRecord(entry.stateAfter) ?? asRecord(entry.stateBefore);
+  const namesReminder = (record: Record<string, unknown> | null): Record<string, unknown> | null =>
+    record && ('createdById' in record || 'recipientIds' in record) ? record : null;
+  const state =
+    namesReminder(asRecord(entry.stateAfter)) ??
+    namesReminder(asRecord(entry.stateBefore)) ??
+    asRecord(entry.stateAfter) ??
+    asRecord(entry.stateBefore);
   if (!state) return false;
   const setter = typeof state['createdById'] === 'string'
     ? state['createdById']
     : entry.action === 'tasks.reminder.add' ? (entry.actorAdminUserId ?? null) : null;
   if (setter === reader) return true;
   return Array.isArray(state['recipientIds']) && state['recipientIds'].includes(reader);
+}
+
+/** The count of moved reminders a time-zone entry carried before #2535. */
+const REMINDERS_MOVED_KEY = 'remindersMoved';
+
+/** An audited state without the count of moved reminders a stored time-zone entry carries (#2535). */
+export function withoutRemindersMoved(state: unknown): unknown {
+  const record = asRecord(state);
+  if (!record || !Object.hasOwn(record, REMINDERS_MOVED_KEY)) return state;
+  const out = { ...record };
+  delete out[REMINDERS_MOVED_KEY];
+  return out;
+}
+
+/**
+ * Whether an entry is a stored time-zone `tasks.task.update` that recorded
+ * only reminders moving (#2535): its due date is the same on both sides, so
+ * the entry exists because reminders moved — reminders the reader may not be
+ * shown, and nobody can be credited with seeing. Since #2535 such a move is
+ * recorded per reminder instead, and the Command records no entry of its own.
+ */
+export function recordsOnlyRemindersMoved(entry: { action: string; stateBefore?: unknown; stateAfter?: unknown }): boolean {
+  if (entry.action !== 'tasks.task.update') return false;
+  const before = asRecord(entry.stateBefore);
+  const after = asRecord(entry.stateAfter);
+  if (!before || !after || after['reason'] !== 'time_zone_changed') return false;
+  return (before['dueOn'] ?? null) === (after['dueOn'] ?? null);
 }
 
 /** The audit keys that stand in for the values the Task's own store keeps (#470). */
@@ -216,7 +265,9 @@ export class TaskHistoryService {
       limit: AUDIT_QUERY_CAP,
     });
     const reader = actingAdminUserId();
-    const entries = read.slice(0, TASK_HISTORY_REACH).filter((entry) => showsReminder(entry, reader));
+    const entries = read
+      .slice(0, TASK_HISTORY_REACH)
+      .filter((entry) => showsReminder(entry, reader) && !recordsOnlyRemindersMoved(entry));
     const page = entries.slice(offset, offset + query.limit);
     const hasMore = entries.length > offset + query.limit;
     const truncated = !hasMore && read.length > TASK_HISTORY_REACH;
@@ -264,7 +315,8 @@ export class TaskHistoryService {
     };
     const mayReadCustomFields = page.length > 0 ? await this.deps.mayReadCustomFields() : true;
     const served = (raw: unknown): unknown => {
-      const state = mayReadCustomFields ? raw : withoutCustomFields(raw);
+      const counted = withoutRemindersMoved(raw);
+      const state = mayReadCustomFields ? counted : withoutCustomFields(counted);
       const context = contextOf(state);
       if (!context || seen.get(`${context.contextType}:${context.contextId}`)) return withoutHiddenTasks(state ?? null);
       return withoutHiddenTasks(withoutContext(state as Record<string, unknown>));

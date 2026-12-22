@@ -49,6 +49,11 @@
   "actions.openComparisons.label": "Comparisons",
   "actions.openComparisons.description": "Compare-feature audit",
   "documentTypes.comparison.label": "Product comparison",
+  "pdf.title": "Product comparison",
+  "pdf.removedProduct": "(removed product)",
+  "pdf.mode.all": "Mode: All attributes",
+  "pdf.mode.common": "Mode: Common attributes only",
+  "pdf.mode.differences": "Mode: Differences only",
   "documentTypes.comparison.description": "The PDF a buyer downloads with the PDF button on the storefront comparison page.",
   "documentTypes.comparison.variables.productCount": "Number of products",
   "documentTypes.comparison.variables.channelName": "Sales channel name",
@@ -69,5 +74,9 @@
   "settingLabels.compare.max_products.name": "Maximum products per comparison",
   "settingLabels.compare.max_products.description": "Most products a customer can place in one comparison (1–16). Default 4.",
   "module.name": "Compare products",
-  "module.description": "Customer-facing product comparison feature with shareable links and PDF export."
+  "module.description": "Customer-facing product comparison feature with shareable links and PDF export.",
+  "documentSample.productName": "Sample product {number}",
+  "documentSample.attribute.colour": "Colour",
+  "documentSample.attribute.weight": "Weight",
+  "documentSample.attribute.warranty": "Warranty"
 }

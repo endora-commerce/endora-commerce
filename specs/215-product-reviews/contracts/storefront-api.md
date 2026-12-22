@@ -1,0 +1,217 @@
+# Contract: storefront (public and customer) API
+
+Zod schemas live in `packages/contracts/src/product-reviews.ts` (Principle II) and are exported from
+the package barrel before any route uses them. Every route is registered through `ctx.routes`
+(Principle XVII: 503 `MODULE_DISABLED` while the module is off), with **no exception** (owner ruling
+S4): withdrawing a review-request consent while the module is off is served by the communication-consent
+register of `customer_accounts` (`contracts/communication-consents.md` §3), which is not this module. Every route resolves the request
+channel with `getResolvedChannel(request)` and the content language with
+`requestScopeLanguage(channel, accept-language)`; none takes a channel, language, customer or
+organisation from the body or query. JSON field names camelCase, paths kebab-case (Principle VI).
+
+## 1. Public reads (anonymous allowed; cacheable)
+
+### `GET /api/v1/product-reviews/products/:productId?page=1`
+
+Approved reviews of one product on the request channel's pool (research R-7), language rule applied
+(R-8). An unknown product, or one unavailable to this audience on this channel, answers
+`404 PRODUCT_NOT_FOUND` (catalogue's code — the domain noun is the product; the two are
+indistinguishable). An available product on a channel with `channel_enabled = false` answers `200`
+with `offered: false`, an empty summary and no reviews.
+
+```ts
+export const productReviewPublicSchema = z.object({
+  id: z.string().uuid(),
+  rating: z.number().int().min(1).max(5),
+  title: z.string().nullable(),
+  body: z.string().nullable(),
+  displayName: z.string().nullable(),          // null → render "Anonymous customer"
+  language: z.string(),
+  verification: z.enum(['order', 'source', 'none']), // FR-092: order → "Verified purchase",
+                                                      // source → "Verified purchase (previous shop)"
+  imported: z.boolean(),                              // none + imported → "Imported, not verified";
+                                                      // none + not imported → "Not verified" (review B1)
+  editedByShop: z.boolean(),                          // FR-027 redaction marker
+  createdAt: z.string().datetime(),
+  reply: z.object({ body: z.string(), repliedAt: z.string().datetime() }).nullable(),
+}).strict();
+
+export const productReviewSummarySchema = z.object({
+  reviewCount: z.number().int().nonnegative(),       // ratingCount in JSON-LD
+  textReviewCount: z.number().int().nonnegative(),   // reviewCount in JSON-LD
+  averageRating: z.number().min(0).max(5).nullable(),// one decimal; null when reviewCount = 0
+  distribution: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number()]), // 1..5
+  verifiedCount: z.number().int().nonnegative(),
+}).strict();
+// unverified_storefront_count (research R-10) is read by the backend to compute statementPolicy and
+// is not exposed.
+
+export const productReviewsPageSchema = z.object({
+  productId: z.string().uuid(),
+  offered: z.boolean(),                               // channel_enabled
+  statementPolicy: z.enum(['signed_in', 'verified_buyers']), // the weakest policy the visible reviews
+                                                      // were collected under (FR-090, research R-27):
+                                                      // verified_buyers only if every pool channel is
+                                                      // and no visible storefront review is unverified
+  moderationMode: z.enum(['manual', 'auto_approve_verified', 'auto_approve_all']), // statement clause (FR-091)
+  verificationStatement: z.string().nullable(),       // operator text for the page language; null → built-in default (FR-090)
+  languageDisplay: z.enum(['all', 'page_language']),
+  summary: productReviewSummarySchema,
+  reviews: z.array(productReviewPublicSchema),
+  page: z.number().int().min(1),
+  pageSize: z.number().int().min(1).max(50),
+  pageCount: z.number().int().min(0),
+}).strict();
+```
+
+`offered: false` answers `verificationStatement: null` and renders nothing. Order: newest first;
+under `all`, reviews in the page language first. No account or organisation id
+is ever present (FR-034). Cache tags: `product_reviews:product:<productId>` and
+`product_reviews:all` (dropped on a change of any of the module's channel settings, research R-19).
+
+### `GET /api/v1/product-reviews/summaries?productIds=<uuid>,<uuid>,…`
+
+1–60 ids. Answers only ids available to the audience on the channel **and** with `reviewCount > 0`;
+others are absent (never a per-id refusal that would disclose availability). Empty object when the
+channel has `channel_enabled = false` or `listing_stars = false`.
+
+```ts
+export const productReviewSummariesResponseSchema = z.object({
+  summaries: z.record(z.string().uuid(), z.object({
+    reviewCount: z.number().int().positive(),
+    averageRating: z.number().min(1).max(5),
+  }).strict()),
+}).strict();
+```
+
+Cache tags: `product_reviews:summaries`, `product_reviews:all`.
+
+## 2. Customer reads and writes (signed-in customer session; `no-store`)
+
+All refuse an anonymous request with `401`. The customer and organisation come from
+`request.actor` (`kind: 'customer'`); the organisation is re-resolved through
+`customerAccountReadPort.findById` when the actor's is empty (the forms precedent,
+`specs/170-forms-module/tasks.md` T001(c)).
+
+### `GET /api/v1/product-reviews/products/:productId/eligibility`
+
+```ts
+export const productReviewEligibilitySchema = z.object({
+  canReview: z.boolean(),
+  reason: z.enum(['ok', 'already_reviewed', 'purchase_required', 'not_offered']),
+  existingReviewId: z.string().uuid().nullable(),
+  wouldBeVerified: z.boolean().nullable(), // the R-5 evaluation with cut-off = now — computed only
+                                  // on a verified_buyers channel; null elsewhere (review S13,
+                                  // SC-005's budget)
+  defaultDisplayName: z.string(),
+  canReport: z.boolean(),   // a signed-in shopper may report reviews on this page (US5)
+}).strict();
+```
+
+### `POST /api/v1/product-reviews`
+
+```ts
+export const productReviewCreateInputSchema = z.object({
+  productId: z.string().uuid(),
+  rating: z.number().int().min(1).max(5),
+  title: z.string().trim().max(120).optional(),
+  body: z.string().trim().max(5000).optional(),
+  displayName: z.string().trim().min(1).max(60).refine((v) => !v.includes('@')).optional(),
+}).strict();
+```
+
+`201` → `productReviewOwnSchema` (below). Refusals: `404 PRODUCT_NOT_FOUND` (unknown / unavailable,
+FR-015), `404 PRODUCT_REVIEWS_NOT_OFFERED`, `409 PRODUCT_REVIEW_ALREADY_EXISTS` (`details.reviewId`),
+`422 PRODUCT_REVIEW_PURCHASE_REQUIRED`, `429 PRODUCT_REVIEW_RATE_LIMITED` (+ `Retry-After`),
+`400 VALIDATION_FAILED`. The rate limit (FR-016) counts every author write — this create, the
+`PATCH` and the `DELETE` below — 30 per account per 24 hours; the edit and delete routes answer the
+same `429` (review S12).
+
+### `GET /api/v1/me/product-reviews?page=1`
+
+The author's reviews, newest first, on every channel:
+
+```ts
+export const productReviewOwnSchema = productReviewPublicSchema.extend({
+  productId: z.string().uuid(),
+  productName: z.string().nullable(),      // effective text at the request channel/language, null if unavailable
+  productPath: z.string().nullable(),
+  status: z.enum(['pending', 'approved', 'rejected']),
+  rejectionReason: z.enum(['spam','offensive','off_topic','personal_data','not_a_product_review','other']).nullable(),
+  salesChannelId: z.string().uuid(),
+  version: z.number().int(),
+}).strict();
+```
+
+(`internalNote` is never returned to the author.)
+
+### `PATCH /api/v1/me/product-reviews/:id`
+
+Body: `productReviewUpdateInputSchema` = `{ rating?, title?, body?, displayName?, expectedVersion }`
+(strict, at least one field). Re-applies verification with cut-off = now (FR-012) and moderation
+(FR-018); clears the redaction marker. `404` when not the caller's (indistinguishable from missing),
+`409 VERSION_CONFLICT`.
+
+### `DELETE /api/v1/me/product-reviews/:id`
+
+`204`; `404` when not the caller's.
+
+### `POST /api/v1/product-reviews/:id/reports` (PR C)
+
+Body `{ reason: 'spam' | 'offensive' | 'off_topic' | 'personal_data' | 'other' }`. `204` (also when
+already reported by this shopper — idempotent, nothing written the second time). `404` unless the
+review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_REVIEW` for the author.
+
+### Review-request consent (PR E) — over the register's port
+
+These routes are this module's (presence-gated); each delegates storage to
+`communicationConsentPort` with purpose `product_reviews.review_requests` (research R-31). Withdrawal by
+e-mail link and the account consent list are the register's own routes.
+
+- `GET /api/v1/me/product-reviews/request-consent` →
+
+  ```ts
+  export const productReviewRequestConsentStateSchema = z.object({
+    offered: z.boolean(),            // requests_enabled on the request channel
+    active: z.boolean(),             // an active consent exists
+    grantedAt: z.string().datetime().nullable(),
+    source: z.enum(['checkout', 'account']).nullable(),
+    text: z.string(),                // the consent text in the request language, override-resolved
+                                     // (spec 206) — exactly what the client renders
+    textHash: z.string().regex(/^[0-9a-f]{64}$/), // SHA-256 of `text` (UTF-8), research R-28;
+                                     // `active`, `grantedAt`, `source`, `text`, `textHash` are the
+                                     // register's `state(...)`
+  }).strict();
+  ```
+
+  The checkout renders the checkbox only when `offered && !active`; the account page renders the
+  toggle when `offered || active` (a customer can always withdraw).
+- `POST /api/v1/me/product-reviews/request-consent` body `{ source: 'checkout' | 'account', orderId?:
+  uuid, textHash: string }` (strict; `orderId` only with `checkout`, and it must be an order the caller
+  may read — `orderReadPort.findByIdForCustomer` — else `404 ORDER_NOT_FOUND`) → the state. Then calls
+  `communicationConsentPort.grant({ …, provenance: orderId ? { kind: 'order', id: orderId } : undefined })`,
+  which re-resolves the text; when its hash differs from `textHash` the register refuses
+  `409 COMMUNICATION_CONSENT_TEXT_CHANGED` (raised, not declared here), nothing is stored and this
+  route logs the refusal (ids and code only); otherwise the register stores that resolved text and its
+  hash (never a text from the body; review S5). A grant while one is active writes nothing and answers
+  the state. `422 PRODUCT_REVIEW_REQUESTS_NOT_OFFERED` when requests are off on
+  the channel.
+- `DELETE /api/v1/me/product-reviews/request-consent` → `communicationConsentPort.withdraw(…, 'account')`
+  → the state; nothing to withdraw → the state, nothing written.
+- **No anonymous withdrawal route here.** The e-mail's link points at the register's
+  `/consent/withdraw/link?token=…`, which moves the token into a cookie and redirects to the clean
+  `/consent/withdraw`, whose button posts to `POST /api/v1/communication-consents/withdraw`
+  (`customer_accounts`; works whether this module is on or off). An unusable link lands on the
+  register's *This link no longer works* page (`contracts/communication-consents.md` §9, amendment
+  WL-1), also while this module is off.
+
+## 3. Error codes (declared in `packages/contracts/src/errors.ts`, the manifest `errorCodes`, and `errors.<CODE>` in both bundles, each in the PR adding its first raise site)
+
+`PRODUCT_REVIEW_NOT_FOUND`, `PRODUCT_REVIEW_ALREADY_EXISTS`, `PRODUCT_REVIEW_PURCHASE_REQUIRED`,
+`PRODUCT_REVIEW_RATE_LIMITED`, `PRODUCT_REVIEWS_NOT_OFFERED`, `PRODUCT_REVIEW_OWN_REVIEW`,
+`PRODUCT_REVIEW_INVALID_TRANSITION`, `PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`,
+`PRODUCT_REVIEW_REQUESTS_NOT_OFFERED`, `PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY` (admin import,
+contracts/import-csv.md). `ORDER_NOT_FOUND` is `orders`' and `COMMUNICATION_CONSENT_TEXT_CHANGED` /
+`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` are `customer_accounts`'; they are raised, not declared. `PRODUCT_NOT_FOUND`, `VERSION_CONFLICT` and
+`VALIDATION_FAILED` are existing codes of `catalog` and the platform and are raised, not declared
+(D-95.2).

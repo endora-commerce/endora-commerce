@@ -1,5 +1,317 @@
 # @endora-commerce/mod-crm
 
+## 0.116.0
+
+### Minor Changes
+
+- 7ead938: Quote-led mode, after the UI review (`specs/209-quote-led-crm/` Checkpoint B):
+  - An Opportunity's `quoteRequest` carries the quote's `id` only for a reader who may open
+    quotes. Every other reader gets the quote number alone.
+  - The Quotes board offers _New quote_ to a reader who may open quotes. It says that closing
+    stages follow the quote, and gives that same reason when a quote card is refused a closing
+    column.
+  - A redirect (from the list, the create address, or an Opportunity's own address to its quote)
+    leaves a one-line, dismissible notice saying why.
+  - Quote-led refusals are always worded from the bundle.
+  - The quote page's pairing answers are kept per signed-in reader and surface-flag set, and are
+    dropped when the session ends.
+  - New strings use the corpus noun: Opportunity, _szansa sprzedażowa_.
+- 42985ed: `specs/209-quote-led-crm/` FR-054: CRM analytics count an opportunity in a _closed (not lost)_
+  stage only as closed — in the handling time's total, never in its won or lost split, and never in
+  rep effectiveness. Nothing changes while no stage has the `closed` kind.
+- 6c3cf75: `specs/209-quote-led-crm/` research R-13, FR-032, A-4: while quote-led mode is on, a link to an
+  active quote's Opportunity leads to the quote's page. The bell entry and the event reminder
+  e-mail are built per recipient: the quote page (its CRM events tab for an Event) for one who holds
+  `rfqs:handle`, and no link for anybody else. A mention chip of such an Opportunity names the
+  quote and leads to it, or shows the quote's number with no link to a reader without
+  `rfqs:handle`. A global search hit leads to the quote for a searcher who may open quotes. A
+  classic Opportunity, and every Opportunity while the mode is off, links as before.
+- 95198d9: Quote-led mode (`specs/209-quote-led-crm/`), off by default — setting `crm.quote_led_mode`.
+
+  - In the mode every quote created after the switch gets its own Opportunity, created by the
+    system (owner: the quote's assignee, else its creating operator, else the Organization's default
+    rule), paired with the
+    quote and joined to the quote's Project. A sweep retries a pairing a failure left behind.
+  - The quote's progress moves its Opportunity: seven built-in triggers (`shared`, `accepted`,
+    `converted`, `rejected`, `canceled`, `draft_discarded`, `expired`) and any a module registers,
+    through a trigger mapping. `GET`/`PUT /api/v1/admin/crm/quote-trigger-mappings` (`crm:configure`)
+    read and set it; outside the mode, or without Quote Requests, both answer 409
+    `CRM_QUOTE_LED_OFF`. Switching the mode on seeds the missing stages and mappings once. Every
+    trigger leaves one outcome row; a closed Opportunity is never reopened by a trigger.
+    `opportunityCommandPort.applyQuoteTrigger` applies a trigger another module registered and
+    answers its outcome; the seven built-ins fire only from the quote's own events (422 otherwise).
+  - A customer's rejection text is kept in the Opportunity's history and sent in no event.
+  - In the mode an operator cannot create or link an Opportunity, nor change the owner, value,
+    quote-managed fields or closing stage of a quote's Opportunity, nor delete it: 409
+    `CRM_QUOTE_LED_MANAGED` with the refused act in `details.code`. A classic Opportunity stays
+    workable. With the mode off, deleting a quote's Opportunity detaches its pairing.
+  - Deleting a stage a trigger maps to answers 409 `CRM_STATUS_IN_TRIGGER_MAPPING`.
+  - A `PUT` of the trigger mapping that races the delete of a stage it names is refused 422
+    `CRM_WORKFLOW_INVALID` (`trigger_mapping_unknown_status`), as one sent after the delete is,
+    instead of a bare 500.
+  - A stage of kind `closed` may be created in the mode; moving into it closes the Opportunity with
+    `closedKind: 'closed'`.
+  - Every transition emits `crm.opportunity.status_changed.v2` beside v1, and a closing one
+    `crm.opportunity.closed.v2` beside v1. v1 keeps the legacy projection.
+  - New manifest dependencies `languages` and `_i18n` (both non-deactivatable) and
+    `projects.projectCommandPort` (degrades without); the Organization merge participation is
+    `freeze: 'guarded'`.
+
+- cf6a91c: Quote-led mode's navigation (`specs/209-quote-led-crm/` FR-030, FR-032): `crm.quote_led_mode` is
+  a surface flag; in the mode the sidebar's _Opportunities_ row and the palette's _Sales
+  opportunities_, _New opportunity_ and _Opportunity board_ give way to _Quotes board_
+  (`/crm/board`, `crm:read`). With the mode off the sidebar and the palette are as before.
+- 0cd4830: `specs/209-quote-led-crm/` research R-13, FR-016: the Opportunity list, board, detail, analytics
+  drill-down, the document's Opportunity and the calendar name the quote an active quote's
+  Opportunity belongs to (`quoteRequest`, `quoteLed: true`) while quote-led mode is on and
+  `quote_requests` is present, and the payer Organization (`payerOrganization`) when there is one.
+  Every field is omitted when empty, so a classic Opportunity reads as before.
+- a883e95: Quote-led mode schema (`specs/209-quote-led-crm/`), one migration:
+
+  - `crm_quote_led_mode`: `crm_opportunities.payer_organization_id` (on delete restrict); the
+    stage kind and closing kind take `closed` and the history cause takes `quote_trigger`, with
+    `cause_quote_request_id` and `cause_trigger` on the history row — the widened checks are
+    re-added validated under a 3 s `lock_timeout`; new tables `crm_quote_opportunities`,
+    `crm_quote_trigger_mappings`, `crm_quote_trigger_outcomes` and `crm_seed_marks`, with the partial
+    index `crm_quote_opportunities_last_error_updated_at_index` (the purge of a skipped or abandoned
+    pairing's error). Its `down()`
+    refuses, naming the counts and changing nothing, while a `closed` stage or Opportunity, a
+    `quote_trigger` history row or a pairing exists.
+  - An Organization merge also re-points the loser as an Opportunity's payer and its quote-led
+    pairings (`crm.opportunity.merge_reassign`; preview counts
+    `CrmOpportunity.payerOrganizationId` and `CrmQuoteOpportunity.organizationId`).
+  - The record and hook data keep the legacy `statusKind` (`closed` reads as `lost`); the guard
+    event's legacy `fromKind`, `toKind` and `cause` are projected the same way.
+
+- fa423aa: Quote-led mode on the quote's page (`specs/209-quote-led-crm/` FR-020 – FR-026): for a quote
+  that has its own Opportunity, five tabs — _Events_, _Notes_, _Internal messages_, _Attachments_,
+  _Sales history_ (`crm.*` ids, before the quote's own History) — and the tabs other modules add to
+  an Opportunity (Tasks, …), forwarded. They are the Opportunity page's own tabs, writing through
+  CRM's routes: `crm:read` reads them, `crm:write` adds. One pairing request per quote page
+  (`GET quote-requests/:id/pairing`); none is drawn with the mode off, without a pairing, or for a
+  reader the pairing refuses.
+
+  The Opportunity's history names a move a quote trigger caused (the trigger and the quote), and
+  a trigger that moved nothing because the move was refused or the Opportunity was closed
+  (`crm.quote_trigger.outcome`, now audited for those two outcomes only). A quote is a link only
+  for a reader who may open quotes. `opportunityHref` decides where every link to an Opportunity
+  leads (research R-13, A-4).
+
+- c379399: Quote-led mode in the quote page's sidebar (`specs/209-quote-led-crm/` FR-023, FR-024): the
+  quote's own sales record — stage, owner, value, the payer when set — with its tags and custom
+  fields editable for `crm:write`, and no link, create or open. A quote without one says so. A
+  pre-mode linked quote, and every quote with the mode off, keep the classic panel. An
+  Opportunity's facts show its payer beside its Organization when one is set (FR-016).
+- 02e07f4: Quote-led mode across the CRM screens (`specs/209-quote-led-crm/` FR-030, FR-032, FR-040,
+  FR-056, A-4). `/crm/board` is the _Quotes board_: no list toggle, no create, and quote cards
+  move between open stages only. The list and the create address lead to it, the create address
+  with a notice to start the sale with a quote. A quote's Opportunity opens on its quote's page,
+  with the tab and Event mapped. Wherever CRM names it (panels, board, calendar, analytics, Events)
+  it reads as the quote number, and it is plain text for a reader without `rfqs:handle`. The
+  create-from-Opportunity buttons are hidden in the mode, and a quote's title, owner and value
+  are read only. The new _Quote triggers_ workflow tab (mode only) maps each quote trigger to a
+  stage and says when the Quote Requests module is needed. The `closed` stage kind is offered in
+  the mode, with its own mark. Quote-led refusals are worded by code. With the mode off nothing
+  changes.
+- be82eee: `specs/209-quote-led-crm/` FR-032a: the published Opportunity read port fills `stageKind` (the
+  stage's own kind, `closed` included), keeps the legacy `statusKind`, and names the record's
+  `payerOrganizationId` and, while quote-led mode is on, the `quoteRequestId` it was created for.
+  With the mode off `quoteRequestId` is always `null`.
+- 0f56129: Groundwork for quote-led mode (`specs/209-quote-led-crm/`):
+
+  - A workflow stage of kind `closed` is refused with `CRM_WORKFLOW_INVALID`
+    (`closed_kind_not_offered`) while quote-led mode is off; an existing one keeps working.
+  - The guard event carries `fromStageKind`, `toStageKind` and `stageCause` beside the legacy fields.
+  - New ungated contribution seam `quoteTriggerRegistry` (`QuoteTriggerRegistryPort`): the seven
+    built-in quote triggers, and `register` for a module's own; a trigger whose owner is absent is
+    not listed.
+  - `CRM_WORKFLOW_INVALID` declares four more tokens with sentences in English and Polish.
+
+- bd05b02: Issue #2672 — a write through these modules' aggregate ports records the caller's `source` as the audit entry's `callerSource`, no longer as `stateAfter.source`. A record field named `source` keeps its value (a CRM Opportunity's origin on `crm.opportunity.create`), and a removal written through a port records a `null` after-state again. Each module's own `withCallerOptions` copy is gone in favour of `@endora-commerce/platform/commands`.
+
+  - `quote_requests`: the admin Commands and the `assign` child of a buyer submission set `callerSource` (the hook's module id for `assign`); `source` is no longer a recorded audit key. A hook module id that is not a valid caller code is mapped to one (lower-cased, other characters replaced with `_`, leading non-letters dropped, at most 64 characters), so the buyer's submission is not refused for it.
+  - `orders`: the status-authorship reader takes an entry's `callerSource`, and falls back to `stateAfter.source` for entries recorded before 0.116.0.
+  - `customer_accounts`: `customer_account.set_preferred_language` keeps `source` in its state for `self_service` and `sign_in` only; another caller's code is the entry's `callerSource`.
+  - `catalog`: `product.scoped_values.import` keeps `source` in its states and sets `callerSource` as well.
+  - `projects`: the link a quote request's origin makes records `quote_request_origin` as `callerSource`.
+  - `crm`: the Opportunity history's `withoutCallerSource` now matters only for entries recorded before 0.116.0.
+
+### Patch Changes
+
+- de3f5b0: The CRM module page no longer says that its two automatic-opportunity settings are named in English only. Their names, descriptions and group heading on the Settings screen follow the administrator's language.
+- 9e65edd: Every admin date field is entered with the admin kit's `DateInput`, so it shows and reads the day
+  in the admin UI language instead of the browser's locale (`DD.MM.RRRR` for a Polish admin,
+  `MM/DD/YYYY` for an English one) and offers the kit's calendar:
+
+  - the kit: declared forms' date controls, the custom-field values panel and the custom-field list
+    filters;
+  - CRM: the opportunity filters and board filters, the event dialog's date, the calendar's
+    _Go to date_, the analytics range, the new-opportunity page and the opportunity's expected close;
+  - forms: the entries filter range; invoices and orders: the list filters;
+  - projects: the stage deadline, the analytics range, the new-project page and the overview's
+    start date;
+  - tasks: the due and start dates on the new-task form, the task's facts and the list filters.
+
+  The values sent are unchanged (`YYYY-MM-DD`). The CRM and projects analytics range names an
+  inverted range once, for both days, rather than each day adding a bound error of its own. Date
+  and time fields (`datetime-local`) and time fields stay native.
+
+- e511c7a: Issue #1989 — documentation only. The JSDoc on `CommandOutcome.after` states that `null` is not a removal marker: a removal's after-state may come out as `{ source }` or `{ extensions }`, and a reader tells a removal by the entry's action. Each module's `withCallerOptions` notes that it turns a `null` after-state into `{ source }`. Behaviour is unchanged.
+- b1ee0f1: Quote-led mode fixes from the manual test: the _Quote triggers_ tab asks for the trigger names
+  in the operator's language; the Opportunity history says a quote trigger's own reason sentence
+  in the reader's language (a reason somebody typed stays as written) and names the payer
+  Organization instead of its identifier; a quote card dropped on a closing stage of the board
+  shows why it stayed, and the column's ⊘ marker has the reason as its tooltip.
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 70dd83d: The event reminder e-mail is written in the recipient's admin language whenever that language is
+  enabled on the Languages screen, not only in English or Polish; an administrator with no saved
+  language, or one that is not enabled, gets English. When the event starts is worded in the same
+  language, in the e-mail and in the bell entry, with a 24-hour clock for every language that uses
+  one. English and Polish reminders are unchanged.
+- 0e63690: An Opportunity status is named in the order used for other operator-entered names, for every enabled language: the name in the reader's language, then a name stored for the same primary language (`de-DE` for `de`), then the status's default name, then its English name, and the status code only when none of them is set. Before, a language without its own name went straight to the default name, then the code. This applies on the Opportunities screens, the board and in `OpportunityReadPort.statusName`, which other modules use to name a linked Opportunity's status.
+- c17c7fb: The reason a built-in quote trigger records on its Opportunity, when the quote carries no text of its own, is read from this module's bundle (`quoteLed.trigger.<code>.reason`) in the platform default language whenever that language is enabled, so a German default records a German sentence and an override from the Translations screen applies. Before, it was Polish for a Polish default and English for every other language. A language that is not enabled reads English.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [a202da3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/email-components@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

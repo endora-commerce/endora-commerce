@@ -1,0 +1,2379 @@
+{
+  "recordedAt": "186c7240a2 (origin/integration/213-url-redirects, before PR-3)",
+  "answers": {
+    "open, default prefixed /": {
+      "status": 307,
+      "location": "/en",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en"
+    },
+    "open, default prefixed /pl": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/",
+      "body": null
+    },
+    "open, default prefixed /en": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/",
+      "body": null
+    },
+    "open, default prefixed /pl/p/wiertarka": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/p/wiertarka",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/p/wiertarka",
+      "body": null
+    },
+    "open, default prefixed /en/p/drill": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/p/drill",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/p/drill",
+      "body": null
+    },
+    "open, default prefixed /p/wiertarka": {
+      "status": 307,
+      "location": "/en/p/wiertarka",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/p/wiertarka"
+    },
+    "open, default prefixed /p/old-key": {
+      "status": 307,
+      "location": "/en/p/old-key",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/p/old-key"
+    },
+    "open, default prefixed /pl/p/old-key": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/p/old-key",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/p/old-key",
+      "body": null
+    },
+    "open, default prefixed /c/narzedzia": {
+      "status": 307,
+      "location": "/en/c/narzedzia",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/c/narzedzia"
+    },
+    "open, default prefixed /pl/c/narzedzia": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/c/narzedzia",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/c/narzedzia",
+      "body": null
+    },
+    "open, default prefixed /en/c/tools": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/c/tools",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/c/tools",
+      "body": null
+    },
+    "open, default prefixed /pl/o-nas": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/o-nas",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/o-nas",
+      "body": null
+    },
+    "open, default prefixed /en/about-us": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/about-us",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/about-us",
+      "body": null
+    },
+    "open, default prefixed /o-nas": {
+      "status": 307,
+      "location": "/en/o-nas",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/o-nas"
+    },
+    "open, default prefixed /blog": {
+      "status": 307,
+      "location": "/en/blog",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/blog"
+    },
+    "open, default prefixed /pl/blog/post": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/blog/post",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/blog/post",
+      "body": null
+    },
+    "open, default prefixed /en/news/post": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/news/post",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/blog/post",
+      "body": null
+    },
+    "open, default prefixed /en/blog/post": {
+      "status": 301,
+      "location": "/en/news/post",
+      "headers": {
+        "cache-control": "public, max-age=3600"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/news/post"
+    },
+    "open, default prefixed /cart": {
+      "status": 307,
+      "location": "/en/cart",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/cart"
+    },
+    "open, default prefixed /pl/cart": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/cart",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/cart",
+      "body": null
+    },
+    "open, default prefixed /checkout": {
+      "status": 307,
+      "location": "/en/checkout",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/checkout"
+    },
+    "open, default prefixed /account/orders": {
+      "status": 307,
+      "location": "/en/account/orders",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/account/orders"
+    },
+    "open, default prefixed /pl/account/orders": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/account/orders",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/account/orders",
+      "body": null
+    },
+    "open, default prefixed /search?q=drill": {
+      "status": 307,
+      "location": "/en/search?q=drill",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/search?q=drill"
+    },
+    "open, default prefixed /pl/search?q=x&utm_source=y": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/search",
+        "x-sales-channel": "b2b",
+        "x-search": "?q=x&utm_source=y",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/search?q=x&utm_source=y",
+      "body": null
+    },
+    "open, default prefixed /unknown-page": {
+      "status": 307,
+      "location": "/en/unknown-page",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/unknown-page"
+    },
+    "open, default prefixed /pl/unknown/deep/path": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/unknown/deep/path",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/unknown/deep/path",
+      "body": null
+    },
+    "open, default prefixed /Old-Page": {
+      "status": 307,
+      "location": "/en/Old-Page",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/Old-Page"
+    },
+    "open, default prefixed /pl/%C5%BC%C3%B3%C5%82w": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/%C5%BC%C3%B3%C5%82w",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/%C5%BC%C3%B3%C5%82w",
+      "body": null
+    },
+    "open, default prefixed /pl/c/x?utm_source=a": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/c/x",
+        "x-sales-channel": "b2b",
+        "x-search": "?utm_source=a",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/c/x?utm_source=a",
+      "body": null
+    },
+    "open, default prefixed /pl/gone": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/gone",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/gone",
+      "body": null
+    },
+    "open, default prefixed /service-unavailable": {
+      "status": 503,
+      "location": null,
+      "headers": {
+        "cache-control": "no-store",
+        "retry-after": "60"
+      },
+      "forwarded": {
+        "accept-language": "en",
+        "x-backend-unreachable": "1",
+        "x-backend-unreachable-retry": "/service-unavailable",
+        "x-pathname": "/service-unavailable",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": "/service-unavailable",
+      "body": null
+    },
+    "open, default prefixed /robots.txt": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default prefixed /sitemap.xml": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default prefixed /llms.txt": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default prefixed /img/old.jpg": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default prefixed /brands/acme.svg": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default prefixed /api/x": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/api/x",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default prefixed /login": {
+      "status": 307,
+      "location": "/en/login",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/login"
+    },
+    "open, default prefixed /pl/login?next=%2Fpl": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "accept-language": "en",
+        "x-pathname": "/login",
+        "x-sales-channel": "b2b",
+        "x-search": "?next=%2Fpl",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/login?next=%2Fpl",
+      "body": null
+    },
+    "open, default prefixed /x/": {
+      "status": 308,
+      "location": "/x",
+      "headers": {
+        "refresh": "0;url=/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/x"
+    },
+    "open, default prefixed /pl/x/": {
+      "status": 308,
+      "location": "/pl/x",
+      "headers": {
+        "refresh": "0;url=/pl/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/x"
+    },
+    "open, default prefixed /en/c/tools/": {
+      "status": 308,
+      "location": "/en/c/tools",
+      "headers": {
+        "refresh": "0;url=/en/c/tools"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/c/tools"
+    },
+    "open, default prefixed /pl/p/wiertarka/?a=1": {
+      "status": 308,
+      "location": "/pl/p/wiertarka?a=1",
+      "headers": {
+        "refresh": "0;url=/pl/p/wiertarka?a=1"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/p/wiertarka?a=1"
+    },
+    "open, default prefixed /img/old.jpg/": {
+      "status": 308,
+      "location": "/img/old.jpg",
+      "headers": {
+        "refresh": "0;url=/img/old.jpg"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/img/old.jpg"
+    },
+    "open, default prefixed /.well-known/x/": {
+      "status": 308,
+      "location": "/.well-known/x",
+      "headers": {
+        "refresh": "0;url=/.well-known/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/.well-known/x"
+    },
+    "open, default prefixed /cms/": {
+      "status": 308,
+      "location": "/cms",
+      "headers": {
+        "refresh": "0;url=/cms"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms"
+    },
+    "open, default prefixed /cms/x/": {
+      "status": 308,
+      "location": "/cms/x",
+      "headers": {
+        "refresh": "0;url=/cms/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms/x"
+    },
+    "open, default prefixed /cms/x/y/": {
+      "status": 308,
+      "location": "/cms/x/y",
+      "headers": {
+        "refresh": "0;url=/cms/x/y"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms/x/y"
+    },
+    "open, default prefixed /a/b/c/": {
+      "status": 308,
+      "location": "/a/b/c",
+      "headers": {
+        "refresh": "0;url=/a/b/c"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/a/b/c"
+    },
+    "open, default unprefixed, noindex /": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl": {
+      "status": 308,
+      "location": "/",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/"
+    },
+    "open, default unprefixed, noindex /en": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/",
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/p/wiertarka": {
+      "status": 308,
+      "location": "/p/wiertarka",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/p/wiertarka"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/p/wiertarka"
+    },
+    "open, default unprefixed, noindex /en/p/drill": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/p/drill",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/p/drill",
+      "body": null
+    },
+    "open, default unprefixed, noindex /p/wiertarka": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/p/wiertarka",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /p/old-key": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/p/old-key",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/p/old-key": {
+      "status": 308,
+      "location": "/p/old-key",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/p/old-key"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/p/old-key"
+    },
+    "open, default unprefixed, noindex /c/narzedzia": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/c/narzedzia",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/c/narzedzia": {
+      "status": 308,
+      "location": "/c/narzedzia",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/c/narzedzia"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/c/narzedzia"
+    },
+    "open, default unprefixed, noindex /en/c/tools": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/c/tools",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/c/tools",
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/o-nas": {
+      "status": 308,
+      "location": "/o-nas",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/o-nas"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/o-nas"
+    },
+    "open, default unprefixed, noindex /en/about-us": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/about-us",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/about-us",
+      "body": null
+    },
+    "open, default unprefixed, noindex /o-nas": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/o-nas",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /blog": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/blog",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/blog/post": {
+      "status": 308,
+      "location": "/blog/post",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/blog/post"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/blog/post"
+    },
+    "open, default unprefixed, noindex /en/news/post": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/news/post",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "en-US",
+        "x-storefront-language-prefix": "en"
+      },
+      "rewrite": "/blog/post",
+      "body": null
+    },
+    "open, default unprefixed, noindex /en/blog/post": {
+      "status": 301,
+      "location": "/en/news/post",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/news/post"
+    },
+    "open, default unprefixed, noindex /cart": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/cart",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/cart": {
+      "status": 308,
+      "location": "/cart",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/cart"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cart"
+    },
+    "open, default unprefixed, noindex /checkout": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/checkout",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /account/orders": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/account/orders",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/account/orders": {
+      "status": 308,
+      "location": "/account/orders",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/account/orders"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/account/orders"
+    },
+    "open, default unprefixed, noindex /search?q=drill": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/search",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-search": "?q=drill",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/search?q=x&utm_source=y": {
+      "status": 308,
+      "location": "/search?q=x&utm_source=y",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/search?q=x&utm_source=y"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/search?q=x&utm_source=y"
+    },
+    "open, default unprefixed, noindex /unknown-page": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/unknown-page",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/unknown/deep/path": {
+      "status": 308,
+      "location": "/unknown/deep/path",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/unknown/deep/path"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/unknown/deep/path"
+    },
+    "open, default unprefixed, noindex /Old-Page": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/Old-Page",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/%C5%BC%C3%B3%C5%82w": {
+      "status": 308,
+      "location": "/%C5%BC%C3%B3%C5%82w",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/%C5%BC%C3%B3%C5%82w"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/%C5%BC%C3%B3%C5%82w"
+    },
+    "open, default unprefixed, noindex /pl/c/x?utm_source=a": {
+      "status": 308,
+      "location": "/c/x?utm_source=a",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/c/x?utm_source=a"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/c/x?utm_source=a"
+    },
+    "open, default unprefixed, noindex /pl/gone": {
+      "status": 308,
+      "location": "/gone",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/gone"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/gone"
+    },
+    "open, default unprefixed, noindex /service-unavailable": {
+      "status": 503,
+      "location": null,
+      "headers": {
+        "cache-control": "no-store",
+        "retry-after": "60",
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-backend-unreachable": "1",
+        "x-backend-unreachable-retry": "/service-unavailable",
+        "x-pathname": "/service-unavailable",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": "/service-unavailable",
+      "body": null
+    },
+    "open, default unprefixed, noindex /robots.txt": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /sitemap.xml": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /llms.txt": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /img/old.jpg": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /brands/acme.svg": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /api/x": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/api/x",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /login": {
+      "status": 200,
+      "location": null,
+      "headers": {
+        "x-robots-tag": "noindex"
+      },
+      "forwarded": {
+        "x-pathname": "/login",
+        "x-robots-default": "noindex",
+        "x-sales-channel": "b2b",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": ""
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "open, default unprefixed, noindex /pl/login?next=%2Fpl": {
+      "status": 308,
+      "location": "/login?next=%2Fpl",
+      "headers": {
+        "cache-control": "public, max-age=3600",
+        "x-robots-tag": "noindex",
+        "refresh": "0;url=/login?next=%2Fpl"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/login?next=%2Fpl"
+    },
+    "open, default unprefixed, noindex /x/": {
+      "status": 308,
+      "location": "/x",
+      "headers": {
+        "refresh": "0;url=/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/x"
+    },
+    "open, default unprefixed, noindex /pl/x/": {
+      "status": 308,
+      "location": "/pl/x",
+      "headers": {
+        "refresh": "0;url=/pl/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/x"
+    },
+    "open, default unprefixed, noindex /en/c/tools/": {
+      "status": 308,
+      "location": "/en/c/tools",
+      "headers": {
+        "refresh": "0;url=/en/c/tools"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/c/tools"
+    },
+    "open, default unprefixed, noindex /pl/p/wiertarka/?a=1": {
+      "status": 308,
+      "location": "/pl/p/wiertarka?a=1",
+      "headers": {
+        "refresh": "0;url=/pl/p/wiertarka?a=1"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/p/wiertarka?a=1"
+    },
+    "open, default unprefixed, noindex /img/old.jpg/": {
+      "status": 308,
+      "location": "/img/old.jpg",
+      "headers": {
+        "refresh": "0;url=/img/old.jpg"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/img/old.jpg"
+    },
+    "open, default unprefixed, noindex /.well-known/x/": {
+      "status": 308,
+      "location": "/.well-known/x",
+      "headers": {
+        "refresh": "0;url=/.well-known/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/.well-known/x"
+    },
+    "open, default unprefixed, noindex /cms/": {
+      "status": 308,
+      "location": "/cms",
+      "headers": {
+        "refresh": "0;url=/cms"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms"
+    },
+    "open, default unprefixed, noindex /cms/x/": {
+      "status": 308,
+      "location": "/cms/x",
+      "headers": {
+        "refresh": "0;url=/cms/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms/x"
+    },
+    "open, default unprefixed, noindex /cms/x/y/": {
+      "status": 308,
+      "location": "/cms/x/y",
+      "headers": {
+        "refresh": "0;url=/cms/x/y"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms/x/y"
+    },
+    "open, default unprefixed, noindex /a/b/c/": {
+      "status": 308,
+      "location": "/a/b/c",
+      "headers": {
+        "refresh": "0;url=/a/b/c"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/a/b/c"
+    },
+    "closed, anonymous, a client header /": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /en": {
+      "status": 307,
+      "location": "/en/login?next=%2Fen&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/login?next=%2Fen&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/p/wiertarka": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fp%2Fwiertarka&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fp%2Fwiertarka&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /en/p/drill": {
+      "status": 307,
+      "location": "/en/login?next=%2Fen%2Fp%2Fdrill&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/login?next=%2Fen%2Fp%2Fdrill&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /p/wiertarka": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fp%2Fwiertarka&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fp%2Fwiertarka&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /p/old-key": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fp%2Fold-key&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fp%2Fold-key&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/p/old-key": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fp%2Fold-key&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fp%2Fold-key&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /c/narzedzia": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fc%2Fnarzedzia&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fc%2Fnarzedzia&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/c/narzedzia": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fc%2Fnarzedzia&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fc%2Fnarzedzia&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /en/c/tools": {
+      "status": 307,
+      "location": "/en/login?next=%2Fen%2Fc%2Ftools&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/login?next=%2Fen%2Fc%2Ftools&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/o-nas": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fo-nas&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fo-nas&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /en/about-us": {
+      "status": 307,
+      "location": "/en/login?next=%2Fen%2Fabout-us&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/login?next=%2Fen%2Fabout-us&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /o-nas": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fo-nas&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fo-nas&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /blog": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fblog&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fblog&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/blog/post": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fblog%2Fpost&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fblog%2Fpost&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /en/news/post": {
+      "status": 307,
+      "location": "/en/login?next=%2Fen%2Fnews%2Fpost&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/login?next=%2Fen%2Fnews%2Fpost&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /en/blog/post": {
+      "status": 307,
+      "location": "/en/login?next=%2Fen%2Fblog%2Fpost&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/login?next=%2Fen%2Fblog%2Fpost&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /cart": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fcart&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fcart&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/cart": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fcart&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fcart&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /checkout": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fcheckout&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fcheckout&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /account/orders": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Faccount%2Forders&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Faccount%2Forders&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/account/orders": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Faccount%2Forders&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Faccount%2Forders&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /search?q=drill": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fsearch%3Fq%3Ddrill&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fsearch%3Fq%3Ddrill&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/search?q=x&utm_source=y": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fsearch%3Fq%3Dx%26utm_source%3Dy&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fsearch%3Fq%3Dx%26utm_source%3Dy&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /unknown-page": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Funknown-page&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Funknown-page&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/unknown/deep/path": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Funknown%2Fdeep%2Fpath&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Funknown%2Fdeep%2Fpath&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /Old-Page": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2FOld-Page&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2FOld-Page&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/%C5%BC%C3%B3%C5%82w": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2F%25C5%25BC%25C3%25B3%25C5%2582w&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2F%25C5%25BC%25C3%25B3%25C5%2582w&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/c/x?utm_source=a": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fc%2Fx%3Futm_source%3Da&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fc%2Fx%3Futm_source%3Da&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /pl/gone": {
+      "status": 307,
+      "location": "/pl/login?next=%2Fpl%2Fgone&reason=sign-in-required",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login?next=%2Fpl%2Fgone&reason=sign-in-required"
+    },
+    "closed, anonymous, a client header /service-unavailable": {
+      "status": 503,
+      "location": null,
+      "headers": {
+        "cache-control": "no-store",
+        "retry-after": "60"
+      },
+      "forwarded": {
+        "x-backend-unreachable": "1",
+        "x-backend-unreachable-retry": "/service-unavailable",
+        "x-endora-gone": "1",
+        "x-endora-not-found-log": "1",
+        "x-pathname": "/service-unavailable",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": "/service-unavailable",
+      "body": null
+    },
+    "closed, anonymous, a client header /robots.txt": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "x-endora-gone": "1",
+        "x-endora-not-found-log": "1",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "closed, anonymous, a client header /sitemap.xml": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "x-endora-gone": "1",
+        "x-endora-not-found-log": "1",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "closed, anonymous, a client header /llms.txt": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "x-endora-gone": "1",
+        "x-endora-not-found-log": "1",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "closed, anonymous, a client header /img/old.jpg": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "x-endora-gone": "1",
+        "x-endora-not-found-log": "1",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "closed, anonymous, a client header /brands/acme.svg": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "x-endora-gone": "1",
+        "x-endora-not-found-log": "1",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "closed, anonymous, a client header /api/x": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "x-endora-gone": "1",
+        "x-endora-not-found-log": "1",
+        "x-pathname": "/api/x",
+        "x-sales-channel": "b2b"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "closed, anonymous, a client header /login": {
+      "status": 307,
+      "location": "/pl/login",
+      "headers": {
+        "cache-control": "private, no-store",
+        "vary": "Accept-Language, Cookie"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/login"
+    },
+    "closed, anonymous, a client header /pl/login?next=%2Fpl": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "x-endora-gone": "1",
+        "x-endora-not-found-log": "1",
+        "x-pathname": "/login",
+        "x-sales-channel": "b2b",
+        "x-search": "?next=%2Fpl",
+        "x-storefront-language": "pl-PL",
+        "x-storefront-language-prefix": "pl"
+      },
+      "rewrite": "/login?next=%2Fpl",
+      "body": null
+    },
+    "closed, anonymous, a client header /x/": {
+      "status": 308,
+      "location": "/x",
+      "headers": {
+        "refresh": "0;url=/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/x"
+    },
+    "closed, anonymous, a client header /pl/x/": {
+      "status": 308,
+      "location": "/pl/x",
+      "headers": {
+        "refresh": "0;url=/pl/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/x"
+    },
+    "closed, anonymous, a client header /en/c/tools/": {
+      "status": 308,
+      "location": "/en/c/tools",
+      "headers": {
+        "refresh": "0;url=/en/c/tools"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/c/tools"
+    },
+    "closed, anonymous, a client header /pl/p/wiertarka/?a=1": {
+      "status": 308,
+      "location": "/pl/p/wiertarka?a=1",
+      "headers": {
+        "refresh": "0;url=/pl/p/wiertarka?a=1"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/p/wiertarka?a=1"
+    },
+    "closed, anonymous, a client header /img/old.jpg/": {
+      "status": 308,
+      "location": "/img/old.jpg",
+      "headers": {
+        "refresh": "0;url=/img/old.jpg"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/img/old.jpg"
+    },
+    "closed, anonymous, a client header /.well-known/x/": {
+      "status": 308,
+      "location": "/.well-known/x",
+      "headers": {
+        "refresh": "0;url=/.well-known/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/.well-known/x"
+    },
+    "closed, anonymous, a client header /cms/": {
+      "status": 308,
+      "location": "/cms",
+      "headers": {
+        "refresh": "0;url=/cms"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms"
+    },
+    "closed, anonymous, a client header /cms/x/": {
+      "status": 308,
+      "location": "/cms/x",
+      "headers": {
+        "refresh": "0;url=/cms/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms/x"
+    },
+    "closed, anonymous, a client header /cms/x/y/": {
+      "status": 308,
+      "location": "/cms/x/y",
+      "headers": {
+        "refresh": "0;url=/cms/x/y"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms/x/y"
+    },
+    "closed, anonymous, a client header /a/b/c/": {
+      "status": 308,
+      "location": "/a/b/c",
+      "headers": {
+        "refresh": "0;url=/a/b/c"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/a/b/c"
+    },
+    "identity unknown, signed in /": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /en": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/en"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/p/wiertarka": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/p/wiertarka"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /en/p/drill": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/en/p/drill"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /p/wiertarka": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/p/wiertarka"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /p/old-key": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/p/old-key"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/p/old-key": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/p/old-key"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /c/narzedzia": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/c/narzedzia"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/c/narzedzia": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/c/narzedzia"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /en/c/tools": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/en/c/tools"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/o-nas": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/o-nas"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /en/about-us": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/en/about-us"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /o-nas": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/o-nas"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /blog": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/blog"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/blog/post": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/blog/post"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /en/news/post": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/en/news/post"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /en/blog/post": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/en/blog/post"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /cart": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/cart"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/cart": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/cart"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /checkout": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/checkout"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /account/orders": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/account/orders"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/account/orders": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/account/orders"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /search?q=drill": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/search",
+        "x-search": "?q=drill"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/search?q=x&utm_source=y": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/search",
+        "x-search": "?q=x&utm_source=y"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /unknown-page": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/unknown-page"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/unknown/deep/path": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/unknown/deep/path"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /Old-Page": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/Old-Page"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/%C5%BC%C3%B3%C5%82w": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/%C5%BC%C3%B3%C5%82w"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/c/x?utm_source=a": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/c/x",
+        "x-search": "?utm_source=a"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/gone": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/gone"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /service-unavailable": {
+      "status": 503,
+      "location": null,
+      "headers": {
+        "cache-control": "no-store",
+        "retry-after": "60"
+      },
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-backend-unreachable": "1",
+        "x-backend-unreachable-retry": "/service-unavailable",
+        "x-pathname": "/service-unavailable"
+      },
+      "rewrite": "/service-unavailable",
+      "body": null
+    },
+    "identity unknown, signed in /robots.txt": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /sitemap.xml": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /llms.txt": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /img/old.jpg": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /brands/acme.svg": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /api/x": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/api/x"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /login": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/login"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /pl/login?next=%2Fpl": {
+      "status": 200,
+      "location": null,
+      "headers": {},
+      "forwarded": {
+        "cookie": "b2b_session=s1",
+        "x-pathname": "/pl/login",
+        "x-search": "?next=%2Fpl"
+      },
+      "rewrite": null,
+      "body": null
+    },
+    "identity unknown, signed in /x/": {
+      "status": 308,
+      "location": "/x",
+      "headers": {
+        "refresh": "0;url=/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/x"
+    },
+    "identity unknown, signed in /pl/x/": {
+      "status": 308,
+      "location": "/pl/x",
+      "headers": {
+        "refresh": "0;url=/pl/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/x"
+    },
+    "identity unknown, signed in /en/c/tools/": {
+      "status": 308,
+      "location": "/en/c/tools",
+      "headers": {
+        "refresh": "0;url=/en/c/tools"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/en/c/tools"
+    },
+    "identity unknown, signed in /pl/p/wiertarka/?a=1": {
+      "status": 308,
+      "location": "/pl/p/wiertarka?a=1",
+      "headers": {
+        "refresh": "0;url=/pl/p/wiertarka?a=1"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/pl/p/wiertarka?a=1"
+    },
+    "identity unknown, signed in /img/old.jpg/": {
+      "status": 308,
+      "location": "/img/old.jpg",
+      "headers": {
+        "refresh": "0;url=/img/old.jpg"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/img/old.jpg"
+    },
+    "identity unknown, signed in /.well-known/x/": {
+      "status": 308,
+      "location": "/.well-known/x",
+      "headers": {
+        "refresh": "0;url=/.well-known/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/.well-known/x"
+    },
+    "identity unknown, signed in /cms/": {
+      "status": 308,
+      "location": "/cms",
+      "headers": {
+        "refresh": "0;url=/cms"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms"
+    },
+    "identity unknown, signed in /cms/x/": {
+      "status": 308,
+      "location": "/cms/x",
+      "headers": {
+        "refresh": "0;url=/cms/x"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms/x"
+    },
+    "identity unknown, signed in /cms/x/y/": {
+      "status": 308,
+      "location": "/cms/x/y",
+      "headers": {
+        "refresh": "0;url=/cms/x/y"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/cms/x/y"
+    },
+    "identity unknown, signed in /a/b/c/": {
+      "status": 308,
+      "location": "/a/b/c",
+      "headers": {
+        "refresh": "0;url=/a/b/c"
+      },
+      "forwarded": null,
+      "rewrite": null,
+      "body": "/a/b/c"
+    }
+  }
+}

@@ -27,9 +27,9 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)) |
 | `GET /api/v1/catalog/categories` | storefront | Zagnieżdżone drzewo kategorii |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
-| `GET /api/v1/catalog/filters?q` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów widocznych dla wywołującego; z `q` — wśród produktów pasujących do tego zapytania tekstowego (tych samych, które zwraca `GET /api/v1/catalog/products?q`) |
+| `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
 | `GET /api/v1/catalog/sitemap.xml` | roboty wyszukiwarek | Mapa witryny dla SEO |
-| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId` i `stock` zawężają listę — zob. *Filtrowanie listy produktów* |
+| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId`, `stock` i `filter[attr.<key>]` zawężają listę — zob. *Filtrowanie listy produktów* |
 | `GET /api/v1/admin/catalog/products/:id` | administrator | Szczegóły produktu |
 | `POST /api/v1/admin/catalog/products` | administrator | Utworzenie produktu (`type` nie można zmienić po utworzeniu; `sku` można edytować) |
 | `PATCH /api/v1/admin/catalog/products/:id` | administrator | Aktualizacja (łącznie z `sku`); zapisuje wpis audytu ze stateBefore / stateAfter; odrzuca z `409 SKU_ALREADY_EXISTS` (token `held_by_product` albo `held_by_variant`, `details.sku`), gdy nowe SKU należy już do innego produktu albo wariantu |
@@ -40,7 +40,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/admin/catalog/bulk-operations`, `GET …/bulk-operations/:id` | administrator (`catalog:read`) | Operacje zbiorcze w tle i wynik jednej operacji dla każdego produktu |
 | `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | administrator (`catalog:write`) | Cofnięcie zakończonej operacji zbiorczej; odrzucane z `409 BULK_OPERATION_RUNNING`, dopóki operacja czeka lub trwa, `409 BULK_OPERATION_ALREADY_REVERTED`, gdy została już cofnięta, i `409 BULK_OPERATION_NOT_REVERSIBLE`, gdy nie ma czego przywrócić (do issue #501 wszystkie trzy były `409 VERSION_CONFLICT`) |
 | `GET /api/v1/admin/catalog/attributes` | administrator | Lista atrybutów |
-| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | administrator | Dane do listy wyboru — wszystkie atrybuty z żądaną flagą |
+| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | administrator | Dane do listy wyboru — wszystkie atrybuty z żądaną flagą: `id`, `key`, `label`, `labelDefault`, `valueType`, `isVariantAxis` oraz `options: [{ value, label, labelDefault }]` dla atrybutów typu select, multiselect i enum |
 | `GET /api/v1/admin/catalog/attributes/:idOrKey` | administrator | Odczyt jednego atrybutu |
 | `POST /api/v1/admin/catalog/attributes` | administrator | Utworzenie atrybutu (przyjmuje nowe flagi i `options[]` bezpośrednio w treści dla typów wyboru) |
 | `PATCH /api/v1/admin/catalog/attributes/:key` | administrator | Natychmiastowa zmiana `isFilterable` / `isSearchable` / `isVariantAxis` / `isPromoRule` / `isPriceRule` / `isComparable` / `isVisibleOnProductPage` / `isRequired` / `filterPosition` (ponownie emituje `attribute.updated.v1`) |
@@ -61,6 +61,82 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | administrator | Koperta jednego atrybutu treści — jeden dokument Page Buildera na język |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | administrator | Zastąpienie koperty jednego atrybutu treści; `null` ją czyści |
 | `PUT /api/v1/catalog/products/by-sku/:sku` | klucz API | Idempotentne utworzenie lub aktualizacja (synchronizacja PIM); aktualizacja jest audytowana jako `product.update` ze wskazaniem klucza (`apiKeyId`) i nigdy nie podlega kontroli kompletności |
+
+### Liczniki filtrów {#facet-counts}
+
+Panel filtrów w storefroncie pokazuje przy każdej opcji atrybutu filtrowalnego, ile produktów klient
+zobaczy z tą opcją. `GET /api/v1/catalog/filters` liczy je wśród produktów listy, obok której stoi
+panel, dlatego przyjmuje te same parametry zawężające co lista i w tym samym znaczeniu co
+`GET /api/v1/catalog/products`:
+
+| Parametr | Zawęża liczniki do |
+| --- | --- |
+| `q` | Produktów pasujących do zapytania tekstowego |
+| `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, tak jak pokazuje je lista z PostgreSQL; tam, gdzie odpowiada indeks wyszukiwarki, tylko jej produktów przypisanych bezpośrednio — zob. *Znane ograniczenia* niżej. Slug, który nie wskazuje aktywnej kategorii, nie zostawia w odpowiedzi żadnego atrybutu |
+| `filter[attr.<key>]=<value>`, powtarzalny | Wybranych wartości — zob. niżej |
+
+Liczniki są zawsze liczone w aktywnym kanale sprzedaży, według wartości, które pokazuje tam karta
+produktu (łącznie z nadpisaniami kanału), i tylko wśród produktów, które wywołujący może zobaczyć.
+Produkt ograniczony do organizacji jest liczony dla zalogowanego kupującego z tej organizacji, a dla
+gościa nie.
+
+**Wybrane filtry są liczone dysjunkcyjnie.** Wartości jednego atrybutu są alternatywami (LUB), a
+różne atrybuty muszą być spełnione jednocześnie (I), tak jak na liście. Każdy atrybut jest liczony
+przy wszystkich wybranych filtrach **z wyjątkiem własnych**: wybranie koloru *czerwonego* zawęża liczniki
+*rozmiaru* do czerwonych produktów, a pozostałe kolory zachowują swoje liczby i nadal można je
+wybrać. Licznik opcji to liczba produktów, które ją mają, wśród produktów pasujących do wyborów we
+wszystkich pozostałych atrybutach — czyli tyle, ile pokaże lista, gdy ta opcja będzie jedyną
+wybraną wartością atrybutu.
+
+- Wybrana wartość, której przy pozostałych wyborach nie ma już żaden produkt, nadal jest zwracana,
+  z `count: 0`, więc panel pokazuje ją jako zaznaczoną i klient może ją odznaczyć — o ile atrybut
+  może przyjąć tę wartość: jest to jedna z opcji zdefiniowanych dla atrybutu wyboru albo `true` lub
+  `false` dla atrybutu tak/nie. Dla atrybutu bez listy opcji zwracanych jest najwyżej 50 takich
+  wartości na atrybut, każda o długości najwyżej 200 znaków. Każda inna wybrana wartość jest
+  pomijana w odpowiedzi: ciąg zapytania pochodzi od wywołującego, a odpowiedź anonimowa jest
+  współdzielona ze wszystkimi odwiedzającymi.
+- Opcje są uporządkowane według wartości, a liczby w porządku liczbowym (`2` przed `10`), więc nie
+  zmieniają miejsc, gdy zmienia się wybór.
+- Atrybut jest pomijany, gdy żadna z jego opcji nie ma produktu i żadna nie jest wybrana. Atrybut
+  liczbowy, cenowy lub datowy (`range`) jest pomijany, gdy żaden liczony produkt nie ma jego
+  wartości.
+- Zakres cen (`minPrice`, `maxPrice`) nie zawęża liczników.
+- `filter[attr.<key>]` wskazujący atrybut, który nie jest filtrowalny, jest odrzucany z
+  `400 FILTER_NOT_ALLOWED`, tak samo jak na liście.
+- Bez żadnego z tych parametrów liczniki obejmują, jak dotąd, wszystkie produkty, które wywołujący
+  może zobaczyć w kanale.
+
+**Dla programistów.** Obie trasy odczytują parametry funkcją `parseListingFilterQuery`
+(`src/backend/listing-filter-query.ts` w tym module). Liczeniem zajmuje się
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` i czysta funkcja `countFacets`
+(`src/backend/services/facet-counts.ts`): kategoria i zapytanie tekstowe
+zawężają jeden odczyt produktów w PostgreSQL, a wybrane filtry są stosowane w pamięci, więc liczba
+zapytań SQL nie rośnie z liczbą wybranych filtrów. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
+o ile nie ustawiono `CATALOG_SEARCH_BACKEND=postgres` — trasa prosi moduł `search` o identyfikatory
+pasujących produktów w kategorii (`matchingProductIds({ q, categorySlug })`, najwyżej
+`SEARCH_MATCHING_IDS_MAX`) i liczy je w PostgreSQL. Filtry atrybutów nigdy nie trafiają do indeksu,
+a odpowiedź ma nagłówek `x-search-backend`. Bez `q` liczniki zawsze pochodzą z PostgreSQL. Funkcja
+`getFilters` storefrontu (`storefront/lib/api/catalog.ts`) wysyła te same parametry co
+`listProducts` i pyta w imieniu oglądającego: odpowiedź dla anonimowego odwiedzającego jest
+przechowywana w pamięci podręcznej dla danego adresu URL przez 60 sekund pod tagiem
+`catalog:filters`, a odpowiedź dla zalogowanego kupującego nie jest przechowywana.
+
+**Znane ograniczenia.** Zostają dwie różnice między indeksem wyszukiwarki a PostgreSQL, opisane w
+osobnym zgłoszeniu:
+
+- **Kategorie.** Indeks wyszukiwarki zapisuje tylko bezpośrednie kategorie produktu, a opisane
+  wyżej liczniki obejmują aktywne poddrzewo kategorii tylko na ścieżce PostgreSQL. Zapytanie
+  tekstowe obsłużone przez indeks bierze identyfikatory z indeksu, więc przy `q` i
+  `filter[category]` zarówno lista, jak i liczniki obejmują tylko produkty przypisane do kategorii
+  bezpośrednio, a kategoria nadrzędna bez własnych produktów nie pokazuje żadnego. Przy
+  `CATALOG_SEARCH_BACKEND=meilisearch` strona kategorii bez `q` jest listowana z indeksu (tylko
+  produkty bezpośrednie), a jej liczniki pochodzą z PostgreSQL (aktywne poddrzewo), więc w kategorii
+  nadrzędnej liczniki mogą przekraczać to, co pokazuje lista.
+- **Nadpisania kanału.** Tam, gdzie listę obsługuje indeks (`q` albo każda lista przy
+  `CATALOG_SEARCH_BACKEND=meilisearch`), `filter[attr.<key>]` na liście porównuje bazowe wartości
+  atrybutów produktu, a liczniki stosują wybór do wartości obowiązujących w kanale sprzedaży.
+  Produkt, którego atrybut filtrowalny ma nadpisanie w kanale, może więc być policzony przy
+  wartości, dla której lista go nie zwraca, i odwrotnie.
 
 ## Status produktu i archiwizacja
 
@@ -258,6 +334,10 @@ także **tryb prezentacji ceny** kategorii, dostarczany przez ten moduł i pokaz
 Pod nimi jest **obraz główny**, który zmienia się od razu, poza przyciskiem Zapisz. W formularzu nowej kategorii slug
 powstaje z nazwy w trakcie jej wpisywania; wpisanie własnego to wyłącza.
 
+Zmiana sluga zapisanej kategorii zmienia jej adres w sklepie (`/c/…`). Stary adres odpowiada
+wtedy „nie znaleziono”: nie zostaje z niego żadne przekierowanie. Aby nadal działał, dodaj w
+*Przekierowaniach URL* regułę ze starego adresu na kategorię.
+
 Kategoria ma **nazwę w każdym języku, który oferują aktywne kanały sprzedaży** — po jednym polu na język, wszystkie
 widoczne naraz. Nazwa zapisana w języku, którego żaden aktywny kanał już nie oferuje, zostaje w edytorze tylko do
 odczytu, oznaczona jako **Poza kanałami**; zapisanie zachowuje ją bez zmian. Jeśli nie da się odczytać języków
@@ -314,6 +394,41 @@ wartość daje `400 VALIDATION_FAILED` ze wskazaniem pola. Lista zwraca obok str
 `stockFilterAvailable`: `false`, gdy moduł Magazyn jest wyłączony, a wtedy żądanie z `stock` daje
 `503 MODULE_DISABLED` zamiast pominąć filtr. Kształty to `adminProductListFiltersSchema`
 i `resolveProductIdsRequestSchema` w `@endora-commerce/contracts`.
+
+### Według wartości atrybutu {#by-attribute-value}
+
+Lista filtruje też według wartości atrybutów, na potrzeby integracji przez API panelu; żaden
+ekran panelu nie oferuje jeszcze tego filtra. W `GET /api/v1/admin/catalog/products` powtórz
+`filter[attr.<key>]=<value>`, a do `resolve-ids` wyślij `attributeFilters: [{ key, values }]`,
+aby zaznaczyć to samo.
+
+- Kilka wartości jednego klucza pasuje, gdy pasuje **którakolwiek**; kilka kluczy musi pasować
+  **wszystkie**, razem z każdym innym filtrem, zakładką statusu i wyszukiwaniem.
+- Klucz musi być atrybutem filtrowalnym (*Filtrowalny* w atrybucie); każdy inny klucz, także
+  nieznany, daje `400 FILTER_NOT_ALLOWED` ze wskazaniem `filter[attr.<key>]`. Wartość musi
+  pasować do typu atrybutu: liczba musi być zwykłym zapisem dziesiętnym — opcjonalny znak, cyfry z
+  opcjonalną częścią ułamkową po kropce, opcjonalny wykładnik, np. `12`, `-1.5` albo `2e3`; nie
+  `0x10` ani `Infinity` — atrybut tak/nie przyjmuje `true` albo `false`, a wartość atrybutu wyboru
+  jednokrotnego lub wielokrotnego musi być jedną z jego opcji; w przeciwnym razie
+  `400 VALIDATION_FAILED` ze wskazaniem `filter[attr.<key>]`. Najwyżej 10 kluczy, 20 wartości na
+  klucz i 50 wartości łącznie.
+- Atrybut będący **osią wariantów** (rozmiar, kolor…) jest dopasowywany do aktywnych wariantów
+  produktu, a wszystkie klucze osi wariantów z żądania muszą być spełnione przez **jeden i ten
+  sam** wariant: *rozmiar L i kolor czerwony* pokaże produkt z wariantem L-czerwony, ale nie
+  produkt z wariantami L-niebieski i M-czerwony. Produkt bez wariantów nigdy nie pasuje do filtra
+  osi wariantów. Każdy inny atrybut jest dopasowywany do wartości samego produktu. Produkt pojawia
+  się na liście raz.
+- Filtr, który działa dłużej niż 5 sekund, jest przerywany i daje `400 VALIDATION_FAILED` ze
+  szczegółem `{ path: 'filter', issue: 'attribute_filter_too_broad' }`. Zawęź go — dodaj frazę
+  wyszukiwania, kategorię albo mniej wartości — zamiast wysyłać to samo żądanie ponownie.
+- Filtr zawęża stronę i `pagination.total`. Liczniki zakładek go nie uwzględniają, tak jak nie
+  uwzględniają żadnego innego filtra.
+- Przy włączonym module *Reguły widoczności produktów* administrator widzi tylko widoczne dla
+  siebie produkty, a ukryty przed nim wariant nigdy nie sprawia, że jego produkt pasuje.
+- Filtr obsługują dwa indeksy (`products_attribute_values_gin`,
+  `product_variants_variant_attribute_values_gin`). Ich utworzenie blokuje zapisy w `products` i
+  `product_variants` na czas migracji; informacja o wydaniu podaje polecenia, które tworzą je
+  wcześniej bez blokady.
 
 ## Zapisane widoki
 
@@ -585,7 +700,7 @@ dla trasy dostępnej dla klienta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod z małych liter nazywający integrację (`pim_akeneo`, `erp.sync`, co najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. Każda inna wartość jest
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. Każda inna wartość jest
   odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
 - `expectedVersion` — odczytana wersja edytora produktu (`version` z
   `GET …/products/:id/scoped-values`); `update` i `setCustomFieldValues` odrzucają produkt, który
@@ -1077,6 +1192,19 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 | Kategoria: Klucz URL (slug) | tak |
 
 Nazwy są dopasowywane we wszystkich językach i wyświetlane w języku administratora. Produkty nieaktywne i zarchiwizowane są znajdowane i pokazują swój status; usunięte produkty i kategorie nie są znajdowane. Wynik kategorii otwiera drzewo kategorii z wyróżnioną tą kategorią. Oba typy pojawiają się dla roli z uprawnieniem `catalog:read`.
+
+## Po zakończeniu operacji masowej
+
+Operacja masowa w tle (edycja masowa albo przeindeksowanie wyszukiwarki) informuje
+administratora, który ją uruchomił, o zakończeniu lub błędzie na dwa sposoby:
+
+- **Wpis w dzwonku.** Jest wyświetlany w języku osoby, która go czyta, a po angielsku, gdy ten
+  język nie ma dla niego tekstu.
+- **E-mail.** Jest pisany w języku panelu zapisanym na koncie zlecającego. Jest po angielsku,
+  gdy język nie jest zapisany albo nie jest włączony na ekranie Języki.
+
+Teksty pochodzą z pakietu tłumaczeń tego modułu (`bulkOperations.notification.*`), więc można je
+zmienić na ekranie Tłumaczenia. Szczegóły błędu są pokazywane tak, jak je zgłoszono.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

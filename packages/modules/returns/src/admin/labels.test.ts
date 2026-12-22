@@ -30,29 +30,30 @@ describe('returns admin labels (#1472, SALES-07)', () => {
   });
 });
 
-describe('per-language names of reasons and statuses (owner decision 2026-11-21)', () => {
-  it('drafts one field per shipped language from a stored map', () => {
-    expect(nameDraft({ en: 'New', pl: 'Nowe', de: 'Neu' })).toEqual({ en: 'New', pl: 'Nowe' });
-    expect(nameDraft({ pl: 'Nowe' })).toEqual({ en: '', pl: 'Nowe' });
-    expect(nameDraft(undefined)).toEqual({ en: '', pl: '' });
+describe('per-language names of reasons and statuses (#2713; owner ruling of 2026-12-15 on #2583)', () => {
+  it('drafts every stored language, not only English and Polish', () => {
+    expect(nameDraft({ en: 'New', pl: 'Nowe', de: 'Neu' })).toEqual({ en: 'New', pl: 'Nowe', de: 'Neu' });
+    expect(nameDraft(undefined)).toEqual({});
   });
 
-  it('merges a draft into the stored map: trims, drops a cleared language, keeps languages it does not edit', () => {
-    expect(mergeNames({ en: 'New', de: 'Neu' }, { en: ' Fresh ', pl: 'Nowe ' })).toEqual({ en: 'Fresh', pl: 'Nowe', de: 'Neu' });
-    expect(mergeNames({ en: 'New', pl: 'Nowe' }, { en: '', pl: 'Nowe' })).toEqual({ pl: 'Nowe' });
-    expect(mergeNames(undefined, { en: '  ', pl: 'Uszkodzony' })).toEqual({ pl: 'Uszkodzony' });
+  it('merges a draft into the stored map: trims, drops a cleared language, keeps languages it does not hold', () => {
+    expect(mergeNames({ en: 'New', fr: 'Nouveau' }, { en: ' Fresh ', de: 'Neu ' })).toEqual({ en: 'Fresh', de: 'Neu', fr: 'Nouveau' });
+    expect(mergeNames({ en: 'New', de: 'Neu' }, { en: '', de: 'Neu' })).toEqual({ de: 'Neu' });
+    expect(mergeNames(undefined, { en: '  ', de: 'Beschädigt' })).toEqual({ de: 'Beschädigt' });
   });
 
-  it('takes the English name as the primary one, else the Polish one', () => {
-    expect(primaryName({ en: ' Damaged ', pl: 'Uszkodzony' })).toBe('Damaged');
-    expect(primaryName({ en: ' ', pl: ' Uszkodzony ' })).toBe('Uszkodzony');
-    expect(primaryName({ en: '', pl: '' })).toBe('');
+  it('takes the English name as the primary one, else the first offered language that has one', () => {
+    expect(primaryName({ en: ' Damaged ', pl: 'Uszkodzony' }, ['en', 'pl'])).toBe('Damaged');
+    expect(primaryName({ en: ' ', pl: ' Uszkodzony ', de: 'Beschädigt' }, ['en', 'de', 'pl'])).toBe('Beschädigt');
+    expect(primaryName({ de: 'Beschädigt' })).toBe('Beschädigt');
+    expect(primaryName({ en: '', pl: '' }, ['en', 'pl'])).toBe('');
   });
 
-  it('lists the shipped languages a stored map has no name in', () => {
-    expect(missingLanguages({ en: 'New' })).toEqual(['pl']);
-    expect(missingLanguages({ en: 'New', pl: ' ' })).toEqual(['pl']);
-    expect(missingLanguages({ en: 'New', pl: 'Nowe' })).toEqual([]);
-    expect(missingLanguages(undefined)).toEqual(['en', 'pl']);
+  it('lists the given languages a stored map has no name in', () => {
+    expect(missingLanguages({ en: 'New' }, ['en', 'pl', 'de'])).toEqual(['pl', 'de']);
+    expect(missingLanguages({ en: 'New', pl: ' ' }, ['en', 'pl'])).toEqual(['pl']);
+    expect(missingLanguages({ en: 'New', pl: 'Nowe' }, ['en', 'pl'])).toEqual([]);
+    expect(missingLanguages(undefined, ['en', 'pl'])).toEqual(['en', 'pl']);
+    expect(missingLanguages(undefined, [])).toEqual([]);
   });
 });

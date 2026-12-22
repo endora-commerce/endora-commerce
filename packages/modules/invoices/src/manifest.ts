@@ -222,6 +222,14 @@ export const manifest = defineModuleManifest({
       reason:
         'InvoiceService.issue deducts the refunds a settled return made outside payments (issue #428), which the returns module records.',
     },
+    {
+      moduleId: 'returns',
+      name: 'returnCaseCommandPort',
+      kind: 'degrades-without',
+      whenAbsent: 'An issued VAT invoice is followed by no corrective invoice: no complaint can be waiting for one.',
+      reason:
+        'InvoiceService.issue issues, straight after an order\'s first VAT invoice, the corrective invoices of the complaints settled before it (issue #2754), through the returns module.',
+    },
   ],
   settings: invoicesSettingsManifest,
   i18n: { bundlesDir: 'i18n' },
@@ -242,7 +250,13 @@ export const manifest = defineModuleManifest({
     },
   ],
   permissions: [
-    { code: 'invoices:read', label: 'View invoices and download invoice PDFs' },
+    // Issue #177 (advisory, D-175) — the list filters by organization with the
+    // shared organization picker, which lists through `customers:read`.
+    {
+      code: 'invoices:read',
+      label: 'View invoices and download invoice PDFs',
+      requires: ['customers:read'],
+    },
     { code: 'invoices:write', label: 'Issue/correct invoices and configure invoicing' },
   ],
   /**
@@ -334,6 +348,7 @@ export const manifest = defineModuleManifest({
       code: 'INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING',
       tokens: ['delivery', 'payment_surcharge'],
     },
+    { code: 'INVOICE_CORRECTION_EMPTY' },
   ],
   actions: [
     {

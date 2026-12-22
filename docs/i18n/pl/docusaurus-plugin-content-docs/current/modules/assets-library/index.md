@@ -60,7 +60,9 @@ aktywnego adaptera:
   (file-type); plik jest odrzucany, gdy którykolwiek z nich nie pasuje.
 - `assets.max_file_size_mb` — limit rozmiaru w MB (liczba całkowita). `0` (domyślnie) wyłącza limit.
   Limit jest odczytywany przy każdym żądaniu i dotyczy faktycznie odebranych bajtów, więc
-  zaostrzony limit działa bez restartu.
+  zaostrzony, podniesiony lub zniesiony limit działa bez restartu. Plik większy niż limit jest
+  odrzucany z `413 ASSET_UPLOAD_TOO_LARGE` i nic z niego nie zostaje zapisane: nie powstaje żaden
+  zasób, a podmiana pozostawia plik zasobu bez zmian.
 
 Niezależnie od `assets.allowed_file_types` dokumenty, które przeglądarka wykonałaby — HTML, XHTML,
 XML (w tym arkusze XSL) i JavaScript — są odrzucane odpowiedzią `415 ASSET_UPLOAD_TYPE_NOT_ALLOWED`;
@@ -556,6 +558,30 @@ identyfikatory, które zapis **dodaje**. `unlinkableAssetIds(assets, proposed, c
 przechowuje (`current`), nie pyta. `contentAssetIds(tree)` zbiera identyfikatory z drzewa Page
 Buildera. `assetIdSettingValidator` buduje walidator zapisu dla ustawienia, którego wartością jest
 jeden identyfikator zasobu.
+
+## Gdy do katalogu lokalnego nie da się pisać {#local-directory-not-writable}
+
+Przy adapterze lokalnym API i worker sprawdzają przy starcie, czy da się zapisać plik w katalogu
+bazowym (`assets.local.base_dir`, domyślnie `var/assets`). Brakujący katalog jest tworzony. Gdy
+zapis się nie uda, proces zapisuje w logu jedną linię błędu i mimo to startuje:
+
+```text
+Assets cannot be stored: /app/backend/var/assets is not writable by this process (uid 1000, gid 1000): EACCES: permission denied, …
+```
+
+Linia podaje też sposób naprawy. Dopóki nie zostanie zastosowany, każde przesłanie pliku kończy się
+błędem. Zwykle przyczyną jest wolumen `backend-assets` utworzony przez obraz starszy niż 0.115.0,
+który należy do `root`, podczas gdy backend działa teraz jako `node`. Przekaż go jednorazowo,
+w działającym kontenerze backendu:
+
+```bash
+docker compose -p <project> ps backend        # nazwa kontenera
+docker exec -u root <backend container> chown -R node:node /app/backend/var
+```
+
+Opisuje to nota aktualizacji 0.115.0 w części „Wolumen zasobów”.
+Można też wskazać w `assets.local.base_dir` katalog, do którego proces może pisać. Ten sam test
+na żądanie wykonuje `GET /api/v1/admin/assets/storage/self-check`.
 
 ## Wymienne adaptery przechowywania
 

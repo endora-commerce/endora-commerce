@@ -15,6 +15,7 @@ a sales channel's storefront as a whole.
 | `GET /api/v1/catalog/sitemap.xml` | crawlers | Cached XML sitemap; falls through to inline regenerate when stale |
 | `GET /api/v1/storefront/seo/robots-policy` | storefront | The request's sales channel's default robots policy, as `{ index, follow }` |
 | `GET /api/v1/storefront/seo/crawler-files` | storefront | What the request's sales channel's `robots.txt` and `llms.txt` are built from: its custom instructions and additional content, with the policy, the shop name and whether the store is open to anonymous visitors. Answered on a store closed to them as well |
+| `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | storefront | A category's or CMS page's overrides in force at a language of the request's sales channel (`?language=`, else the request's `Accept-Language`, each matched against the channel's languages), field by field; `null` where none is. Only a page a shopper can open on that channel is described: a category that is not active or sits under an inactive category, a CMS page that is not published and active or that the channel does not serve, a language the channel does not serve, and a product answer `404` |
 | `GET /api/v1/admin/seo/crawler-files/preview` | admin (`settings:read`) | The preview of a sales channel's `robots.txt` or `llms.txt` — the system default channel when none is named: the part its storefront generates, asked of that storefront, beside the saved text |
 | `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, last-generated timestamp, size, URL count |
 | `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Force a fresh build for that channel |
@@ -589,6 +590,18 @@ never answers for another language.
 as it is chosen (**Load** reads it again). Leaving a language with unsaved changes asks first, and
 **Use inherited** asks before it removes the override shown.
 
+**The storefront serves them.** A category page and a CMS page take their title, description and
+Open Graph title, description and image from these overrides at the language the page is served
+in, field by field; a field without an override keeps the page's own value — the category's name
+as the title, the CMS page's own meta title, description and sharing image. A CMS page selected as
+the home page carries its overrides at `/`. Saving or removing an override drops the storefront's
+cached copy of that category's or page's overrides, so the change is on the next request once the
+storefront's revalidation is configured (`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`), and within
+five minutes otherwise. While `seo` is switched off both pages show their own metadata, and every
+override comes back when the module is switched on. Overrides reach only pages a shopper can open
+on the visitor's sales channel: a page published only on another channel, or a category under an
+inactive one, shows nothing of them.
+
 **Every change is audited.** Saving an override is one `seo_meta_override.upsert` entry in the
 audit log, removing one a `seo_meta_override.delete` entry, each with the whole override before
 and after. To put back an earlier version, save the values from the entry's *before* state.
@@ -620,6 +633,18 @@ closes), its audience (global or per channel) or its URL keys — marks every ch
 sitemap stale, so the next request rebuilds it. A
 `Cache-Control: public, max-age=3600` header is set on the
 response so well-behaved CDNs hold the payload for an hour.
+
+With URL redirects (`url_redirects`) present, an address that a public redirect rule in force on the
+channel would redirect is left out, in that language; the sitemap asks
+`urlRedirectMapPort.redirectSources` once per generation. A rule change
+(`url_redirects.rules.changed.v1`) or a recompiled redirect map (`url_redirects.map.compiled.v1`)
+marks every channel's cached sitemap stale. While URL redirects is off, every address is listed as
+before.
+
+The redirects that products and blog posts keep from their former URL keys follow this module's
+switch; the rules of *URL redirects* do not. Switching `seo` off does not stop
+those rules, and switching URL redirects off does not stop the product and blog redirects: the two
+switches are independent.
 
 ## Anonymous-only filtering
 

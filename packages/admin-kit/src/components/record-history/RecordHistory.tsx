@@ -58,14 +58,24 @@ function same(a: unknown, b: unknown): boolean {
  * differs, for something that only appeared (a creation, a link, a note) the
  * fields it arrived with, for something removed the fields it had. A field in
  * `silent` — an identifier that says nothing to a reader — is never a row.
+ *
+ * An after-state with no key outside `silent` — `{}` included — is read as no
+ * after-state: a removal's after-state is `null` or carries only notes about
+ * the write (a `reason`, `extensions`, or — on an entry recorded before the
+ * caller's code moved to its own column — a caller's `source`), never a field of
+ * the removed record (`specs/conventions/audit-state.md` §8), so it draws the
+ * fields the record had either way rather than every field as "value → none".
+ * A before-state is read as recorded: a status change whose before-state holds
+ * only its silent status still lists what arrived beside it as "none → value".
  */
 export function recordHistoryChanges(
   entry: { before: unknown; after: unknown },
   silent: ReadonlySet<string> = new Set(),
 ): RecordHistoryChange[] {
-  const before = asState(entry.before);
-  const after = asState(entry.after);
   const shown = (field: string): boolean => !silent.has(field);
+  const before = asState(entry.before);
+  const recorded = asState(entry.after);
+  const after = recorded && Object.keys(recorded).some(shown) ? recorded : null;
   if (before && after) {
     return [...new Set([...Object.keys(before), ...Object.keys(after)])]
       .filter(shown)

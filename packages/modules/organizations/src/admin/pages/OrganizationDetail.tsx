@@ -55,6 +55,7 @@ import {
   SaveSessionActions,
   SaveSessionSummary,
   customFieldErrorsOf,
+  useBreadcrumbTrail,
   useDeclaredForm,
   type FulfilmentStrategyValue,
 } from '@endora-commerce/admin-kit/components';
@@ -346,6 +347,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     }
   });
   const org = resource.data;
+  // Issue #2629 — the breadcrumb names the organization ("…" until it has loaded).
+  useBreadcrumbTrail([{ label: org?.name ?? '' }]);
   const reread = resource.refresh;
   const loadError =
     resource.error === null
@@ -450,6 +453,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
         field: (p) => (
           <FormField
             id={p.overrideControl != null ? p.control.id : 'orderConfEmails'}
+            className="md:max-w-md"
             label={p.labelOverride ?? own('detail.orderConfirmationEmails')}
             help={p.helpOverride}
             error={p.error}
@@ -463,7 +467,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                     {...control}
                     className="min-h-20"
                     value={edits.emailsText ?? (org?.orderConfirmationEmails ?? []).join('\n')}
-                    placeholder={p.placeholder ?? 'ops@example.com\nsales@example.com'}
+                    placeholder={p.placeholder ?? own('detail.orderConfirmationEmailsPlaceholder')}
                     disabled={busy || !canManage}
                     // An override's read-only, where the operator may otherwise write (D-300.18).
                     readOnly={canManage && p.readOnly}

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useAdminName } from '@endora-commerce/admin-kit/lib';
 import type { AdminPaymentMethod } from '../api/payment-methods-client.js';
 
 /**
@@ -11,13 +12,19 @@ import type { AdminPaymentMethod } from '../api/payment-methods-client.js';
  */
 export type AdminPaymentMethodRenderer = (method: AdminPaymentMethod) => ReactNode;
 
-function pickName(name: Record<string, string>): string {
-  return name['en-US'] ?? name.default ?? Object.values(name)[0] ?? '';
+/**
+ * The method's name in the admin's language (issue #2602): the language's own name, the
+ * stored `default` name, English, any name, then the code. A component, because the
+ * renderer is called as a plain function and a hook needs a component of its own.
+ */
+function MethodName({ name, code }: { name: Record<string, string>; code: string }): ReactNode {
+  const adminName = useAdminName();
+  return adminName(name, code, name['default']);
 }
 
 export const DefaultAdminPaymentMethodRenderer: AdminPaymentMethodRenderer = (method) => (
   <span>
-    {pickName(method.name)} <code className="font-mono text-xs">({method.adapter})</code>
+    <MethodName name={method.name} code={method.code} /> <code className="font-mono text-xs">({method.adapter})</code>
   </span>
 );
 

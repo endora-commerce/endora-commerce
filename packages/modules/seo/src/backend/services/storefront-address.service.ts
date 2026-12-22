@@ -1,3 +1,4 @@
+import { LOCAL_DEVELOPMENT_STOREFRONT, pickStorefrontAddress, type StorefrontAddress } from '@endora-commerce/contracts';
 import { z } from 'zod';
 
 /**
@@ -16,22 +17,18 @@ import { z } from 'zod';
  *
  * This was `SitemapGeneratorService`'s private method. It moved here, unchanged
  * in what it answers, when a second caller needed the same three rungs
- * (`specs/144-seo-search-engine-robots/research.md` R2).
+ * (`specs/144-seo-search-engine-robots/research.md` R2). The rung order itself
+ * is `pickStorefrontAddress` from `@endora-commerce/contracts`, shared with the
+ * redirect tester (`specs/213-url-redirects/` T102a); this service reads the
+ * setting and the environment and passes their values in.
  */
 
 /** The per-channel setting, declared by the `sales_channels` module. */
 export const STOREFRONT_URL_SETTING_CODE = 'sales_channels.storefront_url';
 
 const STOREFRONT_BASE_URL_ENV = 'STOREFRONT_BASE_URL';
-const LOCAL_DEVELOPMENT_STOREFRONT = 'http://localhost:3000';
 
-export type StorefrontAddressSource = 'setting' | 'env' | 'fallback';
-
-export interface StorefrontAddress {
-  /** As configured, trimmed of surrounding whitespace and otherwise untouched. */
-  readonly url: string;
-  readonly source: StorefrontAddressSource;
-}
+export type { StorefrontAddress, StorefrontAddressSource } from '@endora-commerce/contracts';
 
 /** The one read this service makes of the settings store. */
 export interface StorefrontAddressSettingsPort {
@@ -57,24 +54,18 @@ export class StorefrontAddressService {
   }
 
   async resolve(salesChannelId: string): Promise<StorefrontAddress> {
+    let setting: string | undefined;
     if (this.settings) {
       try {
-        const fromSetting = await this.settings.get(
-          STOREFRONT_URL_SETTING_CODE,
-          salesChannelId,
-          z.string(),
-        );
-        if (fromSetting && fromSetting.trim() !== '') {
-          return { url: fromSetting.trim(), source: 'setting' };
-        }
+        setting = await this.settings.get(STOREFRONT_URL_SETTING_CODE, salesChannelId, z.string());
       } catch {
         // Not registered or out of scope — fall through to env / fallback.
       }
     }
-    const fromEnv = process.env[STOREFRONT_BASE_URL_ENV];
-    if (fromEnv && fromEnv.trim() !== '') {
-      return { url: fromEnv.trim(), source: 'env' };
-    }
-    return { url: this.fallbackUrl, source: 'fallback' };
+    return pickStorefrontAddress({
+      setting,
+      env: process.env[STOREFRONT_BASE_URL_ENV],
+      fallback: this.fallbackUrl,
+    });
   }
 }

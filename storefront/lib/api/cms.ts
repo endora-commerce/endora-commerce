@@ -5,7 +5,13 @@ import type {
   CmsResolvedHook,
   CmsResolvedPage,
 } from '@endora-commerce/contracts';
-import { apiGet, StorefrontApiError, type RequestContext } from './client';
+import {
+  apiGet,
+  apiGetForViewer,
+  StorefrontApiError,
+  type FetchOptions,
+  type RequestContext,
+} from './client';
 import { isModuleDisabled } from './module-absence';
 
 /**
@@ -18,6 +24,58 @@ import { isModuleDisabled } from './module-absence';
  */
 
 /**
+ * The read behind the page, block and hook readers (issue #2776).
+ *
+ * **First, always, the anonymous read**: `apiGet`, no credential, `revalidate`
+ * 60 plus the CMS tags. That is the shared Data Cache entry every visitor and
+ * the crawler land on. On a channel open to anonymous visitors it is the only
+ * request made, for a signed-in buyer too, exactly as before.
+ *
+ * **Only when the channel refuses it** with `403 SALES_CHANNEL_SIGN_IN_REQUIRED`
+ * (a channel closed to anonymous visitors), and only when the request carries
+ * the buyer's session, is the read repeated as the buyer, through
+ * `apiGetForViewer`. With a session that call is `cache: 'no-store'` with no
+ * `next` options, so the buyer's answer is never stored under, or served from,
+ * the URL-keyed entry another visitor's request also computes.
+ *
+ * Without a session the refusal resolves to `null`. The middleware already
+ * sends an anonymous visitor of a closed store to sign in for every document
+ * path, so what reaches a reader here is a file-like address (`/logo.png`) or a
+ * render whose channel flag could not be read. For both, "no content" (a 404,
+ * the answer the same address gets on an open channel) is the right one, and it
+ * reveals nothing: the content was never read.
+ *
+ * `null` also stands for a 404 from either read. Every other error propagates.
+ */
+async function readCmsRow<T>(
+  path: string,
+  ctx: RequestContext,
+  options: FetchOptions,
+): Promise<T | null> {
+  try {
+    return (await apiGet<{ data: T }>(path, ctx, options)).data;
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    if (!isSignInRequired(err)) throw err;
+    if (!ctx.viewerSession) return null;
+  }
+  try {
+    return (await apiGetForViewer<{ data: T }>(path, ctx, options)).data;
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+}
+
+function isNotFound(err: unknown): boolean {
+  return err instanceof StorefrontApiError && err.status === 404;
+}
+
+function isSignInRequired(err: unknown): boolean {
+  return err instanceof StorefrontApiError && err.code === 'SALES_CHANNEL_SIGN_IN_REQUIRED';
+}
+
+/**
  * Fetch a published CMS block by its code (per the request's sales channel +
  * language). Returns null on 404 so callers can fall back to default content.
  */
@@ -27,20 +85,10 @@ export async function getCmsBlockByCode(
 ): Promise<CmsResolvedBlockByCode | null> {
   const qs = new URLSearchParams({ code });
   if (ctx.locale) qs.set('language', ctx.locale);
-  try {
-    const res = await apiGet<{ data: CmsResolvedBlockByCode }>(
-      `/api/v1/cms/blocks/by-code?${qs.toString()}`,
-      ctx,
-      {
-        revalidate: 60,
-        tags: [CMS_STOREFRONT_CACHE_TAGS.blocks, CMS_STOREFRONT_CACHE_TAGS.block(code)],
-      },
-    );
-    return res.data;
-  } catch (err) {
-    if (err instanceof StorefrontApiError && err.status === 404) return null;
-    throw err;
-  }
+  return await readCmsRow<CmsResolvedBlockByCode>(`/api/v1/cms/blocks/by-code?${qs.toString()}`, ctx, {
+    revalidate: 60,
+    tags: [CMS_STOREFRONT_CACHE_TAGS.blocks, CMS_STOREFRONT_CACHE_TAGS.block(code)],
+  });
 }
 
 /**
@@ -60,7 +108,8 @@ export function normalizeCmsUrlPath(path: string): string {
  * Fetch a published CMS page by its slug, resolved for the request's sales
  * channel and language
  * (`specs/105-cms-root-page-urls/contracts/cms-page-url.md` §3.1).
- * Returns `null` on 404, so a caller can render a 404 in place of throwing.
+ * Returns `null` on 404, so a caller can render a 404 in place of throwing;
+ * on a channel closed to anonymous visitors, see `readCmsRow`.
  *
  * This is the only CMS page reader. A `path`-addressed one stood here until
  * feature 105 and called an endpoint no module has ever registered, so every
@@ -74,46 +123,26 @@ export async function getCmsPageBySlug(
   const canonical = normalizeCmsUrlPath(slug);
   const qs = new URLSearchParams({ slug: canonical });
   if (ctx.locale) qs.set('language', ctx.locale);
-  try {
-    const res = await apiGet<{ data: CmsResolvedPage }>(
-      `/api/v1/cms/pages/by-slug?${qs.toString()}`,
-      ctx,
-      {
-        revalidate: 60,
-        tags: [CMS_STOREFRONT_CACHE_TAGS.pages, CMS_STOREFRONT_CACHE_TAGS.page(canonical)],
-      },
-    );
-    return res.data;
-  } catch (err) {
-    if (err instanceof StorefrontApiError && err.status === 404) {
-      return null;
-    }
-    throw err;
-  }
+  return await readCmsRow<CmsResolvedPage>(`/api/v1/cms/pages/by-slug?${qs.toString()}`, ctx, {
+    revalidate: 60,
+    tags: [CMS_STOREFRONT_CACHE_TAGS.pages, CMS_STOREFRONT_CACHE_TAGS.page(canonical)],
+  });
 }
 
+/**
+ * Fetch a published CMS hook by its code. `null` when there is none, or when an
+ * anonymous visitor is refused by a closed channel (`readCmsRow`).
+ */
 export async function getCmsHookByCode(
   code: string,
   ctx: RequestContext,
 ): Promise<CmsResolvedHook | null> {
   const qs = new URLSearchParams({ code });
   if (ctx.locale) qs.set('language', ctx.locale);
-  try {
-    const res = await apiGet<{ data: CmsResolvedHook }>(
-      `/api/v1/cms/hooks/by-code?${qs.toString()}`,
-      ctx,
-      {
-        revalidate: 60,
-        tags: [CMS_STOREFRONT_CACHE_TAGS.hooks, CMS_STOREFRONT_CACHE_TAGS.hook(code)],
-      },
-    );
-    return res.data;
-  } catch (err) {
-    if (err instanceof StorefrontApiError && err.status === 404) {
-      return null;
-    }
-    throw err;
-  }
+  return await readCmsRow<CmsResolvedHook>(`/api/v1/cms/hooks/by-code?${qs.toString()}`, ctx, {
+    revalidate: 60,
+    tags: [CMS_STOREFRONT_CACHE_TAGS.hooks, CMS_STOREFRONT_CACHE_TAGS.hook(code)],
+  });
 }
 
 /**

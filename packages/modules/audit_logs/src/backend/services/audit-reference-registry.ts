@@ -49,6 +49,7 @@ export class AuditReferenceRegistry implements AuditReferenceRegistryPort {
   async resolve(
     referenceType: string,
     ids: readonly string[],
+    language?: string,
   ): Promise<ReadonlyMap<string, AuditReferenceLabel>> {
     const out = new Map<string, AuditReferenceLabel>();
     if (ids.length === 0) return out;
@@ -58,7 +59,7 @@ export class AuditReferenceRegistry implements AuditReferenceRegistryPort {
     // operator's flip has to take effect without a restart.
     if (!resolver || !this.isModulePresent(resolver.ownerModuleId)) return out;
 
-    for (const row of await resolver.resolve(ids)) {
+    for (const row of await resolver.resolve(ids, language)) {
       if (row.label.length > 0) out.set(row.id, row);
     }
     return out;

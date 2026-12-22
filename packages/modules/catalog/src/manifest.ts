@@ -169,7 +169,8 @@ export const manifest = defineModuleManifest({
   dependencies: [
     // `_i18n` owns `adminI18nService`, through which global search's Product
     // provider labels a status in the admin's language
-    // (`specs/150-admin-global-search/`).
+    // (`specs/150-admin-global-search/`), and from which the bulk-operation
+    // e-mail is written in its requester's admin language (issue #2580).
     '_i18n',
     'audit_logs',
     // `admin_roles` owns `permissionService`, which a queued bulk operation asks at
@@ -404,6 +405,17 @@ export const manifest = defineModuleManifest({
         'and a duplicate probes `effectiveState.isPresent(\'seo\')` first and copies no metadata ' +
         'while `seo` is off. Not `dependencies`: `seo` declares this module, and this module is ' +
         'non-deactivatable.',
+    },
+    {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `product` address source ' +
+        'that URL redirects resolves entity targets through, built over its own URL keys, ' +
+        'availability and former keys. Nothing is read back: the registry enumerates only sources ' +
+        'whose module is effectively present. Not `dependencies`: this module is ' +
+        'non-deactivatable, so that would make `url_redirects.enabled` a dead switch.',
     },
     {
       moduleId: 'admin_search',
@@ -790,9 +802,18 @@ export const manifest = defineModuleManifest({
    * breadth was weighed and accepted as correct rather than as collateral: a
    * role that may edit the catalogue through any surface and cannot read it is
    * incomplete wherever it was granted.
+   *
+   * Issue #177 adds the shared pickers the editing screens embed: the product
+   * gallery, the attachments and a category's main image choose from the
+   * assets library (`assets.read`), and a product restricted to organizations
+   * names them with the organization picker (`customers:read`).
    */
   permissions: [
-    { code: 'catalog:write', label: 'Edit catalog', requires: ['catalog:read'] },
+    {
+      code: 'catalog:write',
+      label: 'Edit catalog',
+      requires: ['catalog:read', 'assets.read', 'customers:read'],
+    },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

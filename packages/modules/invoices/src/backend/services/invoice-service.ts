@@ -7,10 +7,14 @@ import {
   compareDecimals,
   lineAmountHalfUp,
   moneyDifference,
+  quotientHalfUp,
   roundHalfUp,
   supportedLanguageOf,
   type InvoiceDetail,
   type InvoiceKind,
+  type IssuedInvoiceCorrections,
+  type OrderPriceReduction,
+  type PendingCorrectiveInvoices,
   type OrderReadPort,
   type OrderRefundedCharges,
   type OrderReturnRefund,
@@ -27,7 +31,7 @@ import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { SellerSettingsResolver } from './seller-settings.js';
 import { buildInvoiceLines, readModelVatSummary, type RawOrderLine } from './invoice-line-builder.js';
 import { invoicePaidPosition } from './invoice-paid.js';
-import { keptDiscount, keptOrderLines, retainedOnReturnLines } from './kept-quantities.js';
+import { keptDiscount, keptOrderLines, priceAdjustmentLines } from './kept-quantities.js';
 import type { OrderReturnsLock } from './order-returns-lock.js';
 import { invoicesProse, invoicesProseTable, type InvoicesTranslate } from '../invoices-prose.js';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
@@ -46,6 +50,11 @@ export interface IssueInvoiceOptions {
   saleDate?: string;
   paymentDueDate?: string;
   issuedBy?: string;
+  /**
+   * Issue #2602 — the language the admin is answered in, any enabled one: a
+   * refused duplicate number names the channel holding it in this language.
+   */
+  language?: string;
 }
 
 /**
@@ -71,6 +80,28 @@ export interface ReturnRefundsLookup {
    * #876) — `0.00` each when `returns` is absent and nothing can say.
    */
   refundedChargesFor(orderId: string): Promise<OrderRefundedCharges>;
+  /**
+   * The complaint money of each order line (issue #1364): the complaints
+   * settled with a refund or a credit, whatever state the money is in — an
+   * empty list when `returns` is absent and nothing can say.
+   */
+  priceReductionsFor(orderId: string): Promise<OrderPriceReduction[]>;
+  /**
+   * Issue #2754 — issue the corrections the order's complaints wait for, right
+   * after its first VAT invoice and under the order's returns lock. Nothing
+   * issued nor failed when `returns` is absent.
+   */
+  issuePendingCorrections(orderId: string): Promise<PendingCorrectiveInvoices>;
+}
+
+/** An issued invoice, and the corrections issued straight after it (issue #2754). */
+export interface IssuedInvoiceOutcome {
+  detail: InvoiceDetail;
+  /**
+   * Only for a VAT invoice; a proforma is followed by none. A failure that
+   * belongs to no one case is reported with `returnCaseId: null`.
+   */
+  corrections?: IssuedInvoiceCorrections;
 }
 
 /**
@@ -154,8 +185,48 @@ export class InvoiceService {
     kind: Exclude<InvoiceKind, 'correction' | 'wz'>,
     opts: IssueInvoiceOptions = {},
   ): Promise<InvoiceDetail> {
-    if (this.returnsLock) return this.returnsLock.run(orderId, () => this.#issue(orderId, kind, opts));
-    return this.#issue(orderId, kind, opts);
+    return (await this.issueWithOutcome(orderId, kind, opts)).detail;
+  }
+
+  /**
+   * {@link issue}, and what became of the corrections a VAT invoice is followed
+   * by (issue #2754): a complaint settled with money before the order's first
+   * VAT invoice is corrected straight after it, still under the order's
+   * returns lock, so no settlement reads the order in between. A correction
+   * that fails leaves the invoice issued; it is named in `corrections.failed`.
+   *
+   * Nothing after the invoice can fail its issuance (review of #2756): an error
+   * of the call into `returns` as a whole — its reads, the recording of an
+   * outcome, `returns` switched off in between — is reported as one failure
+   * with `returnCaseId: null`, so the route still answers 201 and still sends
+   * the invoice's e-mail. The cases stay waiting, and the operator issues
+   * their corrections from each case.
+   */
+  async issueWithOutcome(
+    orderId: string,
+    kind: Exclude<InvoiceKind, 'correction' | 'wz'>,
+    opts: IssueInvoiceOptions = {},
+  ): Promise<IssuedInvoiceOutcome> {
+    const run = async (): Promise<IssuedInvoiceOutcome> => {
+      const detail = await this.#issue(orderId, kind, opts);
+      if (kind !== 'invoice' || !this.returnRefunds) return { detail };
+      return { detail, corrections: await this.#pendingCorrections(this.returnRefunds, orderId) };
+    };
+    if (this.returnsLock) return this.returnsLock.run(orderId, run);
+    return run();
+  }
+
+  /** The corrections after a VAT invoice; whatever the call throws is reported, never rethrown. */
+  async #pendingCorrections(returnRefunds: ReturnRefundsLookup, orderId: string): Promise<IssuedInvoiceCorrections> {
+    try {
+      return await returnRefunds.issuePendingCorrections(orderId);
+    } catch (error) {
+      // Not `rethrowIfModuleDisabled`: the invoice is committed and stands, so
+      // even `returns` switched off in between is an outcome to report
+      // (`MODULE_DISABLED`), never a 503 for a document that was issued.
+      const code = error instanceof HttpError ? error.code : ERROR_CODES.INTERNAL;
+      return { issued: [], failed: [{ returnCaseId: null, code }] };
+    }
   }
 
   async #issue(
@@ -186,14 +257,30 @@ export class InvoiceService {
       INVOICE_LINE_NAME_KEYS,
       this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE),
     );
-    // Only what the buyer kept (issue #435, product-owner ruling of
-    // 2026-11-07): a return settled with a refund or a credit before the
-    // invoice exists has no invoice to correct (#135), so the invoice lists
-    // each line at its ordered quantity less what came back, and a line
-    // returned in full drops out. The delivery and surcharge lines below are
-    // the order's, less what a consumer's withdrawal refunded of them (issue
-    // #876); the discount line carries only the kept goods' share (ruling Q3).
-    const returned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
+    // Issue #2787 (accountant's ruling of 2026-12-20) — the tax point is the
+    // delivery, so a VAT invoice documents the sale as delivered: every line at
+    // its ordered quantity, the whole discount, the delivery and the surcharge.
+    // A return settled before it is documented by the corrective invoice issued
+    // straight after it (`returnCaseCommandPort`), as a complaint is (#2754).
+    //
+    // A proforma is a request for payment, not a VAT document: it lists only
+    // what the buyer kept (issue #435, product-owner ruling of 2026-11-07) —
+    // each line at its ordered quantity less what came back, a line returned in
+    // full dropping out, the delivery and surcharge less what a consumer's
+    // withdrawal refunded of them (issue #876), and the kept goods' share of
+    // the discount (ruling Q3).
+    //
+    // Issue #2787 (PR 2, accountant's ruling of 2026-12-20) — the one thing a
+    // VAT invoice leaves off: goods whose parcel was refused and never
+    // delivered (`deliveryRefused`). No delivery, no tax point, and no
+    // correction follows, so the #435 composition — the quantity, the discount
+    // and the charges those cases carried back — applies to them, and to them
+    // alone. Nothing withheld on them is charged: with no supply there is no
+    // fee with VAT, and `returns` refuses to withhold on a refused parcel
+    // until a deduction can be declared as damages (PR 3).
+    const fullValue = kind === 'invoice';
+    const allReturned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
+    const returned = fullValue ? allReturned.filter((r) => r.deliveryRefused === true) : allReturned;
     const raw: RawOrderLine[] = keptOrderLines(items, returned).map(({ item: it, quantity }) => ({
       name: it.productSnapshot?.name ?? names['lines.item'],
       unit: it.packagingUnitSnapshot?.name ?? names['lines.unit.piece'],
@@ -204,26 +291,50 @@ export class InvoiceService {
       orderItemId: it.id,
       lineKind: 'goods',
     }));
-    // Issue #854 (owner ruling of 2026-11-07) — what a settled return withheld
-    // is part of the goods' price, at the VAT rate of the line it was withheld
-    // from: one line per such order line, its net from the rate row's target,
-    // so the invoice charges what the buyer kept paid for the returned goods.
-    // It names no order item: a correction never reads it as goods.
-    for (const retained of retainedOnReturnLines(items, returned)) {
-      const name = await invoicesProse(
-        this.lineProse.translate,
-        'lines.retainedOnReturn',
-        this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE),
-        { product: retained.item.productSnapshot?.name ?? names['lines.item'] },
-      );
+    // Issue #854 (owner ruling of 2026-11-07) — on a proforma, what a settled
+    // return withheld is part of the goods' price, at the VAT rate of the line
+    // it was withheld from: a `retained` line, quantity 1, naming no order
+    // item, so a correction never reads it as goods.
+    //
+    // Issue #1364 — on a proforma, what a complaint settled with money refunded
+    // or credited before it is a price reduction of the goods the buyer keeps,
+    // at the same rate and with no discount, netted per order line with what a
+    // return withheld: more refunded is a `price_reduction` line stored with
+    // quantity 0. A VAT invoice carries neither (issues #2754, #2787): it
+    // charges the goods at full value, and the corrections issued straight
+    // after it credit what was refunded, leaving what was withheld charged.
+    // Nor does it for a refused parcel, whose goods it leaves off (above).
+    const reductions = kind === 'proforma' ? ((await this.returnRefunds?.priceReductionsFor(orderId)) ?? []) : [];
+    for (const adjustment of fullValue ? [] : priceAdjustmentLines(items, returned, reductions)) {
+      const product = adjustment.item.productSnapshot?.name ?? names['lines.item'];
+      const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
+      if (adjustment.kind === 'retained') {
+        const name = await invoicesProse(this.lineProse.translate, 'lines.retainedOnReturn', language, { product });
+        raw.push({
+          name: name.slice(0, 512),
+          unit: names['lines.unit.service'],
+          quantity: 1,
+          unitNetPrice: adjustment.net,
+          taxRate: adjustment.item.taxRate,
+          netValue: adjustment.net,
+          lineKind: 'retained',
+        });
+        continue;
+      }
+      // Several complaints and a return of the line may be netted here, so no
+      // one case reference names it.
+      const name = await invoicesProse(this.lineProse.translate, 'lines.priceReductionUnreferenced', language, { product });
       raw.push({
         name: name.slice(0, 512),
-        unit: names['lines.unit.service'],
-        quantity: 1,
-        unitNetPrice: retained.net,
-        taxRate: retained.item.taxRate,
-        netValue: retained.net,
-        lineKind: 'retained',
+        unit: adjustment.item.packagingUnitSnapshot?.name ?? names['lines.unit.piece'],
+        quantity: 0,
+        // The net spread over the units kept, as a correction's reduction
+        // states it (#885). Informational: the value is the net.
+        unitNetPrice: quotientHalfUp(adjustment.net, Math.max(1, adjustment.kept), 4),
+        taxRate: adjustment.item.taxRate,
+        netValue: adjustment.net,
+        orderItemId: adjustment.item.id,
+        lineKind: 'price_reduction',
       });
     }
 
@@ -237,7 +348,11 @@ export class InvoiceService {
     // the invoice charges only what is left, and a line that reaches 0 drops
     // out. What is left is a delivery the operator reduced to the standard
     // price (art. 13(2)), or one a business customer's return kept.
-    const refundedCharges = (await this.returnRefunds?.refundedChargesFor(orderId)) ?? { delivery: '0', surcharge: '0' };
+    // A VAT invoice charges them in full (issue #2787): the correction that
+    // follows it credits what a withdrawal refunded — less what a refused
+    // parcel's case refunded of them, which no correction follows.
+    const charges = returned.length > 0 || !fullValue ? await this.returnRefunds?.refundedChargesFor(orderId) : undefined;
+    const refundedCharges = (fullValue ? charges?.deliveryRefused : charges) ?? { delivery: '0', surcharge: '0' };
     const deliveryTotal = maxDecimal(moneyDifference(roundHalfUp(order.deliveryTotal ?? 0), refundedCharges.delivery), '0.00');
     if (Number(deliveryTotal) > 0) {
       raw.push({
@@ -265,14 +380,16 @@ export class InvoiceService {
         lineKind: 'payment_surcharge',
       });
     }
-    // Whether anything is left to sell: a kept product line, an amount
-    // withheld on a return (issue #854: part of the goods' price), the delivery
-    // or the payment surcharge. A discount line alone is not a sale (F4).
-    const keptSale = raw.length > 0;
+    // Whether anything is left to sell: a product line, an amount withheld on
+    // a return (issue #854: part of the goods' price), the delivery or the
+    // payment surcharge. A negative line is not a sale: neither a price
+    // reduction left alone (issue #1364) nor a discount line alone (F4).
+    const keptSale = raw.some((l) => compareDecimals(l.netValue, 0) >= 0);
     // The discount the settled returns did not carry back (issue #435,
     // product-owner ruling Q3 of 2026-11-07): their refunds already gave the
     // buyer the rest, so the invoice of the kept goods, like what was paid,
-    // takes only this much off. Without a return it is the order's discount.
+    // takes only this much off. Without a return — and on a VAT invoice, which
+    // documents the sale as delivered (issue #2787) — it is the order's discount.
     const discountTotal = keptDiscount(order.discountTotal ?? 0, returned);
     if (Number(discountTotal) > 0) {
       const negative = `-${discountTotal}`;
@@ -304,26 +421,37 @@ export class InvoiceService {
       paymentKind: order.paymentMethodSnapshot?.kind ?? null,
       payments: (await this.capturedPayments?.capturedFor(orderId)) ?? null,
       returnRefunds: (await this.returnRefunds?.refundsFor(orderId)) ?? [],
+      // Issues #2754 (owner ruling Q2), #2787 — the refund a complaint's or a
+      // return's correction after this invoice documents is not netted out of
+      // what it states paid.
+      excludeAwaitingCorrection: kind === 'invoice',
     });
     // An order whose payments were refunded in full before it was invoiced —
     // nothing kept, and the refunds cover the whole order — has no sale left to
     // document, so it is not invoiced (owner ruling of 2026-10-24). One refunded
-    // in part is invoiced, with what was kept as paid.
+    // in part is invoiced, with what was kept as paid. Answered before a number
+    // is drawn; a proforma is not refused.
     //
-    // An order returned in full before it was invoiced — every product line
-    // back, and no delivery or surcharge kept — has no sale left either,
-    // whether or not the refund has been paid out yet: one waiting for a
-    // person, or for the gateway's webhook, refuses it the same way
-    // (product-owner ruling on F4, review of PR #865). Both are answered
-    // before a number is drawn; a proforma is refused for neither.
-    if (kind === 'invoice' && (position.refundedInFull || !keptSale)) {
+    // Issue #2787 — an order returned before it was invoiced is no longer
+    // refused, in full or in part: its refunds wait for the corrections that
+    // follow the invoice, so they are not counted here, and the invoice
+    // documents the sale as delivered.
+    //
+    // Save an order refused in full (PR 2): every product line's parcel
+    // refused and never delivered, and no delivery or surcharge kept. Nothing
+    // was delivered, so there is no sale to document, whether or not the
+    // refund has been paid out yet — refused the same way 0.116.0 refused an
+    // order returned in full (product-owner ruling on F4, review of PR #865),
+    // and named for the goods rather than the money: the refunds that cover
+    // the order are those cases'.
+    if (kind === 'invoice' && (!keptSale || position.refundedInFull)) {
       throw new HttpError(
         422,
         ERROR_CODES.INVOICE_ORDER_REFUNDED,
-        position.refundedInFull
-          ? 'The order was refunded in full before it was invoiced, so there is no sale left to invoice.'
-          : 'The order was returned in full before it was invoiced, so there is no sale left to invoice.',
-        { reason: position.refundedInFull ? 'refunded_in_full' : 'returned_in_full' },
+        !keptSale
+          ? 'Every parcel of the order was refused and never delivered, so there is no sale to invoice.'
+          : 'The order was refunded in full before it was invoiced, so there is no sale left to invoice.',
+        { reason: !keptSale ? 'returned_in_full' : 'refunded_in_full' },
       );
     }
     const paidTotal = position.paid;
@@ -399,6 +527,7 @@ export class InvoiceService {
       makeIssueInvoiceCommand({ invoiceId, orderId, salesChannelId: order.salesChannelId }, write),
       () => drawnNumber,
       order.salesChannelId,
+      opts.language,
     );
 
     // Feature 059 — domain event for downstream consumers (e.g. KSeF submission).
@@ -427,6 +556,7 @@ export class InvoiceService {
     command: Command<Invoice>,
     drawnNumber: () => string | null,
     salesChannelId: string | null,
+    language?: string,
   ): Promise<Invoice> {
     try {
       return await this.commandBus.run(command);
@@ -437,6 +567,7 @@ export class InvoiceService {
         drawnNumber: drawnNumber(),
         salesChannelId,
         emFactory: this.emFactory,
+        ...(language ? { language } : {}),
       });
       throw err;
     }
@@ -548,6 +679,10 @@ export class InvoiceService {
       taxRate: Number(l.taxRate),
       netValue: Number(l.netValue),
       grossValue: Number(l.grossValue),
+      // Issue #2663: a consumer matches a price reduction to the goods line it
+      // reduces by the order item, never by the (translatable) name.
+      orderItemId: l.orderItemId ?? null,
+      lineKind: l.lineKind ?? null,
     }));
 
     // The summary the document was issued with, or — issued before 0.108.0 —
@@ -585,6 +720,9 @@ export class InvoiceService {
       ksefProcessedAt: inv.ksefProcessedAt ? inv.ksefProcessedAt.toISOString() : null,
       lines,
       vatSummary,
+      // Issue #2820 — printed under a correction's header.
+      correctionReason: inv.correctionReason ?? null,
+      correctionCause: inv.correctionCause ?? null,
       seller: inv.sellerSnapshot ?? {
         legalName: '',
         addressLine1: '',

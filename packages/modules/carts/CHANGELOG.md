@@ -1,5 +1,202 @@
 # @endora-commerce/mod-carts
 
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: The sales team's purchase paths of the product visibility rules (`product-visibility-rules`): a product that a sales channel's website rule alone leaves out of the channel stays purchasable through an accepted quote and the administrator's order paths, judged as if it were on the channel. Its publication window, its audience and its channel status still apply; a status set for one language of the channel does not count. Nothing changes while `product_visibility_rules` is off, or for a channel no rule governs.
+
+  - `@endora-commerce/contracts`: `ProductAvailabilityScope` gains the optional `admitRuleExcluded?: true`. `CartWritePort.addItems` options gain `admitRuleExcluded?: true`, and `CreateForCustomerOptions` gains `admitRuleExcluded?: true`. All additive.
+  - `@endora-commerce/mod-catalog`: `catalogProductAvailabilityPort.filterAvailable` with `admitRuleExcluded` also answers the products that `productRuleGovernancePort.excludedOnlyByRule` names for that channel. Those products are re-judged without the membership clause, with the channel status (the channel cell, else the global status) in place of the per-language one. Without the flag, the answer is unchanged.
+  - `@endora-commerce/mod-product-visibility-rules`: `productRuleGovernancePort.excludedOnlyByRule` now reads each product's stored channel status through `catalogProductReadPort.listChannelStatuses`. A product whose stored channel status is `inactive` stays `false`. A product with an `active` stored status, or with none, can answer `true`.
+  - `@endora-commerce/mod-carts`: the cart view (`GET /api/v1/cart`) and submit-for-approval keep a line seeded from an accepted quote whose product only the rule leaves out, while the line is bound to the basket's own source quote. The line reads available and is judged on its minimums, and its `productSlug` is `null`, because the product page still answers 404. `addItems` passes `admitRuleExcluded` to its availability read.
+  - `@endora-commerce/mod-orders`: placement and the checkout total preview keep such a line when it is bound to the basket's source quote, and only once that quote vouches for the basket. The quote is now vouched before the basket's products are read. Admin order create accepts such a product, and so do the admin preview (`POST /api/v1/admin/orders/preview`) and the admin clone to a quote request. The option stays internal to placement: `OrderPlaceOptions`, `OrderPlacementPort` and `orderCommandPort.place` do not carry it.
+  - `@endora-commerce/mod-quote-requests`: `createForCustomer` honours `CreateForCustomerOptions.admitRuleExcluded` on its create path only. It is never read from `minimums: 'warn'`.
+
+  The buyer's own add, listings, search, the product page, `POST /api/v1/cart/from-quote-request/:id`, the one-click buy and the API order intake answer as before.
+
+### Patch Changes
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- b0374f1: A cart sent for approval (`POST /api/v1/cart/submit-for-approval`), approved or rejected by an approver (`POST /api/v1/organization/carts/:id/approve`, `/reject`) and rejected by a platform administrator (`POST /api/v1/admin/carts/:id/reject`) now runs as the `cart.approval_submitted`, `cart.approval_approved`, `cart.approval_rejected` and `cart.admin_rejected` Command. The cart's transition, its row in the cart's history (`cart_audit_entries`, with the rejection reason) and the one audit-log entry commit together; the services no longer write the entry by hand. The action, the object, the state codes, the actor and the number of entries are unchanged. An entry written by a platform administrator, or by an operator acting as a buyer, now carries the request's IP address and user agent; an entry a buyer or an approver causes themselves still carries neither. A refused decision answers as before and records nothing. The minimums read at submission and the approval e-mails stay outside the transaction. The approval cascade that returns pending carts to `not_required` when a role gains `carts.order_without_approval` is unchanged and carries a `command-coverage-ignore` saying it is a system write started by an event subscriber.
+- 2f21f1e: A line added to a cart (`cart.line_added`, one per line of a batch), a quantity changed (`cart.line_qty_changed`), a line removed (`cart.line_removed`), a guest cart merged in at sign-in (`cart.cart_merged_from_anon`) and the lines of a rejected cart restored into a new one (`cart.lines_restored_from_rejection`) now each run as a Command: the line, its row in the cart's history (`cart_audit_entries`) and the one audit-log entry commit together, and the approval reset the change causes runs inside it as the child Command `cart.approval_resubmission_required`, with its entry and history row recorded before the change's. The actions, the object, the state codes and the number of entries are unchanged. The entry's actor and network details now follow the request: an administrator creating an order for a customer is recorded as the actor of its lines, with the request's IP address and user agent; an API key records no actor and the request's IP address and user agent; an operator acting as a buyer now also records them; the approval reset caused by the sign-in merge records no actor. A buyer's or a guest's entry is unchanged. Prices are resolved before the Command opens; the Command locks the cart and re-reads the line, and a line another request changed in between is priced again, at most three times, after which the change answers `409 VERSION_CONFLICT`. `CartService` and `CartAuditService` no longer take the parameters they stopped using, `CartAuditService.record` is removed, and the Command Bus is a required parameter of `CartService`, `CartApprovalService` and `CartAdminService`.
+- 52deae1: A record's history now carries its record's tenancy classification instead of none:
+  `CartAuditEntry` is `@TransitivelyScoped('Cart', 'cartId')`, `QuoteRequestEvent` and
+  `QuoteRequestRevision` are `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')`, and
+  `OrderComment` is `@TransitivelyScoped('Order', 'orderId')`. They were `@GlobalEntity`. The
+  classification attaches no query filter, so no table, column or reply changes: every history is
+  still read only after its cart, quote request or order has been loaded through the module's
+  scoped read, and only by that record's id.
+- 7a022dd: The platform audit-log entry of a cart action (`cart.<action>`) takes its actor from the request's
+  tenant context, as an entry written by a Command does. A buyer acting on their own cart, an
+  organization administrator approving or rejecting one, is the entry's `actorCustomerAccountId`; an
+  operator acting as a buyer is recorded as the operator (`actorAdminUserId`) plus the buyer
+  (`impersonatedCustomerAccountId`); a platform administrator is `actorAdminUserId`; system steps and
+  the abandonment sweep name no actor. Where the request names no buyer yet, as when an anonymous cart
+  is merged at sign-in, a buyer's action still lands on `actorCustomerAccountId`. Until now a buyer's
+  own action landed on `impersonatedCustomerAccountId` and an operator acting as a buyer was not
+  recorded. Entries recorded before this release are left as they are.
+- b4522a8: A record's child rows now carry their record's tenancy classification instead of none: `CartItem`
+  is `@TransitivelyScoped('Cart', 'cartId')`, `QuoteRequestItem` is
+  `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')`, `OrderItem` and `OrderAppliedPromotion`
+  are `@TransitivelyScoped('Order', 'orderId')`, and `ReturnCaseComment`, `ReturnCaseItem`,
+  `Refund` and `ReturnShipment` are `@TransitivelyScoped('ReturnCase', 'returnCaseId')`. They were
+  `@GlobalEntity`. The classification attaches no query filter, so no table, column or reply
+  changes: the rows are still read only after their cart, quote request, order or return case has
+  been loaded through the module's scoped read, and only by that record's id. A guest return case's
+  rows follow the case's empty organization.
+- 295d8b2: Updating or removing a cart line that is not in the caller's cart (`CartService.updateItem`,
+  `CartService.removeItem`, `PATCH` / `DELETE /api/v1/cart/items/:itemId`) answers `404 NOT_FOUND`
+  "Cart item not found.", the same as a line id that does not exist. Saving such a line, or a
+  malformed line id, to a shopping list (`POST /api/v1/cart/items/:itemId/save-to-shopping-list`)
+  answers the same `404`. An owner's own line is updated, saved and removed as before.
+- 381d7d8: Saving a cart line to a shopping list (`POST /api/v1/cart/items/:itemId/save-to-shopping-list`)
+  accepts the same lines as updating or removing one: a line of the caller's cart for the request's
+  sales channel. A line of the same customer's cart on another channel answers `404 NOT_FOUND`
+  "Cart item not found.", like a line id that does not exist, and adds nothing to the list. The
+  lookup is `CartService.getCallerLine`, which `updateItem` and `removeItem` now share.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [a202da3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/email-components@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

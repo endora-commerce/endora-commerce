@@ -66,6 +66,7 @@ import {
 import { loadOverlayModuleEntries } from '../../src/overlay/overlay-runtime.js';
 import { loadDivergenceDeclaration } from '../../src/overlay/divergence-loader.js';
 import { loadPackageModuleEntries } from '../../src/packages/package-runtime.js';
+import { harnessCompositionEnv } from './harness-composition-env.js';
 import {
   buildStaticRegistry,
   type LoadedManifestRegistry,
@@ -389,6 +390,18 @@ export interface BackendServerOptions {
    * and not this option's.
    */
   anonymousAsComposed?: boolean;
+  /**
+   * Issue #2515 — platform-wide setting values (`settings.global_value`, by
+   * code) written before any module boots, so a module that reads a setting
+   * once at registration reads these. A test that then changes the same
+   * setting through `overrideAssetSetting` sees what an operator sees after
+   * changing it without a restart.
+   *
+   * Every write is undone by the next composition's setting reset, like any
+   * other operator write a test makes; a file that wants it gone sooner writes
+   * the previous value back itself.
+   */
+  bootSettings?: Readonly<Record<string, unknown>>;
 }
 
 export interface BackendServerHandle {
@@ -1107,25 +1120,27 @@ export async function setupBackendServer(
   //
   // D-104 — the deployment-resolved manifest set, from the one implementation
   // of it. Bare core when no deployment is selected, which is every test but
-  // the overlay ones.
-  const overlayEnv = (
-    options.deployment === undefined ? {} : { DEPLOYMENT: options.deployment }
-  ) as NodeJS.ProcessEnv;
-  const resolvedRegistry = await resolvedManifestEntries(overlayEnv);
-  const overlayModuleEntries = await loadOverlayModuleEntries(overlayEnv);
+  // the overlay ones. Issue #2248 — the environment also carries the process's
+  // `ENDORA_INSTANCE_ROOT` when a file has pointed it at an instance, because
+  // that is where the ORM configuration discovers installed packages; the
+  // composition reads the same root, so an installed package's manifest is
+  // composed beside the columns the ORM merges.
+  const compositionEnv = harnessCompositionEnv(options.deployment, process.env);
+  const resolvedRegistry = await resolvedManifestEntries(compositionEnv);
+  const overlayModuleEntries = await loadOverlayModuleEntries(compositionEnv);
   // Feature 107 — mirrors `composition.ts`: this deployment's own declaration,
   // read once. `harness-parity.test.ts` is why "both roots" is not optional —
   // a decoration order production honours and the harness does not is a
   // composition no test can reproduce.
-  const divergenceDeclaration = await loadDivergenceDeclaration(overlayEnv);
-  // Feature 080 (T031) — mirrors `composition.ts`. Empty in every test run,
-  // because a checkout installs no Endora module package; it is here so the two
-  // roots compose the same list, which `harness-parity.test.ts` is the ledger
-  // for. `overlayEnv` carries no `ENDORA_INSTANCE_ROOT`, so discovery reads the
-  // chain above the running platform and finds this repository's own
-  // `packages/*` linked out of `node_modules` — which is exactly what it
-  // refuses.
-  const packageModuleEntries = await loadPackageModuleEntries(overlayEnv);
+  const divergenceDeclaration = await loadDivergenceDeclaration(compositionEnv);
+  // Feature 080 (T031) — mirrors `composition.ts`: every Endora module package
+  // installed in the instance `compositionEnv` names. Empty in a run with no
+  // instance root, because a checkout installs no Endora module package:
+  // discovery then reads only the chain above the running platform, finds this
+  // repository's own `packages/*` linked out of `node_modules`, and refuses
+  // them. `harness-parity.test.ts` is the ledger for the two roots composing the
+  // same list.
+  const packageModuleEntries = await loadPackageModuleEntries(compositionEnv);
   // Feature 134 T014 / contract §4 — what the modules this composition resolved
   // say about their own test support, collected by the caller because discovery
   // is a fact about this process and never the kit's (R2.2).
@@ -2432,10 +2447,6 @@ export async function setupBackendServer(
         // verification, invitation and new-registration emails through. A getter
         // because `transactional_emails` announces the sender well after this
         // point; same shape and owner as `inventoryTemplateEmail`.
-        inventoryAdminAuditContext: (request: FastifyRequest) => ({
-          actorAdminUserId:
-            request.testActor?.kind === 'admin' ? request.testActor.adminUserId : TEST_ADMIN_ID,
-        }),
       });
 
       // Feature 007 — Comparisons module. Customer-facing CRUD endpoints
@@ -2784,6 +2795,21 @@ export async function setupBackendServer(
       // the setting row the reconcile above has just written.
       if ((options.seed ?? 'us1-catalog') === 'us1-catalog') {
         await seedUs1CatalogSettings(em());
+      }
+      // Issue #2515 — after the reconcile, so the rows exist; before any module
+      // registers, so a value read once at registration is this one.
+      for (const [code, value] of Object.entries(options.bootSettings ?? {})) {
+        const updated = await em()
+          .getConnection()
+          .execute<{ affectedRows?: number }>(
+            'update "settings" set "global_value" = ?::jsonb where "code" = ?',
+            [JSON.stringify(value), code],
+            'run',
+          );
+        if (updated.affectedRows !== 1) {
+          throw new Error(`bootSettings: no setting is registered as "${code}"`);
+        }
+        await settings.cache.invalidate(code);
       }
     },
     afterReady: async () => {

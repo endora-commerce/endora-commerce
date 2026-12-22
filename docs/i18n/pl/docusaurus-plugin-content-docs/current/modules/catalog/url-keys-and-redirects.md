@@ -28,6 +28,12 @@ ponownym włączeniu `seo` przekierowania wracają. Pozostałe **bieżące** klu
 przekierowaniami: także przy wyłączonym `seo` żądanie jego klucza kanału lub klucza globalnego, gdy
 zastępuje go węższy klucz, nadal prowadzi do jego adresu w danym kanale.
 
+Reguła *Przekierowań URL* (`url_redirects`) na starym adresie produktu
+odpowiada przed własnym przekierowaniem produktu, bo sklep stosuje te reguły przed jakąkolwiek
+stroną. Lista reguł pokazuje przekierowania produktów tylko do odczytu, jako *Utrzymywane przez
+produkty i blog*. Oba mechanizmy włącza się osobno: wyłączenie `seo` nie zatrzymuje reguł
+Przekierowań URL, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań produktów.
+
 ## Zarządzanie kluczami
 
 W edytorze produktu klucz URL jest jednym polem w zakresie edytora, tak jak nazwa: w zakresie

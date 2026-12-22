@@ -429,6 +429,13 @@ export const ADMIN_COOKIES: Record<string, { adminUserId: string }> = {
   'stub-customers-reader-session': {
     adminUserId: '00000000-0000-4000-8000-0000000794a1',
   },
+  // Issue #177 — an admin whose one role the file rewrites per case: a screen's
+  // permission plus what it declares as `requires`, then each shared picker's
+  // list endpoint. The user and its role are created by
+  // `test/contract/admin_roles/picker-permission-requirements.test.ts`.
+  'stub-picker-probe-session': {
+    adminUserId: '00000000-0000-4000-8000-0000000177a1',
+  },
 };
 
 declare module 'fastify' {

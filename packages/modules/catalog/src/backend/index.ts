@@ -14,7 +14,7 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
-import type { AdminProductVisibilityPort, ProductRuleGovernancePort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
 import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
@@ -80,6 +80,7 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
+import { createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
 import { AttributeSetAttribute } from './entities/attribute-set-attribute.entity.js';
 import { AttributeSet } from './entities/attribute-set.entity.js';
@@ -138,7 +139,8 @@ import { CatalogCategoryCommandService } from './services/catalog-category-comma
 import { AttributeSetService } from './services/attribute-set.service.js';
 import { GalleryService } from './services/gallery.service.js';
 import { AttachmentService } from './services/attachment.service.js';
-import { ProductLinkService } from './services/product-link.service.js';
+import { ProductLinkService, publicLinkRows } from './services/product-link.service.js';
+import { assertPublicLinkKinds, PUBLIC_LINK_KINDS } from './services/public-link-kinds.js';
 import { GroupedService } from './services/grouped.service.js';
 import { BundleService } from './services/bundle.service.js';
 import { PackagingUnitService } from './services/packaging-unit.service.js';
@@ -877,6 +879,11 @@ export function registerModule(ctx: ModuleContext): void {
               lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
             ),
             mailer: lazyPort<CatalogCradle['emailMailer']>(ctx, 'emailMailer'),
+            // Issue #2580 — the bulk-operation e-mail in its requester's admin
+            // language, from this module's bundle. Resolved per call, so the gate
+            // stays live; `_i18n` is a declared dependency.
+            bulkOperationTranslate: (key, language, params) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('catalog', key, language, params),
             // Issue #153 — `search`'s listing backend, resolved rather than
             // constructed. `plugin.ts` used to `new SearchQueryService(...)`
             // out of `search`'s class, so a composition held two Meilisearch
@@ -1284,6 +1291,11 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
             // Feature 174 (FR-119) — a duplicate made through the port copies SEO as well.
             copySeoProductMeta,
+            // No stock filter and no admin visibility on the published port (the admin routes' alone).
+            undefined,
+            undefined,
+            // Spec 208 — an attribute filter that reached its statement timeout is logged here.
+            ctx.log,
           ),
       )
       .singleton(),
@@ -1372,10 +1384,17 @@ export function registerModule(ctx: ModuleContext): void {
         );
         // Spec 202 (FR-080) — the published port answers as the system: no administrator's
         // visibility narrows a caller that holds no admin scope. The admin routes pass theirs.
+        // Spec 208 (R-5, FR-035) — a narrowing adapter over the internal service: the port reads and
+        // writes the public kinds only. The admin routes keep the module's own instance, which reads and
+        // writes `accessory` too.
         return {
           listForAdmin: (sourceProductId, kind) => links.listForAdmin(sourceProductId, kind, NO_PRODUCT_HIDDEN),
-          bulkCreate: (sourceProductId, inputs) => links.bulkCreate(sourceProductId, inputs, NO_PRODUCT_HIDDEN),
-          removeLink: (sourceProductId, linkId) => links.removeLink(sourceProductId, linkId, NO_PRODUCT_HIDDEN),
+          bulkCreate: async (sourceProductId, inputs) => {
+            assertPublicLinkKinds(inputs);
+            return publicLinkRows(await links.bulkCreate(sourceProductId, inputs, NO_PRODUCT_HIDDEN));
+          },
+          removeLink: (sourceProductId, linkId) =>
+            links.removeLink(sourceProductId, linkId, NO_PRODUCT_HIDDEN, PUBLIC_LINK_KINDS),
         };
       })
       .singleton(),
@@ -1529,6 +1548,26 @@ export function registerModule(ctx: ModuleContext): void {
       }),
     );
     registry.register(createCategoryAdminSearchProvider({ search: (query) => service.searchCategories(query) }));
+  });
+
+  /**
+   * `specs/213-url-redirects/` T041 — the `product` address source for `url_redirects`' entity
+   * targets. A **contribution** hook: it pushes an inert source into the ungated registry and does
+   * nothing else, so it carries no presence probe; the registry enumerates only sources whose
+   * contributor is present. The category source waits for spec 214 (tasks.md T041b).
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
+    registry.register(
+      createProductAddressSource({
+        emFactory: () => cradle().emFactory(),
+        availability: lazyPort<ProductAvailabilityService>(ctx, 'catalogProductAvailabilityPort'),
+        channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        visibility: adminProductVisibility,
+        permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+      }),
+      'catalog',
+    );
   });
 
   /**
@@ -1710,6 +1749,7 @@ export function registerModule(ctx: ModuleContext): void {
         for (const productId of productIds) cradle().catalogProductPageRevalidation.productChanged(productId);
       },
       warn: (message, error) => ctx.log.warn({ err: error }, message),
+      visibility: adminProductVisibility,
     }),
   );
 }

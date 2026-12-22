@@ -1,4 +1,5 @@
 // perf-weight: fast — about 20 s locally (2026-10-17); no service needed.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ModuleManifest } from '@endora-commerce/contracts';
 import { DocumentTypeRegistry } from '../../../../packages/modules/document_templates/src/backend/registry/document-type-registry.js';
@@ -80,7 +81,10 @@ describe.skipIf(!shouldRun)('document templates — PDF production cost (SC-003)
         })),
       },
     };
-    const fixed = new ComparisonPdfRenderer();
+    const english = JSON.parse(readFileSync(
+      new URL('../../../../packages/modules/comparisons/i18n/en.json', import.meta.url), 'utf8',
+    )) as Record<string, string>;
+    const fixed = new ComparisonPdfRenderer({ translate: async (_moduleId, key) => english[key] ?? key });
     const viaTemplate = p95(await time(() => renderer.render({ documentType: 'comparisons.comparison', salesChannelId: null, language: 'en-US', data })));
     const viaFixed = p95(await time(() => fixed.render(data.view)));
     console.log(`[perf] comparison 16 products × 30 rows: template p95 ${viaTemplate.toFixed(0)} ms, fixed p95 ${viaFixed.toFixed(0)} ms`);
@@ -92,7 +96,7 @@ describe.skipIf(!shouldRun)('document templates — PDF production cost (SC-003)
     const { renderer, registry } = engine();
     const type = createInvoiceDocumentType({ contributed: new InvoicePdfBlockRegistry(), loadAssetImage: async () => null });
     registry.register(type);
-    const data = type.sampleData('pl-PL');
+    const data = await type.sampleData('pl-PL');
     const samples = await time(() => renderer.render({ documentType: 'invoices.invoice', salesChannelId: null, language: 'pl-PL', data }));
     console.log(`[perf] invoice built-in layout: p95 ${p95(samples).toFixed(0)} ms`);
     expect(p95(samples)).toBeLessThan(5_000);

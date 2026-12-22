@@ -484,11 +484,15 @@ export const manifest = defineModuleManifest({
       moduleId: 'product_visibility_rules',
       name: 'adminProductVisibilityPort',
       kind: 'degrades-without',
-      whenAbsent: 'quote lines are not checked against a visibility category',
+      whenAbsent:
+        'quote lines are not checked against a visibility category, and the line catalogue and accessory suggestions are not narrowed',
       reason:
         'Spec 202 (T084, FR-041, FR-042; research R-23 decision 2). The operator create and modify ' +
         'Commands ask the port whether the administrator may quote each new or variant-changed line, ' +
-        'and the port raises the refusal. `product_visibility_rules` is deactivatable and off by ' +
+        'and the port raises the refusal. Spec 208 (R-7): the two line-catalogue routes ask the same ' +
+        'port (`checkLines`) which lines the administrator may see and answer a neutral entry for the ' +
+        'others; accessory suggestions (R-10) ask it which requested products and which accessories the ' +
+        'administrator may see. `product_visibility_rules` is deactivatable and off by ' +
         'default: presence is probed in front of the port (`index.ts`), absent reads as the system ' +
         'scope, and a call made while present is never caught. No command hook is involved.',
     },
@@ -674,7 +678,14 @@ export const manifest = defineModuleManifest({
    * advisory.
    */
   permissions: [
-    { code: 'rfqs:handle', label: 'Handle quote requests', requires: ['price_lists:read'] },
+    {
+      code: 'rfqs:handle',
+      label: 'Handle quote requests',
+      // Issue #177 — the list's organization and customer filters list through
+      // `customers:read`, and the product pickers on the create and detail
+      // screens through `catalog:read`.
+      requires: ['price_lists:read', 'customers:read', 'catalog:read'],
+    },
   ],
   /**
    * The buyer action this module gates for an Organization's members

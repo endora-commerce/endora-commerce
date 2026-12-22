@@ -195,8 +195,10 @@ export {
 // Spec 206 (FR-014) — `_i18n` hands the enabled translation languages to the
 // request-language ladder.
 // WP-6 adds the predicate a route applies to a `?language=` code; issue #2457
-// the language a message composed outside a request is worded in.
+// the language a message composed outside a request is worded in; issue #2605
+// the enabled languages as a list.
 export {
+  enabledTranslationLanguages,
   isEnabledTranslationLanguage,
   messageLanguageOf,
   registerTranslationLanguageProvider,
@@ -363,7 +365,7 @@ export {
 } from './ports/require-admin.js';
 export { type OrganizationReadPort, type OrganizationSnapshot } from './ports/organizations.js';
 export { type RequireCustomerGuard } from './ports/require-customer.js';
-export { type SettingsReadPort, type SettingsReadResult } from './ports/settings.js';
+export { type SettingsReadOptions, type SettingsReadPort, type SettingsReadResult } from './ports/settings.js';
 export {
   type ResolvedChannel,
   type SalesChannelAccessPort,

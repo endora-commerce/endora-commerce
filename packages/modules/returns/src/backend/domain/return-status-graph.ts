@@ -1,3 +1,5 @@
+import { pickOperatorText } from '@endora-commerce/contracts';
+
 /**
  * Return/complaint status graph — pure domain (feature 046, US3).
  *
@@ -41,22 +43,16 @@ export interface ReturnStatusDef {
 export const DEDICATED_EMAIL_STATUSES: ReadonlySet<string> = new Set(['authorized', 'rejected']);
 
 /**
- * Resolve a status's display label for a viewer's active language: the exact key
- * (`pl-PL`), then the first label of its primary language (`pl`), then the
- * language-independent default name, then the code. Empty labels are skipped.
+ * Resolve a status's display label for a reader's language, any enabled translation language
+ * (issue #2557), in `pickOperatorText`'s order: the exact key (`pl-PL`), then a label of its
+ * primary language (`pl`), then the language-independent default name, then the English label,
+ * then the code. Blank labels are skipped.
  */
 export function resolveReturnStatusName(
   def: { name: Record<string, string>; defaultName?: string | null; code: string },
   language: string,
 ): string {
-  const exact = def.name[language];
-  if (exact) return exact;
-  const primary = language.split('-', 1)[0]!.toLowerCase();
-  for (const [key, value] of Object.entries(def.name)) {
-    const lowered = key.toLowerCase();
-    if (value && (lowered === primary || lowered.startsWith(`${primary}-`))) return value;
-  }
-  return def.defaultName || def.code;
+  return pickOperatorText(def.name, language, def.defaultName) || def.code;
 }
 
 export interface ReturnTransitionDef {

@@ -21,7 +21,7 @@ import {
   type ProjectUpdatePatch,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
+import { assertCallerSource, type CallerOptions } from '@endora-commerce/platform/commands';
 import type { ProjectCommentService } from './comment-service.js';
 import type { LinkService } from './link-service.js';
 import type { MoveService } from './move-service.js';

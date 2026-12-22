@@ -9,6 +9,7 @@ import {
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { insertRows } from '../../helpers/sql-rows.js';
+import { insertOrderRow } from '../../helpers/order-rows.js';
 
 /**
  * `specs/181-guest-complaints/` T007 (data-model §1 – §4, §7): the migration
@@ -44,10 +45,12 @@ describe('returns — migration: guest complaints', () => {
 
   async function insertCase(over: Record<string, unknown> = {}): Promise<string> {
     const id = randomUUID();
+    // `return_cases.order_id` references `orders(id)` (#2695): a case against an order needs one.
+    const orderId = 'order_id' in over ? over['order_id'] : await insertOrderRow(h.em());
     await insertRows(h.em(), 'return_cases', {
       id,
       kind: 'complaint',
-      order_id: randomUUID(),
+      order_id: orderId,
       sales_channel_id: channelId,
       customer_account_id: TEST_CUSTOMER_ID,
       organization_id: TEST_ORGANIZATION_ID,

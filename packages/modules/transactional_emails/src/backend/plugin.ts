@@ -7,7 +7,6 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AdminI18nTranslatePort, AssetReadPort, ModuleManifest } from '@endora-commerce/contracts';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type {
   EmailDeliveryRecorder,
@@ -40,7 +39,11 @@ export interface TransactionalEmailsModuleOptions {
    * process.
    */
   defaultsRegistry: EmailDefaultsRegistry;
-  /** Audits the per-email activation flip (issue #89, Principle XIII). */
+  /**
+   * Runs every write the admin screens make on this module's tables: the
+   * per-email activation flip (issue #89, Principle XIII) and the block,
+   * template and e-mail body writes (issue #2474).
+   */
   commandBus: CommandBus;
   mailer?: EmailMailerPort;
   /**
@@ -48,7 +51,6 @@ export interface TransactionalEmailsModuleOptions {
    * (D-59). The transport records the ones it is handed; these never reach it.
    */
   deliveryRecorder?: EmailDeliveryRecorder;
-  auditLog?: AuditPort;
   resolveAssetUrl?: AssetUrlResolver;
   /** Settings admin service used to persist branding values (US2). */
   settingsAdmin?: SettingsAdminPort;
@@ -104,9 +106,9 @@ export function transactionalEmailsModule(
       branding,
       embeds,
       defaults: options.defaultsRegistry,
+      commandBus: options.commandBus,
       ...(options.mailer ? { mailer: options.mailer } : {}),
       ...(options.deliveryRecorder ? { deliveryRecorder: options.deliveryRecorder } : {}),
-      ...(options.auditLog ? { auditLog: options.auditLog } : {}),
       ...(options.blockRenderers ? { blockRenderers: options.blockRenderers } : {}),
       ...(options.onBlockFailure ? { onBlockFailure: options.onBlockFailure } : {}),
       ...(options.translator ? { translator: options.translator } : {}),
@@ -114,8 +116,8 @@ export function transactionalEmailsModule(
       ...(options.salesChannels ? { salesChannels: options.salesChannels } : {}),
     });
 
-    const blocks = new EmailBlockService(options.emFactory, options.auditLog, emailSafeNames, options.assets);
-    const templates = new EmailTemplateService(options.emFactory, options.auditLog, emailSafeNames, options.assets);
+    const blocks = new EmailBlockService(options.emFactory, options.commandBus, emailSafeNames, options.assets);
+    const templates = new EmailTemplateService(options.emFactory, options.commandBus, emailSafeNames, options.assets);
 
     // Boot reconciliation: upsert definitions from manifests + registered defaults.
     const reconciler = new TransactionalEmailReconciler(

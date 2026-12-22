@@ -1176,6 +1176,15 @@ body,
   display: flex; align-items: center; gap: 10px;
 }
 .b2b-drawer__title { font-size: 15px; font-weight: 600; flex: 1; }
+/* A heading focused by script (tabIndex -1) — after a scrim click and "Keep selecting", for one — shows
+   the ring: `:focus-visible` from the keyboard, `[data-focus-ring]` while the script's focus lasts. */
+.b2b-drawer__title:focus { outline: none; }
+.b2b-drawer__title:focus-visible,
+.b2b-drawer__title[data-focus-ring]:focus {
+  outline: 2px solid var(--ring-color);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
 .b2b-drawer__body { flex: 1; overflow-y: auto; padding: 18px; }
 .b2b-drawer__foot {
   padding: 12px 18px; border-top: 1px solid var(--border-color);

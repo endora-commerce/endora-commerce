@@ -8,6 +8,7 @@ import { Setting } from '@endora-commerce/platform/kernel';
 import { SettingValue } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { EventBus } from '@endora-commerce/platform/events';
+import { settingsTransactionBoundCommandBus } from '../../helpers/settings-command-bus.js';
 import type { SettingsCacheInvalidation } from '../../../src/kernel/settings/settings-cache.js';
 
 /**
@@ -84,7 +85,12 @@ describe('group delete reassigns to general (T033)', () => {
       await em.flush();
 
       // Delete the owning group.
-      const adminService = new SettingsAdminService(() => db.em(), new EventBus(), noCache);
+      const adminService = new SettingsAdminService(
+        () => db.em(),
+        new EventBus(),
+        noCache,
+        settingsTransactionBoundCommandBus(() => db.em()),
+      );
       await adminService.deleteGroup('gd_group', { actorAdminUserId: null });
 
       // Setting was reassigned to general; its values survived.
@@ -107,7 +113,12 @@ describe('group delete reassigns to general (T033)', () => {
     try {
       const em = db.em();
       await new ManifestReconciler(em).apply([settingsManifest]);
-      const adminService = new SettingsAdminService(() => db.em(), new EventBus(), noCache);
+      const adminService = new SettingsAdminService(
+        () => db.em(),
+        new EventBus(),
+        noCache,
+        settingsTransactionBoundCommandBus(() => db.em()),
+      );
       await expect(
         adminService.deleteGroup('general', { actorAdminUserId: null }),
       ).rejects.toMatchObject({ code: 'SETTING_GROUP_PROTECTED' });

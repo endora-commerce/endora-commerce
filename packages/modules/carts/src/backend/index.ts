@@ -251,14 +251,13 @@ export function registerModule(ctx: ModuleContext): void {
 
     cartAuditService: ctx
       .asFunction(
-        ({ emFactory, auditLogService }: CartsCradle) =>
-          new CartAuditService(emFactory, auditLogService),
+        ({ auditLogService }: CartsCradle) => new CartAuditService(auditLogService),
       )
       .singleton(),
 
     cartApprovalService: ctx
       .asFunction(
-        ({ emFactory, cartAuditService }: CartsCradle) =>
+        ({ emFactory, cartAuditService, commandBus }: CartsCradle) =>
           new CartApprovalService(
             emFactory,
             cartAuditService,
@@ -269,6 +268,8 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             lazyPort<OrderQuoteSourcePort>(ctx, 'orderQuoteSourcePort'),
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+            // Issue #2474 — submit, approve and reject run as Commands.
+            commandBus,
             // Issue #651 — the submit / approve / reject e-mails. The service
             // calls them after its flush and absorbs what they raise, so a
             // message that does not go out never fails the transition.
@@ -322,7 +323,7 @@ export function registerModule(ctx: ModuleContext): void {
     'cartService',
     ctx
       .asFunction(
-        ({ emFactory, cartApprovalService, cartAuditService, cartRecomputeCache }: CartsCradle) =>
+        ({ emFactory, commandBus, cartRecomputeCache }: CartsCradle) =>
           new CartService(
             emFactory,
             lazyPort<LinePricesPort>(ctx, 'pricingService'),
@@ -330,8 +331,8 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
-            cartApprovalService,
-            cartAuditService,
+            // Issue #2474 — every line write runs as a Command.
+            commandBus,
             cartRecomputeCache,
             // Feature 163 (N2) — a named channel's default language, for the unit name.
             lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
@@ -539,10 +540,11 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin: cradle.requireAdmin,
       cartAdminService: new CartAdminService(
         emFactory,
-        cradle.cartAuditService,
         lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
         lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
         lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+        // Issue #2474 — `reject` runs as the `cart.admin_rejected` Command.
+        cradle.commandBus,
         lazyPort<PromotionApplyPort>(ctx, 'promotionService'),
         // Issue #1350 — the rates the buyer's cart read resolves, for the gross discount.
         createProductTaxRateResolver({

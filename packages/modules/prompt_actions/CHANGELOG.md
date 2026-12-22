@@ -1,5 +1,134 @@
 # @endora-commerce/mod-prompt-actions
 
+## 0.116.0
+
+### Minor Changes
+
+- b9484a2: Two credential settings declare their owning module's permissions, so the generic Settings routes (`GET /api/v1/admin/settings`, `GET …/:code`, `PUT …/:code/value`, `DELETE …/:code/values`) ask for them on top of `settings:read` / `settings:write`:
+
+  - `organizations.registration.gus_credentials`: see `customers:read`, change `customers:manage`.
+  - `prompt_actions.llm_credentials`: see and change `prompt_actions:configure`, a new permission code (_Configure the prompt assistant_), labelled in English and Polish. It does not let a role use the assistant; that stays `prompt_actions:use`.
+
+  A role that holds only `settings:read` or `settings:write` no longer sees these two settings on the Settings screen, and the generic routes answer it `403 FORBIDDEN`; a role that may see a setting but not change it sees it read-only. Neither setting has a screen of its own, so that is the intended change. Grant the codes above to the roles that should keep choosing these credentials; see the 0.116.0 upgrade notes.
+
+### Patch Changes
+
+- b503da4: The prompt assistant's audit-log entries are written by the Command Bus together with the change
+  they record, on the same transaction.
+
+  - `prompt_action.execute` records the status, the names of the changed fields, the number of
+    operations, the tool ids, the provider and the model, and the bulk operation's id when the work
+    was handed to a bulk run. It no longer records the prompt, an operation's params or preview
+    headline.
+  - A bulk run's completion is recorded once as the new action `prompt_action.complete`
+    (status, changed fields, bulk operation id, number of operations), not as a second
+    `prompt_action.execute` entry. The completing poll claims the request with a conditional update,
+    so two polls arriving together record it once. Recent activity lists the new action.
+  - `prompt_action.refused` records the status, the phase and the names of the changed fields, never
+    the refusal message, and now carries the admin user's IP address and user agent.
+  - On the dashboard's Recent activity card a new prompt assistant entry is titled "prompt action",
+    since the entry no longer carries the prompt. Entries recorded before keep their title.
+
+  The LLM call, the plan execution and the confirmation claim run before these writes, outside any
+  transaction. An expired plan and a failed execution are recorded on the request only, as before.
+  `PROMPT_ACTIONS_AUDIT_KEYS` lists every key the module's entries may hold.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/llm-client@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

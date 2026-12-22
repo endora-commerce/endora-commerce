@@ -1,3 +1,4 @@
+import { adminNameIn } from '../../lib/admin-name.js';
 import { normalize } from '../../lib/text-normalization.js';
 
 export interface CategoryTreePickerCategory {
@@ -19,10 +20,20 @@ const LOCALE_BY_ADMIN_LANGUAGE: Record<string, string> = {
   pl: 'pl-PL',
 };
 
+/**
+ * @deprecated Since 0.116.0 (#2597): it reads every admin language other than
+ * Polish as English. Pick a name with `useAdminName()` from
+ * `@endora-commerce/admin-kit/lib`, which takes the admin language as it is.
+ */
 export function adminLanguageToLocale(language: string): string {
   return LOCALE_BY_ADMIN_LANGUAGE[language] ?? 'en-US';
 }
 
+/**
+ * @deprecated Since 0.116.0 (#2597): it has no same-primary-language rung, so
+ * `de` never matches `de-DE`. Use `useAdminName()` from
+ * `@endora-commerce/admin-kit/lib`.
+ */
 export function pickCategoryDisplayName(
   name: Record<string, string>,
   slug: string,
@@ -68,7 +79,11 @@ export function flattenCategoryTree(nodes: CategoryTreeNode[]): CategoryTreeNode
   return out;
 }
 
-/** Returns visible nodes when filter is active (matched nodes + ancestors). */
+/**
+ * Returns visible nodes when filter is active (matched nodes + ancestors).
+ * `locale` is the admin language (`de`, or a tag such as `pl-PL`); a node
+ * matches on its name as `useAdminName()` picks it.
+ */
 export function filterCategoryTree(
   nodes: CategoryTreeNode[],
   query: string,
@@ -80,7 +95,7 @@ export function filterCategoryTree(
   function filterList(list: CategoryTreeNode[]): CategoryTreeNode[] {
     const out: CategoryTreeNode[] = [];
     for (const node of list) {
-      const label = pickCategoryDisplayName(node.category.name, node.category.slug, locale);
+      const label = adminNameIn(node.category.name, locale, node.category.slug);
       const selfMatch = normalize(label).includes(q);
       const filteredChildren = filterList(node.children);
       if (selfMatch || filteredChildren.length > 0) {

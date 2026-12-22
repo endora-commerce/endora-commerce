@@ -1,6 +1,5 @@
 import type { SalesChannelSummary } from '@endora-commerce/contracts';
-import { adminLanguageToLocale } from '@endora-commerce/admin-kit/components';
-import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
+import { defineEnumLabels, type useAdminName } from '@endora-commerce/admin-kit/lib';
 
 /**
  * The storefront actions a conversion mapping fires on, as the operator reads
@@ -20,18 +19,18 @@ export const linkedInTriggerActionLabels = defineEnumLabels({
 });
 
 /**
- * A sales channel as the list and the editor name it: its name in the admin
- * language (`pl` → `pl-PL`), then `en-US`, then any name, then its code — the
- * order the kit's `SalesChannelPicker` uses. `fallback` is what is shown when
- * the channel could not be read (the stored code or id), so a failed channel
- * read never hides which channel a row is for.
+ * A sales channel as the list and the editor name it: its name as the kit's
+ * `useAdminName()` picks it (#2597 — the admin language, any enabled one, then
+ * English, then any name, then its code), the order the kit's
+ * `SalesChannelPicker` uses. `adminName` is that hook's picker. `fallback` is
+ * what is shown when the channel could not be read (the stored code or id), so
+ * a failed channel read never hides which channel a row is for.
  */
 export function salesChannelLabel(
   channel: Pick<SalesChannelSummary, 'code' | 'name'> | undefined,
-  language: string,
+  adminName: ReturnType<typeof useAdminName>,
   fallback: string,
 ): string {
   if (channel === undefined) return fallback;
-  const locale = adminLanguageToLocale(language);
-  return channel.name[locale] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code;
+  return adminName(channel.name, channel.code);
 }

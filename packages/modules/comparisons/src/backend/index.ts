@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  AdminI18nTranslatePort,
   AssetReadPort,
   DocumentRenderPort,
   DocumentTypeRegistryPort,
@@ -191,6 +192,7 @@ export function registerModule(ctx: ModuleContext): void {
       // A library image is read by its asset id through `assets_library`'s
       // read port (non-deactivatable; resolved per call, never captured).
       pdfRenderer: new ComparisonPdfRenderer(
+        lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
         () => new AssetByteFetcher({ assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort') }),
       ),
       // `specs/152-compare-pdf-template/` — the template path of the export.
@@ -230,6 +232,10 @@ function registerComparisonDocumentType(ctx: ModuleContext): void {
     lazyPort<DocumentTypeRegistryPort>(ctx, 'documentTypeRegistry').register(
       createComparisonDocumentType({
         fetcher: () => new AssetByteFetcher({ assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort') }),
+        // Issue #2605 — the sample's wording from this module's bundle in the preview language
+        // (`_i18n`, non-deactivatable).
+        translate: (key, language, params) =>
+          lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('comparisons', key, language, params),
       }),
     );
   });

@@ -4,7 +4,7 @@ import { CornerLeftUp, Link2, UserCheck } from 'lucide-react';
 import type { CreateTaskBody, TaskContext, TaskDetail, TaskLinkTarget } from '@endora-commerce/contracts';
 import { TASK_LINK_KINDS, TASK_TITLE_MAX, UUID_SHAPE_PATTERN } from '@endora-commerce/contracts';
 import { CustomFieldValuesPanel, StickyFormActions } from '@endora-commerce/admin-kit/components';
-import { readReturnTo, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
+import { readReturnTo, useAuth, useFocusFirstInvalid, withReturnTo } from '@endora-commerce/admin-kit/lib';
 import {
   Button,
   Card,
@@ -21,7 +21,6 @@ import { AssigneePicker, type ChosenAssignee } from '../components/AssigneePicke
 import { dueOf, TaskFieldInputs, taskFieldValuesOf, type TaskFieldValues } from '../components/TaskFieldInputs.js';
 import { useCurrentAdmin } from '../lib/current-admin.js';
 import { errorMessage } from '../lib/labels.js';
-import { useFocusFirstInvalid } from '../lib/use-focus-first-invalid.js';
 
 const UUID = UUID_SHAPE_PATTERN;
 const LINK_PARAM = new RegExp(`^(${TASK_LINK_KINDS.join('|')}):(${UUID})$`, 'i');

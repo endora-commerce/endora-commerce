@@ -55,6 +55,7 @@ export class ReturnCase {
     | 'resolvedAt'
     | 'closedAt'
     | 'consumerWithdrawal'
+    | 'deliveryRefused'
     | 'withdrawalReceivedAt'
     | 'alternativeConsentResolution'
     | 'alternativeConsentAt'
@@ -192,6 +193,17 @@ export class ReturnCase {
    */
   @Property({ type: 'boolean', nullable: true })
   consumerWithdrawal?: boolean | null;
+
+  /**
+   * Issue #2787 — the operator marked the case *Parcel refused — never
+   * delivered*: the goods never reached the buyer. Set before settlement only
+   * (`return_case.delivery_refused.set`), and only on a `return`. Settled
+   * before the order's first VAT invoice, its goods stay off that invoice and
+   * its correction is a final `not_due`; settled after one, its correction says
+   * the parcel was refused.
+   */
+  @Property({ type: 'boolean' })
+  deliveryRefused: boolean = false;
 
   /**
    * When the trader received the consumer's withdrawal (design D2): the moment

@@ -62,7 +62,7 @@ describe('US1 — set-stock flow end to end (T025)', () => {
     await h.em().nativeDelete(PromptActionRequest, {});
   });
 
-  it('resolves the product, previews current stock, confirms, applies 120 and audits with the original prompt', async () => {
+  it('resolves the product, previews current stock, confirms, applies 120 and records the execution by name only', async () => {
     const prompt =
       'Dla produktu Example simple product zwiększ stan magazynowy w magazynie Default na 120 sztuk';
 
@@ -145,7 +145,16 @@ describe('US1 — set-stock flow end to end (T025)', () => {
       objectId: submitted.data.id,
     });
     expect(summaryAudits).toHaveLength(1);
-    expect((summaryAudits[0]!.stateAfter as { prompt?: string }).prompt).toBe(prompt);
+    // Issue #2474 — names only (audit-state.md §1/§2): the prompt and the
+    // operation's params and headline stay out of the entry.
+    expect(summaryAudits[0]!.stateAfter).toMatchObject({
+      status: 'completed',
+      changedFields: ['finishedAt', 'result', 'status'],
+      operationCount: 1,
+      toolIds: ['inventory.set_stock_level'],
+    });
+    expect(JSON.stringify(summaryAudits[0]!.stateAfter)).not.toContain(prompt);
+    expect(summaryAudits[0]!.stateAfter).not.toHaveProperty('operations');
 
     const stockAudits = await em.find(AuditLogEntry, { action: 'stock_level.adjust' });
     const mine = stockAudits.filter(

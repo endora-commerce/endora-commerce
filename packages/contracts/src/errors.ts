@@ -568,6 +568,11 @@ export const ERROR_CODES = {
    * (`details.chargeKind`, `remaining`, `currency`).
    */
   INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING: 'INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING',
+  /**
+   * 422 — issue #2787: the correction has no line and no charge, so it would
+   * credit nothing; nothing is issued (`details.originalInvoiceId`).
+   */
+  INVOICE_CORRECTION_EMPTY: 'INVOICE_CORRECTION_EMPTY',
   INVALID_TRANSITION: 'INVALID_TRANSITION',
 
   // Returns 155 — a `return`-kind case naming an order line recorded as not
@@ -609,6 +614,19 @@ export const ERROR_CODES = {
   RETURN_DELIVERY_METHOD_UNAVAILABLE: 'RETURN_DELIVERY_METHOD_UNAVAILABLE',
   /** 409 — another return of the order is being settled; retryable (`details.orderId`). */
   RETURN_SETTLEMENT_IN_PROGRESS: 'RETURN_SETTLEMENT_IN_PROGRESS',
+  /**
+   * 409 — issue #2787: the case's correction cannot be issued by the platform,
+   * because the order's VAT invoice was issued before 0.117.0 without the line
+   * it would correct; it needs a manual correction (`details.returnCaseId`,
+   * `invoiceId`).
+   */
+  RETURN_CORRECTION_MANUAL_REQUIRED: 'RETURN_CORRECTION_MANUAL_REQUIRED',
+  /**
+   * 422 — issue #2787: the case's corrective invoice would credit nothing, because
+   * the case has a refund but no goods line and refunds no charge; nothing is issued
+   * and the outcome stays `failed` until the case is repaired (`details.returnCaseId`).
+   */
+  RETURN_CORRECTION_NO_LINES: 'RETURN_CORRECTION_NO_LINES',
   /**
    * 422 — a refund above what may be refunded, for a line (`details.returnCaseItemId`)
    * or a charge (token `delivery` / `surcharge`); `requested`, `maximum` as
@@ -663,6 +681,21 @@ export const ERROR_CODES = {
   RELATED_PAYER_REQUEST_LIMIT: 'RELATED_PAYER_REQUEST_LIMIT',
   /** 409 — the request was already decided, or decided concurrently (FR-045). */
   RELATED_PAYER_REQUEST_DECIDED: 'RELATED_PAYER_REQUEST_DECIDED',
+
+  // Staff announcements — `specs/212-staff-announcements/` (contracts/admin-api.md). The
+  // spellings of `STAFF_ANNOUNCEMENT_ERROR_CODES`, declared by the module's manifest.
+  /** 422 — publish with an empty title, body or audience, or a role that no longer exists. */
+  STAFF_ANNOUNCEMENT_INCOMPLETE: 'STAFF_ANNOUNCEMENT_INCOMPLETE',
+  /** 409 — update / delete / publish of a published or withdrawn announcement. */
+  STAFF_ANNOUNCEMENT_NOT_DRAFT: 'STAFF_ANNOUNCEMENT_NOT_DRAFT',
+  /** 409 — withdraw of a draft or an already withdrawn announcement. */
+  STAFF_ANNOUNCEMENT_NOT_PUBLISHED: 'STAFF_ANNOUNCEMENT_NOT_PUBLISHED',
+  /** 409 — the announcement changed since the caller read it (`expectedVersion`). */
+  STAFF_ANNOUNCEMENT_VERSION_CONFLICT: 'STAFF_ANNOUNCEMENT_VERSION_CONFLICT',
+  /** 409 — acknowledge on a withdrawn announcement by one of its recipients. */
+  STAFF_ANNOUNCEMENT_WITHDRAWN: 'STAFF_ANNOUNCEMENT_WITHDRAWN',
+  /** 409 — acknowledge on an announcement that does not require it. */
+  STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED: 'STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED',
 
   // Credit Limit
   CREDIT_LIMIT_NOT_GRANTED: 'CREDIT_LIMIT_NOT_GRANTED',
@@ -1703,6 +1736,62 @@ export const ERROR_CODES = {
    * Raised only by `adminProductVisibilityPort.assertLinesInCategory` (research R-23).
    */
   PRODUCT_NOT_IN_VISIBILITY_CATEGORY: 'PRODUCT_NOT_IN_VISIBILITY_CATEGORY',
+
+  // URL redirects (`specs/213-url-redirects/contracts/admin-api.md` §5) — declared by the
+  // `url_redirects` module's manifest, with a sentence in its `i18n/{en,pl}.json` `errors.*`.
+  /**
+   * 404 — no redirect rule with this id (a malformed id answers the same). Not
+   * `URL_REDIRECT_NOT_FOUND`, which `catalog` owns for a product's former key (feature 163).
+   */
+  URL_REDIRECT_RULE_NOT_FOUND: 'URL_REDIRECT_RULE_NOT_FOUND',
+  /** 422 — the source is empty, `/`, not a path, too long, holds `.`/`..` segments or invalid encoding. */
+  URL_REDIRECT_SOURCE_INVALID: 'URL_REDIRECT_SOURCE_INVALID',
+  /** 422 — the source is a technical address or a reserved storefront area (`details.segment`). */
+  URL_REDIRECT_SOURCE_PROTECTED: 'URL_REDIRECT_SOURCE_PROTECTED',
+  /** 409 — another rule has the same channel, language, match type and normalised source (`details.ruleId`). */
+  URL_REDIRECT_SOURCE_TAKEN: 'URL_REDIRECT_SOURCE_TAKEN',
+  /** 422 — the source looks like a regular expression (`details.token`); patterns use `*` and `**` (ruling OQ-2). */
+  URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED: 'URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED',
+  /** 422 — a wildcard in the wrong place, more than eight wildcards, or no literal segment before the first one. */
+  URL_REDIRECT_PATTERN_INVALID: 'URL_REDIRECT_PATTERN_INVALID',
+  /** 422 — a malformed target path or address, `$n` beyond the captures, or no target for a non-410 rule. */
+  URL_REDIRECT_TARGET_INVALID: 'URL_REDIRECT_TARGET_INVALID',
+  /** 422 — a protocol-relative, backslash or non-https target, or a host that is not allowed (`details.host`). */
+  URL_REDIRECT_TARGET_OFFSITE: 'URL_REDIRECT_TARGET_OFFSITE',
+  /** 422 — the entity type is not registered, or the entity does not exist. */
+  URL_REDIRECT_TARGET_ENTITY_NOT_FOUND: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND',
+  /** 409 — the rule would form a loop (`details.ruleIds` in cycle order). */
+  URL_REDIRECT_LOOP: 'URL_REDIRECT_LOOP',
+  /** 409 — the rule would form a chain (`details.chain`); resend with `flattenChains: true`. */
+  URL_REDIRECT_CHAIN: 'URL_REDIRECT_CHAIN',
+  /** 409 — an "always" rule over a live address, unconfirmed; resend with `confirmShadowing: true`. */
+  URL_REDIRECT_SHADOWS_LIVE_PAGE: 'URL_REDIRECT_SHADOWS_LIVE_PAGE',
+  /** 422 — the channel holds the most rules it may (`details.limit`: `rules` or `patterns`). */
+  URL_REDIRECT_LIMIT_REACHED: 'URL_REDIRECT_LIMIT_REACHED',
+  /** 422 — the rule names a language its channel does not offer. */
+  URL_REDIRECT_LANGUAGE_NOT_SERVED: 'URL_REDIRECT_LANGUAGE_NOT_SERVED',
+  /** 409 — the rule changed since the caller read it (`expectedVersion`). */
+  URL_REDIRECT_VERSION_CONFLICT: 'URL_REDIRECT_VERSION_CONFLICT',
+  /** 422 — on a case-insensitive channel the rule covers, an enabled rule of the same scope differs from it only in case (owner ruling OD-2). */
+  URL_REDIRECT_SOURCE_CASE_VARIANT: 'URL_REDIRECT_SOURCE_CASE_VARIANT',
+  /** 422 — case sensitivity cannot be turned off on a channel whose rules differ only in case (`details.groups`; owner ruling OD-2). */
+  URL_REDIRECT_CASE_VARIANTS_EXIST: 'URL_REDIRECT_CASE_VARIANTS_EXIST',
+  /** 409 — the import was already undone, or its pre-state is no longer kept (`contracts/admin-api.md` §2). */
+  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
+  /** 409 — a writer could not take `url_redirects:rules` within its lock timeout: an import or its undo holds it (T082 ruling). */
+  URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: 'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS',
+  /**
+   * 422 — the tester's base address is neither the run channel's own configured storefront origin
+   * nor a host on `url_redirects.tester_allowed_hosts`, or an allowed host resolves to a private
+   * address the deployment does not list in `OUTBOUND_ALLOWED_CIDRS`.
+   */
+  URL_REDIRECT_TEST_HOST_NOT_ALLOWED: 'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
+  /** 429 — a live run is already running for this administrator, two run on the instance, or the list is over 10 000 addresses (`details.limit`). */
+  URL_REDIRECT_TEST_LIMIT_REACHED: 'URL_REDIRECT_TEST_LIMIT_REACHED',
+  /** 404 — no bulk deletion with this id, or its 180 days have passed (`contracts/admin-api.md` §2a; owner ruling OD-1). */
+  URL_REDIRECT_OPERATION_NOT_FOUND: 'URL_REDIRECT_OPERATION_NOT_FOUND',
+  /** 409 — every rule of the bulk deletion has already been restored (`contracts/admin-api.md` §2a). */
+  URL_REDIRECT_OPERATION_ALREADY_UNDONE: 'URL_REDIRECT_OPERATION_ALREADY_UNDONE',
 
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and

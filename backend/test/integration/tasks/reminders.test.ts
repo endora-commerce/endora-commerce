@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -272,6 +272,82 @@ describe('tasks — reminders (US7)', () => {
       const removedWithDue = (await audit(task.id)).filter((entry) => entry.action === 'tasks.reminder.removed_with_due');
       expect(removedWithDue).toHaveLength(1);
       expect(removedWithDue[0]!.stateBefore).toMatchObject({ reminderId: reminder.id, offsetMinutes: 60 });
+    });
+
+    it('records each moved reminder for its setter and those it names, with the request it came from (#2535)', async () => {
+      const task = await assignedTask('Moved with the due date', { dueAt: '2032-03-15T10:00:00.000Z' });
+      const reminder = await remind(task.id, { offsetMinutes: 60, recipientIds: [ann.adminUserId, ben.adminUserId] });
+
+      await patch(task.id, { dueAt: '2032-03-16T10:00:00.000Z' });
+
+      const entries = await audit(task.id);
+      const moved = entries.filter((entry) => entry.action === 'tasks.reminder.moved_with_due');
+      expect(moved).toHaveLength(1);
+      expect(moved[0]).toMatchObject({
+        objectType: 'task',
+        objectId: task.id,
+        actorAdminUserId: ann.adminUserId,
+        stateBefore: {
+          reminderId: reminder.id,
+          mode: 'relative',
+          offsetMinutes: 60,
+          remindAt: '2032-03-15T09:00:00.000Z',
+          createdById: ann.adminUserId,
+        },
+        stateAfter: { reminderId: reminder.id, remindAt: '2032-03-16T09:00:00.000Z', reason: 'due_changed' },
+      });
+      expect([...(moved[0]!.stateBefore!['recipientIds'] as string[])].sort()).toEqual([ann.adminUserId, ben.adminUserId].sort());
+      // The parent's request: its address, its request id; the parent names no reminder.
+      const update = entries.filter((entry) => entry.action === 'tasks.task.update').at(-1)!;
+      expect(moved[0]!.ipAddress).toBeTruthy();
+      expect(moved[0]!.requestId).toBeTruthy();
+      expect(moved[0]!.requestId).toBe(update.requestId);
+      expect(update.stateAfter).not.toHaveProperty('remindersMoved');
+
+      const shown = async (who: Person) => {
+        const response = await call('GET', `/${task.id}/history?limit=100`, undefined, who.cookies);
+        expect(response.statusCode, response.body).toBe(200);
+        return (response.json() as { data: Array<{ action: string }> }).data.map((entry) => entry.action);
+      };
+      expect(await shown(ann)).toContain('tasks.reminder.moved_with_due');
+      expect(await shown(ben)).toContain('tasks.reminder.moved_with_due');
+      // Cid is an assignee the reminder does not name; Dee is nobody's assignee.
+      for (const outsider of [cid, dee]) {
+        const actions = await shown(outsider);
+        expect(actions).toContain('tasks.task.update');
+        expect(actions.filter((action) => action.startsWith('tasks.reminder.'))).toEqual([]);
+      }
+    });
+
+    it('a due-date edit that rolls back leaves the reminder where it was and records no move (#2535)', async () => {
+      const task = await assignedTask('Rolled back', { dueAt: '2032-03-17T10:00:00.000Z' });
+      const reminder = await remind(task.id, { offsetMinutes: 60, recipientIds: [ann.adminUserId] });
+      const bus = h.container.resolve('commandBus') as { run(command: { action: string; run: (ctx: unknown) => Promise<unknown> }): Promise<unknown> };
+      const run = bus.run.bind(bus);
+      const spy = vi.spyOn(bus, 'run').mockImplementation(async (command) =>
+        run(
+          command.action === 'tasks.task.update'
+            ? {
+                ...command,
+                run: async (ctx: unknown) => {
+                  await command.run(ctx);
+                  throw new Error('forced failure after the due date moved');
+                },
+              }
+            : command,
+        ),
+      );
+      try {
+        const response = await call('PATCH', `/${task.id}`, { dueAt: '2032-03-18T10:00:00.000Z' }, ann.cookies);
+        expect(response.statusCode, response.body).toBeGreaterThanOrEqual(500);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect((await remindersOf(task.id))[0]).toMatchObject({ id: reminder.id, remindAt: '2032-03-17T09:00:00.000Z' });
+      const actions = (await audit(task.id)).map((entry) => entry.action);
+      expect(actions).not.toContain('tasks.reminder.moved_with_due');
+      expect(actions).not.toContain('tasks.task.update');
     });
 
     it('re-arms a delivered relative reminder whose due moment moved', async () => {

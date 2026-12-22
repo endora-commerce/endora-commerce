@@ -10,7 +10,9 @@ the impersonation flow.
 
 ## Public surface
 
-User + role CRUD is gated by the `admin_users:manage` permission.
+User + role CRUD is gated by the `admin_users:manage` permission. The list of
+administrators also answers `admin_users:read`, which lets its holder list them — for the
+administrator picker, such as the audit log's administrator filter — and nothing else.
 
 | Verb + Path | Purpose |
 | --- | --- |
@@ -18,7 +20,7 @@ User + role CRUD is gated by the `admin_users:manage` permission.
 | `POST /api/v1/auth/admin/logout` | Destroy admin session |
 | `GET /api/v1/admin/me` | The signed-in administrator, with their role, permissions and Admin UI preferences; any admin session, no permission code |
 | `PATCH /api/v1/admin/me` | The signed-in administrator edits their own first and last name and changes their own password; no permission code is needed. A new `password` must come with `currentPassword`: without it the request is refused with 400 `VALIDATION_FAILED`, with a wrong one with 403 `CURRENT_PASSWORD_INVALID`, with a new password equal to the current one with 400 `NEW_PASSWORD_UNCHANGED`, and a refused request changes nothing — not the name either. An accepted password change signs out every other session of the account (see *Sessions and password changes*). Repeated wrong current passwords are throttled like wrong passwords at sign-in (429 `ADMIN_AUTHENTICATION_THROTTLED`) |
-| `GET /api/v1/admin/admin-users` | List admin users (deleted rows filtered) |
+| `GET /api/v1/admin/admin-users` | List admin users (deleted rows filtered); `admin_users:read` or `admin_users:manage` |
 | `POST /api/v1/admin/admin-users` | Create admin user. `adminRoleId` is required: an account with no role is refused with 400 `ADMIN_USER_ROLE_REQUIRED`. Rejects dup email with `EMAIL_ALREADY_REGISTERED` |
 | `PATCH /api/v1/admin/admin-users/:id` | Update name / role assignment / status; it sets no password — a `password` field is refused with 400 `VALIDATION_FAILED`. A role can be changed for another, never cleared: `adminRoleId: null` is refused with 400 `ADMIN_USER_ROLE_REQUIRED`. Setting `status: 'inactive'` signs the account out of every session |
 | `POST /api/v1/admin/admin-users/:id/password` | Set another administrator's password; signs the account out of every session (see *Sessions and password changes*) |

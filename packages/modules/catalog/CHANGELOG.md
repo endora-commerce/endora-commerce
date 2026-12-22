@@ -1,5 +1,347 @@
 # @endora-commerce/mod-catalog
 
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: `@endora-commerce/mod-product-visibility-rules` gains its Admin UI (`specs/202-product-visibility-rules/`): an `./admin` layer with the configuration screen at `/product-visibility` (visibility categories, the price book designated for each currency's catalogue price, each admin role's mapping — read-only without `product_visibility:manage` or for a caller who is not unrestricted) and the website rules screen at `/product-visibility/website-rules` (product rules; attaching a rule to a sales channel through a preview the administrator confirms; detaching), a sidebar entry under _Access_, and a second palette action `open-website-rules`. The module's description on `/platform/modules` now says that switching it on applies at once to unmapped quote-handling roles and that switching it off lifts every product restriction. `@endora-commerce/contracts` adds two read-only zones, `admin_users.roles.list.columns` and `admin_users.roles.editor.aside` (props `AdminRoleZoneProps { roleId }`), which `@endora-commerce/mod-admin-users`' role screen now mounts; the visibility module contributes each role's effect to both. `@endora-commerce/mod-catalog`'s product list shows a banner when the list answer carries `visibility` (a restricted role's category, or that a role with no category sees no products); with the module off the field is absent and nothing changes.
+
+  `@endora-commerce/mod-admin-users` refuses the start of an impersonation to an administrator whose product visibility is restricted — their role is mapped to a visibility category, or fail-closed (`specs/202-product-visibility-rules/` FR-099, FR-100): `403 FORBIDDEN` with `details: { reason: 'product_visibility_restricted', code: 'product_visibility_restricted_impersonation_start' }`, asked after the caller's own checks and before any customer is looked up, naming no category. With `product_visibility_rules` absent, disabled or switched off nobody is refused. Sessions already running are not ended. `GET /api/v1/admin/me` answers `productVisibilityRestricted: true` for such an administrator and leaves the field out otherwise, so an Admin UI can disable the actions the server refuses; a failure to read it omits the field and never blocks sign-in.
+
+  For implementers and compositions:
+
+  - `ImpersonationPort` in `@endora-commerce/contracts` gains `assertMayStart({ adminUserId }): Promise<void>` — the same refusal alone, for a route that looks the target up itself. An implementation of the port outside `admin_users` must add it.
+  - `ImpersonationService`'s constructor takes two new required parameters after `auditLog`: before, `new ImpersonationService(emFactory, sessionPort, customerAccounts, auditLog)`; now, `new ImpersonationService(emFactory, sessionPort, customerAccounts, auditLog, restriction, log)`, where `restriction` is an `AdminProductVisibilityRestriction` (`{ isRestricted(adminUserId): Promise<boolean> }`) and `log` the module logger. It also gains `assertMayStart(adminUserId)`.
+  - `AdminModuleOptions` gains the required `productVisibilityRestriction: AdminProductVisibilityRestriction`. The module's own composition answers it from `adminProductVisibilityPort` through `createDegradingAdminProductVisibility` and `isRestrictedAdmin`; a composition that builds the module itself passes the same, never a constant.
+  - `adminMeResponseSchema` in `@endora-commerce/contracts` gains `productVisibilityRestricted: z.literal(true).optional()`.
+
+  For the product visibility rules (`product-visibility-rules`), `@endora-commerce/mod-orders`' **Create order** and `@endora-commerce/mod-quote-requests`' **Create quote request** and quote **Modify** show a line refused with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`: the server's sentence once (the order preview's polite status region, or the alert beside the actions, which drops it once no marked line would still be sent; any other refusal stays), and under each line the refusal names "Outside your visibility category. Remove this line to continue." (pl "Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.", `visibility.line.outside`) with an icon, tied to the line's field (`aria-invalid`, `aria-describedby`). After a refused save the focus moves to the first marked line, scrolled clear of the sticky action bar; a refused order preview moves nothing. Save and Create stay disabled while a marked line remains on the form, with the always-visible reason "Remove the marked lines to continue." (pl "Usuń oznaczone pozycje, aby kontynuować.", `visibility.refused.hint` in both modules) as the bar's note describing the button; **Modify**'s save cannot be started from elsewhere (the leave dialog) either. Removing the line (or, in **Modify**, choosing another product or setting its quantity to 0, which leaves it out of the request) lifts the mark; on **Create order** the next preview decides. The order preview's message — its failure or a refusal — is now said in a `role="status"` region mounted from the first render instead of an interrupting alert. Nothing else changes for an administrator the server does not refuse.
+
+- f3c2d7c: `@endora-commerce/mod-catalog`'s attachment types answer a restricted administrator over the products they may see (`specs/202-product-visibility-rules/` FR-031): `usageCount` in `GET /api/v1/admin/catalog/attachment-types` and in the `PATCH /api/v1/admin/catalog/attachment-types/:id` answer counts the attachments of visible products only, and the delete refused because attachments still use the type (`409 ATTACHMENT_TYPE_IN_USE`) — still refused while any product, hidden ones included, uses it — carries no count in its message and no `details`. The platform administrator, unrestricted roles and everyone while `product_visibility_rules` is off keep today's answers. `AttachmentService.listTypesCounting(visible)` is added for the admin list (`listTypes()`, the `CatalogAttachmentPort` read, still counts every product); `updateType` takes the visibility clause and `deleteType` whether to disclose the count.
+- f3c2d7c: `@endora-commerce/mod-catalog`'s attribute delete refused because products still use the attribute (`409 ATTRIBUTE_IN_USE`) no longer gives a restricted administrator a product count (`specs/202-product-visibility-rules/` FR-031): the guard still counts every product, hidden ones included, so the number would disclose them. Such a caller gets `details: { code: 'products_uncounted', attributeKey }` and its own translated sentence; the platform administrator, unrestricted roles, the attribute command port and everyone while `product_visibility_rules` is off keep `{ code: 'products', attributeKey, productCount }`. `CatalogAdminService.deleteAttribute` takes the admin product scope as its first parameter (`deleteAttribute(scope, idOrKey, caller?)`).
+- f3c2d7c: `@endora-commerce/mod-catalog`'s attribute option delete refused because products still carry the option (`409 ATTRIBUTE_OPTION_IN_USE`) no longer gives a restricted administrator a product count (`specs/202-product-visibility-rules/` FR-031): the guard counts every product, hidden ones included, so the number would disclose them. Such a caller gets the token-less refusal — `details: { attributeKey, value }` and the count-free sentence the custom-fields probe's refusal already uses; the platform administrator, unrestricted roles, the attribute command port and everyone while `product_visibility_rules` is off keep `{ code: 'products', attributeKey, value, productCount }`. `CatalogAdminService.removeAttributeOption` takes the admin product scope as its first parameter (`removeAttributeOption(scope, optionId, caller?)`).
+- f3c2d7c: `@endora-commerce/mod-catalog`'s bulk product update never switches on a product that is on a sales channel a `product_visibility_rules` website rule governs (`specs/202-product-visibility-rules/` FR-059). Each product write of a bulk edit runs `product.bulk_update.item`, which is not hookable, so the rule's reactivation hook cannot take such a product off the channel until it re-admits it. A bulk edit — inline, queued, and the assistant tools that write through it — that would move such a product's global status from inactive to active (not archived), or its channel status to active on that governed channel, now fails that product with reason `governed_reactivation` and `details.code` `PRODUCT_REACTIVATION_GOVERNED` and writes nothing for it; the other products of the batch proceed. The operator changes the status in the product editor, whose write the rule sees. Governed is the kernel membership governor's answer: with the module off or absent nothing is refused. A bulk channel status of a product not on the channel (stored pending admission) and the bulk undo are unchanged; a bulk restore from the archive is refused the same way (see the changeset on the bulk restore and channel status actions). `ProductUpdateGate.beforeReactivation` is added (only the bulk edit passes it).
+
+  `@endora-commerce/contracts` adds `ERROR_CODES.PRODUCT_REACTIVATION_GOVERNED` and the bulk result reason `governed_reactivation` (`bulkUpdateProductResultSchema`). A consumer switching exhaustively over `reason` gains one case.
+
+- f3c2d7c: `@endora-commerce/mod-catalog`'s bulk product update no longer runs a hookable action for a restore from the archive or a channel status (`specs/202-product-visibility-rules/` FR-059, `specs/193-admin-form-extensions/` FR-113): the run is reversible, so no module hook may act on it. Each product's restore now runs `product.bulk_update.restore` and each channel / channel × language status `product.bulk_update.scoped_status`, on the inline and the queued path; neither is declared hookable, and the per-product audit entries are recorded under those actions (they were `product.restore` / `product.scopes.update`). The product editor's and the API's single restore and scope write stay the hookable `product.restore` and `product.scopes.update`.
+
+  A bulk restore of a product whose global status is active, while it is on a sales channel a `product_visibility_rules` website rule governs, now fails that product with reason `governed_reactivation` (`PRODUCT_REACTIVATION_GOVERNED`) and writes nothing for it, as a bulk status to active already does; the check runs inside the restore's own Command. The bulk channel status to active on such a channel is refused inside its scope Command as well as before it. With the module off nothing is refused. Added: `CatalogAdminService.restoreProductForBulkEdit(id, gate?)`, `ProductScopesService.writeStatusForBulkEdit(productId, request, options?)` (with a `beforeWrite` callback asked after the row lock), and `BulkScopedStatusWriter.writeStatusForBulkEdit`, which replaces `BulkScopedStatusWriter.writeStatus`. The reason sentence of `PRODUCT_REACTIVATION_GOVERNED` (en, pl) now asks to make the change in the product editor.
+
+- f3c2d7c: `@endora-commerce/mod-catalog`'s bulk product update refuses a sales-channel edit naming a channel a `product_visibility_rules` website rule governs with `409 CHANNEL_MEMBERSHIP_GOVERNED` before anything is applied or queued (`specs/202-product-visibility-rules/` FR-054), and its membership writes pass `onGoverned: 'refuse'`, so a replace that would take a product off a governed channel fails that product instead. With the module off nothing is governed and the edit behaves as before. `CatalogBulkUpdateService.assertNoGovernedChannel(fields)` is added.
+- f3c2d7c: `@endora-commerce/mod-catalog` narrows its admin product reads by `product_visibility_rules`' admin scope while that module is on (`specs/202-product-visibility-rules/`): the product list (page, `total` and the tab badges, cut in the statement that pages), `resolve-ids`, `batch-by-id`, a product's variants and the admin global search (`hasMore` over visible rows) answer only the products and variants the caller's role may see, and the list answers `visibility: { restricted: true, reason?: 'no_category', categoryName? }` to a restricted caller (absent otherwise). Every route addressed by a product id answers a hidden product (soft-deleted or not) — and a hidden variant of a visible product — exactly as one that does not exist, writes nothing, and no API pre-interceptor sees its id; to a restricted caller a missing product gets the route's not-found before any check the route makes on the request itself, except on the routes that parse their own body or query before reading the product (content, scoped values, scopes, editor preference, URL keys, links and their order), which answer a hidden product at their own lookup. An id in any form other than hyphenated 8-4-4-4-12 answers a restricted caller as a missing one, and a hyphenated id is matched in either case. The list, selection, batch and variant answers are sent `Cache-Control: private, no-store` whatever the module's state. With the module off or absent nothing is narrowed. `CatalogAdminService` list reads and `CatalogAdminSearchService.searchProducts` take the scope as a required first parameter; `adminProductVisibilityPort` is declared `degrades-without`.
+
+  `@endora-commerce/contracts` adds `adminProductListVisibilitySchema`, `AdminProductListVisibility` and `adminProductListVisibility(scope)`.
+
+  Also narrowed for a restricted caller : bulk updates (a hidden id goes the way a missing one does, before it is applied or queued; a queued run re-checks each product for its requester at its write), the bulk-operation list, detail and undo (an operation touching a hidden product is, to them, an unknown one), a product's links, grouped items and bundle options (a hidden target is left out, and naming one answers target-not-found), an attribute set's `productCount` and its in-use refusal, an attribute's usage and scope-change preview, and the assistant tools (scope resolved for the invoking admin at preview and again at confirm). In all of these a soft-deleted product the rules hide counts as hidden: an operation naming one is unknown to the caller, and a tool preview never shows it. `URL_KEY_TAKEN` and `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` name a holder hidden from the caller by key and channel only: `@endora-commerce/contracts`' `heldByProductId` / `heldByProductName` and `losingProductId` / `losingProductName` become optional. The published `productLinkService`, `groupedService`, `bundleService` and `attributeSetService` ports answer as the system, unchanged.
+
+  **Type change for consumers of `@endora-commerce/contracts`:** `UrlKeyTakenDetails.conflicts[].heldByProductId` / `heldByProductName` and `UrlKeyRedirectTakeoverRequiredDetails.takeovers[].losingProductId` / `losingProductName` were `string` and are now `string | undefined` (optional). Code that reads them must handle their absence — absent means the holder is hidden from the caller, and the answer names the key and channel only (the catalog admin's own readers, `product-url-keys-api.ts` and `ProductEditor.tsx`, already do). `minor`, as the package is in `0.x` (D-225); HTTP error shapes are versioned under Principle II, not by `specs/conventions/contract-surface.md`.
+
+  A URL key held by a hidden product's **redirect** is, to a restricted operator, simply taken (owner ruling 2026-11-26): `PUT …/products/:id/url-keys` (and the scoped-values save) answers `409 URL_KEY_TAKEN` by key and channel, never `URL_KEY_REDIRECT_TAKEOVER_REQUIRED`, and a `confirmTakeover` naming the key is refused the same way; the hidden product's redirect is kept. Unrestricted operators keep the takeover.
+
+- f3c2d7c: `@endora-commerce/mod-catalog` declares its status writers hookable `beforeCommit` (`specs/202-product-visibility-rules/` FR-092): `product.update`, `product.restore`, `product.bulk_update.undo`, `product.scopes.update`, `product.scoped_values.save` and `product.scoped_values.import`. `@endora-commerce/contracts` exports the refs as `CATALOG_HOOKABLE_ACTIONS` and their hook data `ProductStatusHookData` — per addressed product, its global status, archive and deletion flags before and after the write and each channel-scoped status cell the write moved (`productStatusChanges` builds it). Three of the actions — `product.update`, `product.scoped_values.save` and `product.scoped_values.import` — are also `PRODUCT_HOOKABLE_ACTIONS`: `@endora-commerce/contracts` declares the three once, in `PRODUCT_HOOKABLE_ACTIONS`, with both phases, and `CATALOG_HOOKABLE_ACTIONS.productUpdate`, `.productScopedValuesSave` and `.productScopedValuesImport` are aliases of those refs (`PRODUCT_HOOKABLE_ACTIONS.update`, `.scopedValuesSave` and `.scopedValuesImport`), whose hook data is the intersection: `products` beside that ref's own keys (`ProductStatusHookData & ProductUpdateHookData`, or `ProductStatusHookData & ProductScopedValuesHookData`). `product.scopes.update` carries `ProductStatusHookData & ProductScopedValuesHookData` too: it is a scoped writer of the product field set, whose field-rule check reads the scopes it wrote. No behaviour changes until a module registers a hook.
+- f3c2d7c: `@endora-commerce/mod-catalog` stores channel-scoped and channel × language values written for a sales channel a `product_visibility_rules` website rule governs, while the rule has not admitted the product yet (`specs/202-product-visibility-rules/` FR-093): the admin save, copy to channels, the scopes update, URL keys, the products CSV import and a connector's `catalogProductCommandPort.applyScopedValues` accept such a channel instead of answering `SCOPE_INVALID`, and none of them adds the product to the channel. The admin scoped-values read answers the pending values at that scope. On admission the product appears on the channel with them. `productRuleGovernancePort` is declared `degrades-without`: with the module off or absent a non-member channel is `SCOPE_INVALID`, as before.
+- f3c2d7c: `catalogProductReadPort.listChannelStatuses` is implemented: one statement over `product_channel_scopes` for the channel and the ids, on the caller's entity manager when `options.em` is given (`specs/202-product-visibility-rules/` R-11 — `product_visibility_rules` records a product's effective channel status at admission).
+- f3c2d7c: The price book grid (`GET /api/v1/admin/price-books/:id/lines`) is narrowed by `product_visibility_rules`' admin scope while that module is on (`specs/202-product-visibility-rules/`): a restricted administrator's product lines — page, search and `totalLines` — hold only the products their role may see, cut inside `catalog`'s statement, and a visible configurable product keeps only its qualifying variant lines. Row reads and edits are unchanged (FR-038). With the module off or absent nothing is narrowed. `@endora-commerce/mod-price-lists` declares `adminProductVisibilityPort` `degrades-without`.
+
+  `CatalogAdminNamePageQuery` (`catalogProductReadPort.pageProductsByAdminName`) gains an optional `scope: AdminProductVisibilityScope`, applied inside the statement (page and total); absent, the page is the system's, as before — a compatible addition.
+
+  The price history is narrowed the same way (FR-084): `GET …/price-history/products/:productId` answers a product hidden from the caller as a product with no history, and `GET …/price-history/:changeId/lines` leaves out a hidden product's lines in the statement that pages (lines naming no product are kept).
+
+  Every other number a book publishes follows the same rule for a restricted administrator (owner ruling 2026-11-26, FR-094): `rowCount` and `tierStarts` of `GET /api/v1/admin/price-books/:id`, of the book list and of the answers of the book writes (create, patch, activate, draftify, duplicate), and `lineCount` of `GET …/price-history`, are recomputed over the rows (lines) the caller can list. Unrestricted callers read the stored values unchanged. `PriceBookReads.get` / `list` and `PriceBookHistory.changes` take the caller's product scope (predicate) as a required parameter.
+
+- 23468de: `catalog` contributes the attribute picker to the `settings.setting.input` zone (`match: { referenceSource: 'catalog.attribute' }`, `catalog:read`): a reference setting whose source is the catalogue's attributes is edited by choosing attributes by their label in the admin's language, never by typing keys. A list setting keeps the chosen order, reordered by drag or by Up/Down buttons named with the position; a single setting declaring `referenceFilter: 'single_select'` offers only single-select attributes and has a Clear action. A stored key that no longer resolves stays in place as "Unavailable attribute" until it is removed. Copy `settingsAttributeInput.*` in en and pl. While the attributes load, a chosen entry says so, and if they cannot be read its name is shown as not available with a Try again action; only a loaded list marks an entry unavailable. After an add, focus returns to the search; after a remove, it moves to the next entry's Remove; both are announced. At 50 entries nothing more is offered.
+- 7de9f52: **Breaking change for module and overlay authors.** The admin routes for attachment types, gallery items, packaging units, product links, grouped items, bundle slots and bundle slot options record one audit-log entry per request: the entry their service's Command writes together with the change. The second entry the route wrote after the change is no longer recorded — the same action about the same object for most of them, and `gallery.create`, `grouped_item.create`, `bundle_slot_option.create`, `bundle_slot_option.delete`, `product_link.create` (one per link), `packaging_unit.delete` about `product_packaging_unit`, and `packaging_unit.reorder` and `product_link.reorder` about the `product` for the others. A bulk edit's summary entry (`product.bulk_update` about the run) is a Command of its own, run after the per-product Commands have each committed, with the same object and state as before; the bus names the operator the run acts for and records the request's IP address and user agent. `CatalogBulkUpdateService.bulkUpdate` no longer takes an actor context from its caller (its options are now the third argument), its audit-log writer argument is unused, `CatalogAdminService` gains `runBulkEditSummary`, and `registerCatalogAdminRoutes` no longer takes `auditLogService`. Code that calls `bulkUpdate` with an actor context as its third argument passes its options third instead; HTTP and prompt-tool callers are unaffected.
+- bd05b02: Issue #2672 — a write through these modules' aggregate ports records the caller's `source` as the audit entry's `callerSource`, no longer as `stateAfter.source`. A record field named `source` keeps its value (a CRM Opportunity's origin on `crm.opportunity.create`), and a removal written through a port records a `null` after-state again. Each module's own `withCallerOptions` copy is gone in favour of `@endora-commerce/platform/commands`.
+
+  - `quote_requests`: the admin Commands and the `assign` child of a buyer submission set `callerSource` (the hook's module id for `assign`); `source` is no longer a recorded audit key. A hook module id that is not a valid caller code is mapped to one (lower-cased, other characters replaced with `_`, leading non-letters dropped, at most 64 characters), so the buyer's submission is not refused for it.
+  - `orders`: the status-authorship reader takes an entry's `callerSource`, and falls back to `stateAfter.source` for entries recorded before 0.116.0.
+  - `customer_accounts`: `customer_account.set_preferred_language` keeps `source` in its state for `self_service` and `sign_in` only; another caller's code is the entry's `callerSource`.
+  - `catalog`: `product.scoped_values.import` keeps `source` in its states and sets `callerSource` as well.
+  - `projects`: the link a quote request's origin makes records `quote_request_origin` as `callerSource`.
+  - `crm`: the Opportunity history's `withoutCallerSource` now matters only for entries recorded before 0.116.0.
+
+- db66572: An organization merge preview counts only the products the requesting administrator sees.
+
+  - `MergePreviewInput` gains an optional `viewer: MergeViewer` (`{ adminUserId }`), and `MergeParticipantPreview` and the preview's participants (`recordMergePreviewSchema`) an optional `narrowed: true`. A participant may narrow `counts` and `deletedCounts` to what the viewer sees; its refusals, conflicts and warnings are never narrowed. A participant that ignores the viewer is unaffected.
+  - `RecordMergeService.preview(hostType, survivorId, loserId, options?)` takes an optional `{ viewer }`, passed to the participants only, never to the host. The runner's re-count and `organizationDetailsPort.previewMerge` pass none and keep totals.
+  - The `catalog` participant counts, for a viewer whose product visibility scope narrows, only the product audience lists of products they see, and answers `narrowed: true`; without a viewer, or for an unrestricted one, its statements and counts are unchanged. Its merge batches still move every row.
+  - `POST /api/v1/admin/organizations/:id/merge-preview` and the merge start count for the requesting administrator. The `organization.merge.start` audit entry records the counts that administrator was shown in `participantCounts`, and adds `participantCountsNarrowed`, the sorted module ids that narrowed, only when one did.
+
+- db66572: A merge record read by an administrator whose product visibility is restricted names the `catalog` step without its moved count.
+
+  - New `recordMergeStepViewSchema` and `recordMergeRecordViewSchema` (types `RecordMergeStepView`, `RecordMergeRecordView`): a merge record as an admin route answers it, where a step may leave out `movedCount` and carry `narrowed: true`. `organizationMergeViewSchema` (`OrganizationMergeView`) now extends `recordMergeRecordViewSchema`, so code that reads its steps' `movedCount` as a `number` must allow for its absence. `recordMergeStepSchema`, `RecordMergeRecord` and every port that returns a merge record keep the count.
+  - `MergeParticipant` gains the optional `countsNarrowedFor(viewer)`, and `RecordMergeService` gains `narrowForViewer(records, viewer)`: a step whose present participant answers `true` is answered without `movedCount` and with `narrowed: true`. The stored record keeps the full count.
+  - `GET /api/v1/admin/organization-merges/:mergeId`, the merge list and the start, resume and cancel answers apply it for the requesting administrator. Unrestricted administrators, and everyone while `product_visibility_rules` is off, get the records as before. The organization merge screen shows such a step without a count.
+
+- f3c2d7c: The "no fixed price" marker of the product visibility rules (`product-visibility-rules`) reaches the admin API. An administrator restricted to a visibility category sees `noFixedPrice: true` on a product they see only because a "≥ 0" condition of their category is met at price 0 — no condition of the category is met with a price above 0. The field is additive and optional, and it is **absent** for every unrestricted administrator (their answers are unchanged byte for byte), with `product_visibility_rules` off or absent, and in every customer reply.
+
+  - `@endora-commerce/mod-product-visibility-rules`: `adminProductVisibilityPort.noFixedPrice(scope, productIds)` now answers the marked products in one read of the catalogue-price flags at the generations the scope is narrowed by (in-force designations only); it was an empty set. It is empty for every scope that is not restricted, and for a category with no "≥ 0" condition.
+  - `@endora-commerce/mod-catalog`: `GET /api/v1/admin/catalog/products` rows and `GET /api/v1/admin/catalog/products/:id` carry `noFixedPrice: true` on a marked product, read once per page. Variant rows, `batch-by-id` and the write answers do not carry it. The detail, like the list, is now sent `Cache-Control: private, no-store`.
+  - `@endora-commerce/mod-quote-requests`: every admin answer of the full quote — `GET`, `POST` and `PATCH /api/v1/admin/quote-requests[/:id]`, `PATCH /api/v1/admin/quote-requests/:id/parties`, the share, approve, cancel and assign answers — carries `noFixedPrice: true` on a line whose product (or its variant) is marked for the requesting administrator, read live, whatever the line's agreed price. It never affects `QUOTE_INCOMPLETE` or the share. When the read fails after a write has committed (create, modify, parties change, share, approve, cancel, assign), the write answers the quote without the field instead of an error, and the failure is logged in full at error level; `GET` still fails. `RfqAdminServiceDeps` gains the required `log: PlatformLogger`: a composition that constructs `RfqAdminService` itself must pass one (before: `new RfqAdminService({ …, productVisibility })`; now: `new RfqAdminService({ …, productVisibility, log })`). `quoteRequestsModule(options)` passes `options.log`, or a console logger when it is absent, so the failure is never swallowed. `QuoteLineVisibility` gains `noFixedPriceLines(operator, lines)`; a composition that builds `quoteRequestsModule(options)` with its own `productVisibility` must implement it (one built with `createQuoteLineVisibility` already does). `QuoteRequestAdminCommandDeps.productVisibility` now asks only for `assertLinesInCategory`.
+  - `@endora-commerce/contracts`: `quoteRequestItemSchema` gains the optional `noFixedPrice: true` (admin replies only), and `adminProductNoFixedPriceSchema` / `AdminProductNoFixedPrice` describe the field on the admin product row and detail.
+
+  The Admin UI shows the marker. A restricted administrator sees the words "no fixed price" (pl "brak ustalonej ceny", `productBrowser.marker.noFixedPrice` in `@endora-commerce/mod-i18n`) as a neutral outline badge under a marked product in the product picker and the product browser of the quote screens, and on a quote line — **Create quote request** and the quote's overview and **Modify** — while the line has no agreed price above 0; typing a price above 0 hides it. On **Modify** a kept or split line follows its stored agreed price until the operator edits the field (the field opens with the customer's desired price, which is not agreed); an added or switched line follows the typed price. The badge carries a small decorative tag icon and a darker border, so it is not read as the _Inactive_ outline badge. The order create screen never shows it. An unrestricted administrator sees nothing new.
+
+- f3c2d7c: The sales team's purchase paths of the product visibility rules (`product-visibility-rules`): a product that a sales channel's website rule alone leaves out of the channel stays purchasable through an accepted quote and the administrator's order paths, judged as if it were on the channel. Its publication window, its audience and its channel status still apply; a status set for one language of the channel does not count. Nothing changes while `product_visibility_rules` is off, or for a channel no rule governs.
+
+  - `@endora-commerce/contracts`: `ProductAvailabilityScope` gains the optional `admitRuleExcluded?: true`. `CartWritePort.addItems` options gain `admitRuleExcluded?: true`, and `CreateForCustomerOptions` gains `admitRuleExcluded?: true`. All additive.
+  - `@endora-commerce/mod-catalog`: `catalogProductAvailabilityPort.filterAvailable` with `admitRuleExcluded` also answers the products that `productRuleGovernancePort.excludedOnlyByRule` names for that channel. Those products are re-judged without the membership clause, with the channel status (the channel cell, else the global status) in place of the per-language one. Without the flag, the answer is unchanged.
+  - `@endora-commerce/mod-product-visibility-rules`: `productRuleGovernancePort.excludedOnlyByRule` now reads each product's stored channel status through `catalogProductReadPort.listChannelStatuses`. A product whose stored channel status is `inactive` stays `false`. A product with an `active` stored status, or with none, can answer `true`.
+  - `@endora-commerce/mod-carts`: the cart view (`GET /api/v1/cart`) and submit-for-approval keep a line seeded from an accepted quote whose product only the rule leaves out, while the line is bound to the basket's own source quote. The line reads available and is judged on its minimums, and its `productSlug` is `null`, because the product page still answers 404. `addItems` passes `admitRuleExcluded` to its availability read.
+  - `@endora-commerce/mod-orders`: placement and the checkout total preview keep such a line when it is bound to the basket's source quote, and only once that quote vouches for the basket. The quote is now vouched before the basket's products are read. Admin order create accepts such a product, and so do the admin preview (`POST /api/v1/admin/orders/preview`) and the admin clone to a quote request. The option stays internal to placement: `OrderPlaceOptions`, `OrderPlacementPort` and `orderCommandPort.place` do not carry it.
+  - `@endora-commerce/mod-quote-requests`: `createForCustomer` honours `CreateForCustomerOptions.admitRuleExcluded` on its create path only. It is never read from `minimums: 'warn'`.
+
+  The buyer's own add, listings, search, the product page, `POST /api/v1/cart/from-quote-request/:id`, the one-click buy and the API order intake answer as before.
+
+### Patch Changes
+
+- 838c498: `GET /api/v1/catalog/filters` counts the facets of the listing it sits beside. It accepts the listing's own `filter[category]=<slug>` and repeated `filter[attr.<key>]=<value>`, read by the same parser as `GET /api/v1/catalog/products`: the category narrows the counts to its active subtree on the PostgreSQL path (an unknown or inactive category leaves no product facet), and a key that is not filterable is refused `400 FILTER_NOT_ALLOWED`, as the listing refuses it. Each facet is counted under every selected filter except its own — OR within a facet, AND across facets — so an option's count is the number of products that carry it among those matching every other facet's selection: what the listing shows with that option as its facet's only selected value. A selected option that no product carries any more is still returned, with `count: 0`, when it is a value the attribute can take — one of its defined options, or `true` / `false` for a boolean; for an attribute with no option list, at most 50 such values of at most 200 characters are returned. Options are listed by value, numbers in numeric order. The price range does not narrow the counts. A request with none of these parameters is answered as before; a client that already sent one of them, ignored until now, gets narrowed counts, or the `400` for a key that is not filterable.
+
+  `SearchMatchingIdsParams` (`@endora-commerce/contracts`) gains an optional `categorySlug`, and `search`'s `matchingProductIds` applies it, so a search page's ids are the category's. An implementation that ignores it stays correct: `catalog` narrows the ids to the category itself. `matchingProductIds` never applies attribute filters.
+
+  Two differences remain where the search index answers, tracked separately: the index records only a product's direct categories, so with `q` and a category the counts (like the listing) cover the category's direct products only, and with `CATALOG_SEARCH_BACKEND=meilisearch` a category listing without `q` covers direct products while its counts cover the active subtree; and the index's attribute filter matches base attribute values while the counts apply the selection to channel-effective values, so a product with a channel override of a filterable attribute can be counted under a value the listing does not return it for.
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 00347c3: A variant create, update or delete — through the admin variant routes or through `catalogProductCommandPort.createVariant`, `updateVariant` and `deleteVariant` — announces `product.updated.v1` with `changedFields: ['variants']` as part of the write: once the variant is saved, and before the write answers, so a subscriber always finds the saved variant and has finished when the caller gets its answer. A write that fails announces nothing. The event's payload and the write's audit entry are unchanged.
+- e511c7a: Issue #1989 — documentation only. The JSDoc on `CommandOutcome.after` states that `null` is not a removal marker: a removal's after-state may come out as `{ source }` or `{ extensions }`, and a reader tells a removal by the entry's action. Each module's `withCallerOptions` notes that it turns a `null` after-state into `{ source }`. Behaviour is unchanged.
+- abbf2c1: `catalogCategoryCommandPort` follow-ups from #1997:
+
+  - **A malformed `expectedVersion` is refused.** The port still ignores `expectedVersion`, since a
+    category has no version, but a value that is not a non-negative integer is now refused with
+    `422 VALIDATION_FAILED` (detail path `expectedVersion`) before anything is read or written, as
+    `catalogProductCommandPort` refuses it. Drop the option or pass a valid integer.
+  - **`setInventoryThresholds` takes what the threshold write took before the port.** A key other
+    than `high`, `medium` and `low` is ignored, and an integer written as a string (`"5"`) is
+    accepted and stored as the integer. A non-integer is still refused with
+    `422 VALIDATION_FAILED`.
+  - **`update` leaves a custom field alone when its value is `undefined`.** A
+    `customFieldValues` key whose value is `undefined` counts as absent instead of clearing the
+    field; `null` still clears it.
+  - **Moves in the category tree run one at a time.** `move`, an `update` that sets a parent, the
+    admin `PATCH …/categories/:id` and a categories import that sets a parent take one
+    transaction-scoped lock on the tree before they read it, so two moves at once — A under B and B
+    under A — cannot both pass the cycle check: the second waits, then is refused with
+    `409 CATEGORY_MOVE_CYCLE`. The tree has no depth limit.
+
+  The `CatalogCategoryCommandPort` documentation in `@endora-commerce/contracts` states the
+  `expectedVersion` refusal and the two input rules; its types are unchanged.
+
+- f3c2d7c: Admin UI fixes to the product visibility screens (`specs/202-product-visibility-rules/`). `@endora-commerce/mod-product-visibility-rules`: a second sidebar entry, _Website rules_, after _Product visibility_ (same permission; absent while the module is off); threshold labels read "catalogue price above zero" and "has a catalogue price, including zero (“no fixed price”)"; a role mapping stays focusable while it saves, asks before a mapped role is left with no mapping, and says what the role now sees; the website-rule preview moves focus to Confirm when ready, says refusals in its live region, offers a new preview after about 75 s and retries once after a transport error; the rule editor starts with one condition and offers "Load the current version" after a conflict; only active currencies are offered in the category and rule dialogs; the configuration screen re-reads while catalogue prices are rebuilt, says when sales channels could not be loaded, and focuses the role row a role-editor link points at. `@endora-commerce/mod-catalog`: the product list's visibility banner names the category in one sentence, or says it without a name.
+- f3c2d7c: `@endora-commerce/mod-catalog`'s attribute set delete refused because products still use the set (`409 ATTRIBUTE_SET_IN_USE`) no longer gives a restricted administrator a product count (`specs/202-product-visibility-rules/` FR-031): the guard counts every product, hidden ones included, so the number in the message ("referenced by N Product(s)") disclosed them, and the `productCount` detail named the caller's visible ones. Such a caller now gets the refusal with a count-free message and no `details`; its translated sentence was already count-free. The platform administrator, unrestricted roles and everyone while `product_visibility_rules` is off keep the message and `details: [{ path: 'productCount', issue: '<n>' }]`, the count of every product using the set.
+- f3c2d7c: `@endora-commerce/mod-catalog`'s bulk product update no longer lets the governed-channel check of a channel status edit (`specs/202-product-visibility-rules/` FR-059) abort the whole inline request or queued run when the sales-channel governor cannot answer: that product fails as `validation_failed` and nothing of it is written, as the global status path already answers the same failure; the other products of the run are written.
+- 341a28b: `@endora-commerce/mod-catalog`'s bulk product update re-checks each product's visibility for the requester inside each of its writes (`specs/202-product-visibility-rules/` FR-033, threat model TM-1), not only in the batched read of its chunk of 25: the `product.bulk_update.item` Command, the archive, the restore and the channel-status Command ask it on their own transaction, first, before any other refusal; the sales-channel membership write, which runs through `salesChannelMembershipPort` one committed statement per channel and has no catalog transaction, asks it on a fresh read immediately before its first channel write. A product hidden after its chunk was read is skipped as `product_not_found` and nothing of that write is stored, audited or announced. A product refused this way after an earlier write of the same edit had committed keeps that write, and its result's `changedFields` names it. For a scope that narrows nothing — the system scope, an unrestricted administrator, or `product_visibility_rules` off or absent — nothing changes and no statement is added; a restricted scope costs one indexed statement per product write.
+
+  `ProductUpdateGate` gains the optional `beforeWrite`, asked on the write's em right after the product row is read; `CatalogAdminService.archiveProduct(id, caller?, gate?)` takes it as an optional third argument, `restoreProductForBulkEdit`'s gate accepts it, and `CatalogAdminService.isProductHidden(scope, productId, em?)` runs on the given em. Existing calls are unchanged.
+
+- f3c2d7c: `@endora-commerce/contracts` adds `canonicalUuidSchema` — a UUID lower-cased at parse, still refusing any form other than hyphenated 8-4-4-4-12 — and the catalog's write requests take product ids through it: `bulkUpdateProductsRequestSchema.productIds`, the assistant's product tools (`catalog.set_product_status`, `catalog.set_products_visibility`, `catalog.archive_product`, `catalog.restore_product`, `catalog.assign_products_to_category`, `catalog.remove_products_from_category`), and a link's target, a grouped child and a bundle option on create (`specs/202-product-visibility-rules/`). A product named in upper case is now stored, audited, announced and undone under its lower-case id, so a queued bulk edit named that way can be undone; a selection naming one product in two spellings writes it once. The generated JSON Schema of these requests is unchanged. `inventory` and `price_lists` no longer read a visible product named in upper case as hidden.
+- f3c2d7c: The admin product list of an administrator narrowed by a visibility category (`specs/202-product-visibility-rules/`), with no search, category, channel, stock or type filter, takes its total from the tab badge counts it already reads, so the visibility predicate runs twice per request instead of three times. The answer is unchanged.
+- f3c2d7c: A product joining or leaving a sales channel that a website rule governs (`specs/202-product-visibility-rules/`) now shows on the storefront from the next request in product listings and category pages read from the database; storefront search and type-ahead follow once `@endora-commerce/mod-search`'s queued index has caught up (see that package's note on queued index updates), and a product that left the channel is never shown by them meanwhile. `@endora-commerce/mod-catalog`: when a batch of `sales_channels.membership_changed` events touches a governed channel, the storefront revalidation also drops the listing and search reads (`catalog:products`) once for that batch. The governed channels come from `productRuleGovernancePort`, read once per batch. A channel no rule governs keeps the 60 s cache window, and so does every channel while `product_visibility_rules` is off or absent. `@endora-commerce/contracts`: `CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS.listings` (`'catalog:products'`) is added, the tag of every storefront product listing and search read.
+- 530ef9e: Fixes to the product visibility rules (`specs/202-product-visibility-rules/`):
+
+  - `@endora-commerce/mod-product-visibility-rules`: the website-rule worker runs its membership passes (`apply`, `evaluate`, `reconcile`) one at a time across processes, under a Postgres advisory lock. A pass that finds another running does not wait: an evaluation is skipped until the next 30 s poll, an apply or a reconcile is put back on the queue for 15 s. Each is logged at info. `startWebsiteRuleWorker` takes a required `lock` (`createWebsiteRulePassLock(emFactory, log)`), and `runWebsiteRuleJob` takes it as a sixth argument and answers `'ran' | 'skipped' | 'deferred'`. The steady-state evaluation no longer clears a product's mark when a flags generation swap or a flag refresh re-marked the product while the evaluation ran, so such a product no longer keeps a stale channel membership until the hourly reconcile.
+  - `@endora-commerce/mod-price-lists` and `@endora-commerce/mod-inventory`: a composition that passes `productVisibility` without `resolveAdminUserId` is refused on the first admin request that needs the caller's product scope, as `@endora-commerce/mod-catalog` already refuses it, instead of answering with the system's unrestricted scope. The modules' own compositions pass both and are unaffected.
+  - `@endora-commerce/mod-catalog`: a bulk edit's Restore (`product.bulk_update.restore`) shows on the dashboard's Recent Activity card again, as "restored product". The restricted bulk-operation list matches selections to products by primary key, and a bulk edit reads the requester's product visibility and a channel status's governance once per 25 products instead of once per product.
+
+- f3c2d7c: Storefront search index updates are queued (`specs/202-product-visibility-rules/`). `@endora-commerce/mod-search`: where the composition has a queue connection (`moduleQueueRedis`), every per-product index update — `product.created.v1`, `product.updated.v1`, `product.archived.v1`, `product.deleted.v1`, a `category.updated.v1` subtree, `sales_channels.membership_changed` and `SearchReindexPort.reindexProducts` — marks the product in a Redis sorted set (`search:index_sync:pending`) and returns; the BullMQ queue `search.index_sync` drains it in batches of 500 under a lease, writing each channel index with one add and one delete task per batch. **A search worker process must run** (a process in the worker role): an API-only process with a queue connection marks and never drains, and logs one `warn` at boot with `searchIndexSyncNoWorker: true`. `reindexProducts` now queues and returns once the products are marked. Every full reindex (the admin _Reindex products_ action, the CLI, the `search_reindex` bulk operation, the periodic sweep) and the attribute-settings rewrite take the drain's lease: the admin action waits 30 s then answers `503`, the CLI waits 10 min then exits 1, the bulk operation waits 5 min then fails, the sweep retries in 60 s, the settings rewrite is deferred to the next pass; a reindex that loses the lease part-way stops writing and fails. A document Meilisearch refuses on its own is quarantined in `search:index_sync:poison` and logged with the full Meilisearch error. Requires one standalone Redis ≥ 6.2 database per deployment (no Cluster). New peer dependencies `bullmq` and `ioredis` `^5`. Without a queue connection the index is written at once, as before. `@endora-commerce/contracts`: the event `search.index.products_synced` (`SEARCH_INDEX_PRODUCTS_SYNCED_EVENT`, `SearchIndexProductsSyncedEventSchema`: `channelIds`, `productCount`), announced by the drain for the channels a membership change named once their products are indexed — a hint only. `@endora-commerce/mod-catalog`: on `search.index.products_synced` naming a channel a website rule governs, the storefront revalidation drops the listing and search reads (`catalog:products`) again, so a search answer cached before the index caught up is not kept; an unparsable announcement is logged (bounded to 8 KB and redacted) and counts as every channel; channel ids match whatever their case. The event is dispatched in the draining process, so **the worker process needs `STOREFRONT_BASE_URL` and `REVALIDATE_SECRET`** as the API process does; a process without them logs one `warn` ("search.index.products_synced received but storefront revalidation is not configured in this process") and drops nothing. `STOREFRONT_BASE_URL` must not embed credentials (`https://user:password@…`); the shared secret is `REVALIDATE_SECRET`.
+- f3c2d7c: `@endora-commerce/contracts` adds `createDegradingAdminProductVisibility({ isPresent, port })`, `DegradingAdminProductVisibility`, `narrowsAdminProducts(scope)`, `visibilityPredicateClause(predicate)` and `SYSTEM_ADMIN_PRODUCT_SCOPE` (`specs/202-product-visibility-rules/`): the one `degrades-without` shell in front of `adminProductVisibilityPort` — owner absent ⇒ every scope is `system` and the port is never resolved; a scope that narrows nothing ⇒ no predicate and no port call; present ⇒ a failing call is not caught. `catalog`, `price_lists` and `inventory` now wrap it instead of each carrying a copy; their behaviour is unchanged.
+- 7dd4562: Add optional `ready` to `useRecordTabZone` so a host can defer count loaders until its
+  zone props are filled in. Omit it or pass `true` for the previous behaviour. The product
+  editor passes `ready: type !== null`, so a contributed tab without `match` no longer runs
+  its count twice on first load (`productType: ''` then the real type).
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- ddf86ac: A finished or failed bulk operation tells its requester in their language. The bell entry carries
+  `titleMessage` and `bodyMessage` keys from this module's bundle
+  (`bulkOperations.notification.*`), so the Admin UI shows it in the reader's language, with the
+  English sentence kept beside them. The e-mail is written in the requester's saved admin language
+  through `messageLanguageOf`, and is English when none is saved or that language is not enabled. A
+  failure's error detail is passed through as written. English and Polish wording ships in the
+  bundle. `CatalogModuleOptions` gains an optional `bulkOperationTranslate`.
+- 6f34a6d: Admin screens name categories, products, attributes and sales channels in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see English names, and a channel named only in another language showed its first name or its code.
+
+  - `catalog`: the category tree, the category editor's parent list, and the category and product content screens. A content screen opens on the tab of the admin language when a channel offers it. While the channels cannot be read, the fallback field is a stored code of the admin language, else the canonical tag English and Polish names have always been keyed by (`en-US`, `pl-PL`), else the admin language itself (`de`).
+  - `meta_ads`, `google_analytics`, `linkedin_ads`: the channel column and the channel select. `salesChannelLabel` takes the `useAdminName()` picker in place of the language.
+  - `_i18n`: the translation editor's channel names. `listSalesChannelNames` takes the `useAdminName()` picker in place of the language.
+  - `price_lists`: `useLocalizedName` calls `useAdminName()`.
+  - `forms`: the entry's channel name. `quote_requests`: the channel choice on the new quote request screen. `product_feeds`: the category and attribute names in the feed criteria.
+
+- 89fe864: Admin lists, pickers and filters name sales channels, payment and delivery methods, blog posts, tags and categories, attribute sets, attributes, attachment types and comparison attributes in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, the record's default where it has one, English, any stored name, then the code.
+
+  - `catalog`: the bulk-edit dialog's channels, attribute sets and attributes (an attribute's `labelDefault` comes before English), and the product's attachment types.
+  - `organizations`: the restrictions' payment and delivery methods, and the sales-channel checklist and panel.
+  - `payment_methods`, `delivery_methods`: the default list renderer. The stored `default` name comes before English, and a method with no name shows its code.
+  - `blog`: the post and tag lists, the tag and related-post pickers and the category tree.
+  - `sales_channels`: the channel list and an entity's channel membership.
+  - `orders`: the channel, payment-method and delivery-method filters and their chips.
+  - `settings`: the channel context. `document_templates`: the _New template_ scope choice. `quick_order`: the ordering-defaults panel. `pwa`: the push audience picker. `comparisons`: the comparison detail's attribute rows.
+
+- 18e5e64: Admin responses name sales channels, products and order statuses in the language the admin reads the response in, any enabled one. A German admin used to read the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, English, any stored name, then the code or SKU.
+
+  - `audit_logs`: the recent-activity card's product names, from the catalog's live name and from the entry's own per-language name.
+  - `catalog`: the product editor's channel names and, at the Global scope, the media library's alternate text; a product's name on the recent-activity card.
+  - `document_templates`: a template's channel name in the list, the detail and every write's answer.
+  - `invoices`: the channel named when an issued invoice number is already used by another channel.
+  - `settings`: the channel names a setting's write check reads, such as the invoice numbering pattern's refusal.
+  - `orders`: an order's status in the admin search results.
+
+- 3a298f2: Issue #2657 — a categories import refuses a file whose parent links, applied together with the existing tree, would form a cycle: two categories named as each other's parent, a category named as its own parent, or a category put under one of its own subcategories. The file applies nothing, like a file with any other rejected row, and each row whose link closes a cycle is reported with `code: 'CATEGORY_MOVE_CYCLE'` and a `reason` starting `CATEGORY_MOVE_CYCLE: `, the code a category move is refused with. The file is judged by the tree it leaves, so a re-parenting that is acyclic once every row applies is still accepted. The check runs inside the category-tree lock the import already takes.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [eba135e]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/mod-custom-fields@0.116.0
+  - @endora-commerce/page-builder-core@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

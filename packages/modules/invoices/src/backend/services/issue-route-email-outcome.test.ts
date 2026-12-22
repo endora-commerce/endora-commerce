@@ -92,7 +92,7 @@ function buildDeps(dispatcher: InvoiceEmailDispatcher): InvoicesAdminDeps {
       },
     }),
     requireAdmin: () => async () => undefined,
-    invoiceService: { issue: vi.fn(async () => DETAIL) } as unknown as InvoiceService,
+    invoiceService: { issueWithOutcome: vi.fn(async () => ({ detail: DETAIL })) } as unknown as InvoiceService,
     documents: { render: async () => { throw new Error('not rendered in this test'); } },
     emailDispatcher: dispatcher,
     // `specs/110-instance-repository/` T118c — required, because the module
@@ -106,6 +106,9 @@ function buildDeps(dispatcher: InvoiceEmailDispatcher): InvoicesAdminDeps {
 
 async function issue(deps: InvoicesAdminDeps): Promise<{ statusCode: number; body: unknown }> {
   const app: FastifyInstance = Fastify();
+  // The platform's error envelope decorates every request with its response
+  // language; the issue route reads it (issue #2602).
+  app.decorateRequest('responseLanguage', async () => 'en');
   // The same pair `src/http/server.ts` installs: these routes declare Zod
   // bodies, so without them the registration fails before a handler can run.
   app.setValidatorCompiler(validatorCompiler);

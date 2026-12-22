@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Field } from '@puckeditor/core';
-import { PB_DATA_METADATA, PB_FIELD_INPUT_CLASS } from '@endora-commerce/page-builder-core';
+import { PB_DATA_METADATA, PB_FIELD_INPUT_CLASS, useContentLocale } from '@endora-commerce/page-builder-core';
+import { pickLocalized } from '@endora-commerce/contracts';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { apiClient, normalize } from '@endora-commerce/admin-kit/lib';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 
 /** The page builder's field input class (feature 163, T116: Puck's own class name went stale in 0.23). */
 const inputClassName = PB_FIELD_INPUT_CLASS;
@@ -53,12 +54,13 @@ interface AdminCategory {
 }
 
 /**
- * A category's name in the editor's language: categories keep their per-language map (feature 174,
- * `contracts/readers.md` "Not readers"); a product's name is one Global string, read as it is.
+ * A category's name in the language being edited: categories keep their per-language map (feature
+ * 174, `contracts/readers.md` "Not readers"); a product's name is one Global string, read as it is.
+ * Issue #2602 — `pickLocalized`'s order (exact, primary, English, any name), not Polish first.
  */
-function pickCategoryName(name: Record<string, string> | string, fallback: string): string {
+function pickCategoryName(name: Record<string, string> | string, fallback: string, language: string): string {
   if (typeof name === 'string') return name || fallback;
-  return name['pl-PL'] ?? name['en-US'] ?? Object.values(name)[0] ?? fallback;
+  return pickLocalized(name, language) || fallback;
 }
 
 /** Feature 174 (FR-031) — the product's Global name, else the fallback. */
@@ -66,7 +68,7 @@ function productTitle(name: string, fallback: string): string {
   return name || fallback;
 }
 
-function flattenCategories(categories: AdminCategory[]): { slug: string; label: string }[] {
+function flattenCategories(categories: AdminCategory[], language: string): { slug: string; label: string }[] {
   const byParent = new Map<string | null, AdminCategory[]>();
   for (const cat of categories) {
     const key = cat.parentCategoryId;
@@ -79,7 +81,7 @@ function flattenCategories(categories: AdminCategory[]): { slug: string; label: 
     return nodes.flatMap((cat) => {
       const prefix = level > 0 ? `${'—'.repeat(level)} ` : '';
       return [
-        { slug: cat.slug, label: `${prefix}${pickCategoryName(cat.name, cat.slug)}` },
+        { slug: cat.slug, label: `${prefix}${pickCategoryName(cat.name, cat.slug, language)}` },
         ...walk(cat.id, level + 1),
       ];
     });
@@ -87,9 +89,15 @@ function flattenCategories(categories: AdminCategory[]): { slug: string; label: 
   return walk(null, 0);
 }
 
+/**
+ * The categories as options, named in the language being edited (the builder names it through
+ * `PageBuilderContentLocaleProvider`); outside a builder, in the admin's (issue #2602).
+ */
 function useCategoryOptions(): { categories: { slug: string; label: string }[]; loading: boolean } {
-  const [categories, setCategories] = useState<{ slug: string; label: string }[]>([]);
+  const [rows, setRows] = useState<AdminCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const { language: adminLanguage } = useTranslationContext();
+  const language = useContentLocale() ?? adminLanguage;
 
   useEffect(() => {
     let cancelled = false;
@@ -97,7 +105,7 @@ function useCategoryOptions(): { categories: { slug: string; label: string }[]; 
       setLoading(true);
       try {
         const res = await apiClient.get<{ data: AdminCategory[] }>('/api/v1/admin/catalog/categories');
-        if (!cancelled) setCategories(flattenCategories(res.data));
+        if (!cancelled) setRows(res.data);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -107,6 +115,7 @@ function useCategoryOptions(): { categories: { slug: string; label: string }[]; 
     };
   }, []);
 
+  const categories = useMemo(() => flattenCategories(rows, language), [rows, language]);
   return { categories, loading };
 }
 

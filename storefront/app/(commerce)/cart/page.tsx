@@ -236,10 +236,21 @@ export default async function CartPage({
     </>
   ) : null;
 
+  // Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure.
+  // Issue #791 — a minimum or credit-limit refusal names the figures beside it when they are in shape.
+  const errorAlert = params.error ? (
+    <div className="mb-3 rounded-md border border-[#fecaca] bg-[#fef2f2] px-[14px] py-[10px] text-[13px] text-[#b91c1c]" role="alert">
+      {urlErrorText(CART_ERRORS, params.error, params, locale)}
+    </div>
+  ) : null;
+
   if (cart.items.length === 0) {
+    // Issue #2615 — a refused one-click buy (and a first add to cart that failed) lands here with
+    // the cart still empty; the buyer is told why, above the empty cart.
     return (
       <div className="mx-auto max-w-[1360px] px-[24px]">
         <Breadcrumbs strings={strings.breadcrumbs} />
+        {errorAlert}
         {previousRejection}
         <div className="rounded-md border border-line bg-surface px-[24px] py-[48px] text-center">
           <h1 className="m-0 mb-2 text-[22px] font-semibold text-fg">{strings.heading}</h1>
@@ -315,13 +326,8 @@ export default async function CartPage({
         </div>
       ) : null}
 
-      {/* Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure.
-          Issue #791 — a minimum or credit-limit refusal names the figures beside it when they are in shape. */}
-      {params.error && !cart.items.some((it) => cartLineEditError(params, it, locale) !== null) ? (
-        <div className="mb-3 rounded-md border border-[#fecaca] bg-[#fef2f2] px-[14px] py-[10px] text-[13px] text-[#b91c1c]" role="alert">
-          {urlErrorText(CART_ERRORS, params.error, params, locale)}
-        </div>
-      ) : null}
+      {/* A refusal beside a line is shown there, not here. */}
+      {cart.items.some((it) => cartLineEditError(params, it, locale) !== null) ? null : errorAlert}
 
       {/* Issue #1252 — a typed quantity saves itself, and the page's other actions wait for it. */}
       <CartQuantityAutosave strings={strings.autosave}>

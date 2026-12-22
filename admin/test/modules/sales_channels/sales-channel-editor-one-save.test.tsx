@@ -81,6 +81,8 @@ const inventory = await import('@endora-commerce/mod-inventory/admin');
 const read = (path: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(process.cwd(), path), 'utf8')) as Record<string, string>;
 const en = read('../packages/modules/sales_channels/i18n/en.json');
+/** The English name field of the per-language name (#2601). */
+const NAME_EN_US = en['identity.name.labelIn']!.replace('{language}', 'English (United States)');
 const pl = read('../packages/modules/sales_channels/i18n/pl.json');
 const coreEn = read('../packages/modules/_i18n/i18n/en.json');
 const corePl = read('../packages/modules/_i18n/i18n/pl.json');
@@ -180,7 +182,7 @@ function saveButton(): HTMLElement {
 }
 
 async function nameField(): Promise<HTMLInputElement> {
-  const input = (await screen.findByLabelText(en['identity.name.label']!)) as HTMLInputElement;
+  const input = (await screen.findByLabelText(NAME_EN_US)) as HTMLInputElement;
   await waitFor(() => expect(input.value).toBe('Serwis A'));
   return input;
 }
@@ -400,7 +402,7 @@ describe('sales-channel editor — the activation toggle keeps unsaved edits (fe
     await waitFor(() => expect(deactivateSpy).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole('button', { name: en['edit.action.activate']! })).toBeInTheDocument();
 
-    expect((screen.getByLabelText(en['identity.name.label']!) as HTMLInputElement).value).toBe('Serwis B');
+    expect((screen.getByLabelText(NAME_EN_US) as HTMLInputElement).value).toBe('Serwis B');
     expect((screen.getByLabelText('Probe value') as HTMLInputElement).value).toBe('edited');
     expect(activeBox().checked).toBe(false);
     expect(saveButton()).toHaveTextContent('Save 2 changes');
@@ -422,7 +424,7 @@ describe('sales-channel editor — the activation toggle keeps unsaved edits (fe
     fireEvent.change(await nameField(), { target: { value: 'Serwis B' } });
     fireEvent.click(await screen.findByRole('button', { name: en['edit.action.activate']! }));
     expect(await screen.findByRole('button', { name: en['edit.action.deactivate']! })).toBeInTheDocument();
-    expect((screen.getByLabelText(en['identity.name.label']!) as HTMLInputElement).value).toBe('Serwis B');
+    expect((screen.getByLabelText(NAME_EN_US) as HTMLInputElement).value).toBe('Serwis B');
     expect(activeBox().checked).toBe(true);
     expect(saveButton()).toHaveTextContent('Save 1 change');
   });
@@ -434,7 +436,7 @@ describe('sales-channel editor — the activation toggle keeps unsaved edits (fe
     fireEvent.change(await nameField(), { target: { value: 'Serwis B' } });
     fireEvent.click(saveButton());
     await waitFor(() =>
-      expect((screen.getByLabelText(en['identity.name.label']!) as HTMLInputElement).value).toBe('Serwis A'),
+      expect((screen.getByLabelText(NAME_EN_US) as HTMLInputElement).value).toBe('Serwis A'),
     );
     expect(saveButton()).toHaveTextContent(/^Save$/);
   });

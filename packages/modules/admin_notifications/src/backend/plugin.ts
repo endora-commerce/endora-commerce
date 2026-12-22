@@ -17,6 +17,11 @@ export interface AdminNotificationsModuleOptions {
   requireAdmin: RequireAdminFactory;
   /** `admin_roles`' capability check; decides whether broadcasts are read (issue #518). */
   hasPermission: (adminUserId: string, code: string) => Promise<boolean>;
+  /**
+   * The ids of the modules effectively present now, asked per request; an
+   * entry whose `sourceModuleId` is not among them is hidden. Required.
+   */
+  presentModuleIds: () => readonly string[];
   /** Cap of unread per audience before older entries auto-archive. Default 50. */
   maxUnreadPerAudience?: number;
 }
@@ -31,6 +36,7 @@ export function adminNotificationsModule(options: AdminNotificationsModuleOption
 } {
   const adminNotificationService = new AdminNotificationService(options.emFactory, {
     maxUnreadPerAudience: options.maxUnreadPerAudience ?? 50,
+    presentModuleIds: options.presentModuleIds,
   });
 
   return {
@@ -40,6 +46,7 @@ export function adminNotificationsModule(options: AdminNotificationsModuleOption
         adminNotificationService,
         requireAdmin: options.requireAdmin,
         hasPermission: options.hasPermission,
+        presentModuleIds: options.presentModuleIds,
       });
     },
   };

@@ -337,9 +337,6 @@ export const PLATFORM_OWNED_NAMES: ReadonlySet<string> = new Set([
   // pattern D16 §6 records as not feature 134's to move.
   'productFeedsPublicBaseUrl',
   'productFeedsTokenEncryptionKey',
-  // Same shape for `inventory` (T129): how this deployment names a non-admin
-  // caller on an audit record.
-  'inventoryAdminAuditContext',
   // Same shape for `catalog` (T142): whether this process runs the
   // bulk-operation consumer (Principle X), and how it names an acting admin on
   // an audit record.
@@ -1106,6 +1103,12 @@ export const CONTRIBUTION_POLICY_STATED: Readonly<Record<string, 'skip' | 'honou
   // the assistant's TTL), there is no obligation to record and no money on the
   // other side. `contributors()` stays presence-blind for diagnostics.
   'prompt_actions:promptActionBulkProgressRegistry': 'skip',
+  // Skipped: `UrlAddressSourceRegistry.lookup` / `list` answer a source only while
+  // its recorded contributor is effectively present, as the class states, so a
+  // switched-off owner's entity type is unknown to the compile, the validator and
+  // the lazy resolve — never missing: nothing is purged while it is off
+  // (`specs/213-url-redirects/` research R-8, R-19).
+  'url_redirects:urlAddressSourceRegistry': 'skip',
   // Skipped: a surface, and the worked example of the split the class writes
   // down — `get`, `resolve` and `list` answer as if an absent owner's adapter
   // were not registered, while `entry`, `ownerOf` and `listAll` stay

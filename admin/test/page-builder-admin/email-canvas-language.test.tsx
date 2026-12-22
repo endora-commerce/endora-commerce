@@ -1,0 +1,185 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactElement } from 'react';
+import type { Config } from '@puckeditor/core';
+import { cleanup, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { simpleEmailBodyTree } from '@endora-commerce/email-components';
+import { PageBuilderContentLocaleProvider } from '@endora-commerce/page-builder-core';
+import { adminSession, modulePresence, withSession } from '../helpers/render-with-session';
+import { renderWithI18n } from '../helpers/render-with-i18n';
+import { shippedCoreBundle } from '../helpers/core-bundle';
+
+/**
+ * Issue #2602 — the e-mail builder names what it draws in the language being
+ * edited (the `previewLanguage` its host passes), not Polish first: an
+ * embedded block's canvas preview draws that language's tree, the category
+ * picker lists categories under their names in it, and the category grid
+ * fills its cards with them. English, then any name, stand in for a language
+ * the record was not written in.
+ */
+
+const get = vi.fn();
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return { ...actual, apiClient: { get: (path: string) => get(path), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() } };
+});
+
+/** The config the pane hands Puck, captured by a probe standing in for it. */
+let puckConfig: Config | null = null;
+
+vi.mock('@puckeditor/core', async () => {
+  const actual = await vi.importActual<typeof import('@puckeditor/core')>('@puckeditor/core');
+  function Probe({ config }: { config: Config }): ReactElement {
+    puckConfig = config;
+    return <output data-testid="puck" />;
+  }
+  return { ...actual, Puck: Probe };
+});
+
+vi.mock('../../../packages/page-builder-admin/src/chrome/cms-page-builder-api', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>(
+    '../../../packages/page-builder-admin/src/chrome/cms-page-builder-api',
+  );
+  return {
+    ...actual,
+    getPageBuilderColorPalette: vi.fn(async () => []),
+    getPageBuilderDescriptor: vi.fn(async () => ({ schemaVersion: 1, components: [], categories: [] })),
+  };
+});
+
+vi.mock('../../../packages/page-builder-admin/src/email/email-templates-api', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>(
+    '../../../packages/page-builder-admin/src/email/email-templates-api',
+  );
+  return { ...actual, getEmailBranding: vi.fn(async () => ({ logoUrl: '' })) };
+});
+
+const { EmailEditorPane, previewNode } = await import('../../../packages/page-builder-admin/src/email/EmailEditorPane');
+const { createCategorySlugsField } = await import('../../../packages/page-builder-admin/src/chrome/CatalogPickers');
+
+afterEach(() => {
+  cleanup();
+  get.mockReset();
+  puckConfig = null;
+});
+
+const TOOLS = {
+  id: 'c1',
+  slug: 'tools',
+  parentCategoryId: null,
+  sortOrder: 0,
+  name: { 'pl-PL': 'Narzędzia', 'en-US': 'Tools', 'de-DE': 'Werkzeuge' },
+  mainImageAssetId: null,
+};
+const POLISH_ONLY = {
+  id: 'c2',
+  slug: 'garden',
+  parentCategoryId: null,
+  sortOrder: 1,
+  name: { 'pl-PL': 'Ogród' },
+  mainImageAssetId: null,
+};
+
+function answerCategories(): void {
+  get.mockImplementation(async (path: string) => {
+    if (path.startsWith('/api/v1/admin/catalog/categories')) return { data: [TOOLS, POLISH_ONLY] };
+    if (path.startsWith('/api/v1/admin/i18n/bundles')) return { data: { language: 'en', bundles: { core: {} } } };
+    return { data: [] };
+  });
+}
+
+function embedSrcdoc(language: string): string {
+  const content = {
+    'pl-PL': simpleEmailBodyTree({ text: 'Treść po polsku', idPrefix: 'pl' }),
+    'en-US': simpleEmailBodyTree({ text: 'English body', idPrefix: 'en' }),
+    'de-DE': simpleEmailBodyTree({ text: 'Deutscher Text', idPrefix: 'de' }),
+  };
+  const { container } = renderWithI18n(
+    <PageBuilderContentLocaleProvider locale={language}>{previewNode(content)}</PageBuilderContentLocaleProvider>,
+    shippedCoreBundle('en'),
+  );
+  return container.querySelector('iframe')?.getAttribute('srcdoc') ?? '';
+}
+
+describe('the e-mail canvas embeds the edited language\'s tree (#2602)', () => {
+  it.each([
+    ['en-US', 'English body'],
+    ['de-DE', 'Deutscher Text'],
+    ['pl-PL', 'Treść po polsku'],
+  ])('a %s e-mail draws its own tree', (language, expected) => {
+    const html = embedSrcdoc(language);
+    expect(html).toContain(expected);
+    for (const other of ['English body', 'Deutscher Text', 'Treść po polsku'].filter((text) => text !== expected)) {
+      expect(html).not.toContain(other);
+    }
+  });
+
+  it('draws the English tree for a language the block was not written in', () => {
+    expect(embedSrcdoc('fr-FR')).toContain('English body');
+  });
+});
+
+describe('the category picker names categories in the edited language (#2602)', () => {
+  async function pickerLabels(language: string): Promise<string[]> {
+    answerCategories();
+    const field = createCategorySlugsField();
+    if (field.type !== 'custom') throw new Error('expected a custom field');
+    const Render = field.render as (props: Record<string, unknown>) => ReactElement;
+    const user = userEvent.setup();
+    renderWithI18n(
+      <PageBuilderContentLocaleProvider locale={language}>
+        <Render value={[]} onChange={vi.fn()} field={{ type: 'custom', label: 'Categories' }} name="f" id="f" />
+      </PageBuilderContentLocaleProvider>,
+      shippedCoreBundle('en'),
+    );
+    await user.click(screen.getByRole('button', { name: /categories/i }));
+    await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2));
+    return screen.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent ?? '');
+  }
+
+  it('an English e-mail lists the English names, not the Polish ones', async () => {
+    expect(await pickerLabels('en-US')).toEqual(['Tools', 'Ogród']);
+  });
+
+  it('a German e-mail lists the German names, and any name where there is none', async () => {
+    expect(await pickerLabels('de-DE')).toEqual(['Werkzeuge', 'Ogród']);
+  });
+});
+
+describe('the category grid fills its cards in the edited language (#2602)', () => {
+  async function gridTitles(previewLanguage: string): Promise<string[]> {
+    answerCategories();
+    renderWithI18n(
+      withSession(
+        <EmailEditorPane
+          data={{ root: { props: {} }, content: [] }}
+          onChange={() => undefined}
+          editorKey="pb2602"
+          previewLanguage={previewLanguage}
+        />,
+        {
+          session: adminSession({ permissions: ['*'], preferredLanguage: 'en' }),
+          presence: modulePresence({ present: ['transactional_emails'] }),
+        },
+      ),
+      shippedCoreBundle('en'),
+    );
+    await screen.findByTestId('puck');
+    const grid = puckConfig?.components['catalog.EmailCategoryGrid'];
+    if (!grid?.resolveData) throw new Error('the pane carries no category grid resolver');
+    const resolved = (await grid.resolveData(
+      { props: { categorySlugs: ['tools', 'garden'] } } as never,
+      {} as never,
+    )) as { props: { items: Array<{ title: string }> } };
+    return resolved.props.items.map((item) => item.title);
+  }
+
+  it('an English e-mail gets the English names', async () => {
+    expect(await gridTitles('en-US')).toEqual(['Tools', 'Ogród']);
+  });
+
+  it('a German e-mail gets the German names', async () => {
+    expect(await gridTitles('de-DE')).toEqual(['Werkzeuge', 'Ogród']);
+  });
+});
