@@ -11,7 +11,7 @@ import { CategoryUrlKeyResolutionService } from '../../../../packages/modules/ca
  * each of the four languages (125 000 rows at the default size).
  *
  * **The gates**:
- * - `GET /api/v1/catalog/categories/resolve/*` answers in under 20 ms at p95, over a mix of
+ * - `GET /api/v1/catalog/categories/resolve/:key` answers in under 20 ms at p95, over a mix of
  *   effective keys (200), Global keys a narrower key overrides (308), other languages' keys (307),
  *   case variants (308) and unknown keys (404);
  * - the storefront tree response grows by no more than 25 % in bytes against the same response
