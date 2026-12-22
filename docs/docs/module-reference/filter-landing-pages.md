@@ -23,7 +23,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 ## Activation
 
-This module declares no activation control, so an operator cannot switch it off from the Admin UI. Its presence is the platform-availability axis alone — the lifecycle registry, changed by deployment tooling.
+An operator switches this module on and off on **/platform/modules**. The choice is the setting `filter_landing_pages.enabled`, and it defaults to **on**.
 
 ## Dependencies
 
@@ -35,7 +35,10 @@ This module declares no activation control, so an operator cannot switch it off 
 
 ## Permissions
 
-_None._
+| Code | Label | Also needs |
+| --- | --- | --- |
+| `filter_landing_pages:read` | View filter landing pages | `catalog:read` |
+| `filter_landing_pages:write` | Manage filter landing pages | `catalog:read` |
 
 ## Command palette
 
@@ -43,7 +46,9 @@ _None._
 
 ## Settings
 
-_None._
+| Code | Name | Type |
+| --- | --- | --- |
+| `filter_landing_pages.enabled` | Filter landing pages enabled | `boolean` |
 
 ## Translations
 

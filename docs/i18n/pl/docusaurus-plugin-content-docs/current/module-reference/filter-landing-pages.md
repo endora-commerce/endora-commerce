@@ -23,7 +23,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 ## Aktywacja
 
-Ten moduł nie deklaruje przełącznika aktywacji, więc operator nie może go wyłączyć w panelu administracyjnym. O jego obecności decyduje wyłącznie dostępność na platformie — rejestr cyklu życia, zmieniany narzędziami wdrożeniowymi.
+Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o tym ustawienie `filter_landing_pages.enabled`, domyślnie **włączone**.
 
 ## Zależności
 
@@ -35,7 +35,10 @@ Ten moduł nie deklaruje przełącznika aktywacji, więc operator nie może go w
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `filter_landing_pages:read` | View filter landing pages | `catalog:read` |
+| `filter_landing_pages:write` | Manage filter landing pages | `catalog:read` |
 
 ## Paleta poleceń
 
@@ -43,7 +46,9 @@ _Brak._
 
 ## Ustawienia
 
-_Brak._
+| Kod | Nazwa | Typ |
+| --- | --- | --- |
+| `filter_landing_pages.enabled` | Filter landing pages enabled | `boolean` |
 
 ## Tłumaczenia
 
