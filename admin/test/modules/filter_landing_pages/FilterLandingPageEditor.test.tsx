@@ -1,0 +1,469 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { AdminFilterLandingPage, AdminZoneProps, FilterLandingPageValidateResponse } from '@endora-commerce/contracts';
+import { zoneComponent } from '@endora-commerce/admin-kit/contributions';
+import { BreadcrumbTrailContext, type PageCrumbTrail } from '@endora-commerce/admin-kit/components';
+import type { Bundle } from '@endora-commerce/admin-kit/i18n';
+import pl from '../../../../packages/modules/filter_landing_pages/i18n/pl.json' with { type: 'json' };
+import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { setMobileViewport } from '../../setup';
+import { DRILLS, HOLDER, PAGE_1, RETAIL, page, version } from './fixtures';
+
+/**
+ * `specs/218-filter-landing-pages/` T031 (US5, FR-001 – FR-005, FR-041; `contracts/admin-api.md`
+ * §2) — the landing page editor at `/filter-landing-pages/new` and `/filter-landing-pages/:id`:
+ *
+ * - the page's channel, category, code and filters, and one version per language of the channel
+ *   behind the kit's language tabs;
+ * - the live check, sent once per settled change and never with the Page Builder documents, whose
+ *   older answers are dropped; it shows each version's address, an approximate product count and
+ *   the warnings, and places each refusal under the field it concerns, naming the holding page;
+ * - one save (`POST`, or `PUT` with `expectedVersion`) whose refusals are placed the same way —
+ *   a Page Builder refusal by its language and content area;
+ * - the two content areas as the `filter_landing_page.content.editor` zone, mounted per language
+ *   and area, and the editor's own sentence when nothing fills it;
+ * - the true sentences about a changed address and a deletion: the old addresses answer "not
+ *   found" (automatic redirects for landing pages arrive with PR-6, tasks.md T031);
+ * - read-only for an operator without `:write`.
+ */
+
+const MODULE = 'filter_landing_pages';
+const k = (key: string): string => `${MODULE}.${key}`;
+
+interface Deferred {
+  promise: Promise<void>;
+  resolve: () => void;
+}
+
+const state = vi.hoisted(() => ({
+  calls: [] as Array<{ method: string; url: string; body?: unknown }>,
+  stored: null as unknown,
+  /** What each validate answers, in order; the last one repeats. */
+  validate: [] as unknown[],
+  holdValidate: [] as Array<Deferred | null>,
+  refuseSave: null as null | { status: number; code: string; message?: string; details?: Record<string, unknown> },
+  refuseDelete: null as null | { status: number; code: string },
+}));
+
+function deferred(): Deferred {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const fixtures = await import('./fixtures');
+  const refuse = (): void => {
+    const r = state.refuseSave;
+    if (r) {
+      state.refuseSave = null;
+      throw new actual.ApiError(r.status, { error: { code: r.code, message: r.message ?? 'Refused.', details: r.details } } as never);
+    }
+  };
+  return {
+    ...actual,
+    apiClient: {
+      get: async (url: string) => {
+        state.calls.push({ method: 'GET', url });
+        if (url.startsWith('/api/v1/admin/filter-landing-pages/filterable-attributes')) return { data: fixtures.ATTRIBUTES };
+        if (url.startsWith(`/api/v1/admin/filter-landing-pages/${fixtures.PAGE_1}`)) return { data: state.stored };
+        if (url.startsWith('/api/v1/admin/sales-channels/')) {
+          const code = decodeURIComponent(url.split('/').pop()!.split('?')[0]!);
+          const channel = fixtures.CHANNELS.find((c) => c.code === code)!;
+          return { ...channel, languages: fixtures.CHANNEL_LANGUAGES[code] };
+        }
+        if (url.startsWith('/api/v1/admin/sales-channels')) return { items: fixtures.CHANNELS, page: 1, pageSize: 200, total: 2 };
+        if (url.startsWith('/api/v1/admin/catalog/categories')) return { data: fixtures.CATEGORIES };
+        return { data: null };
+      },
+      post: async (url: string, body?: unknown) => {
+        state.calls.push({ method: 'POST', url, body });
+        if (url.endsWith('/validate')) {
+          const index = state.calls.filter((c) => c.url.endsWith('/validate')).length - 1;
+          const hold = state.holdValidate[index];
+          if (hold) await hold.promise;
+          const answer = state.validate[Math.min(index, state.validate.length - 1)];
+          return { data: answer };
+        }
+        refuse();
+        return { data: fixtures.page({ id: fixtures.PAGE_1, version: 1 }) };
+      },
+      put: async (url: string, body?: unknown) => {
+        state.calls.push({ method: 'PUT', url, body });
+        refuse();
+        return { data: state.stored };
+      },
+      patch: vi.fn(),
+      delete: async (url: string) => {
+        state.calls.push({ method: 'DELETE', url });
+        if (state.refuseDelete) throw new actual.ApiError(state.refuseDelete.status, { error: { code: state.refuseDelete.code, message: 'No.' } } as never);
+        return undefined;
+      },
+    },
+  };
+});
+
+const { FilterLandingPageEditor } = await import('../../../../packages/modules/filter_landing_pages/src/admin/pages/FilterLandingPageEditor');
+
+const WRITE = ['filter_landing_pages:read', 'filter_landing_pages:write', 'catalog:read', 'sales_channels:read', 'cms.read'];
+const READ = ['filter_landing_pages:read', 'catalog:read', 'sales_channels:read', 'cms.read'];
+
+/**
+ * A stand-in for the CMS canvas: shows what it was seeded with and reports an edit. It renders a
+ * form of its own, as the Page Builder's field panel does.
+ */
+function FakeCanvas(props: AdminZoneProps<'filter_landing_page.content.editor'>) {
+  return (
+    <form onSubmit={(event) => event.preventDefault()}>
+      <textarea
+        aria-label={`canvas ${props.slot} ${props.language}`}
+        defaultValue={JSON.stringify(props.data)}
+        onChange={(event) => props.onChange(JSON.parse(event.target.value) as unknown)}
+      />
+    </form>
+  );
+}
+const CANVAS = [{ moduleId: 'cms', contributions: { zones: [zoneComponent('filter_landing_page.content.editor', async () => ({ default: FakeCanvas }))] } }];
+
+function ListProbe() {
+  const location = useLocation();
+  return <output data-testid="list">{JSON.stringify({ path: `${location.pathname}${location.search}`, state: location.state })}</output>;
+}
+
+let trail: PageCrumbTrail | null = null;
+const setTrail = (update: (now: PageCrumbTrail | null) => PageCrumbTrail | null): void => {
+  trail = update(trail);
+};
+
+function render(
+  path: string,
+  options: { permissions?: readonly string[]; contributions?: typeof CANVAS | []; bundle?: Bundle; language?: 'en' | 'pl' } = {},
+) {
+  return renderWithI18n(
+    withSession(
+      <MemoryRouter initialEntries={[path]}>
+        <BreadcrumbTrailContext.Provider value={setTrail}>
+          <Routes>
+            <Route path="/filter-landing-pages" element={<ListProbe />} />
+            <Route path="/filter-landing-pages/new" element={<FilterLandingPageEditor checkDelayMs={0} />} />
+            <Route path="/filter-landing-pages/:id" element={<FilterLandingPageEditor checkDelayMs={0} />} />
+          </Routes>
+        </BreadcrumbTrailContext.Provider>
+      </MemoryRouter>,
+      {
+        session: adminSession({ permissions: options.permissions ?? WRITE }),
+        presence: modulePresence({ present: ['cms', 'filter_landing_pages'] }),
+        contributions: options.contributions ?? CANVAS,
+      },
+    ),
+    options.bundle ?? {},
+    { language: options.language ?? 'en' },
+  );
+}
+
+type CheckData = FilterLandingPageValidateResponse['data'];
+
+function check(overrides: Partial<CheckData> = {}): CheckData {
+  return {
+    paths: [
+      { languageCode: 'pl-PL', path: '/c/wiertarki/bosch' },
+      { languageCode: 'en-US', path: '/en/c/drills/bosch' },
+    ],
+    refusals: [],
+    warnings: [],
+    matchingProducts: [
+      { languageCode: 'pl-PL', count: 12, categoryCount: 40, approximate: true },
+      { languageCode: 'en-US', count: 11, categoryCount: 38, approximate: true },
+    ],
+    ...overrides,
+  };
+}
+
+const validateCalls = () => state.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/validate'));
+const field = (key: string): HTMLElement => screen.getByLabelText(k(key), { exact: false });
+/** What a control is described by — where `FormField` puts its hint and its error. */
+const descriptionOf = (element: HTMLElement): string =>
+  (element.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ');
+
+async function openStored(stored: AdminFilterLandingPage = page(), options: Parameters<typeof render>[1] = {}) {
+  state.stored = stored;
+  render(`/filter-landing-pages/${stored.id}`, options);
+  await screen.findByDisplayValue(stored.code);
+}
+
+async function pick(combobox: HTMLElement, option: string) {
+  await userEvent.setup().click(combobox);
+  fireEvent.click(await screen.findByRole('option', { name: new RegExp(option) }));
+}
+
+describe('FilterLandingPageEditor (218 T031)', () => {
+  beforeEach(() => {
+    setMobileViewport(false);
+    state.calls.length = 0;
+    state.stored = page();
+    state.validate = [check()];
+    state.holdValidate = [];
+    state.refuseSave = null;
+    state.refuseDelete = null;
+    trail = null;
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('creates a page: channel, category, an attribute and its values, a version per channel language — one POST without anything it did not fill', async () => {
+    render('/filter-landing-pages/new');
+    fireEvent.change(await screen.findByLabelText(k('form.field.channel'), { exact: false }), { target: { value: RETAIL } });
+    await screen.findByRole('option', { name: 'Retail shop' });
+    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
+    await pick(screen.getByRole('combobox', { name: k('form.field.category') }), 'Drills');
+    fireEvent.click(screen.getByRole('button', { name: k('filters.add') }));
+    fireEvent.change(screen.getByLabelText(k('filters.attribute'), { exact: false }), { target: { value: 'brand' } });
+    await pick(screen.getByRole('combobox', { name: k('filters.values') }), 'Bosch');
+
+    // The channel's default language opens with a version; the other offers to add one.
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['pl-PL', 'en-US']);
+    fireEvent.change(field('form.field.heading'), { target: { value: 'Wiertarki Bosch' } });
+    // The address and the code follow the heading of a new page.
+    expect((field('form.field.slug') as HTMLInputElement).value).toBe('wiertarki-bosch');
+    expect((field('form.field.code') as HTMLInputElement).value).toBe('wiertarki-bosch');
+    fireEvent.change(field('form.field.title'), { target: { value: 'Wiertarki Bosch – sklep' } });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
+    expect(screen.getByText(k('version.none'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: k('version.add') }));
+    fireEvent.change(field('form.field.heading'), { target: { value: 'Bosch drills' } });
+    fireEvent.change(field('form.field.title'), { target: { value: 'Bosch drills' } });
+
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(state.calls.some((c) => c.method === 'POST' && c.url === '/api/v1/admin/filter-landing-pages')).toBe(true));
+    const sent = state.calls.find((c) => c.method === 'POST' && c.url === '/api/v1/admin/filter-landing-pages')!.body;
+    expect(sent).toEqual({
+      salesChannelId: RETAIL,
+      categoryId: DRILLS,
+      code: 'wiertarki-bosch',
+      filters: [{ attributeKey: 'brand', values: ['bosch'] }],
+      isActive: true,
+      position: 0,
+      acceptedRedirectWarnings: [],
+      languages: [
+        { languageCode: 'pl-PL', slug: 'wiertarki-bosch', title: 'Wiertarki Bosch – sklep', metaDescription: null, heading: 'Wiertarki Bosch', introContent: null, footerContent: null },
+        { languageCode: 'en-US', slug: 'bosch-drills', title: 'Bosch drills', metaDescription: null, heading: 'Bosch drills', introContent: null, footerContent: null },
+      ],
+    });
+    await waitFor(() => expect(screen.getByTestId('list').textContent).toContain('"kind":"saved"'));
+  });
+
+  it('refuses to send a page with an empty required field, saying so under the field', async () => {
+    await openStored();
+    fireEvent.change(field('form.field.title'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(descriptionOf(field('form.field.title'))).toContain(k('form.required')));
+    expect(state.calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('checks once per settled change, without the Page Builder documents, and drops an older answer', async () => {
+    state.stored = page({ languages: [version({ introContent: { root: { props: {} }, content: [] } }), version({ languageCode: 'en-US', slug: 'bosch', path: '/en/c/drills/bosch' })] });
+    state.validate = [check(), check({ paths: [{ languageCode: 'pl-PL', path: '/c/wiertarki/stale' }] }), check({ paths: [{ languageCode: 'pl-PL', path: '/c/wiertarki/bosch-pro' }] })];
+    const second = deferred();
+    state.holdValidate = [null, second];
+    await openStored(state.stored as AdminFilterLandingPage);
+    await waitFor(() => expect(validateCalls()).toHaveLength(1));
+    // One request for the page, with every version and no document.
+    const first = validateCalls()[0]!.body as { id: string; languages: Array<Record<string, unknown>> };
+    expect(first.id).toBe(PAGE_1);
+    expect(first.languages.map((l) => l.languageCode)).toEqual(['pl-PL', 'en-US']);
+    expect(first.languages.every((l) => l['introContent'] === null && l['footerContent'] === null)).toBe(true);
+
+    // A canvas edit is not a change the check judges.
+    fireEvent.change(await screen.findByLabelText('canvas intro pl-PL'), { target: { value: '{"root":{"props":{"x":1}},"content":[]}' } });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(validateCalls()).toHaveLength(1);
+
+    // The second answer is held; the third request overtakes it.
+    fireEvent.change(field('form.field.slug'), { target: { value: 'bosch-x' } });
+    await waitFor(() => expect(validateCalls()).toHaveLength(2));
+    fireEvent.change(field('form.field.slug'), { target: { value: 'bosch-pro' } });
+    await waitFor(() => expect(validateCalls()).toHaveLength(3));
+    expect(await screen.findByText('/c/wiertarki/bosch-pro')).toBeInTheDocument();
+    await act(async () => {
+      second.resolve();
+      await second.promise;
+    });
+    expect(screen.queryByText('/c/wiertarki/stale')).toBeNull();
+    expect(screen.getByText('/c/wiertarki/bosch-pro')).toBeInTheDocument();
+  });
+
+  it('shows each version its address and an approximate product count with the warnings', async () => {
+    state.validate = [
+      check({
+        warnings: [
+          { code: 'LANDING_NO_MATCHING_PRODUCTS', languageCode: 'en-US' },
+          { code: 'LANDING_DUPLICATES_CATEGORY', languageCode: 'pl-PL' },
+        ],
+      }),
+    ];
+    await openStored();
+    const panel = await screen.findByRole('tabpanel');
+    await waitFor(() => expect(within(panel).getByText(k('check.products'))).toBeInTheDocument());
+    expect(within(panel).getByText(k('check.productsApproximate'))).toBeInTheDocument();
+    expect(within(panel).getByText('/c/wiertarki/bosch')).toBeInTheDocument();
+    expect(within(panel).getByText(k('warning.LANDING_DUPLICATES_CATEGORY'))).toBeInTheDocument();
+    expect(within(panel).queryByText(k('warning.LANDING_NO_MATCHING_PRODUCTS'))).toBeNull();
+    // The other language's warning is announced before its tab is opened.
+    expect(screen.getByText(k('check.languagesWithWarnings'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
+    expect(within(screen.getByRole('tabpanel')).getByText(k('warning.LANDING_NO_MATCHING_PRODUCTS'))).toBeInTheDocument();
+  });
+
+  it('places each refusal of the check under its field, naming the holding page', async () => {
+    state.validate = [
+      check({
+        refusals: [
+          { code: 'FILTER_LANDING_PAGE_SLUG_TAKEN', field: 'languages.1.slug', details: { holderId: HOLDER, holderCode: 'drills-bosch-2', languageCode: 'en-US' } },
+          { code: 'FILTER_LANDING_PAGE_DUPLICATE_FILTERS', field: 'filters', details: { holderId: HOLDER, holderCode: 'drills-bosch-2' } },
+          { code: 'FILTER_LANDING_PAGE_FILTER_INVALID', field: 'filters.0.values.0', details: { attributeKey: 'brand', value: 'bosch', reason: 'value_missing' } },
+        ],
+      }),
+    ];
+    // A bundle that interpolates, so the holder's code shows.
+    const bundle = {
+      [MODULE]: {
+        'errors.FILTER_LANDING_PAGE_SLUG_TAKEN': 'slug held by {holderCode}',
+        'errors.FILTER_LANDING_PAGE_DUPLICATE_FILTERS': 'filters held by {holderCode}',
+        'refusal.filter.value_missing': '{attribute}={value} missing',
+      },
+    };
+    await openStored(page(), { bundle });
+    await waitFor(() => expect(screen.getByText('filters held by drills-bosch-2')).toBeInTheDocument());
+    expect(screen.getByText('brand=bosch missing')).toBeInTheDocument();
+    // The en-US version is the second one sent: its refusal waits in its tab.
+    expect(screen.queryByText('slug held by drills-bosch-2')).toBeNull();
+    expect(screen.getByText(k('check.languagesWithRefusals'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
+    expect(descriptionOf(field('form.field.slug'))).toContain('slug held by drills-bosch-2');
+  });
+
+  it('places a save refusal by its field, and a Page Builder refusal by its language and content area', async () => {
+    await openStored();
+    state.refuseSave = { status: 422, code: 'PAGE_BUILDER_BLOCK_CSS_INVALID', details: { field: 'languages.1.footerContent', blockType: 'Hero', reason: 'unknown_property', construct: 'colr' } };
+    fireEvent.change(field('form.field.title'), { target: { value: 'Wiertarki Bosch!' } });
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    // The editor opens the language the refusal concerns, and says it at that area.
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'en-US' }).getAttribute('aria-selected')).toBe('true'));
+    const footer = screen.getByRole('region', { name: k('content.footer') });
+    expect(within(footer).getByText(k('refusal.blockCss'))).toBeInTheDocument();
+
+    state.refuseSave = { status: 404, code: 'ASSET_NOT_FOUND', details: { field: 'languages.0.introContent' } };
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'pl-PL' }).getAttribute('aria-selected')).toBe('true'));
+    expect(within(screen.getByRole('region', { name: k('content.intro') })).getByText(k('refusal.assetNotFound'))).toBeInTheDocument();
+  });
+
+  it('updates with the version it read, and offers a reload after a conflict', async () => {
+    await openStored();
+    fireEvent.change(field('form.field.title'), { target: { value: 'Wiertarki Bosch 2' } });
+    state.refuseSave = { status: 409, code: 'FILTER_LANDING_PAGE_VERSION_CONFLICT' };
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    const reload = await screen.findByRole('button', { name: k('form.reload') });
+    const put = state.calls.find((c) => c.method === 'PUT')!;
+    expect(put.url).toBe(`/api/v1/admin/filter-landing-pages/${PAGE_1}`);
+    expect(put.body).toMatchObject({ expectedVersion: 3, code: 'drills-bosch' });
+    expect(put.body).not.toHaveProperty('salesChannelId');
+    expect(put.body).not.toHaveProperty('categoryId');
+
+    state.stored = page({ version: 4, languages: [version({ title: 'Changed elsewhere' })] });
+    fireEvent.click(reload);
+    expect(await screen.findByDisplayValue('Changed elsewhere')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(state.calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(state.calls.filter((c) => c.method === 'PUT')[1]!.body).toMatchObject({ expectedVersion: 4 });
+  });
+
+  it('says a changed address leaves the old one answering "not found", and promises no redirect', async () => {
+    await openStored();
+    expect(screen.queryByText(k('version.slugChanged'))).toBeNull();
+    fireEvent.change(field('form.field.slug'), { target: { value: 'bosch-pro' } });
+    expect(await screen.findByText(k('version.slugChanged'))).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/redirect/i);
+  });
+
+  it('confirms a deletion saying its addresses will answer "not found", then goes back to the list', async () => {
+    await openStored();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /common\.action\.more/ }));
+    await user.click(await screen.findByRole('menuitem', { name: k('form.delete.action') }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(k('form.delete.confirm'))).toBeInTheDocument();
+    expect(within(dialog).getByText('/c/wiertarki/bosch')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/redirect/i)).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: k('form.delete.action') }));
+    await waitFor(() => expect(screen.getByTestId('list').textContent).toContain('"kind":"deleted"'));
+    expect(state.calls.some((c) => c.method === 'DELETE' && c.url.endsWith(PAGE_1))).toBe(true);
+  });
+
+  it('asks before leaving with unsaved changes', async () => {
+    await openStored();
+    fireEvent.change(field('form.field.title'), { target: { value: 'Something else' } });
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('link', { name: /common\.action\.cancel/ }));
+    expect(ask).toHaveBeenCalled();
+    expect(screen.queryByTestId('list')).toBeNull();
+  });
+
+  it('mounts the content zone per language and area, seeded with the stored document, and saves an edit with the page', async () => {
+    const intro = { root: { props: {} }, content: [{ type: 'Text', props: { id: 'a' } }] };
+    await openStored(page({ languages: [version({ introContent: intro }), version({ languageCode: 'en-US', path: '/en/c/drills/bosch' })] }));
+    const canvas = await screen.findByLabelText('canvas intro pl-PL');
+    expect((canvas as HTMLTextAreaElement).value).toBe(JSON.stringify(intro));
+    expect(screen.getByLabelText('canvas footer pl-PL')).toBeInTheDocument();
+    // The canvas's own forms are not nested in one of the editor's: HTML forbids it.
+    expect(document.querySelectorAll('form form')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
+    expect(await screen.findByLabelText('canvas intro en-US')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('canvas footer en-US'), { target: { value: '{"root":{"props":{}},"content":[]}' } });
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(state.calls.some((c) => c.method === 'PUT')).toBe(true));
+    const languages = (state.calls.find((c) => c.method === 'PUT')!.body as { languages: Array<Record<string, unknown>> }).languages;
+    expect(languages[0]!['introContent']).toEqual(intro);
+    expect(languages[1]!['footerContent']).toEqual({ root: { props: {} }, content: [] });
+  });
+
+  it('says so when nothing fills the content areas, and still saves the rest', async () => {
+    await openStored(page(), { contributions: [] });
+    expect(await screen.findByText(k('content.noEditor'))).toBeInTheDocument();
+    expect(screen.queryByLabelText('canvas intro pl-PL')).toBeNull();
+    fireEvent.change(field('form.field.title'), { target: { value: 'Wiertarki Bosch 3' } });
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(state.calls.some((c) => c.method === 'PUT')).toBe(true));
+  });
+
+  it('is read-only for an operator without the write permission, its code the last crumb', async () => {
+    await openStored(page(), { permissions: READ });
+    await waitFor(() => expect(trail?.crumbs.at(-1)?.label).toBe('drills-bosch'));
+    expect(screen.getByText(k('form.readOnly'))).toBeInTheDocument();
+    expect(field('form.field.title')).toBeDisabled();
+    expect(field('form.field.code')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: k('form.save') })).toBeNull();
+    expect(screen.queryByRole('button', { name: k('filters.add') })).toBeNull();
+    expect(screen.queryByRole('button', { name: /common\.action\.more/ })).toBeNull();
+  });
+
+  it('is entirely Polish for a Polish operator', async () => {
+    await openStored(page(), { bundle: { [MODULE]: pl as Record<string, string>, core: {} }, language: 'pl' });
+    await waitFor(() => expect(screen.getByText('/c/wiertarki/bosch')).toBeInTheDocument());
+    expect(document.body.textContent).not.toContain(`${MODULE}.`);
+  });
+});

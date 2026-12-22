@@ -38,12 +38,15 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `filter_landing_pages:read` | View filter landing pages | `catalog:read` |
-| `filter_landing_pages:write` | Manage filter landing pages | `catalog:read` |
+| `filter_landing_pages:read` | View filter landing pages | `catalog:read`, `sales_channels:read` |
+| `filter_landing_pages:write` | Manage filter landing pages | `catalog:read`, `sales_channels:read` |
 
 ## Command palette
 
-_None._
+| Action | Opens | Permission |
+| --- | --- | --- |
+| `new-filter-landing-page` | `/filter-landing-pages/new` | `filter_landing_pages:write` |
+| `open-filter-landing-pages` | `/filter-landing-pages` | `filter_landing_pages:read` |
 
 ## Settings
 
