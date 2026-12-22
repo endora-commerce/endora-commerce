@@ -50,6 +50,8 @@ import {
 } from './routes.admin.js';
 import { registerQuoteRequestsSalesRepRoutes } from './routes.sales-reps.js';
 import type { QuoteLineVisibility } from './services/admin-product-visibility.js';
+import type { LineCatalog } from './services/line-catalog.js';
+import type { AccessorySuggestions } from './services/accessory-suggestions.js';
 import { registerQuoteRequestDocumentRoutes } from './routes.document.js';
 import type { QuoteRequestDocumentService } from './document/document-service.js';
 import { registerQuoteRequestsNegotiationRoutes } from './routes.negotiation.js';
@@ -135,6 +137,16 @@ export interface QuoteRequestsModuleOptions {
    * (`degrades-without`), never by leaving it out.
    */
   productVisibility: QuoteLineVisibility;
+  /**
+   * `specs/208-quote-line-editing/` (R-7) — the identification data the two line-catalogue routes
+   * answer, narrowed to the requesting administrator's visible lines through `productVisibility`.
+   */
+  lineCatalog: LineCatalog;
+  /**
+   * `specs/208-quote-line-editing/` (R-10) — the accessories the suggestions route answers, narrowed on
+   * both ends to the requesting administrator's visible products through `productVisibility`.
+   */
+  accessorySuggestions: AccessorySuggestions;
   /** Feature 157 — the admin list's custom-field filters. */
   customFieldListFilter?: CustomFieldListFilterPort;
   /**
@@ -503,6 +515,8 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
         resolveAdminContext: options.resolveAdminContext,
         listViewService,
         statusName: (status, language) => quoteRequestStatusName(options.delivery.translate, status, language),
+        lineCatalog: options.lineCatalog,
+        accessorySuggestions: options.accessorySuggestions,
       });
       // D-166 — this module's one endpoint of the sales-rep pair, in this
       // module's own file. It used to `import()` `organizations`' route file

@@ -29,7 +29,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
 | `GET /api/v1/catalog/sitemap.xml` | roboty wyszukiwarek | Mapa witryny dla SEO |
-| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId` i `stock` zawężają listę — zob. *Filtrowanie listy produktów* |
+| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId`, `stock` i `filter[attr.<key>]` zawężają listę — zob. *Filtrowanie listy produktów* |
 | `GET /api/v1/admin/catalog/products/:id` | administrator | Szczegóły produktu |
 | `POST /api/v1/admin/catalog/products` | administrator | Utworzenie produktu (`type` nie można zmienić po utworzeniu; `sku` można edytować) |
 | `PATCH /api/v1/admin/catalog/products/:id` | administrator | Aktualizacja (łącznie z `sku`); zapisuje wpis audytu ze stateBefore / stateAfter; odrzuca z `409 SKU_ALREADY_EXISTS` (token `held_by_product` albo `held_by_variant`, `details.sku`), gdy nowe SKU należy już do innego produktu albo wariantu |
@@ -40,7 +40,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/admin/catalog/bulk-operations`, `GET …/bulk-operations/:id` | administrator (`catalog:read`) | Operacje zbiorcze w tle i wynik jednej operacji dla każdego produktu |
 | `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | administrator (`catalog:write`) | Cofnięcie zakończonej operacji zbiorczej; odrzucane z `409 BULK_OPERATION_RUNNING`, dopóki operacja czeka lub trwa, `409 BULK_OPERATION_ALREADY_REVERTED`, gdy została już cofnięta, i `409 BULK_OPERATION_NOT_REVERSIBLE`, gdy nie ma czego przywrócić (do issue #501 wszystkie trzy były `409 VERSION_CONFLICT`) |
 | `GET /api/v1/admin/catalog/attributes` | administrator | Lista atrybutów |
-| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | administrator | Dane do listy wyboru — wszystkie atrybuty z żądaną flagą |
+| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | administrator | Dane do listy wyboru — wszystkie atrybuty z żądaną flagą: `id`, `key`, `label`, `labelDefault`, `valueType`, `isVariantAxis` oraz `options: [{ value, label, labelDefault }]` dla atrybutów typu select, multiselect i enum |
 | `GET /api/v1/admin/catalog/attributes/:idOrKey` | administrator | Odczyt jednego atrybutu |
 | `POST /api/v1/admin/catalog/attributes` | administrator | Utworzenie atrybutu (przyjmuje nowe flagi i `options[]` bezpośrednio w treści dla typów wyboru) |
 | `PATCH /api/v1/admin/catalog/attributes/:key` | administrator | Natychmiastowa zmiana `isFilterable` / `isSearchable` / `isVariantAxis` / `isPromoRule` / `isPriceRule` / `isComparable` / `isVisibleOnProductPage` / `isRequired` / `filterPosition` (ponownie emituje `attribute.updated.v1`) |
@@ -394,6 +394,41 @@ wartość daje `400 VALIDATION_FAILED` ze wskazaniem pola. Lista zwraca obok str
 `stockFilterAvailable`: `false`, gdy moduł Magazyn jest wyłączony, a wtedy żądanie z `stock` daje
 `503 MODULE_DISABLED` zamiast pominąć filtr. Kształty to `adminProductListFiltersSchema`
 i `resolveProductIdsRequestSchema` w `@endora-commerce/contracts`.
+
+### Według wartości atrybutu {#by-attribute-value}
+
+Lista filtruje też według wartości atrybutów, na potrzeby integracji przez API panelu; żaden
+ekran panelu nie oferuje jeszcze tego filtra. W `GET /api/v1/admin/catalog/products` powtórz
+`filter[attr.<key>]=<value>`, a do `resolve-ids` wyślij `attributeFilters: [{ key, values }]`,
+aby zaznaczyć to samo.
+
+- Kilka wartości jednego klucza pasuje, gdy pasuje **którakolwiek**; kilka kluczy musi pasować
+  **wszystkie**, razem z każdym innym filtrem, zakładką statusu i wyszukiwaniem.
+- Klucz musi być atrybutem filtrowalnym (*Filtrowalny* w atrybucie); każdy inny klucz, także
+  nieznany, daje `400 FILTER_NOT_ALLOWED` ze wskazaniem `filter[attr.<key>]`. Wartość musi
+  pasować do typu atrybutu: liczba musi być zwykłym zapisem dziesiętnym — opcjonalny znak, cyfry z
+  opcjonalną częścią ułamkową po kropce, opcjonalny wykładnik, np. `12`, `-1.5` albo `2e3`; nie
+  `0x10` ani `Infinity` — atrybut tak/nie przyjmuje `true` albo `false`, a wartość atrybutu wyboru
+  jednokrotnego lub wielokrotnego musi być jedną z jego opcji; w przeciwnym razie
+  `400 VALIDATION_FAILED` ze wskazaniem `filter[attr.<key>]`. Najwyżej 10 kluczy, 20 wartości na
+  klucz i 50 wartości łącznie.
+- Atrybut będący **osią wariantów** (rozmiar, kolor…) jest dopasowywany do aktywnych wariantów
+  produktu, a wszystkie klucze osi wariantów z żądania muszą być spełnione przez **jeden i ten
+  sam** wariant: *rozmiar L i kolor czerwony* pokaże produkt z wariantem L-czerwony, ale nie
+  produkt z wariantami L-niebieski i M-czerwony. Produkt bez wariantów nigdy nie pasuje do filtra
+  osi wariantów. Każdy inny atrybut jest dopasowywany do wartości samego produktu. Produkt pojawia
+  się na liście raz.
+- Filtr, który działa dłużej niż 5 sekund, jest przerywany i daje `400 VALIDATION_FAILED` ze
+  szczegółem `{ path: 'filter', issue: 'attribute_filter_too_broad' }`. Zawęź go — dodaj frazę
+  wyszukiwania, kategorię albo mniej wartości — zamiast wysyłać to samo żądanie ponownie.
+- Filtr zawęża stronę i `pagination.total`. Liczniki zakładek go nie uwzględniają, tak jak nie
+  uwzględniają żadnego innego filtra.
+- Przy włączonym module *Reguły widoczności produktów* administrator widzi tylko widoczne dla
+  siebie produkty, a ukryty przed nim wariant nigdy nie sprawia, że jego produkt pasuje.
+- Filtr obsługują dwa indeksy (`products_attribute_values_gin`,
+  `product_variants_variant_attribute_values_gin`). Ich utworzenie blokuje zapisy w `products` i
+  `product_variants` na czas migracji; informacja o wydaniu podaje polecenia, które tworzą je
+  wcześniej bez blokady.
 
 ## Zapisane widoki
 

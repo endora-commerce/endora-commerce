@@ -40,10 +40,17 @@ export interface QuoteLineVisibility {
     lines: ReadonlyArray<{ readonly productId: string; readonly variantId: string | null }>,
   ): Promise<ReadonlyArray<boolean>>;
   /**
-   * `specs/219-quote-base-document/` (FR-010, research R-08) — per line, in order, whether the
-   * operator may put it on a quote: its product or variant inside their visibility category. The
-   * module absent, the system scope or an unrestricted operator: every line. Read live
-   * (`checkLines`); a failure while present is not caught.
+   * `specs/208-quote-line-editing/` (R-7 *Visibility*; FR-007, FR-009, FR-010; Q-13, S2) — for the
+   * line catalogue: per line, in order, whether the operator may see it. The live `checkLines` on
+   * the line's own variant — the primitive the write side's refusal
+   * (`assertLinesInCategory`) is built on — so a line answered `false` here is exactly a line a
+   * create refuses with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`. Ids reach the port in lower case.
+   * The module absent or an unrestricted operator: every line is visible and the port is not
+   * asked. An `admin` operator with no id throws; a failure while present is not caught (TM-3 (4)).
+   *
+   * `specs/219-quote-base-document/` (FR-010, research R-08) — the same answer tells whether the
+   * operator may put a carried line on a quote: its product or variant inside their visibility
+   * category. The system scope answers every line.
    */
   visibleLines(
     operator: AdminLineCheckOperator,
@@ -70,7 +77,11 @@ export function createQuoteLineVisibility(deps: {
     async visibleLines(operator, lines) {
       if (lines.length === 0) return [];
       const scope = await lineCheckScope(base, operator);
-      return (await base.checkLines(scope, lines)).map((answer) => answer.visible);
+      const lowered = lines.map((line) => ({
+        productId: line.productId.toLowerCase(),
+        variantId: line.variantId ? line.variantId.toLowerCase() : null,
+      }));
+      return (await base.checkLines(scope, lowered)).map((answer) => answer.visible);
     },
   };
 }

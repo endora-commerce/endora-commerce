@@ -31,6 +31,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { requireLinkableAsset } from './linkable-asset.js';
+import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
 import { Product } from '../entities/product.entity.js';
 import { GalleryItem } from '../entities/gallery-item.entity.js';
 import { GalleryItemLabel } from '../entities/gallery-item-label.entity.js';
@@ -189,6 +190,21 @@ export class GalleryService {
   ): Promise<Map<string, string | null>> {
     const images = await this.baseImages(productIds, channelId, languageCode);
     return new Map([...images].map(([productId, image]) => [productId, image?.url ?? null]));
+  }
+
+  /**
+   * `specs/208-quote-line-editing/` (R-7, `CatalogGalleryPort.primaryImageUrls`) — the
+   * admin/listing thumbnail of each product: thumbnail → base_image → first by position → legacy
+   * `product_assets`, the one chain `resolvePrimaryAssetUrls` owns. One entry per requested id,
+   * `null` = no image. No policy: the caller passes vetted ids only.
+   */
+  async primaryImageUrls(
+    productIds: readonly string[],
+    channelId: string | null,
+    languageCode: string | null = null,
+  ): Promise<Map<string, string | null>> {
+    if (productIds.length === 0) return new Map();
+    return resolvePrimaryAssetUrls(this.emFactory(), this.#requireAssets(), productIds, channelId, languageCode);
   }
 
   /** {@link baseImageUrls} with the asset id beside the url (`CatalogGalleryPort.baseImages`). */
