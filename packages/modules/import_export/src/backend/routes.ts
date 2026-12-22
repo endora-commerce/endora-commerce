@@ -7,6 +7,7 @@ import {
   importProfileListQuerySchema,
   productsImportQuerySchema,
   updateImportProfileRequestSchema,
+  urlRedirectImportQuerySchema,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { ImportExportService } from './services/import-export-service.js';
@@ -25,11 +26,17 @@ export interface ImportExportRoutesDeps {
   productScopeNarrowed(request: FastifyRequest): Promise<boolean>;
 }
 
-const FILENAME_RE = /^[a-z][a-z0-9_]*$/;
+/** An entity slug: lower-case words joined by `_` or `-` (`url-redirects`, spec 213). */
+const FILENAME_RE = /^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/;
 /** A plain string: an id that is not a UUID names no profile and gets the unknown id's `404` (issue #781). */
 const profileParams = z.object({ id: z.string() });
 /** The largest CSV an import accepts (`import-profiles-and-csv.md` §2: 10 MiB). */
 const IMPORT_BODY_LIMIT = 10 * 1024 * 1024;
+/**
+ * Spec 213 — the largest URL redirects file: up to 100 000 rows (`contracts/csv-format.md`) of
+ * about 200 bytes each. The server default (1 MiB) holds some 15 000 rows.
+ */
+const URL_REDIRECTS_BODY_LIMIT = 20 * 1024 * 1024;
 /** A profile body: at most 100 entries x 16 targets of short strings fit well under this. */
 const PROFILE_BODY_LIMIT = 256 * 1024;
 
@@ -64,6 +71,8 @@ export async function registerImportExportRoutes(
     'inventory:read',
     'inventory:write',
     'orders:read',
+    'url_redirects:read',
+    'url_redirects:write',
   ]);
 
   /**
@@ -136,7 +145,12 @@ export async function registerImportExportRoutes(
         return { error: { code: 'VALIDATION_FAILED', message: 'invalid entity slug' } };
       }
       await refuseNarrowed(entity, request);
-      const body = await service.exportToCsv(entity);
+      // The query string is the entity's to read: URL redirects take the rule list's filters.
+      const file = await service.exportFile(entity, (request.query ?? {}) as Record<string, unknown>);
+      // Spec 213 (review 11) — how many rows were left out because the caller may not see what
+      // they point at; never which ones.
+      if (file.omittedNotVisible !== null) reply.header('X-Export-Omitted-Not-Visible', String(file.omittedNotVisible));
+      const body = file.csv;
       reply
         .header('Content-Type', 'text/csv; charset=utf-8')
         .header(
@@ -157,14 +171,27 @@ export async function registerImportExportRoutes(
       typeof request.body === 'string'
         ? request.body
         : (request.body as unknown as Buffer | undefined)?.toString('utf8') ?? '';
-    // Feature 174 (FR-048) — `profileId` / `dryRun` for products; other entities take none.
-    const query =
+    // Feature 174 (FR-048) — `profileId` / `dryRun` for products; spec 213 — `dryRun`,
+    // `flattenChains` and `fileName` for URL redirects; other entities take none.
+    const query: {
+      profileId?: string | undefined;
+      dryRun?: 'true' | 'false' | undefined;
+      flattenChains?: 'true' | 'false' | undefined;
+      fileName?: string | undefined;
+    } =
       entity === 'products'
         ? productsImportQuerySchema.parse(request.query ?? {})
-        : ({} as { profileId?: string; dryRun?: 'true' | 'false' });
+        : entity === 'url-redirects'
+          ? urlRedirectImportQuerySchema.parse(request.query ?? {})
+          : {};
     const report = await service.importFromCsv(entity, body, {
       profileId: query.profileId,
       dryRun: query.dryRun === 'true',
+      flattenChains: query.flattenChains === 'true',
+      fileName: query.fileName,
+      // Spec 213 (T081a) — the URL redirects report is worded in the language this response is
+      // answered in, the one the error envelope resolves (feature 155).
+      ...(entity === 'url-redirects' ? { language: await request.responseLanguage() } : {}),
       loadProfile: (id) => profiles.snapshot(id),
     });
     return { data: report };
@@ -184,6 +211,16 @@ export async function registerImportExportRoutes(
       bodyLimit: IMPORT_BODY_LIMIT,
     },
     async (request, reply) => importCsv('products', request, reply),
+  );
+
+  // Spec 213 — the URL redirects file has its own cap, on the same static-route footing.
+  app.post<{ Body: string }>(
+    '/api/v1/admin/import/url-redirects',
+    {
+      preHandler: [anyImportExportCode, entityGate((entity) => service.importPermissionFor(entity), 'url-redirects')],
+      bodyLimit: URL_REDIRECTS_BODY_LIMIT,
+    },
+    async (request, reply) => importCsv('url-redirects', request, reply),
   );
 
   app.post<{ Params: { entity: string }; Body: string }>(

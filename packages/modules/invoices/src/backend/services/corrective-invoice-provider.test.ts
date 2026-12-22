@@ -88,7 +88,11 @@ function fakeStore() {
   const tableOf = (entity: unknown) => (entity === Invoice ? invoices : entity === InvoiceLine ? lines : []);
   const em = {
     findOne: async (entity: unknown, where: Record<string, unknown>) => tableOf(entity).find((r) => matches(r, where)) ?? null,
-    find: async (entity: unknown, where: Record<string, unknown>) => tableOf(entity).filter((r) => matches(r, where)),
+    // Rows come back in the order they are stored unless the caller asks for an order, as from SQL.
+    find: async (entity: unknown, where: Record<string, unknown>, options?: { orderBy?: { ordinal?: 'asc' } }) => {
+      const rows = tableOf(entity).filter((r) => matches(r, where));
+      return options?.orderBy?.ordinal === 'asc' ? [...rows].sort((a, b) => Number(a.ordinal) - Number(b.ordinal)) : rows;
+    },
     create: (entity: unknown, data: Record<string, unknown>) => {
       const row = { id: randomUUID(), ...data };
       tableOf(entity).push(row);
@@ -171,6 +175,28 @@ describe('CorrectiveInvoiceProvider — a complaint refund is a price reduction 
       ['Obniżka ceny (reklamacja RMA-2026-0001): Bolt', '0', '1.6667', '5.00', '6.15', '0.2300', 'A'],
     ]);
     expect(audit[0]).toMatchObject({ action: 'invoice.corrected', stateAfter: { priceReductionLines: 1 } });
+  });
+
+  // Issue #2754 — the reason names the date the reduction was agreed, in the
+  // document's language, whether the complaint came before the first invoice
+  // or after it.
+  it('names the date the reduction was agreed after the case', async () => {
+    const store = fakeStore();
+    const { p } = provider(store);
+    const result = await p.createCorrection({ ...complaint(6.15), reductionAgreedOn: '2026-12-10' } as CorrectiveInvoiceInput);
+    expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.name)).toEqual([
+      'Obniżka ceny (reklamacja RMA-2026-0001, uzgodniona 2026-12-10): Bolt',
+    ]);
+  });
+
+  it('names the agreed date in English, and without a case when none is given', async () => {
+    const store = fakeStore();
+    const { p } = provider(store, 'en');
+    const { caseReference: _omitted, ...unreferenced } = complaint(6.15);
+    const result = await p.createCorrection({ ...unreferenced, reductionAgreedOn: '2026-12-10' } as CorrectiveInvoiceInput);
+    expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.name)).toEqual([
+      'Price reduction (complaint, agreed 2026-12-10): Bolt',
+    ]);
   });
 
   it('names the line in English for an English document, and without a case when none is given', async () => {
@@ -281,5 +307,162 @@ describe('CorrectiveInvoiceProvider — a complaint refund is a price reduction 
       currency: 'PLN',
     });
     expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.quantity)).toEqual(['1']);
+  });
+});
+
+/**
+ * Issue #2787 — a returned line names why it is credited: the return and the
+ * day it was settled (never a day the goods were received), the complaints a
+ * line returned in full folds in, and the fee the operator withheld, with its
+ * basis — the gross amount the case line stores. Never "Obniżka ceny" (Q-A).
+ * Without a return day, as from a caller built for 0.116.0, the line keeps the
+ * bare product name.
+ */
+describe('CorrectiveInvoiceProvider — the reason a returned line names (issue #2787)', () => {
+  const returned = (line: Partial<CorrectiveInvoiceInput['lines'][number]> = {}, extra: Partial<CorrectiveInvoiceInput> = {}) => ({
+    orderId: ORDER_ID,
+    lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.32, basis: 'returned_goods' as const, ...line }],
+    total: Number(line.amount ?? 12.32),
+    currency: 'PLN',
+    caseReference: 'RMA-2026-0002',
+    returnedOn: '2026-12-11',
+    ...extra,
+  });
+
+  async function nameOf(input: CorrectiveInvoiceInput, language: 'pl' | 'en' = 'pl'): Promise<string> {
+    const store = fakeStore();
+    const { p } = provider(store, language);
+    const result = await p.createCorrection(input);
+    return linesOf(store, (result as { invoiceId: string }).invoiceId)[0]!.name as string;
+  }
+
+  it('names the return and the day it was settled', async () => {
+    expect(await nameOf(returned())).toBe('Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11): Bolt');
+    expect(await nameOf(returned(), 'en')).toBe('Returned goods (return RMA-2026-0002 of 2026-12-11): Bolt');
+    const { caseReference: _omitted, ...unreferenced } = returned();
+    expect(await nameOf(unreferenced)).toBe('Zwrot towaru (zwrot z dnia 2026-12-11): Bolt');
+  });
+
+  it('names the fee withheld, gross, in the language of the document', async () => {
+    const withFee = returned({ amount: 10.32, fee: { amount: 2 } });
+    expect(await nameOf(withFee)).toBe(
+      'Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11; potrącono 2,00 PLN brutto: opłata związana ze zwrotem towaru): Bolt',
+    );
+    expect(await nameOf(withFee, 'en')).toBe(
+      'Returned goods (return RMA-2026-0002 of 2026-12-11; 2.00 PLN gross withheld: return-related fee): Bolt',
+    );
+  });
+
+  it('names the complaints a line returned in full folds in, with the day each was agreed', async () => {
+    const folded = returned({
+      includedComplaints: [
+        { caseReference: 'RMA-2026-0001', agreedOn: '2026-12-01' },
+        { agreedOn: '2026-12-03' },
+      ],
+    });
+    expect(await nameOf(folded)).toBe(
+      'Zwrot towaru po reklamacji (reklamacja RMA-2026-0001 uzgodniona 2026-12-01, uzgodniona 2026-12-03; zwrot RMA-2026-0002 z dnia 2026-12-11): Bolt',
+    );
+    expect(await nameOf(folded, 'en')).toBe(
+      'Returned goods after a complaint (complaint RMA-2026-0001 agreed 2026-12-01, agreed 2026-12-03; return RMA-2026-0002 of 2026-12-11): Bolt',
+    );
+    expect(await nameOf(returned({ amount: 10.32, fee: { amount: 2 }, includedComplaints: [{ caseReference: 'RMA-2026-0001', agreedOn: '2026-12-01' }] }))).toBe(
+      'Zwrot towaru po reklamacji (reklamacja RMA-2026-0001 uzgodniona 2026-12-01; zwrot RMA-2026-0002 z dnia 2026-12-11; potrącono 2,00 PLN brutto: opłata związana ze zwrotem towaru): Bolt',
+    );
+  });
+
+  it('never calls a returned line a price reduction', async () => {
+    const name = await nameOf(returned({ amount: 10.32, fee: { amount: 2 } }));
+    expect(name).not.toMatch(/Obniżka ceny/);
+  });
+
+  it('keeps the bare product name without a return day', async () => {
+    const { returnedOn: _omitted, ...before } = returned();
+    expect(await nameOf(before)).toBe('Bolt');
+  });
+
+  it('never credits the fee: the line is credited at its amount', async () => {
+    const store = fakeStore();
+    const { p } = provider(store);
+    const result = await p.createCorrection(returned({ amount: 10.32, fee: { amount: 2 } }));
+    const correction = store.invoices.find((i) => i.id === (result as { invoiceId: string }).invoiceId)!;
+    expect(correction.total).toBe('10.32');
+  });
+});
+
+/**
+ * Issue #2787 (PR 2, accountant's ruling of 2026-12-20) — goods a VAT invoice
+ * already covers (issued before dispatch, say) whose parcel was refused and
+ * never delivered: the correction zeroing them says so, with the return and
+ * the day it was settled — never a day the goods were received.
+ */
+describe('CorrectiveInvoiceProvider — a refused parcel (issue #2787)', () => {
+  const refused = (extra: Partial<CorrectiveInvoiceInput> = {}): CorrectiveInvoiceInput => ({
+    orderId: ORDER_ID,
+    lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.32, basis: 'returned_goods' }],
+    total: 12.32,
+    currency: 'PLN',
+    caseReference: 'RMA-2026-0003',
+    returnedOn: '2026-12-12',
+    deliveryRefused: true,
+    ...extra,
+  });
+
+  async function nameOf(input: CorrectiveInvoiceInput, language: 'pl' | 'en' = 'pl'): Promise<string> {
+    const store = fakeStore();
+    const { p } = provider(store, language);
+    const result = await p.createCorrection(input);
+    return linesOf(store, (result as { invoiceId: string }).invoiceId)[0]!.name as string;
+  }
+
+  it('names the refusal, the return and the day it was settled', async () => {
+    expect(await nameOf(refused())).toBe('Odmowa przyjęcia przesyłki (zwrot RMA-2026-0003 z dnia 2026-12-12): Bolt');
+    expect(await nameOf(refused(), 'en')).toBe('Delivery refused (return RMA-2026-0003 of 2026-12-12): Bolt');
+    const { caseReference: _omitted, ...unreferenced } = refused();
+    expect(await nameOf(unreferenced)).toBe('Odmowa przyjęcia przesyłki (zwrot z dnia 2026-12-12): Bolt');
+  });
+
+  it('never claims the goods were received', async () => {
+    expect(await nameOf(refused())).not.toMatch(/przyjęcie towaru/);
+  });
+
+  it('keeps the bare product name without a return day', async () => {
+    const { returnedOn: _omitted, ...before } = refused();
+    expect(await nameOf(before)).toBe('Bolt');
+  });
+});
+
+describe('CorrectiveInvoiceProvider — a correction that credits nothing (issue #2787)', () => {
+  const empty = (extra: Partial<CorrectiveInvoiceInput> = {}): CorrectiveInvoiceInput => ({
+    orderId: ORDER_ID,
+    lines: [],
+    total: 0,
+    currency: 'PLN',
+    caseReference: 'RMA-2026-0009',
+    ...extra,
+  });
+
+  it('refuses one with no line and no charge, before a number is drawn, whoever asks', async () => {
+    const store = fakeStore();
+    const { p, audit } = provider(store);
+    const before = store.invoices.length;
+    for (const run of [() => p.createCorrection(empty()), () => p.validateCorrection(empty())]) {
+      const err = await refusal(run);
+      expect(err.statusCode).toBe(422);
+      expect(err.code).toBe('INVOICE_CORRECTION_EMPTY');
+      expect(err.details).toEqual({ originalInvoiceId: 'inv-1' });
+    }
+    // Charges of 0 are no charge.
+    const zeroCharges = await refusal(() => p.createCorrection(empty({ charges: { delivery: 0, surcharge: 0 } })));
+    expect(zeroCharges.code).toBe('INVOICE_CORRECTION_EMPTY');
+    expect(store.invoices).toHaveLength(before);
+    expect(audit).toEqual([]);
+  });
+
+  it('still answers an order with no invoice as not invoiced: there is no document to refuse', async () => {
+    const store = fakeStore();
+    store.invoices.splice(0, store.invoices.length);
+    const { p } = provider(store);
+    await expect(p.createCorrection(empty())).resolves.toEqual({ issued: false, reason: 'order_not_invoiced' });
   });
 });

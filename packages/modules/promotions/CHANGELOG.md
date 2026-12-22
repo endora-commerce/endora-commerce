@@ -1,5 +1,150 @@
 # @endora-commerce/mod-promotions
 
+## 0.116.0
+
+### Patch Changes
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 7491325: A promotion's removal, a named rule's create, edit and removal and the bulk coupon (de)activation run as Commands: `DELETE /api/v1/admin/promotions/:id` as `promotion.delete`, `POST`, `PUT` and `DELETE /api/v1/admin/promotion-rules` as `promotion_rule.create`, `promotion_rule.update` and `promotion_rule.delete`, and `POST /api/v1/admin/promotions/:id/coupons/bulk-active` as `coupon.set_active_bulk`. The write and its one audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request and, for an operator, carries the request's IP address and user agent, which these entries left empty before. The action names, the object and the recorded state are unchanged: the bulk (de)activation still records one entry per selection, about the promotion, with the flag and the number of coupons it changed. A refused write (a rule name already taken, a rule still in use) and the removal of a promotion or rule that does not exist write and record nothing, as before. None of these actions takes a command hook. `PromotionService` no longer takes the audit writer (the argument before `commandBus` is gone), `PromotionRuleStore` takes the Command Bus as its second constructor argument in place of the audit writer, and `CouponService` no longer takes the audit writer as its third; the module no longer resolves `auditLogService` from the container.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

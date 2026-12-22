@@ -158,3 +158,28 @@ describe('panel results are said in the panel header, not in a polite Alert (#15
     expect(region).toHaveTextContent('');
   });
 });
+
+describe('a bundle slot is named in the sales channels\u2019 languages (#2600)', () => {
+  it('offers one slot name field per channel language and sends the names given', async () => {
+    setUpEditorApi({
+      read: (scope: ScopeRef) =>
+        scopedValuesResponse({ scope, validScopes: VALID_SCOPES, product: { ...scopedValuesResponse().data.product, type: 'bundle' } }),
+      extra: (path) => {
+        if (path.startsWith('/api/v1/admin/sales-channels?')) return { items: [{ code: 'de', defaultLanguage: 'de-DE' }] };
+        if (path === '/api/v1/admin/sales-channels/de') return { code: 'de', languages: ['de-DE', 'en-US'] };
+        if (path === `${BASE}/bundle-slots`) return { data: [] };
+        return undefined;
+      },
+    });
+    api.post.mockResolvedValue({ data: null });
+    const user = userEvent.setup();
+    renderEditor(ProductEditor, { url: at('composite') });
+    const slotNameIn = (language: string): string => en['productEditor.bundle.field.slotNameIn']!.replace('{language}', language);
+
+    await user.type(await screen.findByLabelText(slotNameIn('German (Germany)')), 'Akku');
+    await user.type(screen.getByLabelText(slotNameIn('English (United States)')), 'Battery');
+    await user.click(screen.getByRole('button', { name: en['productEditor.bundle.action.add']! }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${BASE}/bundle-slots`, expect.objectContaining({ name: { 'de-DE': 'Akku', 'en-US': 'Battery' } })));
+  });
+});

@@ -550,6 +550,14 @@ const modules = [
   },
   {
     type: 'category',
+    label: 'Staff announcements', key: 'staff_announcements',
+    link: { type: 'doc', id: 'modules/staff-announcements' },
+    items: [
+      'module-reference/staff-announcements',
+    ],
+  },
+  {
+    type: 'category',
     label: 'Storefront search', key: 'search',
     link: { type: 'doc', id: 'modules/search' },
     items: [
@@ -586,6 +594,14 @@ const modules = [
     link: { type: 'doc', id: 'modules/mfa' },
     items: [
       'module-reference/mfa',
+    ],
+  },
+  {
+    type: 'category',
+    label: 'URL redirects', key: 'url_redirects',
+    link: { type: 'doc', id: 'modules/url-redirects' },
+    items: [
+      'module-reference/url-redirects',
     ],
   },
   {

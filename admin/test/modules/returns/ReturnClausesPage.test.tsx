@@ -15,13 +15,17 @@ import { installOffsetParentShim } from '../../helpers/layout-shim';
 installOffsetParentShim();
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+/** The enabled translation languages a clause is written in (#2713). */
+const enabled = vi.hoisted(() => ({ languages: [{ code: 'en' }, { code: 'pl' }] }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
   return {
     ...actual,
     apiClient: {
-      get: (...args: unknown[]) => api.get(...args),
+      // The enabled translation languages the name fields follow (#2713).
+      get: (...args: unknown[]) =>
+        args[0] === '/api/v1/admin/i18n/languages' ? Promise.resolve({ data: enabled.languages }) : api.get(...args),
       post: (...args: unknown[]) => api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
@@ -94,6 +98,7 @@ const BUNDLE = {
 let clauses: unknown[];
 
 beforeEach(() => {
+  enabled.languages = [{ code: 'en' }, { code: 'pl' }];
   for (const fn of Object.values(api)) fn.mockReset();
   clauses = [CLAUSE];
   api.get.mockImplementation((path: string) => {
@@ -165,6 +170,31 @@ describe('ReturnClausesPage (180 T074)', () => {
         weight: 100,
         isActive: true,
       }),
+    );
+  });
+
+  it('writes a clause in every enabled language, German included, and keeps a stored one (#2713)', async () => {
+    enabled.languages = [{ code: 'en' }, { code: 'pl' }, { code: 'de' }];
+    clauses = [{ ...CLAUSE, label: { en: 'Inspection terms', fr: 'Conditions' }, text: { en: 'We inspect the goods first.', fr: 'Nous vérifions.' } }];
+    renderPage();
+    // The list counts German among the missing languages.
+    expect((await screen.findAllByText('Missing: pl, de')).length).toBeGreaterThan(0);
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Actions for Inspection terms' }))[0]!);
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit clause' });
+    await waitFor(() => expect(within(dialog).getAllByRole('tab').map((t) => t.textContent)).toEqual(['en', 'pl', 'de', 'fr']));
+    await userEvent.click(within(dialog).getByRole('tab', { name: 'de' }));
+    await userEvent.type(within(dialog).getByLabelText('Label'), 'Prüfbedingungen');
+    await userEvent.type(within(dialog).getByLabelText('Text'), 'Wir prüfen die Ware zuerst.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith(
+        `/api/v1/admin/returns/clauses/${CLAUSE.id}`,
+        expect.objectContaining({
+          label: { en: 'Inspection terms', fr: 'Conditions', de: 'Prüfbedingungen' },
+          text: { en: 'We inspect the goods first.', fr: 'Nous vérifions.', de: 'Wir prüfen die Ware zuerst.' },
+        }),
+      ),
     );
   });
 

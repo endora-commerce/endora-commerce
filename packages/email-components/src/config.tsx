@@ -10,6 +10,11 @@ import {
 import { useEmailEmbeds } from './components/email-embeds-context.js';
 import { useEmailBrandingPreview } from './components/email-branding-preview-context.js';
 import { useEmailPreviewMessages } from './components/email-preview-messages-context.js';
+import {
+  ORDER_LABEL_KEYS,
+  orderSummaryColumnLabels,
+  type OrderSummaryColumnLabels,
+} from './render/order-labels.js';
 import type {
   EmailButtonProps,
   EmailCalloutProps,
@@ -805,6 +810,9 @@ export const EmailCategoryGrid = {
   },
 } as unknown as ComponentConfig<EmailCategoryGridProps>;
 
+/** The `core` key of the order-summary block's totals caption on the canvas (issue #2579). */
+const ORDER_SUMMARY_TOTALS_HINT_KEY = 'emailComponents.previewHint.orderSummaryTotals';
+
 export const EmailOrderSummary = {
   label: 'Order summary',
   fields: {
@@ -872,12 +880,24 @@ export const EmailOrderSummary = {
     marginTop,
     marginBottom,
   }: EmailOrderSummaryProps) => {
-    const cols = [
-      showSku ? 'SKU' : null,
-      showName !== false ? 'Item' : null,
-      showQuantity !== false ? 'Qty' : null,
-      showPrice !== false ? 'Price' : null,
-    ].filter(Boolean) as string[];
+    // Issue #2579 — the captions in the language being edited, from the `core`
+    // keys the sent e-mail reads; the built-in English for a key the editor
+    // does not supply. Puck mounts `render` as a component (see `EmailLogo`).
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const messages = useEmailPreviewMessages();
+    const builtIn = orderSummaryColumnLabels(null);
+    const caption = (column: keyof OrderSummaryColumnLabels): string =>
+      messages[ORDER_LABEL_KEYS.summaryColumns[column]] || builtIn[column];
+    // Keyed by column, not by caption: two captions may translate alike.
+    const cols = (
+      [
+        showSku ? 'sku' : null,
+        showName !== false ? 'item' : null,
+        showQuantity !== false ? 'qty' : null,
+        showPrice !== false ? 'price' : null,
+      ] as const
+    ).filter((column): column is keyof OrderSummaryColumnLabels => column !== null);
+    const totalsCaption = messages[ORDER_SUMMARY_TOTALS_HINT_KEY] || 'Totals (order.summaryText)';
     const mt = marginTop ?? EMAIL_ORDER_BLOCK_MARGIN_DEFAULT;
     const mb = marginBottom ?? EMAIL_ORDER_BLOCK_MARGIN_DEFAULT;
     return (
@@ -888,7 +908,7 @@ export const EmailOrderSummary = {
             <tr>
               {cols.map((c) => (
                 <th key={c} style={{ textAlign: 'left', borderBottom: '1px solid #e5e7eb', padding: 4 }}>
-                  {c}
+                  {caption(c)}
                 </th>
               ))}
             </tr>
@@ -904,7 +924,7 @@ export const EmailOrderSummary = {
           </tbody>
         </table>
         {showTotals ? (
-          <div style={{ marginTop: 8, fontSize: 13, color: '#6b7280' }}>Totals (order.summaryText)</div>
+          <div style={{ marginTop: 8, fontSize: 13, color: '#6b7280' }}>{totalsCaption}</div>
         ) : null}
       </div>
     );

@@ -48,31 +48,34 @@ export interface DemoAdminRoleRow {
  * Organizations the representative is assigned to — and not of a permission
  * code, so nothing here names it.
  *
+ * The first group is what the role is for: handling quote requests (the
+ * quickstart's flow), working the Sales Opportunities assigned to the
+ * representative and the colleagues mentioning them (feature 143), and the
+ * Tasks the demo assigns them (feature 165). The second group is what those
+ * codes declare as `requires` — what the role editor advises on this role
+ * (issue #177): the quote request screens' price prefill and their customer,
+ * organization and product pickers, and the orders and custom fields an
+ * Opportunity shows. It is not a list of workarounds kept by hand:
+ * `backend/test/contract/admin_users/permission-inventory.test.ts` holds that
+ * the role editor advises nothing more on this role.
+ *
  * Every code must be one the platform knows: the seed writes the list straight
  * onto the entity, while the role editor's save validates each code, so an
- * undeclared one makes the role impossible to save (issue #180).
- * `backend/test/contract/admin_users/permission-inventory.test.ts` holds that.
+ * undeclared one makes the role impossible to save (issue #180). The same test
+ * file holds that too.
  */
 export const SALES_REPRESENTATIVE_PERMISSIONS: readonly string[] = [
   'rfqs:handle',
-  'catalog:read',
-  // D-173 — the RFQ create screen prefills the agreed unit price from
-  // `POST /admin/price-books/resolve` (feature 160), which is `price_lists`' own
-  // endpoint and is gated on `price_lists:read` rather than on
-  // `rfqs:handle`. Without this code the prefill answers 403.
-  'price_lists:read',
-  // Feature 143 — a Sales Rep is who a Sales Opportunity is assigned to and
-  // who colleagues mention in its notes. Without `crm:read` the demo's reps
-  // are offered by neither list, and without `crm:write` they cannot move
-  // the Opportunities assigned to them.
   'crm:read',
   'crm:write',
-  // Feature 165 — the demo assigns Tasks to its Sales Reps, and a rep's own
-  // *My Tasks* is the screen the feature is built around. Without `tasks:read`
-  // a rep can open no Task and the assignee and mention lists skip them; without
-  // `tasks:write` they cannot move or comment on the Tasks assigned to them.
   'tasks:read',
   'tasks:write',
+  // What the codes above declare as `requires`.
+  'catalog:read',
+  'customers:read',
+  'custom_fields:read',
+  'orders:read',
+  'price_lists:read',
 ];
 
 /**

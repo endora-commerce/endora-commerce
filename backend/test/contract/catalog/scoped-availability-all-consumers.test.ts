@@ -21,6 +21,7 @@ import {
   type MinimumProductFixture,
 } from '../../helpers/order-minimum-fixture.js';
 import { checkOutBasket, whenOrderCreatedSettled } from '../../helpers/quote-conversion.js';
+import { Category } from '../../helpers/package-entities.js';
 import { clearProductScopes, errorBodyOf, setChannelStatus } from '../../helpers/product-scope-fixture.js';
 
 /**
@@ -103,6 +104,8 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
   let source: MinimumProductFixture;
   let facetKey: string | null = null;
   const facetValue = `sweep-${RUN}`;
+  const facetCategory = `s163-all-${RUN}`;
+  let facetCategoryId = '';
   let ordersToken = '';
   let pricesToken = '';
 
@@ -205,6 +208,15 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
         archived.id,
       ]);
     }
+    // Row 2 (issue #1380) — the three in one category, so the facets narrowed by
+    // a category and a selection are asked too.
+    const category = em.create(Category, { name: `Sweep ${RUN}`, slug: facetCategory });
+    await em.persist(category).flush();
+    facetCategoryId = category.id;
+    await sql(
+      `insert into product_categories (product_id, category_id) values (?, ?), (?, ?), (?, ?)`,
+      [on.id, facetCategoryId, off.id, facetCategoryId, archived.id, facetCategoryId],
+    );
     // Row 4 — SOURCE names ON and OFF as related.
     await sql(
       `insert into product_links (id, source_product_id, target_product_id, kind, position, created_at, updated_at)
@@ -229,6 +241,10 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
     await completeActiveBaskets();
     await clearComparisons();
     await sql(`delete from product_links where source_product_id = ?`, [source.id]);
+    if (facetCategoryId) {
+      await sql(`delete from product_categories where category_id = ?`, [facetCategoryId]);
+      await sql(`delete from categories where id = ?`, [facetCategoryId]);
+    }
     await sql(`delete from stock_levels where product_id = ?`, [goes.id]);
     await sql(`update "products" set "archived_at" = null where "id" = ?`, [archived.id]);
     await clearProductScopes(h.em(), [on.id, off.id, goes.id]);
@@ -264,6 +280,20 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
           res.json() as { data: Array<{ attributeKey: string; options?: Array<{ value: string; count: number }> }> }
         ).data.find((d) => d.attributeKey === facetKey);
         expect(def?.options?.find((o) => o.value === facetValue)?.count).toBe(1);
+        // A1 (issue #1380) — narrowed by a category and a selection, an off or
+        // archived product is still not counted.
+        const narrowed = await h.app.inject({
+          method: 'GET',
+          url:
+            `/api/v1/catalog/filters?filter%5Bcategory%5D=${encodeURIComponent(facetCategory)}` +
+            `&${encodeURIComponent(`filter[attr.${facetKey}]`)}=${encodeURIComponent(facetValue)}`,
+          headers: CHANNEL,
+        });
+        expect(narrowed.statusCode, narrowed.body).toBe(200);
+        const narrowedDef = (
+          narrowed.json() as { data: Array<{ attributeKey: string; options?: Array<{ value: string; count: number }> }> }
+        ).data.find((d) => d.attributeKey === facetKey);
+        expect(narrowedDef?.options).toEqual([{ value: facetValue, label: facetValue, count: 1 }]);
       },
     },
     {

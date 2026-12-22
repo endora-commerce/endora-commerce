@@ -10,7 +10,11 @@ import { WarehouseService } from './services/warehouse-service.js';
 import { StockLevelService } from './services/stock-level-service.js';
 import { WarehouseChannelService } from './services/warehouse-channel-service.js';
 import { ThresholdAdminService } from './services/threshold-admin-service.js';
-import { LowStockAlertService, type InventoryTemplateEmailPort } from './services/low-stock-alert-service.js';
+import {
+  LowStockAlertService,
+  type InventoryTemplateEmailPort,
+  type InventoryTranslate,
+} from './services/low-stock-alert-service.js';
 import { registerInventoryRoutes } from './routes.js';
 import { registerInventoryAdminRoutes } from './routes.admin.js';
 import type { InventoryProductVisibility } from './services/admin-product-visibility.js';
@@ -92,6 +96,12 @@ export interface InventoryModuleOptions {
    * template through it, and the owner is a non-deactivatable declared dependency.
    */
   templateEmail: InventoryTemplateEmailPort;
+  /**
+   * Issue #2581 — this module's bundle, through `_i18n`'s `adminI18nService`: the
+   * low-stock alert's fallback text in the system-default channel's language.
+   * Optional; when omitted the fallback is English.
+   */
+  translate?: InventoryTranslate;
   /** Channel id used to read inventory.* settings for low-stock alerts. */
   settingsChannelId?: string;
   /** Lazy lookup for the system-default channel id; used by the
@@ -151,6 +161,17 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     options.settingsService,
     options.settingsChannelId,
     options.templateEmail,
+    {
+      // Owner ruling Q6 (issue #2581) — the alert's one language: the system-default
+      // channel's default language, handed to the template send and the fallback.
+      ...(options.channelResolver
+        ? {
+            resolveAlertLanguage: async (): Promise<string | null> =>
+              (await options.channelResolver!.getSystemDefault()).defaultLanguage || null,
+          }
+        : {}),
+      ...(options.translate ? { translate: options.translate } : {}),
+    },
   );
 
   let thresholdSettingsMirror: ThresholdSettingsMirror | undefined;

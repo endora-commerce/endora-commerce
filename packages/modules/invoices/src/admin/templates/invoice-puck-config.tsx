@@ -1,18 +1,12 @@
-import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import type { Config, ComponentConfig } from '@puckeditor/core';
 import { createColorField, definePageBuilderComponent } from '@endora-commerce/page-builder-core';
 import { useBlockRenderEnvironment } from '@endora-commerce/page-builder-core/contributions';
 import { createImageAssetField } from '@endora-commerce/page-builder-admin';
 import { fetchAssetDetail } from '@endora-commerce/admin-kit/components';
-import { getBundles, resolve, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { Bundle } from '@endora-commerce/admin-kit/i18n';
+import { useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
-import {
-  LANGUAGE_FALLBACK,
-  translationLanguageOf,
-  unitPriceFractionDigits,
-  type TranslationLanguage,
-} from '@endora-commerce/contracts';
+import { unitPriceFractionDigits } from '@endora-commerce/contracts';
 
 /**
  * Dedicated Puck config for invoice PDF templates (feature 047, US6). Kept in
@@ -98,67 +92,14 @@ const sampleInvoice = {
  * The edited tree's language is the render environment the document-template
  * editor provides around its canvas (`useBlockRenderEnvironment`), read as its
  * primary subtag (`de-DE` → `de`), so any enabled translation language counts
- * (issue #2557), as it does for the PDF's own labels. When it is the
- * administrator's language, or English, the loaded bundles already hold it;
- * otherwise that language's bundle is fetched once per session. Until it
- * arrives, when it cannot be read, and for a key it lacks, English stands in.
+ * (issue #2557), as it does for the PDF's own labels. `useTranslationIn`
+ * fetches that language's bundle once per session when the loaded bundles do
+ * not hold it; until it arrives, when it cannot be read, and for a key it
+ * lacks, English stands in.
  */
-const treeBundles = new Map<TranslationLanguage, Promise<Bundle>>();
-
-function treeBundle(language: TranslationLanguage): Promise<Bundle> {
-  let pending = treeBundles.get(language);
-  if (!pending) {
-    pending = getBundles(language).then((response) => response.bundles);
-    // A failed read is not remembered, so the next canvas tries again.
-    pending.catch(() => treeBundles.delete(language));
-    treeBundles.set(language, pending);
-  }
-  return pending;
-}
-
-type TreeLabel = (key: string, params?: Record<string, string | number>) => string;
-
-function useTreeLabels(): TreeLabel {
+function useTreeLabels(): (key: string, params?: Record<string, string | number>) => string {
   const { language: treeLanguage } = useBlockRenderEnvironment();
-  const target = translationLanguageOf(treeLanguage) ?? LANGUAGE_FALLBACK;
-  const { language: admin, bundle, fallbackBundle, t } = useTranslationContext();
-  const english = admin === 'en' ? bundle : fallbackBundle;
-  const held = target === admin ? bundle : target === 'en' ? english : undefined;
-  const [fetched, setFetched] = useState<{ language: TranslationLanguage; bundle: Bundle } | null>(null);
-  useEffect(() => {
-    if (held) return undefined;
-    let live = true;
-    treeBundle(target).then(
-      (loaded) => {
-        if (live) setFetched({ language: target, bundle: loaded });
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [held, target]);
-  const own = held ?? (fetched?.language === target ? fetched.bundle : undefined);
-  // The tree's bundle, or English while it is loading or could not be read.
-  const reading = own
-    ? { language: target, bundle: own }
-    : english
-      ? { language: LANGUAGE_FALLBACK, bundle: english }
-      : null;
-  return (key, params) => {
-    if (reading) {
-      const result = resolve({
-        scope: 'invoices',
-        key,
-        language: reading.language,
-        bundle: reading.bundle,
-        ...(english ? { fallbackBundle: english } : {}),
-        ...(params ? { params } : {}),
-      });
-      if (result.outcome !== 'placeholder') return result.value;
-    }
-    return t('invoices', key, params);
-  };
+  return useTranslationIn('invoices', treeLanguage);
 }
 
 /** The operator's label when it has text, as `sections.ts`'s `str` reads one; else `fallback`. */

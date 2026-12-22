@@ -49,6 +49,11 @@
   "actions.openComparisons.label": "Porównania",
   "actions.openComparisons.description": "Audyt porównań",
   "documentTypes.comparison.label": "Porównanie produktów",
+  "pdf.title": "Porównanie produktów",
+  "pdf.removedProduct": "(usunięty produkt)",
+  "pdf.mode.all": "Tryb: Wszystkie atrybuty",
+  "pdf.mode.common": "Tryb: Tylko wspólne atrybuty",
+  "pdf.mode.differences": "Tryb: Tylko różnice",
   "documentTypes.comparison.description": "PDF pobierany przez kupującego przyciskiem PDF na stronie porównania w sklepie.",
   "documentTypes.comparison.variables.productCount": "Liczba produktów",
   "documentTypes.comparison.variables.channelName": "Nazwa kanału sprzedaży",
@@ -69,5 +74,9 @@
   "settingLabels.compare.max_products.name": "Maksymalna liczba produktów w porównaniu",
   "settingLabels.compare.max_products.description": "Najwięcej produktów, które klient może umieścić w jednym porównaniu (1–16). Domyślnie 4.",
   "module.name": "Porównywarka produktów",
-  "module.description": "Porównywanie produktów przez klientów, z linkami do udostępniania i eksportem do PDF."
+  "module.description": "Porównywanie produktów przez klientów, z linkami do udostępniania i eksportem do PDF.",
+  "documentSample.productName": "Przykładowy produkt {number}",
+  "documentSample.attribute.colour": "Kolor",
+  "documentSample.attribute.weight": "Waga",
+  "documentSample.attribute.warranty": "Gwarancja"
 }

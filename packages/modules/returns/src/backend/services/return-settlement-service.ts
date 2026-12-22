@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, compareDecimals, isUuidShape, returnCaseOrderLockKey, roundHalfUp } from '@endora-commerce/contracts';
 import type {
+  CorrectiveInvoiceBasis,
   CorrectiveInvoiceInput,
   CorrectiveInvoicePort,
   CreditTopupPort,
@@ -19,7 +20,10 @@ import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
-import { approvedAmount, carriedDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
+import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
+import { buildCorrectionInput } from './correction-input.js';
+import { withheldAmount } from '../domain/deduction-split.js';
+import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
@@ -33,6 +37,7 @@ import {
 } from '../domain/consumer-withdrawal.js';
 import type { PreparedReturnTransition, ReturnTransitionService } from './return-transition-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
+import type { VatInvoiceIssuer } from './order-invoiced.js';
 
 /** How long a settlement waits for another settlement of the same order. */
 const SETTLEMENT_LOCK_TIMEOUT = '15s';
@@ -47,6 +52,20 @@ export interface ReturnSettlementServiceDeps {
   paymentRefund: PaymentRefundPort;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
+  /**
+   * Whether the order still waits for its first VAT invoice, through
+   * `invoices`' published reader (issue #2754): a complaint settled with money
+   * before it must have its correction, so `createCorrectiveInvoice: false` is
+   * ignored for it. `false` while `invoices` is off.
+   */
+  awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
+  /**
+   * Who issued the order's VAT invoice, through the same published reader
+   * (issues #2787, #2819): after one the platform issued, every settlement
+   * with money must have its correction, and `createCorrectiveInvoice: false`
+   * is refused. `elsewhere` while `invoices` is off.
+   */
+  vatInvoiceIssuer: (orderId: string) => Promise<VatInvoiceIssuer>;
   /**
    * `orders`' return context (a hard manifest dependency): the order facts the
    * default refund is recomputed from at settlement (issue #875), and the
@@ -154,6 +173,18 @@ export function creditTopupOrganizationId(
 export class ReturnSettlementService {
   constructor(private readonly deps: ReturnSettlementServiceDeps) {}
 
+  /**
+   * Issue #2787 — the lines of an open case on which an amount is withheld
+   * below the effective default, read as the prefill maps the stored approved
+   * amounts. A refused parcel may not carry one (`ReturnDeliveryRefusedService`).
+   */
+  async withheldItemIds(id: string): Promise<string[]> {
+    const prefill = await this.getPrefill(id);
+    return prefill.items
+      .filter((it) => compareDecimals(withheldAmount(it.defaultRefundAmount, it.approvedRefundAmount), 0) > 0)
+      .map((it) => it.returnCaseItemId);
+  }
+
   async getPrefill(id: string): Promise<SettlementPrefill> {
     const em = this.deps.emFactory();
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
@@ -180,6 +211,11 @@ export class ReturnSettlementService {
       defaultResolution: defaultResolution(),
       consentRequiredFor: consentRequiredFor(consentStateOf(rc)),
       defaultRefundPaymentMethodId: order?.paymentMethodId ?? null,
+      // Issue #2754 — on an open case: whether the form may switch the
+      // correction off, and why (issue #2819). Not after a VAT invoice the
+      // platform issued, nor before the order's first VAT invoice, which its
+      // correction follows, mandatorily.
+      ...(rc.resolutionType == null ? await this.#correctionRule(rc) : {}),
       items: items.map((it) => {
         const d = defaults?.get(it.id);
         if (!d) {
@@ -202,6 +238,35 @@ export class ReturnSettlementService {
         };
       }),
     };
+  }
+
+  /**
+   * Issues #2754, #2787, #2819 — whether a case settled with money must have
+   * its correction, and on what basis.
+   *
+   * - After a VAT invoice the platform issued (owner's ruling on #2819): a
+   *   settlement with money lowers that invoice's value, and art. 106j(1) of
+   *   the Polish VAT Act requires its correction — a return, a complaint's price
+   *   reduction and a refused parcel's goods never delivered (#2787) alike.
+   * - Before the order's first VAT invoice (#2754, #2787): that invoice
+   *   documents the sale at full value, from the delivery, and the correction
+   *   follows it. A refused parcel excepted: its goods stay off that invoice
+   *   and nothing corrects them.
+   * - After a VAT invoice issued elsewhere — an ERP import, or anything while
+   *   `invoices` is off: the choice is the operator's, and the correction is
+   *   issued where that invoice was.
+   */
+  async #correctionRule(
+    rc: ReturnCase,
+  ): Promise<{ correctiveInvoiceRequired: boolean; correctiveInvoiceBasis?: CorrectiveInvoiceBasis }> {
+    if (rc.orderId == null) return { correctiveInvoiceRequired: false };
+    const issuer = await this.deps.vatInvoiceIssuer(rc.orderId);
+    if (issuer === 'platform') return { correctiveInvoiceRequired: true, correctiveInvoiceBasis: 'platform_invoice' };
+    if (issuer === 'elsewhere') return { correctiveInvoiceRequired: false, correctiveInvoiceBasis: 'issued_elsewhere' };
+    if (rc.deliveryRefused === true || !(await this.deps.awaitingFirstInvoice(rc.orderId))) {
+      return { correctiveInvoiceRequired: false };
+    }
+    return { correctiveInvoiceRequired: true, correctiveInvoiceBasis: 'awaiting_first_invoice' };
   }
 
   /**
@@ -451,6 +516,13 @@ export class ReturnSettlementService {
       approvedByItemId.set(it.id, Number(outcome.approved));
     }
     const approvedOf = (it: ReturnCaseItem): number => approvedByItemId.get(it.id)!;
+    // Coordinator's ruling on PR 2 (issue #2787) — a refused parcel was never
+    // delivered: nothing may be withheld on it as a fee with VAT until a
+    // deduction can be declared as damages (PR 3). Refused before any money moves.
+    if (rc.deliveryRefused === true && (input.resolutionType === 'refund' || input.resolutionType === 'credit')) {
+      const withheld = items.find((it) => compareDecimals(withheldAmount(defaultOf(it).effective, approvedOf(it)), 0) > 0);
+      if (withheld) throw withheldOnRefusedParcel(withheld.id);
+    }
     // Issue #876 — the order's delivery cost and payment surcharge, recomputed
     // under the lock from the cases settled by now: only a consumer's
     // withdrawal that completes the order has a cap above 0, and within the
@@ -516,59 +588,53 @@ export class ReturnSettlementService {
     // The correction this settlement will ask for, built once and validated
     // **before** any money moves (issue #417, review of PR #423): a correction
     // that cannot be made must never follow a refund that was.
-    const wantsCorrection = movesMoney && (input.createCorrectiveInvoice ?? true);
-    // A complaint settled with money is a price reduction of goods the buyer
-    // keeps (issue #885, product-owner ruling of 2026-11-07): it credits no
-    // quantity and carries no discount, because the discount stays with the
-    // kept goods. A complaint resolved by replacement or repair moves no money
-    // and asks for no correction.
-    const priceReduction = rc.kind === 'complaint';
-    const correctionInput: CorrectiveInvoiceInput = {
-      orderId: orderIdOf(rc),
-      lines: items.map((it) => {
-        // The approved amount for this settlement, which is not on the row
-        // yet: the rows are written in step 4.
-        const amount = approvedOf(it);
-        const line = {
-          // The order item is what ties this credit to the invoice line it
-          // corrects, so the correction can mirror that line's VAT rate.
-          orderItemId: orderItemIdOf(it),
-          productName: it.productName,
-          quantity: it.quantity,
-          amount,
-        };
-        if (priceReduction) return { ...line, basis: 'price_reduction' as const };
-        // Against the effective default: a return approved at it carries its
-        // full default discount, because the goods leave and their share of
-        // the discount leaves with them (the #885 amendment, section 4).
-        const d = defaultOf(it);
-        const discount = carriedDiscount(d.discount, d.effective, amount);
-        return {
-          ...line,
-          basis: 'returned_goods' as const,
-          // The order-level discount this amount carries (issue #417).
-          ...(compareDecimals(discount, 0) > 0 ? { discount: Number(discount) } : {}),
-        };
-      }),
+    // A case settled before the order's first VAT invoice has its correction
+    // whatever the caller asked (issues #2754, #2787): it is mandatory. After a
+    // VAT invoice the platform issued it is mandatory too, and an opt-out is
+    // refused rather than ignored (issue #2819): the caller asked for something
+    // the law does not allow, and must know it was not done.
+    const rule = movesMoney ? await this.#correctionRule(rc) : null;
+    if (rule?.correctiveInvoiceBasis === 'platform_invoice' && input.createCorrectiveInvoice === false) {
+      throw correctiveInvoiceRequired();
+    }
+    const wantsCorrection =
+      movesMoney && ((input.createCorrectiveInvoice ?? true) || rule?.correctiveInvoiceRequired === true);
+    // The settlement's moment: the case is resolved at it, and a complaint's
+    // price reduction is agreed at it (issue #2754), which its correction names.
+    const resolvedAt = new Date();
+    // One builder for every correction a case asks for (issue #2754): this
+    // settlement's, and the one issued straight after the order's first VAT
+    // invoice for a complaint settled before it.
+    const correctionInput: CorrectiveInvoiceInput = buildCorrectionInput({
+      rc: {
+        id: rc.id,
+        kind: rc.kind,
+        orderId: orderIdOf(rc),
+        currency: rc.currency,
+        rmaNumber: rc.rmaNumber ?? null,
+        deliveryRefused: rc.deliveryRefused === true,
+      },
+      // The approved amount for this settlement, which is not on the row yet:
+      // the rows are written in step 4. A returned line carries back its
+      // whole recomputed default discount, whatever was approved (issue
+      // #1365): the figure the read port reports for the line once stored as
+      // `defaultDiscountAmount` below.
+      lines: items.map((it) => ({
+        orderItemId: orderItemIdOf(it),
+        productName: it.productName,
+        quantity: it.quantity,
+        amount: approvedOf(it),
+        discount: returnedLineDiscount(defaultOf(it).discount),
+        // Issue #2787 — what the operator withheld below the effective default,
+        // named on a return line as a fee; the ceiling's cut is not one.
+        withheld: withheldAmount(defaultOf(it).effective, approvedOf(it)),
+      })),
       total,
-      currency: rc.currency,
-      // One correction per return case, however often the settlement is
-      // retried. Not per order: a second partial return against the same
-      // order is a different case and gets its own document.
-      idempotencyKey: rc.id,
-      // The case a price-reduction line names (issue #885).
-      ...(priceReduction && rc.rmaNumber ? { caseReference: rc.rmaNumber } : {}),
-      // Issue #876 — the charges a consumer's completing withdrawal refunds,
-      // credited on the invoice's delivery and surcharge lines.
-      ...(compareDecimals(deliveryRefund, 0) > 0 || compareDecimals(surchargeRefund, 0) > 0
-        ? {
-            charges: {
-              ...(compareDecimals(deliveryRefund, 0) > 0 ? { delivery: Number(deliveryRefund) } : {}),
-              ...(compareDecimals(surchargeRefund, 0) > 0 ? { surcharge: Number(surchargeRefund) } : {}),
-            },
-          }
-        : {}),
-    };
+      deliveryRefund,
+      surchargeRefund,
+      agreedAt: resolvedAt,
+      timeZone: await this.deps.resolveTimeZone(rc.salesChannelId),
+    });
     if (wantsCorrection) await this.deps.correctiveInvoice.validateCorrection(correctionInput);
 
     // Step 2 — every external effect, money first, then the document. A refusal
@@ -675,7 +741,13 @@ export class ReturnSettlementService {
             number: correction.number,
           };
         } else {
-          refundFields.correctiveInvoiceOutcome = 'not_due';
+          // Issues #2754, #2787 — the first VAT invoice is issued at full
+          // value, from the delivery, and the correction of a complaint's price
+          // reduction or of a return's goods follows that invoice. A parcel
+          // refused and never delivered is the exception (accountant's ruling
+          // of 2026-12-20): no tax point, so its goods stay off that invoice and
+          // nothing is ever due for them.
+          refundFields.correctiveInvoiceOutcome = rc.deliveryRefused === true ? 'not_due' : 'awaiting_invoice';
           result.correctiveInvoiceId = null;
           result.correctiveInvoice = { issued: false, reason: correction.reason };
         }
@@ -700,7 +772,7 @@ export class ReturnSettlementService {
           target.approvedDeliveryRefund = deliveryRefund;
           target.defaultSurchargeRefund = charges.surcharge.default;
           target.approvedSurchargeRefund = surchargeRefund;
-          target.resolvedAt = new Date();
+          target.resolvedAt = resolvedAt;
 
           for (const it of await tx.find(ReturnCaseItem, { returnCaseId: id })) {
             const approved = approvedByItemId.get(it.id);
@@ -924,5 +996,21 @@ function unavailableOffPlatform(resolution: string): HttpError {
       ? 'Only a case without a platform order is settled outside the platform.'
       : 'A case without a platform order is settled by repair, replacement or outside the platform.',
     { resolution },
+  );
+}
+
+/**
+ * Issue #2819 (owner's ruling, 2026-12-22) — a settlement with money that opts
+ * out of the correction after a VAT invoice the platform issued: the invoice's
+ * value goes down, so its correction is required (art. 106j(1) of the Polish
+ * VAT Act). Refused before any money moves; the operator settles again with
+ * the correction.
+ */
+export function correctiveInvoiceRequired(): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.VALIDATION_FAILED,
+    'The order has a VAT invoice issued by the platform: a settlement that lowers its value must issue a corrective invoice, so createCorrectiveInvoice cannot be false.',
+    { code: 'corrective_invoice_required' },
   );
 }

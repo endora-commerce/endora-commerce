@@ -253,12 +253,14 @@ export async function registerComparisonsPublicRoutes(
       const comparison = await comparisonService.getForOwner(owner);
       if (!comparison) throw notFoundComparison();
       const channel = getResolvedChannel(request);
+      const placeholderIndices: number[] = [];
       const view = await comparisonService.buildOwnerView(
         comparison,
         channel.id,
         await buyerViewerOf(request),
         // Owner decision CMP-1 = A — `/me` is the owner's own comparison.
         'owner',
+        (index) => placeholderIndices.push(index),
       );
       if (view.products.length === 0) {
         throw new HttpError(
@@ -269,11 +271,12 @@ export async function registerComparisonsPublicRoutes(
       }
       const { hideEmptyRows } = pdfQuerySchema.parse(request.query ?? {});
       const templates = deps.documentTemplates;
+      // The export's language, for both layouts (issue #2605: the fixed one too).
+      const language = pickExportLanguage(request.headers['accept-language'], channel);
       let bytes: Buffer | Uint8Array;
       if (templates && deps.documentContext && templates.isPresent()) {
         // The template path (FR-030). Presence is asked before the port is
         // resolved, and the only `catch` re-throws a switched-off module first.
-        const language = pickExportLanguage(request.headers['accept-language'], channel);
         const context = deps.documentContext;
         const customer = customerActor(request);
         const account = customer ? await context.customerAccounts.findById(customer.customerAccountId) : null;
@@ -305,7 +308,7 @@ export async function registerComparisonsPublicRoutes(
         }
       } else {
         try {
-          bytes = await pdfRenderer.render(view);
+          bytes = await pdfRenderer.render(view, { language, channelId: channel.id, placeholderIndices });
         } catch {
           throw new HttpError(
             503,
@@ -313,6 +316,7 @@ export async function registerComparisonsPublicRoutes(
             'PDF generation failed.',
           );
         }
+        reply.header('content-language', language);
       }
       const shortToken = comparison.shareToken.slice(0, 8);
       reply.header('content-type', 'application/pdf');

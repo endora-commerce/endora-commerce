@@ -1,7 +1,8 @@
-import type {
-  AdminSearchFieldDescriptor,
-  AdminSearchProvider,
-  AdminSearchProviderQuery,
+import {
+  pickLocalized,
+  type AdminSearchFieldDescriptor,
+  type AdminSearchProvider,
+  type AdminSearchProviderQuery,
 } from '@endora-commerce/contracts';
 
 /**
@@ -76,7 +77,9 @@ export function createOrderAdminSearchProvider(deps: OrderAdminSearchProviderDep
             .join(' · '),
           status: {
             code: row.status,
-            label: row.statusName[query.language] ?? row.statusName['en'] ?? row.status,
+            // Issue #2602 — any admin language: the exact tag, the same primary
+            // language, English, any stored name, then the code.
+            label: pickLocalized(row.statusName, query.language) || row.status,
           },
           targetRoute: `/orders/${row.id}`,
         })),

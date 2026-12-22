@@ -44,6 +44,14 @@ import { manifest } from '../../../../packages/modules/quote_requests/src/manife
  */
 
 const HOOK_MODULE = 'acme_routing';
+/**
+ * PR #2717 review — a hook module whose id is not a valid caller code: it
+ * starts with `_` and is longer than 64 characters. Its `assign` records the
+ * id mapped to a code the Command Bus admits, rather than a 422 that rolls the
+ * buyer's submission back.
+ */
+const INTERNAL_HOOK_MODULE = `_acme_internal_${'routing_'.repeat(8)}`;
+const INTERNAL_HOOK_CALLER_SOURCE = INTERNAL_HOOK_MODULE.slice(1, 65);
 /** The hook module's own veto code, as a deployment's module would declare it. */
 const ACME = defineModuleErrorCodes(['ACME_ROUTING_REFUSED']);
 const REFUSED = ACME.ACME_ROUTING_REFUSED;
@@ -63,6 +71,8 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
 
   /** What the hook does on the next submission, and whether its module is on. */
   let behaviour: (data: QuoteRequestCreateHookData) => Promise<void> = async () => undefined;
+  /** What the internal hook module does on the next submission. */
+  let internalBehaviour: (data: QuoteRequestCreateHookData) => Promise<void> = async () => undefined;
   let hookModulePresent = true;
   const seen: Array<Omit<QuoteRequestCreateHookData, 'assign'>> = [];
   /** What the hook does on the next *Submit again*, and what it was handed. */
@@ -125,7 +135,8 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     org = await seedNotificationOrganization(h, '1906');
     const registry = sealedCommandHookRegistry({
       hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'quote_requests', ...declaration })),
-      moduleDependencies: { [HOOK_MODULE]: ['quote_requests'] },
+      moduleDependencies: { [HOOK_MODULE]: ['quote_requests'], [INTERNAL_HOOK_MODULE]: ['quote_requests'] },
+      commandHookOrder: { [QR.create.action]: [HOOK_MODULE, INTERNAL_HOOK_MODULE] },
       hooks: [
         {
           moduleId: HOOK_MODULE,
@@ -148,6 +159,19 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
                 const { assign: _assign, ...ids } = data;
                 resubmitted.push(ids);
                 await resubmitBehaviour(data);
+              },
+            },
+          ],
+        },
+        {
+          moduleId: INTERNAL_HOOK_MODULE,
+          entries: [
+            {
+              id: 'route-internally',
+              on: QR.create,
+              phase: 'beforeCommit',
+              handler: async ({ data }) => {
+                await internalBehaviour(data);
               },
             },
           ],
@@ -175,6 +199,7 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
 
   beforeEach(() => {
     behaviour = async () => undefined;
+    internalBehaviour = async () => undefined;
     resubmitBehaviour = async () => undefined;
     hookModulePresent = true;
     seen.length = 0;
@@ -207,9 +232,9 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     expect(stored!.assigned_admin_user_id).toBe(TEST_ADMIN_ID);
 
     const entries = await auditOf(rfq.id);
-    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID, source: HOOK_MODULE }],
-      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }],
+    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID }, HOOK_MODULE],
+      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }, null],
     ]);
     // The buyer is the actor of both: the hook acted inside their write.
     for (const entry of entries) {
@@ -229,6 +254,25 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     expect(announced.filter((id) => id === rfq.id)).toHaveLength(1);
   });
 
+  it('a hook module whose id is no valid caller code assigns all the same, recorded under the id mapped to one', async () => {
+    expect(INTERNAL_HOOK_CALLER_SOURCE).toHaveLength(64);
+    internalBehaviour = (data) => data.assign(TEST_ADMIN_ID);
+    const res = await submit(`2717-internal-${randomUUID()}`);
+    expect(res.statusCode, res.body).toBe(201);
+    const rfq = (res.json() as { data: { id: string } }).data;
+
+    const [stored] = await sql<{ assigned_admin_user_id: string | null }>(
+      `select "assigned_admin_user_id" from "quote_requests" where "id" = ?`,
+      [rfq.id],
+    );
+    expect(stored!.assigned_admin_user_id).toBe(TEST_ADMIN_ID);
+    const entries = await auditOf(rfq.id);
+    expect(entries.map((entry) => [entry.action, entry.callerSource ?? null])).toEqual([
+      ['quote_request.assign', INTERNAL_HOOK_CALLER_SOURCE],
+      ['quote_request.create', null],
+    ]);
+  });
+
   it('without an assignment the operator side is the representative alone, as before', async () => {
     const res = await submit(`1906-none-${randomUUID()}`);
     expect(res.statusCode, res.body).toBe(201);
@@ -237,8 +281,8 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     expect(await operatorRecipients(rfq.id)).toEqual([`admin_email:${org.rep.id}`, `admin_in_app:${org.rep.id}`]);
     // The entry the hand audit recorded, byte for byte, with the buyer as its actor.
     const entries = await auditOf(rfq.id);
-    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }],
+    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }, null],
     ]);
     expect(entries[0]!.actorCustomerAccountId).toBe(org.requester.id);
     expect(announced.filter((id) => id === rfq.id)).toHaveLength(1);
@@ -330,9 +374,9 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
         }),
       ]);
       const entries = await auditOf(rfq.id);
-      expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-        ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID, source: HOOK_MODULE }],
-        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId }],
+      expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+        ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID }, HOOK_MODULE],
+        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId }, null],
       ]);
       for (const entry of entries) expect(entry.actorCustomerAccountId).toBe(org.requester.id);
       expect(await operatorRecipients(rfq.id)).toEqual(

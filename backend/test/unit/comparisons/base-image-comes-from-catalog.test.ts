@@ -120,6 +120,7 @@ const catalogProducts = {
   findPackagingUnitInProduct: async () => null,
   listPackagingUnitsByProductIds: async () => [],
   listLinksBySourceIds: async () => [],
+  listAccessoryLinksBySourceIds: async () => [],
   listValueOverridesByProductIds: async () => [],
 } as unknown as CatalogProductReadPort;
 

@@ -10,6 +10,7 @@ import {
   // needs one the class body cannot shadow.
   slugify as slugifyText,
   type AdminAttributeUsage,
+  type AdminProductAttributeFilters,
   type CatalogAdminAuditContext,
   type CreateAttributeRequest,
   type CreateProductRequest,
@@ -112,7 +113,21 @@ export interface AdminProductListQuery {
   salesChannelId?: string;
   /** Issue #1624 — the Inventory list's *Low stock* / *Out of stock*. */
   stock?: ProductStockFilter;
+  /**
+   * Spec 208 (R-8) — `filter[attr.<key>]`, product- and variant-level (`admin-list-attribute-filter.ts`).
+   * It narrows the page, its total and `resolveProductIds`; the tab badges ignore it, as every other filter.
+   */
+  attributeFilters?: AdminProductAttributeFilters;
 }
+
+/** Spec 208 (S8) — the bound of the list and total statements while an attribute filter is asked. */
+const ATTRIBUTE_FILTER_STATEMENT_TIMEOUT = '5s';
+
+const hasAttributeFilters = (options: AdminProductListQuery): boolean => (options.attributeFilters?.length ?? 0) > 0;
+
+/** PostgreSQL's `query_canceled`, which a reached `statement_timeout` raises; MikroORM copies `code` onto its exception. */
+const isStatementTimeout = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '57014';
 
 /**
  * A PostgreSQL array literal of uuids, bound as **one** parameter
@@ -178,14 +193,16 @@ import {
   type ProductVisibilityClause,
 } from './admin-product-visibility.js';
 import type { SqlFragment } from '@endora-commerce/contracts';
+import { ATTRIBUTE_FILTER_VARIANT_ID, attributeFilterClause } from './admin-list-attribute-filter.js';
 import {
   assertVirtualDownloadFields,
   ProductTypeValidationError,
 } from './product-type-validations.js';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { Command, CommandBus, CommandEvent } from '@endora-commerce/platform/commands';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { withCallerOptions, type CallerOptions } from '@endora-commerce/platform/commands';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
   PRODUCT_BULK_UPDATE_RESTORE_ACTION,
@@ -414,6 +431,11 @@ export class CatalogAdminService {
      * built without it refuses ({@link requireVisibility}), never widens.
      */
     private readonly visibility?: CatalogAdminProductVisibility,
+    /**
+     * Spec 208 (review, fix round 1) — where an attribute filter that reached its statement timeout is
+     * logged in full before the caller is answered `400`. Optional so fixtures keep constructing the service.
+     */
+    private readonly log?: Pick<PlatformLogger, 'warn'>,
   ) {}
 
   /** Issue #1624 — whether the admin list can apply a stock filter right now. */
@@ -2086,20 +2108,24 @@ export class CatalogAdminService {
     const archivedMode = options.archived ?? 'exclude';
     const trimmedQ = options.q?.trim();
     const visible = this.#visibleProductsClause(scope, '"products"."id"');
-    if (visible === false) return { items: [], page, pageSize, total: 0, counts: { ...NO_PRODUCTS } };
+    if (visible === false) {
+      await this.#validateAttributeFilters(options);
+      return { items: [], page, pageSize, total: 0, counts: { ...NO_PRODUCTS } };
+    }
     const narrowed =
       Boolean(trimmedQ) ||
       Boolean(options.categorySlug?.trim()) ||
       options.categoryId !== undefined ||
       options.salesChannelId !== undefined ||
       options.stock !== undefined ||
+      hasAttributeFilters(options) ||
       visible !== null;
 
     let items: Product[];
     let total: number;
     if (narrowed) {
       // Text search and/or a narrowing filter: page by statement, then re-hydrate.
-      const filters = await this.#adminListFilters(em, options, visible);
+      const filters = await this.#adminListFilters(em, scope, options, visible);
       if (!filters) {
         return { items: [], page, pageSize, total: 0, counts: await this.#productListCounts(em, visible) };
       }
@@ -2113,26 +2139,31 @@ export class CatalogAdminService {
         options.categoryId === undefined &&
         options.salesChannelId === undefined &&
         options.stock === undefined &&
-        options.type === undefined;
+        options.type === undefined &&
+        // Spec 208 — the badges ignore the attribute filter, so its total is never theirs.
+        !hasAttributeFilters(options);
       const badgeRows = visibilityOnly ? await this.#productListCountRows(em, visible) : null;
+      total = badgeRows
+        ? badgeRows
+            .filter((r) => (!options.status || r.status === options.status) && (archivedMode === 'include' || r.archived === (archivedMode === 'only')))
+            .reduce((sum, r) => sum + (Number(r.count) || 0), 0)
+        : 0;
       // Both pages run through `em.execute`, so a caller inside a transaction
       // is shown the rows that transaction has written (issue #207).
-      if (badgeRows) {
-        total = badgeRows
-          .filter((r) => (!options.status || r.status === options.status) && (archivedMode === 'include' || r.archived === (archivedMode === 'only')))
-          .reduce((sum, r) => sum + (Number(r.count) || 0), 0);
-      } else {
-        const totalRows = await em.execute<Array<{ count: string | number }>>(
-          `select count(*) as "count" from "products" where ${filters.sql}`,
-          [...filters.params],
-        );
-        total = Number(totalRows[0]?.count ?? 0);
-      }
-      const idRows = await em.execute<Array<{ id: string }>>(
-        `select "id" from "products" where ${filters.sql}
-          order by "created_at" desc, "id" desc limit ? offset ?`,
-        [...filters.params, pageSize, page * pageSize],
-      );
+      const { counted, idRows } = await this.#boundedWhenAttributeFiltered(em, options, async (sem) => ({
+        counted: badgeRows
+          ? null
+          : await sem.execute<Array<{ count: string | number }>>(
+              `select count(*) as "count" from "products" where ${filters.sql}`,
+              [...filters.params],
+            ),
+        idRows: await sem.execute<Array<{ id: string }>>(
+          `select "id" from "products" where ${filters.sql}
+            order by "created_at" desc, "id" desc limit ? offset ?`,
+          [...filters.params, pageSize, page * pageSize],
+        ),
+      }));
+      if (counted) total = Number(counted[0]?.count ?? 0);
       const ids = idRows.map((r) => r.id);
       if (ids.length === 0) {
         items = [];
@@ -2213,6 +2244,15 @@ export class CatalogAdminService {
   }
 
   /**
+   * Spec 208 (review, fix round 1) — the attribute filter checked on its own, for a scope that sees no
+   * product: the same `400` anyone else gets for the same filter, and nothing read about products (every
+   * variant counts as hidden, so no clause is built over them).
+   */
+  async #validateAttributeFilters(options: AdminProductListQuery): Promise<void> {
+    await attributeFilterClause(options.attributeFilters, () => this.#requireAttributeRead().listAll(), () => false);
+  }
+
+  /**
    * The admin list's filters as one clause, shared by {@link listProducts} and
    * {@link resolveProductIds} so "select all matching" resolves exactly the rows
    * the list shows (issue #1624 — the selection once ignored the category).
@@ -2231,11 +2271,25 @@ export class CatalogAdminService {
    */
   async #adminListFilters(
     em: EntityManager,
+    scope: AdminProductReadScope,
     options: AdminProductListQuery,
     visible: SqlFragment | null,
   ): Promise<{ readonly sql: string; readonly params: readonly unknown[] } | null> {
     const archivedMode = options.archived ?? 'exclude';
     const trimmedQ = options.q?.trim();
+
+    // Spec 208 (R-8) — validated before anything else is read: a refused key answers 400 whatever the rest.
+    const attributeClause = await attributeFilterClause(
+      options.attributeFilters,
+      () => this.#requireAttributeRead().listAll(),
+      () => {
+        const visibility = requireVisibility(this.visibility, scope);
+        return visibility
+          ? predicateClause(visibility.variantPredicate(scope, { variantId: ATTRIBUTE_FILTER_VARIANT_ID }))
+          : null;
+      },
+    );
+    if (attributeClause === false) return null;
 
     let categoryProductIds: Set<string> | null = null;
     const categorySlug = options.categorySlug?.trim();
@@ -2306,6 +2360,10 @@ export class CatalogAdminService {
       where.push('(LOWER("sku") LIKE ? or LOWER("slug") LIKE ? or LOWER("name"::text) LIKE ?)');
       params.push(needle, needle, needle);
     }
+    if (attributeClause) {
+      where.push(attributeClause.sql);
+      params.push(...attributeClause.params);
+    }
     // Spec 202 — inside the statement, so the page is cut after visibility narrows it (FR-031).
     if (visible) {
       where.push(visible.sql);
@@ -2351,33 +2409,77 @@ export class CatalogAdminService {
     const maxSelectionSize = Number(process.env['CATALOG_MAX_RESOLVE_IDS'] ?? 10_000);
     const em = this.emFactory();
     const visible = this.#visibleProductsClause(scope, '"products"."id"');
-    if (visible === false) return { productIds: [], total: 0 };
-    const filters = await this.#adminListFilters(em, options, visible);
+    if (visible === false) {
+      await this.#validateAttributeFilters(options);
+      return { productIds: [], total: 0 };
+    }
+    const filters = await this.#adminListFilters(em, scope, options, visible);
     if (!filters) return { productIds: [], total: 0 };
 
-    // `em.execute` — see `listProducts` (issue #207).
-    const countRows = await em.execute<Array<{ count: string | number }>>(
-      `select count(*) as "count" from "products" where ${filters.sql}`,
-      [...filters.params],
-    );
-    const total = Number(countRows[0]?.count ?? 0);
+    return this.#boundedWhenAttributeFiltered(em, options, async (sem) => {
+      // `em.execute` — see `listProducts` (issue #207).
+      const countRows = await sem.execute<Array<{ count: string | number }>>(
+        `select count(*) as "count" from "products" where ${filters.sql}`,
+        [...filters.params],
+      );
+      const total = Number(countRows[0]?.count ?? 0);
 
-    if (total > maxSelectionSize) {
+      if (total > maxSelectionSize) {
+        throw new HttpError(
+          400,
+          ERROR_CODES.SELECTION_TOO_LARGE,
+          `Selection matches ${total} products; max ${maxSelectionSize}.`,
+          { total, maxSelectionSize },
+        );
+      }
+
+      const idRows = await sem.execute<Array<{ id: string }>>(
+        `select "id" from "products" where ${filters.sql} order by "created_at" desc`,
+        [...filters.params],
+      );
+
+      const productIds = idRows.map((r) => r.id);
+      return { productIds, total: productIds.length };
+    });
+  }
+
+  /**
+   * Spec 208 (S8) — while an attribute filter is asked, the list and total statements run under a
+   * statement timeout of {@link ATTRIBUTE_FILTER_STATEMENT_TIMEOUT}, inside a transaction of their own
+   * (a savepoint inside a caller's), so they still see what a caller's transaction wrote (issue #207).
+   * `set_config(…, true)` is local to that transaction; the previous value is put back after a success,
+   * and a failure rolls the setting back with the savepoint. Without an attribute filter nothing changes.
+   */
+  async #boundedWhenAttributeFiltered<T>(
+    em: EntityManager,
+    options: AdminProductListQuery,
+    run: (em: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    if (!hasAttributeFilters(options)) return run(em);
+    return em.transactional(async (tx) => {
+      const [current] = await tx.execute<Array<{ previous: string }>>(
+        `select current_setting('statement_timeout') as "previous"`,
+      );
+      await tx.execute(`select set_config('statement_timeout', ?, true)`, [ATTRIBUTE_FILTER_STATEMENT_TIMEOUT]);
+      const result = await run(tx);
+      await tx.execute(`select set_config('statement_timeout', ?, true)`, [current?.previous ?? '0']);
+      return result;
+    }).catch((error: unknown) => {
+      // Spec 208 (review, fix round 1) — the timeout above is the filter's own bound, so reaching it is
+      // an answer about the filter, not a server fault: `400 VALIDATION_FAILED`, asking to narrow it. Only
+      // SQLSTATE 57014 (`query_canceled`), and only here; the original error is logged in full.
+      if (!isStatementTimeout(error)) throw error;
+      this.log?.warn(
+        { err: error, attributeFilters: options.attributeFilters },
+        'catalog: the admin product list attribute filter reached its statement timeout',
+      );
       throw new HttpError(
         400,
-        ERROR_CODES.SELECTION_TOO_LARGE,
-        `Selection matches ${total} products; max ${maxSelectionSize}.`,
-        { total, maxSelectionSize },
+        ERROR_CODES.VALIDATION_FAILED,
+        'The attribute filter took too long to evaluate. Narrow it: add a search term, a category or fewer filter values.',
+        [{ path: 'filter', issue: 'attribute_filter_too_broad' }],
       );
-    }
-
-    const idRows = await em.execute<Array<{ id: string }>>(
-      `select "id" from "products" where ${filters.sql} order by "created_at" desc`,
-      [...filters.params],
-    );
-
-    const productIds = idRows.map((r) => r.id);
-    return { productIds, total: productIds.length };
+    });
   }
 
   async getProductById(id: string): Promise<Product> {

@@ -227,6 +227,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`VALIDATION_FAILED` with `details.code = \'correction_exceeds_charge_remaining\'`; the ' +
       'token is now the charge. The noun is the corrective invoice',
   },
+  INVOICE_CORRECTION_EMPTY: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2787 for a correction with no line and no charge, which would credit ' +
+      'nothing: the invoices boundary refuses it, whoever asks, so no empty corrective invoice ' +
+      'is issued. Before it, such a correction was issued empty. New with the code; no earlier answer.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:
@@ -1431,6 +1438,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'order holds its lock; retryable. It was `409 VALIDATION_FAILED` with `details.code` ' +
       '`settlement_in_progress`.',
   },
+  RETURN_CORRECTION_MANUAL_REQUIRED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2787 for the corrective invoice of a complaint the platform cannot issue: ' +
+      'the order was invoiced before 0.117.0 without the line a return took back, so the correction ' +
+      'is issued manually. New with the code; no earlier answer.',
+  },
+  RETURN_CORRECTION_NO_LINES: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2787 for the corrective invoice of a money case with no goods line and no ' +
+      'charge, which would credit nothing: no document is asked for and the refund stays failed. ' +
+      'Before it, such a case was issued an empty correction. New with the code; no earlier answer.',
+  },
   RETURN_REFUND_EXCEEDS_PAID: {
     to: 'returns',
     reason:
@@ -1593,6 +1614,46 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'accepted, rejected, withdrawn or expired — including the loser of two concurrent decisions. ' +
       'The request is `related_payers`\' own row. `VERSION_CONFLICT` is not reused: re-reading does ' +
       'not help, the request is closed.',
+  },
+  STAFF_ANNOUNCEMENT_INCOMPLETE: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (contracts/admin-api.md) for publishing a draft that ' +
+      'lacks a title, a body or an audience, or names a role that no longer exists; `details.fields` ' +
+      'carries a reason token per field. Raised by `assertPublishable` in the module\'s domain guards. ' +
+      '`VALIDATION_ERROR` is not reused: a draft may be incomplete, and only publishing refuses it.',
+  },
+  STAFF_ANNOUNCEMENT_NOT_DRAFT: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (FR-016, FR-018) for an update, a delete or a publish ' +
+      'of an announcement that is already published or withdrawn. The announcement is ' +
+      '`staff_announcements`\' own row; raised by `assertDraft`.',
+  },
+  STAFF_ANNOUNCEMENT_NOT_PUBLISHED: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (FR-017) for withdrawing a draft or an announcement ' +
+      'already withdrawn. Raised by `assertPublished`.',
+  },
+  STAFF_ANNOUNCEMENT_VERSION_CONFLICT: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (research R-14) for a write whose `expectedVersion` ' +
+      'is stale. Raised by `assertVersion`. The platform `VERSION_CONFLICT` is not reused so the ' +
+      'sentence can name the announcement and offer a reload.',
+  },
+  STAFF_ANNOUNCEMENT_WITHDRAWN: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` for a recipient acknowledging an announcement that ' +
+      'was withdrawn after their screen loaded. Raised by `assertAcknowledgeable`.',
+  },
+  STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED: {
+    to: 'staff_announcements',
+    reason:
+      'Minted by `specs/212-staff-announcements/` (FR-008) for acknowledging an announcement that does ' +
+      'not ask for an acknowledgement. Raised by `assertAcknowledgeable`.',
   },
   VISIBILITY_CATEGORY_IN_USE: {
     to: 'product_visibility_rules',
@@ -2816,6 +2877,172 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 193 WP-L1 (D-300.43) for an undo of an operator form layout operation already ' +
       'reverted — refused 409 by `custom_fields.form_layout.undo`, which records nothing, as the bulk ' +
       'edit\'s BULK_OPERATION_ALREADY_REVERTED does.',
+  },
+  URL_REDIRECT_RULE_NOT_FOUND: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: no ' +
+      'redirect rule with this id (a malformed id answers the same).',
+  },
+  URL_REDIRECT_SOURCE_INVALID: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'source is empty, `/`, not a path, too long, holds `.`/`..` segments or invalid encoding.',
+  },
+  URL_REDIRECT_SOURCE_PROTECTED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'source is a technical address or a reserved storefront area (`details.segment`).',
+  },
+  URL_REDIRECT_SOURCE_TAKEN: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: ' +
+      'another rule has the same channel, language, match type and normalised source ' +
+      '(`details.ruleId`).',
+  },
+  URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'source looks like a regular expression (`details.token`); patterns use `*` and `**` ' +
+      '(ruling OQ-2).',
+  },
+  URL_REDIRECT_PATTERN_INVALID: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: a ' +
+      'wildcard in the wrong place, more than eight wildcards, or no literal segment before the ' +
+      'first one.',
+  },
+  URL_REDIRECT_TARGET_INVALID: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: a ' +
+      'malformed target path or address, `$n` beyond the captures, or no target for a non-410 ' +
+      'rule.',
+  },
+  URL_REDIRECT_TARGET_OFFSITE: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: a ' +
+      'protocol-relative, backslash or non-https target, or a host that is not allowed ' +
+      '(`details.host`).',
+  },
+  URL_REDIRECT_TARGET_ENTITY_NOT_FOUND: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'entity type is not registered, or the entity does not exist.',
+  },
+  URL_REDIRECT_LOOP: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'rule would form a loop (`details.ruleIds` in cycle order).',
+  },
+  URL_REDIRECT_CHAIN: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'rule would form a chain (`details.chain`); resend with `flattenChains: true`.',
+  },
+  URL_REDIRECT_SHADOWS_LIVE_PAGE: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: an ' +
+      '"always" rule over a live address, unconfirmed; resend with `confirmShadowing: true`.',
+  },
+  URL_REDIRECT_LIMIT_REACHED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'channel holds the most rules it may (`details.limit`: `rules` or `patterns`).',
+  },
+  URL_REDIRECT_LANGUAGE_NOT_SERVED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'rule names a language its channel does not offer.',
+  },
+  URL_REDIRECT_VERSION_CONFLICT: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'rule changed since the caller read it (`expectedVersion`).',
+  },
+  URL_REDIRECT_SOURCE_CASE_VARIANT: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, owner ruling OD-2), ' +
+      'which did not exist when the prefix chain was deleted: on a case-insensitive channel the ' +
+      'rule covers, an enabled rule of the same scope differs from it only in case.',
+  },
+  URL_REDIRECT_CASE_VARIANTS_EXIST: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, owner ruling OD-2), ' +
+      'which did not exist when the prefix chain was deleted: case sensitivity cannot be turned ' +
+      'off on a channel whose rules differ only in case.',
+  },
+  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §2), which did not exist when the prefix chain was deleted: the ' +
+      'import was already undone, or its pre-state is no longer kept.',
+  },
+  URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, T082 ruling), which did ' +
+      'not exist when the prefix chain was deleted: a writer could not take url_redirects:rules ' +
+      'within its lock timeout while an import or its undo held it.',
+  },
+  URL_REDIRECT_TEST_HOST_NOT_ALLOWED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, contracts/admin-api.md ' +
+      '§5, T105), which did not exist when the prefix chain was deleted: the live tester was asked ' +
+      "to test against an origin that is neither the channel's own storefront nor an allowed host.",
+  },
+  URL_REDIRECT_TEST_LIMIT_REACHED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, contracts/admin-api.md ' +
+      '§5, T105), which did not exist when the prefix chain was deleted: a tester list over 10 000 ' +
+      'addresses, or a live run over the per-administrator or per-instance count.',
+  },
+  URL_REDIRECT_OPERATION_NOT_FOUND: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, contracts/admin-api.md ' +
+      '§2a, T123), which did not exist when the prefix chain was deleted: the undo of a bulk ' +
+      'deletion that does not exist or is past its 180 days.',
+  },
+  URL_REDIRECT_OPERATION_ALREADY_UNDONE: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, contracts/admin-api.md ' +
+      '§2a, T123), which did not exist when the prefix chain was deleted: the undo of a bulk ' +
+      'deletion whose every rule is already restored.',
   },
   FORM_NOT_FOUND: {
     to: 'forms',

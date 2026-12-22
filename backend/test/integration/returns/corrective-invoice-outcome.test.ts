@@ -8,7 +8,8 @@ import {
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
-import { Refund } from '../../helpers/package-entities.js';
+import { Invoice, Refund } from '../../helpers/package-entities.js';
+import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 /**
  * The corrective-invoice outcome survives a reload (D-92, issue #156).
@@ -33,14 +34,16 @@ describe('returns — the corrective-invoice outcome is persisted (D-92)', () =>
     await teardownBackendServer(h);
   });
 
-  async function receivedCase(): Promise<{ id: string; itemId: string; orderId: string }> {
+  async function receivedCase(
+    kind: 'return' | 'complaint' = 'return',
+  ): Promise<{ id: string; itemId: string; orderId: string }> {
     const { orderId, itemIds } = await seedReturnableOrder(h.em());
     const reasonId = await anyReasonId(h.em());
     const created = await h.app.inject({
       method: 'POST',
       url: '/api/v1/returns',
       cookies: CUSTOMER_COOKIE,
-      payload: { orderId, kind: 'return', lines: [{ orderItemId: itemIds[0], quantity: 1, reasonId }] },
+      payload: { orderId, kind, lines: [{ orderItemId: itemIds[0], quantity: 1, reasonId }] },
     });
     const detail = (created.json() as { data: { id: string; items: Array<{ id: string }> } }).data;
     await h.app.inject({
@@ -98,16 +101,50 @@ describe('returns — the corrective-invoice outcome is persisted (D-92)', () =>
       (await h.em().fork().findOneOrFail(Refund, { returnCaseId: id })).correctiveInvoiceOutcome,
     );
 
-  it('records `not_due` when the order was never invoiced', async () => {
+  // Issue #2787 — the first VAT invoice documents the sale as delivered, and a
+  // return settled before it is corrected straight after it: its correction
+  // waits for the invoice, and the operator cannot opt out of it. Until
+  // 0.117.0 a return's goods dropped off that invoice (#435), and it recorded
+  // `not_due`.
+  it('records `awaiting_invoice` for a return settled before the order was invoiced, whatever the opt-out', async () => {
     const { id, itemId } = await receivedCase();
-    await settleRefund(id, itemId, true);
+    await settleRefund(id, itemId, false);
 
-    expect(await persistedOutcome(id)).toBe('not_due');
-    expect(await reloadedOutcome(id)).toEqual({ outcome: 'not_due', invoiceId: null });
+    expect(await persistedOutcome(id)).toBe('awaiting_invoice');
+    expect(await reloadedOutcome(id)).toEqual({ outcome: 'awaiting_invoice', invoiceId: null });
   });
 
-  it('records `not_requested` when the operator declined the correction', async () => {
-    const { id, itemId } = await receivedCase();
+  // Issue #2754 — a complaint is a price reduction of goods the buyer keeps:
+  // the first VAT invoice is issued at full value and a correction follows it,
+  // so the complaint's correction is not "never due" but waits for the invoice.
+  it('records `awaiting_invoice` for a complaint settled before the order was invoiced', async () => {
+    const { id, itemId } = await receivedCase('complaint');
+    await settleRefund(id, itemId, true);
+
+    expect(await persistedOutcome(id)).toBe('awaiting_invoice');
+    expect(await reloadedOutcome(id)).toEqual({ outcome: 'awaiting_invoice', invoiceId: null });
+  });
+
+  // Issue #2819 — after a VAT invoice the platform issued the opt-out is
+  // refused; it stays for one issued elsewhere, here imported from an ERP.
+  it('records `not_requested` when the operator declined the correction after an invoice issued elsewhere', async () => {
+    const { id, itemId, orderId } = await receivedCase();
+    await withSystemScope('test: an ERP-imported VAT invoice', async () => {
+      const em = h.em().fork();
+      const externalId = randomUUID();
+      em.create(Invoice, {
+        orderId,
+        organizationId: TEST_ORGANIZATION_ID,
+        origin: 'erp_import',
+        externalDocumentRef: { system: 'test-erp', externalId, documentKind: 'invoice' },
+        kind: 'invoice',
+        number: `ERP/${externalId.slice(0, 8)}`,
+        currency: 'PLN',
+        total: '350.00',
+        status: 'ready',
+      });
+      await em.flush();
+    });
     await settleRefund(id, itemId, false);
 
     expect(await persistedOutcome(id)).toBe('not_requested');
@@ -115,10 +152,9 @@ describe('returns — the corrective-invoice outcome is persisted (D-92)', () =>
   });
 
   /**
-   * The counterpart the other two need: without it "always `not_due`" passes
-   * both of them. One issuance in this file, deliberately — the invoice number
-   * counter is per (channel, kind, year) while `invoices.number` is globally
-   * unique, so two orders on two fresh channels both draw sequence 1.
+   * The counterpart the others need: without it "always `awaiting_invoice`"
+   * passes the first two. The orders share the default channel, whose number
+   * pattern carries the channel (D-95), so two issuances draw two numbers.
    */
   it('records `issued` with the document id when the order was invoiced', async () => {
     const { id, itemId, orderId } = await receivedCase();

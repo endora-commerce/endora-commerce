@@ -23,6 +23,7 @@ import type {
   BuyerLinePricePort,
   CartWritePort,
   CatalogAttributeReadPort,
+  CatalogGalleryPort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
   CatalogProductUrlKeyReadPort,
@@ -58,6 +59,8 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { Redis } from 'ioredis';
 import { defaultValidityDaysFromSetting } from './services/operator-quote-sharing.js';
 import { createLineSettingsReaders, type LineSettingsReaders } from './services/line-settings.js';
+import { createLineCatalog } from './services/line-catalog.js';
+import { createAccessorySuggestions } from './services/accessory-suggestions.js';
 import { createLineSettingsValidator } from './services/line-settings-validator.js';
 import { QuoteRequestReadService } from './services/quote-request-read-port.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './services/quote-request-custom-field-carry-receiver.js';
@@ -485,6 +488,14 @@ export function registerModule(ctx: ModuleContext): void {
           }
         };
 
+        // Spec 202 (T084) — `product_visibility_rules` is `degrades-without`: presence is decided
+        // here, in front of the port; absent, no operator line is checked or narrowed. One shell
+        // for the operator writes and the line catalogue (spec 208), so both judge a line alike.
+        const productVisibility = createQuoteLineVisibility({
+          isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+          port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+        });
+
         return quoteRequestsModule({
           // `specs/199-quote-request-parties/` D1 — the channel setting alone: an empty env, so the
           // `STOREFRONT_BASE_URL` rung never answers for a channel.
@@ -504,9 +515,28 @@ export function registerModule(ctx: ModuleContext): void {
           ),
           // Spec 202 (T084) — `product_visibility_rules` is `degrades-without`: presence is
           // decided here, in front of the port; absent, no operator line is checked.
-          productVisibility: createQuoteLineVisibility({
-            isPresent: () => effectiveState.isPresent('product_visibility_rules'),
-            port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+          productVisibility,
+          // `specs/208-quote-line-editing/` T042 (R-7) — the two line-catalogue routes' reads, narrowed
+          // by the same visibility shell as the writes (`visibleLines`); the catalogue ports are
+          // binding (`catalog` is a dependency) and are asked only for ids visible lines name.
+          lineCatalog: createLineCatalog({
+            visibility: productVisibility,
+            catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            attributes: lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort'),
+            gallery: lazyPort<CatalogGalleryPort>(ctx, 'galleryService'),
+            settings: {
+              lineAttributeColumns: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.lineAttributeColumns(),
+              kindAttribute: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.kindAttribute(),
+            },
+            // #2582 — boolean cells print the bundle's yes and no, as the quote PDF does.
+            translate: (key, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
+          }),
+          // `specs/208-quote-line-editing/` T044/T045 (R-10) — accessory suggestions, through the same
+          // visibility shell: hidden sources are dropped before links are read, hidden targets left out.
+          accessorySuggestions: createAccessorySuggestions({
+            visibility: productVisibility,
+            catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
           }),
           // Feature 157 — the admin list's custom-field filters.
           customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
@@ -902,6 +932,9 @@ export function registerModule(ctx: ModuleContext): void {
               taxRate: (organizationId) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
               // `specs/199-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
               parties: (quote) => ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().partyCandidates.partiesOf(quote, 'admin'),
+              // Issue #2582 — the yes and no a boolean value prints, in the document's language.
+              translate: (key, language, params, options) =>
+                lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
             }),
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             // A function announced late; `lazyPort` forwards method calls only,
@@ -924,7 +957,12 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const attributes = lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort');
     lazyPort<DocumentTypeRegistryPort>(ctx, 'documentTypeRegistry').register(
-      createQuoteRequestDocumentType({ attributes: () => attributes.listByFlag('isVisibleOnProductPage') }),
+      createQuoteRequestDocumentType({
+        attributes: () => attributes.listByFlag('isVisibleOnProductPage'),
+        // Issue #2582 — the PDF's own texts in the document's language, from this module's bundle.
+        translate: (key, language, params, options) =>
+          lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
+      }),
     );
   });
 

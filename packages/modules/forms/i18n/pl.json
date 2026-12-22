@@ -484,6 +484,7 @@
   "settings.confirmation.pageLabel": "Strona",
   "settings.confirmation.pagePlaceholder": "Szukaj stron…",
   "settings.confirmation.cmsAbsent": "Moduł Strony jest wyłączony, więc nie można wybrać strony. Dopóki nie zostanie włączony, klienci zobaczą zamiast niej poniższą wiadomość.",
+  "settings.confirmation.cmsReadRequired": "Aby wybrać stronę, potrzebujesz uprawnienia do wyświetlania treści CMS. Dotychczasowa strona pozostanie wybrana, chyba że zmienisz typ potwierdzenia.",
   "settings.restrictions.title": "Ograniczenia",
   "settings.restrictions.description": "Kto może wysłać formularz, kiedy i ile razy; pusta wiadomość pokaże domyślną.",
   "settings.restrictions.maxEntries": "Maksymalna liczba zgłoszeń",

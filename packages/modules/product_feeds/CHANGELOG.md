@@ -1,5 +1,194 @@
 # @endora-commerce/mod-product-feeds
 
+## 0.116.0
+
+### Minor Changes
+
+- 5607d38: `@endora-commerce/mod-product-feeds` refuses two more product feed actions to an administrator whose product visibility is restricted — their role is mapped to a visibility category, or fail-closed — while `product_visibility_rules` is on (`specs/202-product-visibility-rules/` D32, FR-110). An administrator who writes a feed's selection and runs it learns from the run's outcome (its counts, its status, whether it published, whether a delivery followed) whether a product they cannot see matched it. Each refusal answers `403 FORBIDDEN` with `details: { reason: 'product_visibility_restricted', code }` and a message that names no category, logs one `warn` line, and writes and audits nothing:
+
+  - feed generate, `POST /api/v1/admin/product-feeds/:id/generate`: code `product_visibility_restricted_product_feed_generate`; no run is created or queued. The refusal comes after the route's `product_feeds:write` check and before the feed is read, so the answer is the same whether the feed exists, is disabled or has an unbound template;
+  - a feed edit that changes what the file selects or prices, `PATCH /api/v1/admin/product-feeds/:id` whose body changes `selectionRule`, `salesChannelId`, `priceListId`, `currencyCode`, `pricePresentation`, `taxCountry`, `languageCode` or `feedTemplateId`: code `product_visibility_restricted_product_feed_selection_update`; nothing is written, the other fields of the same body included. A field is changed only when its value differs from the stored one after the write's own normalisation (currency and tax country in any letter case, an empty tax country as none, ids in any case, the rule in any key order); an unparsable value counts as a change. `name`, `slug`, `schedule` and `enabled` are not selection fields and stay allowed, so a client that re-sends the whole feed with a new name still saves it. To compare, the edit reads the feed's stored selection fields after the permission check, and only for a restricted administrator whose body carries one; a malformed id or a feed that does not exist is answered `400` / `404` as before. The comparison is made again inside the write, against the feed row the update loads under a row lock (`SELECT … FOR UPDATE`, held until the write commits): when another administrator's edit of a selection field commits between that first read and the write, a restricted administrator re-sending the old value is refused the same way, and the row keeps the other edit.
+
+  Scheduled runs go on in the system scope. Unrestricted administrators, and everyone while the module is absent, disabled or off, get the same answers as before, byte for byte. A failure to read the administrator's visibility, or the stored feed, answers a `5xx` and never lets the request through. The Admin UI disables no control: the feed screen's and the feed list's _Generate now_ and the settings form's save show the server's message when refused, and the settings form now sends the selection rule, the price presentation and the tax country only when they changed.
+
+  For a composition that registers the admin routes itself (`registerProductFeedsAdminRoutes`): `ProductFeedsAdminRoutesDeps` gains a **required** `refuseRestrictedSelectionChange` pre-handler, built with the new `createProductFeedSelectionRefusal({ restriction, resolveAdminUserId, log, storedSelection })`; `ProductFeedService` gains `findSelection(feedId)`; `RefuseRestrictedProductFeedAction` accepts the generate code. `createProductFeedViewer` takes a required `log`, and its `feedViewFor` answers `selectionWrite` beside `link` and `counts` — the in-write guard for a restricted administrator, `null` otherwise, built by the new `createProductFeedSelectionWriteGuard({ adminUserId, log })`; `ProductFeedService.update(feedId, request, options?)` takes `{ selectionWrite }` and hands it to `makeUpdateFeedCommand(feedId, patch, selectionCheck?)`; without one the update reads and writes as before. `productFeedsModule(options)` composes all of it from the options it already takes.
+
+- a8b1371: `@endora-commerce/mod-product-feeds` refuses five product feed actions to an administrator whose product visibility is restricted — their role is mapped to a visibility category, or fail-closed (`specs/202-product-visibility-rules/` FR-087). A feed's file holds every product of its selection, prices included, whatever that administrator may see. Each refusal answers `403 FORBIDDEN` with `details: { reason: 'product_visibility_restricted', code }` and a message that names no category, and writes and audits nothing:
+
+  - feed create, `POST /api/v1/admin/product-feeds`: code `product_visibility_restricted_product_feed_create`; no feed, no token and no public URL;
+  - feed duplicate, `POST /api/v1/admin/product-feeds/:id/duplicate`: code `product_visibility_restricted_product_feed_duplicate`; no feed, no token and no public URL;
+  - token rotate, `POST /api/v1/admin/product-feeds/:id/token/rotate`: code `product_visibility_restricted_product_feed_token_rotate`; the feed keeps its token and URL;
+  - file download, `GET /api/v1/admin/product-feeds/:id/artefact` and `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` (and the `HEAD` of each): code `product_visibility_restricted_product_feed_download`; no file content, whoever created the feed;
+  - delivery target update, `PUT /api/v1/admin/product-feeds/:id/delivery`: code `product_visibility_restricted_product_feed_delivery_update`; the stored target and its credentials stay as they were.
+
+  For the same administrator, while `product_visibility_rules` is on, three reads are narrowed rather than refused (FR-105 – FR-107):
+
+  - the feed's link: every answer that carries a feed's token view — the list `GET /api/v1/admin/product-feeds`, the detail `GET …/:id`, the edit `PATCH …/:id`, the token revoke `POST …/:id/token/revoke` — gives `token.url` in its masked form (the public URL built from the token's prefix and `…`, which serves nothing) with `token.urlIsLive: false`, the shape a token issued before the token became recoverable already had. `prefix`, `rotatedAt` and `revokedAt` are as stored; a revoked or absent token still answers `url: null`. Nothing is revoked: the link keeps serving, and scheduled runs and deliveries go on;
+  - both draft previews: `POST /api/v1/admin/feed-previews/template` answers a product the administrator cannot see exactly as an unknown product (`404 NOT_FOUND`, `Product not found.`), a hidden variant named by id as an unknown variant (`Product variant not found.`), never picks a hidden variant when none is named, and answers a product with no visible variant as an unknown product; `POST /api/v1/admin/feed-previews/selection` counts in `matchedCount`, and shows in the sample, only visible products;
+  - a run's issues: `GET …/:id/runs/:runId/issues` and its CSV export `GET …/:id/runs/:runId/issues/export` hold only the issues of products (and variants) the administrator can see, and the issues that name no product. An issue whose product or variant no longer exists is left out. The `severity` and `reason` filters and the `limit` apply to the rows that are kept; the CSV header and file name are unchanged.
+
+  A run's recorded counts are withheld from the same administrator (see `202-product-feeds-withheld-counts`); a feed's runs and files are not narrowed. Unrestricted administrators, and everyone while the module is absent, disabled or off, get the same answers as before, byte for byte; the CSV export's formula-safe cells are upstream's, not this change's. For a restricted administrator only, the template preview matches a `variantId` in either case, as the database spells it. A failure to read the administrator's visibility while the module is present answers a `5xx`: it never falls back to the working link, the counts or the unnarrowed rows.
+
+  The refusal comes after the route's `product_feeds:write` check and before the feed, the run and the request body are read, so the answer is the same whether the feed or the run exists, and a malformed body is refused too rather than answered `400 VALIDATION_FAILED` (unlike the API key create, whose body schema is checked first). With `product_visibility_rules` absent, disabled or switched off nobody is refused, and unrestricted administrators (the platform administrator, a role holding a self-lifting permission, a role mapped to unrestricted, an unmapped role that is not fail-closed) are not refused. The delivery connection test (`POST …/:id/delivery/test`), the edit of a feed's name, slug, schedule or enabled flag and every other route are unchanged; generate and an edit of what the feed selects or prices are refused too (see `202-product-feeds-generate-selection-refusals`). Feeds, tokens, public URLs, scheduled runs and delivery targets that exist keep working. The Admin UI is unchanged: no control is disabled for these refusals.
+
+  For a composition that builds the module itself (`productFeedsModule(options)`): `ProductFeedsModuleOptions` gains three **required** options. `feedActorRestriction` is a `ProductFeedActorRestriction` (`{ isRestricted(adminUserId): Promise<boolean>; narrowerFor(adminUserId): Promise<ProductFeedVisibilityNarrower | null> }`); `feedActorRestriction.narrowerFor` answers `null` for an administrator whose visibility narrows nothing, else `{ visible({ productIds, variantIds }) }` answering the ids that administrator may see (the module's own composition answers it with `filterVisible` on the scope it resolved); `resolveAdminUserId(request)` answers the acting administrator of a request that passed `requireAdmin`; `log` is the module logger, where each refusal is reported. Before: `productFeedsModule({ emFactory, requireAdmin, … })`. Now: `productFeedsModule({ emFactory, requireAdmin, feedActorRestriction, resolveAdminUserId, log, … })`. The module's own composition answers `feedActorRestriction` from `adminProductVisibilityPort` through the `degrades-without` shell (`createDegradingAdminProductVisibility`, `isRestrictedAdmin`), declares that edge in its manifest's `nonBindingDependencies`, and reads `adminContextResolver` per request. A failure to read the scope while `product_visibility_rules` is present is not caught, so no file is served.
+
+- 2811bd2: `@endora-commerce/mod-product-feeds` withholds a feed's and a feed run's recorded counts from an administrator whose product visibility is restricted — their role is mapped to a visibility category, or fail-closed — while `product_visibility_rules` is on (`specs/202-product-visibility-rules/` D31, FR-109). A run's counts are taken over the feed's whole selection, which someone able to run it may have written (generate and a selection edit are refused to that administrator too, see `202-product-feeds-generate-selection-refusals`). The feed list `GET /api/v1/admin/product-feeds`, the detail `GET …/:id`, the edit `PATCH …/:id`, the token revoke `POST …/:id/token/revoke`, the runs list `GET …/:id/runs` and the run detail `GET …/:id/runs/:runId` answer `consideredCount`, `emittedCount`, `skippedCount`, `warningCount`, `issueOverflow`, `artefact.itemCount`, `artefact.byteSize`, `publishedItemCount`, and the `failureDetail` of a run that failed with `skip_threshold_exceeded`, as `null`, and add `countsWithheld: true` to each feed, run summary and run that withholds them. Unrestricted administrators, and everyone while the module is absent, disabled or off, get the same answers as before, byte for byte, with no `countsWithheld`. A failure to read the administrator's visibility answers a `5xx`, never the counts. The Admin UI shows a withheld count as "—" with an explanation (en, pl), never as `0`.
+
+  `@endora-commerce/contracts` (`product-feeds.ts`): `productFeedRunSummarySchema`'s `emittedCount`, `skippedCount` and `warningCount`, and `feedRunSchema`'s `consideredCount`, `issueOverflow`, `artefact.byteSize` and `artefact.itemCount`, are nullable; `productFeedRunSummarySchema` (and so `feedRunSchema`) and `productFeedSchema` gain the optional `countsWithheld: z.literal(true)`. Code that reads the counts as numbers must allow `null`.
+
+  Also in `@endora-commerce/mod-product-feeds`: the run issue export logs a failure that happens after its headers were sent, with the run, and aborts the transfer, so a cut file never ends cleanly; and for a restricted administrator the narrowed issue list reads at most 20 000 recorded issues per request.
+
+### Patch Changes
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 6f34a6d: Admin screens name categories, products, attributes and sales channels in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see English names, and a channel named only in another language showed its first name or its code.
+
+  - `catalog`: the category tree, the category editor's parent list, and the category and product content screens. A content screen opens on the tab of the admin language when a channel offers it. While the channels cannot be read, the fallback field is a stored code of the admin language, else the canonical tag English and Polish names have always been keyed by (`en-US`, `pl-PL`), else the admin language itself (`de`).
+  - `meta_ads`, `google_analytics`, `linkedin_ads`: the channel column and the channel select. `salesChannelLabel` takes the `useAdminName()` picker in place of the language.
+  - `_i18n`: the translation editor's channel names. `listSalesChannelNames` takes the `useAdminName()` picker in place of the language.
+  - `price_lists`: `useLocalizedName` calls `useAdminName()`.
+  - `forms`: the entry's channel name. `quote_requests`: the channel choice on the new quote request screen. `product_feeds`: the category and attribute names in the feed criteria.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

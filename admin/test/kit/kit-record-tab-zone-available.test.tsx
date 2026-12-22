@@ -64,8 +64,20 @@ function probe(answer: (props: { quoteRequestId: string }) => Promise<boolean>, 
   return { availability, availableModule, counter, countModule, panel, contribution };
 }
 
-function Host({ quoteRequestId, active }: { quoteRequestId: string; active: string }): ReactNode {
-  const zone = useRecordTabZone('quote_request.detail.tabs', { quoteRequestId });
+function Host({
+  quoteRequestId,
+  active,
+  ready,
+}: {
+  quoteRequestId: string;
+  active: string;
+  ready?: boolean;
+}): ReactNode {
+  const zone = useRecordTabZone(
+    'quote_request.detail.tabs',
+    { quoteRequestId },
+    ready === undefined ? {} : { ready },
+  );
   return (
     <>
       <ul aria-label="strip">
@@ -84,19 +96,38 @@ const BUNDLE = { crm: { 'tab.label': 'Events', 'tab.countLabel': '{label}, items
 
 function render(
   contributions: AdminContributions,
-  options: { quoteRequestId?: string; active?: string; surfaceFlags?: Record<string, boolean>; present?: string[] } = {},
+  options: {
+    quoteRequestId?: string;
+    active?: string;
+    surfaceFlags?: Record<string, boolean>;
+    present?: string[];
+    ready?: boolean;
+  } = {},
 ) {
-  const tree = (quoteRequestId: string): ReactNode =>
-    withSession(<Host quoteRequestId={quoteRequestId} active={options.active ?? 'crm.events'} />, {
-      session: adminSession({ permissions: ['*'] }),
-      presence: modulePresence({
-        present: options.present ?? ['crm'],
-        ...(options.surfaceFlags === undefined ? {} : { surfaceFlags: options.surfaceFlags }),
-      }),
-      contributions: [{ moduleId: 'crm', contributions }],
-    });
-  const result = renderWithI18n(<>{tree(options.quoteRequestId ?? QUOTE)}</>, BUNDLE);
-  return { rerender: (quoteRequestId: string) => result.rerender(<>{tree(quoteRequestId)}</>) };
+  const tree = (quoteRequestId: string, ready: boolean | undefined): ReactNode =>
+    withSession(
+      <Host
+        quoteRequestId={quoteRequestId}
+        active={options.active ?? 'crm.events'}
+        {...(ready === undefined ? {} : { ready })}
+      />,
+      {
+        session: adminSession({ permissions: ['*'] }),
+        presence: modulePresence({
+          present: options.present ?? ['crm'],
+          ...(options.surfaceFlags === undefined ? {} : { surfaceFlags: options.surfaceFlags }),
+        }),
+        contributions: [{ moduleId: 'crm', contributions }],
+      },
+    );
+  let ready = options.ready;
+  const result = renderWithI18n(<>{tree(options.quoteRequestId ?? QUOTE, ready)}</>, BUNDLE);
+  return {
+    rerender: (quoteRequestId: string, nextReady?: boolean) => {
+      if (nextReady !== undefined) ready = nextReady;
+      result.rerender(<>{tree(quoteRequestId, ready)}</>);
+    },
+  };
 }
 
 const strip = (): string[] =>
@@ -168,6 +199,21 @@ describe('useRecordTabZone — available (RT16)', () => {
     await settle();
     expect(subject.availability).toHaveBeenCalledTimes(2);
     expect(strip()).toEqual([]);
+  });
+
+  it('defers the availability probe until ready is true, then asks once', async () => {
+    const subject = probe(() => Promise.resolve(true));
+    const view = render({ zones: [subject.contribution] }, { ready: false });
+    await settle();
+    expect(strip()).toEqual([]);
+    expect(subject.availableModule).not.toHaveBeenCalled();
+    expect(subject.countModule).not.toHaveBeenCalled();
+    view.rerender(QUOTE, true);
+    await settle();
+    expect(strip()).toEqual(['crm.events:4']);
+    expect(subject.availableModule).toHaveBeenCalledTimes(1);
+    expect(subject.availability).toHaveBeenCalledTimes(1);
+    expect(subject.countModule).toHaveBeenCalledTimes(1);
   });
 
   it('never imports the probe of a tab hidden by whenSetting or presence', async () => {

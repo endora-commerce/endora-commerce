@@ -24,25 +24,24 @@ const RECORDED_KEYS: Readonly<Record<string, readonly string[]>> = {
     'sharedWithCustomer',
     'changedFields',
     'changedCustomFields',
-    'source',
   ],
-  'quote_request.modify': ['currentRevisionNumber', 'status', 'groups', 'separatorCount', 'lineDescriptionCount', 'source'],
-  'quote_request.approve': ['status', 'source'],
-  'quote_request.cancel': ['status', 'hasReason', 'source'],
-  'quote_request.assign': ['assignedAdminUserId', 'source'],
-  'quote_request.custom_fields.update': ['changedCustomFields', 'source'],
+  'quote_request.modify': ['currentRevisionNumber', 'status', 'groups', 'separatorCount', 'lineDescriptionCount'],
+  'quote_request.approve': ['status'],
+  'quote_request.cancel': ['status', 'hasReason'],
+  'quote_request.assign': ['assignedAdminUserId'],
+  'quote_request.custom_fields.update': ['changedCustomFields'],
   'quote_request.custom_fields.carry': ['changedCustomFields', 'customFieldCarry'],
   'quote_request.share': ['sharedWithCustomer', 'expiresAt', 'version'],
   // The payer (another record) by id, the version and the names of what changed; the quote's
   // own branch and contact are named, never recorded (§2).
-  'quote_request.change_parties': ['payerOrganizationId', 'version', 'changedFields', 'source'],
+  'quote_request.change_parties': ['payerOrganizationId', 'version', 'changedFields'],
   'quote_request.fill_parties': ['payerOrganizationId', 'version', 'changedFields'],
   'quote_request.patch_draft': ['currentRevisionNumber'],
   'quote_request.respond_to_revision': ['decision', 'status', 'revisionNumber'],
   'quote_request.convert_to_order': ['cartId', 'itemCount', 'quoteLineCount', 'consolidateLines'],
   'quote_request.prepare_customer_basket': ['cartId', 'itemCount', 'quoteLineCount', 'consolidateLines'],
-  'quote_request.set_document_template': ['documentTemplateId', 'source'],
-  'quote_request.send_document': ['templateId', 'language', 'recipientCount', 'failedRecipientCount', 'source'],
+  'quote_request.set_document_template': ['documentTemplateId'],
+  'quote_request.send_document': ['templateId', 'language', 'recipientCount', 'failedRecipientCount'],
   'quote_request_policy.organization.set': ['priceProposalsAllowed'],
   'quote_request_policy.customer_account.set': ['override'],
   'quote_request.merge_reassign': ['mergeId', 'loserId', 'moved', 'ids'],
@@ -111,7 +110,12 @@ describe('quote_requests audit-log keys (#470)', () => {
     expect(writers).toEqual(['quote_request.change_parties', 'quote_request.fill_parties']);
   });
 
-  it('records `source` as a lowercase code, never free text', () => {
+  it('records no `source`: a caller’s code is the entry’s own `callerSource` (issue #2672)', () => {
+    expect(Object.entries(RECORDED_KEYS).filter(([, keys]) => keys.includes('source'))).toEqual([]);
+    expect(QUOTE_REQUEST_AUDIT_KEYS.has('source')).toBe(false);
+  });
+
+  it('takes a caller’s code as a lowercase code, never free text', () => {
     // The integrations and hook modules that name themselves today.
     for (const code of ['erp', 'crm', 'quote_requests', 'integration.sap', 'pim-sync']) {
       expect(aggregateCommandSourceSchema.safeParse(code).success, code).toBe(true);

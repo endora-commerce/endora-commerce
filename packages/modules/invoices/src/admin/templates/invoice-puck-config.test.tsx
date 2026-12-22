@@ -22,11 +22,17 @@ vi.hoisted(() => {
   };
 });
 
-const getBundles = vi.fn();
-vi.mock('@endora-commerce/admin-kit/i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@endora-commerce/admin-kit/i18n')>()),
-  getBundles: (language: string) => getBundles(language),
-}));
+/**
+ * The admin's bundle endpoint, as the canvas reads it (through
+ * `useTranslationIn`): `getBundles` answers per language, and each read is
+ * recorded by the language it asked for.
+ */
+const getBundles = vi.fn<(language: string) => Promise<unknown>>();
+const fetchBundles = vi.fn(async (url: string): Promise<Response> => {
+  const language = new URL(url).searchParams.get('language') ?? '';
+  const answer = await getBundles(language);
+  return new Response(JSON.stringify({ data: answer }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+});
 
 const EN = { invoices: { 'pdf.label.seller': 'Seller', 'pdf.label.buyer': 'Buyer' } };
 const PL = { invoices: { 'pdf.label.seller': 'Sprzedawca', 'pdf.label.buyer': 'Nabywca' } };
@@ -57,9 +63,11 @@ beforeAll(async () => {
 
 beforeEach(() => {
   getBundles.mockReset();
+  vi.stubGlobal('fetch', fetchBundles);
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   act(() => root?.unmount());
   root = null;
   container?.remove();

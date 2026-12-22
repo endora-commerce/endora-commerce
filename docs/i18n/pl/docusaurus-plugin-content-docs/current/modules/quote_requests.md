@@ -55,6 +55,9 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `GET /api/v1/admin/quote-requests` | administrator | Jedna strona listy, zawężonej do przypisań opiekuna handlowego. Serwer stosuje `assignmentScope`, `organizationId`, `status`, `q` (numer zapytania, nazwa organizacji lub klienta albo pełny identyfikator), `sharing` (`unshared` lub `shared`; brak = oba), `sort` (`updatedAt` lub `total`, `asc` / `desc`) i stronicowanie (`page`, `pageSize` do 200, domyślnie 25); `pagination` podaje `page`, `pageSize` i `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | administrator | Szczegóły z pełną tożsamością wykonawców w dzienniku zdarzeń oraz, dla każdej pozycji, ceną referencyjną i propozycją klienta — zob. *Cena referencyjna*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | administrator | Historia zapytania w postaci czytelnych wpisów — zob. *Historia*. |
+| `GET /api/v1/admin/quote-requests/:id/line-catalog` | administrator | Dane identyfikujące pozycje oferty (kod produktu, miniatura, komórki atrybutów, rodzaj) — zob. *Katalog pozycji*. |
+| `POST /api/v1/admin/quote-requests/line-catalog` | administrator | To samo dla pozycji jeszcze niezapisanych, od 1 do 200 w jednym żądaniu. Wymaga także `catalog:read`. |
+| `POST /api/v1/admin/quote-requests/accessory-suggestions` | administrator | Akcesoria grupy produktów, które opiekun może dodać — zob. *Podpowiedzi akcesoriów*. Wymaga także `catalog:read`. |
 | `POST /api/v1/admin/quote-requests` | administrator | Utworzenie w imieniu klienta → status `Created from admin`, oferta nieudostępniona. Pozycje mogą pozostać bez ceny. |
 | `GET /api/v1/admin/quote-requests/create-defaults` | administrator | `{ validityDays }` — domyślna ważność, z którą startuje nowa oferta (`null` = bez terminu). |
 | `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`. |
@@ -696,6 +699,77 @@ separatorem tej oferty — każdy pod własną ścieżką `separators.<i>.<klucz
 podaje przy pozycji `lineDescription`, a na najwyższym poziomie `separators` (`{ id, title,
 groupId, lineIndex, ordinal }`); odpowiedź dla klienta pomija separatory grupy bez pozycji.
 
+## Katalog pozycji {#line-catalogue}
+
+To, co identyfikuje pozycję oferty dla opiekuna handlowego — **kod produktu** (wariantu, a gdy
+go brak — produktu), **miniatura** (główny obraz produktu: miniatura z galerii, w jej braku obraz
+bazowy, w jego braku pierwszy obraz), **komórki atrybutów** wybranych w
+`quote_requests.line_attribute_columns` oraz **rodzaj** pozycji (jej opcja atrybutu
+`quote_requests.kind_attribute`) — jest odczytywane na bieżąco z katalogu i nigdy nie jest
+zapisywane w ofercie. Odpowiadają na to dwie ścieżki administracyjne; **żaden ekran panelu
+jeszcze z nich nie korzysta**.
+
+- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:handle`) — pozycje zapisanej oferty.
+  Oferta jest wczytywana według tej samej reguły zasięgu co jej szczegóły, więc oferta spoza
+  zasięgu administratora daje `404`, tak samo jak nieznana. Uprawnienie do katalogu nie jest
+  potrzebne: każdy administrator, który może otworzyć ofertę, widzi, co identyfikuje jej pozycje.
+- `POST /api/v1/admin/quote-requests/line-catalog` (`rfqs:handle` **oraz** `catalog:read`) —
+  pozycje jeszcze niezapisane: `{ salesChannelId?, lines: [{ productId, variantId }] }`, od 1 do
+  200 pozycji, `variantId` równe `null` dla produktu bez wariantu; nieznany klucz daje `400`.
+  Uprawnienia są sprawdzane przed treścią żądania, więc niepoprawna treść bez `catalog:read`
+  daje `403`.
+
+Obie odpowiadają `{ columns, kind, entries }`. `columns` to skonfigurowane atrybuty, które
+nadal istnieją, w wybranej kolejności, z etykietami w języku administratora. `kind` to atrybut
+rodzaju wraz z opcjami albo `null`, gdy żaden nie jest wybrany, został usunięty lub nie jest już
+atrybutem jednokrotnego wyboru. `entries` ma klucze `<productId>:<variantId lub ->`
+(identyfikatory małymi literami) i podaje dla każdej pozycji `exists`, `sku`, `thumbnailUrl`,
+`values` (dla każdej kolumny wartość jako tekst w języku administratora: opcje przez etykietę,
+kilka wartości rozdzielonych `, `, tak/nie; `null`, gdy brak) oraz `kindValue` (`null`, gdy
+produkt pozycji nie ma bieżącej opcji atrybutu rodzaju). Miniatura jest ustalana w kanale
+sprzedaży oferty (`GET`) albo w `salesChannelId` z treści żądania (`POST`), a w ich braku w
+kanale domyślnym.
+
+**Widoczność.** Przy włączonym module *Reguły widoczności produktów* obie ścieżki zwracają tylko
+to, co administrator może zobaczyć: pozycja, której nie mógłby dodać do oferty — produkt spoza
+jego kategorii widoczności, wariant spoza niej, nawet gdy produkt jest widoczny dzięki innemu
+wariantowi, oraz każda pozycja dla roli bez kategorii — dostaje **neutralny wpis**
+`{ exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null }`, dokładnie taki
+jak produkt nieznany, usunięty lub zarchiwizowany, więc odpowiedź nigdy ich nie rozróżnia.
+`columns` i `kind` nie są zawężane. Przy wyłączonym module nic nie jest zawężane; gdy moduł jest
+włączony, a jego reguł nie da się odczytać, obie ścieżki odpowiadają `5xx` zamiast odpowiedzi
+bez filtra.
+
+**Liczba pozycji.** `POST` przyjmuje najwyżej 200 pozycji. `GET` odpowiada dla każdej pozycji
+oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 200 — i czyta katalog raz na
+żądanie, niezależnie od liczby pozycji.
+
+## Podpowiedzi akcesoriów {#accessory-suggestions}
+
+**Akcesoria** produktu są ustalane w katalogu (lista *Akcesoria* na karcie powiązań w edytorze
+produktu; strona *Powiązania produktów* modułu Katalog). To dane administracyjne: klienci nigdy
+ich nie widzą. Dla produktów, które opiekun dodaje do oferty, API panelu zwraca ich akcesoria przez
+jedną ścieżkę; **żaden ekran panelu jeszcze z niej nie korzysta**.
+
+- `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` **oraz**
+  `catalog:read`) z `{ productIds }`, od 1 do 200 identyfikatorów produktów; nieznany klucz daje
+  `400`. Uprawnienia są sprawdzane przed treścią żądania, więc niepoprawna treść bez
+  `catalog:read` daje `403`.
+- Odpowiedź to `{ suggestions: [{ product: { id, sku, name, slug }, suggestedBy }] }`: każde
+  akcesorium raz, z produktami z żądania, które je wskazują (`suggestedBy`, w kolejności
+  żądania), uporządkowane według miejsca pierwszego wskazującego produktu w `productIds`, a potem
+  według pozycji akcesorium na liście tego produktu. Pusta lista oznacza, że nie ma czego
+  podpowiedzieć.
+- Akcesoria nieaktywne, zarchiwizowane i usunięte są pomijane. Podawane są tylko akcesoria
+  produktów z żądania: akcesoria akcesoriów już nie (jeden poziom).
+- Nic nie jest zapisywane ani audytowane; o tym, co dodać, decyduje opiekun.
+
+**Widoczność.** Przy włączonym module *Reguły widoczności produktów* produkt z żądania, którego
+administrator nie mógłby dodać do oferty, niczego nie podpowiada i nigdy nie pojawia się w
+`suggestedBy`, a akcesorium, którego nie mógłby dodać, jest pomijane — to samo sprawdzenie co w
+katalogu pozycji. Przy wyłączonym module nic nie jest zawężane; gdy moduł jest włączony, a jego
+reguł nie da się odczytać, ścieżka odpowiada `5xx`.
+
 ## Minimalne ilości zamówienia i jednostki opakowania
 
 Zapytania ofertowe stosują minimalne ilości zamówienia z katalogu — minimum produktu w sztukach i
@@ -1124,10 +1198,14 @@ realizacji* sklepu). Sumy: razem wg cennika, rabaty, razem netto, stawka VAT, VA
   pozycji nazwa jest drukowana zamiast niej, gdy kanał nie oferuje języka układu, gdy katalog nie ma
   nazwy albo gdy produkt został w międzyczasie usunięty; produkt usunięty drukuje się też bez SKU i
   atrybutów. Etykieta wariantu jest drukowana tak, jak została zapisana.
-- **Adres strony produktu** to strona produktu w sklepie kanału sprzedaży oferty, w języku układu:
-  ustawienie kanału *Adres sklepu*, a gdy go brak — zmienna środowiskowa `STOREFRONT_BASE_URL`, po
+- **Adres strony produktu** to strona produktu w sklepie kanału sprzedaży oferty, w języku układu,
+  gdy kanał go oferuje, a w przeciwnym razie w domyślnym języku kanału: ustawienie kanału *Adres
+  sklepu*, a gdy go brak — zmienna środowiskowa `STOREFRONT_BASE_URL`, po
   której następuje ścieżka produktu w sklepie (`/en/p/drill`). Jest pusty dla produktu usuniętego po
-  złożeniu oferty albo nieobecnego w kanale oraz gdy żaden z tych adresów nie jest skonfigurowany. Można go drukować jako
+  złożeniu oferty albo nieobecnego w kanale oraz gdy żaden z tych adresów nie jest skonfigurowany.
+  Jest drukowany tylko dla produktu, który organizacja oferty może otworzyć w kanale w chwili
+  tworzenia PDF; dla produktu zarchiwizowanego, wyłączonego w tym języku, poza oknem publikacji lub
+  poza grupą odbiorców organizacji pozycja zachowuje nazwę, SKU i atrybuty, ale nie drukuje adresu. Można go drukować jako
   kolumnę albo zaznaczyć *Drukuj jako link* w kolumnie nazwy produktu, by każda nazwa była linkiem do
   swojej strony (domyślnie wyłączone).
 
@@ -1201,8 +1279,8 @@ istniejący moduł ustawień.
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na kartach produktów w storefroncie. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na stronach produktów. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Łączenie takich samych pozycji przy przenoszeniu oferty do koszyka*: pozycje oferty z tym samym produktem, wariantem, uzgodnioną ceną jednostkową i walutą stają się jedną pozycją koszyka o sumie ilości. Osobno dla każdego kanału sprzedaży, odczytywane dla kanału koszyka; dotyczy konwersji wykonanych po zmianie — zob. [Łączenie pozycji jednego produktu](#consolidating-lines). |
-| `quote_requests.line_attribute_columns` | lista kluczy atrybutów | `[]` | *Kolumny atrybutów w pozycjach oferty*: atrybuty katalogu pokazywane jako kolumny w pozycjach oferty, w wybranej kolejności. Wybierane po nazwie w selektorze atrybutów katalogu; można wybrać atrybut dowolnego typu. **Wartości tych atrybutów w pozycjach oferty widzi każdy administrator obsługujący oferty, także bez dostępu do katalogu** — wybieraj z rozwagą. Jedna wartość dla wszystkich kanałów sprzedaży: edytowana w widoku wszystkich kanałów, a zapis dla wybranych kanałów jest odrzucany. Wybrany atrybut, który później usunięto, jest pokazywany jako *Niedostępny atrybut*, dopóki się go nie usunie z listy. **Na razie ukryte:** żaden ekran panelu jeszcze go nie odczytuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404` — do czasu wdrożenia tabeli pozycji oferty, która z niego korzysta. |
-| `quote_requests.kind_attribute` | klucz atrybutu | `''` | *Atrybut rodzaju produktu w podsumowaniu oferty*: jeden atrybut jednokrotnego wyboru, którego opcje są rodzajami w podsumowaniu wg rodzaju na ekranach oferty w panelu. Pusty — podsumowanie nie jest pokazywane. Można wybrać tylko atrybut jednokrotnego wyboru. Jedna wartość dla wszystkich kanałów sprzedaży, edytowana w widoku wszystkich kanałów; zapis dla wybranych kanałów jest odrzucany. **Na razie ukryte:** żaden ekran panelu jeszcze go nie odczytuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404` — do czasu wdrożenia tabeli pozycji oferty, która z niego korzysta. |
+| `quote_requests.line_attribute_columns` | lista kluczy atrybutów | `[]` | *Kolumny atrybutów w pozycjach oferty*: atrybuty katalogu, których wartości katalog pozycji zwraca jako kolumny (`columns`, `values` każdej pozycji), w wybranej kolejności; można wybrać atrybut dowolnego typu. **Katalog pozycji zwraca te wartości każdemu administratorowi, który może otworzyć ofertę (`rfqs:handle`), także bez dostępu do katalogu** — wybieraj z rozwagą. Jedna wartość dla wszystkich kanałów sprzedaży: zapis dla wybranych kanałów jest odrzucany. Wybrany atrybut, który później usunięto, jest pomijany w `columns`, dopóki się go nie usunie z listy. **Na razie ukryte:** odczytują je tylko ścieżki katalogu pozycji i żaden ekran panelu go nie pokazuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404`; można je ustawić tylko przez usługę ustawień. |
+| `quote_requests.kind_attribute` | klucz atrybutu | `''` | *Atrybut rodzaju produktu w podsumowaniu oferty*: jeden atrybut jednokrotnego wyboru, którego opcje są rodzajami pozycji zwracanymi przez katalog pozycji (`kind`, `kindValue` każdej pozycji). Pusty — rodzaj nie jest zwracany. Można wybrać tylko atrybut jednokrotnego wyboru. Jedna wartość dla wszystkich kanałów sprzedaży: zapis dla wybranych kanałów jest odrzucany. Żaden ekran panelu nie pokazuje jeszcze podsumowania wg rodzaju. **Na razie ukryte:** odczytują je tylko ścieżki katalogu pozycji i żaden ekran panelu go nie pokazuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404`; można je ustawić tylko przez usługę ustawień. |
 
 ## Zadania w tle
 
@@ -1817,7 +1895,7 @@ dla trasy dostępnej dla klienta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod pisany małymi literami, który nazywa integrację (`erp`, `pim.sync`, najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. To on odróżnia dwie
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. To on odróżnia dwie
   integracje, gdy obie zapisują jako system. Każda inna wartość jest odrzucana z
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie zapisane.
 - `expectedVersion` — odczytana `version`; zapytanie, które się w międzyczasie zmieniło, jest
@@ -1927,8 +2005,12 @@ ctx.commandHooks([
   (token `submission`).
 - **Zmiana jest audytowana w tym samym zapisie.** `assign` uruchamia własne polecenie modułu,
   `quote_request.assign`, jako polecenie podrzędne wysłania: z osobnym wpisem audytu, z
-  identyfikatorem modułu hooka jako `source`, obok niezmienionego wpisu `quote_request.create` lub `quote_request.resubmit`.
-  Ponowne przypisanie obecnej osoby niczego nie zapisuje.
+  identyfikatorem modułu hooka w polu `callerSource`, obok niezmienionego wpisu `quote_request.create` lub `quote_request.resubmit`.
+  Identyfikator modułu, który nie jest poprawnym kodem wywołującego (na przykład zaczyna się od `_`
+  albo ma więcej niż 64 znaki), jest zapisywany po zamianie na taki kod: małe litery, każdy znak
+  spoza `a-z`, `0-9`, `_`, `.` i `-` zastąpiony przez `_`, wszystko przed pierwszą literą pominięte
+  (`module`, gdy nic nie zostaje), najwyżej 64 znaki — więc wysłanie zapytania nigdy nie zostaje z
+  tego powodu odrzucone. Ponowne przypisanie obecnej osoby niczego nie zapisuje.
 - **Powiadomienia trafiają do osoby przypisanej.** O nowym zapytaniu dowiadują się osoba przypisana i
   przedstawiciele handlowi organizacji (zob. *Powiadomienia*). Po `assign` powiadomienia są
   rejestrowane ponownie, w tej samej transakcji, więc osoba przypisana je dostaje.

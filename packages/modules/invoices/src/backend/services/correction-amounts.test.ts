@@ -801,3 +801,35 @@ describe('correctionAmounts — a consumer withdrawal credits the delivery and t
     expect(r.credited).toBe('123.00');
   });
 });
+
+/**
+ * Issue #1365 — a return approved below its default after invoicing carries its
+ * whole default discount back (`specs/pricing/worked-examples.md` §10.22): the
+ * settlement sends the line's whole share, so the correction credits the goods
+ * at `approved + discount` and the whole share on the discount line, and what
+ * the invoice keeps is what an invoice issued after the same return lists.
+ */
+describe('correctionAmounts — a reduced return carries its whole discount (issue #1365)', () => {
+  // 3 × 10.01 at 23 %, a 6.94 order discount: 30.00 paid. One unit back, its
+  // default 10.01 carrying 2.31 of the discount.
+  const discountedBolts = () => new Ledger(invoiceOf([BOLT], { discount: '6.94' }));
+
+  it('RD1 — 5.00 of 10.01 credits 5.94 / 1.37 at 23 % and −2.31 at 0 %, and keeps 24.09 / 5.54 / 29.63', () => {
+    const ledger = discountedBolts();
+    const r = ledger.correct('5.00', [line('5.00', 1, '0.23', 'A', { discount: '2.31' })]);
+    expect(perRate(r, '0.23')).toEqual({ taxRate: '0.2300', netTotal: '5.94', vatAmount: '1.37', grossTotal: '7.31' });
+    expect(perRate(r, '0')).toEqual({ taxRate: '0.0000', netTotal: '-2.31', vatAmount: '0.00', grossTotal: '-2.31' });
+    expect([r.credited, r.discountCredit]).toEqual(['5.00', '-2.31']);
+    // What an invoice issued after the same return lists: the 23 % row of the first-invoice path.
+    expect(ledger.remaining('0.23')).toEqual(['24.09', '5.54', '29.63']);
+  });
+
+  it('RD2 — 0.00 of 10.01 credits nothing in total and moves the 2.31 share from 0 % to 23 %', () => {
+    const ledger = discountedBolts();
+    const r = ledger.correct('0.00', [line('0.00', 1, '0.23', 'A', { discount: '2.31' })]);
+    expect(perRate(r, '0.23')).toEqual({ taxRate: '0.2300', netTotal: '1.88', vatAmount: '0.43', grossTotal: '2.31' });
+    expect([r.credited, r.discountCredit, r.paths['0.2300']]).toEqual(['0.00', '-2.31', 'gross_credit']);
+    // 34.63 has no exact net at 23 % (E1): the invoice keeps the nearest.
+    expect(ledger.remaining('0.23')).toEqual(['28.15', '6.48', '34.63']);
+  });
+});

@@ -201,8 +201,9 @@ never its values:
 - a role change records the role by id and kind, never a custom role's name;
 - a preferred-language change (`customer_account.set_preferred_language`)
   records `changedFields: ['preferredLanguage']` and where it came from as
-  `source` (`self_service`, `sign_in`, the code a server-side caller passed, or
-  `null` when it passed none), never the language;
+  `source` (`self_service`, `sign_in`, or `null` for any other caller), never
+  the language. The code a server-side caller passed is the entry's own
+  `callerSource`;
 - a roll-up change (`customer_account.set_subtree_rollup`) records the
   `subtreeRollupEnabled` flag before and after. It is a Command, so the entry
   is written in the change's transaction.
@@ -290,8 +291,8 @@ the retention sweep has reached a deleted account.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`erp`,
-  `erp.customer-master`, at most 64 characters), recorded as `source` in the
-  audit entry beside the actor. Any other value is refused with `422
+  `erp.customer-master`, at most 64 characters), recorded as the audit entry's
+  own `callerSource` beside the actor. Any other value is refused with `422
   VALIDATION_FAILED` before anything is read or written.
 - `expectedVersion` — ignored: an account has no version.
 - `extensions` — input for command hooks on the action, keyed by the hook's

@@ -50,7 +50,22 @@ export const INVOICES_PROSE_EN = {
   'lines.discount': 'Discount',
   'lines.priceReduction': 'Price reduction (complaint {rma}): {product}',
   'lines.priceReductionUnreferenced': 'Price reduction (complaint): {product}',
+  'lines.priceReductionAgreed': 'Price reduction (complaint {rma}, agreed {date}): {product}',
+  'lines.priceReductionAgreedUnreferenced': 'Price reduction (complaint, agreed {date}): {product}',
   'lines.retainedOnReturn': 'Retained on return: {product}',
+  'lines.returnedGoods': 'Returned goods (return {rma} of {date}): {product}',
+  'lines.returnedGoodsUnreferenced': 'Returned goods (return of {date}): {product}',
+  'lines.returnedGoodsFee': 'Returned goods (return {rma} of {date}; {amount} {currency} gross withheld: {feeReason}): {product}',
+  'lines.returnedGoodsFeeUnreferenced': 'Returned goods (return of {date}; {amount} {currency} gross withheld: {feeReason}): {product}',
+  'lines.returnedGoodsAfterComplaint': 'Returned goods after a complaint (complaint {complaints}; return {rma} of {date}): {product}',
+  'lines.returnedGoodsAfterComplaintUnreferenced': 'Returned goods after a complaint (complaint {complaints}; return of {date}): {product}',
+  'lines.returnedGoodsAfterComplaintFee': 'Returned goods after a complaint (complaint {complaints}; return {rma} of {date}; {amount} {currency} gross withheld: {feeReason}): {product}',
+  'lines.returnedGoodsAfterComplaintFeeUnreferenced': 'Returned goods after a complaint (complaint {complaints}; return of {date}; {amount} {currency} gross withheld: {feeReason}): {product}',
+  'lines.deliveryRefused': 'Delivery refused (return {rma} of {date}): {product}',
+  'lines.deliveryRefusedUnreferenced': 'Delivery refused (return of {date}): {product}',
+  'lines.complaintAgreed': '{rma} agreed {date}',
+  'lines.complaintAgreedUnreferenced': 'agreed {date}',
+  'lines.returnFeeReason': 'return-related fee',
 } as const;
 
 export type InvoicesProseKey = keyof typeof INVOICES_PROSE_EN;

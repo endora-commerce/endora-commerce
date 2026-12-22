@@ -136,6 +136,10 @@ const MIGRATED_MODULES: readonly string[] = [
   // codes were created after the chain was deleted, so `MINTED_ERROR_CODES`
   // accounts for each in the change that first raises it.
   'projects',
+  // Minted with the module (`specs/213-url-redirects/`): its `URL_REDIRECT_*`
+  // codes were created after the chain was deleted, so `MINTED_ERROR_CODES`
+  // accounts for each.
+  'url_redirects',
   // The remaining six receiving modules of Tier A (MR 3), on exactly the terms
   // the MR 2 note below states: the capture says `core` for all seventeen of
   // their codes, so `capture ⊕ rehomed` is what makes these entries answerable,
@@ -272,6 +276,10 @@ const MIGRATED_MODULES: readonly string[] = [
   // accounts for it.
   'shipments',
   'shopping_lists',
+  // Minted with the module (`specs/212-staff-announcements/`): its six
+  // `STAFF_ANNOUNCEMENT_*` codes were created after the chain was deleted, so
+  // `MINTED_ERROR_CODES` accounts for them.
+  'staff_announcements',
   'transactional_emails',
   'webhooks',
 ];

@@ -1,9 +1,11 @@
-import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import type { ComponentConfig, Config } from '@puckeditor/core';
-import { supportedLanguageOf, type QuoteRequestDocumentData } from '@endora-commerce/contracts';
-import { getBundles, resolve, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { Bundle, SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
+import type { QuoteRequestDocumentData } from '@endora-commerce/contracts';
+import { useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { useBlockRenderEnvironment, useDocumentSample } from '@endora-commerce/page-builder-core/contributions';
+// The PDF's built-in table and its bundle keys, from the module's neutral
+// `src/document/` layer, so the canvas falls back to the very words the PDF does.
+import { quoteBuiltInText, quoteDocumentTextKey } from '../../document/texts.js';
 
 /**
  * The canvas half of the four quote document blocks
@@ -12,8 +14,8 @@ import { useBlockRenderEnvironment, useDocumentSample } from '@endora-commerce/p
  * Each draws over the quote **sample the server serves** for the edited type
  * (`useDocumentSample`) — the data *Preview PDF* renders. The PDF is drawn by
  * the module's backend blocks; these approximate it. A label the template
- * leaves empty prints, in the PDF, in the document's language; here it is
- * shown from this module's bundle in the operator's language.
+ * leaves empty prints in the document's language, and is drawn here in the
+ * edited tree's language from the same bundle key (issue #2582).
  */
 
 type Props = Record<string, unknown>;
@@ -27,59 +29,26 @@ const note: CSSProperties = { color: '#475569', fontSize: 11 };
 const heading: CSSProperties = { fontWeight: 700, marginBottom: 2 };
 
 /**
- * The edited tree's language is the render environment the document-template
- * editor provides around its canvas (`useBlockRenderEnvironment`). When it is
- * the administrator's language the loaded bundle already holds it; otherwise
- * that language's bundle is fetched once per session, and until it arrives the
- * administrator's language stands in. The invoice canvas reads its labels the
- * same way (issue #888).
+ * A default label in the edited tree's language, by its path in the PDF's texts
+ * (`header.title`). The tree's language is the render environment the
+ * document-template editor provides around its canvas
+ * (`useBlockRenderEnvironment`), any enabled language; its bundle is read
+ * through `useTranslationIn`, key for key as the PDF reads it
+ * (`quoteDocumentTextKey`). Until that bundle answers — and for good when it
+ * cannot be read — the built-in English/Polish wording of the tree's language
+ * is drawn, which is the PDF's own last answer, never the administrator's
+ * language.
  */
-const treeBundles = new Map<SupportedAdminLanguage, Promise<Bundle>>();
-
-function treeBundle(language: SupportedAdminLanguage): Promise<Bundle> {
-  let pending = treeBundles.get(language);
-  if (!pending) {
-    pending = getBundles(language).then((response) => response.bundles);
-    // A failed read is not remembered, so the next canvas tries again.
-    pending.catch(() => treeBundles.delete(language));
-    treeBundles.set(language, pending);
-  }
-  return pending;
-}
-
-function useTreeLabels(): (key: string) => string {
+function useTreeLabels(): (path: string) => string {
   const { language: treeLanguage } = useBlockRenderEnvironment();
-  const target = supportedLanguageOf(treeLanguage);
-  const { language: admin, bundle, fallbackBundle, t } = useTranslationContext();
-  const held = target === admin ? bundle : target === 'en' ? fallbackBundle : undefined;
-  const [fetched, setFetched] = useState<{ language: SupportedAdminLanguage; bundle: Bundle } | null>(null);
-  useEffect(() => {
-    if (held) return undefined;
-    let live = true;
-    treeBundle(target).then(
-      (loaded) => {
-        if (live) setFetched({ language: target, bundle: loaded });
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [held, target]);
-  const own = held ?? (fetched?.language === target ? fetched.bundle : undefined);
-  const english = admin === 'en' ? bundle : fallbackBundle;
-  return (key) => {
-    if (own) {
-      const result = resolve({
-        scope: 'quote_requests',
-        key,
-        language: target,
-        bundle: own,
-        ...(english ? { fallbackBundle: english } : {}),
-      });
-      if (result.outcome !== 'placeholder') return result.value;
-    }
-    return t('quote_requests', key);
+  const inTree = useTranslationIn('quote_requests', treeLanguage);
+  const tree = treeLanguage || 'en-US';
+  return (path) => {
+    const builtIn = quoteBuiltInText(path, tree);
+    if (!inTree.ready) return builtIn;
+    const key = quoteDocumentTextKey(path);
+    const text = inTree(key);
+    return text === `quote_requests.${key}` ? builtIn : text;
   };
 }
 
@@ -99,16 +68,16 @@ function Header(props: Props): ReactElement {
   const t = useTreeLabels();
   const sample = useDocumentSample<QuoteRequestDocumentData>();
   const date = useDate();
-  const label = (key: string, fallbackKey: string): string => str(props[key], t(fallbackKey));
+  const label = (key: string, fallbackPath: string): string => str(props[key], t(fallbackPath));
   const line = (text: string, value: string) => (value ? <div style={note}>{text.trim() ? `${text} ${value}` : value}</div> : null);
   return (
     <div style={{ textAlign: align(props['align']), marginBottom: num(props['marginBottom'], 12) }}>
-      <div style={{ fontSize: num(props['titleSize'], 18) + 2, fontWeight: 700 }}>{label('title', 'documentBlocks.header.title')}</div>
-      {flag(props['showNumber'], true) ? line(label('numberLabel', 'documentBlocks.header.number'), sample?.quote.businessId ?? '') : null}
-      {flag(props['showIssueDate'], true) ? line(label('issueDateLabel', 'documentBlocks.header.issueDate'), date(sample?.generatedAt ?? null)) : null}
-      {flag(props['showValidUntil'], true) ? line(label('validUntilLabel', 'documentBlocks.header.validUntil'), date(sample?.quote.expiresAt ?? null)) : null}
+      <div style={{ fontSize: num(props['titleSize'], 18) + 2, fontWeight: 700 }}>{label('title', 'header.title')}</div>
+      {flag(props['showNumber'], true) ? line(label('numberLabel', 'header.number'), sample?.quote.businessId ?? '') : null}
+      {flag(props['showIssueDate'], true) ? line(label('issueDateLabel', 'header.issueDate'), date(sample?.generatedAt ?? null)) : null}
+      {flag(props['showValidUntil'], true) ? line(label('validUntilLabel', 'header.validUntil'), date(sample?.quote.expiresAt ?? null)) : null}
       {flag(props['showRevision'], true) && (sample?.quote.revisionNumber ?? 0) > 0
-        ? line(label('revisionLabel', 'documentBlocks.header.revision'), String(sample?.quote.revisionNumber))
+        ? line(label('revisionLabel', 'header.revision'), String(sample?.quote.revisionNumber))
         : null}
     </div>
   );
@@ -119,13 +88,13 @@ function Parties(props: Props): ReactElement {
   const sample = useDocumentSample<QuoteRequestDocumentData>();
   const buyer = sample?.buyer;
   const sections: { title: string; lines: (string | null | undefined)[] }[] = [];
-  const taxIdLabel = str(props['taxIdLabel'], t('documentBlocks.parties.taxId'));
+  const taxIdLabel = str(props['taxIdLabel'], t('parties.taxId'));
   // `specs/199-quote-request-parties/` T047 — the payer first, as the PDF prints it (T035): left out
   // when it is the buyer (printed once, FR-002) or when the quote has no payer to print yet.
   const payer = sample?.payer ?? null;
   if (flag(props['showPayer'], true) && payer && !payer.sameAsBuyer) {
     sections.push({
-      title: str(props['payerHeading'], t('documentBlocks.parties.payer')),
+      title: str(props['payerHeading'], t('parties.payer')),
       lines: [
         payer.organizationName,
         flag(props['showTaxId'], true) && payer.taxId ? `${taxIdLabel} ${payer.taxId}` : null,
@@ -137,7 +106,7 @@ function Parties(props: Props): ReactElement {
   }
   if (buyer) {
     sections.push({
-      title: str(props['buyerHeading'], t('documentBlocks.parties.buyer')),
+      title: str(props['buyerHeading'], t('parties.buyer')),
       lines: [
         buyer.organizationName,
         flag(props['showLegalName'], true) && buyer.legalName !== buyer.organizationName ? buyer.legalName : null,
@@ -148,11 +117,11 @@ function Parties(props: Props): ReactElement {
       ],
     });
     if (flag(props['showCustomer'], true)) {
-      sections.push({ title: str(props['customerHeading'], t('documentBlocks.parties.customer')), lines: [buyer.customerName, buyer.customerEmail] });
+      sections.push({ title: str(props['customerHeading'], t('parties.customer')), lines: [buyer.customerName, buyer.customerEmail] });
     }
   }
   if (flag(props['showSalesRep'], true) && sample?.salesRep) {
-    sections.push({ title: str(props['salesRepHeading'], t('documentBlocks.parties.salesRep')), lines: [sample.salesRep.name, sample.salesRep.email] });
+    sections.push({ title: str(props['salesRepHeading'], t('parties.salesRep')), lines: [sample.salesRep.name, sample.salesRep.email] });
   }
   const stacked = props['layout'] === 'stacked';
   return (
@@ -174,7 +143,7 @@ function Notes(props: Props): ReactElement | null {
   const sample = useDocumentSample<QuoteRequestDocumentData>();
   const text = (sample?.quote.headerNote ?? '').trim();
   if (text === '' && !flag(props['showWhenEmpty'], false)) return <div style={{ ...note, fontStyle: 'italic' }}>—</div>;
-  const label = str(props['label'], t('documentBlocks.notes.label'));
+  const label = str(props['label'], t('notes'));
   return (
     <div style={{ marginBottom: num(props['marginBottom'], 12), fontSize: 12 }}>
       {label.trim() ? <div style={heading}>{label}</div> : null}
@@ -187,7 +156,7 @@ function Details(props: Props): ReactElement {
   const t = useTreeLabels();
   const sample = useDocumentSample<QuoteRequestDocumentData>();
   const details = sample?.details ?? [];
-  const title = str(props['heading'], t('documentBlocks.details.heading'));
+  const title = str(props['heading'], t('details'));
   return (
     <div style={{ marginBottom: num(props['marginBottom'], 12), fontSize: 12 }}>
       {title.trim() ? <div style={heading}>{title}</div> : null}

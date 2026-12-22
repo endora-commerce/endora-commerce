@@ -19,15 +19,18 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { PlatformLogger, SettingsReadPort } from '@endora-commerce/platform/kernel';
-import { RETURNS_SETTING_CODES, RETURNS_DEFAULT_TIME_ZONE } from '../manifest.js';
-import { isKnownTimeZone } from './services/time-zone-validator.js';
+import { RETURNS_SETTING_CODES } from '../manifest.js';
+import { createReturnsTimeZoneResolver } from './services/time-zone-validator.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
+import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
+import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
+import { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import { ReturnShipmentService } from './services/return-shipment-service.js';
 import { ReturnReasonService } from './services/return-reason-service.js';
@@ -95,6 +98,25 @@ export interface ReturnsModuleOptions {
   paymentRefund: PaymentRefundPort;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
+  /**
+   * Whether the order still waits for its first VAT invoice (issue #2754): a
+   * complaint settled with money before it must have its correction, issued
+   * straight after that invoice. `false` while `invoices` is off — nothing can
+   * say then, and the correction is not mandatory.
+   */
+  awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
+  /**
+   * Issues #2787, #2819 — who issued the order's VAT invoice: after one the
+   * platform issued, every settlement with money must have its correction.
+   * `elsewhere` while `invoices` is off.
+   */
+  vatInvoiceIssuer: (orderId: string) => Promise<VatInvoiceIssuer>;
+  /**
+   * Issue #2787 — the order's first VAT invoice and when it was issued: a
+   * refund recorded before it is corrected straight after it. Read through
+   * `invoices`' published reader when an operator issues a correction.
+   */
+  firstInvoice: (orderId: string) => Promise<FirstInvoice | null>;
   /** Best-effort customer notifications on authorize/reject. */
   notifier?: ReturnNotifier;
   /**
@@ -183,14 +205,7 @@ export function returnsModule(
   // Issue #905 — the zone the windows count calendar days in. A value the
   // runtime does not know (written around the validator, straight into the
   // table) falls back to the manifest default rather than refusing every return.
-  const resolveTimeZone = async (salesChannelId: string): Promise<string> => {
-    try {
-      const value = await settingsService.get(RETURNS_SETTING_CODES.TIME_ZONE, salesChannelId, z.string());
-      return isKnownTimeZone(value) ? value : RETURNS_DEFAULT_TIME_ZONE;
-    } catch {
-      return RETURNS_DEFAULT_TIME_ZONE;
-    }
-  };
+  const resolveTimeZone = createReturnsTimeZoneResolver(settingsService);
 
   // 180 FR-B01, FR-B21 — the channel's no-order toggles; off when unreadable.
   const readFlag = async (code: string, salesChannelId: string): Promise<boolean> => {
@@ -263,6 +278,8 @@ export function returnsModule(
     ...(options.guest && guestAccess ? { guest: { access: guestAccess, links: options.guest.links } } : {}),
     // 181 (admin-api.md A2) — the detail's *erasure due* date, clamped as the sweep reads it.
     guestRetentionDays: createGuestRetentionReader(settingsService),
+    // Issue #2787 — a legacy outcome on an order not invoiced yet is shown waiting.
+    awaitingFirstInvoice: options.awaitingFirstInvoice,
   });
 
   const deliveryMethodService = new ReturnDeliveryMethodService({
@@ -299,12 +316,28 @@ export function returnsModule(
     paymentRefund: options.paymentRefund,
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
+    awaitingFirstInvoice: options.awaitingFirstInvoice,
+    vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
     isPersonalOrganization,
     resolveTimeZone,
     commandBus: options.commandBus,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
+  // Issue #2787 — the refused-parcel mark, a Command of its own.
+  const deliveryRefusedService = new ReturnDeliveryRefusedService({
+    commandBus: options.commandBus,
+    graphService,
+    withheldItemIds: (id) => settlementService.withheldItemIds(id),
+  });
+  const correctiveInvoiceService = new ReturnCorrectiveInvoiceService({
+    emFactory,
+    commandBus: options.commandBus,
+    correctiveInvoice: options.correctiveInvoice,
+    resolveTimeZone,
+    orderContext,
+    firstInvoice: options.firstInvoice,
+  });
 
   // 180 §C1 (research R-21): the toggles, whether the confirmation is on (D-11), the
   // shop's day (D-12), the clauses `filing` will expect (D-1) and the limits.
@@ -371,6 +404,8 @@ export function returnsModule(
     commentService,
     settlementService,
     consentService,
+    deliveryRefusedService,
+    correctiveInvoiceService,
     deliveryMethodService,
     shipmentService,
     reasonService,

@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { NotFoundError } from '@mikro-orm/core';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { Organization } from '../entities/organization.entity.js';
 import { OrganizationPaymentMethodLink } from '../entities/organization-payment-method-link.entity.js';
 import { OrganizationDeliveryMethodLink } from '../entities/organization-delivery-method-link.entity.js';
@@ -10,7 +10,6 @@ import {
   makeReplaceAllowListsCommand,
   type RestrictionKind,
 } from '../commands/allow-list.commands.js';
-import { withCallerOptions } from '../commands/caller-options.js';
 
 export { OrganizationVersionMismatchError } from './organization-moderation-errors.js';
 export type { RestrictionKind };

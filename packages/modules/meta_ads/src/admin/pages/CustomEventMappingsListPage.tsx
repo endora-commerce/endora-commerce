@@ -6,7 +6,7 @@ import {
   type MetaCustomEventMapping,
   type SalesChannelSummary,
 } from '@endora-commerce/contracts';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { Badge, Button, EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
@@ -19,7 +19,7 @@ import {
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { metaAdsClient, listSalesChannels } from '../api/meta-ads-client.js';
 import { metaTriggerActionLabels, salesChannelLabel } from '../lib/labels.js';
 
@@ -40,7 +40,7 @@ const rowId = (row: MetaCustomEventMapping): string => row.id;
 export default function CustomEventMappingsListPage(): ReactNode {
   const t = useTranslation('meta_ads');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('meta_ads:write');
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -143,7 +143,7 @@ export default function CustomEventMappingsListPage(): ReactNode {
       render: (row) =>
         row.salesChannelId === null
           ? t('customEvents.allChannels')
-          : salesChannelLabel(channels.find((c) => c.id === row.salesChannelId), language, row.salesChannelId),
+          : salesChannelLabel(channels.find((c) => c.id === row.salesChannelId), adminName, row.salesChannelId),
     },
     {
       id: 'enabled',

@@ -48,6 +48,7 @@ describe('MobileFilterSheet', () => {
     const html = renderToString(
       <MobileFilterSheet
         resultCount={1248}
+        locale="pl-PL"
         activeFilterCount={3}
         clearHref="/catalog"
         labels={labels}
@@ -65,6 +66,7 @@ describe('MobileFilterSheet', () => {
     const html = renderToString(
       <MobileFilterSheet
         resultCount={10}
+        locale="pl-PL"
         activeFilterCount={0}
         clearHref="/catalog"
         labels={labels}

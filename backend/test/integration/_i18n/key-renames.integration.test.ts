@@ -22,8 +22,12 @@ import { insertOverride } from '../../helpers/i18n-override-composition.js';
  *   | old.gone    | order.gone     | no                | left at the old key, `orphaned`                   |
  *   | old.taken   | taken.target   | yes, overridden   | left at the old key, `orphaned`; target untouched |
  *
- * The reconcile path is `adminI18nReconciler.install`, which `module:install`
- * and the lifecycle orchestrator call for a module whose bundles changed.
+ * The reconcile path is `adminI18nReconciler.install`, the composed module's
+ * one-module reconcile. It is not what `module:install` runs: the install
+ * lifecycle participant refreshes the bundles only, and the renames follow at
+ * the next boot composition or `i18n:reload` (spec 206 FR-071, amended — issue
+ * #2483), which `key-renames-reconcile.integration.test.ts` and
+ * `cli-reload.integration.test.ts` drive.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -37,7 +41,7 @@ interface Reconciler {
   remove(moduleId: string): Promise<{ removed: number }>;
 }
 
-describe('key renames follow the overrides on reconcile (spec 206 WP-9)', () => {
+describe('key renames follow the overrides on adminI18nReconciler.install (spec 206 WP-9)', () => {
   let h: BackendServerHandle;
 
   async function rows(): Promise<Record<string, { id: string; status: string; revision: number; forms: Record<string, string> }>> {

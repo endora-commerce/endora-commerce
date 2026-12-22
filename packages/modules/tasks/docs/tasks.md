@@ -281,8 +281,10 @@ it, each **at a date and time** or **before the due date** — 15 minutes, an
 hour, a day, two days or a week before — for themselves and any of the task's
 assignees. At that moment each recipient gets one notification in the bell, with
 a link, and one e-mail naming the task (see *Links in the e-mails*). A reminder before the due date moves
-with the due date, and fires again at the new moment; when the due date is
-removed, the reminder is removed too and the task's history says so. Nothing is
+with the due date, and fires again at the new moment; the task's history
+records the move, with the new reminder time, for whoever set the reminder and
+those it names. When the due date is removed, the reminder is removed too and
+the task's history says so, to the same people. Nothing is
 sent to a recipient who may no longer see the task, who has been deactivated,
 or about a task that is closed, deleted or a draft. If the platform was down at
 the moment, the reminder is sent once when it is back — if the moment is less
@@ -382,9 +384,11 @@ reminder before such a date fires, and the hour of the daily digest.
 Changing it moves what was counted in the old zone within a minute or two: a
 reminder before a due date alone now counts from 09:00 of that date in the new
 zone, and fires again there even if it was already sent; a task with a due time
-gets that time's date in the new zone as its due date. Each task changed is
-recorded in its history. Reminders at a chosen moment, and reminders before a
-due time, do not depend on the zone and stay as they are.
+gets that time's date in the new zone as its due date. A task whose due date
+changed is recorded in its history; each moved reminder is recorded in the
+task's history for whoever set it and those it names. Reminders at a chosen
+moment, and reminders before a due time, do not depend on the zone and stay as
+they are.
 
 ## Settings
 
@@ -717,10 +721,11 @@ change of the values registers once.
 **Options**, the last argument of every method:
 
 - `source`: a code naming your integration (`^[a-z][a-z0-9_.-]{0,63}$`),
-  recorded on the audit entry of the command a method runs, beside the actor.
-  The entries that command writes for another object (a deleted task's former
-  sub-tasks, the other task of a relation, reminders a cleared due date
-  removes) carry the actor but not the `source`. Anything else is refused
+  recorded as the `callerSource` of the audit entry of the command a method
+  runs, beside the actor. The entries that command writes for another object (a
+  deleted task's former sub-tasks, the other task of a relation, reminders a
+  changed due date moves, reminders a cleared due date removes) carry the actor
+  but no `callerSource`. Anything else is refused
   `422` `VALIDATION_FAILED` before anything is read.
 - `expectedVersion`: ignored. A task has no version, and `setStatus`'s `from`
   is its check.

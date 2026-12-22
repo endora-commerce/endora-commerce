@@ -3,8 +3,8 @@ import { TASK_TAG_DEFAULT_COLOR, TASK_TAG_NAME_MAX, type TaskTag, type UpdateTas
 import { Alert, AlertDescription, Button, ColorPicker, Input, Label } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { errorMessage } from '../../lib/labels.js';
-import { useFocusFirstInvalid } from '../../lib/use-focus-first-invalid.js';
 
 export type TaskTagDialogSubmit =
   | { mode: 'create'; body: { name: string; color: string } }

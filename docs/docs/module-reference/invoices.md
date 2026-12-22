@@ -41,13 +41,14 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `invoice_ledger` | no | degrades-without `invoiceLedgerRoutingPort` — Issuance stays Endora-numbered and ready; mode B wait is ignored. |
 | `payments` | no | degrades-without `paymentReadPort` — An issued invoice records as paid the order's stored total when the order is paid, and nothing otherwise. |
+| `returns` | no | degrades-without `returnCaseCommandPort` — An issued VAT invoice is followed by no corrective invoice: no complaint can be waiting for one. |
 | `returns` | no | degrades-without `returnRefundReadPort` — An issued invoice deducts from what was paid only the refunds the payments module recorded; a return refunded by hand or credited to the credit limit is not deducted. |
 
 ## Permissions
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `invoices:read` | View invoices and download invoice PDFs | — |
+| `invoices:read` | View invoices and download invoice PDFs | `customers:read` |
 | `invoices:write` | Issue/correct invoices and configure invoicing | — |
 
 ## Command palette

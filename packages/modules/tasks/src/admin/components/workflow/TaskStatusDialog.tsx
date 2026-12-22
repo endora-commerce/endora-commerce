@@ -7,12 +7,11 @@ import {
   type TaskStatusConfig,
   type UpdateTaskStatusBody,
 } from '@endora-commerce/contracts';
-import { ApiError, useDerivedKey } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useDerivedKey, useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Checkbox, ColorPicker, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { errorMessage, workflowStatusName } from '../../lib/labels.js';
-import { useFocusFirstInvalid } from '../../lib/use-focus-first-invalid.js';
 
 /** The two Admin UI languages; a status is named in both (FR-012). */
 const NAME_LANGUAGES = ['en', 'pl'] as const;

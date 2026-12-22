@@ -31,7 +31,8 @@ export function auditStateOutcome(before: unknown, after: unknown): AuditStateOu
   const was = isState(before) ? before : null;
   const is = isState(after) ? after : null;
   if (!was && !is) return { kind: 'none' };
-  if (was && !is) {
+  // An empty after-state is a removal too (`specs/conventions/audit-state.md` §8, #1989).
+  if (was && (!is || (Object.keys(is).length === 0 && Object.keys(was).length > 0))) {
     const changes = recordHistoryChanges({ before: null, after: was }).map(({ field, after: value }) => ({
       field,
       before: value,

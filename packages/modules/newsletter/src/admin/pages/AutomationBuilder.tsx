@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Data } from '@puckeditor/core';
 import type {
@@ -7,8 +7,9 @@ import type {
   AutomationTriggerType,
   NewsletterCustomField,
   NewsletterTag,
+  ReentryPolicy,
 } from '@endora-commerce/contracts';
-import { isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
+import { cn, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
 import { UnsavedChangesHint, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -33,7 +34,7 @@ import {
 } from '@endora-commerce/page-builder-admin/email';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
-import { automationTriggerLabels } from '../lib/labels.js';
+import { automationReentryHintKeys, automationReentryLabels, automationTriggerLabels } from '../lib/labels.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -67,6 +68,7 @@ interface AutomationDraft {
   language: string;
   triggerType: AutomationTriggerType;
   triggerTagIds: string[];
+  reentryPolicy: ReentryPolicy;
   steps: LocalStep[];
 }
 
@@ -75,6 +77,7 @@ const blankDraft: AutomationDraft = {
   language: 'en-US',
   triggerType: 'all',
   triggerTagIds: [],
+  reentryPolicy: 'once',
   steps: [{ type: 'send', subject: '', content: emptyData }],
 };
 
@@ -85,6 +88,7 @@ function draftOf(detail: AutomationDetail | null): AutomationDraft {
     language: detail.language,
     triggerType: detail.triggerType,
     triggerTagIds: detail.triggerTagIds,
+    reentryPolicy: detail.reentryPolicy,
     steps: fromApiSteps(detail.steps),
   };
 }
@@ -106,6 +110,8 @@ export function AutomationBuilder(): React.ReactElement {
   const { languages } = useChannelLanguages(language);
   const [triggerType, setTriggerType] = useState<AutomationTriggerType>('all');
   const [triggerTagIds, setTriggerTagIds] = useState<string[]>([]);
+  const [reentryPolicy, setReentryPolicy] = useState<ReentryPolicy>('once');
+  const reentryName = useId();
   const [steps, setSteps] = useState<LocalStep[]>([{ type: 'send', subject: '', content: emptyData }]);
   const [error, setError] = useState<string | null>(null);
   const status = useInlineStatus();
@@ -125,6 +131,7 @@ export function AutomationBuilder(): React.ReactElement {
           setLanguage(a.language || 'en-US');
           setTriggerType(a.triggerType);
           setTriggerTagIds(a.triggerTagIds);
+          setReentryPolicy(a.reentryPolicy);
           setSteps(fromApiSteps(a.steps));
         })
         .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
@@ -149,7 +156,7 @@ export function AutomationBuilder(): React.ReactElement {
         triggerType,
         triggerTagIds,
         language,
-        reentryPolicy: detail?.reentryPolicy ?? ('once' as const),
+        reentryPolicy,
         steps: toApiSteps(steps),
       };
       const saved = isNew
@@ -180,7 +187,7 @@ export function AutomationBuilder(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the fields and every step against the last saved automation.
   const dirty =
     (isNew || detail !== null) &&
-    !isDraftEqual({ name, language, triggerType, triggerTagIds, steps }, draftOf(detail));
+    !isDraftEqual({ name, language, triggerType, triggerTagIds, reentryPolicy, steps }, draftOf(detail));
   // A "Saved" that outlives the next edit would contradict the unsaved hint beside it.
   const { clear: clearStatus } = status;
   useEffect(() => {
@@ -195,6 +202,7 @@ export function AutomationBuilder(): React.ReactElement {
       setLanguage(saved.language);
       setTriggerType(saved.triggerType);
       setTriggerTagIds(saved.triggerTagIds);
+      setReentryPolicy(saved.reentryPolicy);
       setSteps(saved.steps);
     },
   });
@@ -270,6 +278,52 @@ export function AutomationBuilder(): React.ReactElement {
             disabled={!canWrite}
           />
         ) : null}
+        {/*
+          Issue #2466 — whether a subscriber can enter the automation again. Each
+          option is a whole `<label>` row (Fitts's Law); its accessible name is the
+          title alone and the one-line consequence under it is its description.
+        */}
+        <FormField label={t('automation.field.reentry')} group>
+          <div className="space-y-1">
+            {automationReentryLabels.options(t).map((option) => {
+              const titleId = `${reentryName}-${option.value}-title`;
+              const hintId = `${reentryName}-${option.value}-hint`;
+              return (
+                <label
+                  key={option.value}
+                  className={cn(
+                    'flex min-h-11 items-start gap-2 text-sm sm:min-h-8',
+                    canWrite ? 'cursor-pointer' : 'cursor-not-allowed',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={reentryName}
+                    value={option.value}
+                    checked={reentryPolicy === option.value}
+                    onChange={() => setReentryPolicy(option.value)}
+                    disabled={!canWrite}
+                    aria-labelledby={titleId}
+                    aria-describedby={hintId}
+                    className={cn(
+                      'mt-0.5 h-4 w-4 shrink-0 accent-primary',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                      'disabled:cursor-not-allowed disabled:opacity-50',
+                    )}
+                  />
+                  <span>
+                    <span id={titleId} className="block font-medium">
+                      {option.label}
+                    </span>
+                    <span id={hintId} className="block text-xs text-muted-foreground">
+                      {t(automationReentryHintKeys[option.value])}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </FormField>
       </EditorSection>
 
       <EmailVariablesProvider variables={variables}>

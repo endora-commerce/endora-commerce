@@ -290,10 +290,18 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
       viaRoute: () => observe('customer_account', a.account.id, () => asAdmin(() => preferences.setPreferredLanguage(a.account.id, 'pl'))),
       viaPort: () =>
         observe('customer_account', b.account.id, () => asAdmin(() => port.setPreferredLanguage(b.account.id, { language: 'pl' }))),
+      // The writer's own `source` names the path that wrote: the buyer's page, or `null` for a server-side caller.
+      ignoreAfterKeys: ['source'],
     });
-    // The buyer's page records its code; a server-side caller records its own, or none.
+    // The buyer's page records its code; a server-side caller records `null`, and its own code, when it
+    // names one, as the entry's `callerSource` (issue #2672).
     expect(viaRoute.audit[0]?.stateAfter).toEqual({ changedFields: ['preferredLanguage'], source: 'self_service' });
     expect(viaPort.audit[0]?.stateAfter).toEqual({ changedFields: ['preferredLanguage'], source: null });
+
+    const c = await member();
+    await asAdmin(() => port.setPreferredLanguage(c.account.id, { language: 'pl' }, { source: 'erp.sync' }));
+    const [named] = (await entries(c.account.id)).filter((e) => e.action === 'customer_account.set_preferred_language');
+    expect(named).toMatchObject({ callerSource: 'erp.sync', stateAfter: { changedFields: ['preferredLanguage'], source: null } });
   });
 
   it('anonymize — customer_account.anonymized, under the sweep’s system actor', async () => {
@@ -354,7 +362,9 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
     await asAdmin(() => port.block(account.id, { reason: null }, { source: 'erp.credit-hold' }));
     const [blocked] = await entries(account.id);
     expect(blocked).toMatchObject({ action: 'customer_account.blocked', actorAdminUserId: TEST_ADMIN_ID });
-    expect(blocked!.stateAfter).toMatchObject({ source: 'erp.credit-hold' });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(blocked!.callerSource).toBe('erp.credit-hold');
+    expect(blocked!.stateAfter).not.toHaveProperty('source');
 
     const recorded = (await entries(account.id)).length;
     expect(await refusal(asAdmin(() => port.unblock(account.id, { source: 'ERP Sync!' })))).toEqual({

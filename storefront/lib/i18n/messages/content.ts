@@ -14,6 +14,13 @@ export const content = defineMessages({
   'en-US': {
     /** The `<title>` of a blog or CMS address that does not resolve (the page answers 404). */
     'content.notFound.title': 'Not found',
+    // Spec 213 — `/gone`, the page a URL redirect rule answering 410 renders.
+    'content.gone.documentTitle': 'This page no longer exists',
+    'content.gone.status': 'Removed',
+    'content.gone.heading': 'This page no longer exists',
+    'content.gone.body': 'The address you followed was removed for good. What it showed may still be in the shop under another address.',
+    'content.gone.home': 'Go to the home page',
+    'content.gone.search': 'Search the shop',
 
     // Blog (`app/blog/`).
     'content.blog.title': 'Blog',
@@ -69,6 +76,12 @@ export const content = defineMessages({
   },
   'pl-PL': {
     'content.notFound.title': 'Nie znaleziono',
+    'content.gone.documentTitle': 'Ta strona już nie istnieje',
+    'content.gone.status': 'Usunięta',
+    'content.gone.heading': 'Ta strona już nie istnieje',
+    'content.gone.body': 'Adres, pod który prowadził ten link, został usunięty na stałe. To, co się pod nim znajdowało, może być w sklepie pod innym adresem.',
+    'content.gone.home': 'Przejdź do strony głównej',
+    'content.gone.search': 'Szukaj w sklepie',
 
     'content.blog.title': 'Blog',
     'content.blog.categoryTitle': '{category} — Blog',

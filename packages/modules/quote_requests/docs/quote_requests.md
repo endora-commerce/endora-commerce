@@ -57,6 +57,9 @@ answered an error makes one quote request, not two.
 | `GET /api/v1/admin/quote-requests` | admin | One page of the list, scoped by sales-rep assignment. The server applies `assignmentScope`, `organizationId`, `status`, `q` (business id, organization or customer name, or a whole id), `sharing` (`unshared` or `shared`; absent = both), `sort` (`updatedAt` or `total`, `asc` / `desc`) and the page (`page`, `pageSize` up to 200, default 25); `pagination` carries `page`, `pageSize` and `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | admin | Detail with full actor identity in the event log, and per line the reference price and the customer's proposal — see *Reference price*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | admin | The request's history as readable entries — see *History*. |
+| `GET /api/v1/admin/quote-requests/:id/line-catalog` | admin | The identification data of the quote's lines (product code, thumbnail, attribute cells, kind) — see *Line catalogue*. |
+| `POST /api/v1/admin/quote-requests/line-catalog` | admin | The same for lines not saved yet, 1–200 per request. Needs `catalog:read` as well. |
+| `POST /api/v1/admin/quote-requests/accessory-suggestions` | admin | The accessories of a batch of products, for the representative to add — see *Accessory suggestions*. Needs `catalog:read` as well. |
 | `POST /api/v1/admin/quote-requests` | admin | Create on customer's behalf → status `Created from admin`, unshared. Lines may be left without a price. |
 | `GET /api/v1/admin/quote-requests/create-defaults` | admin | `{ validityDays }` — the default validity a new quote starts with (`null` = no deadline). |
 | `POST /api/v1/admin/quote-requests/:id/share` | admin | Share an unshared quote with its customer — see *Unshared quotes and sharing*. Optional `If-Match`. |
@@ -751,6 +754,71 @@ separator of this quote — each at its own `separators.<i>.<key>` path. Every r
 line `lineDescription` and the top-level `separators` (`{ id, title, groupId, lineIndex,
 ordinal }`); the customer reply leaves out the separators of a group with no line.
 
+## Line catalogue {#line-catalogue}
+
+What identifies a quote line for the representative — its **product code** (the variant's, else
+the product's), a **thumbnail** (the product's primary image: the gallery's thumbnail, else its
+base image, else its first image), the **attribute cells** chosen in
+`quote_requests.line_attribute_columns` and the line's **kind** (its option of the
+`quote_requests.kind_attribute` attribute) — is read live from the catalogue, never stored on
+the quote. Two admin routes answer it; **no admin screen uses them yet**.
+
+- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:handle`) — the saved quote's lines.
+  The quote is loaded with the same reach rule as its detail, so a quote outside the
+  administrator's reach answers `404`, as an unknown one does. No catalogue permission is needed:
+  every administrator who may open the quote sees what identifies its lines.
+- `POST /api/v1/admin/quote-requests/line-catalog` (`rfqs:handle` **and** `catalog:read`) — lines
+  not saved yet: `{ salesChannelId?, lines: [{ productId, variantId }] }`, 1 to 200 lines,
+  `variantId` `null` for a product without a variant; an unknown key answers `400`. The
+  permissions are checked before the body, so an invalid body without `catalog:read` answers
+  `403`.
+
+Both answer `{ columns, kind, entries }`. `columns` are the configured attributes that still
+exist, in the chosen order, with their labels in the admin's language. `kind` is the kind
+attribute with its options, or `null` when none is chosen, it was deleted, or it is no longer
+single-select. `entries` is keyed `<productId>:<variantId or ->` (ids in lower case) and holds
+per line `exists`, `sku`, `thumbnailUrl`, `values` (per column, the value as text in the
+admin's language: options by label, several values joined with `, `, yes/no; `null` for none)
+and `kindValue` (`null` when the line's product has no current option of the kind attribute).
+The thumbnail is resolved in the quote's sales channel (`GET`), or the body's `salesChannelId`
+(`POST`), else the default channel.
+
+**Visibility.** With *Product visibility rules* on, both routes answer only what the requesting
+administrator may see: a line the administrator could not add to a quote — a product outside
+their visibility category, a variant outside it even when the product is visible through
+another variant, and every line for a role with no category — answers the **neutral entry**
+`{ exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null }`, exactly as an
+unknown, deleted or archived product does, so the reply never tells them apart. `columns` and
+`kind` are not narrowed. With the module off nothing is narrowed; while it is on and its rules
+cannot be read, both routes answer `5xx` rather than an unfiltered reply.
+
+**How many lines.** The `POST` takes at most 200 lines. The `GET` answers every line the quote
+holds — at most 200 through any write route — and reads the catalogue once per request whatever
+the number of lines.
+
+## Accessory suggestions {#accessory-suggestions}
+
+A product's **accessories** are curated in the catalogue (the *Accessories* list on the product
+editor's links tab; the Catalog module's *Product links* page). They are admin data: customers
+never see them. For the products a representative puts on a quote, the admin API answers their
+accessories through one route; **no admin screen uses it yet**.
+
+- `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` **and** `catalog:read`)
+  with `{ productIds }`, 1 to 200 product ids; an unknown key answers `400`. The permissions are
+  checked before the body, so an invalid body without `catalog:read` answers `403`.
+- It answers `{ suggestions: [{ product: { id, sku, name, slug }, suggestedBy }] }`: each
+  accessory once, with the requested products that link to it (`suggestedBy`, in request order),
+  ordered by the first suggesting product's place in `productIds` and then by the accessory's
+  position in that product's list. An empty list means there is nothing to suggest.
+- Inactive, archived and deleted accessories are left out. Only the requested products' own
+  accessories are listed: an accessory's accessories are not (one level).
+- Nothing is written or audited; the representative decides what to add.
+
+**Visibility.** With *Product visibility rules* on, a requested product the administrator could
+not add to a quote suggests nothing and never appears in `suggestedBy`, and an accessory they
+could not add is left out — the same check as the line catalogue. With the module off nothing is
+narrowed; while it is on and its rules cannot be read, the route answers `5xx`.
+
 ## Order minimums and packaging units
 
 Quote requests apply the catalogue's minimum order quantities — the product's
@@ -1228,11 +1296,16 @@ total gross.
   product was deleted since; a deleted product also prints no SKU or
   attributes. The variant label is printed as stored.
 - The **product page URL** is the product's page on the storefront of the
-  quote's sales channel, in the layout's language: the channel's *Storefront
+  quote's sales channel, in the layout's language when the channel offers it,
+  otherwise in the channel's default language: the channel's *Storefront
   URL* setting, else the `STOREFRONT_BASE_URL` environment variable, followed
   by the product's storefront path (`/en/p/drill`). It is empty for a product
   deleted since the quote was made or one the channel does not carry, and when
   neither address is configured.
+  It is printed only for a product the quote's organization can open on the
+  channel when the PDF is produced; for an archived product, one switched off in
+  that language, outside its publication window or outside the organization's
+  audience, the line keeps its name, SKU and attributes and prints no URL.
   Print it as a column, or tick *Print as a link* on the product name column
   to make each name a link to its page (off by default).
 
@@ -1311,8 +1384,8 @@ group and are configured through the existing settings module.
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Toggle the "Add to quote" button on storefront product cards. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Toggle the "Add to quote" button on product detail pages. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Consolidate matching lines when a quote converts to a basket*: quote lines with the same product, variant, agreed unit price and currency become one basket line with the summed quantity. Per sales channel, read for the basket's channel; applies to conversions made after the change — see [Consolidating lines of one product](#consolidating-lines). |
-| `quote_requests.line_attribute_columns` | list of attribute keys | `[]` | *Attribute columns on quote lines*: the catalogue attributes shown as columns on quote lines, in the chosen order. Chosen in the catalogue's attribute picker by label; any attribute type may be chosen. **Every administrator who handles quotes sees these attributes' values on quote lines, including administrators without catalogue access** — choose accordingly. One value for all sales channels: it is edited in the all-channels view and a per-channel write is refused. A chosen attribute that is later deleted is shown as *Unavailable attribute* until it is removed. **Hidden for now:** no admin screen reads it yet, so it is left off the Settings page and the generic settings API answers `404` for it, until the quote line table that uses it ships. |
-| `quote_requests.kind_attribute` | attribute key | `''` | *Product kind attribute for the quote summary*: one single-select attribute whose options are the kinds of the per-kind summary on the admin quote screens. Empty shows no summary. Only single-select attributes may be chosen. One value for all sales channels, edited in the all-channels view; a per-channel write is refused. **Hidden for now:** no admin screen reads it yet, so it is left off the Settings page and the generic settings API answers `404` for it, until the quote line table that uses it ships. |
+| `quote_requests.line_attribute_columns` | list of attribute keys | `[]` | *Attribute columns on quote lines*: the catalogue attributes whose values the line catalogue answers as columns (`columns`, each line's `values`), in the chosen order; any attribute type may be chosen. **The line catalogue answers these values to every administrator who may open the quote (`rfqs:handle`), including administrators without catalogue access** — choose accordingly. One value for all sales channels: a per-channel write is refused. A chosen attribute that is later deleted is left out of `columns` until it is removed. **Hidden for now:** only the line catalogue routes read it and no admin screen shows it, so it is left off the Settings page and the generic settings API answers `404` for it; it can be set through the settings service only. |
+| `quote_requests.kind_attribute` | attribute key | `''` | *Product kind attribute for the quote summary*: one single-select attribute whose options are the line kinds the line catalogue answers (`kind`, each line's `kindValue`). Empty answers no kind. Only single-select attributes may be chosen. One value for all sales channels: a per-channel write is refused. No admin screen shows a per-kind summary yet. **Hidden for now:** only the line catalogue routes read it and no admin screen shows it, so it is left off the Settings page and the generic settings API answers `404` for it; it can be set through the settings service only. |
 
 ## Background jobs
 
@@ -1942,7 +2015,7 @@ never resolve it for a customer-facing route.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`erp`, `pim.sync`, at
-  most 64 characters), recorded as `source` in the audit entry beside the
+  most 64 characters), recorded as the audit entry's own `callerSource` beside the
   actor. It is what tells two integrations apart when both write as the
   system. Any other value is refused with `422 VALIDATION_FAILED` before
   anything is written.
@@ -2056,9 +2129,14 @@ ctx.commandHooks([
   the buyer reads a sentence worded for them (token `submission`).
 - **It is audited in the same write.** `assign` runs this module's own
   `quote_request.assign` command as a child of the submission: its own audit
-  entry, with the hook's module id as `source`, beside the unchanged
-  `quote_request.create` or `quote_request.resubmit` entry. Assigning the
-  current assignee again writes nothing.
+  entry, with the hook's module id as its `callerSource`, beside the unchanged
+  `quote_request.create` or `quote_request.resubmit` entry. A module id that is
+  not a valid caller code (one that starts with `_`, say, or is longer than 64
+  characters) is recorded mapped to one: lower-cased, every character outside
+  `a-z`, `0-9`, `_`, `.` and `-` replaced with `_`, anything before the first
+  letter dropped (`module` when nothing is left), and cut to 64 characters, so
+  the submission is never refused for it. Assigning the current assignee again
+  writes nothing.
 - **The notifications go to the assignee.** The operators told about a new
   request are the assignee and the Organization's representatives (see
   *Notifications*). After `assign` they are recorded again, so the assignee is

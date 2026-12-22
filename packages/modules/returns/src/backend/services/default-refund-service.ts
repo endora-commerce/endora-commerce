@@ -82,6 +82,24 @@ export function refundOrderOf(context: OrderReturnContext): RefundOrder {
 }
 
 /**
+ * The complaint money of the order's cases, one entry per case line (issue
+ * #874): the lines of the complaints settled with a refund or a credit
+ * ({@link refundsOutsideKeptState}), whatever state the money is in, at their
+ * approved amounts. The default refund counts it against the line it names;
+ * an invoice issued afterwards shows it as a price reduction of that line
+ * (issue #1364, `ReturnRefundReadService.listPriceReductions`), so the two
+ * read one set. `excludeCaseId` is the case being settled.
+ */
+export function complaintMoney(history: OrderCases, excludeCaseId?: string): Array<{ orderItemId: string; amount: string }> {
+  const outside = new Set(
+    history.cases.filter((c) => c.id !== excludeCaseId).filter(refundsOutsideKeptState).map((c) => c.id),
+  );
+  return history.items
+    .filter((it) => outside.has(it.returnCaseId))
+    .map((it) => ({ orderItemId: it.orderItemId, amount: approvedAmount(it.approvedRefundAmount) }));
+}
+
+/**
  * The default refund, its discount, the effective default the line ceiling
  * leaves and the ceiling itself, for each of `current`, in its order.
  * `excludeCaseId` is the case being settled, which is never its own history.
@@ -97,7 +115,6 @@ export function caseDefaults(input: {
   const counts = input.basis === 'settled' ? entersKeptState : entersKeptStateProvisionally;
   const others = input.history.cases.filter((c) => c.id !== input.excludeCaseId);
   const kept = new Set(others.filter(counts).map((c) => c.id));
-  const outside = new Set(others.filter(refundsOutsideKeptState).map((c) => c.id));
   return effectiveDefaultRefunds({
     ...refundOrderOf(input.context),
     earlier: input.history.items
@@ -108,9 +125,7 @@ export function caseDefaults(input: {
         defaultRefundAmount: it.defaultRefundAmount,
         defaultDiscountAmount: it.defaultDiscountAmount,
       })),
-    complaints: input.history.items
-      .filter((it) => outside.has(it.returnCaseId))
-      .map((it) => ({ orderItemId: it.orderItemId, amount: approvedAmount(it.approvedRefundAmount) })),
+    complaints: complaintMoney(input.history, input.excludeCaseId),
     kind: input.kind,
     current: input.current,
   });

@@ -95,7 +95,8 @@ export const TASK_ACCESS_READERS: Readonly<Record<string, string>> = {
     'recipient before anything is sent; a Task a recipient may not see is recorded `skipped`, never shown.',
   'services/reminder-schedule.ts':
     'Moves or removes the relative reminders of one Task inside the Command that changed its due moment, keyed by ' +
-    'the id that Command locked after its caller loaded the Task through `loadVisible`.',
+    'the id that Command locked after its caller loaded the Task through `loadVisible` — read by that id, then ' +
+    'each moved or removed by the reminder id that read handed out, one child Command each.',
   'services/digest-service.ts':
     'The daily digest pass, in the system scope (research R-18): for each claimed subscriber it reads the open ' +
     'Tasks assigned to them, due today or before, and asks the audience question — `tasks:read`, the ' +

@@ -1,11 +1,12 @@
 import { StrictMode, useState, type ReactElement } from 'react';
-import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { DocumentCollectionDetail } from '@endora-commerce/contracts';
 import { adminSession, everyDeclaredModule, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 import { passthroughBundle } from '../../helpers/render-with-i18n';
 import { expectNoAxeViolations } from '../../helpers/axe';
 import documentTemplatesEn from '../../../../packages/modules/document_templates/i18n/en.json';
+import documentTemplatesPl from '../../../../packages/modules/document_templates/i18n/pl.json';
 import { DocumentCollectionsProvider } from '../../../../packages/modules/document_templates/src/admin/blocks/items-table/collections-context';
 import { ColumnsField } from '../../../../packages/modules/document_templates/src/admin/blocks/items-table/ColumnsField';
 import { DetailRowField } from '../../../../packages/modules/document_templates/src/admin/blocks/items-table/DetailRowField';
@@ -65,6 +66,28 @@ const column = (id: string, field: string, over: Record<string, unknown> = {}) =
   visibleWhen: { op: 'always' },
   ...over,
 });
+
+/**
+ * The admin's bundle endpoint answering `bundles` per language — what the
+ * canvas reads a layout's language from when it is not the administrator's.
+ */
+function withBundles(bundles: Record<string, Record<string, Record<string, string>>>): {
+  requested: () => string[];
+  restore: () => void;
+} {
+  const fetchSpy = vi.fn(async (url: string) => {
+    const language = new URL(url).searchParams.get('language') ?? '';
+    const found = bundles[language];
+    return found
+      ? new Response(JSON.stringify({ data: { language, bundles: found } }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      : new Response(JSON.stringify({ error: { code: 'INTERNAL', message: 'none' } }), { status: 503 });
+  });
+  vi.stubGlobal('fetch', fetchSpy);
+  return {
+    requested: () => fetchSpy.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('language') ?? ''),
+    restore: () => vi.unstubAllGlobals(),
+  };
+}
 
 /** A field rendered as Puck would, its value kept in state so a test reads what was written. */
 function Harness<T>({ initial, render, onValue }: { initial: T; render: (value: T, onChange: (next: T) => void) => ReactElement; onValue: (value: T) => void }): ReactElement {
@@ -369,14 +392,40 @@ describe('the canvas — the sample’s groups (159 §4)', () => {
     ]);
   });
 
-  it('the Other items heading and the count follow the settings; Polish defaults in a Polish layout', () => {
+  it('the Other items heading and the count follow the settings; Polish defaults in a Polish layout', async () => {
     expect(rows(canvas({ grouping: { by: 'sections', otherItemsLabel: 'Rest', showItemCount: false }, totals: [] }))).toEqual([
       ['Hall A'],
       ['1', 'Bolt'],
       ['Rest'],
       ['2', 'Nut'],
     ]);
-    expect(rows(canvas({ grouping: null, totals: [] }, grouped, 'pl-PL'))[2]).toEqual(['Pozostałe pozycje · 1 pozycja']);
+    const polish = withBundles({ pl: { document_templates: documentTemplatesPl as Record<string, string> } });
+    try {
+      const container = canvas({ grouping: null, totals: [] }, grouped, 'pl-PL');
+      await waitFor(() => expect(rows(container)[2]).toEqual(['Pozostałe pozycje · 1 pozycja']));
+    } finally {
+      polish.restore();
+    }
+  });
+
+  it('issue #2582 — a German layout draws the heading and the count in German, from that language’s bundle', async () => {
+    const german = withBundles({
+      de: {
+        document_templates: {
+          'itemsTable.otherItems': 'Weitere Positionen',
+          'itemsTable.itemCount.one': '{count} Position',
+          'itemsTable.itemCount.other': '{count} Positionen',
+        },
+      },
+    });
+    try {
+      const container = canvas({ grouping: null, totals: [] }, grouped, 'de-DE');
+      await waitFor(() => expect(rows(container)[2]).toEqual(['Weitere Positionen · 1 Position']));
+      expect(rows(container)[0]).toEqual(['Hall A · 1 Position']);
+      expect(german.requested()).toEqual(['de']);
+    } finally {
+      german.restore();
+    }
   });
 
   it('No grouping and By field ignore the sample’s groups', () => {

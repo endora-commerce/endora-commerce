@@ -192,7 +192,7 @@ export type { GroupedHandleProps, GroupedItemContext, GroupedItemProps, GroupedR
 export type { ReorderHandleProps, ReorderItemProps, ReorderKeyboardEvent, ReorderLabelContext, ReorderLabels, ReorderListOptions, UseReorderListOptions, UseReorderListResult } from './reorder/useReorderList.js';
 export { RuleBuilder } from './rule-builder/RuleBuilder.js';
 export { ProductBrowserDialog } from './product-browser/ProductBrowserDialog.js';
-export type { ProductBrowserDialogProps } from './product-browser/ProductBrowserDialog.js';
+export type { ProductBrowserDialogProps, ProductBrowserQuantityDialogProps } from './product-browser/ProductBrowserDialog.js';
 export { ProductBrowserTrigger } from './product-browser/ProductBrowserTrigger.js';
 export { NoFixedPriceMarker } from './product-browser/NoFixedPriceMarker.js';
 export type { NoFixedPriceMarkerProps } from './product-browser/NoFixedPriceMarker.js';
@@ -200,14 +200,17 @@ export type { ProductBrowserTriggerProps } from './product-browser/ProductBrowse
 export { parsePositiveInt, productDisplayName } from './product-browser/product-line.js';
 export { isProductArchived, productSelectability, productSelectabilityReasonKey } from './product-browser/selectability.js';
 export type { ProductBrowserRules, ProductSelectability, ProductSelectabilityContext, ProductSelectabilityReason } from './product-browser/selectability.js';
-export type { ProductBrowserItem, ProductBrowserStatus, ProductBrowserType } from './product-browser/types.js';
+export type { ProductBrowserItem, ProductBrowserPick, ProductBrowserStatus, ProductBrowserType } from './product-browser/types.js';
 export { ProductPicker } from './product-picker/ProductPicker.js';
 export type { ProductPickerProps } from './product-picker/ProductPicker.js';
 export { ScopePicker } from './scope-picker/ScopePicker.js';
 export type { ScopePickerProps, ScopePickerValue } from './scope-picker/ScopePicker.js';
 export { fetchScopeSalesChannel, listScopeSalesChannels } from './scope-picker/sales-channels-api.js';
-export { contentLanguageName, loadChannelLanguages, offerContentLanguages, useChannelLanguages } from './channel-languages/channel-languages.js';
+export { contentLanguageFallback, contentLanguageName, loadChannelLanguages, localizedTextToSave, offerContentLanguages, useChannelLanguages, useContentLanguageOffer } from './channel-languages/channel-languages.js';
 export type { ChannelLanguagesState, ContentLanguageOffer, ContentLanguageOfferDegraded } from './channel-languages/channel-languages.js';
+export { LocalizedTextFields } from './channel-languages/LocalizedTextFields.js';
+export { translationLanguageOffer, useTranslationLanguageOffer } from './channel-languages/translation-language-offer.js';
+export type { LocalizedTextFieldsProps } from './channel-languages/LocalizedTextFields.js';
 export { SalesChannelPicker } from './sales-channel-picker/SalesChannelPicker.js';
 export type { SalesChannelPickerChannel, SalesChannelPickerProps } from './sales-channel-picker/SalesChannelPicker.js';
 export {

@@ -47,8 +47,12 @@ const AUDITED_WRITE_HELPERS = [] as const;
  * The wrappers that rebuild a Command from one they were handed
  * (`{ ...command, run }`): the action is the handed Command's, collected where
  * that literal is written. The test fails if a listed wrapper no longer exists.
+ * `withCallerOptions` is the platform's since issue #1961
+ * (`@endora-commerce/platform/commands`) and spreads the Command it is handed
+ * without rebuilding `run`: it is not in these sources, and the action is
+ * collected where its call sites build the Command.
  */
-const COMMAND_WRAPPERS = ['withCallerOptions'] as const;
+const COMMAND_WRAPPERS = [] as const;
 
 /** Audit rows recorded without a bus run: not Commands. */
 const AUDIT_ONLY_CALLS = new Set(['auditEmit', 'recordAuditFromContext']);

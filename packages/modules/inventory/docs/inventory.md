@@ -189,6 +189,12 @@ A subscription records the sales channel and the language it was made in: the ch
 
 `LowStockAlertService.attach(eventBus)` listens for the same event. When cumulative on-hand crosses from above the product's `lowStockThreshold` to at-or-below it, one email goes to the recipient configured by `inventory.low_stock_alert_recipient_email`. The detector is platform-wide, not per-channel.
 
+The alert is written in the system-default channel's default language. The same language is
+used for its transactional e-mail template and for the plain-text message sent when that
+template is not available. The plain text comes from this module's bundle
+(`lowStockAlert.email.*`); it is English when the channel's language is not enabled on the
+Languages screen.
+
 ## Boot-time reconciler
 
 `WarehouseChannelReconciler` runs at boot AFTER `DefaultChannelReconciler` so every active sales channel ends up paired with at least one warehouse and exactly one `is_default` assignment. The reconciler is idempotent and handles the case where channels are created post-migration.

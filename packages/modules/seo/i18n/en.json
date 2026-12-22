@@ -90,6 +90,10 @@
   "productSeo.retry": "Try again",
   "productLink.editInEditor": "Edit this product's SEO in the product editor",
   "productLink.hint": "A product's SEO meta tags are edited on its SEO tab, at the scope chosen in the product editor.",
+  "entityType.label": "Type",
+  "entityType.product": "Product",
+  "entityType.category": "Category",
+  "entityType.cms_page": "CMS page",
   "module.name": "SEO",
   "module.description": "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; custom robots.txt instructions and llms.txt are withdrawn with it."
 }

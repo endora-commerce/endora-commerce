@@ -28,9 +28,9 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)) |
 | `GET /api/v1/catalog/categories` | storefront | Nested category tree |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
-| `GET /api/v1/catalog/filters?q` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the caller may see; with `q`, over the products that text query matches (the same matches as `GET /api/v1/catalog/products?q`) |
+| `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
 | `GET /api/v1/catalog/sitemap.xml` | crawlers | SEO sitemap |
-| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | admin | Admin product list. `status` is `active` or `inactive` (any other value: `400 VALIDATION_FAILED`); `archived` is `exclude` (default), `include` or `only` — the legacy `includeArchived=1` means `include`. `counts` is `{ all, active, inactive, archived }` — see *Product status and archiving*. `categoryId`, `salesChannelId` and `stock` narrow the list — see *Filtering the product list* |
+| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | admin | Admin product list. `status` is `active` or `inactive` (any other value: `400 VALIDATION_FAILED`); `archived` is `exclude` (default), `include` or `only` — the legacy `includeArchived=1` means `include`. `counts` is `{ all, active, inactive, archived }` — see *Product status and archiving*. `categoryId`, `salesChannelId`, `stock` and `filter[attr.<key>]` narrow the list — see *Filtering the product list* |
 | `GET /api/v1/admin/catalog/products/:id` | admin | Product detail |
 | `POST /api/v1/admin/catalog/products` | admin | Create product (`type` immutable post-create; `sku` is editable) |
 | `PATCH /api/v1/admin/catalog/products/:id` | admin | Update (incl. `sku`); writes an audit row with stateBefore / stateAfter; refuses with `409 SKU_ALREADY_EXISTS` (token `held_by_product` or `held_by_variant`, `details.sku`) if the new SKU already belongs to another product or a variant |
@@ -41,7 +41,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/admin/catalog/bulk-operations`, `GET …/bulk-operations/:id` | admin (`catalog:read`) | The background bulk operations and one operation's per-product outcome |
 | `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | admin (`catalog:write`) | Undo a finished bulk operation; refused with `409 BULK_OPERATION_RUNNING` while it is pending or running, `409 BULK_OPERATION_ALREADY_REVERTED` once undone and `409 BULK_OPERATION_NOT_REVERSIBLE` when there is nothing to restore (until issue #501 all three were `409 VERSION_CONFLICT`) |
 | `GET /api/v1/admin/catalog/attributes` | admin | List attributes |
-| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | admin | Picker payload — every attribute carrying the requested flag |
+| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | admin | Picker payload — every attribute carrying the requested flag: `id`, `key`, `label`, `labelDefault`, `valueType`, `isVariantAxis`, and `options: [{ value, label, labelDefault }]` for select, multiselect and enum attributes |
 | `GET /api/v1/admin/catalog/attributes/:idOrKey` | admin | Single attribute read |
 | `POST /api/v1/admin/catalog/attributes` | admin | Create attribute (accepts the new flags + inline `options[]` for select-style types) |
 | `PATCH /api/v1/admin/catalog/attributes/:key` | admin | Hot-toggle `isFilterable` / `isSearchable` / `isVariantAxis` / `isPromoRule` / `isPriceRule` / `isComparable` / `isVisibleOnProductPage` / `isRequired` / `filterPosition` (re-emits `attribute.updated.v1`) |
@@ -62,6 +62,78 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | One content attribute's envelope — one Page Builder document per language |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | Replace one content attribute's envelope; `null` clears it |
 | `PUT /api/v1/catalog/products/by-sku/:sku` | API key | Idempotent upsert (PIM sync); an update is audited as `product.update` naming the key (`apiKeyId`) and is never checked for completeness |
+
+### Facet counts {#facet-counts}
+
+The storefront's filter panel shows, beside each option of a filterable attribute, how many
+products the shopper would see with that option. `GET /api/v1/catalog/filters` counts them over
+the listing the panel sits beside, so it accepts the listing's own narrowing parameters, with the
+meaning they have on `GET /api/v1/catalog/products`:
+
+| Parameter | Narrows the counts to |
+| --- | --- |
+| `q` | The products the text query matches |
+| `filter[category]=<slug>` | The category and its active subcategories, as the PostgreSQL listing lists them; where the search index answers, its direct products only — see *Known limitations* below. A slug that names no active category leaves no attribute in the answer |
+| `filter[attr.<key>]=<value>`, repeatable | The selected values — see below |
+
+The counts are always taken in the active Sales Channel, over the values a product card shows
+there (channel overrides included), and over the products the caller may see. A product restricted
+to an organization is counted for a signed-in buyer of that organization and not for a guest.
+
+**Selected filters are counted disjunctively.** Values of one attribute are alternatives (OR), and
+different attributes must all match (AND), as in the listing. Each attribute is counted under every
+selected filter **except its own**: selecting *red* narrows the *size* counts to red products,
+while the other colours keep their counts and stay selectable. An option's count is the number of
+products that carry it among those matching every other attribute's selection — what the listing
+shows when that option is the attribute's only selected value.
+
+- A selected value that no product carries under the other selections is still returned, with
+  `count: 0`, so the panel keeps it checked and the shopper can clear it — provided it is a value
+  the attribute can take: one of its defined options for a select attribute, `true` or `false` for
+  a yes/no attribute. For an attribute with no option list, at most 50 such values per attribute
+  are returned, each at most 200 characters long. Any other selected value is left out of the
+  answer: the query string is the caller's, and an anonymous answer is shared with every visitor.
+- Options are listed by value, numbers in numeric order (`2` before `10`), so they keep their
+  places as the selection changes.
+- An attribute is left out when none of its options counts a product and none of them is selected.
+  A number, price or date attribute (a `range`) is left out when no counted product holds a value
+  for it.
+- The price range (`minPrice`, `maxPrice`) does not narrow the counts.
+- A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
+  `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
+- With none of these parameters, the counts cover every product the caller may see in the channel,
+  as before.
+
+**For engineers.** Both routes read the parameters with `parseListingFilterQuery`
+(`src/backend/listing-filter-query.ts` in this module). The counting is
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` and the pure `countFacets`
+(`src/backend/services/facet-counts.ts`): the category and the text query
+narrow one product read in PostgreSQL, and the selection is applied in memory, so the number of SQL
+statements does not grow with the number of selected filters. When a `q` is answered by the search
+index — the default, unless `CATALOG_SEARCH_BACKEND=postgres` — the route asks the `search` module
+for the matching product ids in the category (`matchingProductIds({ q, categorySlug })`, at most
+`SEARCH_MATCHING_IDS_MAX`) and counts them in PostgreSQL. The attribute filters are never sent to
+the index, and the response carries `x-search-backend`. Without a `q`, the counts are always
+PostgreSQL's. The storefront's `getFilters`
+(`storefront/lib/api/catalog.ts`) sends the same parameters as `listProducts` and asks as the
+viewer: an anonymous answer is cached per URL for 60 seconds under the `catalog:filters` tag, and
+a signed-in buyer's answer is not cached.
+
+**Known limitations.** Two differences between the search index and PostgreSQL remain, and are
+tracked separately:
+
+- **Categories.** The search index records only a product's direct categories, while the counts
+  above describe a category's active subtree only on the PostgreSQL path. A text query answered by
+  the index takes its ids from the index, so with `q` and `filter[category]` both the listing and
+  the counts cover the category's directly assigned products only, and a parent category with no
+  product of its own shows none. With `CATALOG_SEARCH_BACKEND=meilisearch`, a category page
+  without a `q` is listed from the index (direct products only) while its counts are PostgreSQL's
+  (the active subtree), so on a parent category the counts can exceed what the listing shows.
+- **Channel overrides.** Where the index answers the listing (`q`, or every listing with
+  `CATALOG_SEARCH_BACKEND=meilisearch`), the listing's `filter[attr.<key>]` matches a product's
+  base attribute values, while the counts apply the selection to the values effective in the Sales
+  Channel. A product whose filterable attribute is overridden for the channel can therefore be
+  counted under a value the listing does not return it for, and the other way round.
 
 ## Product status and archiving
 
@@ -252,6 +324,10 @@ module is on, the category's **Price display mode**, contributed by that module 
 buttons. The **Main image** sits below them and applies at once, outside Save. In the new-category form the slug is
 made from the name as you type it; type your own to stop that.
 
+Changing a saved category's slug changes its storefront address (`/c/…`). The old address then
+answers "not found": no redirect is left from it. To keep it working, add a rule in
+*URL redirects* from the old address to the category.
+
 The category has a **name for every language your active sales channels offer**, one field each, all shown at
 once. A name stored in a language no active channel offers any more stays in the editor, read-only and marked
 **Not in any channel**; saving keeps it unchanged. If the channels' languages cannot be read, the editor says so
@@ -310,6 +386,39 @@ list answers `stockFilterAvailable` beside its page: `false` while the Inventory
 is off, and then a request that names `stock` answers `503 MODULE_DISABLED` instead of
 ignoring the filter. The shapes are `adminProductListFiltersSchema` and
 `resolveProductIdsRequestSchema` in `@endora-commerce/contracts`.
+
+### By attribute value {#by-attribute-value}
+
+The list also filters by attribute values, for integrations through the admin API; no admin
+screen offers this filter yet. Repeat `filter[attr.<key>]=<value>` on
+`GET /api/v1/admin/catalog/products`, and send `attributeFilters: [{ key, values }]` to
+`resolve-ids` for the same selection.
+
+- Several values of one key match **any** of them; several keys must **all** match, together
+  with every other filter, the status tab and the search.
+- The key must be a filterable attribute (*Filterable* on the attribute); any other key — an
+  unknown one included — answers `400 FILTER_NOT_ALLOWED` naming `filter[attr.<key>]`. A value
+  must fit the attribute's type: a number must be a plain decimal — an optional sign, digits with
+  an optional fraction, an optional exponent, such as `12`, `-1.5` or `2e3`; not `0x10` or
+  `Infinity` — a yes/no attribute takes `true` or `false`, and a select or multiselect value
+  must be one of its options; otherwise `400 VALIDATION_FAILED` naming `filter[attr.<key>]`. At
+  most 10 keys, 20 values per key and 50 values in all.
+- A **variant axis** attribute (size, colour…) is matched on the product's live variants, and
+  every variant-axis key of the request must hold on **one and the same** variant: *size L and
+  colour red* lists a product with an L-red variant, not one with an L-blue and an M-red variant.
+  A product without variants never matches a variant-axis filter. Any other attribute is matched
+  on the product's own values. A product is listed once.
+- A filter that runs for more than 5 seconds is stopped and answers `400 VALIDATION_FAILED` with
+  the detail `{ path: 'filter', issue: 'attribute_filter_too_broad' }`. Narrow it — add a search
+  term, a category or fewer values — rather than send the same request again.
+- The page and `pagination.total` honour the filter. The tab counts do not, as they ignore every
+  other filter.
+- With *Product visibility rules* on, an administrator sees only their visible products, and a
+  variant hidden from them never makes its product match.
+- Two indexes serve the filter (`products_attribute_values_gin`,
+  `product_variants_variant_attribute_values_gin`). Creating them blocks writes to `products`
+  and `product_variants` for the migrate run; the release note gives the statements to create
+  them beforehand without a lock.
 
 ## Saved views
 
@@ -606,7 +715,7 @@ customer-facing route.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`pim_akeneo`,
-  `erp.sync`, at most 64 characters), recorded as `source` in the audit entry
+  `erp.sync`, at most 64 characters), recorded as the audit entry's own `callerSource`
   beside the actor. Any other value is refused with `422 VALIDATION_FAILED`
   before anything is read or written.
 - `expectedVersion` — the product's editor version you read (the `version` of
@@ -1165,6 +1274,20 @@ The admin's global search (the command palette, ⌘K / Ctrl+K) finds products an
 | Category: URL key (slug) | yes |
 
 Names match in every language and are shown in the admin's language. Inactive and archived products are found and show their status; deleted products and categories are not. A category result opens the category tree with that category highlighted. Both appear for a role holding `catalog:read`.
+
+## When a bulk operation finishes
+
+A background bulk operation (a bulk edit or a search reindex) tells the administrator who
+started it that it finished or failed, twice:
+
+- **A bell entry.** It is shown in the language of whoever reads it, and in English when that
+  language has no wording for it.
+- **An e-mail.** It is written in the requester's admin language, the one saved on their
+  account. It is English when no language is saved or that language is not enabled on the
+  Languages screen.
+
+The wording comes from this module's bundle (`bulkOperations.notification.*`), so it can be
+changed on the Translations screen. A failure's error detail is shown as it was reported.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

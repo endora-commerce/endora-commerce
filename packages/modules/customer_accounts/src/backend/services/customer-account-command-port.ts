@@ -18,10 +18,9 @@ import {
   type CustomerAccountStandaloneCreateInput,
   type CustomFieldMerge,
 } from '@endora-commerce/contracts';
-import type { BuyerSelfServiceGrant, Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
+import { assertCallerSource, withCallerOptions, type BuyerSelfServiceGrant, type CallerOptions, type Command, type CommandBus, type ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
-import { assertCallerSource, withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { makeAnonymizeCustomerAccountCommand } from '../commands/customer-account-anonymize.command.js';
 import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-account-change-role.command.js';
 import { prepareCustomerAccountCreate } from '../commands/customer-account-create.command.js';
@@ -375,8 +374,13 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
   ): Promise<CustomerAccountRecord> {
     const caller = callerOf(options);
     const { language } = parseOrRefuse(languageInputSchema, input);
+    // The entry's own `source` names the write: `self_service` for the buyer's
+    // own page, which reaches the Command through this method and names itself
+    // so, and `null` for any other caller, whose code is the entry's
+    // `callerSource` (issue #2672) and never a key of its state.
+    const source = caller.source === 'self_service' ? 'self_service' : null;
     const account = await this.#run(
-      makeSetCustomerAccountPreferredLanguageCommand({ customerAccountId: id, preferredLanguage: language, source: null }),
+      makeSetCustomerAccountPreferredLanguageCommand({ customerAccountId: id, preferredLanguage: language, source }),
       caller,
     );
     // A `null` source never answers `null`: an unknown account is refused.

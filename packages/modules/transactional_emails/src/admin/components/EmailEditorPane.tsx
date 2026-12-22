@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { pickLocalizedEntry } from '@endora-commerce/admin-kit/lib';
 import type { EmailEmbeds, EmailRenderEmbeds, PuckDataTree } from '@endora-commerce/email-components';
 import {
   EmailEditorPane as SharedEmailEditorPane,
@@ -7,10 +8,6 @@ import {
   type EmailEmbedCodeOption,
 } from '@endora-commerce/page-builder-admin/email';
 import { transactionalEmailsClient } from '../api/transactional-emails-client.js';
-
-function pickLanguageTree(content: Record<string, PuckDataTree>): PuckDataTree | null {
-  return content['pl-PL'] ?? content['en-US'] ?? Object.values(content)[0] ?? null;
-}
 
 /**
  * Transactional-emails editor pane — loads TE blocks for embeds,
@@ -21,7 +18,8 @@ export function EmailEditorPane(
 ): React.ReactElement {
   const [blockOptions, setBlockOptions] = useState<EmailEmbedCodeOption[]>([]);
   const [embeds, setEmbeds] = useState<EmailEmbeds>({ blocks: {}, templates: {} });
-  const [embedTrees, setEmbedTrees] = useState<EmailRenderEmbeds>({ blocks: {}, templates: {} });
+  /** Each block's stored per-language trees; the preview takes the edited language's. */
+  const [blockContents, setBlockContents] = useState<Record<string, Record<string, PuckDataTree>>>({});
 
   useEffect(() => {
     let live = true;
@@ -31,13 +29,12 @@ export function EmailEditorPane(
       setBlockOptions(blockRes.items.map((b) => ({ label: `${b.name} (${b.code})`, value: b.code })));
 
       const blockPreviews: Record<string, ReactNode> = {};
-      const blockTrees: Record<string, PuckDataTree> = {};
+      const contents: Record<string, Record<string, PuckDataTree>> = {};
       await Promise.all(
         blockRes.items.map(async (b) => {
           try {
             const detail = await transactionalEmailsClient.getBlock(b.id);
-            const tree = pickLanguageTree(detail.content);
-            if (tree) blockTrees[b.code] = tree;
+            contents[b.code] = detail.content;
             blockPreviews[b.code] = previewNode(detail.content);
           } catch {
             /* leave the code-only fallback */
@@ -46,13 +43,25 @@ export function EmailEditorPane(
       );
       if (live) {
         setEmbeds({ blocks: blockPreviews, templates: {} });
-        setEmbedTrees({ blocks: blockTrees, templates: {} });
+        setBlockContents(contents);
       }
     })();
     return () => {
       live = false;
     };
   }, []);
+
+  const { previewLanguage } = props;
+  const embedTrees = useMemo<EmailRenderEmbeds>(() => {
+    const blocks: Record<string, PuckDataTree> = {};
+    for (const [code, content] of Object.entries(blockContents)) {
+      // Issue #2602 — the preview expands an embedded block in the e-mail's own
+      // language: exact, primary, English, then any tree.
+      const tree = pickLocalizedEntry(content, previewLanguage);
+      if (tree) blocks[code] = tree;
+    }
+    return { blocks, templates: {} };
+  }, [blockContents, previewLanguage]);
 
   return (
     <SharedEmailEditorPane

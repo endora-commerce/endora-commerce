@@ -191,6 +191,23 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     expect(within(filter).queryByRole('option', { name: 'quote_requests' })).toBeNull();
   });
 
+  // Issue #2519 — the storefront's catalogue is a namespace of its own, not a module, so the summary
+  // names no `storefront`; the filter shows it under the storefront surface's own label.
+  it('names the storefront namespace in the module filter, not by its raw id', async () => {
+    const withStorefront = {
+      ...SUMMARY,
+      languages: SUMMARY.languages.map((entry) => ({
+        ...entry,
+        completeness: { ...entry.completeness, byModule: { ...entry.completeness.byModule, storefront: 0.5 } },
+      })),
+    };
+    summarySpy.mockResolvedValue(withStorefront);
+    renderPage(['translations:read']);
+    const filter = await screen.findByRole('combobox', { name: 'Module' });
+    await waitFor(() => expect(within(filter).getByRole('option', { name: EN.core!['translations.surface.storefront']! })).toBeTruthy());
+    expect(within(filter).queryByRole('option', { name: 'storefront' })).toBeNull();
+  });
+
   it('offers every translation language with its native label and completeness (FR-010, FR-012)', async () => {
     renderPage();
     const picker = await screen.findByRole('combobox', { name: 'Language' });

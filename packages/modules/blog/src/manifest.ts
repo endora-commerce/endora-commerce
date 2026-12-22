@@ -163,6 +163,19 @@ export const manifest = defineModuleManifest({
     'sales_channels',
     'settings',
   ],
+  nonBindingDependencies: [
+    {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `blog_post` and ' +
+        '`blog_category` address sources that URL redirects resolves entity targets through, built ' +
+        'over the blog keys, prefixes and former keys. Nothing is read back: the registry ' +
+        'enumerates only sources whose module is effectively present. Not `dependencies`: either ' +
+        'module may be switched off without the other.',
+    },
+  ],
   settings,
   // Feature 074 (Constitution XVII) — a control this module never had. Before
   // it, an operator could not decline the blog at all: a module with no
@@ -289,6 +302,13 @@ export const manifest = defineModuleManifest({
   blockCategories: [{ key: 'content', titleKey: 'blocks.category.content', contexts: ['cms'], weight: 20 }],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  // `blog.write` is a core `PERMISSION_CATALOGUE` row naming this module as its
+  // owner; re-declaring it adds what only this module can state (D-175, issue
+  // #177): the post and category editors choose their images from the assets
+  // library.
+  permissions: [
+    { code: 'blog.write', label: 'Author + publish blog content', requires: ['assets.read'] },
+  ],
   actions: [
     // Principle XVI (issue #510): the three screens the sidebar lists were
     // reachable from the sidebar alone — the palette offered only the create

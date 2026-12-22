@@ -133,6 +133,8 @@ describe('returns — clauses', () => {
       );
     });
 
+    // #2732 review L1: the label and the text come from one language, and the copy records it —
+    // a Polish page shown a clause whose text is English-only stores the English copy as `en`.
     it('stores the submission language’s copy, falling back to the default', async () => {
       await clear();
       const c = clauseOf(await create({ label: { en: 'Accept', pl: 'Akceptuj' }, text: { en: 'English only' }, appliesTo: 'complaint' }));
@@ -142,7 +144,17 @@ describe('returns — clauses', () => {
       }), { headers: { 'x-sales-channel': 'default', 'accept-language': 'pl' } });
       expect(res.statusCode, res.body).toBe(201);
       const stored = (res.json() as { data: { acceptedClauses: Array<{ language: string; label: string; text: string }> } }).data.acceptedClauses;
-      expect(stored[0]).toMatchObject({ language: 'pl', label: 'Akceptuj', text: 'English only' });
+      expect(stored[0]).toMatchObject({ language: 'en', label: 'Accept', text: 'English only' });
+
+      await clear();
+      const both = clauseOf(await create({ label: { en: 'Accept', pl: 'Akceptuj' }, text: { en: 'English', pl: 'Polski' }, appliesTo: 'complaint' }));
+      const pl = await file(h, noOrderBody(await complaintReasonId(h.em()), {
+        shownClauses: [{ id: both.id, revision: 1 }],
+        acceptedClauses: [{ id: both.id, revision: 1 }],
+      }), { headers: { 'x-sales-channel': 'default', 'accept-language': 'pl' } });
+      expect(pl.statusCode, pl.body).toBe(201);
+      const plStored = (pl.json() as { data: { acceptedClauses: Array<{ language: string; label: string; text: string }> } }).data.acceptedClauses;
+      expect(plStored[0]).toMatchObject({ language: 'pl', label: 'Akceptuj', text: 'Polski' });
     });
 
     it('expects no complaint-only clause on a return', async () => {

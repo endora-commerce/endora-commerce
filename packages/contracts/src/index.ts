@@ -309,6 +309,8 @@ export * from './product-scoped-values.js';
 export * from './pim-locale-mapping.js';
 // Feature 167 — the storefront language path prefix (`specs/167-storefront-locale-path/`).
 export * from './storefront-language-path.js';
+// Feature 213 — the storefront address rungs and origin, shared by `seo` and the redirect tester.
+export * from './storefront-address.js';
 export * from './mfa.js';
 export * from './prompt-actions.js';
 export * from './pwa.js';
@@ -351,6 +353,8 @@ export * from './admin-users.js';
 export * from './addresses.js';
 export * from './shipments.js';
 export * from './admin-notifications.js';
+// Staff announcements with read confirmation (specs/212-staff-announcements/).
+export * from './staff-announcements.js';
 // The buyer's notification centre (feature 179): port types + storefront API shapes.
 export * from './customer-notifications.js';
 // The audit-log reference registry (feature 075, D-87 drain). Not an API shape:
@@ -397,3 +401,10 @@ export * from './csv-cell.js';
 // `import_export` and `_i18n`'s translations CSV).
 export * from './csv-codec.js';
 export * from './like-pattern.js';
+// Feature 213 — URL redirects: the admin API, CSV row, map and resolve schemas, ports, events and
+// the address-source contribution (specs/213-url-redirects/), and the pure matcher the storefront
+// middleware also imports by its own subpath, `@endora-commerce/contracts/url-redirect-matcher`.
+export * from './url-redirects.js';
+export * from './url-redirect-matcher.js';
+// The redirect tester's shapes (specs/213-url-redirects/ User Story 7).
+export * from './url-redirect-tester.js';

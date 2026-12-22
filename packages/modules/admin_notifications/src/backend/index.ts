@@ -4,7 +4,7 @@ import {
   type AdminNotificationRecordPort,
   type PermissionReadPort,
 } from '@endora-commerce/contracts';
-import { lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerAdminNotificationsRoutes } from './routes.admin.js';
 import { AdminNotificationService } from './services/admin-notification-service.js';
@@ -59,6 +59,16 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  // `specs/212-staff-announcements/` R-7 — an entry a module wrote is shown
+  // only while that module is effectively present (both axes), asked per
+  // request so switching a module takes effect on the next call. The unread
+  // cap asks the same, so a hidden entry neither counts nor is archived.
+  const presentModuleIds = (): readonly string[] =>
+    effectiveState
+      .all()
+      .filter((p) => p.platformAvailable && p.operatorActivated)
+      .map((p) => p.moduleId);
+
   ctx.di.providePort(
     'adminNotificationService',
     ctx
@@ -66,6 +76,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory }: AdminNotificationsCradle) =>
           new AdminNotificationService(emFactory, {
             maxUnreadPerAudience: MAX_UNREAD_PER_AUDIENCE,
+            presentModuleIds,
           }),
       )
       .singleton(),
@@ -94,6 +105,7 @@ export function registerModule(ctx: ModuleContext): void {
         );
         return held.includes(ADMIN_PERMISSION_WILDCARD) || held.includes(code);
       },
+      presentModuleIds,
     });
   });
 }

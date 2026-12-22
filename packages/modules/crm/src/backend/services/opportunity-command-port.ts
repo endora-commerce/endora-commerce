@@ -27,7 +27,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
-import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
+import { assertCallerSource, type CallerOptions } from '@endora-commerce/platform/commands';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { isUuid, opportunityNotFound } from './opportunity-access.js';
 import type { OpportunityAssignmentService } from './opportunity-assignment-service.js';

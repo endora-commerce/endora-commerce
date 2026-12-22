@@ -13,11 +13,14 @@ import {
   ListPage,
   ListToolbar,
   ListToolbarSearch,
+  LocalizedTextFields,
   ModalDialog,
   ResponsiveTable,
   RowActionMenu,
   RowActionMenuItem,
   RowActionMenuSeparator,
+  localizedTextToSave,
+  useContentLanguageOffer,
   useRemovalFocus,
   type ListPageLoad,
   type ResponsiveColumn,
@@ -204,11 +207,8 @@ export function AttributesManager(): ReactNode {
   }, []);
 
   const buildAttributePayload = (input: AttributeFormValues): Record<string, unknown> => {
-    const label: Record<string, string> = {};
-    if (input.labelEn) label['en-US'] = input.labelEn;
-    if (input.labelPl) label['pl-PL'] = input.labelPl;
     return {
-      label,
+      label: localizedTextToSave(input.label),
       isSearchable: input.isSearchable,
       isFilterable: input.isFilterable,
       isVariantAxis: input.isVariantAxis,
@@ -779,8 +779,8 @@ function DeleteAttributeDialog({
 
 interface AttributeFormValues {
   key: string;
-  labelEn: string;
-  labelPl: string;
+  /** Every language the form holds — the stored ones it does not draw included (#2600). */
+  label: Record<string, string>;
   valueType: ValueType;
   enumValues: string;
   isSearchable: boolean;
@@ -836,12 +836,15 @@ function AttributeForm({ id, mode, attribute, readOnly, onSubmit }: AttributeFor
   const t = useTranslation('catalog');
   const isEdit = mode === 'edit';
   const [key, setKey] = useState(attribute?.key ?? '');
-  // Pre-fill from the stored label, tolerating older rows whose locale keys are
-  // `en`/`pl` (or only `labelDefault`) rather than the canonical `en-US`/`pl-PL`.
-  const [labelEn, setLabelEn] = useState(
-    attribute?.label['en-US'] ?? attribute?.label['en'] ?? attribute?.labelDefault ?? '',
+  // One field per language the sales channels offer (#2600), pre-filled from the stored label.
+  // An older row that stores only `labelDefault` shows it as its English label, as before.
+  const [label, setLabel] = useState<Record<string, string>>(() =>
+    attribute && Object.keys(attribute.label).length === 0 && attribute.labelDefault
+      ? { 'en-US': attribute.labelDefault }
+      : { ...(attribute?.label ?? {}) },
   );
-  const [labelPl, setLabelPl] = useState(attribute?.label['pl-PL'] ?? attribute?.label['pl'] ?? '');
+  const labelOffer = useContentLanguageOffer(Object.keys(label));
+  const labelIdBase = useId();
   const [valueType, setValueType] = useState<ValueType>(attribute?.valueType ?? 'string');
   const [enumValues, setEnumValues] = useState('');
   const [capabilities, setCapabilities] = useState<CapabilitySet>(() => capabilitiesOf(attribute));
@@ -873,8 +876,7 @@ function AttributeForm({ id, mode, attribute, readOnly, onSubmit }: AttributeFor
   const capabilityValue = (capability: AttributeCapability): boolean => (isContent ? false : capabilities[capability]);
   const collect = (): AttributeFormValues => ({
     key,
-    labelEn,
-    labelPl,
+    label,
     valueType,
     enumValues,
     isSearchable: capabilityValue('isSearchable'),
@@ -929,13 +931,15 @@ function AttributeForm({ id, mode, attribute, readOnly, onSubmit }: AttributeFor
             ))}
           </Select>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="alen">{t('attributes.field.labelEn')}</Label>
-          <Input id="alen" value={labelEn} disabled={readOnly} onChange={(e): void => setLabelEn(e.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="alpl">{t('attributes.field.labelPl')}</Label>
-          <Input id="alpl" value={labelPl} disabled={readOnly} onChange={(e): void => setLabelPl(e.target.value)} />
+        <div className="md:col-span-2">
+          <LocalizedTextFields
+            idBase={labelIdBase}
+            offer={labelOffer}
+            values={label}
+            disabled={readOnly}
+            onChange={(language, value): void => setLabel((previous) => ({ ...previous, [language]: value }))}
+            fieldLabel={(language): string => t('attributes.field.labelIn', { language })}
+          />
         </div>
       </div>
       {isEdit ? (

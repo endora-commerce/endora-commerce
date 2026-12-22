@@ -1,5 +1,5 @@
 import type { DocumentTemplateContent } from '@endora-commerce/contracts';
-import { QUOTE_DOCUMENT_TEXTS, type QuoteDocumentLanguage } from './texts.js';
+import { QUOTE_DOCUMENT_TEXTS, type QuoteDocumentLanguage } from '../../document/texts.js';
 import { QUOTE_LINES_COLLECTION } from './quote-lines.js';
 
 /**
