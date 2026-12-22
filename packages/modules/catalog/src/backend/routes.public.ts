@@ -692,7 +692,8 @@ function parseListQuery(request: FastifyRequest): {
   return {
     q,
     ids,
-    limit,
+    // A numbered page is cut at whole positions, so a fractional `limit` beside `page` is read down.
+    limit: page === undefined ? limit : Math.max(1, Math.floor(limit)),
     cursor,
     sort,
     categorySlug,

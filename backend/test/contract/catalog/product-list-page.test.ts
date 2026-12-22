@@ -237,6 +237,16 @@ describe('GET /api/v1/catalog/products?page=', () => {
     expect(headers['x-ratelimit-limit']).toBeDefined();
   });
 
+  it('counts a fractional limit in whole products', async () => {
+    const res = await h.app.inject({
+      url: `/api/v1/catalog/products?page=2&limit=24.9&filter[category]=${CATEGORY}`,
+      headers: RETAIL,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(productListPageInfoSchema.parse(res.json<ListBody>().pageInfo)).toEqual({ page: 2, pageSize: 24 });
+    expect(res.json<ListBody>().data).toHaveLength(24);
+  });
+
   it('reads pages from the database when the search backend answers every listing (FR-044)', async () => {
     const previous = process.env['CATALOG_SEARCH_BACKEND'];
     process.env['CATALOG_SEARCH_BACKEND'] = 'meilisearch';
