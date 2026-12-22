@@ -71,7 +71,8 @@ describe('correctionCauseOf (#2820)', () => {
 
   it('names a return, a complaint and a refused parcel', () => {
     expect(correctionCauseOf({ ...base, lines: [returned] })).toBe('return');
-    expect(correctionCauseOf({ ...base, lines: [{ ...returned, basis: undefined }] })).toBe('return');
+    const { basis: _omitted, ...unstated } = returned;
+    expect(correctionCauseOf({ ...base, lines: [unstated] })).toBe('return');
     expect(correctionCauseOf({ ...base, lines: [], charges: { delivery: 10 } })).toBe('return');
     expect(correctionCauseOf({ ...base, lines: [reduced] })).toBe('complaint');
     expect(correctionCauseOf({ ...base, lines: [returned], deliveryRefused: true })).toBe('refused_parcel');
