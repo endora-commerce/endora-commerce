@@ -93,7 +93,7 @@ describe('customer password change and reset — sessions, reset tokens, pending
   }
 
   async function resetToken(): Promise<string> {
-    const { rawToken } = await passwordReset().requestReset(EMAIL);
+    const { rawToken } = await passwordReset().issueResetToken(EMAIL);
     expect(rawToken).toBeTruthy();
     minted.push(rawToken!);
     return rawToken!;
