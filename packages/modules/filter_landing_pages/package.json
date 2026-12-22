@@ -53,7 +53,8 @@
     "@mikro-orm/core": "^7.2.11",
     "@mikro-orm/decorators": "^7.2.11",
     "@mikro-orm/migrations": "^7.2.11",
-    "@mikro-orm/postgresql": "^7.2.11"
+    "@mikro-orm/postgresql": "^7.2.11",
+    "fastify": "^5.11.0"
   },
   "devDependencies": {
     "@endora-commerce/contracts": "workspace:*",
@@ -63,6 +64,7 @@
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
+    "fastify": "^5.12.8",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }

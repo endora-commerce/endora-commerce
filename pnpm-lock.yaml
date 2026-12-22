@@ -2733,6 +2733,9 @@ importers:
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
+      fastify:
+        specifier: ^5.12.8
+        version: 5.12.8
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

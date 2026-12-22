@@ -199,6 +199,9 @@ export function makeCreateFilterLandingPageCommand(input: CreateLandingPageInput
         updatedAt: now,
       });
       em.persist(page);
+      // The version's page is a plain id column, so the unit of work does not order the inserts:
+      // the page is written first, its versions after.
+      await flushPages(em);
       const versions = prepared.languages.map((version) => createVersion(em, page, version, now));
       await flushPages(em);
       return { result: { page, versions }, before: null, after: landingPageAuditState(page, versions) };
@@ -292,7 +295,9 @@ export function makeDeleteFilterLandingPageCommand(input: DeleteLandingPageInput
       const page = await findPage(em, input.id);
       const versions = await findVersions(em, page.id);
       const before = landingPageAuditState(page, versions);
+      // Versions first: the unit of work does not know they reference the page.
       for (const version of versions) em.remove(version);
+      await flushPages(em);
       em.remove(page);
       await flushPages(em);
       return { result: { page: null, versions: [], salesChannelId: page.salesChannelId, categoryId: page.categoryId }, before, after: null };
