@@ -20,10 +20,11 @@ a sales channel's storefront as a whole.
 | `GET /api/v1/storefront/seo/crawler-files` | storefront | What the request's sales channel's `robots.txt` and `llms.txt` are built from: its custom instructions and additional content, with the policy, the shop name and whether the store is open to anonymous visitors. Answered on a store closed to them as well |
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | storefront | A category's or CMS page's overrides in force at a language of the request's sales channel (`?language=`, else the request's `Accept-Language`, each matched against the channel's languages), field by field; `null` where none is. Only a page a shopper can open on that channel is described: a category that is not active or sits under an inactive category, a CMS page that is not published and active or that the channel does not serve, a language the channel does not serve, and a product answer `404` |
 | `GET /api/v1/admin/seo/crawler-files/preview` | admin (`settings:read`) | The preview of a sales channel's `robots.txt` or `llms.txt` — the system default channel when none is named: the part its storefront generates, asked of that storefront, beside the saved text |
-| `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, whether a sitemap is advertised and why not, the state of its build, the last failure, and the files with their page counts and sizes |
+| `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, whether a sitemap is advertised and why not, the state of its build, the last failure, the host its sitemap requests reported, and its number of files, addresses and size |
 | `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Ask for a complete rebuild of that channel: `202` once it is queued, `200` when it was built during the request |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | admin (`catalog:write`) | The same row for one channel |
-| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, inline or as a download (`?download=1`) |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/files` | admin (`catalog:write`) | The files of that channel's sitemap, each with its type, module, addresses, size and last change; a file of a module that is off is marked `withheld` |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, or one of its files (`?file=`), inline or as a download (`?download=1`); `409 SITEMAP_NOT_BUILT` before the first build |
 | `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from |
 | `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body); a product answers `422 VALIDATION_FAILED` |
@@ -693,6 +694,27 @@ missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds 
 The files of a module that is off are left out of the index at once and answer `404`; they are kept,
 and return as soon as the module is on. With `cms` off, the metadata of CMS pages answers `404` too.
 With `seo` off there is no sitemap, and nothing is built.
+
+### On the SEO screen
+
+The *Sitemap* card has a row per active sales channel: the index address and where the storefront
+address comes from, whether `robots.txt` names the sitemap, the state of its build (not built,
+queued, building, built, failed), the last build, and its files, addresses and size. Expanding a row
+lists the files with their type, addresses, size and last change; each can be previewed or
+downloaded. A file of a module that is off is shown greyed as *withheld*: it is kept, not served.
+*Rebuild* asks for a new build and answers at once; the row follows the build until it is done.
+
+A problem is shown on the row itself, as a badge and a message that names the fix:
+
+| Message | What to do |
+| --- | --- |
+| *Storefront URL not set* | Set the channel's storefront URL (`sales_channels.storefront_url`), or `STOREFRONT_BASE_URL` for the deployment |
+| *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must forward the original `Host` header. The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
+| *Sitemap rebuild failed* or *was interrupted* | The message names the reason — a module's content with no sitemap source, a worker that stopped, an error — and how old the sitemap still served is |
+
+*Host not checked* means that no sitemap request reported its host in the last 24 hours; a storefront
+that does not send `x-sitemap-request-host` is never checked. Two channels on the same storefront host
+are both warned that only one sitemap can be advertised there.
 
 ## Entities
 
