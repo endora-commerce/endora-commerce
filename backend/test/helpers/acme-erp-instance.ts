@@ -12,6 +12,7 @@ import {
 } from '@endora-commerce/test-kit/database';
 
 import mikroOrmConfig from '../../src/db/mikro-orm.config.js';
+import { INSTALLED_PACKAGE_INSTANCES_DIR } from './temp-fixture-dirs.js';
 
 /**
  * The worked example `mod-acme-erp` installed into a throwaway instance root,
@@ -39,7 +40,7 @@ import mikroOrmConfig from '../../src/db/mikro-orm.config.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, '..', 'fixtures', 'installed-packages', 'mod-acme-erp');
-const SCRATCH = join(here, '..', '.installed-package-instances');
+const SCRATCH = join(here, '..', INSTALLED_PACKAGE_INSTANCES_DIR);
 
 /** The package root inside an instance root. */
 export const ACME_ERP_PACKAGE = join('node_modules', '@acme', 'mod-acme-erp');
