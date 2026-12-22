@@ -521,12 +521,8 @@ export class SearchIndexer {
     const categoryRows = await this.categories.listAssignmentsForProducts(productIds, {
       activeOnly: true,
     });
-    const categoriesByProduct = new Map<string, Array<{ id: string; slug: string }>>();
-    for (const row of categoryRows) {
-      const list = categoriesByProduct.get(row.productId) ?? [];
-      list.push({ id: row.categoryId, slug: row.slug });
-      categoriesByProduct.set(row.productId, list);
-    }
+    // Issue #2680 — and a category this channel does not show is no filter in its index either.
+    const categoriesByProduct = await this.categoriesShownOn(channel.id, categoryRows);
 
     // Feature 174 (`contracts/search-index.md` §2) — the texts of every channel language, from
     // one read of this batch's override rows and of the searchable attributes.
@@ -637,12 +633,6 @@ export class SearchIndexer {
     // Feature 068 — same activation filter as the full reindex.
     const categoryRows =
       foundIds.length > 0 ? await this.categories.listAssignmentsForProducts(foundIds, { activeOnly: true }) : [];
-    const categoriesByProduct = new Map<string, Array<{ id: string; slug: string }>>();
-    for (const row of categoryRows) {
-      const list = categoriesByProduct.get(row.productId) ?? [];
-      list.push({ id: row.categoryId, slug: row.slug });
-      categoriesByProduct.set(row.productId, list);
-    }
     // Feature 174 — the override rows and searchable attributes once; the texts per channel below.
     const allLanguages = [...new Set(channels.flatMap((channel) => indexLanguagesOf(channel)))];
     const textInputs = await this.textInputs(em, allLanguages, foundIds, run);
@@ -662,13 +652,15 @@ export class SearchIndexer {
           ? await this.availability.describeChannelAvailability(memberIds, channel.id)
           : new Map<string, ChannelAvailability>();
       const languages = indexLanguagesOf(channel);
+      // Issue #2680 — the categories this channel shows, per product.
+      const channelCategories = await this.categoriesShownOn(channel.id, categoryRows);
       const documents: IndexedDocument[] = [];
       for (const product of products) {
         const productAvailability = availability.get(product.id);
         if (!members.has(product.id) || !isPublishableIn(productAvailability)) continue;
         try {
           documents.push(
-            buildDocument(product, categoriesByProduct.get(product.id) ?? [], productAvailability!, {
+            buildDocument(product, channelCategories.get(product.id) ?? [], productAvailability!, {
               ...textInputs,
               channelId: channel.id,
               languages,
@@ -722,6 +714,39 @@ export class SearchIndexer {
    * on `category.updated.v1` (spec 202, R-22). The subtree walk and the de-duplication belong to
    * `catalog`, which owns `categories` and `product_categories`.
    */
+  /**
+   * Issue #2680 — the products to re-project when `categoryId` joined or left `channelId` (`op`):
+   * its subtree's, whose documents on that channel name it — or, when the change was the channel's
+   * first category assignment or its last, every product of the channel, since then which
+   * categories the channel shows changed for every category (`categoriesShownInChannel`).
+   */
+  async categoryChannelChangeProductIds(categoryId: string, channelId: string, op: 'add' | 'remove'): Promise<string[]> {
+    const { total } = await this.channelMembership.listEntityIdsForChannel(channelId, 'category', 1, 2);
+    const flipped = op === 'add' ? total === 1 : total === 0;
+    return flipped ? this.channelMemberProductIds(channelId) : this.categorySubtreeProductIds(categoryId);
+  }
+
+  /**
+   * Issue #2680 — each product's categories that `channelId` shows (the catalogue's channel rule,
+   * asked of its port once for the batch): a category the channel does not show is no filter in
+   * that channel's index, as an inactive one is in none.
+   */
+  private async categoriesShownOn(
+    channelId: string,
+    rows: ReadonlyArray<{ productId: string; categoryId: string; slug: string }>,
+  ): Promise<Map<string, Array<{ id: string; slug: string }>>> {
+    const out = new Map<string, Array<{ id: string; slug: string }>>();
+    if (rows.length === 0) return out;
+    const shown = await this.categories.servedOnChannel([...new Set(rows.map((row) => row.categoryId))], channelId);
+    for (const row of rows) {
+      if (!shown.has(row.categoryId)) continue;
+      const list = out.get(row.productId) ?? [];
+      list.push({ id: row.categoryId, slug: row.slug });
+      out.set(row.productId, list);
+    }
+    return out;
+  }
+
   async categorySubtreeProductIds(categoryId: string): Promise<string[]> {
     return [...new Set(await this.categories.listProductIdsInSubtree(categoryId))];
   }

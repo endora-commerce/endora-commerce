@@ -208,8 +208,9 @@ export class SearchEventSubscriber {
    * The drain reconciles every channel index against the memberships it reads
    * — adding where the product is a member, removing where it is not — so an
    * `add` and a `remove` take the same mark. The channel is recorded with it,
-   * after the id, for `search.index.products_synced` (R-22 item 8). Every other
-   * member type (CMS pages, blog posts, …) is not in this index and is ignored.
+   * after the id, for `search.index.products_synced` (R-22 item 8). A category's
+   * change re-projects products (issue #2680, below); every other member type
+   * (CMS pages, blog posts, …) is not in this index and is ignored.
    */
   async onSalesChannelMembershipChanged(payload: {
     channelId: string;
@@ -217,8 +218,28 @@ export class SearchEventSubscriber {
     entityId: string;
     op: 'add' | 'remove';
   }): Promise<void> {
+    if (payload.entityType === 'category') {
+      await this.onCategoryChannelChanged(payload.entityId, payload.channelId, payload.op);
+      return;
+    }
     if (payload.entityType !== 'product') return;
     await this.mark([payload.entityId], 'sales_channels.membership_changed', payload.channelId);
+  }
+
+  /**
+   * Issue #2680 — a document's categories are the ones its channel shows, so a category joining or
+   * leaving a channel re-projects the products the indexer names (the category's subtree, or the
+   * whole channel when the change was its first or last category assignment), marked with it.
+   */
+  private async onCategoryChannelChanged(categoryId: string, channelId: string, op: 'add' | 'remove'): Promise<void> {
+    let productIds: string[];
+    try {
+      productIds = await this.deps.indexer.categoryChannelChangeProductIds(categoryId, channelId, op);
+    } catch (err) {
+      this.log(err, 'sales_channels.membership_changed');
+      return;
+    }
+    if (productIds.length > 0) await this.mark(productIds, 'sales_channels.membership_changed', channelId);
   }
 
   /**
