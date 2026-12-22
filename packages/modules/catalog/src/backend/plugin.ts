@@ -577,7 +577,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       resolutionService: new UrlKeyResolutionService(options.emFactory, queryService),
       readContext: readCatalogContext,
       // Feature 214 — which category a storefront key names at (C, L).
-      categoryResolutionService: new CategoryUrlKeyResolutionService(options.emFactory),
+      categoryResolutionService: new CategoryUrlKeyResolutionService(options.emFactory, options.salesChannelMembership),
     });
     const categoryAdminService = new CategoryAdminService(
       options.emFactory,

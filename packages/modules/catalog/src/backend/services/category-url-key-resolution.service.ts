@@ -12,6 +12,8 @@ import {
   type ScopeChannel,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { categoriesShownInChannel } from './category-channel-scope.js';
 import { liveCategoryKeysAt } from './category-storefront-paths.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
@@ -81,7 +83,7 @@ const MAX_ANCESTRY = 1_000;
  * The holders, then whether each is reachable (walked **up** its ancestry: a missing, deleted or
  * inactive ancestor, or a cycle, ends the walk short of a root) and its key rows on the channel.
  */
-const HOLDER_ANSWER = (holders: string, extra = ''): string => `with recursive "holder" as (${holders}),
+const HOLDER_ANSWER = (holders: string, extra = '', shown = 'true'): string => `with recursive "holder" as (${holders}),
   "up" ("start", "parent", "depth") as (
     select h."id", c."parent_category_id", 0 from "holder" h join "categories" c on c."id" = h."id" and c."is_active"
     union all
@@ -90,7 +92,7 @@ const HOLDER_ANSWER = (holders: string, extra = ''): string => `with recursive "
      where u."depth" < ${MAX_ANCESTRY}
   )
   select h."id"::text as "id", h."slug",${extra}
-         exists (select 1 from "up" u where u."start" = h."id" and u."parent" is null) as "reachable",
+         (exists (select 1 from "up" u where u."start" = h."id" and u."parent" is null) and ${shown}) as "reachable",
          coalesce((select json_agg(json_build_object('languageCode', k."language_code", 'key', k."key"))
                      from "category_url_keys" k where k."category_id" = h."id" and k."sales_channel_id" = ?), '[]'::json) as "rows"
     from "holder" h`;
@@ -103,19 +105,25 @@ const HOLDER_ANSWER = (holders: string, extra = ''): string => `with recursive "
  * plan's cost over `jit_above_cost`, so every resolve paid ~300 ms of JIT compilation for a
  * sub-millisecond query (T036 bench).
  */
-const BY_KEY = HOLDER_ANSWER(`select c."id", c."slug" from "categories" c
+const BY_KEY = (shown?: string): string =>
+  HOLDER_ANSWER(
+    `select c."id", c."slug" from "categories" c
      where c."deleted_at" is null and c."slug" = ?
     union
     select c."id", c."slug" from "category_url_keys" k
       join "categories" c on c."id" = k."category_id" and c."deleted_at" is null
-     where k."sales_channel_id" = ? and k."key" = ?`);
+     where k."sales_channel_id" = ? and k."key" = ?`,
+    '',
+    shown,
+  );
 
 /**
  * Every category an exact legacy spelling was recorded for (ruling OQ-5), switched off or not: the
  * resolve branches on `open` and `reachable`, so a matched spelling that no longer leads anywhere
  * is told apart from a spelling nobody recorded.
  */
-const BY_LEGACY_SPELLING = HOLDER_ANSWER(
+const BY_LEGACY_SPELLING = (shown?: string): string =>
+  HOLDER_ANSWER(
   `select c."id", c."slug",
           bool_or(r."legacy_redirect" and r."legacy_redirect_disabled_at" is null and c."deleted_at" is null) as "open"
      from "category_upgrade_slug_renames" r
@@ -123,6 +131,7 @@ const BY_LEGACY_SPELLING = HOLDER_ANSWER(
     where r."old_slug" = ?
     group by c."id", c."slug"`,
   ` h."open",`,
+  shown,
 );
 
 /** A key no category can hold: refused before any read. */
@@ -131,7 +140,25 @@ function cannotBeAKey(key: string): boolean {
 }
 
 export class CategoryUrlKeyResolutionService {
-  constructor(private readonly emFactory: () => EntityManager) {}
+  constructor(
+    private readonly emFactory: () => EntityManager,
+    /**
+     * Issue #2680 — the kernel's channel-membership accessor: a category the request's channel
+     * does not show (`categoriesShownInChannel`) is no holder's answer, so it is a 404 as an
+     * unreachable one is. Absent in a hand-built service, which answers by reachability alone.
+     */
+    private readonly membership?: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
+  ) {}
+
+  /** The holder query with the channel rule folded into `reachable`, and its parameters. */
+  #query(build: (shown?: string) => string, channelId: string, params: unknown[]): [string, unknown[]] {
+    if (this.membership === undefined) return [build(), params];
+    const shown = categoriesShownInChannel(this.membership, channelId);
+    // The holder CTE's parameters come first, then the select list's: the rule, then the channel
+    // of the key rows (the last parameter of every holder query).
+    const channelParam = params[params.length - 1];
+    return [build(shown.sql('h')), [...params.slice(0, -1), ...shown.params, channelParam]];
+  }
 
   /**
    * `GET /api/v1/catalog/categories/resolve/:key` (storefront-api §2). `requestedLanguage` is the
@@ -145,14 +172,14 @@ export class CategoryUrlKeyResolutionService {
     const em = this.emFactory();
 
     if (categoryUrlKeySchema.safeParse(key).success) {
-      const answer = this.#answer(await this.#holders(em, BY_KEY, [key, channel.id, key, channel.id]), key, channel, languageCode, ctx);
+      const answer = this.#answer(await this.#holders(em, ...this.#query(BY_KEY, channel.id, [key, channel.id, key, channel.id])), key, channel, languageCode, ctx);
       if (answer) return answer;
       throw notFound();
     }
 
     // Step 5 — the spelling the upgrade recorded, matched exactly. Once matched it decides: a
     // spelling switched off, or whose category is gone or unreachable, is 404 — never folded.
-    const recorded = await this.#holders<LegacyHolder>(em, BY_LEGACY_SPELLING, [key, channel.id]);
+    const recorded = await this.#holders<LegacyHolder>(em, ...this.#query(BY_LEGACY_SPELLING, channel.id, [key, channel.id]));
     if (recorded.length > 0) {
       const legacy = recorded.find((holder) => holder.open && holder.reachable);
       if (!legacy) throw notFound();
@@ -163,7 +190,7 @@ export class CategoryUrlKeyResolutionService {
     // Step 6 — a case (or NFC) variant of a key inside the grammar: that key's answer, as a redirect.
     const folded = normaliseCategoryUrlKey(key);
     if (folded !== key && categoryUrlKeySchema.safeParse(folded).success) {
-      const answer = this.#answer(await this.#holders(em, BY_KEY, [folded, channel.id, folded, channel.id]), folded, channel, languageCode, ctx);
+      const answer = this.#answer(await this.#holders(em, ...this.#query(BY_KEY, channel.id, [folded, channel.id, folded, channel.id])), folded, channel, languageCode, ctx);
       if (answer?.kind === 'category') return this.#redirect(answer.key, languageCode, ctx, true);
       if (answer) return answer;
     }

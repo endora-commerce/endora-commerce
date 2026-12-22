@@ -99,6 +99,7 @@ import {
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { categoriesShownInChannel } from './category-channel-scope.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
@@ -756,6 +757,20 @@ export class CatalogQueryService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Issue #2680 — which of `categoryIds` the channel shows, by the one statement of the rule
+   * (`categoriesShownInChannel`). Reachability is the caller's to ask.
+   */
+  async #categoriesShownAmong(em: EntityManager, channelId: string, categoryIds: readonly string[]): Promise<Set<string>> {
+    if (categoryIds.length === 0) return new Set();
+    const shown = categoriesShownInChannel(this.#requireChannelMembership(), channelId);
+    const rows = await em.execute<Array<{ id: string }>>(
+      `select c."id"::text as "id" from "categories" c where c."id" = any(array[?]::uuid[]) and ${shown.sql('c')}`,
+      [[...categoryIds], ...shown.params],
+    );
+    return new Set(rows.map((row) => row.id));
   }
 
   #requireChannelMembership(): SalesChannelMembershipPort {
@@ -2711,11 +2726,15 @@ export class CatalogQueryService {
     // Feature 068 — an inactive category is invisible to customers, and so is
     // everything under it: its children never reach `build()` because only
     // roots seed the walk.
-    const rows = await em.find(
+    // Issue #2680 — and a category the request's channel does not show is left out: the rule
+    // closes over the ancestors, so a hidden category's subtree is hidden with it.
+    const listed = await em.find(
       Category,
       { deletedAt: null, isActive: true },
       { orderBy: { sortOrder: 'asc' } },
     );
+    const shown = await this.#categoriesShownAmong(em, channel.id, listed.map((row) => row.id));
+    const rows = listed.filter((row) => shown.has(row.id));
 
     // Directly-assigned products per category that this caller may see.
     const directSets = await this.directProductSetsByCategory(em, channel, this.#availabilityScope(ctx));
@@ -2817,6 +2836,8 @@ export class CatalogQueryService {
       if (!parent) throw notFound();
       parentId = parent.parentCategoryId ?? null;
     }
+    // Issue #2680 — a category the request's channel does not show has no page there.
+    if (!(await this.#categoriesShownAmong(em, ctx.resolvedChannel.id, [category.id])).has(category.id)) throw notFound();
 
     // Feature 172 (research R-12) — the one language walk product content shares.
     const resolved = resolvePageBuilderLanguage(category.content?.languages ?? {}, ctx);
