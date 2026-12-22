@@ -116,8 +116,12 @@ export function Pagination(props:
   never waits for the count to show products and the server-rendered HTML still carries the full
   control once the count arrives. A failed, timed-out (`null`) or missing count renders the
   previous/next form (FR-033).
-- "Not found" (FR-003) is decided in the page body from the listing answer for the requesting visitor:
-  N ≥ 2 with `data: []`. Never in `generateMetadata`, never from the count.
+- "Not found" (FR-003) is decided in the page component from the listing answer for the requesting
+  visitor — N ≥ 2 with `data: []` — **awaited before the `Suspense` boundary** and before anything is
+  streamed, so `notFound()` sets the status to 404. Inside the boundary it would be too late: the
+  response would already have gone out as 200. Never in `generateMetadata`, never from the count. The
+  listing answer itself may already be past-the-end without a product read, when the backend holds a
+  count for the visitor's audience (`storefront-api.md` §1).
 - `pageInfo` absent ⇒ older backend ⇒ today's rendering.
 - Introductions are read only when N = 1 and no cursor is present.
 - `ItemList.itemListElement[i].position = (N − 1) × pageSize + i + 1`.

@@ -2,7 +2,7 @@
 
 **Feature**: `specs/221-numbered-pagination/` · **Date**: 2026-12-22, revised 2026-12-22
 **Measured against**: `origin/master` `370d2c84a3`; PR #2848 (`feat/2845-listing-availability-plan`,
-`ba3cd2cfbb`, `packages/modules/catalog/src/backend/services/product-availability.sql.ts`);
+`f8311955ab`, `packages/modules/catalog/src/backend/services/product-availability.sql.ts`);
 `origin/integration/217-sitemap-index` `8a71e7ad82` (carries spec 214); spec 218 on `master`;
 `specs/220-page-robots-canonical/` as revised.
 
@@ -10,7 +10,8 @@ Each decision: decision → rationale → alternatives rejected. Rulings are spe
 
 **What changed in this revision.** The first version measured every listing page at about 2 s and
 built a store of page boundaries ("page map") to avoid paying that per page. The 2 seconds were the
-planner misestimating the availability condition (issue #2845); PR #2848 fixes it, and with the fix a
+planner misestimating the availability condition (issue #2845); PR #2848 (`f8311955ab`, whose joined
+form now also serves the filter counts) fixes it, and with the fix a
 plain `OFFSET` is cheap where pages are read and a count is cheap in its joined form. The page map, its
 background rebuilds, locks, fallbacks and memory budget are withdrawn (ruling OQ-7), together with the
 fixed page sizes and the 25 000-boundary cap they needed; the 25 000 maximum page number stays, as
@@ -102,10 +103,13 @@ background work, no stored boundaries.
 
 | Cost | Bound | When hit |
 | --- | --- | --- |
-| Deep page read (≤ 2.2 s measured) | 5 s statement limit; the storefront Data Cache (60 s per anonymous URL) absorbs repeats | the read fails as any listing read fails today: a server error page; crawlers retry later |
+| Deep page read (≤ 2.2 s measured) | 5 s statement limit; the storefront Data Cache (60 s per anonymous URL) absorbs repeats | the ordinary server error, as any failed listing read today (ruling: no new code); crawlers retry later |
 | Count (≤ 1.3 s measured) | 5 s statement limit; five-minute cache; one computation per process per key | `totalItems: null`; the page renders its products with previous/next only (FR-033) |
 | Page 1 | never waits for the count (parallel read, control in a `Suspense` boundary) | — |
-| Malicious far pages | `PRODUCT_LIST_MAX_PAGE` (25 000) and the 5 s limit | 404 above the maximum; error as above |
+| Far pages past the end | a count cached for the audience short-circuits them without a product read; with none cached they are read as usual | 404 (storefront) / empty answer (API); a listing that has just grown past a stale count answers its new last page as past the end for at most five minutes |
+| Huge offsets | `PRODUCT_LIST_MAX_PAGE` (25 000) × `limit` ≤ 96 ⇒ offset < 2.4 million rows | 404 above the maximum; `400 VALIDATION_FAILED` naming `limit` above 96 |
+| A count that cannot finish | remembered as unknown for 60 s | `null` without a new attempt for a minute |
+| Request rate | the platform's global per-client limiter (`packages/platform/src/http/server.ts` 205 – 209, 1 000/min default, `BACKEND_RATE_LIMIT_MAX`) | `429 RATE_LIMITED`; through the reference storefront it is one shared ceiling (visitor addresses are not forwarded), so the per-request bounds above are what hold |
 
 A depth limit is not used: it would hide the deep products the issue is about, and the measured worst
 case is under the time limit. A cross-process lock is not used: a cold count costs at most one

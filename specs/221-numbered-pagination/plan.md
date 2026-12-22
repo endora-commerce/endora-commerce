@@ -1,8 +1,8 @@
 # Implementation Plan: Stable numbered pagination with self-canonical pages for category and landing listings
 
-**Branch**: `feat/221-numbered-pagination` | **Date**: 2026-12-22, revised 2026-12-22 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/221-numbered-pagination` | **Date**: 2026-12-22, revised 2026-12-22 (review fixes) | **Spec**: [spec.md](./spec.md)
 **Input**: `specs/221-numbered-pagination/spec.md`; GitHub issue #2698. **Target**: 0.117.0 (2026-12-27).
-**Measured against**: `origin/master` `370d2c84a3`; PR #2848 (`ba3cd2cfbb`); `origin/integration/217-sitemap-index`
+**Measured against**: `origin/master` `370d2c84a3`; PR #2848 (`f8311955ab`); `origin/integration/217-sitemap-index`
 `8a71e7ad82` (carries spec 214); spec 218 on `master`; `specs/220-page-robots-canonical/` as revised.
 **Rulings**: all open questions are ruled (spec.md § *Rulings*). This revision replaces the page-map
 design: its premise — every page ≈ 2 s — was a planner misestimate fixed in #2848 (research R-3).
@@ -15,7 +15,7 @@ is self-canonical with no language alternates and a " – page N" suffix; robots
 alternates come from spec 220's `resolvePageHead` with page N's own head as S. A server-rendered control
 links first, last, ± 1, ± 2 and ± 10ᵏ (≤ 17 hops to any page up to 25 000).
 
-The API gains an optional `page` on `GET /api/v1/catalog/products`, read by plain `OFFSET` (≈ 1 ms on
+The API gains an optional `page` (with `limit` ≤ 96) on `GET /api/v1/catalog/products`, read by plain `OFFSET` (≈ 1 ms on
 page 1, ≤ 0.7 s at page 1 000, ≤ 2.2 s at the end of a 240 000-product listing), and a new
 `GET /api/v1/catalog/product-count` (25 ms – 1.3 s, joined form from #2848), cached five minutes per
 listing × channel × language × audience. Both statements run under a 5 s limit. The storefront reads
@@ -121,32 +121,39 @@ specs/218-filter-landing-pages/spec.md                  # PR-6: pointer to FR-02
 
 ## Delivery — pull requests
 
-Every PR is complete on its own: PR-1 – PR-3 add API surface nothing uses yet; PR-4 adds an unused
-mode; PR-5 and PR-6 switch the reference storefront and carry their upgrade-note sections.
+**Never the API alone** (ruling OQ-10): PR-1 – PR-5 all target `integration/221-numbered-pagination`,
+cut from `integration/217-sitemap-index`, and reach `master` together when that branch merges.
+Inside the branch every PR is complete on its own: PR-1 – PR-3 add API surface nothing uses yet; PR-4
+adds an unused mode; PR-5 switches the reference storefront. PR #2848 (`f8311955ab`) reaches the
+branch by merging `master` into it once #2848 is on `master`. Landing pages (PR-6) ship with spec 218
+and hold nothing else.
 
 | PR | Ships | Target | Waits for |
 | --- | --- | --- | --- |
-| **PR-1** contracts | page/pageInfo/count schemas, `listing-pages` helpers + vectors, changeset | `master` | nothing |
-| **PR-2** catalog `page` | page mode in `listProducts`, refusals, 5 s limit, docs EN + PL, changeset | `master` | PR-1; #2848 (only for SC-002's numbers — the code does not depend on it) |
-| **PR-3** catalog count | `GET /api/v1/catalog/product-count`, cache, audience, 5 s limit, docs EN + PL, changeset | `master` | PR-1; **#2848** (`joined(alias)`) |
-| **PR-4** storefront control | numbered `Pagination` mode, links drop `page`, toolbar range, i18n, designer review | `integration/221-numbered-pagination` | PR-1 on `master` and merged into the integration branch |
-| **PR-5** category + `/catalog` pages | `?page=N` on `/c/<key>` and `/catalog`, redirects, body-decided 404, head S, parallel count, upgrade note | `integration/221-numbered-pagination` | PR-2, PR-3 on `master` and merged in; PR-4 |
-| **PR-6** landing pages | `?page=N` on `/c/<key>/<slug>`, 218 redirects carrying `page`, pointer in 218's spec | `integration/221-numbered-pagination` | PR-5; spec 218's landing route merged into the integration branch |
+| **PR-1** contracts | page/pageInfo/count schemas, `PRODUCT_LIST_MAX_PAGE`, `PRODUCT_LIST_PAGE_MAX_LIMIT`, `listing-pages` helpers + vectors, changeset | `integration/221-numbered-pagination` | the branch |
+| **PR-2** catalog `page` | page mode in `listProducts`, refusals incl. `limit` > 96, known-count short-circuit (reads the cache PR-3 writes; a no-op until then), 5 s limit, docs EN + PL, changeset | same | PR-1; #2848 merged in |
+| **PR-3** catalog count | `GET /api/v1/catalog/product-count`, cache (5 min; unknown 60 s), audience, 5 s limit, docs EN + PL, changeset | same | PR-1; #2848 merged in (`joined(alias)`) |
+| **PR-4** storefront control | numbered `Pagination` mode, links drop `page`, toolbar range, i18n, designer review | same | PR-1 |
+| **PR-5** category + `/catalog` pages | `?page=N` on `/c/<key>` and `/catalog`, redirects, 404 decided before the streamed boundary, head S, parallel count, upgrade-note section | same | PR-2, PR-3, PR-4 |
+| **PR-6** landing pages | `?page=N` on `/c/<key>/<slug>`, 218 redirects carrying `page`, pointer in 218's spec, upgrade-note section | `integration/218-filter-landing-pages` | 218's landing route; PR-1 – PR-5 in that branch (by merging `master` after integration/221 lands, or `integration/221` itself) |
 
-`integration/221-numbered-pagination` is cut from `integration/217-sitemap-index` (ruling OQ-10), which
-carries spec 214's rewrite of `c/[slug]/page.tsx`, `resolution.ts` and `lib/api/catalog.ts` — the
-files PR-5 edits. It reaches `master` after 217. PR-2 and PR-3 go to `master` and must ship in the same
-release as PR-5 (OQ-10): if integration/221 misses 0.117.0, the API parts still ship, inert and
-documented.
+The integration branch carries spec 214's rewrite of `c/[slug]/page.tsx`, `resolution.ts` and
+`lib/api/catalog.ts` — the files PR-5 edits — and reaches `master` after 217.
+
+**Upgrade note** (rule until 0.117.0): PRs that go straight to `master` do not edit
+`docs/docs/upgrading-an-instance/0.117.0.md`; PRs to an integration branch keep their section in the
+branch. PR-5 and PR-6 target integration branches, so each keeps its section (EN + PL).
 
 **Named conflict — `catalog-query.service.ts`**: `integration/214-category-url-keys` and
 `integration/217-sitemap-index` (which carries 214's commits) both change it — 22 lines in the product
-and category reads (≈ lines 2390 – 2750); PR-2 changes `listProducts` (≈ 1127 – 1318) and PR-3 adds a
-count method. Hunk-disjoint, but the file is shared: whichever reaches `master` second resolves it
-(expected: 217 merges `master` carrying PR-2/PR-3). `index.ts` (214 changes ≈ 1100 – 1840): PR-3
-registers its cache beside `CatalogQueryService`, outside that region. Other shared files: spec 218
-adds lines to `FilterPanel.tsx` and `commerce.ts` (PR-4's one-line and one-key changes); spec 220's
-storefront part edits `c/[slug]/page.tsx` after PR-5, and wires S.
+and category reads (≈ lines 2390 – 2750). PR-2 changes `listProducts` (≈ 1127 – 1318) and PR-3 adds a
+count method. Because integration/221 is cut from 217, PR-2 and PR-3 are written on top of 214's
+change and do not conflict with it inside the branch; the conflict surfaces if `master` gains another
+change to the file before 217 lands, and is resolved where `master` is merged into the branch.
+`index.ts` (214 changes ≈ 1100 – 1840): PR-3 registers its cache beside `CatalogQueryService`, outside
+that region. Other shared files: spec 218 adds lines to `FilterPanel.tsx` and `commerce.ts` (PR-4's
+one-line and one-key changes); spec 220's storefront part edits `c/[slug]/page.tsx` after this
+branch, and wires S.
 
 ## Risks
 
@@ -155,7 +162,10 @@ storefront part edits `c/[slug]/page.tsx` after PR-5, and wires S.
   one such read per page (research R-4).
 - **Real data may plan differently** than the synthetic corpus; the 5 s limit is the bound, not the
   plan. SC-002 is re-measured (T026) before PR-2 and PR-3 merge.
-- **Release timing**: PR-5 and PR-6 ride `integration/217` and spec 218; see the handoff.
+- **Release timing**: the whole feature rides `integration/217` into 0.117.0; if 217 slips, the
+  feature slips with it — the API does not ship alone. PR-6 rides spec 218.
+- **Rate limit**: the global per-client limit (FR-052) is a shared ceiling for storefront traffic, not a
+  per-visitor bound; the per-request bounds of FR-040 – FR-043, FR-050, FR-051 carry the load.
 
 ## Follow-ups
 
@@ -175,9 +185,9 @@ No new runtime, dev or workspace dependency.
 
 ## Handoff to `endora-commerce-dev`
 
-PR-1 first; PR-2 and PR-3 in parallel to `master` (PR-3 after #2848). Cut
-`integration/221-numbered-pagination` from `integration/217-sitemap-index`; merge `master` into it
-once PR-1 – PR-3 are there; then PR-4, PR-5, and PR-6 once spec 218's landing route is merged in. Read:
+Cut `integration/221-numbered-pagination` from `integration/217-sitemap-index` and merge `master`
+(with #2848) into it. PR-1 first; PR-2, PR-3 and PR-4 in parallel; PR-5 last; all to that branch. PR-6
+goes to `integration/218-filter-landing-pages` when it carries the landing route and PR-1 – PR-5. Read:
 this plan, research R-3 – R-4 and R-9, `contracts/`, `specs/conventions/contract-surface.md`,
 `release-intent.md`, `module-i18n.md`, `module-documentation.md`, `backend-test-suite.md`; for PR-5,
 spec 220's `contracts/page-head-resolution.md`. No migration; no generated file changes. Each PR ends

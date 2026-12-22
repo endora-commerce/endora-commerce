@@ -19,12 +19,14 @@ seen failing first. Each PR ends with its verification task.
 
 | PR | Tasks | Target | Waits for |
 | --- | --- | --- | --- |
-| **PR-1** contracts | T001 – T006 | `master` | — |
-| **PR-2** catalog `page` | T010 – T019 | `master` | PR-1 (#2848 first for SC-002) |
-| **PR-3** catalog count | T020 – T029 | `master` | PR-1, #2848 |
-| **PR-4** storefront control | T030 – T036 | `integration/221-numbered-pagination` | PR-1 merged into the branch |
-| **PR-5** category + `/catalog` pages | T040 – T048 | `integration/221-numbered-pagination` | PR-2, PR-3 merged in; PR-4 |
-| **PR-6** landing pages | T049 – T053 | `integration/221-numbered-pagination` | PR-5; spec 218's landing route merged in |
+| **PR-1** contracts | T001 – T006 | `integration/221-numbered-pagination` | — |
+| **PR-2** catalog `page` | T010 – T019 | same | PR-1; #2848 merged in from `master` |
+| **PR-3** catalog count | T020 – T029 | same | PR-1; #2848 merged in |
+| **PR-4** storefront control | T030 – T036 | same | PR-1 |
+| **PR-5** category + `/catalog` pages | T040 – T048 | same | PR-2, PR-3, PR-4 |
+| **PR-6** landing pages | T049 – T053 | `integration/218-filter-landing-pages` | 218's landing route; PR-1 – PR-5 in that branch; holds nothing else |
+
+Never the API alone (ruling OQ-10): PR-1 – PR-5 reach `master` together with the integration branch.
 
 ---
 
@@ -32,12 +34,14 @@ seen failing first. Each PR ends with its verification task.
 
 - [ ] T001 [P] Changeset `.changeset/2698-numbered-pagination-contracts.md` (`@endora-commerce/contracts`:
   minor): `page`, `productListPageInfoSchema`, `productCountResponseSchema`, `PRODUCT_LIST_MAX_PAGE`,
+  `PRODUCT_LIST_PAGE_MAX_LIMIT`,
   the `listing-pages` helpers.
 - [ ] T002 [P] [US5] Failing NEW `CON/catalog-product-list-page.test.ts`: `page` accepted for 1 and
   25 000, refused for 0, −1, 1.5, 25 001, a non-number; refused beside `cursor`, `q`, `ids`,
   `changedSince`, `sort` ∈ {name, -name, price, -price}, `minPrice`, `maxPrice`, each with
   `path: ['page']`; accepted with `sort` absent / `relevance` / `-createdAt`, category and attribute
-  filters, any `limit`; `productListPageInfoSchema` and `productCountResponseSchema` (null allowed)
+  filters, `limit` 1 – 96; `limit` 97 and 200 with `page` refused with `path: ['limit']` and still
+  accepted without `page`; `productListPageInfoSchema` and `productCountResponseSchema` (null allowed)
   round trips; a query without `page` parses to today's object (FR-040, FR-042, FR-045, FR-046, SC-006).
 - [ ] T003 [P] [US1] [US2] [US3] [US4] [US6] Failing `CON/listing-pages.test.ts` over NEW
   `CON/listing-pages.vectors.ts`: every row of `contracts/listing-pages.md` §2 with its status,
@@ -57,7 +61,10 @@ seen failing first. Each PR ends with its verification task.
   (`@endora-commerce/mod-catalog`: minor).
 - [ ] T011 [P] [US5] Failing `BT/contract/catalog/product-list-page.test.ts`: `page=3&limit=24` answers
   page 3 with `pageInfo { page, pageSize }`, a cursor the cursor path accepts, `hasMore` (FR-041);
-  past the end ⇒ `200`, `data: []`, `hasMore: false` (FR-043); the refusals (FR-042); with
+  past the end ⇒ `200`, `data: []`, `hasMore: false` (FR-043); with a count cached for the caller's
+  audience, a page beyond it is answered without a product statement, and with none cached the page is
+  read with no count taken (FR-043); the refusals, `limit=97&page=2` naming `limit` (FR-040, FR-042);
+  the answer carries the limiter's `x-ratelimit-limit` header (FR-052); with
   `CATALOG_SEARCH_BACKEND=meilisearch` ⇒ `x-search-backend: postgres` (FR-044); a request without
   `page` answers exactly as before (SC-006).
 - [ ] T012 [P] [US1] Failing `BT/integration/catalog/product-list-page.test.ts`: on a 100-product
@@ -85,11 +92,13 @@ seen failing first. Each PR ends with its verification task.
   count faked): key over channel, language, audience, sorted category ids and sorted filters; audience
   `org:<id>` only for an organisation in the allow-listed set, `auth` otherwise, `anon` for guests
   (FR-013); hit served without a count; 20 concurrent misses in one process run one count (FR-051);
-  `EX 300`; a `null` (timeout) is answered and not stored; Redis error ⇒ counted, not stored, answered.
+  `EX 300`; a timeout is answered `null` and remembered as unknown with `EX 60`, so a second request
+  within the minute runs no count (FR-051); Redis error ⇒ counted, not stored, answered.
 - [ ] T022 [P] [US5] Failing `BT/contract/catalog/product-count.test.ts`: `GET
   /api/v1/catalog/product-count?filter[category]=…` answers `{ totalItems }` equal to the listing's
   product count; attribute filters narrow it; a non-filterable attribute is refused as the listing
-  refuses it; a count over the 5 s limit answers `200 { totalItems: null }` (FR-046, FR-050).
+  refuses it; a count over the 5 s limit answers `200 { totalItems: null }` (FR-046, FR-050); the
+  answer carries `x-ratelimit-limit` (FR-052).
 - [ ] T023 [P] [US5] Failing `BT/integration/catalog/product-count.test.ts`: a product allow-listed to
   organisation A is counted for A's buyer and for nobody else; a buyer of organisation B (on no
   allow-list) gets the `auth` count; a product off channel C is not counted on C (FR-013; XI, XII).
@@ -129,7 +138,9 @@ seen failing first. Each PR ends with its verification task.
 - [ ] T040 [P] [US1] [US3] [US6] Failing `SF/test/catalog/category-pages.test.tsx` (API mocked), for
   `/c/<key>` and `/catalog`: `?page=2` answers 200 with page 2 (FR-010); an empty read for N ≥ 2, junk
   values, `25001` and a repeated `page` answer not found, decided in the body from the viewer's read
-  and never in `generateMetadata` (FR-003); `?page=1`, `?page=`, `?page=007`, `page`+`cursor` → one
+  and never in `generateMetadata` (FR-003); **with the count pending or slow (mocked to resolve after
+  the page), a page past the end answers HTTP status 404, not 200** — the decision sits outside the
+  `Suspense` boundary (FR-003, SC-003); `?page=1`, `?page=`, `?page=007`, `page`+`cursor` → one
   308 (FR-002); `?sort=price&page=3`, `?sort=name&page=3`, `?filter[attr.x]=y&page=3`,
   `/catalog?q=a&page=3` → one 307 without `page`, and those listings render the cursor control
   (US6, FR-012); a former key with `?page=01` → one 308, a key of another language → one 307
@@ -147,12 +158,13 @@ seen failing first. Each PR ends with its verification task.
 - [ ] T043 [US1] `SF/lib/api/catalog.ts`: `page`, `pageInfo`, `getProductCount` (Data Cache as the
   listing).
 - [ ] T044 [US1] `SF/app/(catalog)/c/[slug]/page.tsx` and `SF/app/(catalog)/catalog/page.tsx`:
-  `readListingPageParam` first; one merged redirect; page and count read in parallel; control in a
-  `Suspense` boundary; 404 in the body; introductions page 1 only. T040 green.
+  `readListingPageParam` first; one merged redirect; page and count read in parallel; the page read
+  awaited and the 404 decided before the `Suspense` boundary that awaits the count; introductions page
+  1 only. T040 green.
 - [ ] T045 [US4] Page N's head in both routes' `generateMetadata` (S; suffix). T041 green.
 - [ ] T046 [US4] T042 green (assertion only; a needed sitemap change stops the task — spec 217 owns it).
-- [ ] T047 [US1] Upgrade note EN + PL in `docs/docs/upgrading-an-instance/0.117.0.md` and its Polish
-  counterpart: what changes for category pages and `/catalog`, what crawlers see, page drift, `page`
+- [ ] T047 [US1] Upgrade-note section EN + PL in `docs/docs/upgrading-an-instance/0.117.0.md` and its
+  Polish counterpart, kept in the integration branch (rule until 0.117.0): what changes for category pages and `/catalog`, what crawlers see, page drift, `page`
   and `product-count` for custom storefronts, cursor unchanged (FR-061).
 - [ ] T048 Verify PR-5: storefront typecheck, lint, test; `check:storefront-indexability`; quickstart.
 
@@ -165,10 +177,11 @@ seen failing first. Each PR ends with its verification task.
   not reach it (FR-025); spec 218 FR-014's redirect with `page=3` → one 308 to `…/<slug>?page=3`;
   FR-013's letter-case variant with `?page=007` → one 308 to `?page=7`, another language's slug with
   `?page=01` → one temporary redirect (FR-004); introduction and footer on page 1 only (FR-014); an
-  empty version's `?page=2` not found; `filter_landing_pages` off ⇒ every page not found (FR-071).
-- [ ] T051 [US3] `SF/app/(catalog)/c/[slug]/[landing]/page.tsx`: the T044 handling, count with the
+  empty version's `?page=2` answers status 404; `filter_landing_pages` off ⇒ every page not found (FR-071).
+- [ ] T051 [US3] `SF/app/(catalog)/c/[slug]/[landing]/page.tsx`: the T044 handling (404 before the
+  boundary), count with the
   landing's filters, S with E. T050 green.
-- [ ] T052 [US3] Upgrade-note section EN + PL for landing pages.
+- [ ] T052 [US3] Upgrade-note section EN + PL for landing pages, kept in spec 218's integration branch.
 - [ ] T053 Verify PR-6: storefront typecheck, lint, test; `check:storefront-indexability`.
 
 ## Close
@@ -208,6 +221,7 @@ seen failing first. Each PR ends with its verification task.
 | FR-046 | T002, T022 |
 | FR-050 | T012, T022 |
 | FR-051 | T021 |
+| FR-052 | T011, T022 |
 | FR-060 | T034 |
 | FR-061 | T015, T027, T047, T052 |
 | FR-070 | T041 |

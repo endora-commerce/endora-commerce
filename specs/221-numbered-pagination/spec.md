@@ -1,11 +1,14 @@
 # Feature Specification: Stable numbered pagination with self-canonical pages for category and landing listings
 
 **Feature Branch**: `feat/221-numbered-pagination`
+**Scope**: category pages (`/c/<key>`), the whole-catalogue listing `/catalog`, and filter landing
+pages (`/c/<key>/<slug>`) — each unfiltered, under the default order.
 **Created**: 2026-12-22 · **Revised**: 2026-12-22 (new measurements after issue #2845; coordinator and
 owner rulings)
 **Status**: Ready for planning — every open question is ruled (see *Rulings*). Target release 0.117.0.
 **Input**: GitHub issue #2698 ("Stable numbered pagination with self-canonical pages for category and
-landing listings"). Related: #2845 (listing availability plan, fixed first in PR #2848), #2668 →
+landing listings"). Related: #2845 (listing availability plan, fixed first in PR #2848 at
+`f8311955ab`, whose joined form also serves the filter counts), #2668 →
 `specs/218-filter-landing-pages/` (landing pages; ruling OQ-3 kept page 2+ canonicalising to page 1
 and named this issue as its follow-up), #2667 → `specs/217-sitemap-index/` (ruling OQ-8: no
 paginated listing page in a sitemap; FR-018: bare entries), #2670 → `specs/214-category-url-keys/`
@@ -188,15 +191,18 @@ product count.
   one product can be shown twice or not at all across the two pages. In a newest-first listing every
   new product moves every later product down one position. Each page is correct as of its own read.
 - **The count is stale** (cached up to five minutes): the last-page link and the page-number ladder
-  may be off by the products added or removed since; a page that exists is still served, and one that
-  no longer exists answers "not found" (the page's own read decides).
+  may be off by the products added or removed since; a page that no longer exists answers "not
+  found" (its own read decides). When the listing has just grown past the cached count, a new last
+  page is answered as past the end — "not found", though its products exist — until the count expires,
+  at most five minutes; its products stay on the earlier pages' neighbours and in the sitemap.
+- **The count is not cached** — page N is read as usual; nothing waits for a count.
 - **Different visitors, different pages** — a buyer of an organisation named on an allow-list sees
   more products; whether page N exists is decided by the read for the requesting visitor.
 - **Another language has fewer products** (`specs/163-product-data-scopes/`) — page N carries no
   language alternates.
 - **Very deep pages** — reading costs grow with depth (about 2 s for the last page of a
-  240 000-product catalogue); a read that exceeds the listing's time limit fails as a server error,
-  which crawlers treat as "retry later".
+  240 000-product catalogue); a read that exceeds the listing's time limit fails with the ordinary
+  server error, which crawlers treat as "retry later".
 - **A category key changes** (spec 214) — the key redirect carries `page`.
 - **`CATALOG_SEARCH_BACKEND=meilisearch`** — numbered pages and the count are read from the database.
 - **Malformed `page`** (`02`, empty, `0`, `-1`, `abc`, repeated) — FR-002, FR-003.
@@ -220,7 +226,9 @@ product count.
   ordering, price bound, text query) → without `page`, temporary (307).
 - **FR-003**: The storefront MUST answer "not found" for page N ≥ 2 whose read **for the requesting
   visitor** returns no product; for a `page` that is not a positive decimal integer; above the
-  platform maximum (FR-040); and for a repeated `page`.
+  platform maximum (FR-040); and for a repeated `page`. The decision MUST be taken before any part of
+  the page is streamed — outside the boundary that waits for the count — so that the response status
+  is 404, never a 200 with a "not found" body.
 - **FR-004**: `page` MUST be normalised from the query before the listing's key is resolved, and a
   redirect the storefront already answers for the request (spec 214's key redirect, spec 218 FR-013
   and FR-014) MUST carry the normalised query in the same hop; the redirect is temporary when any part
@@ -277,12 +285,18 @@ product count.
 **API (`@endora-commerce/contracts`, catalog module)**
 
 - **FR-040**: The storefront product listing MUST accept an optional `page` (1 to a published maximum
-  of 25 000) answered by position; without it, request and answer MUST be exactly today's.
+  of 25 000) answered by position, with `limit` at most 96 (the largest page size the storefront
+  offers), so a page's offset stays below 2.4 million rows; without `page`, request and answer MUST be
+  exactly today's.
 - **FR-041**: With `page`, the answer MUST add the page and page size, its cursor MUST continue after
   the page's last product, and `hasMore` MUST say whether a product follows.
 - **FR-042**: `page` with `cursor`, `q`, `ids`, `changedSince`, an ordering other than the default or a
-  price bound MUST be refused `400 VALIDATION_FAILED` naming `page`; an out-of-range `page` likewise.
-- **FR-043**: `page` past the last page MUST answer `200` with no product.
+  price bound MUST be refused `400 VALIDATION_FAILED` naming `page`; an out-of-range `page` likewise;
+  `page` with a `limit` above 96 MUST be refused `400 VALIDATION_FAILED` naming `limit`.
+- **FR-043**: `page` past the last page MUST answer `200` with no product. When the listing's count is
+  cached for the caller's audience and page N starts beyond it, the answer MUST be given without
+  reading products; when no count is cached, the page MUST be read as any other, without waiting for
+  a count.
 - **FR-044**: `page` and the count MUST be answered from the database whatever the search backend.
 - **FR-045**: The contract change MUST be additive and carry a changeset per published package.
 - **FR-046**: A product-count read MUST accept the listing's category and attribute filters and answer
@@ -292,9 +306,20 @@ product count.
 **Cost bounds**
 
 - **FR-050**: Numbered page reads and the count MUST each run under a statement time limit (5 s); a
-  page read that hits it fails like any failed listing read; a count that hits it answers `null`.
-- **FR-051**: A count MUST be cached per listing, channel, language and audience for five minutes, and
-  concurrent requests for an uncached count in one process MUST share one computation.
+  page read that hits it fails with the ordinary server error, as any failed listing read does (ruling:
+  no new error code); a count that hits it answers `null`.
+- **FR-051**: A count MUST be cached per listing, channel, language and audience for five minutes, a
+  count that hit the time limit MUST be remembered as unknown for about 60 s rather than recomputed on
+  each request, and concurrent requests for an uncached count in one process MUST share one
+  computation.
+- **FR-052**: Both public reads — the listing with `page` and the count — are covered by the
+  platform's global per-client rate limit (`packages/platform/src/http/server.ts` lines 205 – 209:
+  `@fastify/rate-limit`, 1 000 requests per minute per client address by default,
+  `BACKEND_RATE_LIMIT_MAX` in `backend/src/index.ts` lines 55 – 64). Requests the reference storefront
+  makes on a visitor's behalf do not forward the visitor's address, so through the storefront that
+  limit is one shared ceiling for all visitors, not a per-visitor bound; the bounds that hold per
+  request are FR-040 – FR-043, FR-050 and FR-051. Per-visitor limiting through the storefront is out
+  of scope (*Out of scope*).
 
 **Documentation and languages**
 
@@ -328,7 +353,8 @@ product count.
   any listing ≤ 5 ms of database time; pages 1 – 100 of a 160 000-product category ≤ 150 ms; its count
   ≤ 1 s; no numbered read or count above the 5 s limit.
 - **SC-003**: With the count failing or timing out, 100 % of numbered pages render their products with
-  previous and next links, and page 1 renders no later than it does today.
+  previous and next links, and page 1 renders no later than it does today; with the count pending,
+  slow or failing, 100 % of pages past the end answer HTTP status 404.
 - **SC-004**: For every series of 1 – 2 000 pages and a sweep of longer series to 25 000, every page
   is reachable from page 1 through the control's links in at most 17 hops.
 - **SC-005**: Over a fixture of malformed and combined `page` values, 100 % are answered as prescribed,
@@ -337,10 +363,11 @@ product count.
 
 ## Assumptions
 
-- PR #2848 (issue #2845) is on `master` first: it is what makes `OFFSET` pages and the joined count
-  cheap.
-- Category and `/catalog` pages need spec 214, not spec 218; landing pages ship with spec 218.
-- Spec 220 reaches `master` after this feature's storefront part and wires page N's head as S.
+- PR #2848 (issue #2845, `f8311955ab`) reaches this feature's integration branch first, by merging
+  `master` in: it is what makes `OFFSET` pages and the joined count cheap.
+- Category and `/catalog` pages need spec 214, not spec 218; landing pages ship with spec 218 and do
+  not hold the rest.
+- Spec 220 reaches `master` after this feature and wires page N's head as S.
 - Products stay in the sitemap (spec 217); numbered pages add a second path.
 
 ## Out of scope
@@ -350,6 +377,8 @@ product count.
 - A store of page boundaries, background rebuilds, or reading deep pages from the nearer end
   (research R-4).
 - Blog pagination; an operator setting for page size, count lifetime or link pattern.
+- Per-visitor rate limiting of storefront-originated reads (forwarding the visitor's address to the
+  backend); FR-052 states the limit that applies today.
 
 ## Rulings
 
@@ -366,8 +395,11 @@ Recorded 2026-12-22 (technical by the coordinator, business by the owner).
   availability condition, fixed in #2848, and the numbers in research R-3 are the new basis.
 - **OQ-8 — suffix**: " – page N" / " – strona N" on title and description.
 - **OQ-9 — page size**: only the default page size is canonical.
-- **OQ-10 — delivery**: the API and storefront parts ship in the same release; storefront work goes on
-  its own `integration/221-numbered-pagination`, cut from `integration/217-sitemap-index`.
+- **OQ-10 — delivery**: never the API alone. Every part (contracts, catalog, storefront) goes on
+  `integration/221-numbered-pagination`, cut from `integration/217-sitemap-index`, and reaches
+  `master` together; landing pages ship with spec 218.
 - **OQ-11 — page drift**: accepted, and documented (Edge Cases; FR-061).
 - **OQ-12 — today's slow listing pages**: done first, in #2848.
+- **Server error at the time limit** (coordinator): a page read that hits the 5 s limit gives the
+  ordinary server error; no new error code.
 - **OQ-13 — filtered listings** (owner): no page numbers; they keep "Next".
