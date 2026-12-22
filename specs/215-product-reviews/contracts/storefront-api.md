@@ -94,7 +94,7 @@ product another audience may not see is absent, and the counts are those of the 
 sees. So nothing is shared across them:
 
 - an **anonymous** reader's answer is `Cache-Control: public, max-age=60` with
-  `Vary: X-Sales-Channel, Host, Accept-Language` — one answer per channel and language, the
+  `Vary: X-Sales-Channel, Host, Accept-Language, Cookie, Authorization`, added to the `Origin` CORS writes — one answer per channel and language, the
   anonymous audience being one audience;
 - an **identified** reader's answer (a customer session, or a bound API key) is
   `Cache-Control: private, no-store`, as the catalogue's audience-dependent answers are

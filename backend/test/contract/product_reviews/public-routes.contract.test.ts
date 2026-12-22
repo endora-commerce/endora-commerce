@@ -248,6 +248,18 @@ describe('product_reviews — public routes (storefront-api.md §1)', () => {
       }
     });
 
+    it('keeps the cross-origin `Vary: Origin`: an answer for one shop origin is never served to another', async () => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/product-reviews/products/${SEED_PRODUCT_101_ID}`,
+        headers: { ...ON_A, origin: 'http://localhost:3000' },
+      });
+      expect(res.headers['access-control-allow-origin']).toBe('http://localhost:3000');
+      const vary = String(res.headers['vary']).toLowerCase().split(/\s*,\s*/);
+      expect(vary).toContain('origin');
+      for (const header of VARY) expect(vary, header).toContain(header);
+    });
+
     it('a signed-in reader’s answer is private and stored nowhere', async () => {
       for (const res of await both(CUSTOMER)) {
         expect(res.statusCode, res.body).toBe(200);

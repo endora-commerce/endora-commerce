@@ -364,36 +364,36 @@ export function registerModule(ctx: ModuleContext): void {
             revalidation: productReviewsRevalidation,
           });
           return {
-          isPresent: () => effectiveState.isPresent('product_reviews'),
-          erasure: {
-            scopeReason: PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
-            hasWork: () => productReviewsErasureService.hasWork(),
-            run: () => productReviewsErasureService.reconcile(),
-          },
-          drift: {
-            scopeReason: PRODUCT_REVIEWS_DRIFT_SCOPE_REASON,
-            hasWork: () => productReviewsRatingSummaryService.hasWork(),
-            run: async () => {
-              const repaired = await productReviewsRatingSummaryService.repairDrift();
-              if (repaired.length === 0) return;
-              // A corrected count is a changed public answer.
-              await productReviewsStorefrontRevalidator.revalidate([
-                ...repaired.map(PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS.product),
-                PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS.summaries,
-              ]);
+            isPresent: () => effectiveState.isPresent('product_reviews'),
+            erasure: {
+              scopeReason: PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
+              hasWork: () => productReviewsErasureService.hasWork(),
+              run: () => productReviewsErasureService.reconcile(),
             },
-          },
-          retention: {
-            scopeReason: PRODUCT_REVIEWS_RETENTION_SCOPE_REASON,
-            hasWork: (now) => productReviewsRetentionService.hasWork(now),
-            run: (now) => productReviewsRetentionService.run(now),
-          },
-          settingsFingerprint: {
-            scopeReason: PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON,
-            hasWork: (now) => fingerprint.hasWork(now),
-            run: (now) => fingerprint.run(now),
-          },
-          log: ctx.log,
+            drift: {
+              scopeReason: PRODUCT_REVIEWS_DRIFT_SCOPE_REASON,
+              hasWork: () => productReviewsRatingSummaryService.hasWork(),
+              run: async () => {
+                const repaired = await productReviewsRatingSummaryService.repairDrift();
+                if (repaired.length === 0) return;
+                // A corrected count is a changed public answer.
+                await productReviewsStorefrontRevalidator.revalidate([
+                  ...repaired.map(PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS.product),
+                  PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS.summaries,
+                ]);
+              },
+            },
+            retention: {
+              scopeReason: PRODUCT_REVIEWS_RETENTION_SCOPE_REASON,
+              hasWork: (now) => productReviewsRetentionService.hasWork(now),
+              run: (now) => productReviewsRetentionService.run(now),
+            },
+            settingsFingerprint: {
+              scopeReason: PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON,
+              hasWork: (now) => fingerprint.hasWork(now),
+              run: (now) => fingerprint.run(now),
+            },
+            log: ctx.log,
           };
         },
       )
