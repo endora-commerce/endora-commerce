@@ -31,6 +31,7 @@ import {
 } from './storefront-value-overrides.js';
 import {
   availabilityCondition,
+  type AvailabilityCondition,
   type ListingCondition,
 } from './product-availability.sql.js';
 import {
@@ -785,7 +786,7 @@ export class CatalogQueryService {
   }
 
   /** {@link availabilityCondition} for this scope — a description; the caller makes the `raw()` key. */
-  #availabilityNarrowing(scope: PageAvailabilityScope): ListingCondition {
+  #availabilityNarrowing(scope: PageAvailabilityScope): AvailabilityCondition {
     return availabilityCondition(
       {
         channelId: scope.channel.id,
@@ -1319,7 +1320,7 @@ export class CatalogQueryService {
     em: EntityManager,
     params: Pick<ListProductsParams, 'categorySlug'>,
     scope: PageAvailabilityScope,
-  ): Promise<ListingCondition[] | null> {
+  ): Promise<[AvailabilityCondition, ...ListingCondition[]] | null> {
     // First, because it is the one part that can end the request: an unknown,
     // inactive or deleted category means no row matches.
     let categoryIds: string[] | null = null;
@@ -1328,7 +1329,7 @@ export class CatalogQueryService {
       if (categoryIds.length === 0) return null;
     }
 
-    const conditions: ListingCondition[] = [this.#availabilityNarrowing(scope)];
+    const conditions: [AvailabilityCondition, ...ListingCondition[]] = [this.#availabilityNarrowing(scope)];
 
     if (categoryIds !== null) {
       const ids = categoryIds;
@@ -2913,8 +2914,7 @@ export class CatalogQueryService {
     // catalogue holding two brass products the caller may see is the third
     // one, named by arithmetic; feature 163 extends that to a product off at
     // (C, L) or outside its window. Availability is in the statement and then
-    // the rule's own word on each row; the `raw()` key is made in the
-    // expression that executes it.
+    // the rule's own word on each row.
     //
     // Issue #1380 — the listing's own narrowing: availability, and the category
     // subtree when one is named. `null` is a category naming nothing a
@@ -2928,12 +2928,7 @@ export class CatalogQueryService {
     const products =
       listing === null
         ? []
-        : await em.find(Product, {
-            $and: [
-              { deletedAt: null },
-              ...[...listing, ...matched].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-            ],
-          });
+        : await this.#everyProductMeeting(em, listing[0], [...listing.slice(1), ...matched]);
     const visibleIds = await this.#availableAmong(em, products, scope, true);
     const visible = products.filter((p) => visibleIds.has(p.id));
     // Feature 163 (FR-017 b) — counts over the effective values a card shows at
@@ -2987,6 +2982,27 @@ export class CatalogQueryService {
     });
 
     return merged;
+  }
+
+  /**
+   * Every product meeting `availability` and `conditions`, with the columns the facet counts and
+   * the page-side rule read. All of them are wanted, so the condition's joined form (issue #2845):
+   * over a catalogue of 300 000 the row-by-row filter takes several times as long.
+   */
+  async #everyProductMeeting(
+    em: EntityManager,
+    availability: AvailabilityCondition,
+    conditions: readonly ListingCondition[],
+  ): Promise<Product[]> {
+    const { joins, where } = availability.joined('p');
+    const rows = await em.execute<Array<Record<string, unknown>>>(
+      `select p.id, p.status, p.deleted_at, p.archived_at, p.publish_from, p.publish_until, p.visibility, ` +
+        `p.allowed_organization_ids, p.min_order_quantity, p.returnable, p.attribute_values ` +
+        `from products p ${joins.sql} ` +
+        `where ${[where.sql, ...conditions.map((c) => c.sql('p'))].join(' and ')}`,
+      [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
+    );
+    return rows.map((row) => em.map(Product, row));
   }
 
   /**
