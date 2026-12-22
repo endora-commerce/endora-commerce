@@ -30,7 +30,7 @@ import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n'
 import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { crmApi, type OrderStatusOption } from '../api.js';
 import { salesChannelLabel } from '../components/LookupPickers.js';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { ModalDialog, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { PropagationOutcomes } from '../components/PropagationOutcomes.js';
 import { StageBar } from '../components/StageBar.js';
 import { errorMessage } from '../lib/labels.js';
@@ -284,6 +284,9 @@ export function OpportunityDetail(): ReactNode {
   useEffect(() => {
     if (outcomes.length > 0) setOutcomesShown(true);
   }, [outcomes.length]);
+
+  // The breadcrumb names the Opportunity ("…" until it has loaded).
+  useBreadcrumbTrail([{ label: opportunity?.title ?? '' }]);
 
   const back = { label: t('opportunity.detail.back'), to: LIST_PATH };
 
