@@ -688,6 +688,11 @@ is tried again after five minutes.
 Without a queue, as in a single-process development setup, the request that finds the sitemap
 missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds it.
 
+Run a worker that builds the sitemap of a very large catalogue with a heap limit. A full build of
+500 000 products in three languages holds about 60 MB, but Node collects garbage only when it needs
+the room: under its default heap limit the worker process grew by 1.7 GB during that build, and with
+`NODE_OPTIONS=--max-old-space-size=1024` by 385 MB, in the same time.
+
 ### When a module is switched off
 
 The files of a module that is off are left out of the index at once and answer `404`; they are kept,

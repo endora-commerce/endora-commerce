@@ -722,7 +722,7 @@ process; 500 000 products with an image each, in three languages, and a second c
 | Criterion | Result |
 | --- | --- |
 | SC-001 | 1 500 000 addresses, each once, in 151 files; the largest 10 000 addresses and 6.5 MB |
-| SC-002 | full build 225 s with the memory probe running, 183 s without it; live memory +60 MB |
+| SC-002 | full build 225 s with the memory probe running, 183 s without it; live memory +60 MB (limit 256 MB); process +385 MB with the heap limited to 1 GB (limit 512 MB) |
 | SC-003 | one change served after 4.4 s, one file written |
 | SC-004, during a build in the same process | index p95 58 ms, file p95 122 ms |
 | SC-009 | refresh over unchanged data 202 s, nothing written |

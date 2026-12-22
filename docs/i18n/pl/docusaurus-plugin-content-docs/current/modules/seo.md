@@ -705,6 +705,11 @@ a kolejna próba następuje po pięciu minutach.
 Bez kolejki, jak w jednoprocesowym środowisku deweloperskim, mapę buduje żądanie, które zastanie jej
 brak albo mapę starszą niż `sitemapOptions.staleAfterMs` (domyślnie 6 godzin).
 
+Worker, który buduje mapę bardzo dużego katalogu, uruchamiaj z limitem sterty. Pełne budowanie
+500 000 produktów w trzech językach utrzymuje około 60 MB, ale Node zbiera nieużywaną pamięć dopiero
+wtedy, gdy potrzebuje miejsca: przy domyślnym limicie sterty proces workera urósł w trakcie tego
+budowania o 1,7 GB, a z `NODE_OPTIONS=--max-old-space-size=1024` o 385 MB, w tym samym czasie.
+
 ### Gdy moduł jest wyłączony
 
 Pliki wyłączonego modułu od razu znikają z indeksu i odpowiadają `404`; pozostają zapisane i wracają,
