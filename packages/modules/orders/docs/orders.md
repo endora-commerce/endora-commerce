@@ -499,7 +499,7 @@ payment status — *Change…* on the order screen, `POST
 /api/v1/admin/orders/:id/payment-status`, or `orderCommandPort.applyPaymentStatus`
 — once the change has committed. It carries `orderId`, `organizationId`,
 `salesChannelId`, the payment status `from` and `to`, and `actor`: `admin`, or
-`system` for a change made by a background job. A request for the status the
+`system` for a change made by anything else, an API key or a background job. A request for the status the
 order already has, and a refused change, announce nothing. A payment recorded
 by a payment gateway is not announced here: the Payments module's own events
 say it. Like `order.cancelled.v1`, it is internal to the event bus.

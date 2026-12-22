@@ -1075,8 +1075,9 @@ export const OrderPaymentStatusChangedEventV1Schema = z.strictObject({
   from: paymentStatusSchema,
   to: paymentStatusSchema,
   /**
-   * The kind of the ambient actor the Command ran under: `admin` for the admin payment-status
-   * route, `system` for a call made under a system scope. No actor id.
+   * The kind of the ambient actor the Command ran under: `admin` for an administrator on
+   * the payment-status route, `system` for anything else: an API key, or a call made under a system
+   * scope. No actor id.
    */
   actor: z.enum(['admin', 'system']),
 });

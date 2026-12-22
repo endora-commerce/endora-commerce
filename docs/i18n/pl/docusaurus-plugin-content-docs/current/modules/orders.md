@@ -472,7 +472,7 @@ zatwierdzeniu, odizolowane).
 „Zmień…” na stronie zamówienia, przez `POST /api/v1/admin/orders/:id/payment-status` albo
 `orderCommandPort.applyPaymentStatus` — gdy zmiana zostanie zatwierdzona. Niesie `orderId`,
 `organizationId`, `salesChannelId`, status płatności `from` i `to` oraz `actor`: `admin` albo
-`system` dla zmiany wykonanej przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
+`system` dla każdej innej: wykonanej kluczem API albo przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
 odrzucona zmiana nie ogłaszają niczego. Płatność zarejestrowana przez bramkę płatności nie jest tu
 ogłaszana: mówią o niej własne zdarzenia modułu płatności. Tak jak `order.cancelled.v1`, pozostaje
 wewnątrz szyny zdarzeń.
