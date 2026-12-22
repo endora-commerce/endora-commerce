@@ -6,7 +6,7 @@ import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { Category } from '../../helpers/package-entities.js';
-import { warningRowNumber } from '../../../../packages/modules/import_export/src/admin/lib/import-report.js';
+import { warningRowNumber } from '../../../../packages/modules/import_export/src/admin/lib/warning-row-number.js';
 
 /**
  * Feature 214 (T046; `specs/214-category-url-keys/contracts/csv-format.md`, research R-12, ruling

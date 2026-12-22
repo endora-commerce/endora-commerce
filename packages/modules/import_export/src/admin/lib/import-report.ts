@@ -1,5 +1,6 @@
 import type { BulkImportWarning } from '@endora-commerce/contracts';
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
+import { warningRowNumber } from './warning-row-number.js';
 
 /**
  * How the import screen reads an import report, for every entity (`specs/214-category-url-keys/`).
@@ -7,17 +8,13 @@ import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
  * Row numbers: the server hands `errors` and `fieldErrors` over with a `rowNumber` counted the way
  * a spreadsheet shows it — 1-based, the header being row 1, so the first data row is 2 — and hands
  * `warnings` over as the owner wrote them, with a **0-based** `index` over the data rows
- * (`BulkImportWarning.index`). {@link warningRowNumber} is the one place that converts it, so one
+ * (`BulkImportWarning.index`). `warningRowNumber` (`warning-row-number.ts`) is the one place that converts it, so one
  * row carries one number in every list the screen shows.
  */
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
-/** The 1-based spreadsheet row of a warning's 0-based data-row `index`; absent when it names none. */
-export function warningRowNumber(warning: BulkImportWarning): number | undefined {
-  const index: unknown = warning.index;
-  return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index + 2 : undefined;
-}
+export { warningRowNumber };
 
 /**
  * One run warning's sentence. `BulkImportWarningKind` is `@extensible` (D-302): a kind without a
