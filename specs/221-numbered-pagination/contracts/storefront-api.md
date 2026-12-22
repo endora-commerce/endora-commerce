@@ -110,7 +110,9 @@ export const productCountResponseSchema = z.object({
   channel scope still contributes), which only costs an extra key, never a wrong count. An
   organisation added to an allow-list is counted under `auth` for at most those five minutes — its
   count can be short by the newly allowed products until then; its pages are read live and are right.
-- `markPersonalisedPricing` is not called: the answer holds no price.
+- `markPersonalisedPricing` is called with the caller's audience: the answer holds no price, but it is the
+  audience's count, so a signed-in caller's answer is `private, no-store` and never enters a shared
+  cache (FR-013).
 
 ## 3. Rate limit (FR-052)
 
