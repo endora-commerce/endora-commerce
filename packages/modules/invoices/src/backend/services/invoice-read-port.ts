@@ -101,6 +101,7 @@ export function toInvoiceRecord(invoice: Invoice): InvoiceRecord {
     orderId: invoice.orderId ?? null,
     salesChannelId: invoice.salesChannelId ?? null,
     kind: invoice.kind,
+    origin: invoice.origin,
     number: invoice.number,
     issuedAt: invoice.issuedAt,
     saleDate: invoice.saleDate ?? null,
