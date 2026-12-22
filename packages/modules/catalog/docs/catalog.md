@@ -29,6 +29,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/catalog/categories` | storefront | Nested category tree |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
+| `GET /api/v1/catalog/product-count?filter[category]&filter[attr.<key>]` | storefront | How many products the listing narrowed by the same `filter[category]` and `filter[attr.<key>]` holds for the caller, at most five minutes old: `{ totalItems }`, `null` when it could not be counted in time — see [Product count](#product-count) |
 | `GET /api/v1/catalog/sitemap.xml` | crawlers | SEO sitemap |
 | `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | admin | Admin product list. `status` is `active` or `inactive` (any other value: `400 VALIDATION_FAILED`); `archived` is `exclude` (default), `include` or `only` — the legacy `includeArchived=1` means `include`. `counts` is `{ all, active, inactive, archived }` — see *Product status and archiving*. `categoryId`, `salesChannelId`, `stock` and `filter[attr.<key>]` narrow the list — see *Filtering the product list* |
 | `GET /api/v1/admin/catalog/products/:id` | admin | Product detail |
@@ -134,6 +135,55 @@ tracked separately:
   base attribute values, while the counts apply the selection to the values effective in the Sales
   Channel. A product whose filterable attribute is overridden for the channel can therefore be
   counted under a value the listing does not return it for, and the other way round.
+
+### Product count {#product-count}
+
+A storefront that numbers its listing pages needs to know how many pages there are.
+`GET /api/v1/catalog/product-count` answers how many products a listing holds for the caller, so the
+storefront can link the last page. It is a read of its own, so a listing page never waits for it.
+
+| Parameter | Narrows the count to |
+| --- | --- |
+| `filter[category]=<slug>` | The category and its active subcategories, as the listing lists them. A slug that names no active category counts `0` |
+| `filter[attr.<key>]=<value>`, repeatable | The selected values, with the listing's meaning: values of one attribute are alternatives, different attributes must all match |
+
+Every other parameter is ignored. A `filter[attr.<key>]` naming an attribute that is not filterable
+is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer is
+`{ "totalItems": 240 }`:
+
+- **It is the caller's count.** It counts the products the caller may see in the active Sales
+  Channel and language, under the same rules as the listing. A product restricted to an
+  organization is counted for a signed-in buyer of that organization and for nobody else. A
+  signed-in buyer's answer carries `Cache-Control: private, no-store`.
+- **It is at most five minutes old.** A count is kept for five minutes per listing, Sales Channel,
+  language and audience. The audience is a guest, a signed-in buyer, or one organization that an
+  allow-list names. Nothing clears it early: after products are added or removed, the count, and the
+  last page a storefront links from it, can be off for up to five minutes. The pages themselves are
+  read when they are asked for.
+- **`null` means it could not be counted in time.** The count runs under a 5-second statement time
+  limit. When it reaches the limit the answer is `{ "totalItems": null }`, and that outcome is kept
+  for one minute, so the listing is not counted again for every request. A storefront then shows
+  previous and next links without page numbers.
+- **It is always read from PostgreSQL**, whatever `CATALOG_SEARCH_BACKEND` says.
+
+Like every public read, it is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`).
+Its own bounds: the time limit, the five-minute cache and the one-minute memory of a count that did
+not finish.
+
+**For engineers.** The route reads its parameters with `parseListingFilterQuery`, as the listing
+and the facet counts do. `CatalogQueryService.prepareProductCount` builds the count. It is
+`count(*)` over the listing's own narrowing, with the availability condition in its joined form
+(`product-availability.sql.ts`), because it reads every matching row. `ProductCountCache`
+(`src/backend/services/product-count-cache.ts`) keeps it in Redis under
+`b2b:catalog:product-count:v1:<sha-256>`. The hash is taken over the channel, the language, the
+audience, the sorted category ids and the sorted attribute filters. Concurrent requests for a
+count that is not cached share one computation in each process. Without Redis, or when Redis
+fails, the count is computed for every request and nothing is stored. An organization gets a count
+of its own only when an allow-list in the channel names it: on a product, or on the product's
+settings for the channel. Only an allow-list lets an organization see more than any signed-in
+buyer, so every other organization shares the signed-in buyers' count. The set of named
+organizations is kept per channel for five minutes under `b2b:catalog:allow-listed-orgs:v1:<channel>`,
+so an organization that an allow-list has just named is counted as a signed-in buyer until then.
 
 ## Product status and archiving
 

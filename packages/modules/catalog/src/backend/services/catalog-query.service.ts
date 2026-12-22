@@ -51,6 +51,7 @@ import {
   type ScopedProduct,
 } from './product-availability.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
+import type { ProductCountListing, ProductCountOutcome } from './product-count-cache.js';
 import { findCurrentKeyHolder, loadEffectiveKeys } from './url-key-resolution.service.js';
 import { effectiveCategoryKeysAt } from './category-storefront-paths.js';
 import {
@@ -604,6 +605,17 @@ export type ResolveSeoProductMeta = (input: {
   languageCode: string;
   fallback: SeoProductMetaValues;
 }) => Promise<SeoProductMetaValues | null>;
+
+/**
+ * `specs/221-numbered-pagination/` FR-050 — the statement time limit of a numbered page read and of
+ * the product count. A page read that reaches it fails as any failed listing read does; a count
+ * answers `null`.
+ */
+export const LISTING_STATEMENT_TIME_LIMIT = '5s';
+
+/** PostgreSQL's `query_canceled`, which a reached `statement_timeout` raises; MikroORM copies `code` onto its exception. */
+const isStatementTimeout = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '57014';
 
 export interface ListResult<T> {
   data: T[];
@@ -1324,11 +1336,23 @@ export class CatalogQueryService {
   ): Promise<[AvailabilityCondition, ...ListingCondition[]] | null> {
     // First, because it is the one part that can end the request: an unknown,
     // inactive or deleted category means no row matches.
-    let categoryIds: string[] | null = null;
-    if (params.categorySlug) {
-      categoryIds = await this.#categoryTreeIds(em, params.categorySlug);
-      if (categoryIds.length === 0) return null;
-    }
+    return this.#narrowingFor(await this.#listingCategoryIds(em, params), scope);
+  }
+
+  /** The category and its active subtree; `null` without a category, empty for one naming nothing. */
+  async #listingCategoryIds(
+    em: EntityManager,
+    params: Pick<ListProductsParams, 'categorySlug'>,
+  ): Promise<string[] | null> {
+    return params.categorySlug ? this.#categoryTreeIds(em, params.categorySlug) : null;
+  }
+
+  /** {@link #listingNarrowing} over category ids already resolved. */
+  #narrowingFor(
+    categoryIds: string[] | null,
+    scope: PageAvailabilityScope,
+  ): [AvailabilityCondition, ...ListingCondition[]] | null {
+    if (categoryIds !== null && categoryIds.length === 0) return null;
 
     const conditions: [AvailabilityCondition, ...ListingCondition[]] = [this.#availabilityNarrowing(scope)];
 
@@ -3025,6 +3049,88 @@ export class CatalogQueryService {
       [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
     );
     return rows.map((row) => em.map(Product, row));
+  }
+
+  /**
+   * `specs/221-numbered-pagination/` FR-046 — the product count of a listing narrowed by `filter`
+   * (the listing's category and attribute filters, read by `parseListingFilterQuery`): what it is
+   * keyed by, and the count itself, for {@link ProductCountCache} to run when it has no answer, with
+   * the audience its key stands for.
+   *
+   * An attribute that is not filterable is refused here, as the listing refuses it. The count is
+   * `count(*)` over the listing's own narrowing with the availability condition in its **joined**
+   * form — every matching row is read, so the scope tables are joined once (issue #2845) — under the
+   * listing's statement time limit; reaching it is the outcome `'timeout'` (FR-050). A category that
+   * names nothing a storefront may browse counts 0 without a statement.
+   */
+  async prepareProductCount(
+    filter: { categorySlug?: string | undefined; attributeFilters?: Record<string, string[]> | undefined },
+    ctx: CatalogQueryContext,
+  ): Promise<{ listing: ProductCountListing; count: (audience: ProductAudience) => Promise<ProductCountOutcome> }> {
+    const params: ListProductsParams = {
+      limit: 0,
+      categorySlug: filter.categorySlug,
+      attributeFilters: filter.attributeFilters,
+    };
+    let attributeViews: CatalogAttributeView[] = [];
+    const keys = Object.keys(params.attributeFilters ?? {});
+    if (keys.length > 0) {
+      attributeViews = await this.#requireAttributeRead().listAll();
+      this.#assertFilterable(keys, attributeViews);
+    }
+    const em = this.emFactory();
+    const scope = this.#availabilityScope(ctx);
+    const categoryIds = await this.#listingCategoryIds(em, params);
+    const filters = await this.#listingFilters(params, ctx, attributeViews);
+    const listing: ProductCountListing = {
+      channelId: scope.channel.id,
+      languageCode: scope.languageCode,
+      categoryIds,
+      attributeFilters: params.attributeFilters ?? {},
+    };
+    return {
+      listing,
+      count: async (audience) => {
+        const narrowing = this.#narrowingFor(categoryIds, { ...scope, audience });
+        if (narrowing === null) return 0;
+        const [availability, ...rest] = narrowing;
+        const conditions = [...rest, ...filters.conditions];
+        const { joins, where } = availability.joined('p');
+        try {
+          return await this.#underListingTimeLimit(em, async (tx) => {
+            const rows = await tx.execute<Array<{ total: string | number }>>(
+              `select count(*) as "total" from products p ${joins.sql} ` +
+                `where ${[where.sql, ...conditions.map((c) => c.sql('p'))].join(' and ')}`,
+              [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
+            );
+            return Number(rows[0]?.total ?? 0);
+          });
+        } catch (error) {
+          if (!isStatementTimeout(error)) throw error;
+          this.log?.warn({ err: error, listing }, 'catalog: the product count reached its statement time limit');
+          return 'timeout';
+        }
+      },
+    };
+  }
+
+  /**
+   * `specs/221-numbered-pagination/` FR-050 — `run` inside a transaction of its own (a savepoint
+   * inside a caller's) whose statements are bounded by {@link LISTING_STATEMENT_TIME_LIMIT}: the
+   * precedent of spec 208's bound in `catalog-admin.service.ts`. `set_config(…, true)` is local to
+   * the transaction; the previous value is put back after a success, and a failure rolls the
+   * setting back with the transaction.
+   */
+  async #underListingTimeLimit<T>(em: EntityManager, run: (tx: EntityManager) => Promise<T>): Promise<T> {
+    return em.transactional(async (tx) => {
+      const [current] = await tx.execute<Array<{ previous: string }>>(
+        `select current_setting('statement_timeout') as "previous"`,
+      );
+      await tx.execute(`select set_config('statement_timeout', ?, true)`, [LISTING_STATEMENT_TIME_LIMIT]);
+      const result = await run(tx);
+      await tx.execute(`select set_config('statement_timeout', ?, true)`, [current?.previous ?? '0']);
+      return result;
+    });
   }
 
   /**

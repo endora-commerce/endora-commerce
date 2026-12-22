@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { ProductLinkService } from './services/product-link.service.js';
 import type { BundleService } from './services/bundle.service.js';
+import type { ProductCountCache } from './services/product-count-cache.js';
 import { parseListingFilterQuery } from './listing-filter-query.js';
 import {
   ERROR_CODES,
@@ -125,6 +126,12 @@ export interface CatalogPublicDeps {
    * no product carries one.
    */
   productTaxRates?: ProductTaxRateResolver;
+  /**
+   * `specs/221-numbered-pagination/` — the product count's cache (five minutes per listing,
+   * channel, language and audience). Absent in a composition that wires none, and then every
+   * count is computed per request.
+   */
+  productCountCache?: ProductCountCache;
 }
 
 export async function registerCatalogPublicRoutes(
@@ -353,6 +360,25 @@ export async function registerCatalogPublicRoutes(
     reply.header('x-search-backend', 'postgres');
     const page = await withListPlaceholder(result, ctx.resolvedChannel.code);
     return { ...page, data: await withVatRates(page.data, ctx, request.log), capabilities };
+  });
+
+  // GET /api/v1/catalog/product-count — `specs/221-numbered-pagination/` FR-046: how many products
+  // the listing narrowed by `filter[category]` and `filter[attr.<key>]` holds for this caller, at
+  // most five minutes old, or `null` when the count did not finish inside its time limit (FR-050).
+  // Not under `/catalog/products/…`, where a product slug `count` would collide with
+  // `/products/:idOrSlug`. Read from the database whatever the search backend (FR-044).
+  app.get('/api/v1/catalog/product-count', async (request, reply) => {
+    const filter = parseListingFilterQuery((request.query ?? {}) as Record<string, unknown>);
+    const ctx = readContext(request);
+    // The count is the caller's audience's (FR-013), so a count for a signed-in caller must not
+    // enter a shared cache, where it could be served to another audience.
+    markPersonalisedPricing(reply, ctx.audience);
+    const prepared = await queryService.prepareProductCount(filter, ctx);
+    if (deps.productCountCache) {
+      return { totalItems: await deps.productCountCache.totalItems(prepared.listing, ctx.audience, prepared.count) };
+    }
+    const outcome = await prepared.count(ctx.audience);
+    return { totalItems: outcome === 'timeout' ? null : outcome };
   });
 
   // GET /api/v1/catalog/products/:idOrSlug
