@@ -33,23 +33,22 @@ vi.mock('../../lib/api/search', () => ({
 const { SearchAutocomplete } = await import('../../components/SearchAutocomplete');
 const { getSuggestions, SearchSuggestError } = await import('../../lib/api/search');
 
-/** jsdom cannot navigate: what the page would have opened, here or in a new tab. */
-const assigned: string[] = [];
-const opened: string[] = [];
+/** What a click would have opened: jsdom cannot navigate. */
+const followed: string[] = [];
+const follow = (e: MouseEvent): void => {
+  const link = (e.target as Element).closest('a');
+  if (!link || e.defaultPrevented) return;
+  followed.push(link.getAttribute('href')!);
+  e.preventDefault();
+};
 
 let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  assigned.length = 0;
-  opened.length = 0;
-  vi.stubGlobal('location', {
-    set href(url: string) {
-      assigned.push(url);
-    },
-  });
-  vi.stubGlobal('open', (url: string) => opened.push(url));
+  followed.length = 0;
+  document.addEventListener('click', follow);
   Element.prototype.scrollIntoView = vi.fn();
   host = document.createElement('div');
   document.body.append(host);
@@ -59,7 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  vi.unstubAllGlobals();
+  document.removeEventListener('click', follow);
   vi.useRealTimers();
 });
 
@@ -83,13 +82,17 @@ function render(): HTMLInputElement {
   return host.querySelector('input[name="q"]') as HTMLInputElement;
 }
 
-async function typeQuery(input: HTMLInputElement, text: string): Promise<void> {
-  act(() => input.focus());
+function type(input: HTMLInputElement, text: string): void {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   act(() => {
     setter?.call(input, text);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+}
+
+async function typeQuery(input: HTMLInputElement, text: string): Promise<void> {
+  act(() => input.focus());
+  type(input, text);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(250);
   });
@@ -149,11 +152,13 @@ describe('header search field as a combobox', () => {
 
 /** Issue #2843 — what is inside the open list. */
 describe('header search suggestions as a listbox', () => {
-  it('holds options and nothing else, and no option holds a link or another tab stop', async () => {
+  it('holds options and nothing else, each a link of its own and none a tab stop', async () => {
     await typeQuery(render(), 'bol');
     const listbox = host.querySelector('[role="listbox"]')!;
     expect([...listbox.children].map((child) => child.getAttribute('role'))).toEqual(['option', 'option', 'option']);
-    expect(listbox.querySelectorAll('a, button, input, [tabindex]')).toHaveLength(0);
+    expect(options().map((row) => row.getAttribute('href'))).toEqual(['/p/bolt', '/p/nut', '/search?q=bol']);
+    expect(options().every((row) => row.tagName === 'A' && row.tabIndex === -1)).toBe(true);
+    expect(listbox.querySelectorAll('[role="option"] :is(a, button, input, [tabindex])')).toHaveLength(0);
     expect(options().at(-1)?.textContent).toBe('See all');
   });
 
@@ -163,19 +168,19 @@ describe('header search suggestions as a listbox', () => {
     for (let i = 0; i < 5; i += 1) press(input, 'ArrowDown');
     expect(input.getAttribute('aria-activedescendant')).toBe(options()[2]?.id);
     expect(press(input, 'Enter')).toBe(false);
-    expect(assigned).toEqual(['/search?q=bol%20t']);
+    expect(followed).toEqual(['/search?q=bol%20t']);
   });
 
   it('Enter opens the highlighted product, and submits the form when nothing is highlighted', async () => {
     const input = render();
     await typeQuery(input, 'bol');
     expect(press(input, 'Enter')).toBe(true);
-    expect(assigned).toEqual([]);
+    expect(followed).toEqual([]);
 
     press(input, 'ArrowDown');
     press(input, 'ArrowDown');
     expect(press(input, 'Enter')).toBe(false);
-    expect(assigned).toEqual(['/p/nut']);
+    expect(followed).toEqual(['/p/nut']);
   });
 
   it('brings the highlighted row into view', async () => {
@@ -185,7 +190,7 @@ describe('header search suggestions as a listbox', () => {
     expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toEqual([options()[0]]);
   });
 
-  it('a click opens the row and keeps focus in the field; Ctrl, Cmd and the middle button open a new tab', async () => {
+  it('leaves every click on a row to the browser, and keeps focus in the field', async () => {
     const input = render();
     await typeQuery(input, 'bol');
     const send = (type: string, init: MouseEventInit = {}): boolean => {
@@ -195,18 +200,39 @@ describe('header search suggestions as a listbox', () => {
       });
       return kept;
     };
-    expect(send('mousedown')).toBe(false);
-
-    send('click', { ctrlKey: true });
-    send('click', { metaKey: true });
-    send('auxclick', { button: 1 });
-    expect(opened).toEqual(['/p/bolt', '/p/bolt', '/p/bolt']);
-    send('auxclick', { button: 2 });
-    expect(opened).toHaveLength(3);
-    expect(assigned).toEqual([]);
-
+    // Refused, the press would leave the focus alone, but a browser then never starts a drag.
+    expect(send('mousedown')).toBe(true);
+    act(() => options()[0]!.focus());
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    send('mouseup');
+    expect(document.activeElement).toBe(input);
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(send('auxclick', { button: 1 })).toBe(true);
+    act(() => options()[0]!.focus());
+    expect(send('contextmenu', { button: 2 })).toBe(true);
+    expect(document.activeElement).toBe(input);
     send('click');
-    expect(assigned).toEqual(['/p/bolt']);
+    expect(followed).toEqual(['/p/bolt']);
+  });
+
+  it('forgets the highlighted row as soon as the text changes: Enter searches for the new text', async () => {
+    const input = render();
+    await typeQuery(input, 'bol');
+    press(input, 'ArrowDown');
+    // Inside the debounce, while the rows on screen still answer "bol".
+    type(input, 'bolt');
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+    expect(press(input, 'Enter')).toBe(true);
+    expect(followed).toEqual([]);
+  });
+
+  it('closes when focus leaves the field, for its own Search button too', async () => {
+    const input = render();
+    await typeQuery(input, 'bol');
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    act(() => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.focus());
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
   });
 
   it('says search is unavailable in a status region outside any list, and Escape closes it', async () => {
@@ -221,7 +247,9 @@ describe('header search suggestions as a listbox', () => {
     expect(host.querySelector('[role="listbox"]')).toBeNull();
     expect(input.getAttribute('aria-expanded')).toBe('false');
 
-    press(input, 'Escape');
+    // As with the list, the first Escape must not clear the typed text.
+    expect(press(input, 'Escape')).toBe(false);
     expect(status.textContent).toBe('');
+    expect(press(input, 'Escape')).toBe(true);
   });
 });
