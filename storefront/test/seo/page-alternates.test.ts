@@ -80,7 +80,8 @@ describe('which pages declare localized alternates', () => {
   it('(catalog)/c/[slug]/page.tsx declares the resolve\'s paths', () => {
     const text = source('(catalog)/c/[slug]/page.tsx');
     expect(text).not.toContain('localizedAlternates(');
-    expect(text).toMatch(/canonical: resolution\.paths\.canonical/);
+    // Spec 221 — page N ≥ 2 of the plain series appends `?page=N` to the resolve's canonical (FR-020).
+    expect(text).toMatch(/canonical: listingPageCanonical\(resolution\.paths\.canonical,/);
   });
 
   it('the product page publishes the backend x-default with its alternates', () => {

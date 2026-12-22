@@ -1835,6 +1835,81 @@ export const productListIdsSchema = z
   ])
   .pipe(z.array(uuidSchema).min(1).max(PRODUCT_LIST_MAX_IDS));
 
+/**
+ * `specs/221-numbered-pagination/` — the largest page number the storefront listing accepts
+ * (`GET /api/v1/catalog/products?page=`).
+ */
+export const PRODUCT_LIST_MAX_PAGE = 25_000;
+
+/**
+ * `specs/221-numbered-pagination/` — the largest `limit` accepted beside `page`: the largest page
+ * size the reference storefront offers. With {@link PRODUCT_LIST_MAX_PAGE} it bounds a page's offset
+ * at 2.4 million rows. Without `page`, `limit` keeps its own rule (1 – 200).
+ */
+export const PRODUCT_LIST_PAGE_MAX_LIMIT = 96;
+
+const PRODUCT_LIST_PAGE_RANGE_ISSUE = `must be an integer between 1 and ${String(PRODUCT_LIST_MAX_PAGE)}`;
+
+/**
+ * `specs/221-numbered-pagination/` — `?page=`, a position in the listing's default ordering: an
+ * integer from 1 to {@link PRODUCT_LIST_MAX_PAGE}. A malformed, out-of-range or repeated value is
+ * refused (`400 VALIDATION_FAILED`) rather than dropped, because a caller asking for a page is a
+ * program, and silently answering page 1 would hide its bug.
+ */
+export const productListPageSchema = z.coerce
+  .number({ error: PRODUCT_LIST_PAGE_RANGE_ISSUE })
+  .int({ error: PRODUCT_LIST_PAGE_RANGE_ISSUE })
+  .min(1, { error: PRODUCT_LIST_PAGE_RANGE_ISSUE })
+  .max(PRODUCT_LIST_MAX_PAGE, { error: PRODUCT_LIST_PAGE_RANGE_ISSUE });
+
+/**
+ * The parameter a refusal of a `page` request names ({@link ProductListPageRefusal}): `page`, or
+ * `limit` for a page size above {@link PRODUCT_LIST_PAGE_MAX_LIMIT}.
+ *
+ * @extensible unknown values: report the refusal against the request as a whole.
+ */
+export type ProductListPageRefusalPath = 'page' | 'limit';
+
+/** One refusal of a `page` request: the parameter it names and the issue, as `VALIDATION_FAILED` details carry them. */
+export interface ProductListPageRefusal {
+  readonly path: ProductListPageRefusalPath;
+  readonly issue: string;
+}
+
+/**
+ * `specs/221-numbered-pagination/` FR-042 — what a listing request with `page` may not combine:
+ * `cursor`, `q`, `ids` or `changedSince` (each named), an ordering other than absent, `relevance` or
+ * `-createdAt`, or a price bound (one issue for both), and a `limit` above
+ * {@link PRODUCT_LIST_PAGE_MAX_LIMIT} (on `limit`). Empty without `page`, and empty for an admissible
+ * request. {@link productListQuerySchema} applies it; a hand parser of the same query applies it to
+ * what it read, so the two refuse alike.
+ */
+export function productListPageRefusals(query: {
+  readonly page?: number | undefined;
+  readonly cursor?: string | undefined;
+  readonly q?: string | undefined;
+  readonly ids?: unknown;
+  readonly changedSince?: string | undefined;
+  readonly sort?: string | undefined;
+  readonly minPrice?: number | undefined;
+  readonly maxPrice?: number | undefined;
+  readonly limit?: number | undefined;
+}): ProductListPageRefusal[] {
+  if (query.page === undefined) return [];
+  const refusals: ProductListPageRefusal[] = [];
+  for (const name of ['cursor', 'q', 'ids', 'changedSince'] as const) {
+    if (query[name] !== undefined) refusals.push({ path: 'page', issue: `cannot be combined with ${name}` });
+  }
+  const defaultOrder = query.sort === undefined || query.sort === 'relevance' || query.sort === '-createdAt';
+  if (!defaultOrder || query.minPrice !== undefined || query.maxPrice !== undefined) {
+    refusals.push({ path: 'page', issue: 'is available with the default ordering only' });
+  }
+  if (query.limit !== undefined && query.limit > PRODUCT_LIST_PAGE_MAX_LIMIT) {
+    refusals.push({ path: 'limit', issue: `must be at most ${String(PRODUCT_LIST_PAGE_MAX_LIMIT)} with page` });
+  }
+  return refusals;
+}
+
 export const productListQuerySchema = z
   .object({
     q: z.string().optional(),
@@ -1844,6 +1919,12 @@ export const productListQuerySchema = z
     cursor: z.string().optional(),
     sort: productListSortSchema.optional(),
     changedSince: isoDateTimeSchema.optional(),
+    /**
+     * `specs/221-numbered-pagination/` — the page of the listing's default ordering
+     * ({@link productListPageSchema}); absent, the listing is exactly what it was. Refused beside
+     * what {@link productListPageRefusals} names.
+     */
+    page: productListPageSchema.optional(),
 
     /**
      * Feature 086 — inclusive bounds on the **viewer's own** resolved unit
@@ -1867,7 +1948,12 @@ export const productListQuerySchema = z
       message: 'minPrice must not exceed maxPrice',
       path: ['minPrice'],
     },
-  );
+  )
+  .superRefine((v, ctx) => {
+    for (const refusal of productListPageRefusals(v)) {
+      ctx.addIssue({ code: 'custom', message: refusal.issue, path: [refusal.path] });
+    }
+  });
 export type ProductListQuery = z.infer<typeof productListQuerySchema>;
 
 /**
@@ -1891,6 +1977,27 @@ export const productListCapabilitiesSchema = z.object({
   priceOrdering: z.boolean(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
+
+/**
+ * `specs/221-numbered-pagination/` FR-041 — on a listing answer iff the request carried `page`: the
+ * page answered and its size. No total: the number of pages is the product count's
+ * ({@link productCountResponseSchema}).
+ */
+export const productListPageInfoSchema = z.object({
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type ProductListPageInfo = z.infer<typeof productListPageInfoSchema>;
+
+/**
+ * `specs/221-numbered-pagination/` FR-046 — `GET /api/v1/catalog/product-count`, which reads the
+ * listing's `filter[category]` and `filter[attr.<key>]`.
+ */
+export const productCountResponseSchema = z.object({
+  /** Products the caller may see in this listing, at most five minutes old; `null` = not computed in time. */
+  totalItems: z.number().int().nonnegative().nullable(),
+});
+export type ProductCountResponse = z.infer<typeof productCountResponseSchema>;
 
 // --- Notify-when-available --------------------------------------------------
 

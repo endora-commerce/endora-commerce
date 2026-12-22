@@ -38,6 +38,7 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'GET /api/v1/catalog/categories/:id/content',
   'GET /api/v1/catalog/categories/resolve/:key',
   'GET /api/v1/catalog/filters',
+  'GET /api/v1/catalog/product-count',
   'GET /api/v1/catalog/products',
   'GET /api/v1/catalog/products/:idOrSlug',
   'GET /api/v1/catalog/products/:idOrSlug/links',
