@@ -1,8 +1,14 @@
 import type { Redis } from 'ioredis';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { z } from 'zod';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  PRODUCT_REVIEW_EVENTS,
+  PRODUCT_REVIEWS_SETTING_CODES,
   PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS,
+  createDegradingAdminProductVisibility,
+  type AdminNotificationRecordPort,
+  type AdminProductVisibilityPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
   type CustomerAccountAnonymizedEventV1,
@@ -17,6 +23,7 @@ import {
   effectiveState,
   lazyPort,
   type ModuleContext,
+  type RequireAdminFactory,
   type RequireCustomerGuard,
   type SalesChannelResolutionPort,
   type SettingsReadPort,
@@ -27,19 +34,24 @@ import { ProductReviewAuthorWrite } from './entities/product-review-author-write
 import { ProductReviewRatingSummary } from './entities/product-review-rating-summary.entity.js';
 import { ProductReviewReport } from './entities/product-review-report.entity.js';
 import { ReviewOrganizationMergeParticipant, type ReviewMergeParticipantDeps } from './merge/organization-merge-participant.js';
+import { registerAdminReviewRoutes } from './routes.admin.js';
 import { registerCustomerReviewRoutes } from './routes.customer.js';
 import { registerPublicReviewRoutes } from './routes.public.js';
+import { AdminReviewService } from './services/admin-review.service.js';
 import { AuthorReviewService } from './services/author-review.service.js';
+import { createPendingNotifier, type PendingNotifier } from './services/pending-notifier.js';
 import { PublicReviewReadService } from './services/public-review-read.service.js';
 import { PurchaseVerificationService } from './services/purchase-verification.service.js';
 import { RatingSummaryService } from './services/rating-summary.service.js';
 import { ReviewScope } from './services/review-scope.js';
 import { ReviewErasureService } from './services/review-erasure.service.js';
 import { ReviewRetentionService } from './services/review-retention.service.js';
+import { ProductReviewsRevalidation, SettingsFingerprintPass } from './services/storefront-revalidation.js';
 import {
   PRODUCT_REVIEWS_DRIFT_SCOPE_REASON,
   PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
   PRODUCT_REVIEWS_RETENTION_SCOPE_REASON,
+  PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON,
   startProductReviewsMaintenance,
   type ProductReviewsMaintenanceJobDeps,
 } from './workers/product-reviews-maintenance.js';
@@ -63,6 +75,8 @@ interface ProductReviewsPorts {
   readonly salesChannels: SalesChannelResolutionPort;
   /** `degrades-without`: resolved only after `effectiveState.isPresent('returns')` answered yes. */
   readonly returns: ReturnRefundReadPort;
+  /** `degrades-without`: resolved only after `effectiveState.isPresent('admin_notifications')` answered yes. */
+  readonly adminNotifications: AdminNotificationRecordPort<EntityManager>;
 }
 
 /** What this module reads from the container: the platform's services and its own. */
@@ -71,8 +85,13 @@ interface ProductReviewsCradle {
   readonly commandBus: CommandBus;
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
+  readonly redis: Redis | undefined;
+  readonly requireAdmin: RequireAdminFactory;
   readonly productReviewsPorts: ProductReviewsPorts;
   readonly productReviewsStorefrontRevalidator: StorefrontRevalidator;
+  readonly productReviewsRevalidation: ProductReviewsRevalidation;
+  readonly productReviewsPendingNotifier: PendingNotifier;
+  readonly productReviewsAdminService: AdminReviewService;
   readonly productReviewsRatingSummaryService: RatingSummaryService;
   readonly productReviewsErasureService: ReviewErasureService;
   readonly productReviewsRetentionService: ReviewRetentionService;
@@ -111,6 +130,7 @@ export function registerModule(ctx: ModuleContext): void {
           settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
           returns: lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort'),
+          adminNotifications: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
         }),
       )
       .singleton(),
@@ -131,6 +151,12 @@ export function registerModule(ctx: ModuleContext): void {
             baseUrl: process.env['STOREFRONT_BASE_URL'],
             secret: process.env['REVALIDATE_SECRET'],
           }),
+      )
+      .singleton(),
+    productReviewsRevalidation: ctx
+      .asFunction(
+        ({ productReviewsStorefrontRevalidator }: ProductReviewsCradle) =>
+          new ProductReviewsRevalidation({ revalidator: () => productReviewsStorefrontRevalidator, log: ctx.log }),
       )
       .singleton(),
     productReviewsRatingSummaryService: ctx
@@ -185,6 +211,7 @@ export function registerModule(ctx: ModuleContext): void {
           productReviewsScope,
           productReviewsPurchaseVerification,
           productReviewsRatingSummaryService,
+          productReviewsRevalidation,
         }: ProductReviewsCradle) =>
           new AuthorReviewService({
             emFactory,
@@ -195,6 +222,7 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: () => productReviewsPorts.customerAccounts,
             availability: () => productReviewsPorts.productAvailability,
             urlKeys: () => productReviewsPorts.productUrlKeys,
+            revalidation: productReviewsRevalidation,
           }),
       )
       .singleton(),
@@ -223,6 +251,86 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // --- end of Storefront API -----------------------------------------------------------------------
 
+  // --- Admin API (contracts/admin-api.md) ----------------------------------------------------------
+  // Product visibility through the `degrades-without` shell the manifest declares: the presence probe
+  // answers first, so with `product_visibility_rules` absent nobody is narrowed and the port is never
+  // resolved. Read per call: a mapping change applies on the next request.
+  const productVisibility = createDegradingAdminProductVisibility({
+    isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+    port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+  });
+  ctx.di.register({
+    productReviewsAdminService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, productReviewsPorts, productReviewsRatingSummaryService, productReviewsRevalidation }: ProductReviewsCradle) =>
+          new AdminReviewService({
+            emFactory,
+            commandBus,
+            summaries: productReviewsRatingSummaryService,
+            visibility: productVisibility,
+            products: () => productReviewsPorts.products,
+            availability: () => productReviewsPorts.productAvailability,
+            customerAccounts: () => productReviewsPorts.customerAccounts,
+            orders: () => productReviewsPorts.orders,
+            revalidation: productReviewsRevalidation,
+          }),
+      )
+      .singleton(),
+  });
+  ctx.routes(async (app) => {
+    await registerAdminReviewRoutes(app, {
+      service: () => ctx.cradle<ProductReviewsCradle>().productReviewsAdminService,
+      requireAdmin: (code) => ctx.cradle<ProductReviewsCradle>().requireAdmin(code),
+    });
+  });
+  // --- end of Admin API ----------------------------------------------------------------------------
+
+  // --- Pending notification (FR-025) ---------------------------------------------------------------
+  // The setting first, then the bell's presence, decided in front of its port (`degrades-without`).
+  ctx.di.register({
+    productReviewsPendingNotifier: ctx
+      .asFunction(({ commandBus, productReviewsPorts }: ProductReviewsCradle) =>
+        createPendingNotifier({
+          notifyPending: () => productReviewsPorts.settings.get(PRODUCT_REVIEWS_SETTING_CODES.NOTIFY_PENDING, null, z.boolean()),
+          isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+          adminNotifications: () => productReviewsPorts.adminNotifications,
+          commandBus,
+          names: async (productId, salesChannelId) => {
+            const channels = await productReviewsPorts.salesChannels.listAll();
+            const channel = channels.find((candidate) => candidate.id === salesChannelId);
+            const texts = await productReviewsPorts.productAvailability.effectiveTexts([productId], {
+              channelId: salesChannelId,
+              languageCode: null,
+            });
+            return {
+              product: texts.get(productId)?.name ?? null,
+              channel: channel ? (channel.name['en'] ?? channel.name[channel.defaultLanguage] ?? channel.code) : salesChannelId,
+            };
+          },
+        }),
+      )
+      .singleton(),
+  });
+  for (const eventName of [PRODUCT_REVIEW_EVENTS.SUBMITTED, PRODUCT_REVIEW_EVENTS.STATUS_CHANGED]) {
+    ctx.subscribe(eventName, async (payload) => {
+      await ctx.cradle<ProductReviewsCradle>().productReviewsPendingNotifier.onReviewEvent(eventName, payload);
+    });
+  }
+  // --- end of Pending notification -----------------------------------------------------------------
+
+  // --- Storefront revalidation (research R-19, FR-039) ---------------------------------------------
+  // Every own event drops its product; a channel setting the public answers depend on drops them all.
+  // Writes that emit no event are revalidated by their service after `commandBus.run`.
+  for (const eventName of Object.values(PRODUCT_REVIEW_EVENTS)) {
+    ctx.subscribe(eventName, async (payload) => {
+      await ctx.cradle<ProductReviewsCradle>().productReviewsRevalidation.onReviewEvent(payload);
+    });
+  }
+  ctx.subscribe('settings.value_changed', async (payload) => {
+    await ctx.cradle<ProductReviewsCradle>().productReviewsRevalidation.onSettingChanged(payload);
+  });
+  // --- end of Storefront revalidation --------------------------------------------------------------
+
   // --- Erasure (FR-070) ----------------------------------------------------------------------------
   // Erased within the step that anonymised the account. A failure is the bus's to log and never fails
   // that step; `ctx.subscribe` stops the subscriber with the module. The maintenance run catches both.
@@ -241,7 +349,21 @@ export function registerModule(ctx: ModuleContext): void {
           productReviewsRatingSummaryService,
           productReviewsRetentionService,
           productReviewsStorefrontRevalidator,
-        }: ProductReviewsCradle): ProductReviewsMaintenanceJobDeps => ({
+          productReviewsRevalidation,
+          productReviewsScope,
+          productReviewsPorts,
+          redis,
+        }: ProductReviewsCradle): ProductReviewsMaintenanceJobDeps => {
+          const fingerprint = new SettingsFingerprintPass({
+            store: () => redis,
+            current: async () => {
+              const channels = await productReviewsPorts.salesChannels.listAll();
+              const settings = await Promise.all(channels.map(async (channel) => [channel.id, await productReviewsScope.channelSettings(channel.id)] as const));
+              return Object.fromEntries(settings);
+            },
+            revalidation: productReviewsRevalidation,
+          });
+          return {
           isPresent: () => effectiveState.isPresent('product_reviews'),
           erasure: {
             scopeReason: PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
@@ -266,8 +388,14 @@ export function registerModule(ctx: ModuleContext): void {
             hasWork: (now) => productReviewsRetentionService.hasWork(now),
             run: (now) => productReviewsRetentionService.run(now),
           },
+          settingsFingerprint: {
+            scopeReason: PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON,
+            hasWork: (now) => fingerprint.hasWork(now),
+            run: (now) => fingerprint.run(now),
+          },
           log: ctx.log,
-        }),
+          };
+        },
       )
       .singleton(),
   });
