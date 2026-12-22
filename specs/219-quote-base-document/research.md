@@ -802,8 +802,9 @@ T050's (block C).
 - **CRM trigger reasons** are read from the bundle (`quoteLed.trigger.<code>.reason`); the *Superseded* trigger's
   label and reason were already there in EN and PL, and the table-equals-bundle test covers it.
 - **No follow needed**: number formatting in the reader's locale (#2604; our screens format no numbers), records named
-  in the request language (the derivation draft names products through the existing `lineNames`, which already takes
-  the request language), line attribute values (the derivation draft copies line snapshots, it does not render
+  in the request language (the derivation draft answers each base line's stored product name, and the create keeps that
+  stored name on a carried line, as a snapshot; only a line added on the screen is named through the existing
+  `lineNames`, which already takes the request language), line attribute values (the derivation draft copies line snapshots, it does not render
   attributes), and PDF product links narrowed to what the organisation can open (our PDF goes through the same
   builder).
 - **Upgrade notes**: our section joins master's `0.117.0` page in EN and PL, with its steps renumbered.
