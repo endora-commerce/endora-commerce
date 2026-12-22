@@ -5,7 +5,7 @@ description: "Task list for feature 221 — stable numbered pagination with self
 # Tasks: Stable numbered pagination with self-canonical pages for category and landing listings
 
 **Input**: `specs/221-numbered-pagination/` — `plan.md`, `spec.md`, `research.md`, `data-model.md`,
-`contracts/` (`storefront-api.md`, `listing-pages.md`), `quickstart.md`. **Revised** 2026-12-23
+`contracts/` (`storefront-api.md`, `listing-pages.md`), `quickstart.md`. **Revised** 2026-12-22
 (`OFFSET` + cached count; the page map is withdrawn). Target 0.117.0.
 
 **Tests**: required — Constitution III (TDD, NN). A test task comes before the task it proves and is

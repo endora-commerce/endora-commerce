@@ -31,10 +31,10 @@
 
 ## Notes
 
-- Every open question is ruled (spec.md § *Rulings*, 2026-12-23); no `[NEEDS CLARIFICATION]` remains.
+- Every open question is ruled (spec.md § *Rulings*, 2026-12-22); no `[NEEDS CLARIFICATION]` remains.
 - The spec names the query parameter, redirect statuses and API members because they are the
   observable behaviour under test, not implementation choices. FR-050 – FR-051 name a time limit and
   a cache lifetime because a reviewer must be able to test that the bounds exist.
 - SC-002 states database time on a named benchmark (research R-3).
-- Revised 2026-12-23 after issue #2845 removed the 2-second premise; every FR and SC maps to a task in
+- Revised 2026-12-22 after issue #2845 removed the 2-second premise; every FR and SC maps to a task in
   tasks.md's FR → test map.

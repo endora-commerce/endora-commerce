@@ -1,6 +1,6 @@
 # Research: Stable numbered pagination with self-canonical pages
 
-**Feature**: `specs/221-numbered-pagination/` · **Date**: 2026-12-22, revised 2026-12-23
+**Feature**: `specs/221-numbered-pagination/` · **Date**: 2026-12-22, revised 2026-12-22
 **Measured against**: `origin/master` `370d2c84a3`; PR #2848 (`feat/2845-listing-availability-plan`,
 `ba3cd2cfbb`, `packages/modules/catalog/src/backend/services/product-availability.sql.ts`);
 `origin/integration/217-sitemap-index` `8a71e7ad82` (carries spec 214); spec 218 on `master`;
@@ -59,7 +59,7 @@ M" (changes every title when the count changes).
 **Where**: the shared development container, PostgreSQL 16, synthetic 300 000-product catalogue with
 the real tables, constraints and indexes (database `spec221_query`, read only for this revision);
 availability in PR #2848's forms; `EXPLAIN ANALYZE` database time, warm, median of 3. Scripts
-`v.py`, `m.py`, `cj.py` (coordinator's run) and `rev.py`, `al.py` (this revision's additions), kept
+`v.py`, `m.py`, `cj.py` (the run behind #2848) and `rev.py`, `al.py` (this revision's additions), kept
 beside the bench outside the repository.
 
 | Listing (visible products) | Count, joined | Count, filter form | `OFFSET` page 1 / 10 / 50 / 100 / 250 / 500 / 1 000 | Last page |
@@ -67,9 +67,9 @@ beside the bench outside the repository.
 | `/catalog` (239 064) | 355 | 1 795 – 2 305 | 0.8 / 2.8 / 10.5 / 17 / 78 / 148 / 585 | 2 179 |
 | category (159 804) | 415 | 1 416 – 1 655 | 1.0 / 4.8 / 18.5 / 69 – 94 / 153 / 610 / 663 | 1 621 |
 | category (1 968) | 25 – 30 | — | ~20 every page | ~20 |
-| the 160k category + a brand filter, a landing page | 1 281 | — | 4.2 / 34 / 192 / 383 / 1 112 / 889 (six depths, as reported by the coordinator's run) | 1 322 (`rev.py`: 4 285 products, 179 pages) |
+| the 160k category + a brand filter, a landing page | 1 281 | — | 4.2 / 34 / 192 / 383 (it has no page 250) | 1 322 (`rev.py`: 4 285 products, 179 pages) |
 
-Cursor page 1 000: 9.6 ms. The first three rows and the landing count are the coordinator's run
+Cursor page 1 000: 9.6 ms. The first three rows and the landing count are the run behind #2848
 (`v.py`, `m.py`, `cj.py`); the rest are this revision's (`rev.py`, `al.py`). Deeper `OFFSET` reads (this revision, `rev.py`): `/catalog` at 25 / 50 /
 75 % of its 9 961 pages: 691 / 970 / 1 667 ms; the 160k category at 25 / 50 / 75 %: 938 / 1 616 /
 1 506 ms. The set of organisations named on any allow-list of the channel (`al.py`): 38 ms.

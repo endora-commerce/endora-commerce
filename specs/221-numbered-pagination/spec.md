@@ -1,7 +1,7 @@
 # Feature Specification: Stable numbered pagination with self-canonical pages for category and landing listings
 
 **Feature Branch**: `feat/221-numbered-pagination`
-**Created**: 2026-12-22 · **Revised**: 2026-12-23 (new measurements after issue #2845; coordinator and
+**Created**: 2026-12-22 · **Revised**: 2026-12-22 (new measurements after issue #2845; coordinator and
 owner rulings)
 **Status**: Ready for planning — every open question is ruled (see *Rulings*). Target release 0.117.0.
 **Input**: GitHub issue #2698 ("Stable numbered pagination with self-canonical pages for category and
@@ -353,7 +353,7 @@ product count.
 
 ## Rulings
 
-Recorded 2026-12-23 (technical by the coordinator, business by the owner).
+Recorded 2026-12-22 (technical by the coordinator, business by the owner).
 
 - **OQ-1 — `/catalog`**: in scope, unfiltered and without a text query (coordinator).
 - **OQ-2 — past the last page**: "not found".

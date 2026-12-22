@@ -1,6 +1,6 @@
 # Implementation Plan: Stable numbered pagination with self-canonical pages for category and landing listings
 
-**Branch**: `feat/221-numbered-pagination` | **Date**: 2026-12-22, revised 2026-12-23 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/221-numbered-pagination` | **Date**: 2026-12-22, revised 2026-12-22 | **Spec**: [spec.md](./spec.md)
 **Input**: `specs/221-numbered-pagination/spec.md`; GitHub issue #2698. **Target**: 0.117.0 (2026-12-27).
 **Measured against**: `origin/master` `370d2c84a3`; PR #2848 (`ba3cd2cfbb`); `origin/integration/217-sitemap-index`
 `8a71e7ad82` (carries spec 214); spec 218 on `master`; `specs/220-page-robots-canonical/` as revised.
