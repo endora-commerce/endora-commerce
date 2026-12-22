@@ -77,6 +77,33 @@ describe('product_reviews — the author’s Commands against Postgres', () => {
     expect(await authorWrites()).toBe(30);
   });
 
+  it('two concurrent edits from one version: one lands, the other is told the review moved', async () => {
+    const created = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 4 })).json().data as { id: string };
+    const edit = (body: string) =>
+      h.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/me/product-reviews/${created.id}`,
+        cookies: CUSTOMER,
+        headers: ON_A,
+        payload: { body, expectedVersion: 1 },
+      });
+    const answers = await Promise.all([edit('first'), edit('second')]);
+    expect(answers.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+    const landed = answers.find((res) => res.statusCode === 200)!.json().data as { body: string };
+    expect(answers.find((res) => res.statusCode === 409)!.json().error).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(await readRows(h, `select "body", "version" from "product_reviews"`)).toEqual([{ body: landed.body, version: 2 }]);
+    expect(await authorWrites()).toBe(2);
+  });
+
+  it('two concurrent deletes of one review: one deletes it, the other finds nothing', async () => {
+    const created = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 4 })).json().data as { id: string };
+    const remove = () =>
+      h.app.inject({ method: 'DELETE', url: `/api/v1/me/product-reviews/${created.id}`, cookies: CUSTOMER, headers: ON_A });
+    const answers = await Promise.all([remove(), remove()]);
+    expect(answers.map((res) => res.statusCode).sort()).toEqual([204, 404]);
+    expect(await authorWrites()).toBe(2);
+  });
+
   it('submits, edits and deletes count together: the loop hits the cap', async () => {
     for (let i = 0; i < 27; i += 1) await insertAuthorWrite(h, TEST_CUSTOMER_ID);
     const created = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 4 })).json().data as { id: string };

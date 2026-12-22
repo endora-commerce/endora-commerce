@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { EntityManager } from '@mikro-orm/postgresql';
+import { LockMode, type EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   PRODUCT_REVIEW_EVENTS,
@@ -56,9 +56,13 @@ interface SummaryRecount {
   recomputeProduct(em: EntityManager, productId: string): Promise<void>;
 }
 
-/** Serialises one account's writes, then refuses the write past the cap. */
-async function admitAuthorWrite(em: EntityManager, customerAccountId: string, now: Date): Promise<void> {
+/** Serialises one account's writes until the transaction ends. Taken before anything is read. */
+async function lockAuthorWrites(em: EntityManager, customerAccountId: string): Promise<void> {
   await em.execute('select pg_advisory_xact_lock(hashtext(?))', [`product_reviews:author:${customerAccountId}`]);
+}
+
+/** Refuses the write past the cap; the caller holds {@link lockAuthorWrites}. */
+async function admitAuthorWrite(em: EntityManager, customerAccountId: string, now: Date): Promise<void> {
   const since = new Date(now.getTime() - AUTHOR_WRITE_WINDOW_MS);
   const where = { customerAccountId, at: { $gt: since } };
   if ((await em.count(ProductReviewAuthorWrite, where)) < AUTHOR_WRITE_LIMIT) return;
@@ -78,9 +82,13 @@ function recordAuthorWrite(em: EntityManager, customerAccountId: string, action:
   em.persist(em.create(ProductReviewAuthorWrite, { customerAccountId, action, at }));
 }
 
-/** The caller's own review, or the refusal a missing one answers (FR-015: the two are one). */
+/**
+ * The caller's own review, or the refusal a missing one answers (FR-015: the two are one). Read under
+ * a row lock, after the account's lock: the version compared is the one the write replaces, whether
+ * the other writer is the author, an operator or the maintenance run.
+ */
 async function ownReviewOrRefuse(em: EntityManager, author: ReviewAuthor, reviewId: string): Promise<ProductReview> {
-  const review = await em.findOne(ProductReview, { id: reviewId, customerAccountId: author.customerAccountId });
+  const review = await em.findOne(ProductReview, { id: reviewId, customerAccountId: author.customerAccountId }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
   if (!review) throw new HttpError(404, ERROR_CODES.PRODUCT_REVIEW_NOT_FOUND, 'Product review not found.');
   return review;
 }
@@ -131,6 +139,7 @@ export function submitReviewCommand(input: SubmitReviewInput): Command<ProductRe
     run: async ({ em }) => {
       const tx = em as EntityManager;
       const accountId = input.author.customerAccountId;
+      await lockAuthorWrites(tx, accountId);
       await admitAuthorWrite(tx, accountId, now);
       const existing = await tx.findOne(ProductReview, { customerAccountId: accountId, productId: input.productId });
       if (existing) {
@@ -213,6 +222,7 @@ export function updateReviewCommand(input: UpdateReviewInput): Command<ProductRe
     objectId: input.reviewId,
     run: async ({ em }) => {
       const tx = em as EntityManager;
+      await lockAuthorWrites(tx, input.author.customerAccountId);
       const review = await ownReviewOrRefuse(tx, input.author, input.reviewId);
       if (review.version !== input.expectedVersion) {
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The review was changed since it was read.', {
@@ -305,6 +315,7 @@ export function deleteReviewCommand(input: DeleteReviewInput): Command<ProductRe
     objectId: input.reviewId,
     run: async ({ em }) => {
       const tx = em as EntityManager;
+      await lockAuthorWrites(tx, input.author.customerAccountId);
       const review = await ownReviewOrRefuse(tx, input.author, input.reviewId);
       await admitAuthorWrite(tx, input.author.customerAccountId, now);
       const before = snapshotProductReview(review);
