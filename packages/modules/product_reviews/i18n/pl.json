@@ -1,0 +1,7 @@
+{
+  "module.name": "Opinie o produktach",
+  "module.description": "Opinie klientów o produktach: oceny i teksty pisane przez zalogowanych klientów. Ta wersja je przechowuje i liczy; nie ma jeszcze ekranu i niczego nie pokazuje w sklepie.",
+  "settingGroups.product_reviews.name": "Opinie o produktach",
+  "settingLabels.product_reviews.enabled.name": "Opinie o produktach włączone",
+  "settingLabels.product_reviews.enabled.description": "Włącza lub wyłącza opinie o produktach. Wyłączenie niczego nie usuwa."
+}
