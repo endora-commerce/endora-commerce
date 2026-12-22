@@ -209,7 +209,12 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
         <NoindexCanonicalWarning robots={robots} canonical={canonicalInForce} />
         <div className="space-y-2">
           <h3 className="text-sm font-medium">{t('directives.status.title')}</h3>
-          <DirectiveStatusList status={directives.status} channelLabel={(id) => channelNames.get(id) ?? id} />
+          <DirectiveStatusList
+            status={directives.status}
+            channelLabel={(id) => channelNames.get(id) ?? id}
+            // The read's own value, as the status is: a staged change is evaluated once it is saved.
+            canonicalIsPath={canonicalKindOf(canonicalView.value) === 'path'}
+          />
         </div>
       </div>
     </EditorSection>

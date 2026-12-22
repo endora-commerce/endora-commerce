@@ -249,6 +249,16 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     expect(screen.queryByRole('heading', { name: tr('directives.productTab.title') })).toBeNull();
   });
 
+  it('names the kind of page a stored path resolves to (T029)', async () => {
+    serve({
+      robots: view(null, 'absent'),
+      canonical: view('/pl/c/x', 'set'),
+      status: statusOf({ state: 'active', path: '/pl/c/x', verified: true, target: { entityType: 'category', entityId: TARGET } }),
+    });
+    renderSection();
+    expect(await screen.findByText(tr('directives.status.resolvesToType', { type: tr('entityType.category') }))).toBeTruthy();
+  });
+
   it('has no axe violations, in Polish too', async () => {
     serve({
       robots: view('NOINDEX, FOLLOW', 'set'),

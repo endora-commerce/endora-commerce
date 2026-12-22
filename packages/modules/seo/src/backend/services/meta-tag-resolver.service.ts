@@ -57,7 +57,7 @@ import type { DirectiveChannel, PageDirectiveResolver } from './page-directive-r
  */
 export interface SeoMetaDirectivesDeps {
   readonly announce: AnnounceSeoPageDirectives;
-  readonly resolver: Pick<PageDirectiveResolver, 'status' | 'servedIn'>;
+  readonly resolver: Pick<PageDirectiveResolver, 'statusWhereServed'>;
   readonly activeChannels: () => Promise<DirectiveChannel[]>;
 }
 
@@ -464,9 +464,9 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     const row = await this.getOverride(input);
     const page = { entityType: input.entityType, entityId: input.entityId };
     const status: SeoDirectiveStatus[] = [];
+    // One evaluation per active channel: it answers whether the channel serves the page as well.
     for (const channel of await this.directives.activeChannels()) {
-      if (!(await this.directives.resolver.servedIn(page, channel, language))) continue;
-      status.push(...(await this.directives.resolver.status(page, channel, [language])));
+      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, language)));
     }
     return { robots: row?.robots ?? null, canonical: canonicalCellOf(row), status };
   }

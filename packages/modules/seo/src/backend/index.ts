@@ -47,6 +47,7 @@ import { SitemapSourceRegistry } from './services/sitemap-source-registry.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
 import { seoMetaChangedHandler, seoPageDirectivesChangedHandler } from './services/storefront-revalidation.js';
+import { DIRECTIVE_TARGET_CHANGE_EVENTS, directiveTargetChangedHandler } from './services/directive-target-changes.js';
 import { PageDirectiveResolver } from './services/page-directive-resolver.service.js';
 
 /**
@@ -147,12 +148,12 @@ export function registerModule(ctx: ModuleContext): void {
             {
               announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
               resolver: {
-                status: (page, channel, languages) => ctx.cradle<SeoCradle>().seoPageDirectives.status(page, channel, languages),
-                servedIn: (page, channel, language) => ctx.cradle<SeoCradle>().seoPageDirectives.servedIn(page, channel, language),
+                statusWhereServed: (page, channel, language) => ctx.cradle<SeoCradle>().seoPageDirectives.statusWhereServed(page, channel, language),
               },
               activeChannels: async () =>
                 (await ctx.cradle<SeoCradle>().seoSitemapChannels.listActive()).map((channel) => ({
                   id: channel.id,
+                  code: channel.code,
                   languages: channel.languages,
                   defaultLanguage: channel.defaultLanguage,
                   prefixDefaultLanguage: channel.prefixDefaultLanguage,
@@ -187,6 +188,8 @@ export function registerModule(ctx: ModuleContext): void {
           },
           redirects: () => lazyPort<UrlRedirectMapPort>(ctx, 'urlRedirectMapPort'),
           isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+          // Spec 220 PR-1p (§4 step 3.2) — the page address lookup asks the sources of present modules.
+          pathSources: () => ctx.cradle<SeoCradle>().seoSitemapSourceRegistry.present(),
         });
       })
       .singleton(),
@@ -380,6 +383,31 @@ export function registerModule(ctx: ModuleContext): void {
     SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
     seoPageDirectivesChangedHandler(() => ctx.cradle<SeoCradle>().seoStorefrontRevalidator),
   );
+
+  /**
+   * Spec 220 PR-1p — a canonical target changed at its owner (address, availability, deletion): drop
+   * the storefront's cached directives of every page naming it by identity, found through the reverse
+   * lookup on the target index. The events are the owners' own; with an owner off none arrives. A
+   * product event naming `seo` is announced as the product's own directive change instead.
+   */
+  for (const event of Object.keys(DIRECTIVE_TARGET_CHANGE_EVENTS)) {
+    ctx.subscribe(
+      event,
+      directiveTargetChangedHandler(event, {
+        namers: (entityType, ids) =>
+          ctx
+            .cradle<SeoCradle>()
+            .emFactory()
+            .find(
+              SeoMetaOverride,
+              { canonicalKind: 'entity', canonicalEntityType: entityType, ...(ids === '*' ? {} : { canonicalEntityId: { $in: [...ids] } }) },
+              { fields: ['entityType', 'entityId'] },
+            ),
+        revalidator: () => ctx.cradle<SeoCradle>().seoStorefrontRevalidator,
+        announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
+      }),
+    );
+  }
 
   ctx.routes(async (app) => {
     const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, seoPageDirectives, requireAdmin } =

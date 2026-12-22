@@ -127,6 +127,23 @@ function directivesOf(state: Record<string, unknown> | null): string {
  */
 export type AnnounceSeoPageDirectives = (event: SeoPageDirectivesChangedEvent) => void;
 
+/** The change announcements of these pages, each page once, at most {@link SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS} per event. */
+export function directiveAnnouncements(
+  pages: ReadonlyArray<{ readonly entityType: SeoEntityType; readonly entityId: string }>,
+): SeoPageDirectivesChangedEvent[] {
+  const targets = [...new Map(pages.map((page) => [`${page.entityType}:${page.entityId}`, { entityType: page.entityType, entityId: page.entityId }])).values()];
+  const events: SeoPageDirectivesChangedEvent[] = [];
+  for (let i = 0; i < targets.length; i += SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS) {
+    events.push({
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      targets: targets.slice(i, i + SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS),
+      salesChannelIds: null,
+    });
+  }
+  return events;
+}
+
 /**
  * The written page and every page whose **stored** canonical names it by identity (the reverse
  * lookup on `seo_meta_overrides_canonical_target_idx`), each once, in announcements of at most
@@ -140,22 +157,7 @@ async function announceDirectives(em: EntityManager, address: SeoMetaOverrideAdd
     { canonicalKind: 'entity', canonicalEntityType: address.entityType, canonicalEntityId: address.entityId },
     { fields: ['entityType', 'entityId'] },
   );
-  const seen = new Set<string>();
-  const targets: Array<{ entityType: SeoEntityType; entityId: string }> = [];
-  for (const target of [{ entityType: address.entityType, entityId: address.entityId }, ...namers]) {
-    const key = `${target.entityType}:${target.entityId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    targets.push({ entityType: target.entityType, entityId: target.entityId });
-  }
-  for (let i = 0; i < targets.length; i += SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS) {
-    announce({
-      eventId: randomUUID(),
-      occurredAt: new Date().toISOString(),
-      targets: targets.slice(i, i + SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS),
-      salesChannelIds: null,
-    });
-  }
+  for (const event of directiveAnnouncements([address, ...namers])) announce(event);
 }
 
 /** The `where` that finds exactly the addressed row — a `null` half matches only `null`. */
