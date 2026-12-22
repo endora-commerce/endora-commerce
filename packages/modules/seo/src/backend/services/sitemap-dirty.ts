@@ -20,6 +20,11 @@ export const SITEMAP_MARKS_KEY_PREFIX = 'seo:sitemap:';
 export const SITEMAP_WHOLE_TYPE = '*';
 /** Ids per command, both ways, so no call holds Redis or this process for a bulk change. */
 const PAGE = 1_000;
+/**
+ * Ids held in memory for one type and one set of channels while Redis is slow. Above it the whole
+ * type is marked instead: one part render each is cheaper than an unbounded set.
+ */
+export const SITEMAP_COLLECTED_IDS_LIMIT = 10_000;
 
 export interface SitemapMarkStore {
   mark(channelIds: readonly string[], type: string, members: readonly string[], at: number): Promise<void>;
@@ -199,8 +204,13 @@ export function createSitemapChangeNotifier(deps: SitemapChangeNotifierDeps): (t
     if (change.salesChannelIds?.length === 0 || change.entityIds?.length === 0) return;
     if (deps.marks === null) return deps.markStale(change.salesChannelIds);
     const key = JSON.stringify([type, change.salesChannelIds]);
-    const into = collected.get(key) ?? { type, salesChannelIds: change.salesChannelIds, members: new Set<string>() };
-    for (const member of change.entityIds ?? [SITEMAP_WHOLE_TYPE]) into.members.add(member);
+    let into = collected.get(key) ?? { type, salesChannelIds: change.salesChannelIds, members: new Set<string>() };
+    if (!into.members.has(SITEMAP_WHOLE_TYPE)) {
+      for (const member of change.entityIds ?? [SITEMAP_WHOLE_TYPE]) into.members.add(member);
+      if (into.members.has(SITEMAP_WHOLE_TYPE) || into.members.size > SITEMAP_COLLECTED_IDS_LIMIT) {
+        into = { ...into, members: new Set([SITEMAP_WHOLE_TYPE]) };
+      }
+    }
     collected.set(key, into);
     if (!writing) void write(deps.marks);
   };
