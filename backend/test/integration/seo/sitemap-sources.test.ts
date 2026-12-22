@@ -100,6 +100,28 @@ describe('built-in sitemap sources (217)', () => {
     return itemId;
   };
 
+  const blogPost = async (name: string, over: Record<string, unknown> = {}, languages = ['pl-PL', 'en-US'], channels = [X]): Promise<string> => {
+    const id = randomUUID();
+    const row: Record<string, unknown> = {
+      id, name: JSON.stringify({ 'pl-PL': name }), slug: s(name), active: true, status: 'published', published_at: T0, content: '{}',
+      version: 1, created_at: T0, updated_at: T0, ...over,
+    };
+    const keys = Object.keys(row);
+    await sql(`insert into blog_posts (${keys.join(', ')}) values (${keys.map(() => '?').join(', ')})`, Object.values(row));
+    for (const language of languages) await sql(`insert into blog_post_languages (blog_post_id, language) values (?, ?)`, [id, language]);
+    for (const channel of channels) await sql(`insert into blog_post_sales_channels (blog_post_id, sales_channel_id, slug) values (?, ?, ?)`, [id, channel, s(name)]);
+    return id;
+  };
+  const blogCategory = async (name: string, over: Record<string, unknown> = {}, languages: string[] = [], channels = [X]): Promise<string> => {
+    const id = randomUUID();
+    const row: Record<string, unknown> = { id, name: JSON.stringify({ 'pl-PL': name }), slug: s(name), enabled: true, version: 1, created_at: T0, updated_at: T0, ...over };
+    const keys = Object.keys(row);
+    await sql(`insert into blog_categories (${keys.join(', ')}) values (${keys.map(() => '?').join(', ')})`, Object.values(row));
+    for (const language of languages) await sql(`insert into blog_category_languages (blog_category_id, language) values (?, ?)`, [id, language]);
+    for (const channel of channels) await sql(`insert into blog_category_sales_channels (blog_category_id, sales_channel_id, slug) values (?, ?, ?)`, [id, channel, s(name)]);
+    return id;
+  };
+
   beforeAll(async () => {
     h = await setupBackendServer();
     registry = h.container.resolve('seoSitemapSourceRegistry') as typeof registry;
@@ -117,7 +139,7 @@ describe('built-in sitemap sources (217)', () => {
   });
 
   it('names the SEO entity type whose page directives apply to each (spec 220)', () => {
-    expect(['products', 'categories', 'cms'].map((type) => registry.get(type)?.seoEntityType)).toEqual(['product', 'category', 'cms_page']);
+    expect(['products', 'categories', 'cms', 'blog'].map((type) => registry.get(type)?.seoEntityType)).toEqual(['product', 'category', 'cms_page', undefined]);
   });
 
   describe('products', () => {
@@ -284,6 +306,49 @@ describe('built-in sitemap sources (217)', () => {
       for (const [id, day] of [[edited, 5], [published, 7], [future, 5]] as const) {
         expect(await modified('cms', id)).toEqual({ 'pl-PL': at(day).toISOString(), 'en-US': at(day).toISOString() });
       }
+    });
+  });
+
+  /** T045 (ruling OQ-8) — what the storefront serves: `blog-storefront-resolver.ts`' own predicates. */
+  describe('blog', () => {
+    it('lists the index, the enabled categories and the published, active posts of the channel, per language', async () => {
+      const post = await blogPost('post', { updated_at: at(5), published_at: at(7) });
+      await sql(`insert into blog_url_keys (id, entity_kind, entity_id, language_code, key) values (?, 'post', ?, 'en-US', ?)`, [randomUUID(), post, s('post-en')]);
+      const polish = await blogPost('polish-post', {}, ['pl-PL']);
+      await blogPost('inactive-post', { active: false });
+      await blogPost('draft-post', { status: 'draft', published_at: null });
+      await blogPost('deleted-post', { deleted_at: at(2) });
+      await blogPost('other-post', {}, ['pl-PL'], [Y]);
+      const left = await blogPost('left-post');
+      await sql(`update blog_post_sales_channels set deleted_at = now() where blog_post_id = ?`, [left]);
+      const everywhere = await blogCategory('category', { updated_at: at(3) });
+      const english = await blogCategory('english-category', {}, ['en-US']);
+      await blogCategory('disabled-category', { enabled: false });
+      await blogCategory('other-category', {}, [], [Y]);
+
+      const listed = await list('blog');
+      expect(listed.map((e) => e.key)).toEqual([...[everywhere, english].sort().map((id) => `c:${id}`), 'index', ...[post, polish].sort().map((id) => `p:${id}`)]);
+      const byKey = new Map(listed.map((e) => [e.key, e]));
+      expect(paths(byKey.get(`p:${post}`))).toEqual([`/blog/${s('post')}`, `/en/blog/${s('post-en')}`]);
+      expect(byKey.get(`p:${post}`)!.xDefaultPath).toBe(`/blog/${s('post')}`);
+      expect(paths(byKey.get(`p:${polish}`))).toEqual([`/blog/${s('polish-post')}`]);
+      expect(paths(byKey.get(`c:${everywhere}`))).toEqual([`/blog/${s('category')}`, `/en/blog/${s('category')}`]);
+      expect(paths(byKey.get(`c:${english}`))).toEqual([`/en/blog/${s('english-category')}`]);
+      expect(byKey.get(`c:${english}`)!.xDefaultPath).toBeNull();
+      expect(paths(byKey.get('index'))).toEqual(['/blog', '/en/blog']);
+      expect(listed.flatMap((e) => e.entries.map((entry) => entry.path)).filter((p) => p.includes('/tag/') || p.includes('?'))).toEqual([]);
+
+      const times = (key: string) => Object.fromEntries(byKey.get(key)!.entries.map((e) => [e.languageCode, e.lastModified?.toISOString()]));
+      expect(times(`p:${post}`)).toEqual({ 'pl-PL': at(7).toISOString(), 'en-US': at(7).toISOString() });
+      expect(times(`c:${everywhere}`)).toEqual({ 'pl-PL': at(3).toISOString(), 'en-US': at(3).toISOString() });
+      expect(times('index')).toEqual({ 'pl-PL': at(7).toISOString(), 'en-US': at(7).toISOString() });
+    });
+
+    it('lists nothing on a channel without blog routing', async () => {
+      await blogPost('routed-off', {}, ['pl-PL'], [Y]);
+      expect((await list('blog', Y, 100)).length).toBeGreaterThan(0);
+      await h.settings.adminService.setValueForSubset('blog.enabled', [channelOf(Y).code], false, null, { kind: 'system', id: null } as never);
+      expect(await list('blog', Y, 100)).toEqual([]);
     });
   });
 });

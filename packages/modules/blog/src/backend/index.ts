@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
+import { BLOG_CONTENT_CHANGED_EVENT } from '@endora-commerce/contracts';
 import type {
   AdminRolePort,
   AssetReferenceRegistryPort,
@@ -13,6 +14,7 @@ import type {
   DictionaryReferenceRegistryPort,
   UrlAddressSourceRegistryPort,
   PermissionReadPort,
+  SeoSitemapSourceRegistry,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -41,6 +43,7 @@ import {
 } from './services/blog-storefront-resolver.js';
 import { registerBlogAssetReferences } from './services/blog-asset-references.js';
 import { createBlogAddressSources } from './services/url-address-sources.js';
+import { createBlogSitemapSource, reportBlogSitemapChange, type BlogSitemapSource } from './services/blog-sitemap-source.js';
 import { BlogUrlPrefixService } from './services/blog-url-prefix-service.js';
 import { BlogUrlKeyService } from './services/blog-url-keys.js';
 import { BlogAuthors } from './services/blog-authors.js';
@@ -130,6 +133,8 @@ export interface BlogCradle {
   readonly blogUrlPrefixService: BlogUrlPrefixService;
   readonly blogUrlKeyService: BlogUrlKeyService;
   readonly blogAuthors: BlogAuthors;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly blogSitemapSource: BlogSitemapSource;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -257,6 +262,12 @@ export function registerModule(ctx: ModuleContext): void {
           }),
       )
       .singleton(),
+
+    blogSitemapSource: ctx
+      .asFunction(({ emFactory, blogSettingsResolver }: BlogCradle) =>
+        createBlogSitemapSource({ emFactory, settings: blogSettingsResolver }),
+      )
+      .singleton(),
   });
 
   ctx.routes(async (app) => {
@@ -362,6 +373,18 @@ export function registerModule(ctx: ModuleContext): void {
       registry.register(source, 'blog');
     }
   });
+
+  /**
+   * `specs/217-sitemap-index/` — the `blog` source of every channel's sitemap. A **contribution**
+   * hook: it pushes an inert source and carries no presence probe; the registry enumerates only
+   * sources whose contributor is present.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(ctx.cradle<BlogCradle>().blogSitemapSource);
+  });
+
+  /** `specs/217-sitemap-index/` (research R-4) — the blog's own changes, reported to its source. */
+  ctx.subscribe(BLOG_CONTENT_CHANGED_EVENT, (payload) => reportBlogSitemapChange(ctx.cradle<BlogCradle>().blogSitemapSource, payload));
 
   // Idempotent boot reconcilers (R11 / R8): on a rerun they preserve every
   // admin edit and only fill in what is missing.
