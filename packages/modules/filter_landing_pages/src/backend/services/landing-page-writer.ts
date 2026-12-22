@@ -163,7 +163,9 @@ export class LandingPageWriter {
   private async prepare(input: LandingInput, existing: ExistingLandingPage | null): Promise<PreparedLandingPage> {
     const { refusals, prepared } = await this.collect(input, existing);
     const first = refusals[0];
-    if (first !== undefined) throw new HttpError(first.status, first.code as ErrorCode, first.message, first.details);
+    // The save answers the field too, as `validate` does, so the editor shows the refusal under the
+    // input it concerns — the language version and the document slot of a Page Builder refusal.
+    if (first !== undefined) throw new HttpError(first.status, first.code as ErrorCode, first.message, { ...first.details, field: first.field });
     return prepared!;
   }
 
