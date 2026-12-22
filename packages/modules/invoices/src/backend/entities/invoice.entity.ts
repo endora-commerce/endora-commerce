@@ -1,7 +1,7 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property, Unique } from '@mikro-orm/decorators/legacy';
 import { randomUUID } from 'crypto';
-import type { ExternalDocumentRef, InvoiceBuyer, SellerCompanyData } from '@endora-commerce/contracts';
+import type { CorrectionCause, ExternalDocumentRef, InvoiceBuyer, SellerCompanyData } from '@endora-commerce/contracts';
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 
 /** One row of a stored per-rate VAT summary — two-place decimal strings, the rate a fraction. */
@@ -35,6 +35,8 @@ export class Invoice {
     | 'paidTotal'
     | 'originalInvoiceId'
     | 'correctionIdempotencyKey'
+    | 'correctionReason'
+    | 'correctionCause'
     | 'templateId'
     | 'sellerSnapshot'
     | 'buyerSnapshot'
@@ -115,6 +117,19 @@ export class Invoice {
    */
   @Property({ type: 'string', length: 64, nullable: true })
   correctionIdempotencyKey?: string | null;
+
+  /**
+   * Issue #2820 — on a correction, why it corrects: its line reasons without
+   * the products, in the document's language, joined and shortened to 256
+   * characters. Every correction issued from 0.117.0 on has one; null only on
+   * every other kind and on a correction issued before 0.117.0 (no backfill).
+   */
+  @Property({ type: 'string', length: 256, nullable: true })
+  correctionReason?: string | null;
+
+  /** Issue #2820 — on a correction, what caused it. Null as `correctionReason` is. */
+  @Property({ type: 'string', length: 16, nullable: true })
+  correctionCause?: CorrectionCause | null;
 
   @Property({ type: 'uuid', nullable: true })
   templateId?: string | null;

@@ -4,8 +4,10 @@
 **Input**: `specs/208-quote-line-editing/spec.md`, clarified (session 2026-12-10, Q-1 … Q-12).
 **Revision 2026-12-10 (b)**: Q-10/Q-12 (variant-level picker filters, one variant for all), Q-11
 (attribute picker settings; realised without a new value type by Q-17), analyze findings A-01 … A-20.
-**Measured against**: `origin/master` `6f182daa57`. Every cited file was read there. In-flight
-branches were measured the same day (research R-14).
+**Revision 2026-12-16**: re-measured after product visibility (#2388) merged; the line catalogue is
+narrowed to the requesting admin in PR 3; remaining blocks grouped into two upstream PRs.
+**Measured against**: `origin/master` `d2cf3f0860` for the remaining blocks. The merged blocks (A, B, R, D1,
+E, F) were measured on `6f182daa57`, and in-flight branches on 2026-12-10 (research R-14).
 
 ## Summary
 
@@ -71,7 +73,9 @@ ports (`catalogProductReadPort`, `catalogAttributeReadPort`, `galleryService`). 
 `settings`; the platform's settings kernel; shared packages `@endora-commerce/contracts`,
 `@endora-commerce/admin-kit` and `@endora-commerce/mod-i18n` (kit copy).
 **Performance Goals**:
-- Line catalogue: one batched read per screen (≤ 200 lines → 4 port calls + 1 gallery call).
+- Line catalogue: one batched read per screen (≤ 200 lines → 4 port calls + 1 gallery call). For a
+  restricted admin, plus one scope read and one `checkLines` call; its price reads are per currency of
+  the category, not per line (R-7 *Visibility*).
 - Summary: O(n) client pass.
 - Picker filter: index-served containment on `products.attribute_values` and, inside one `EXISTS`, on
   `product_variants.variant_attribute_values` (both GIN `jsonb_path_ops`). The target is < 200 ms p95
@@ -114,7 +118,7 @@ ports (`catalogProductReadPort`, `catalogAttributeReadPort`, `galleryService`). 
 | VIII. English (NN) | Pass | Code, docs and commits in English; Polish only in `pl` bundles and Polish docs. |
 | IX. UI reuse | Pass | Extends `ProductBrowserDialog` and `LineGroupsEditor` with opt-in props. Reuses `Table`, `RowActionMenu`, `FormField`, `toAbsoluteAssetUrl`, `defineEnumLabels`. No forked picker. |
 | X. Queue consumers | N/A | No background work. The template rewrite is a migration (bounded rows). |
-| XI. Multi-tenant isolation (NN) | Pass | `QuoteRequestSeparator` is `@TransitivelyScoped('QuoteRequest', …)` like groups, read only after the scoped quote load. The quote-scoped line catalogue reads after `findVisibleForAdmin`. The free-id POST routes need `catalog:read` (global catalogue data, no tenant data). |
+| XI. Multi-tenant isolation (NN) | Pass | `QuoteRequestSeparator` is `@TransitivelyScoped('QuoteRequest', …)` like groups, read only after the scoped quote load. The quote-scoped line catalogue reads after `findVisibleForAdmin`. The free-id POST routes need `catalog:read` (global catalogue data, no tenant data). Both line-catalogue routes are narrowed to the requesting admin's product visibility, with no system-scope fallback (R-7). |
 | XII. Sales-channel scoping (NN) | Pass | Settings are store-wide by owner answer Q-9 and read through the module's global `setting()`. Thumbnails use the quote's own channel. The picker's Global-value filter is admin-side, where there is no request channel (R-8). |
 | XIII. Command Bus auditing (NN) | Pass | Settings writes of the new types go through the generic settings Command and are audited once (T022). Descriptions and separators go through `quote_request.modify` / `create_on_behalf` (existing Commands), with `separatorCount` / `lineDescriptionCount` in state and sentinel tests. Accessory links use the existing `product_link.*` Commands. Settings use the generic settings Command. The template rewrite is a migration, as its precedent. `patchDraft` stays hand-audited as today, with no new values. |
 | XIV. Extensibility | Pass | The description is a first-class column (R-1). The PDF divider is entity-agnostic. Kinds and columns are operator data (FR-032). |
@@ -214,75 +218,89 @@ the line rewrite happens inside one row lock.
 
 ## Sequencing against in-flight work
 
-Full table in research R-14. Operational summary:
+Full table in research R-14. #2388 (product visibility rules) has **merged** (`578dcd47b4`), so it gates
+nothing any more; what it changed is in tasks.md's re-measure notes. Operational summary:
 
 | Block | Touches 202 files? | Rule |
 | --- | --- | --- |
 | A contracts + quote schema (+ T009 extraction) | `CT/quote-requests.ts` (different regions) | land any time |
 | B quote backend | `quote-request-admin-commands.ts`, `rfq-service.ts`, `rfq-admin-service.ts` (different functions) | land any time; rebase textually |
 | R platform reference settings + attribute picker | `CT/admin-contributions.ts` (different members) | **no #2388 gate**; land any time. 203 edits the same `CT/settings.ts` manifest object and `CT/admin-contributions.ts` (R-14): the second to land rebases |
-| C1 catalog backend | phases 13 and 15: `product-link.service.ts`, `routes.admin.ts`, `CT/catalog.ts`, `catalog-admin.service.ts` | phases 13 and 15 **after #2388 merges**; phase 14 (gallery port; no 202 file) any time |
+| C1 catalog backend | phases 13 and 15: `product-link.service.ts`, `routes.admin.ts`, `CT/catalog.ts`, `catalog-admin.service.ts` | phase 14 (gallery port) any time, with phase 17; phases 13 and 15 after phase 17, on the same branch |
 | D1 quote settings | none | after A and R phase 10 |
-| D2 line catalogue, suggestions, off-state | `QR/backend/index.ts`, `routes.admin.ts` | phase 17 after D1 and C1 phase 14; phase 18 after C1 phase 13 **and #2388** (T045 is unconditional) |
+| D2 line catalogue, suggestions, off-state | `QR/backend/index.ts`, `routes.admin.ts` | phase 17 after D1 and C1 phase 14, **including the visibility narrowing of the line catalogue**; phase 18 after phase 17 and C1 phase 13 |
 | E PDF | none | phases 20–21 any time; phase 22 after A (T009 is in A now) |
 | F storefront | none | after B |
-| G kit picker | `ProductBrowserDialog.tsx`, `product-browser-api.ts`, `types.ts` | **after #2388 merges** |
-| H1 / H2 / H3 admin quote UI | `RfqDetail.tsx`, `RfqCreatePage.tsx` | **after #2388 merges**; H1 after B, D2 phase 17 and G; H2 and H3 after H1 and D2 phase 18, in parallel |
+| G kit picker | `ProductBrowserDialog.tsx`, `product-browser-api.ts`, `types.ts` | any time; keeps the no-fixed-price marker (T058) |
+| H1 / H2 / H3 admin quote UI | `RfqDetail.tsx`, `RfqCreatePage.tsx` | H1 after B, D2 phase 17 and G; H2 and H3 after H1 and D2 phase 18, in parallel |
 | C2 product editor | `ProductEditor.tsx` (not in 202) | after C1 phase 13 and R phase 12 |
 | I docs, changesets, checks | — | last |
 
-**#2388 dependency of the new pieces:** none for the settings picker (Block R, D1). It reads
-`/attributes` and writes settings, and 202 changes neither. The variant-level list filter (C1 phase 15)
-stays behind #2388, because it edits `catalog-admin.service.ts` and `routes.admin.ts`, which 202
-rewrites, and because FR-015 needs 202's rules inside the same query.
+**What the merged #2388 means for the remaining pieces:** products can be hidden from an admin today.
+Every new read that names a product is narrowed in the PR that adds it: the line catalogue in PR 3 (T040),
+the suggestions in PR 4 (T045), and the list filter inside the query 202 already narrows (T035, FR-015).
 
 203 and 207 impose no order. 206: new quote copy goes in the module bundle, and kit copy is appended
 to the end of its key family in `core`.
 
 ## Delivery — branches and pull requests
 
-Precedent: spec 206 shipped as one PR per work package. Each PR below is green on its own, carries its
-own changesets and docs (the T076/T077 slice for what it ships), runs T078 on its own filters, and
-keeps the module off-state green for what it adds.
+Rows 0–2 have merged. **The remaining rows ship as two upstream PRs (owner
+decision, 2026-12-16):**
+- **Upstream PR I** = rows 3, 4 and 5. Integration branch: `feat/208-c-line-catalogue`.
+- **Upstream PR II** = rows 6, 7 and 8, on one integration branch cut from `master` after PR I merges.
+
+A row stays a **build block** with its own review checkpoint, and "PR n" in these documents means row n.
+Each row is green on its own, carries its own changesets and docs (the T076/T077 slice for what it ships),
+runs T078 on its own filters, and keeps the module off-state green for what it adds.
 
 | # | Branch | Base | Blocks (tasks) | Merge order |
 | --- | --- | --- | --- | --- |
 | 0 | `feat/208-quote-line-editing` (this spec branch) | `master` | spec docs only: `specs/208-quote-line-editing/**`, `AGENTS.md` appendix, `.specify/feature.json` | 1st |
 | 1 | `feat/208-a-quote-lines-backend` | `master` (after PR 0) | A + B + E + F (T001–T020, T047–T057) — the MVP | 2nd, either order with PR 2 |
 | 2 | `feat/208-r-reference-settings` | `master` (after PR 0) | R + D1 (T021–T027, T036–T038) | 2nd, either order with PR 1 |
-| 3 | `feat/208-c-line-catalogue` | `master` (after PRs 1 and 2) | C1 phase 14 + D2 phase 17 (T031–T032, T039–T042), plus T046's line-catalogue route cases | 3rd |
-| 4 | `feat/208-c-accessories-filter` | `master` (after #2388 and PRs 2 and 3) | C1 phases 13 and 15 + D2 phases 18–19 + C2 (T028–T030, T033–T035, T043–T046, T074–T075) | 4th, either order with PR 5 |
-| 5 | `feat/208-g-picker-kit` | `master` (after #2388) | G (T058–T063) | 4th, either order with PR 4 |
-| 6 | `feat/208-h1-quote-lines-ui` | `master` (after PRs 1, 3, 4 and 5) | H1 (T064–T068) | 5th |
-| 7 | `feat/208-h2-modify-tab` | `master` (after PR 6) | H2 (T069–T071) | 6th, either order with PR 8 |
-| 8 | `feat/208-h3-create-screen` | `master` (after PR 6) | H3 (T072–T073) | 6th, either order with PR 7 |
+| 3 | `feat/208-c-line-catalogue` (integration branch of PR I) | `master` | C1 phase 14 + D2 phase 17 (T031–T032, T039–T042, with the line catalogue's visibility narrowing), plus T046's line-catalogue route cases | PR I, built 1st |
+| 4 | `feat/208-c-line-catalogue` | row 3, on the same branch, once row 3 is reviewed | C1 phases 13 and 15 + D2 phases 18–19 + C2 (T028–T030, T033–T035, T043–T046, T074–T075) | PR I, built 2nd; no merge wait |
+| 5 | `feat/208-g-picker-kit` | `master` | G (T058–T063) | PR I, built in parallel; merged into the integration branch before PR I opens |
+| 6 | PR II's integration branch | `master` (after PR I) | H1 (T064–T068) | PR II, built 1st |
+| 7 | PR II's integration branch, or a stream branch `feat/208-h2-modify-tab` | row 6 | H2 (T069–T071) | PR II, after row 6, in parallel with row 8 |
+| 8 | PR II's integration branch, or a stream branch `feat/208-h3-create-screen` | row 6 | H3 (T072–T073) | PR II, after row 6, in parallel with row 7 |
 
 **Decisions.**
 - **The spec rides alone, first (PR 0).** It is reviewable in minutes, and every builder PR then cites
   merged documents. PR 2 does not depend on PR 1, so neither of them is the natural carrier of the
   spec. [Rejected: spec docs in PR 1, which would make PR 2 either wait for PR 1 or carry a second copy
   of the docs.]
-- **Builders branch off `origin/master` once PR 0 has merged, never off each other.** Stacked branches
-  were rejected: each dependency above is a merge-order rule, not a code stack, and stacking would put
-  one PR's review state into another's diff. A builder that must start before PR 0 merges branches off
-  this spec branch's tip and rebases onto `master` before opening its PR; the spec files are
-  identical, so the rebase is empty for them.
+- **Two upstream PRs, not one per row** (owner decision, 2026-12-16; it replaces "builders never branch off
+  each other" for rows 3–8). Rows of one PR share its integration branch, so no row waits for an upstream
+  merge. A parallel stream (row 5; rows 7 and 8) works on its own branch and is merged into the integration
+  branch. Each row is reviewed on its own commit range.
+- **Row 4 does not wait for row 5.** Their files are disjoint (`AK/**` and `_i18n` against `CAT/**` and
+  `QR/**`), the picker's filter tests fake the list endpoint, and the query format is fixed in
+  `contracts/catalog.md` §3. Row 4 starts as soon as row 3 is reviewed: both edit `QR/backend/index.ts`,
+  `routes.admin.ts` and `admin-product-visibility.ts`. When row 5 is merged in, re-run T033 and T060 and check
+  once that the picker's real query string is the one the list accepts.
 - **Block R ships with D1 (PR 2), not alone.** R adds a platform type that nothing in the platform uses
   until D1 declares the two settings, so the PR shows the type working end to end. If R overruns, its
   R1/R2 split (tasks.md, N-01) stays on that one branch.
 - **D1 needs nothing from PR 1.** The "A" dependency in the tasks table is file order inside stream Q.
   PRs 1 and 2 both touch `QR/i18n/*` and `QR/backend/index.ts` textually; whichever merges second
   rebases.
-- **#2388 splits the delivery.** PRs 0–3 can all land before it. PRs 4–8 start only after it merges.
-- **H is three PRs.** H1 holds every shared component and all `quoteLines.*` keys. H2 and H3 then wire
-  two different pages in parallel. [Rejected: one H PR, which would serialise the two page builders and
-  produce the largest diff of the feature on the two files 202 also rewrites.]
+- **PR 3 carries the visibility narrowing of the line catalogue** (T039–T042). #2388 merged before PR 3,
+  so a line-catalogue route without it would disclose hidden products. The suggestions half stays in PR 4.
+- **The two settings stay `hidden: true` in PR 3 and are un-hidden in H1** (T068). PR 3 adds an API that reads
+  them but no screen, so an operator's choice would still change nothing visible. [Rejected: un-hiding in
+  PR 3, for that reason.]
+- **H is three build blocks in one upstream PR.** H1 holds every shared component and all `quoteLines.*`
+  keys. H2 and H3 then wire two different pages in parallel. [Rejected: one H block, which would serialise
+  the two page builders.]
 - **H1 follow-up (PR review):** a revision that changes only line descriptions shows an empty
   comparison on the storefront offer. Left as a follow-up, taken up with H1.
-- **Changesets are split by PR.** T077's files are distributed so that each PR carries its own. The
-  `quote_requests` changeset is one file per PR, named by what that PR adds (for example
-  `208-quote-requests-descriptions-separators.md` in PR 1 and `208-quote-requests-line-settings.md` in
-  PR 2).
+- **Changesets are split by row, not by upstream PR.** T077's files are distributed so that each row
+  carries its own, and an upstream PR contains the files of all its rows (one file per meaning). The
+  `quote_requests` changeset is one file per row, named by what that row adds (for example
+  `208-quote-requests-descriptions-separators.md` in PR 1, `208-quote-requests-line-settings.md` in PR 2
+  and `208-quote-requests-line-catalogue.md` in PR 3).
 
 ## Review findings folded in (2026-12-10: schema, threat model, UI; owner answers Q-13 … Q-16)
 
@@ -294,8 +312,9 @@ keeps the module off-state green for what it adds.
     *Unclassified*, with its quantity and, if priced, its value. This is a reading of Q-13, not a spec
     change (T064, T066).
   - Hidden sources yield no suggestions (T045).
-  - All of this needs 202's visibility service, so it lands in phase 18 (T045) after #2388. Before 202
-    nothing can be hidden, so PR 3 is correct without it.
+  - **Hidden variant of a visible product:** the line is treated as hidden, as the write side refuses it.
+    Its entry is the neutral one, product-level data included (R-7).
+  - The line-catalogue part lands in phase 17 (T039–T042, PR 3); the suggestions part in phase 18 (T045, PR 4).
 - **Q-14.** The columns setting's description warns that every quote handler sees the values (T036).
 - **Q-15.** References are stored by key, and a re-created key re-binds. The former hole S-2 is closed as
   an owner decision.
@@ -344,10 +363,12 @@ New holes:
 
 ## Risks
 
-- **202 merge timing** gates C1 phases 13 and 15, D2 phase 18, G and H1–H3 (most of the UI). If #2388
-  slips, two slices still ship value:
-  - A, B, E and F: description, separators and PDF on the read side;
-  - R, D1, C1 phase 14 and D2 phase 17: the attribute picker settings and the line-catalogue API.
+- **Hidden-product disclosure.** #2388 has merged, so each new product read must be narrowed in the PR that
+  adds it. T041 compares the line catalogue's neutral entries with the write-side refusal, and checks the
+  off-state and a failing port.
+- **Live check against the picker.** The line catalogue and the write refusal read prices live; the picker
+  list reads the visibility flags, which are rebuilt after a price change. For that short time a
+  picked product can answer a neutral entry, and its save is then refused too.
 - **Template rewrite** touches every operator's stored quote template. The precedent and an
   idempotence test reduce the risk; `version` bump guards concurrent editors.
 - **Customer re-anchoring** is the subtle rule. It is pure and table-tested (T007), and integration

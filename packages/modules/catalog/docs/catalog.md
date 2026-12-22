@@ -30,7 +30,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
 | `GET /api/v1/catalog/sitemap.xml` | storefront, crawlers | The sitemap index, served by `seo` |
-| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | admin | Admin product list. `status` is `active` or `inactive` (any other value: `400 VALIDATION_FAILED`); `archived` is `exclude` (default), `include` or `only` — the legacy `includeArchived=1` means `include`. `counts` is `{ all, active, inactive, archived }` — see *Product status and archiving*. `categoryId`, `salesChannelId` and `stock` narrow the list — see *Filtering the product list* |
+| `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | admin | Admin product list. `status` is `active` or `inactive` (any other value: `400 VALIDATION_FAILED`); `archived` is `exclude` (default), `include` or `only` — the legacy `includeArchived=1` means `include`. `counts` is `{ all, active, inactive, archived }` — see *Product status and archiving*. `categoryId`, `salesChannelId`, `stock` and `filter[attr.<key>]` narrow the list — see *Filtering the product list* |
 | `GET /api/v1/admin/catalog/products/:id` | admin | Product detail |
 | `POST /api/v1/admin/catalog/products` | admin | Create product (`type` immutable post-create; `sku` is editable) |
 | `PATCH /api/v1/admin/catalog/products/:id` | admin | Update (incl. `sku`); writes an audit row with stateBefore / stateAfter; refuses with `409 SKU_ALREADY_EXISTS` (token `held_by_product` or `held_by_variant`, `details.sku`) if the new SKU already belongs to another product or a variant |
@@ -41,7 +41,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/admin/catalog/bulk-operations`, `GET …/bulk-operations/:id` | admin (`catalog:read`) | The background bulk operations and one operation's per-product outcome |
 | `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | admin (`catalog:write`) | Undo a finished bulk operation; refused with `409 BULK_OPERATION_RUNNING` while it is pending or running, `409 BULK_OPERATION_ALREADY_REVERTED` once undone and `409 BULK_OPERATION_NOT_REVERSIBLE` when there is nothing to restore (until issue #501 all three were `409 VERSION_CONFLICT`) |
 | `GET /api/v1/admin/catalog/attributes` | admin | List attributes |
-| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | admin | Picker payload — every attribute carrying the requested flag |
+| `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | admin | Picker payload — every attribute carrying the requested flag: `id`, `key`, `label`, `labelDefault`, `valueType`, `isVariantAxis`, and `options: [{ value, label, labelDefault }]` for select, multiselect and enum attributes |
 | `GET /api/v1/admin/catalog/attributes/:idOrKey` | admin | Single attribute read |
 | `POST /api/v1/admin/catalog/attributes` | admin | Create attribute (accepts the new flags + inline `options[]` for select-style types) |
 | `PATCH /api/v1/admin/catalog/attributes/:key` | admin | Hot-toggle `isFilterable` / `isSearchable` / `isVariantAxis` / `isPromoRule` / `isPriceRule` / `isComparable` / `isVisibleOnProductPage` / `isRequired` / `filterPosition` (re-emits `attribute.updated.v1`) |
@@ -393,6 +393,39 @@ list answers `stockFilterAvailable` beside its page: `false` while the Inventory
 is off, and then a request that names `stock` answers `503 MODULE_DISABLED` instead of
 ignoring the filter. The shapes are `adminProductListFiltersSchema` and
 `resolveProductIdsRequestSchema` in `@endora-commerce/contracts`.
+
+### By attribute value {#by-attribute-value}
+
+The list also filters by attribute values, for integrations through the admin API; no admin
+screen offers this filter yet. Repeat `filter[attr.<key>]=<value>` on
+`GET /api/v1/admin/catalog/products`, and send `attributeFilters: [{ key, values }]` to
+`resolve-ids` for the same selection.
+
+- Several values of one key match **any** of them; several keys must **all** match, together
+  with every other filter, the status tab and the search.
+- The key must be a filterable attribute (*Filterable* on the attribute); any other key — an
+  unknown one included — answers `400 FILTER_NOT_ALLOWED` naming `filter[attr.<key>]`. A value
+  must fit the attribute's type: a number must be a plain decimal — an optional sign, digits with
+  an optional fraction, an optional exponent, such as `12`, `-1.5` or `2e3`; not `0x10` or
+  `Infinity` — a yes/no attribute takes `true` or `false`, and a select or multiselect value
+  must be one of its options; otherwise `400 VALIDATION_FAILED` naming `filter[attr.<key>]`. At
+  most 10 keys, 20 values per key and 50 values in all.
+- A **variant axis** attribute (size, colour…) is matched on the product's live variants, and
+  every variant-axis key of the request must hold on **one and the same** variant: *size L and
+  colour red* lists a product with an L-red variant, not one with an L-blue and an M-red variant.
+  A product without variants never matches a variant-axis filter. Any other attribute is matched
+  on the product's own values. A product is listed once.
+- A filter that runs for more than 5 seconds is stopped and answers `400 VALIDATION_FAILED` with
+  the detail `{ path: 'filter', issue: 'attribute_filter_too_broad' }`. Narrow it — add a search
+  term, a category or fewer values — rather than send the same request again.
+- The page and `pagination.total` honour the filter. The tab counts do not, as they ignore every
+  other filter.
+- With *Product visibility rules* on, an administrator sees only their visible products, and a
+  variant hidden from them never makes its product match.
+- Two indexes serve the filter (`products_attribute_values_gin`,
+  `product_variants_variant_attribute_values_gin`). Creating them blocks writes to `products`
+  and `product_variants` for the migrate run; the release note gives the statements to create
+  them beforehand without a lock.
 
 ## Saved views
 

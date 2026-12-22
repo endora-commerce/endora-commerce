@@ -351,6 +351,22 @@ describe('invoices — a return settled before the first VAT invoice is correcte
     await expectMoneyIdentity(orderId);
   });
 
+  // Issue #2820 — the correction the pre-invoice planner builds over an
+  // absorbed complaint states both, once, as its reason, and a mixed cause.
+  it('states the absorbed complaint and the return as the reason of that correction, with a mixed cause', async () => {
+    const { orderId, gadget } = await seedOrder();
+    const complaint = await settleCase(orderId, 'complaint', [{ orderItemId: gadget, quantity: 1 }], { approve: () => 4.6 });
+    const ret = await settleCase(orderId, 'return', [{ orderItemId: gadget, quantity: 1 }], { over: complaint.caseId });
+    const agreed = await settledOn(complaint.caseId);
+    const returned = await settledOn(ret.caseId);
+
+    await issue(orderId);
+    const { corrections } = await documentsOf(orderId);
+    expect(corrections.map((c) => [c.correctionReason, c.correctionCause])).toEqual([
+      [`Zwrot towaru po reklamacji (reklamacja ${complaint.rmaNumber} uzgodniona ${agreed}; zwrot ${ret.rmaNumber} z dnia ${returned})`, 'mixed'],
+    ]);
+  });
+
   it('a complaint, then the line returned in full with a fee withheld: the correction leaves the fee and names it', async () => {
     const { orderId, gadget } = await seedOrder();
     const complaint = await settleCase(orderId, 'complaint', [{ orderItemId: gadget, quantity: 1 }], { approve: () => 4.6 });
