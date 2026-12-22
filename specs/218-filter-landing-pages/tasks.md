@@ -182,7 +182,7 @@ lists them.
   `400 UNKNOWN_SALES_CHANNEL` first — so the route's own `404` is held by
   `FLP/src/backend/routes.storefront.test.ts`. A malformed `categoryId` on `…/categories/:categoryId`
   is `400 VALIDATION_FAILED`; on `…/resolve` it is `404`.
-- [ ] T027 PR-2 verification (incl. `check:subscribe-seam`, `check:entry-presence`).
+- [x] T027 PR-2 verification (incl. `check:subscribe-seam`, `check:entry-presence`).
 
 ## Phase 4: Admin UI (PR-3) — US5
 
