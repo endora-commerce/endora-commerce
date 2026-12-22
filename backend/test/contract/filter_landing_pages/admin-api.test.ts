@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   adminFilterLandingPageListResponseSchema,
   adminFilterLandingPageResponseSchema,
   filterableLandingAttributesResponseSchema,
   filterLandingPageValidateResponseSchema,
+  PAGE_BUILDER_CONTENT_MAX_BYTES,
   storefrontPagePath,
 } from '@endora-commerce/contracts';
 import { hashPassword } from '@endora-commerce/platform/kernel';
@@ -168,7 +169,7 @@ describe('filter_landing_pages admin API (218 T015)', () => {
   const auditCount = async (objectId: string): Promise<number> =>
     Number((await sql<Array<{ n: string }>>(`select count(*)::text as n from "audit_log_entries" where "object_id" = ?`, [objectId]))[0]!.n);
 
-  it('refuses an anonymous caller with 401 and a reader with 403 on writes, before reading the body', async () => {
+  it('refuses an anonymous caller with 401 and a reader with 403 on writes, before validating the body', async () => {
     const id = randomUUID();
     for (const [method, url] of [
       ['GET', BASE],
@@ -376,6 +377,47 @@ describe('filter_landing_pages admin API (218 T015)', () => {
       expect(res.json()).toMatchObject({ error: { details: { holderId: winner, holderCode: `race-${tag}` } } });
     }
     expect((await h.app.inject({ method: 'DELETE', url: `${BASE}/${winner}`, cookies: ADMIN })).statusCode).toBe(204);
+  });
+
+  it('lists without selecting the Page Builder documents, which one page does select', async () => {
+    const res = await post(page({ code: `lazy-${tag}`, filters: [{ attributeKey: uses, values: ['wood'] }], languages: [version({ slug: `lazy-${tag}` })] }));
+    expect(res.statusCode, res.body).toBe(201);
+    const { id } = (res.json() as { data: { id: string } }).data;
+    const execute = vi.spyOn(h.em().getConnection(), 'execute');
+    /** Whether a statement answers the documents: by name, or as every column. */
+    const selectsDocuments = (sql: string) => /intro_content|footer_content|\bselect\s+\S*\*/.test(sql);
+    const versionReads = () =>
+      execute.mock.calls.map(([query]) => (typeof query === 'string' ? query : JSON.stringify(query))).filter((sql) => sql.includes('filter_landing_page_languages'));
+    try {
+      const list = await h.app.inject({ method: 'GET', url: `${BASE}?salesChannelId=${channel.id}&state=ok`, cookies: READER });
+      expect(adminFilterLandingPageListResponseSchema.parse(list.json()).data.map((item) => item.id)).toContain(id);
+      expect(versionReads().length).toBeGreaterThan(0);
+      expect(versionReads().filter(selectsDocuments)).toEqual([]);
+      execute.mockClear();
+      const one = await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: READER });
+      expect(adminFilterLandingPageResponseSchema.parse(one.json()).data.languages[0]!.introContent).toEqual(version().introContent);
+      expect(versionReads().some(selectsDocuments)).toBe(true);
+    } finally {
+      execute.mockRestore();
+      expect((await h.app.inject({ method: 'DELETE', url: `${BASE}/${id}`, cookies: ADMIN })).statusCode).toBe(204);
+    }
+  });
+
+  it('admits a save of two documents at their ceiling, and refuses a larger body with 413', async () => {
+    const documentOf = (bytes: number) => ({ text: 'x'.repeat(bytes - '{"text":""}'.length) });
+    const body = (extra: number) =>
+      page({
+        code: `size-${tag}`,
+        filters: [{ attributeKey: uses, values: ['metal'] }],
+        languages: [version({ slug: `size-${tag}`, introContent: documentOf(PAGE_BUILDER_CONTENT_MAX_BYTES), footerContent: documentOf(PAGE_BUILDER_CONTENT_MAX_BYTES + extra) })],
+      });
+    expect((await post(body(65_536))).statusCode).toBe(413);
+    const validated = await h.app.inject({ method: 'POST', url: `${BASE}/validate`, cookies: READER, payload: body(0) });
+    expect(validated.statusCode).toBe(413);
+    const res = await post(body(0));
+    expect(res.statusCode, res.body.slice(0, 500)).toBe(201);
+    const { id } = (res.json() as { data: { id: string } }).data;
+    expect((await h.app.inject({ method: 'DELETE', url: `${BASE}/${id}`, cookies: ADMIN })).statusCode).toBe(204);
   });
 
   describe('validate', () => {

@@ -21,12 +21,10 @@ export interface FilterLandingPageAdminRoutesDeps {
 const BASE = '/api/v1/admin/filter-landing-pages';
 
 /**
- * A save carries up to two Page Builder documents per language, each up to
- * `PAGE_BUILDER_CONTENT_MAX_BYTES`. The body limit admits both at their ceiling in four languages
- * plus room for the rest, so a document over its own ceiling is answered by the writer's refusal
- * naming the limit rather than by the HTTP layer's bare 413.
+ * The body of a create or an update, aligned with the other content routes: two Page Builder
+ * documents at `PAGE_BUILDER_CONTENT_MAX_BYTES` and room for the rest.
  */
-const WRITE_BODY_LIMIT = 8 * PAGE_BUILDER_CONTENT_MAX_BYTES + 65_536;
+const WRITE_BODY_LIMIT = 2 * PAGE_BUILDER_CONTENT_MAX_BYTES + 65_536;
 
 /** A malformed id is a landing page that does not exist. */
 function pageId(raw: string): string {
@@ -37,8 +35,8 @@ function pageId(raw: string): string {
 /**
  * The admin routes of `specs/218-filter-landing-pages/contracts/admin-api.md` §2. Registered
  * through `ctx.routes`, so with the module off every one answers `503 MODULE_DISABLED`; each is
- * gated by a literal `requireAdmin` code as its `preHandler`, which runs before the body is read.
- * Every write is one Command. The static paths are declared before `/:id`.
+ * gated by a literal `requireAdmin` code as its `preHandler`, which runs after Fastify has parsed
+ * the body and before the handler validates it. Every write is one Command. The static paths are declared before `/:id`.
  */
 export async function registerFilterLandingPageAdminRoutes(app: FastifyInstance, deps: FilterLandingPageAdminRoutesDeps): Promise<void> {
   const { service, requireAdmin } = deps;
@@ -52,8 +50,9 @@ export async function registerFilterLandingPageAdminRoutes(app: FastifyInstance,
     return { data: await service.filterableAttributes(query.language) };
   });
 
-  // A read: the editor's live check writes nothing, so it needs only the read permission.
-  app.post(`${BASE}/validate`, { preHandler: requireAdmin('filter_landing_pages:read'), bodyLimit: WRITE_BODY_LIMIT }, async (request) => {
+  // A read: the editor's live check writes nothing, so it needs only the read permission. The editor
+  // leaves the Page Builder documents out of it, so the server's default body limit holds.
+  app.post(`${BASE}/validate`, { preHandler: requireAdmin('filter_landing_pages:read') }, async (request) => {
     return { data: await service.validate(filterLandingPageValidateRequestSchema.parse(request.body ?? {})) };
   });
 

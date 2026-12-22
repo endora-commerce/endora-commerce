@@ -535,9 +535,10 @@ one save of the editor), `.delete`, `.import` (one per applied file; counts and 
 so `audit-state.md`'s tenant rule does not restrict values: before/after carry the page and its
 versions, except the two Page Builder documents, which are recorded as `{ bytes, sha256 }` per
 language (a document may weigh 1 MiB; the audit row is not the content store). `changedFields` names
-them when they change.
+them when they change. No Command records a revert, as `category.content.update` records none: landing
+pages have no undo in 0.117.0.
 
-**Alternatives rejected**: one Command per version (an editor save is one operator act and one undo);
+**Alternatives rejected**: one Command per version (an editor save is one operator act and one audit entry);
 full documents in the audit row (audit table bloat, no reader needs the body).
 
 ## R-13 — Import and export (OQ-8)

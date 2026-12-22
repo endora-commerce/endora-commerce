@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 @GlobalEntity()
 @Entity({ tableName: 'filter_landing_page_languages' })
 export class FilterLandingPageLanguage {
-  [OptionalProps]?: 'id' | 'metaDescription' | 'introContent' | 'footerContent' | 'createdAt' | 'updatedAt';
+  [OptionalProps]?: 'id' | 'metaDescription' | 'createdAt' | 'updatedAt';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -43,13 +43,18 @@ export class FilterLandingPageLanguage {
   @Property({ type: 'string', length: 255 })
   heading!: string;
 
-  /** Page Builder document shown above the listing. */
-  @Property({ type: 'json', columnType: 'jsonb', nullable: true })
-  introContent: unknown = null;
+  /**
+   * Page Builder document shown above the listing.
+   *
+   * Lazy, as `footerContent` is: a document may weigh `PAGE_BUILDER_CONTENT_MAX_BYTES`, and the list
+   * reads versions in bulk. Only a read with `populate: ['introContent', 'footerContent']` selects them.
+   */
+  @Property({ type: 'json', columnType: 'jsonb', nullable: true, lazy: true })
+  introContent?: Record<string, unknown> | null;
 
   /** Page Builder document shown below the listing. */
-  @Property({ type: 'json', columnType: 'jsonb', nullable: true })
-  footerContent: unknown = null;
+  @Property({ type: 'json', columnType: 'jsonb', nullable: true, lazy: true })
+  footerContent?: Record<string, unknown> | null;
 
   /**
    * Moved by a change of the slug, the title, the description, the heading, either document, or

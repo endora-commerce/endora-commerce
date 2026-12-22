@@ -9,5 +9,8 @@ A filter landing page is a chosen filter combination of a category — for examp
 to the brand *Bosch* — served at an address of its own, with its own title, description, heading and
 content, on one sales channel and in each of the channel's languages.
 
+Saving or deleting a landing page cannot be undone. Each save and delete is in the audit log, which
+records the size and a hash of the content, not the content itself.
+
 This page grows with the feature; the storefront, sitemap, redirect and file sections follow as they
 ship.

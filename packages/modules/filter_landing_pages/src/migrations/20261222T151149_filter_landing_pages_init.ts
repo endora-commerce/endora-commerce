@@ -23,7 +23,7 @@ export class Migration20261222T151149FilterLandingPagesInit extends Migration {
         "category_id" uuid not null,
         "code" varchar(64) not null,
         "filters" jsonb not null,
-        "filter_signature" varchar(1024) not null,
+        "filter_signature" text not null,
         "is_active" boolean not null default true,
         "position" integer not null default 0,
         "version" integer not null,

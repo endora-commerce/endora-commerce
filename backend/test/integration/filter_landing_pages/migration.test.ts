@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { LANDING_FILTER_ATTRIBUTES_MAX, LANDING_FILTER_VALUES_MAX, landingFilterSignature } from '@endora-commerce/contracts';
 import { Migration20261222T151149FilterLandingPagesInit } from '@endora-commerce/mod-filter-landing-pages/migrations';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
@@ -61,7 +62,7 @@ describe('filter_landing_pages migration (218 T010a)', () => {
       category_id: { type: 'uuid', nullable: false, length: null },
       code: { type: 'character varying', nullable: false, length: 64 },
       filters: { type: 'jsonb', nullable: false, length: null },
-      filter_signature: { type: 'character varying', nullable: false, length: 1024 },
+      filter_signature: { type: 'text', nullable: false, length: null },
       is_active: { type: 'boolean', nullable: false, length: null },
       position: { type: 'integer', nullable: false, length: null },
       version: { type: 'integer', nullable: false, length: null },
@@ -97,6 +98,26 @@ describe('filter_landing_pages migration (218 T010a)', () => {
         where tc.constraint_type = 'FOREIGN KEY' and tc.table_name in ('filter_landing_pages', 'filter_landing_page_languages')`,
     );
     expect(keys).toEqual([{ table_name: 'filter_landing_page_languages', foreign_table: 'filter_landing_pages' }]);
+  });
+
+  it('stores and indexes the longest signature a valid filter set has', async () => {
+    // Incompressible text, so the index entry is as large as it can be.
+    const text = (length: number) => Array.from({ length }, () => 'abcdefghijklmnopqrstuvwxyz0123456789_'[randomInt(37)]).join('');
+    const signature = landingFilterSignature(
+      Array.from({ length: LANDING_FILTER_ATTRIBUTES_MAX }, () => ({
+        attributeKey: `a${text(63)}`,
+        values: Array.from({ length: LANDING_FILTER_VALUES_MAX / LANDING_FILTER_ATTRIBUTES_MAX }, () => text(200)),
+      })),
+    );
+    expect(signature.length).toBe(1867);
+    const connection = db.orm.em.getConnection();
+    const id = randomUUID();
+    await connection.execute(
+      `insert into "filter_landing_pages" ("id", "sales_channel_id", "category_id", "code", "filters", "filter_signature", "is_active", "position", "version", "created_at", "updated_at")
+       values (?, ?, ?, 'longest', '[{"attributeKey":"a","values":["b"]}]'::jsonb, ?, true, 0, 1, now(), now())`,
+      [id, randomUUID(), randomUUID(), signature],
+    );
+    await connection.execute(`delete from "filter_landing_pages" where "id" = ?`, [id]);
   });
 
   describe('constraints', () => {

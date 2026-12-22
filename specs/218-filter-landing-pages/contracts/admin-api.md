@@ -69,6 +69,10 @@ export const adminFilterLandingPageSchema = z.object({
 | `POST /api/v1/admin/filter-landing-pages/validate` | `filter_landing_pages:read` | create-or-update shape + `id?` | `{ data: { paths: {languageCode, path}[], refusals: {code, field, details}[], warnings: ({code: 'LANDING_ADDRESS_SHADOWS_REDIRECT', languageCode, ruleId, applies} \| {code: 'LANDING_NO_MATCHING_PRODUCTS' \| 'LANDING_DUPLICATES_CATEGORY', languageCode})[], matchingProducts: {languageCode, count: number, categoryCount: number, approximate: true}[] \| null } }` — no write; counts per language through `countSellable` with `scope: { channelId, languageTag }` (research R-11), labelled approximate; `matchingProducts` null when the category is unavailable |
 | `GET /api/v1/admin/filter-landing-pages/filterable-attributes` | `filter_landing_pages:read` | `language?` | `{ data: { attributeKey, label, valueType, options: { value, label }[] }[] }` — through `catalogAttributeReadPort`, value-based types only |
 
+A create or update body holds at most 2 × `PAGE_BUILDER_CONTENT_MAX_BYTES` + 64 KiB, aligned with the
+other content routes. `validate` keeps the server's default limit: the editor leaves the Page Builder
+documents out of that call.
+
 The category picker uses the existing catalogue tree endpoint (hence the advisory `requires:
 ['catalog:read']`).
 

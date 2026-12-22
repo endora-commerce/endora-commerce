@@ -19,6 +19,12 @@ export * from './filter-landing-page-signature.js';
 /** At most this many landing pages per sales channel (FR-005). */
 export const FILTER_LANDING_PAGES_PER_CHANNEL_MAX = 20_000;
 
+/**
+ * At most this many versions in one save. A sales channel sets no limit of its own on its languages;
+ * this holds every language the platform's catalogue ships (ISO 639-1, fewer than 190).
+ */
+export const FILTER_LANDING_PAGE_LANGUAGES_MAX = 200;
+
 /** A landing page's code: its business key per channel and the import file's (`data-model.md` §1). */
 export const FILTER_LANDING_PAGE_CODE_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
@@ -60,6 +66,9 @@ export const landingFiltersSchema = z
 // Admin API (`contracts/admin-api.md` §1 – §2)
 // ---------------------------------------------------------------------------
 
+/** A Page Builder document: opaque beyond being a JSON object, as category content is. */
+const landingDocumentSchema = z.record(z.string(), z.unknown());
+
 /** One version of a landing page — one language of it (FR-004, ruling OQ-6). */
 export const filterLandingPageLanguageInputSchema = z.object({
   languageCode: z.string().min(2).max(16),
@@ -69,8 +78,8 @@ export const filterLandingPageLanguageInputSchema = z.object({
   metaDescription: z.string().max(400).nullable().default(null),
   heading: z.string().min(1).max(255),
   /** Page Builder document, size-checked like category content. */
-  introContent: z.unknown().nullable().default(null),
-  footerContent: z.unknown().nullable().default(null),
+  introContent: landingDocumentSchema.nullable().default(null),
+  footerContent: landingDocumentSchema.nullable().default(null),
 });
 export type FilterLandingPageLanguageInput = z.infer<typeof filterLandingPageLanguageInputSchema>;
 
@@ -78,6 +87,7 @@ export type FilterLandingPageLanguageInput = z.infer<typeof filterLandingPageLan
 const languagesSchema = z
   .array(filterLandingPageLanguageInputSchema)
   .min(1)
+  .max(FILTER_LANDING_PAGE_LANGUAGES_MAX)
   .refine((languages) => new Set(languages.map((language) => language.languageCode.toLowerCase())).size === languages.length, {
     message: 'One version per language.',
   });
@@ -282,8 +292,8 @@ export const storefrontLandingResolutionSchema = z.discriminatedUnion('kind', [
     metaDescription: z.string().nullable(),
     heading: z.string(),
     /** Page Builder document. */
-    introContent: z.unknown().nullable(),
-    footerContent: z.unknown().nullable(),
+    introContent: landingDocumentSchema.nullable(),
+    footerContent: landingDocumentSchema.nullable(),
     paths: storefrontLandingPathsSchema,
   }),
   z.object({ kind: z.literal('redirect'), path: z.string(), permanent: z.boolean() }),

@@ -32,7 +32,7 @@ export class FilterLandingPage {
   filters!: CanonicalLandingFilter[];
 
   /** `landingFilterSignature(filters)` — unique per (channel, category), FR-003. */
-  @Property({ type: 'string', length: 1024 })
+  @Property({ type: 'text' })
   filterSignature!: string;
 
   @Property({ type: 'boolean' })

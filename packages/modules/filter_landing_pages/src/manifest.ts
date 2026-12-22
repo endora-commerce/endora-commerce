@@ -41,8 +41,8 @@ export const manifest = defineModuleManifest({
   // `contracts/storefront-api.md` §6. Each has its sentence under `errors.<CODE>` in `i18n/{en,pl}.json`.
   errorCodes: [
     { code: 'FILTER_LANDING_PAGE_NOT_FOUND' },
-    { code: 'FILTER_LANDING_PAGE_DUPLICATE_FILTERS' },
-    { code: 'FILTER_LANDING_PAGE_SLUG_TAKEN' },
+    { code: 'FILTER_LANDING_PAGE_DUPLICATE_FILTERS', tokens: ['holder_unknown'] },
+    { code: 'FILTER_LANDING_PAGE_SLUG_TAKEN', tokens: ['holder_unknown'] },
     { code: 'FILTER_LANDING_PAGE_CODE_TAKEN' },
     { code: 'FILTER_LANDING_PAGE_SLUG_INVALID' },
     { code: 'FILTER_LANDING_PAGE_FILTER_INVALID' },

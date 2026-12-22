@@ -303,14 +303,18 @@ export class LandingPageAdminService {
   }
 
   private async describe(page: FilterLandingPage, versions?: readonly FilterLandingPageLanguage[]): Promise<AdminFilterLandingPage> {
-    const rows = versions ?? (await this.versionsOf([page.id])).get(page.id) ?? [];
+    const rows = versions ?? (await this.versionsOf([page.id], { documents: true })).get(page.id) ?? [];
     return this.view(page, rows.filter((row) => row !== undefined), await this.viewContext([page]));
   }
 
-  private async versionsOf(pageIds: readonly string[]): Promise<Map<string, FilterLandingPageLanguage[]>> {
+  /** The versions of `pageIds`; their Page Builder documents only when asked for. */
+  private async versionsOf(pageIds: readonly string[], options: { documents?: boolean } = {}): Promise<Map<string, FilterLandingPageLanguage[]>> {
     const byPage = new Map<string, FilterLandingPageLanguage[]>();
     if (pageIds.length === 0) return byPage;
-    const rows = await this.deps.emFactory().find(FilterLandingPageLanguage, { filterLandingPageId: { $in: [...pageIds] } }, { orderBy: { languageCode: 'asc' } });
+    const rows = await this.deps.emFactory().find(FilterLandingPageLanguage, { filterLandingPageId: { $in: [...pageIds] } }, {
+      orderBy: { languageCode: 'asc' },
+      ...(options.documents === true ? { populate: ['introContent', 'footerContent'] as const } : {}),
+    });
     for (const row of rows) {
       const list = byPage.get(row.filterLandingPageId) ?? [];
       list.push(row);
