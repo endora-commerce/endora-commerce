@@ -148,7 +148,7 @@ export function registerModule(ctx: ModuleContext): void {
             {
               announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
               resolver: {
-                statusWhereServed: (page, channel, language) => ctx.cradle<SeoCradle>().seoPageDirectives.statusWhereServed(page, channel, language),
+                statusWhereServed: (page, channel, languages) => ctx.cradle<SeoCradle>().seoPageDirectives.statusWhereServed(page, channel, languages),
               },
               activeChannels: async () =>
                 (await ctx.cradle<SeoCradle>().seoSitemapChannels.listActive()).map((channel) => ({

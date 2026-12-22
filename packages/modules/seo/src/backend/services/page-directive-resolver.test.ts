@@ -681,7 +681,7 @@ describe('statusWhereServed (review of PR-1 — one evaluation per channel)', ()
     const w = world();
     w.categories.set(C, { live: true, paths: { [RETAIL.id]: { 'pl-PL': '/c/wiertarki' } } });
     w.row({ entityType: 'category', entityId: C, locale: 'pl-PL', canonicalKind: 'path', canonicalPath: '/c/inne' });
-    const status = await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, 'pl-PL');
+    const status = await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, ['pl-PL']);
     expect(status).toEqual([
       {
         channelId: RETAIL.id,
@@ -693,16 +693,25 @@ describe('statusWhereServed (review of PR-1 — one evaluation per channel)', ()
     ]);
     expect(w.calls['rows:category']).toBe(1);
     expect(w.calls['categories.reachableStorefrontPaths:member']).toBe(1);
-    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, 'en-US')).toEqual([]);
-    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, B2B, 'pl-PL')).toEqual([]);
-    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, 'de-DE')).toEqual([]);
+    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, ['en-US'])).toEqual([]);
+    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, B2B, ['pl-PL'])).toEqual([]);
+    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, ['de-DE'])).toEqual([]);
+  });
+
+  it('answers several languages from one evaluation, the served ones only', async () => {
+    const w = world();
+    w.categories.set(C, { live: true, paths: { [RETAIL.id]: { 'pl-PL': '/c/wiertarki' } } });
+    const page = { entityType: 'category', entityId: C } as const;
+    const status = await w.resolver.statusWhereServed(page, RETAIL, ['en-US', 'pl-PL', 'de-DE']);
+    expect(status.map((element) => element.languageCode)).toEqual(['pl-PL']);
+    expect(w.calls['rows:category']).toBe(1);
   });
 
   it('the home CMS page is served at its home address', async () => {
     const w = world();
     w.cms.set(HOME, { slug: 'start', links: {} });
     w.homeSlug[RETAIL.id] = 'start';
-    expect(await w.resolver.statusWhereServed({ entityType: 'cms_page', entityId: HOME }, RETAIL, 'en-US')).toEqual([
+    expect(await w.resolver.statusWhereServed({ entityType: 'cms_page', entityId: HOME }, RETAIL, ['en-US'])).toEqual([
       { channelId: RETAIL.id, languageCode: 'en-US', canonical: { state: 'none' }, excluded: false, isHome: true },
     ]);
   });

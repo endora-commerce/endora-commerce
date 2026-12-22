@@ -466,7 +466,7 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     const status: SeoDirectiveStatus[] = [];
     // One evaluation per active channel: it answers whether the channel serves the page as well.
     for (const channel of await this.directives.activeChannels()) {
-      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, language)));
+      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, [language])));
     }
     return { robots: row?.robots ?? null, canonical: canonicalCellOf(row), status };
   }
@@ -591,9 +591,7 @@ export class MetaTagResolverService implements SeoProductMetaPort {
       if (scope.level !== 'global' && channel.id !== scope.channelId) continue;
       const languages =
         scope.level === 'channel_language' ? [scope.languageCode] : channelUrlLanguages(channel).map((language) => language.languageCode);
-      const served: string[] = [];
-      for (const language of languages) if (await this.directives.resolver.servedIn(page, channel, language)) served.push(language);
-      if (served.length > 0) status.push(...(await this.directives.resolver.status(page, channel, served)));
+      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, languages)));
     }
     return status;
   }

@@ -364,15 +364,19 @@ export class PageDirectiveResolver {
   }
 
   /**
-   * The admin status at one language where the channel serves the page there, nothing where it does
-   * not — `servedIn` and `status` folded into one evaluation.
+   * The admin status at each of the languages asked where the channel serves the page, nothing where
+   * it does not — `servedIn` and `status` folded into one evaluation.
    */
-  async statusWhereServed(page: DirectivePage, channel: DirectiveChannel, language: string): Promise<SeoDirectiveStatus[]> {
-    const spelled = channelUrlLanguages(channel).find((candidate) => sameLanguage(candidate.languageCode, language));
-    if (spelled === undefined) return [];
+  async statusWhereServed(page: DirectivePage, channel: DirectiveChannel, languages: readonly string[]): Promise<SeoDirectiveStatus[]> {
+    const known = channelUrlLanguages(channel).some((candidate) => languages.some((asked) => sameLanguage(candidate.languageCode, asked)));
+    if (!known) return [];
     const evaluation = await this.evaluate(page, channel, { served: true });
-    if (!(evaluation.servedLanguages ?? []).includes(spelled.languageCode)) return [];
-    return statusElements(evaluation, channel, [spelled.languageCode]);
+    const served = evaluation.servedLanguages ?? [];
+    return statusElements(
+      evaluation,
+      channel,
+      languages.filter((asked) => served.some((language) => sameLanguage(language, asked))),
+    );
   }
 
   /**
