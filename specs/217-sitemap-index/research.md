@@ -711,6 +711,26 @@ costs the same reads as a build and, over unchanged data, no write (SC-009). Ben
 `backend/test/perf/product_feeds/generation-100k.test.ts`) gates SC-002 – SC-004 and SC-009 before
 PR-2 merges into the integration branch.
 
+**Measured** (T039, 2026-12-22; a 4-core, 15 GB cloud machine with Postgres and Redis beside the
+process; 500 000 products with an image each, in three languages, and a second channel of 10 000):
+
+| Criterion | Result |
+| --- | --- |
+| SC-001 | 1 500 000 addresses, each once, in 151 files; the largest 10 000 addresses and 6.5 MB |
+| SC-002 | full build 225 s with the memory probe running, 183 s without it; live memory +60 MB |
+| SC-003 | one change served after 4.4 s, one file written |
+| SC-004, during a build in the same process | index p95 58 ms, file p95 122 ms |
+| SC-009 | refresh over unchanged data 202 s, nothing written |
+| FR-067 | a change on the second channel served after 3.6 s while the first was built |
+| Storage | 968 MB of XML in a 28 MB table, 57 MB during a rebuild |
+
+Memory is what the build holds, read after a forced collection each second. Without one the process
+itself grew by 1.7 GB on that machine: garbage V8 had no reason to collect under its default heap
+limit, which a deployment bounds with `--max-old-space-size`. The seeded addresses differ only in a
+number, so real data compresses less than the storage figure shows. The first run answered the index
+in 139 ms at the 95th percentile, because a file was rendered in one synchronous step; it is now
+rendered in slices.
+
 **Rationale**: removes today's O(n) id sets, `findByIds` over the whole channel and O(n²) offset
 paging of the bridge.
 

@@ -1,4 +1,4 @@
-// perf-weight: heavy — seeding 510 000 products with a main image each, then six passes over 1 500 000 addresses.
+// perf-weight: heavy — seeding 510 000 products with a main image each, then three passes over 1 500 000 addresses, 13 minutes in all.
 import { randomUUID } from 'node:crypto';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { setFlagsFromString } from 'node:v8';
