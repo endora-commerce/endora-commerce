@@ -7865,6 +7865,15 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/accessory-suggestions": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/branch-search": {
       "get": {
         "responses": {
@@ -7885,6 +7894,15 @@
     },
     "/api/v1/admin/quote-requests/custom-field-filters": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/line-catalog": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"
@@ -7995,6 +8013,15 @@
       }
     },
     "/api/v1/admin/quote-requests/{id}/history": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/line-catalog": {
       "get": {
         "responses": {
           "200": {
