@@ -168,6 +168,16 @@ dostają fakturę korygującą (`kind: correction`), jedną na sprawę. Korekta 
 według stawki VAT pozycji faktury, którą koryguje, i nigdy więcej niż to, co z faktury pozostało.
 Wymiana albo naprawa nie przenosi pieniędzy i nie powoduje korekty.
 
+Od wydania 0.117.0 (zgłoszenie #2819) ta korekta jest **obowiązkowa** po fakturze VAT wystawionej
+przez ten moduł (`origin: platform`): rozliczenie w module *Zwroty* nie może jej wyłączyć i odrzuca
+`createCorrectiveInvoice: false` z `422 VALIDATION_FAILED`, `details.code`
+`corrective_invoice_required` (art. 106j ust. 1 ustawy o VAT: wystawioną fakturę, której podstawa
+opodatkowania maleje, się koryguje). Fakturę zaimportowaną z ERP (`origin: erp_import`) koryguje
+się tam, gdzie ją wystawiono, więc tam pozostaje wybór operatora. Faktura VAT wystawiona przez ten
+moduł nigdy nie jest edytowana ani anulowana w miejscu: żadna trasa ani komenda nie zmienia jej
+pozycji, kwot ani numeru, gdy ma stan `ready`, a korekta jest jedynym sposobem zmiany jej wartości.
+Rekordy `invoiceReadPort` zawierają `origin`, więc moduł, który je czyta, odróżnia oba przypadki.
+
 **Zwrot** uznaje towary, które wróciły. Jego pozycja podaje zwrot i dzień jego rozliczenia w strefie
 czasowej sklepu (`returns.time_zone`), nigdy dzień przyjęcia towaru: *Zwrot towaru (zwrot RMA-… z dnia
 2026-12-11): produkt*, a gdy coś zatrzymano — opłatę i jej podstawę, brutto (zob. wyżej). Gdy pozycja

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { InvoiceRecord } from '@endora-commerce/contracts';
-import { createAwaitingFirstInvoiceReader, createFirstInvoiceIssuedReader } from './order-invoiced.js';
+import { createAwaitingFirstInvoiceReader, createVatInvoiceIssuerReader } from './order-invoiced.js';
 
 const of = (...kinds: Array<InvoiceRecord['kind']>): InvoiceRecord[] =>
-  kinds.map((kind, i) => ({ id: `inv-${i}`, kind }) as InvoiceRecord);
+  kinds.map((kind, i) => ({ id: `inv-${i}`, kind, origin: 'platform' }) as InvoiceRecord);
+/** A sale document imported from an ERP connector (feature 119). */
+const imported = (kind: InvoiceRecord['kind']): InvoiceRecord => ({ id: `erp-${kind}`, kind, origin: 'erp_import' }) as InvoiceRecord;
 
 /**
  * Review of #2756, point 5 — a complaint settled with money before the order's
@@ -34,25 +36,34 @@ describe('createAwaitingFirstInvoiceReader', () => {
 });
 
 /**
- * Issue #2787 (coordinator's ruling) — a refused parcel settled after the first
- * VAT invoice the platform issued must have its correction. With `invoices` off
- * nothing can say, so it is not mandatory and the operator's choice stands.
+ * Issues #2787, #2819 (owner's ruling, 2026-12-22) — once the platform issued
+ * the order's VAT invoice, every settlement that lowers its value must have its
+ * correction. A VAT invoice issued elsewhere — an ERP import, or anything while
+ * `invoices` is off, when nothing can say — leaves the operator's choice, and
+ * the correction is issued where that invoice was.
  */
-describe('createFirstInvoiceIssuedReader', () => {
-  it('answers false while the order has no VAT invoice, a proforma notwithstanding', async () => {
-    const read = createFirstInvoiceIssuedReader({ isPresent: () => true, invoices: { listForOrder: async () => of('proforma') } });
-    await expect(read('order-1')).resolves.toBe(false);
+describe('createVatInvoiceIssuerReader', () => {
+  it('answers null while the order has no VAT invoice, a proforma notwithstanding', async () => {
+    const read = createVatInvoiceIssuerReader({ isPresent: () => true, invoices: { listForOrder: async () => of('proforma') } });
+    await expect(read('order-1')).resolves.toBeNull();
   });
 
-  it('answers true once the platform issued the order\'s VAT invoice', async () => {
-    const read = createFirstInvoiceIssuedReader({ isPresent: () => true, invoices: { listForOrder: async () => of('proforma', 'invoice') } });
-    await expect(read('order-1')).resolves.toBe(true);
+  it('answers platform once the platform issued the order\'s VAT invoice', async () => {
+    const read = createVatInvoiceIssuerReader({ isPresent: () => true, invoices: { listForOrder: async () => of('proforma', 'invoice') } });
+    await expect(read('order-1')).resolves.toBe('platform');
   });
 
-  it('answers false, and never asks, while invoices is off', async () => {
+  it('answers elsewhere for a VAT invoice imported from an ERP, and platform when the platform issued one too', async () => {
+    const erpOnly = createVatInvoiceIssuerReader({ isPresent: () => true, invoices: { listForOrder: async () => [...of('proforma'), imported('invoice')] } });
+    await expect(erpOnly('order-1')).resolves.toBe('elsewhere');
+    const both = createVatInvoiceIssuerReader({ isPresent: () => true, invoices: { listForOrder: async () => [imported('invoice'), ...of('invoice')] } });
+    await expect(both('order-1')).resolves.toBe('platform');
+  });
+
+  it('answers elsewhere, and never asks, while invoices is off', async () => {
     const listForOrder = vi.fn(async () => of('invoice'));
-    const read = createFirstInvoiceIssuedReader({ isPresent: () => false, invoices: { listForOrder } });
-    await expect(read('order-1')).resolves.toBe(false);
+    const read = createVatInvoiceIssuerReader({ isPresent: () => false, invoices: { listForOrder } });
+    await expect(read('order-1')).resolves.toBe('elsewhere');
     expect(listForOrder).not.toHaveBeenCalled();
   });
 });
