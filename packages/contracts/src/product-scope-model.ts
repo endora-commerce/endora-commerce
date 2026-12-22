@@ -212,6 +212,12 @@ export type ProductFieldFamily = keyof typeof PRODUCT_FIELD_SCOPE_SETS;
 /**
  * A scoped field path: a family of {@link PRODUCT_FIELD_SCOPE_SETS} with its subject id, or
  * `attribute:<key>`.
+ *
+ * Spec 220 — `seo:robots` and `seo:canonical` are **not** members: `FieldPath` is read in the return
+ * types of `catalogBulkImportPort.exportScopedValues` and `catalogProductCommandPort.applyScopedValues`,
+ * where a new member widens the answer (`check:release-intent`, `contract-changed-without-deprecation`).
+ * Neither port carries a page directive — an integration cannot write `seo:*` — so nothing needs them;
+ * the save body and the scope sets name them by string.
  */
 export type FieldPath =
   | 'name'
@@ -223,7 +229,6 @@ export type FieldPath =
   | 'returnable'
   | 'urlKey'
   | `seo:${SeoProductMetaField}`
-  | `seo:${SeoProductDirectiveField}`
   | `attribute:${string}`
   | `gallery:${string}:altText`
   | `gallery:${string}:hidden`
