@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Download, Upload } from 'lucide-react';
-import type { ImportProfile } from '@endora-commerce/contracts';
+import type { BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
 import { ApiError, apiBaseUrl, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -23,6 +23,8 @@ import {
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { listProductProfiles } from '../components/import-profiles-api.js';
 import { ImportProfilesSection, type ImportProfilesSectionHandle } from '../components/ImportProfilesSection.js';
+import { ImportWarningsList, RefusedCellsTable, type RefusedCell } from '../components/ImportReportLists.js';
+import { importOutcome } from '../lib/import-report.js';
 import { ProductsImport, type ProductsImportProps } from '../components/ProductsImport.js';
 import { UrlRedirectsImport } from '../components/UrlRedirectsImport.js';
 
@@ -182,6 +184,19 @@ export default function ImportExportPage(): ReactNode {
   );
 }
 
+/**
+ * What a one-step import answers (`ImportReport` of the service): the count, the rows that rolled
+ * the file back, and — `specs/214-category-url-keys/` — the cells refused while the rest of their
+ * row applied and the run's warnings. Every list is optional but `errors`: an entity that has none
+ * of them leaves them out.
+ */
+interface OneStepImportReport {
+  imported: number;
+  errors: Array<{ rowNumber: number; reason: string }>;
+  fieldErrors?: RefusedCell[];
+  warnings?: BulkImportWarning[];
+}
+
 type ProfileLinks = Pick<
   ProductsImportProps,
   'profilesError' | 'onRetryProfiles' | 'onManageProfiles' | 'onCreateProfile'
@@ -205,10 +220,9 @@ function EntityCard({
   const status = useInlineStatus();
   const { show: showStatus, clear: clearStatus } = status;
   const [importMessage, setImportMessage] = useState<string | null>(null);
-  const [importErrors, setImportErrors] = useState<Array<{ rowNumber: number; reason: string }>>(
-    [],
-  );
+  const [report, setReport] = useState<OneStepImportReport | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const rowErrorsHeadingId = useId();
 
   const onFileChange = useCallback(
     async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -219,21 +233,32 @@ function EntityCard({
       setImporting(true);
       clearStatus();
       setImportMessage(null);
-      setImportErrors([]);
+      setReport(null);
       setImportError(null);
       try {
         const csv = await file.text();
-        const res = await apiClient.post<{
-          data: { imported: number; errors: Array<{ rowNumber: number; reason: string }> };
-        }>(`/api/v1/admin/import/${entity.name}`, csv, {
+        const res = await apiClient.post<{ data: OneStepImportReport }>(`/api/v1/admin/import/${entity.name}`, csv, {
           headers: { 'Content-Type': 'text/csv' },
         });
-        if (res.data.errors.length === 0) {
-          showStatus(t('imported', { count: res.data.imported }));
-        } else {
-          setImportMessage(t('rolledBack', { count: res.data.errors.length }));
-          setImportErrors(res.data.errors);
+        const data = res.data;
+        const warnings = data.warnings?.length ?? 0;
+        // Spec 214 — the sentence beside the trigger says which of the four outcomes this was; the
+        // lists below it say which rows.
+        switch (importOutcome(data)) {
+          case 'rolledBack':
+            setImportMessage(t('rolledBack', { count: data.errors.length }));
+            break;
+          case 'partial':
+            showStatus(t('importedPartial', { count: data.imported, refused: data.fieldErrors?.length ?? 0 }), 'warning');
+            break;
+          case 'empty':
+            showStatus(t('importedNone'), 'info');
+            break;
+          case 'imported':
+            showStatus(warnings > 0 ? t('importedWithWarnings', { count: data.imported, warnings }) : t('imported', { count: data.imported }));
+            break;
         }
+        setReport(data);
       } catch (err) {
         setImportError(err instanceof ApiError ? err.envelope.error.message : t('error.import'));
       } finally {
@@ -320,24 +345,32 @@ function EntityCard({
             <AlertDescription>{importMessage}</AlertDescription>
           </Alert>
         ) : null}
-        {importErrors.length > 0 ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('column.rowNumber')}</TableHead>
-                <TableHead>{t('column.reason')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {importErrors.map((err) => (
-                <TableRow key={`${err.rowNumber}-${err.reason}`}>
-                  <TableCell>{err.rowNumber}</TableCell>
-                  <TableCell>{err.reason}</TableCell>
+        {report !== null && report.errors.length > 0 ? (
+          <div className="space-y-1">
+            <h3 id={rowErrorsHeadingId} className="text-sm font-semibold">
+              {t('report.rowErrors.title')}
+            </h3>
+            <Table aria-labelledby={rowErrorsHeadingId}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('column.rowNumber')}</TableHead>
+                  <TableHead>{t('column.reason')}</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {report.errors.map((err, position) => (
+                  // A row can repeat a reason; the list is never reordered, so its position is a stable key.
+                  <TableRow key={position}>
+                    <TableCell className="tabular-nums">{err.rowNumber}</TableCell>
+                    <TableCell>{err.reason}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         ) : null}
+        {report !== null ? <RefusedCellsTable fieldErrors={report.fieldErrors ?? []} /> : null}
+        {report !== null ? <ImportWarningsList warnings={report.warnings ?? []} /> : null}
       </CardContent>
     </Card>
   );
