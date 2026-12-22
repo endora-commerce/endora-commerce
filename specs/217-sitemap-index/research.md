@@ -725,11 +725,11 @@ process; 500 000 products with an image each, in three languages, and a second c
 | Storage | 968 MB of XML in a 28 MB table, 57 MB during a rebuild |
 
 Memory is what the build holds, read after a forced collection each second. Without one the process
-itself grew by 1.7 GB on that machine: garbage V8 had no reason to collect under its default heap
-limit, which a deployment bounds with `--max-old-space-size`. The seeded addresses differ only in a
-number, so real data compresses less than the storage figure shows. The first run answered the index
-in 139 ms at the 95th percentile, because a file was rendered in one synchronous step; it is now
-rendered in slices.
+grew by 1.7 GB under Node's default heap limit on that machine, and by 385 MB under
+`--max-old-space-size=1024`, where the build took 182 s: the difference is garbage V8 had no reason to
+collect. The seeded addresses differ only in a number, so real data compresses less than the storage
+figure shows. The first run answered the index in 139 ms at the 95th percentile, because a file was
+rendered in one synchronous step; it is now rendered in slices.
 
 **Rationale**: removes today's O(n) id sets, `findByIds` over the whole channel and O(n²) offset
 paging of the bridge.

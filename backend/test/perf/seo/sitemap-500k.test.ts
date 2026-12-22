@@ -21,6 +21,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  *   PERF_SITEMAP_OTHER     — channel B's (default 10 000)
  *   PERF_SITEMAP_BUDGET_MS — wall-clock budget of a full build (default 600 000)
  *   PERF_SITEMAP_LIVE_MB   — peak growth of live memory during a build (default 256)
+ *   PERF_SITEMAP_COLLECT   — 'false': no forced collection, to try a build under a given heap limit
+ *     (`NODE_OPTIONS=--max-old-space-size=…`); the live figure is then the raw one
  *
  * Memory is what a build holds on to, measured after a forced collection each second, as
  * `product_feeds`' benchmark does. The growth of the process is printed beside it and not asserted:
@@ -30,6 +32,7 @@ const PRODUCTS = Number(process.env['PERF_SITEMAP_PRODUCTS'] ?? '500000');
 const OTHER = Number(process.env['PERF_SITEMAP_OTHER'] ?? '10000');
 const BUDGET_MS = Number(process.env['PERF_SITEMAP_BUDGET_MS'] ?? String(10 * 60_000));
 const LIVE_MB = Number(process.env['PERF_SITEMAP_LIVE_MB'] ?? '256');
+const COLLECT = process.env['PERF_SITEMAP_COLLECT'] !== 'false';
 const VISIBLE_MS = 2 * 60_000;
 const MANIFEST = '/api/v1/storefront/seo/sitemap';
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -87,7 +90,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
     setFlagsFromString('--expose-gc');
     const collect = runInNewContext('gc') as () => void;
     const live = () => {
-      collect();
+      if (COLLECT) collect();
       const { heapUsed, external } = process.memoryUsage();
       return heapUsed + external;
     };
@@ -166,7 +169,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
     );
     const [disk] = await sql<{ bytes: string }>(`select pg_total_relation_size('sitemap_file') as bytes`);
     report(
-      `first build ${(ms / 1000).toFixed(1)}s, live memory +${liveMb.toFixed(0)}MB, process +${rssMb.toFixed(0)}MB, ${size!.files} files, ${size!.urls} addresses, ` +
+      `first build ${(ms / 1000).toFixed(1)}s, ${COLLECT ? 'live' : 'heap'} memory +${liveMb.toFixed(0)}MB, process +${rssMb.toFixed(0)}MB, ${size!.files} files, ${size!.urls} addresses, ` +
         `${(Number(size!.raw) / MB).toFixed(0)}MB of XML, largest file ${(size!.max_bytes / MB).toFixed(1)}MB, table ${(Number(disk!.bytes) / MB).toFixed(0)}MB`,
     );
     expect(size!.max_urls).toBeLessThanOrEqual(50_000);
@@ -186,7 +189,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
     expect(seen.subarray(1).every((bits) => bits === 0b111), 'every product in every language').toBe(true);
     expect(Number(size!.urls)).toBe(PRODUCTS * 3);
     expect(ms).toBeLessThan(BUDGET_MS);
-    expect(liveMb).toBeLessThan(LIVE_MB);
+    if (COLLECT) expect(liveMb).toBeLessThan(LIVE_MB);
   }, 20 * 60_000);
 
   it('shows one change within two minutes, writing one file (SC-003)', async () => {
