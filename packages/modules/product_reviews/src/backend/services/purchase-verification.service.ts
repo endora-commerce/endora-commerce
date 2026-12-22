@@ -1,4 +1,10 @@
-import type { OrderReadPort, ReturnRefundReadPort } from '@endora-commerce/contracts';
+import {
+  ORDER_STATUS_CANCELLED,
+  type OrderProductPurchase,
+  type OrderReadPort,
+  type OrderRecord,
+  type ReturnRefundReadPort,
+} from '@endora-commerce/contracts';
 
 /**
  * The verified-purchase rule (`specs/215-product-reviews/` FR-012, research R-5,
@@ -20,7 +26,9 @@ import type { OrderReadPort, ReturnRefundReadPort } from '@endora-commerce/contr
  *
  * **Called in the author's own customer context.** `orders` pins the read to the customer's
  * Organization under any other scope, so at writing it is the request's context (the coordinator
- * ruling of 2026-12-22; contracts/ports-and-events.md §1).
+ * ruling of 2026-12-22; contracts/ports-and-events.md §1). A re-check has no such request; which organisation it asks for, and when it
+ * reads one stored order alone ({@link PurchaseVerificationService.verifyStoredOrder}), is
+ * `reverification.service.ts`'s to decide.
  *
  * `returns` is a `degrades-without` edge: while it is absent the port is never resolved, nothing
  * counts as returned, and the answer says so (`returnsChecked: false`) so the maintenance run checks
@@ -44,41 +52,80 @@ export interface PurchaseVerificationAuthor {
 
 export interface PurchaseVerificationDeps {
   /** `orderReadPort`, resolved per call. */
-  readonly orders: () => Pick<OrderReadPort, 'listPurchasesOfProductForCustomer'>;
+  readonly orders: () => Pick<OrderReadPort, 'listPurchasesOfProductForCustomer' | 'listItems'>;
   /** Whether `returns` is effectively present, asked before its port is resolved. */
   readonly returnsPresent: () => boolean;
   /** `returnRefundReadPort`, resolved per call and only while `returns` is present. */
   readonly returns: () => Pick<ReturnRefundReadPort, 'listReturnedQuantities' | 'listPriceReductions'>;
 }
 
+export interface VerifyOptions {
+  /** Answered before the newest one while it still counts, so a good badge does not move. */
+  readonly prefer?: string | null;
+  /** Only this order may answer. */
+  readonly only?: string;
+}
+
 export class PurchaseVerificationService {
   constructor(private readonly deps: PurchaseVerificationDeps) {}
 
-  async verify(author: PurchaseVerificationAuthor, productId: string, cutOff: Date): Promise<PurchaseVerification> {
-    const candidates = await this.deps
+  /** Whether `returns` can be asked now. */
+  returnsPresent(): boolean {
+    return this.deps.returnsPresent();
+  }
+
+  async verify(
+    author: PurchaseVerificationAuthor,
+    productId: string,
+    cutOff: Date,
+    options: VerifyOptions = {},
+  ): Promise<PurchaseVerification> {
+    const found = await this.deps
       .orders()
       .listPurchasesOfProductForCustomer(
         { customerAccountId: author.customerAccountId, organizationId: author.organizationId },
         productId,
         { placedAtOrBefore: cutOff, limit: PURCHASE_CANDIDATE_LIMIT, includeRefunded: true },
       );
+    const candidates =
+      options.only === undefined
+        ? [...found.filter((order) => order.orderId === options.prefer), ...found.filter((order) => order.orderId !== options.prefer)]
+        : found.filter((order) => order.orderId === options.only);
     const returnsChecked = this.deps.returnsPresent();
     for (const candidate of candidates) {
-      if (candidate.refunded && !returnsChecked) continue;
-      const returned = new Map<string, number>();
-      if (returnsChecked) {
-        for (const row of await this.deps.returns().listReturnedQuantities(candidate.orderId)) {
-          returned.set(row.orderItemId, (returned.get(row.orderItemId) ?? 0) + row.quantity);
-        }
+      if ((await this.#counts(candidate, returnsChecked)) === true) {
+        return { verified: true, verifiedOrderId: candidate.orderId, returnsChecked };
       }
-      let kept = candidate.lines.filter((line) => line.quantity > (returned.get(line.orderItemId) ?? 0));
-      if (candidate.refunded && kept.length > 0) {
-        const complaints = await this.deps.returns().listPriceReductions(candidate.orderId);
-        const compensated = new Set(complaints.map((row) => row.orderItemId));
-        kept = kept.filter((line) => compensated.has(line.orderItemId));
-      }
-      if (kept.length > 0) return { verified: true, verifiedOrderId: candidate.orderId, returnsChecked };
     }
     return { verified: false, verifiedOrderId: null, returnsChecked };
+  }
+
+  /**
+   * One order, already read, by the same terms: `null` when it was refunded and `returns` cannot say
+   * whether a complaint explains it. It answers nothing about who may read the order.
+   */
+  async verifyStoredOrder(order: OrderRecord, productId: string, cutOff: Date, returnsChecked: boolean): Promise<boolean | null> {
+    const refunded = order.paymentStatus === 'refunded';
+    if (order.status === ORDER_STATUS_CANCELLED || order.placedAt > cutOff) return false;
+    if (order.paymentStatus !== 'paid' && order.paymentStatus !== 'deferred' && !refunded) return false;
+    const lines = (await this.deps.orders().listItems(order.id))
+      .filter((item) => item.productId === productId)
+      .map((item) => ({ orderItemId: item.id, quantity: item.quantity }));
+    if (lines.length === 0) return false;
+    return this.#counts({ orderId: order.id, placedAt: order.placedAt, refunded, lines }, returnsChecked);
+  }
+
+  /** Whether a unit of the product was kept; `null` when only `returns` could tell and it is absent. */
+  async #counts(order: OrderProductPurchase, returnsChecked: boolean): Promise<boolean | null> {
+    if (!returnsChecked) return order.refunded ? null : true;
+    const returned = new Map<string, number>();
+    for (const row of await this.deps.returns().listReturnedQuantities(order.orderId)) {
+      returned.set(row.orderItemId, (returned.get(row.orderItemId) ?? 0) + row.quantity);
+    }
+    const kept = order.lines.filter((line) => line.quantity > (returned.get(line.orderItemId) ?? 0));
+    if (!order.refunded || kept.length === 0) return kept.length > 0;
+    const complaints = await this.deps.returns().listPriceReductions(order.orderId);
+    const compensated = new Set(complaints.map((row) => row.orderItemId));
+    return kept.some((line) => compensated.has(line.orderItemId));
   }
 }

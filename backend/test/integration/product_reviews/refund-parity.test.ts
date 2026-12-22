@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ReceivePaymentPort } from '@endora-commerce/contracts';
+import type { ReverifyRequest } from '../../../../packages/modules/product_reviews/src/backend/services/reverification.service.js';
+import {
+  runReverifyJob,
+  type ProductReviewsMaintenanceJobDeps,
+} from '../../../../packages/modules/product_reviews/src/backend/workers/product-reviews-maintenance.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { Order, Payment } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
-import { PR_CHANNEL_A, clearProductReviews, resetReviewSettings } from '../../helpers/seed-product-reviews.js';
+import { PR_CHANNEL_A, clearProductReviews, readRows, resetReviewSettings } from '../../helpers/seed-product-reviews.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
 import {
   ADMIN_COOKIE,
   CUSTOMER_COOKIE,
@@ -27,17 +33,32 @@ const PAID = 100;
 
 describe('product_reviews — the mark after money went back, by payment method', () => {
   let h: BackendServerHandle;
+  /** What the module's own subscribers asked for, from the real events; the harness runs no worker. */
+  const asked: ReverifyRequest[] = [];
+  /** What happens while the gateway makes the refund, before the settlement is recorded. */
+  let duringRefund: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
-    h = await setupBackendServer();
+    h = await setupBackendServer({
+      moduleOverrides: {
+        productReviewsReverifyProducer: {
+          enqueue: async (request: ReverifyRequest) => asked.push(request) > 0,
+          close: async () => undefined,
+        },
+      },
+    });
     await resetReturnGraph(h.em());
     gatewayRefundRegistryOf(h.container).register(
-      { adapterKey: ADAPTER, refund: async () => ({ state: 'issued', externalReference: `re_${randomUUID()}` }) },
+      { adapterKey: ADAPTER, refund: async () => {
+          await duringRefund?.();
+          return { state: 'issued', externalReference: `re_${randomUUID()}` };
+        } },
       'payments',
     );
   }, 120_000);
 
   afterEach(async () => {
+    duringRefund = undefined;
     await clearProductReviews(h);
     await resetReviewSettings(h);
   });
@@ -192,5 +213,91 @@ describe('product_reviews — the mark after money went back, by payment method'
       await clearProductReviews(h);
       await retire(order);
     }
+  });
+
+  /**
+   * FR-019 — the same, for a review written before the money went back. The gateway may report the
+   * refund while the settlement is still being recorded, so the badge drops and the settlement gives it back.
+   */
+  describe('a review that already has the mark', () => {
+    /** Runs what the events since the last call asked for, as the worker would; each `times` times. */
+    async function work(times = 1): Promise<string[]> {
+      // The subscribers of an event are awaited by nobody here.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const requests = asked.splice(0);
+      const deps = h.container.resolve<ProductReviewsMaintenanceJobDeps>('productReviewsMaintenanceDeps');
+      for (const request of requests) {
+        for (let run = 0; run < times; run += 1) await runWithoutTenantContext(() => runReverifyJob(deps, request));
+      }
+      return requests.map((request) => request.trigger);
+    }
+    const stored = async () =>
+      (
+        await readRows<{ verified: boolean; verified_order_id: string | null; version: number }>(
+          h,
+          `select "verified", "verified_order_id", "version" from "product_reviews"`,
+        )
+      )[0]!;
+
+    async function reviewed(order: Paid): Promise<void> {
+      expect(await verificationOfNewReview()).toBe('order');
+      expect(await stored()).toMatchObject({ verified: true, verified_order_id: order.orderId });
+      asked.length = 0;
+    }
+
+    it('settled first, reported second: the mark stays, each event delivered twice', async () => {
+      const order = await paidOrder('gateway');
+      await reviewed(order);
+      await settle(order, 'complaint', 2, PAID);
+      expect(await work(2)).toContain('settlement');
+      await reportFullRefund(order);
+      expect(await work(2)).toContain('revoke');
+      expect(await stored()).toEqual({ verified: true, verified_order_id: order.orderId, version: 1 });
+      await retire(order);
+    });
+
+    it('reported first, settled second: the mark drops and comes back, each event delivered twice', async () => {
+      const order = await paidOrder('gateway');
+      await reviewed(order);
+      duringRefund = async () => {
+        await reportFullRefund(order);
+        expect(await work(2)).toContain('revoke');
+        expect(await stored()).toEqual({ verified: false, verified_order_id: order.orderId, version: 2 });
+      };
+      await settle(order, 'complaint', 2, PAID);
+      expect(await work(2)).toContain('settlement');
+      expect(await stored()).toEqual({ verified: true, verified_order_id: order.orderId, version: 3 });
+      await retire(order);
+    });
+
+    it('an author erased between the two: the settlement writes nothing', async () => {
+      const order = await paidOrder('gateway');
+      await reviewed(order);
+      duringRefund = async () => {
+        await reportFullRefund(order);
+        await work();
+        // What the erasure leaves; the erasure itself is `reverification.test.ts`'s and `erasure.test.ts`'s.
+        await readRows(
+          h,
+          `update "product_reviews" set "customer_account_id" = null, "organization_id" = null, "display_name" = null, "verified_order_id" = null`,
+        );
+      };
+      await settle(order, 'complaint', 2, PAID);
+      await work();
+      expect(await stored()).toEqual({ verified: false, verified_order_id: null, version: 2 });
+      await retire(order);
+    });
+
+    it('every unit returned drops the mark, and a second settlement does not bring it back', async () => {
+      const order = await paidOrder('bank_transfer');
+      await reviewed(order);
+      await settle(order, 'return', 1, 50);
+      await work();
+      expect((await stored()).verified).toBe(true);
+      await settle(order, 'return', 1, 50);
+      await work(2);
+      expect(await stored()).toEqual({ verified: false, verified_order_id: order.orderId, version: 2 });
+      await retire(order);
+    });
   });
 });

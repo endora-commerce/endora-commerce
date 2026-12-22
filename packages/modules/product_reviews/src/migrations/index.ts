@@ -6,7 +6,8 @@
  */
 
 import { Migration20261222T144536ProductReviewsInit } from './20261222T144536_product_reviews_init.js';
+import { Migration20261222T235500ProductReviewsKeptOrder } from './20261222T235500_product_reviews_kept_order.js';
 
-export const migrations = [Migration20261222T144536ProductReviewsInit];
+export const migrations = [Migration20261222T144536ProductReviewsInit, Migration20261222T235500ProductReviewsKeptOrder];
 
-export { Migration20261222T144536ProductReviewsInit };
+export { Migration20261222T144536ProductReviewsInit, Migration20261222T235500ProductReviewsKeptOrder };
