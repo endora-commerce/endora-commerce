@@ -49,9 +49,11 @@ phase. Phase 12 starts after both.
 - [x] T001 [Q] Re-check drift: `git fetch`, then look for changes on `origin/master` since `eecfc594df` in
   the files of plan.md *Source Code*; check that spec id 219 is still free. Note differences in
   research.md. Re-run the status search of R-02 and add any new reader to its table.
-- [ ] T002 [Q] **Merge gate (Q-A, decided).** A separate pull request marks `QuoteRequestStatus` and `RfqStatus` in
+- [x] T002 [Q] **Merge gate (Q-A, decided).** A separate pull request marks `QuoteRequestStatus` and `RfqStatus` in
   `CT/quote-requests.ts` with the `@extensible` text of research R-01 (frozen once released), plus a changeset. This
   feature may be built now and **must not merge** before the tag that carries the marker. (FR-041)
+  *Done:* the marker shipped in `v0.116.0` (2026-12-20); `check:release-intent -- --since v0.116.0` counts the new
+  member as an extension of the `@extensible` status (`extended=10`, `changed=0`, 0 violations).
 - [x] T003 [Q] Failing tests in `CT/quote-requests.test.ts`, `CT/orders.test.ts`, `CT/crm.test.ts`:
   `Superseded` parses and is not in `OPEN_QUOTE_REQUEST_STATUSES`; the create, share, choice and derivation
   draft shapes of contracts/admin-api.md and `RelatedQuote`, with a choice but no base refused and unknown keys
