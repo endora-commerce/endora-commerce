@@ -1725,6 +1725,11 @@ export const ERROR_CODES = {
    * saved is larger than `CRAWLER_TEXT_MAX_BYTES`; `details.maxBytes` names the limit.
    */
   SEO_CRAWLER_TEXT_TOO_LARGE: 'SEO_CRAWLER_TEXT_TOO_LARGE',
+  /**
+   * 422 — a canonical override cannot be saved (`specs/220-page-robots-canonical/`
+   * `contracts/directives-api.md` §2); `details.reason` (`seoCanonicalInvalidDetailsSchema`) says why.
+   */
+  SEO_CANONICAL_INVALID: 'SEO_CANONICAL_INVALID',
   /** The sales channel's sitemap was never built; a build has been asked for (spec 217). */
   SITEMAP_NOT_BUILT: 'SITEMAP_NOT_BUILT',
 

@@ -81,6 +81,17 @@ export const ogImageUrlSchema = z
     { message: 'an http(s) URL or a path starting with a single /' },
   );
 
+/**
+ * `specs/220-page-robots-canonical/` — a page's robots directive, in the four *Default robots*
+ * spellings; stored as written and interpreted only in
+ * `packages/modules/seo/src/backend/services/robots-policy.ts`. Also exported from
+ * `seo-page-directives.ts`.
+ */
+export const SEO_PAGE_ROBOTS_TOKENS = ['INDEX, FOLLOW', 'NOINDEX, FOLLOW', 'INDEX, NOFOLLOW', 'NOINDEX, NOFOLLOW'] as const;
+export const seoPageRobotsTokenSchema = z.enum(SEO_PAGE_ROBOTS_TOKENS);
+/** A page's robots directive; `null` where it is stored means inherit. */
+export type SeoPageRobotsToken = z.infer<typeof seoPageRobotsTokenSchema>;
+
 export const upsertSeoMetaOverrideRequestSchema = z.object({
   /** Optional since feature 163 — see {@link seoMetaScopeQuerySchema} for the addressing rule. */
   locale: z.string().min(2).max(10).optional(),
@@ -91,6 +102,14 @@ export const upsertSeoMetaOverrideRequestSchema = z.object({
   ogTitle: z.string().min(1).max(160).nullable().optional(),
   ogDescription: z.string().min(1).max(400).nullable().optional(),
   ogImageUrl: ogImageUrlSchema.nullable().optional(),
+  /** Feature 220 — the page's robots directive; `null` = inherit. */
+  robots: seoPageRobotsTokenSchema.nullable().optional(),
+  /**
+   * Feature 220 — the canonical override cell (`self`, `<entityType>:<uuid>` or a storefront path;
+   * `parseSeoCanonicalOverride`); `null` = inherit. Parsed by the route, which refuses a bad cell
+   * with `422 SEO_CANONICAL_INVALID` and its reason.
+   */
+  canonical: z.string().nullable().optional(),
 });
 export type UpsertSeoMetaOverrideRequest = z.infer<typeof upsertSeoMetaOverrideRequestSchema>;
 
