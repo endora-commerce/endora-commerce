@@ -1,6 +1,8 @@
 import {
+  categoryUrlKeyShadowsRedirectDetailsSchema,
   categoryUrlKeysResponseSchema,
   type CategoryChannelUrlKeyWrite,
+  type CategoryUrlKeyShadowsRedirectDetails,
   type CategoryUrlKeyConflict,
   type CategoryUrlKeysResponse,
   type ScopedWriteOp,
@@ -67,8 +69,8 @@ export function channelUrlKeysOf(staged: StagedUrlKeys): CategoryChannelUrlKeyWr
 /**
  * The one body builder of the panel's create and update requests: the form's own fields, then
  * the staged keys as `channelUrlKeys` and — ruling OQ-4a — the keys whose redirect-rule shadowing
- * the operator confirmed. The confirmation dialog that fills `confirmRedirectShadows` comes with
- * T063–T067; until then no caller passes it.
+ * the operator confirmed, which the editor's confirmation fills after a
+ * `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` ({@link redirectShadowsOf}).
  */
 export function categoryWriteBody(
   base: Record<string, unknown>,
@@ -107,4 +109,21 @@ export function urlKeyFieldErrors(err: unknown, t: Translate): Record<string, st
     out[scopeId] = out[scopeId] === undefined || out[scopeId] === message ? message : `${out[scopeId]} ${message}`;
   }
   return out;
+}
+
+/** One address of a `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`: where a URL redirects rule starts. */
+export type RedirectShadow = CategoryUrlKeyShadowsRedirectDetails['shadows'][number];
+
+/**
+ * Ruling OQ-4a (`contracts/admin-api.md` §3) — the addresses of a `409
+ * CATEGORY_URL_KEY_SHADOWS_REDIRECT`, each with the rule that starts there and whether it applies
+ * always or only when no page is found. `null` for any other answer, and for details that are not
+ * the documented shape (the panel then says the server's message).
+ */
+export function redirectShadowsOf(err: unknown): RedirectShadow[] | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const error = err.envelope.error as { code: string; details?: unknown };
+  if (error.code !== 'CATEGORY_URL_KEY_SHADOWS_REDIRECT') return null;
+  const parsed = categoryUrlKeyShadowsRedirectDetailsSchema.safeParse(error.details);
+  return parsed.success && parsed.data.shadows.length > 0 ? parsed.data.shadows : null;
 }

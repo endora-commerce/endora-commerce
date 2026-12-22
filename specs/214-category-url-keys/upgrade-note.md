@@ -10,11 +10,9 @@ Before pasting:
 
 - **The anchors assume `0.117.0`** (`{#after-0-117-0-…}`). On another release page, replace
   `0-117-0` in every anchor and in-page link of both sections.
-- **Resolve `TODO(T067)`.** The redirect-shadow confirmation (T063–T067) is not merged yet. Each
-  `TODO(T067)` line marks where its sentences go — the operator's confirmation, the API client's
-  `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` and `confirmRedirectShadows`, the categories file's
-  `url_key_shadows_redirect` warning. Write them once T067 is merged, or delete the lines if the
-  release ships without it, and leave no `TODO` on the page.
+- **The redirect-shadow confirmation (T063–T067) is written in.** If the release ships without it,
+  delete its two bullets in each language (*A new key at a redirect rule's address asks first* and
+  *`409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`*).
 - Placeholders such as `<parent slug>` stay inside backticks: outside them MDX reads them as tags.
 
 ---
@@ -133,8 +131,12 @@ slugs stay renamed and `category_upgrade_slug_renames` is kept.
   automatic rule from the old address to the category. While URL redirects is off, an old key answers
   not found, and switching it on later does not add rules for the changes made meanwhile. The
   former spellings of the upgrade are the exception: catalog answers them itself.
-- TODO(T067): the confirmation the editor asks for when a new key's address is the source of a URL
-  redirects rule.
+- **A new key at a redirect rule's address asks first.** While URL redirects is on, a category save
+  whose new key gives the category an address where an enabled redirect rule starts shows a
+  confirmation listing each address and what happens to its rule: a rule that redirects only when no
+  page is found stops applying there, a rule that always redirects keeps visitors from the category
+  there. *Cancel* saves nothing; *Save anyway* saves. A categories file and `setUrlKeys` write such a
+  key and report a warning.
 - **The categories file carries the keys.** Its export starts with an `id` column and adds one
   `urlKey@<channel code>` column per sales channel and one `urlKey@<channel code>/<language>` column
   per language the channel offers. On import, a row with an `id` is matched by it, so its `slug`
@@ -188,8 +190,12 @@ slugs stay renamed and `category_upgrade_slug_renames` is kept.
   write waited 5 seconds for another save of the same category or key; nothing was written, retry it
   in a moment; on the import route the whole file was refused). Each carries a sentence in English
   and Polish.
-- TODO(T067): `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, `confirmRedirectShadows`, and the categories
-  import's `url_key_shadows_redirect` warning.
+- **`409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`** answers an admin `POST` or `PATCH` whose new key's
+  address is where an enabled URL redirects rule starts, while that module is on; nothing is written,
+  and `details.shadows[]` lists `{ channelId, languageCode, key, path, ruleId, applies }`. Send the
+  same request with the keys in `confirmRedirectShadows` to save it. `setUrlKeys` outcomes carry
+  `warnings: [{ kind: "shadows_redirect", ruleId, applies }]`, and a categories import's report
+  carries `warnings` entries `{ kind: "url_key_shadows_redirect", index, column, key, ruleIds }`.
 - **A tool that reads the categories export by position** must read it by header: `id` comes first,
   and key columns follow the existing ones.
 
@@ -360,8 +366,12 @@ slugi pozostają zmienione, a `category_upgrade_slug_renames` zostaje zachowana.
   wyłączone, stary klucz odpowiada „nie znaleziono”, a ich późniejsze włączenie nie dodaje reguł dla
   zmian wprowadzonych w tym czasie. Wyjątkiem są dawne zapisy z aktualizacji: na nie odpowiada sam
   moduł `catalog`.
-- TODO(T067): potwierdzenie, o które prosi edytor, gdy adres nowego klucza jest źródłem reguły
-  Przekierowań URL.
+- **Nowy klucz pod adresem reguły przekierowania najpierw pyta.** Gdy Przekierowania URL są
+  włączone, zapis kategorii, którego nowy klucz nadaje jej adres, pod którym zaczyna się włączona
+  reguła przekierowania, pokazuje potwierdzenie z każdym adresem i tym, co stanie się z jego regułą:
+  reguła przekierowująca tylko, gdy strona nie zostanie znaleziona, przestaje tam działać, a reguła
+  przekierowująca zawsze nie pozwala tam trafić do kategorii. *Anuluj* niczego nie zapisuje; *Zapisz
+  mimo to* zapisuje. Plik kategorii i `setUrlKeys` zapisują taki klucz i zgłaszają ostrzeżenie.
 - **Plik kategorii zawiera klucze.** Eksport zaczyna się od kolumny `id` i dodaje jedną kolumnę
   `urlKey@<kod kanału>` na każdy kanał sprzedaży oraz jedną kolumnę `urlKey@<kod kanału>/<język>` na
   każdy język oferowany przez kanał. Przy imporcie wiersz z `id` jest dopasowywany po nim, więc jego
@@ -417,8 +427,13 @@ slugi pozostają zmienione, a `category_upgrade_slug_renames` zostaje zachowana.
   (zapis klucza czekał 5 sekund na inny zapis tej samej kategorii albo klucza; nic nie zostało
   zapisane, ponów go za chwilę; w punkcie końcowym importu odrzucony został cały plik). Każdy ma
   komunikat po angielsku i po polsku.
-- TODO(T067): `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, `confirmRedirectShadows` i ostrzeżenie
-  `url_key_shadows_redirect` importu kategorii.
+- **`409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`** odpowiada na `POST` lub `PATCH` panelu, którego nowy
+  klucz ma adres, pod którym zaczyna się włączona reguła Przekierowań URL, gdy ten moduł jest
+  włączony; nic nie zostaje zapisane, a `details.shadows[]` wymienia
+  `{ channelId, languageCode, key, path, ruleId, applies }`. Aby zapisać, wyślij to samo żądanie z
+  kluczami w `confirmRedirectShadows`. Wyniki `setUrlKeys` zawierają
+  `warnings: [{ kind: "shadows_redirect", ruleId, applies }]`, a raport importu kategorii — wpisy
+  `warnings` `{ kind: "url_key_shadows_redirect", index, column, key, ruleIds }`.
 - **Narzędzie, które czyta eksport kategorii według pozycji kolumn**, musi czytać go według nagłówków:
   `id` jest pierwsze, a kolumny kluczy następują po dotychczasowych.
 

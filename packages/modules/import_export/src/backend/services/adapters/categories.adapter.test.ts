@@ -160,6 +160,13 @@ describe('214 T045 — the categories import reads the URL-key columns', () => {
     expect(report.fieldErrors).toEqual([{ rowNumber: 2, column: 'urlKey', code: ERROR_CODES.CATEGORY_SLUG_TAKEN }]);
   });
 
+  it('names the urlKey column, not slug, in a redirect-shadow warning of an aliased file (214 T066)', async () => {
+    const warning = { kind: 'url_key_shadows_redirect' as const, index: 0, column: 'slug', key: 'tools', ruleIds: ['r-1'] };
+    const r = rig({ report: () => ({ imported: 1, errors: [], warnings: [warning] }) });
+    const report = await service(r).importFromCsv('categories', csv('urlKey,parent_slug,sort_order,name_en', 'tools,,1,Tools'));
+    expect(report.warnings).toEqual([{ ...warning, column: 'urlKey' }]);
+  });
+
   it.each([
     ['an unknown channel code', 'urlKey@nowhere'],
     ['a language the channel does not offer', 'urlKey@web/de-DE'],

@@ -25,7 +25,9 @@ import { CategoryUrlKeysSection } from '../components/CategoryUrlKeysSection.js'
 import {
   GLOBAL_URL_KEY_SCOPE,
   categoryWriteBody,
+  redirectShadowsOf,
   urlKeyFieldErrors,
+  type RedirectShadow,
   type StagedUrlKeys,
 } from '../lib/category-url-keys.js';
 import { contentLanguageFallback } from '../components/ContentLanguageNotes.js';
@@ -264,6 +266,38 @@ function CategoriesTreeScreen({
     [categories],
   );
 
+  /**
+   * Ruling OQ-4a (`contracts/admin-api.md` §3) — sends a category write; a `409
+   * CATEGORY_URL_KEY_SHADOWS_REDIRECT` asks the operator first, in the kit's confirmation, naming
+   * each address and whether its URL redirects rule applies always or only when no page is found.
+   * Confirmed, the same request goes again with those keys in `confirmRedirectShadows`; cancelled,
+   * nothing is written and this answers `false`. Any other refusal is thrown as it came.
+   */
+  const sendConfirmingShadows = useCallback(
+    async (send: (confirmed: readonly string[]) => Promise<unknown>): Promise<boolean> => {
+      let confirmed: string[] = [];
+      for (;;) {
+        try {
+          await send(confirmed);
+          return true;
+        } catch (err) {
+          const shadows = redirectShadowsOf(err);
+          // A refusal naming only keys already confirmed is not asked twice.
+          if (shadows === null || shadows.every((shadow) => confirmed.includes(shadow.key))) throw err;
+          const yes = await confirm({
+            title: t('categories.urlKeys.shadows.title'),
+            message: <RedirectShadowList shadows={shadows} />,
+            confirmLabel: t('categories.urlKeys.shadows.confirm'),
+            cancelLabel: t('categories.urlKeys.shadows.cancel'),
+          });
+          if (!yes) return false;
+          confirmed = [...new Set([...confirmed, ...shadows.map((shadow) => shadow.key)])];
+        }
+      }
+    },
+    [confirm, t],
+  );
+
   const handleCreate = useCallback(
     async (input: {
       parentCategoryId: string | null;
@@ -279,17 +313,24 @@ function CategoriesTreeScreen({
         const name = Object.fromEntries(Object.entries(input.names).filter(([, value]) => value !== ''));
         // Feature 214 — the create form keeps the Global key only (architect ruling, 2026-12-20):
         // per-channel keys are edited once the category exists, so no `channelUrlKeys` here.
-        await apiClient.post<{ data: AdminCategory }>(
-          '/api/v1/admin/catalog/categories',
-          categoryWriteBody({
-            parentCategoryId: input.parentCategoryId,
-            slug: input.slug,
-            name,
-            ...(input.customFieldValues && Object.keys(input.customFieldValues).length > 0
-              ? { customFieldValues: input.customFieldValues }
-              : {}),
-          }),
+        const created = await sendConfirmingShadows((confirmRedirectShadows) =>
+          apiClient.post<{ data: AdminCategory }>(
+            '/api/v1/admin/catalog/categories',
+            categoryWriteBody(
+              {
+                parentCategoryId: input.parentCategoryId,
+                slug: input.slug,
+                name,
+                ...(input.customFieldValues && Object.keys(input.customFieldValues).length > 0
+                  ? { customFieldValues: input.customFieldValues }
+                  : {}),
+              },
+              { confirmRedirectShadows },
+            ),
+          ),
         );
+        // Cancelled at the redirect question: nothing was created, and the form stays as it is.
+        if (!created) return;
         showStatus(t('categories.success.create'));
         setCreateUnderId(null);
         setCreateDirty(false);
@@ -300,7 +341,7 @@ function CategoriesTreeScreen({
         setError(err instanceof ApiError ? err.envelope.error.message : t('categories.error.create'));
       }
     },
-    [refresh, t, showStatus, clearStatus],
+    [refresh, t, showStatus, clearStatus, sendConfirmingShadows],
   );
 
   /**
@@ -309,9 +350,9 @@ function CategoriesTreeScreen({
    * said before (the field it names, the screen's error) and rethrown, so the session writes no
    * panel after it (FR-015). A taken key is also said under its cell (FR-021).
    *
-   * The body goes through `categoryWriteBody`, which takes the confirmed redirect shadows of ruling
-   * OQ-4a as well: the confirmation that asks for them (a `409` naming the shadowed rules, answered
-   * by re-sending with `confirmRedirectShadows`) is added here with T063–T067.
+   * The body goes through `categoryWriteBody`. A key at a URL redirects rule's source is asked
+   * about first (ruling OQ-4a, {@link sendConfirmingShadows}); cancelled, nothing is written and the
+   * part fails with that said, so the edits stay staged and no panel after it is written.
    */
   const writeCategory = useCallback(
     async (id: string, draft: EditDraft): Promise<void> => {
@@ -325,10 +366,13 @@ function CategoriesTreeScreen({
       payload['parentCategoryId'] = draft.parentId === '' ? null : draft.parentId;
       const existing = categories.find((c) => c.id === id);
       payload['name'] = namePayload(existing?.name ?? {}, draft.names);
+      let saved: boolean;
       try {
-        await apiClient.patch<{ data: AdminCategory }>(
-          `/api/v1/admin/catalog/categories/${id}`,
-          categoryWriteBody(payload, { staged: draft.urlKeys }),
+        saved = await sendConfirmingShadows((confirmRedirectShadows) =>
+          apiClient.patch<{ data: AdminCategory }>(
+            `/api/v1/admin/catalog/categories/${id}`,
+            categoryWriteBody(payload, { staged: draft.urlKeys, confirmRedirectShadows }),
+          ),
         );
       } catch (err) {
         setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
@@ -336,6 +380,7 @@ function CategoriesTreeScreen({
         setError(err instanceof ApiError ? err.envelope.error.message : t('categories.error.update'));
         throw err;
       }
+      if (!saved) throw new Error(t('categories.urlKeys.shadows.cancelled'));
       // The keys are written: they are no longer staged, and the section shows what is stored now
       // (a partial save keeps the panel open).
       setDraftState((previous) =>
@@ -344,7 +389,7 @@ function CategoriesTreeScreen({
       setUrlKeysRevision((revision) => revision + 1);
       await refresh();
     },
-    [refresh, categories, t],
+    [refresh, categories, t, sendConfirmingShadows],
   );
 
   // --- The one Save (feature 180, WP-6) ---------------------------------------------------
@@ -1246,3 +1291,28 @@ function CategoryMainImage({
  * own siblings and tests use.
  */
 export default CategoriesTree;
+
+/**
+ * Ruling OQ-4a — the addresses of a `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, one line each with
+ * what the category does to its URL redirects rule there. An address with two rules of the same
+ * effect (one per channel, or one per language and one for all) is listed once.
+ */
+function RedirectShadowList({ shadows }: { shadows: readonly RedirectShadow[] }): ReactNode {
+  const t = useTranslation('catalog');
+  const lines = [...new Map(shadows.map((shadow) => [`${shadow.applies} ${shadow.path}`, shadow])).values()];
+  return (
+    <div className="space-y-2">
+      <p>{t('categories.urlKeys.shadows.body')}</p>
+      <ul className="list-disc space-y-1 pl-5">
+        {lines.map((shadow) => (
+          <li key={`${shadow.applies} ${shadow.path}`}>
+            {t(shadow.applies === 'always' ? 'categories.urlKeys.shadows.always' : 'categories.urlKeys.shadows.if_not_found', {
+              path: shadow.path,
+            })}
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted-foreground">{t('categories.urlKeys.shadows.hint')}</p>
+    </div>
+  );
+}
