@@ -133,15 +133,20 @@ export function readListingPageParam(query: ListingPageQuery, options: { readonl
  * exist — ascending, without `current`. Empty for a series of one page. Every page of a series of
  * up to {@link PRODUCT_LIST_MAX_PAGE} pages is at most 17 hops from page 1, through at most 14 links
  * a page (SC-004).
+ *
+ * The count a `total` comes from may be older than the page being shown, so `current` can be beyond
+ * it: `total` is then read as `current`, the current page is the last one, and no link points past
+ * it. A control that shows a last page shows the same one.
  */
 export function listingPageLinks(current: number, total: number): number[] {
-  if (total <= 1) return [];
-  const candidates = [1, total, current - 2, current - 1, current + 1, current + 2];
-  for (let step = 10; step < total; step *= 10) candidates.push(current - step, current + step);
+  const last = Math.max(total, current);
+  if (last <= 1) return [];
+  const candidates = [1, last, current - 2, current - 1, current + 1, current + 2];
+  for (let step = 10; step < last; step *= 10) candidates.push(current - step, current + step);
   candidates.sort((a, b) => a - b);
   const links: number[] = [];
   for (const page of candidates) {
-    if (page < 1 || page > total || page === current || page === links[links.length - 1]) continue;
+    if (page < 1 || page > last || page === current || page === links[links.length - 1]) continue;
     links.push(page);
   }
   return links;
