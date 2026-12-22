@@ -1,7 +1,8 @@
 import Fastify from 'fastify';
+import { DeadlockException } from '@mikro-orm/core';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import { registerErrorEnvelope } from './error-envelope.js';
+import { HttpError, registerErrorEnvelope } from './error-envelope.js';
 
 /**
  * Issue #2225 — a Postgres deadlock (`40P01`) or serialization failure
@@ -11,6 +12,7 @@ import { registerErrorEnvelope } from './error-envelope.js';
 
 interface CapturedLine {
   readonly level: number;
+  readonly code?: unknown;
 }
 
 function buildProbe(thrower: () => never): {
@@ -20,7 +22,7 @@ function buildProbe(thrower: () => never): {
   const lines: CapturedLine[] = [];
   const app = Fastify({
     logger: {
-      level: 'error',
+      level: 'warn',
       stream: {
         write(chunk: string) {
           lines.push(JSON.parse(chunk) as CapturedLine);
@@ -35,13 +37,12 @@ function buildProbe(thrower: () => never): {
   return { app, lines };
 }
 
-/** MikroORM's `DeadlockException` shape — recognised by constructor name. */
-class DeadlockException extends Error {
-  readonly code = '40P01';
-  constructor(message: string) {
-    super(message);
-    this.name = 'DeadlockException';
-  }
+/**
+ * MikroORM's own `DeadlockException`, wrapping a driver error that carries no
+ * SQLSTATE — so only the class can be what recognises it.
+ */
+function deadlockException(message: string): DeadlockException {
+  return new DeadlockException(new Error(message));
 }
 
 function withSqlState(code: string, message: string, wrap = false): Error {
@@ -53,7 +54,7 @@ function withSqlState(code: string, message: string, wrap = false): Error {
 describe('the error envelope answers a Postgres transaction conflict as 409', () => {
   it.each([
     ['DeadlockException (40P01)', () => {
-      throw new DeadlockException('deadlock detected');
+      throw deadlockException('deadlock detected');
     }],
     ['SQLSTATE 40P01 on the error', () => {
       throw withSqlState('40P01', 'deadlock detected');
@@ -65,7 +66,17 @@ describe('the error envelope answers a Postgres transaction conflict as 409', ()
       throw withSqlState('40001', 'could not serialize access due to concurrent update', true);
     }],
     ['DeadlockException nested in cause', () => {
-      throw new Error('flush failed', { cause: new DeadlockException('deadlock detected') });
+      throw new Error('flush failed', { cause: deadlockException('deadlock detected') });
+    }],
+    ['SQLSTATE 40P01 nested in previous', () => {
+      throw Object.assign(new Error('flush failed'), {
+        previous: withSqlState('40P01', 'deadlock detected'),
+      });
+    }],
+    ['SQLSTATE 40001 behind previous then cause', () => {
+      throw Object.assign(new Error('flush failed'), {
+        previous: withSqlState('40001', 'could not serialize access due to concurrent update', true),
+      });
     }],
   ])('maps %s to TRANSACTION_CONFLICT', async (_label, thrower) => {
     const { app, lines } = buildProbe(thrower);
@@ -83,6 +94,49 @@ describe('the error envelope answers a Postgres transaction conflict as 409', ()
       lines.filter((line) => line.level >= 50),
       'a retryable conflict is the client\'s cue to retry, not a server fault',
     ).toHaveLength(0);
+    const warnings = lines.filter((line) => line.level === 40);
+    expect(warnings, 'a lost race is visible to the operator, once').toHaveLength(1);
+    expect(warnings[0]?.code).toBe(ERROR_CODES.TRANSACTION_CONFLICT);
+  });
+
+  it('answers 500 for a cause/previous cycle without a conflict, and terminates', async () => {
+    const { app, lines } = buildProbe(() => {
+      const outer = new Error('flush failed');
+      const inner = Object.assign(new Error('wrapped'), { previous: outer });
+      Object.assign(outer, { cause: inner });
+      throw outer;
+    });
+    const response = await app.inject({ method: 'POST', url: '/write' });
+
+    expect(response.statusCode).toBe(500);
+    expect(lines.filter((line) => line.level === 40)).toHaveLength(0);
+  });
+
+  it('does not look past the depth cap', async () => {
+    const { app } = buildProbe(() => {
+      let current: Error = withSqlState('40P01', 'deadlock detected');
+      for (let i = 0; i < 10; i += 1) current = new Error(`wrap ${i}`, { cause: current });
+      throw current;
+    });
+    const response = await app.inject({ method: 'POST', url: '/write' });
+
+    expect(response.statusCode).toBe(500);
+  });
+
+  it('leaves a module\'s own contention answer to the module', async () => {
+    const { app, lines } = buildProbe(() => {
+      const refusal = new HttpError(
+        409,
+        ERROR_CODES.ORGANIZATION_WRITE_CONTENDED,
+        'Another change to organizations was in progress.',
+      );
+      throw Object.assign(refusal, { cause: withSqlState('40P01', 'deadlock detected') });
+    });
+    const response = await app.inject({ method: 'POST', url: '/write' });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ error: { code: ERROR_CODES.ORGANIZATION_WRITE_CONTENDED } });
+    expect(lines.filter((line) => line.level === 40)).toHaveLength(0);
   });
 
   it('still answers 500 for an unrelated database code', async () => {

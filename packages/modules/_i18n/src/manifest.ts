@@ -226,7 +226,7 @@ export const manifest = defineModuleManifest({
     { code: 'MODULE_NOT_FOUND' },
     { code: 'MODULE_SETTING_READ_ONLY' },
 
-    // T3 — the envelope's generic vocabulary (7). Each of these is what dozens
+    // T3 — the envelope's generic vocabulary (10). Each of these is what dozens
     // of modules answer with for a condition that is about the request rather
     // than about a noun, so its sentence has to be generic and the specific case
     // is a token on it (issue #65) or an interpolated value (issue #161).
