@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import type { EntityManager } from '@mikro-orm/postgresql';
+import { raw, type EntityManager } from '@mikro-orm/postgresql';
 import {
   isProductEffectivelyAvailable,
   type AudienceRule,
@@ -366,6 +366,10 @@ describe('163 — availability: SQL ≡ the rule [integration]', () => {
           `select p.id::text as id from products p where p.id = any(?::uuid[]) and ${condition.sql('p')}`,
           [uuidArrayLiteral(ids), ...condition.params],
         );
+        // The listings' own route: the ORM picks the alias and binds the values.
+        const listed = await db.em().find(Product, {
+          $and: [{ id: { $in: ids } }, { [raw(condition.sql, condition.params)]: [] }],
+        });
         const page = await availableAmong(db.em(), membership, rows, {
           channel,
           languageCode,
@@ -375,6 +379,7 @@ describe('163 — availability: SQL ≡ the rule [integration]', () => {
         const label = (set: Set<string>) => [...set].map((id) => byId.get(id)).sort();
         expect(label(sql), `SQL, joined — ${languageCode}, ${buyer.label}`).toEqual(label(want));
         expect(label(new Set(filtered.map((row) => row.id))), `SQL, filter — ${languageCode}, ${buyer.label}`).toEqual(label(want));
+        expect(label(new Set(listed.map((p) => p.id))), `SQL, filter through the ORM — ${languageCode}, ${buyer.label}`).toEqual(label(want));
         expect(label(page), `page-side — ${languageCode}, ${buyer.label}`).toEqual(label(want));
         admittedSomewhere += want.size;
         refusedSomewhere += grid.length - want.size;

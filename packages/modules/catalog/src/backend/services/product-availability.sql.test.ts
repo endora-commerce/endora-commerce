@@ -62,6 +62,18 @@ describe('availabilityCondition', () => {
     }
   });
 
+  it.each(['c', 'cl', 'one', 'CL'])('refuses the alias `%s`, which it uses itself', (alias) => {
+    const condition = ruleExcludedAvailabilityCondition({
+      channelId: CHANNEL,
+      languageCode: 'pl-PL',
+      channelLanguages: ['pl-PL'],
+      audience: { organizationId: null, authenticated: false },
+      now: NOW,
+    });
+    expect(() => condition.sql(alias)).toThrow(/reserved/);
+    expect(() => condition.joined(alias)).toThrow(/reserved/);
+  });
+
   it('states the same rule joined, for a statement that wants every match (issue #2845)', () => {
     const scope = {
       channelId: CHANNEL,

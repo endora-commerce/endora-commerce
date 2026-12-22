@@ -153,6 +153,15 @@ export function ruleExcludedAvailabilityCondition(scope: AvailabilitySqlScope): 
 
 type Fragment = (alias: string) => ListingFragment;
 
+/** Aliases the two forms use themselves: a caller's own would be shadowed and silently misread. */
+const RESERVED_ALIASES: ReadonlySet<string> = new Set(['c', 'cl', 'one']);
+
+function assertCallerAlias(alias: string): void {
+  if (RESERVED_ALIASES.has(alias.toLowerCase())) {
+    throw new Error(`availability condition: the alias "${alias}" is reserved; name the products row otherwise`);
+  }
+}
+
 /**
  * One rule, two shapes: `own` reads the product row alone, `effective` needs the scope rows.
  *
@@ -165,6 +174,7 @@ type Fragment = (alias: string) => ListingFragment;
  */
 function bothForms(own: Fragment, effective: { joins: Fragment; where: Fragment }): AvailabilityCondition {
   const filter = (alias: string): ListingFragment => {
+    assertCallerAlias(alias);
     const [ownPart, joins, where] = [own(alias), effective.joins(alias), effective.where(alias)];
     return {
       sql: `(${ownPart.sql} and exists (select 1 from (select 1) as one ${joins.sql} where ${where.sql}))`,
@@ -176,6 +186,7 @@ function bothForms(own: Fragment, effective: { joins: Fragment; where: Fragment 
     // The same values are bound whatever the alias.
     params: filter('p').params,
     joined: (alias) => {
+      assertCallerAlias(alias);
       const [ownPart, where] = [own(alias), effective.where(alias)];
       return {
         joins: effective.joins(alias),
@@ -189,8 +200,6 @@ function bothForms(own: Fragment, effective: { joins: Fragment; where: Fragment 
  * The effective status, window and audience at (C, L): the keyed left joins to the channel and
  * channel × language rows, and the predicate over them and the caller's product row.
  * `perLanguage: false` drops the channel × language row: the status is the channel's.
- *
- * The caller's alias must not be `c`, `cl` or `one`, which the two forms use themselves.
  */
 function effectiveScope(
   scope: AvailabilitySqlScope,
