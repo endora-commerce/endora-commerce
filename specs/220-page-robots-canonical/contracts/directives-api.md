@@ -171,8 +171,9 @@ export type SeoProductDirectiveField = (typeof SEO_PRODUCT_DIRECTIVE_FIELDS)[num
 
 ## 4. Storefront read (new)
 
-`GET /api/v1/storefront/seo/directives/:entityType/:entityId?language=<code>` —
-`salesChannelAccess: 'open'`, the request's resolved channel. Language resolution exactly as
+`GET /api/v1/storefront/seo/directives/:entityType/:entityId?language=<code>` — the request's resolved
+channel, under that channel's access rule as `/storefront/seo/meta` is: a closed store's pages, and the
+addresses their overrides name, are not public. Language resolution exactly as
 `/storefront/seo/meta` (`channelLanguageNamed`, else `requestScopeLanguage`); `404` for a language the
 channel does not serve, a page the channel does not serve (product: member and available to the
 anonymous audience; category: reachable and member; CMS page: `findStorefrontLinks`), or an owner

@@ -210,8 +210,7 @@ export async function registerSeoRoutes(
   // not serve, or a page whose owner module is absent (`cms` asked before its port). No presence
   // check of `seo` itself: while it is off the registration seam answers `503` `MODULE_DISABLED`.
   // The sales channel's access rule applies as to the page itself, as on the meta read above: a
-  // closed store's pages, and the addresses their canonical overrides name, are not public. (The
-  // contract asks for `salesChannelAccess: 'open'`; that is held back pending a ruling.) The
+  // closed store's pages, and the addresses their canonical overrides name, are not public. The
   // storefront keeps the answer under `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS`, which `seo` drops on
   // `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`.
   app.get<{ Params: { entityType: string; entityId: string } }>(

@@ -145,9 +145,8 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
   type), an owner module absent; `503 MODULE_DISABLED` with `seo` off; channel isolation — a target on
   another channel is never named (Principle XII) (FR-030, FR-050).
 - [x] T015 [US3] Implement `GET /api/v1/storefront/seo/directives/:entityType/:entityId`; T014 passes.
-  **Open:** `salesChannelAccess: 'open'` (`directives-api.md` §4) is held back pending a ruling — open,
-  an anonymous caller could read a closed store's canonical target addresses, and the meta read beside
-  it keeps the access rule. The route keeps the channel's access rule; T014 pins it.
+  The route keeps the channel's access rule (`directives-api.md` §4, changed in this PR from `'open'`):
+  open, an anonymous caller could read a closed store's canonical target addresses. T014 pins it.
 - [x] T016 [P] [US3] Failing test `SEO/src/backend/services/storefront-revalidation.test.ts`: the event drops
   `seo:directives:<type>:<id>` for the written page and every page naming it; then implement (FR-030).
 - [x] T017 [P] Add the event to the internal list of `webhook-offered-events.test.ts`.
