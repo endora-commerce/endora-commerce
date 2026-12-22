@@ -120,9 +120,9 @@ export class Invoice {
 
   /**
    * Issue #2820 — on a correction, why it corrects: its line reasons without
-   * the products, in the document's language, joined and cut to 256
-   * characters. Null on every other kind, and on a correction issued before
-   * 0.117.0 (no backfill).
+   * the products, in the document's language, joined and shortened to 256
+   * characters. Every correction issued from 0.117.0 on has one; null only on
+   * every other kind and on a correction issued before 0.117.0 (no backfill).
    */
   @Property({ type: 'string', length: 256, nullable: true })
   correctionReason?: string | null;

@@ -12,7 +12,9 @@ import {
 export const PRODUCT_SLOT = '{product}';
 
 const SEPARATOR = '; ';
-const ELLIPSIS = '…';
+/** What stands for the part of a reason left out. */
+export const REASON_ELLIPSIS = '…';
+const ELLIPSIS = REASON_ELLIPSIS;
 
 /**
  * A line's reason: its name, filled with {@link PRODUCT_SLOT} for the
@@ -27,26 +29,55 @@ export function reasonWithoutProduct(filled: string): string {
 }
 
 /**
- * The document-level reason of a correction (issue #2820): each distinct
- * reason once, in the order the lines state them, joined with "; ". A text
- * longer than {@link CORRECTION_REASON_MAX_LENGTH} keeps as many whole reasons
- * as fit with "; …" after them, so a reason is never cut through; only a first
- * reason too long on its own is cut inside, with "…". `null` with nothing to
- * name.
+ * One reason of a correction: its text, or its forms from the longest to the
+ * shortest — a reason folding in complaints lists fewer of them in each
+ * shorter form, and every form keeps the return and its day.
  */
-export function joinCorrectionReasons(reasons: readonly string[]): string | null {
-  const distinct = [...new Set(reasons.map((r) => r.trim()).filter((r) => r.length > 0))];
-  if (distinct.length === 0) return null;
-  const joined = distinct.join(SEPARATOR);
-  if (joined.length <= CORRECTION_REASON_MAX_LENGTH) return joined;
+export type CorrectionReasonForms = string | readonly string[];
+
+/**
+ * The document-level reason of a correction (issue #2820): each distinct
+ * reason once, in the order the lines state them, joined with "; ", within
+ * {@link CORRECTION_REASON_MAX_LENGTH} characters. A text too long first takes
+ * the shorter forms of its reasons, the longest reason first, so a list of
+ * complaints is shortened before any reason is dropped. Still too long, it
+ * keeps as many whole reasons as fit with "; …" after them, or the first
+ * reason alone when that fits whole; only a first reason too long on its own
+ * is cut inside, with "…". `null` with nothing to name.
+ */
+export function joinCorrectionReasons(reasons: readonly CorrectionReasonForms[]): string | null {
+  const seen = new Set<string>();
+  const forms: string[][] = [];
+  for (const reason of reasons) {
+    const list = (typeof reason === 'string' ? [reason] : [...reason]).map((r) => r.trim()).filter((r) => r.length > 0);
+    if (list.length === 0 || seen.has(list[0]!)) continue;
+    seen.add(list[0]!);
+    forms.push(list);
+  }
+  if (forms.length === 0) return null;
+  const step = forms.map(() => 0);
+  const current = () => forms.map((f, i) => f[step[i]!]!);
+  const fits = (texts: readonly string[]) => texts.join(SEPARATOR).length <= CORRECTION_REASON_MAX_LENGTH;
+  while (!fits(current())) {
+    // The longest reason that still has a shorter form gives one step.
+    let pick = -1;
+    current().forEach((text, i) => {
+      if (step[i]! < forms[i]!.length - 1 && (pick < 0 || text.length > current()[pick]!.length)) pick = i;
+    });
+    if (pick < 0) break;
+    step[pick]! += 1;
+  }
+  const texts = current();
+  if (fits(texts)) return texts.join(SEPARATOR);
   const tail = `${SEPARATOR}${ELLIPSIS}`;
   const kept: string[] = [];
-  for (const reason of distinct) {
-    if ([...kept, reason].join(SEPARATOR).length + tail.length > CORRECTION_REASON_MAX_LENGTH) break;
-    kept.push(reason);
+  for (const text of texts) {
+    if ([...kept, text].join(SEPARATOR).length + tail.length > CORRECTION_REASON_MAX_LENGTH) break;
+    kept.push(text);
   }
   if (kept.length > 0) return `${kept.join(SEPARATOR)}${tail}`;
-  return `${distinct[0]!.slice(0, CORRECTION_REASON_MAX_LENGTH - ELLIPSIS.length)}${ELLIPSIS}`;
+  if (texts[0]!.length <= CORRECTION_REASON_MAX_LENGTH) return texts[0]!;
+  return `${texts[0]!.slice(0, CORRECTION_REASON_MAX_LENGTH - ELLIPSIS.length)}${ELLIPSIS}`;
 }
 
 /**

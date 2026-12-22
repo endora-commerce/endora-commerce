@@ -58,6 +58,27 @@ describe('joinCorrectionReasons (#2820)', () => {
     expect(joinCorrectionReasons([a, b])!.length).toBe(256);
   });
 
+  it('keeps a first reason that fits whole, even when another one follows', () => {
+    for (const length of [254, 255, 256]) {
+      expect(joinCorrectionReasons(['a'.repeat(length), 'b'])).toBe('a'.repeat(length));
+    }
+  });
+
+  it('shortens a reason that has shorter forms before dropping anything, keeping what each form keeps', () => {
+    const complaints = Array.from({ length: 6 }, (_, i) => `RMA-2026-00${10 + i} uzgodniona 2026-12-0${i + 1}`);
+    const form = (k: number) =>
+      `Zwrot towaru po reklamacji (reklamacja ${k === complaints.length ? complaints.join(', ') : [...complaints.slice(0, k), '…'].join(', ')}; zwrot RMA-2026-0099 z dnia 2026-12-11)`;
+    const forms = Array.from({ length: complaints.length + 1 }, (_, i) => form(complaints.length - i));
+    expect(forms[0]!.length).toBeGreaterThan(256);
+    const reason = joinCorrectionReasons([forms, 'Zwrot towaru (zwrot RMA-2026-0099 z dnia 2026-12-11)'])!;
+    expect(reason.length).toBeLessThanOrEqual(256);
+    // The return and its day are always kept; complaints go first, then whole reasons.
+    expect(reason).toContain('zwrot RMA-2026-0099 z dnia 2026-12-11)');
+    expect(reason).toContain(', …;');
+    expect(reason.startsWith('Zwrot towaru po reklamacji (reklamacja RMA-2026-0010 uzgodniona 2026-12-01')).toBe(true);
+    expect(forms).toContain(reason.split('; Zwrot towaru (')[0]);
+  });
+
   it('cuts a single case longer than 256 characters inside it, with "…"', () => {
     const reason = joinCorrectionReasons(['x'.repeat(300), 'y'])!;
     expect(reason).toBe(`${'x'.repeat(255)}…`);

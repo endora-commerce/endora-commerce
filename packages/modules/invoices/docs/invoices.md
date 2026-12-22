@@ -272,9 +272,13 @@ the whole document, why it corrects and what caused it:
   *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny* for a complaint. Lines that state different reasons (a fee withheld on
   one of them, say) give each reason once, joined with `; `. The text is at most 256
   characters, the length a structured e-invoice carries a correction's reason in. A
-  longer one keeps as many whole reasons as fit and ends with `; …`, so a reason is
-  never cut in the middle. A correction that credits only the delivery or the surcharge
-  states its return. It is `null` when the caller sent no return day to name it from.
+  longer one first lists fewer of the complaints a returned line folds in, ending the
+  list with `…`, and always keeps the return and its day. Still too long, it keeps as
+  many whole reasons as fit and ends with `; …`, so a reason is never cut in the
+  middle. A correction that credits only the delivery or the surcharge states its
+  return. A caller that sends no return day gets the same wording without the day,
+  such as *Zwrot towaru (zwrot RMA-…)*, so every correction issued from 0.117.0 on
+  has a reason.
 - `correctionCause` — `return`, `complaint`, `refused_parcel`, or `mixed` when more than
   one applies, such as a line returned in full after the complaints it folds in. More
   values may be added later. A consumer that meets a value it does not know treats the

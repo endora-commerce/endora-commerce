@@ -599,9 +599,34 @@ describe('CorrectiveInvoiceProvider — the correction reason and cause (issue #
     expect([correction.correctionReason, correction.correctionCause]).toEqual(['Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11)', 'return']);
   });
 
-  it('a caller built for 0.116.0, with no return day, gets no reason but a cause', async () => {
+  it('a caller built for 0.116.0, with no return day, gets the same reason without the day', async () => {
     const { returnedOn: _omitted, ...before } = returned();
-    expect(await stored(before)).toEqual([null, 'return']);
+    expect(await stored(before)).toEqual(['Zwrot towaru (zwrot RMA-2026-0002)', 'return']);
+    expect(await stored(before, 'en')).toEqual(['Returned goods (return RMA-2026-0002)', 'return']);
+    const { caseReference: _none, ...unreferenced } = before;
+    expect(await stored(unreferenced)).toEqual(['Zwrot towaru', 'return']);
+    expect(await stored({ ...before, deliveryRefused: true })).toEqual(['Odmowa przyjęcia przesyłki (zwrot RMA-2026-0002)', 'refused_parcel']);
+    const folded = { ...before, lines: [line({ amount: 10.32, fee: { amount: 2 }, includedComplaints: [{ caseReference: 'RMA-2026-0001', agreedOn: '2026-12-01' }] })], total: 10.32 };
+    expect(await stored(folded)).toEqual([
+      'Zwrot towaru po reklamacji (reklamacja RMA-2026-0001 uzgodniona 2026-12-01; zwrot RMA-2026-0002; potrącono 2,00 PLN brutto: opłata związana ze zwrotem towaru)',
+      'mixed',
+    ]);
+  });
+
+  it('the line name of such a caller stays the bare product', async () => {
+    const { returnedOn: _omitted, ...before } = returned();
+    const store = fakeStore();
+    const { p } = provider(store);
+    const result = await p.createCorrection(before);
+    expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.name)).toEqual(['Bolt']);
+  });
+
+  it('a long list of folded complaints is shortened, never the return and its day', async () => {
+    const includedComplaints = Array.from({ length: 6 }, (_, i) => ({ caseReference: `RMA-2026-00${10 + i}`, agreedOn: `2026-12-0${i + 1}` }));
+    const [reason, cause] = await stored(returned({ lines: [line({ includedComplaints })] }));
+    expect(cause).toBe('mixed');
+    expect((reason as string).length).toBeLessThanOrEqual(256);
+    expect(reason).toMatch(/^Zwrot towaru po reklamacji \(reklamacja RMA-2026-0010 uzgodniona 2026-12-01, .*, …; zwrot RMA-2026-0002 z dnia 2026-12-11\)$/);
   });
 
   it('carries both in the invoice.corrected.v1 payload', async () => {

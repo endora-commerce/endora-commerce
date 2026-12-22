@@ -235,9 +235,12 @@ dlaczego koryguje i co ją spowodowało:
   uzgodniona 2026-12-10) – obniżka ceny* dla reklamacji. Pozycje podające różne przyczyny (na
   przykład potrącenie na jednej z nich) dają każdą przyczynę raz, połączone znakami `; `. Tekst ma
   najwyżej 256 znaków, tyle, ile ustrukturyzowana e-faktura mieści w przyczynie korekty. Dłuższy
-  zachowuje tyle całych przyczyn, ile się zmieści, i kończy się na `; …`, więc żadna przyczyna nie
-  jest ucinana w środku. Korekta, która uznaje tylko dostawę albo dopłatę, podaje swój zwrot. Pole ma
-  wartość `null`, gdy wywołujący nie przekazał dnia zwrotu, z którego można ją nazwać.
+  najpierw wymienia mniej reklamacji, które obejmuje zwrócona pozycja, kończąc ich listę na `…`, i
+  zawsze zachowuje zwrot i jego dzień. Jeśli nadal jest za długi, zachowuje tyle całych przyczyn, ile
+  się zmieści, i kończy się na `; …`, więc żadna przyczyna nie jest ucinana w środku. Korekta, która
+  uznaje tylko dostawę albo dopłatę, podaje swój zwrot. Wywołujący, który nie przekazuje dnia zwrotu,
+  dostaje to samo sformułowanie bez dnia, na przykład *Zwrot towaru (zwrot RMA-…)*, więc każda
+  korekta wystawiona od wersji 0.117.0 ma przyczynę.
 - `correctionCause` — `return`, `complaint`, `refused_parcel` albo `mixed`, gdy dotyczy więcej niż
   jedno, na przykład pozycja zwrócona w całości po reklamacjach, które obejmuje. Później mogą dojść
   kolejne wartości. Odbiorca, który trafi na nieznaną wartość, traktuje korektę jak `mixed` i czyta

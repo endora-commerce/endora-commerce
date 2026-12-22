@@ -220,7 +220,8 @@ export const invoiceDetailSchema = invoiceSchema.extend({
   /**
    * Issue #2820 — on a correction, why it corrects, as one text in the
    * document's language ({@link CORRECTION_REASON_MAX_LENGTH} characters at
-   * most). `null` on any other kind and on a correction issued before 0.117.0.
+   * most). Every correction issued from 0.117.0 on has one; `null` only on
+   * any other kind and on a correction issued before 0.117.0.
    */
   correctionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
   /** Issue #2820 — on a correction, what caused it; `null` as `correctionReason` is. */
@@ -448,7 +449,8 @@ export interface InvoiceRecord {
   /**
    * Issue #2820 — on a `correction`, why it corrects: one text in the
    * document's language, {@link CORRECTION_REASON_MAX_LENGTH} characters at
-   * most. `null` on any other kind and on a correction issued before 0.117.0.
+   * most. Every correction issued from 0.117.0 on has one; `null` only on
+   * any other kind and on a correction issued before 0.117.0.
    */
   correctionReason?: string | null;
   /** Issue #2820 — on a `correction`, what caused it; `null` as `correctionReason` is. */
@@ -625,8 +627,8 @@ export const invoiceCorrectedEventSchema = z.object({
    * Issue #2820 — why the correction corrects, as one text in the document's
    * language, {@link CORRECTION_REASON_MAX_LENGTH} characters at most: what a
    * structured e-invoice states as the correction's reason. Absent from a
-   * payload emitted before 0.117.0; `null` when the caller gave nothing to
-   * name it from.
+   * payload emitted before 0.117.0; every correction issued from then on
+   * carries one.
    */
   correctionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
   /** Issue #2820 — what caused the correction. Absent from a payload emitted before 0.117.0. */
