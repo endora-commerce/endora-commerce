@@ -37,17 +37,26 @@ const OWNER_BUYER = { kind: 'buyer', audience: { organizationId: ORG, authentica
 /** The channel's effective audience of OFF as `describeChannelAvailability` reads it; `null` = not a member. */
 type OffInChannel = { visibility: 'public' | 'organization_restricted'; allowedOrganizationIds: string[] } | null;
 
-function service(offInChannel: OffInChannel = { visibility: 'public', allowedOrganizationIds: [] }) {
+function service(
+  offInChannel: OffInChannel = { visibility: 'public', allowedOrganizationIds: [] },
+  options: { ids?: string[]; missing?: string[]; hidden?: string[]; names?: Record<string, string> } = {},
+) {
+  const ids = options.ids ?? [ON, OFF];
   const em = {
     find: async (entity: unknown) =>
       entity === ComparisonProduct
-        ? [ON, OFF].map((productId, position) => ({ comparisonId: 'cmp-1', productId, position, addedAt: new Date(position) }))
+        ? ids.map((productId, position) => ({ comparisonId: 'cmp-1', productId, position, addedAt: new Date(position) }))
         : [],
     findOne: async (entity: unknown) =>
       entity === SalesChannel ? { id: CHANNEL, defaultCurrency: 'PLN', defaultLanguage: 'en-US' } : null,
   };
   const catalogProducts = {
-    findByIds: async () => [product(ON, 'ON-SKU'), product(OFF, 'OFF-SKU')],
+    findByIds: async () => ids.filter((id) => !options.missing?.includes(id)).map((id) => ({
+      ...product(id, id === ON ? 'ON-SKU' : 'OFF-SKU'),
+      name: options.names?.[id] ?? (id === ON ? 'ON-SKU' : 'OFF-SKU'),
+      visibility: options.hidden?.includes(id) ? 'organization_restricted' : 'public',
+      allowedOrganizationIds: options.hidden?.includes(id) ? [OTHER_ORG] : [],
+    })),
     listValueOverridesByProductIds: async () => [],
   };
   const availability = {
@@ -91,6 +100,36 @@ const comparison = {
 } as unknown as Comparison;
 
 describe('ComparisonService.buildOwnerView — an unavailable column per reader (163 CMP-1)', () => {
+  it('reports only final placeholder indices, after hidden columns are removed', async () => {
+    const missingA = '00000000-0000-4000-8000-000000000003';
+    const missingB = '00000000-0000-4000-8000-000000000004';
+    const hidden = '00000000-0000-4000-8000-000000000005';
+    const indices: number[] = [];
+    const view = await service(undefined, {
+      ids: [hidden, missingA, ON, OFF, missingB], missing: [missingA, missingB], hidden: [hidden],
+      names: { [ON]: '(removed product)' },
+    }).buildOwnerView(comparison, CHANNEL, OWNER_BUYER, 'owner', (index: number) => indices.push(index));
+    expect(indices).toEqual([0, 3]);
+    expect(view.products.map((p) => p.name)).toEqual(['(removed product)', '(removed product)', 'OFF-SKU', '(removed product)']);
+    expect(view.products[1]).toMatchObject({ id: ON, sku: 'ON-SKU', available: true });
+    expect(view.products[2]).toMatchObject({ id: OFF, sku: 'OFF-SKU', available: false });
+    expect(view.products.map((p) => p.id)).not.toContain(hidden);
+    expect(view.hiddenProductCount).toBe(1);
+    for (const row of view.comparableAttributes) {
+      expect(row.values).toHaveLength(view.products.length);
+      expect(row.values[0]).toBeNull();
+      expect(row.values[3]).toBeNull();
+    }
+  });
+
+  it('does not report a visible but unavailable owner product; reports a redacted recipient column', async () => {
+    const ownerIndices: number[] = [];
+    await service().buildOwnerView(comparison, CHANNEL, OWNER_BUYER, 'owner', (index: number) => ownerIndices.push(index));
+    expect(ownerIndices).toEqual([]);
+    const recipientIndices: number[] = [];
+    await service().buildOwnerView(comparison, CHANNEL, OWNER_BUYER, 'recipient', (index: number) => recipientIndices.push(index));
+    expect(recipientIndices).toEqual([1]);
+  });
   it('the owner keeps the unavailable column as it was, marked unavailable', async () => {
     const view = await service().buildOwnerView(comparison, CHANNEL, undefined, 'owner');
     const off = view.products.find((p) => p.id === OFF)!;

@@ -186,3 +186,42 @@ describe('productSelectability — reason order', () => {
     });
   });
 });
+
+// ---------------------------------------------------------------- spec 208 (FR-016, R-9)
+
+describe('alreadyAddedSelectable (specs/208-quote-line-editing/ FR-016)', () => {
+  const row = { id: 'p1', status: 'active' as const, type: 'simple' as const, archivedAt: null };
+  const rules: ProductBrowserRules = { initialStatus: 'all' };
+  const added = new Set(['p1']);
+
+  it('keeps the already-added marker and allows selection', () => {
+    expect(
+      productSelectability(row, rules, { ...ctx({ alreadyAddedIds: added }), alreadyAddedSelectable: true }),
+    ).toEqual({ selectable: true, alreadyAdded: true });
+  });
+
+  it('still refuses an already-added row for every other reason, and at the cap', () => {
+    expect(
+      productSelectability({ ...row, type: 'grouped' }, { ...rules, blockedTypes: ['grouped'] }, {
+        ...ctx({ alreadyAddedIds: added }),
+        alreadyAddedSelectable: true,
+      }),
+    ).toEqual({ selectable: false, reason: 'typeBlocked' });
+    expect(
+      productSelectability(row, rules, {
+        ...ctx({ alreadyAddedIds: added, selectedIds: new Set(['x']), max: 1 }),
+        alreadyAddedSelectable: true,
+      }),
+    ).toEqual({ selectable: false, reason: 'limitReached' });
+  });
+
+  it('changes nothing without the option, nor for a row that was not added', () => {
+    expect(productSelectability(row, rules, ctx({ alreadyAddedIds: added }))).toEqual({
+      selectable: false,
+      reason: 'alreadyAdded',
+    });
+    expect(
+      productSelectability(row, rules, { ...ctx(), alreadyAddedSelectable: true }),
+    ).toEqual({ selectable: true });
+  });
+});
