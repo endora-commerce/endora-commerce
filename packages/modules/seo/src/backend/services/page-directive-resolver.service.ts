@@ -290,6 +290,18 @@ export class PageDirectiveResolver {
     return out;
   }
 
+  /**
+   * Whether the channel serves the page in the language to an anonymous visitor — the same
+   * reachability a target is judged by (§4 step 2). The admin status lists such channels only.
+   */
+  async servedIn(page: DirectivePage, channel: DirectiveChannel, language: string): Promise<boolean> {
+    const spelled = channelUrlLanguages(channel).find((candidate) => sameLanguage(candidate.languageCode, language));
+    if (spelled === undefined) return false;
+    const homeSlug = new Lazy(() => this.deps.homePageSlug(channel.id));
+    const facts = await this.describe(page.entityType, new Map([[page.entityId, new Set([spelled.languageCode])]]), channel, homeSlug);
+    return inLanguage(facts.get(pageKey(page)), spelled.languageCode)?.logicalPath != null;
+  }
+
   private decide(
     page: DirectivePage,
     channel: DirectiveChannel,

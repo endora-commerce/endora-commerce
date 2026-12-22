@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   SEO_META_CHANGED_EVENT,
+  SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
   type CatalogCategoryReadPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
@@ -108,6 +109,8 @@ export interface SeoCradle {
   readonly seoStorefrontRevalidator: StorefrontRevalidator;
   /** `specs/220-page-robots-canonical/` — a page's robots directive and canonical override state per channel and language. */
   readonly seoPageDirectives: PageDirectiveResolver;
+  /** The in-process bus; an emit inside a Command is dispatched once it commits. */
+  readonly eventBus: { emit(eventName: string, payload: never): void };
 }
 
 /** The one setting the page directives read: which CMS page a channel shows at `/`. */
@@ -139,6 +142,22 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
             // PR #2710 review — the storefront read asks a page's owner is present before its port.
             (moduleId) => effectiveState.isPresent(moduleId),
+            // Spec 220 — the directive change is announced from inside the override Commands, so
+            // the bus holds it until the write commits; resolved per call, never captured.
+            {
+              announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
+              resolver: {
+                status: (page, channel, languages) => ctx.cradle<SeoCradle>().seoPageDirectives.status(page, channel, languages),
+                servedIn: (page, channel, language) => ctx.cradle<SeoCradle>().seoPageDirectives.servedIn(page, channel, language),
+              },
+              activeChannels: async () =>
+                (await ctx.cradle<SeoCradle>().seoSitemapChannels.listActive()).map((channel) => ({
+                  id: channel.id,
+                  languages: channel.languages,
+                  defaultLanguage: channel.defaultLanguage,
+                  prefixDefaultLanguage: channel.prefixDefaultLanguage,
+                })),
+            },
           ),
       )
       .singleton(),

@@ -486,3 +486,31 @@ describe('status (T010)', () => {
     ]);
   });
 });
+
+describe('servedIn (T013 — one status element per channel that serves the page)', () => {
+  it('a category is served where it is reachable in the language', async () => {
+    const w = world();
+    w.categories.set(C, { live: true, paths: { [RETAIL.id]: { 'pl-PL': '/c/wiertarki' } } });
+    expect(await w.resolver.servedIn({ entityType: 'category', entityId: C }, RETAIL, 'pl-PL')).toBe(true);
+    expect(await w.resolver.servedIn({ entityType: 'category', entityId: C }, RETAIL, 'en-US')).toBe(false);
+    expect(await w.resolver.servedIn({ entityType: 'category', entityId: C }, B2B, 'pl-PL')).toBe(false);
+  });
+
+  it('a CMS page is served where it has a link, the home page at its home address, none while cms is off', async () => {
+    const w = world();
+    w.cms.set(D, { slug: 'o-nas', links: { [RETAIL.id]: { 'pl-PL': '/o-nas' } } });
+    w.cms.set(HOME, { slug: 'start', links: {} });
+    w.homeSlug[RETAIL.id] = 'start';
+    expect(await w.resolver.servedIn({ entityType: 'cms_page', entityId: D }, RETAIL, 'pl-PL')).toBe(true);
+    expect(await w.resolver.servedIn({ entityType: 'cms_page', entityId: D }, B2B, 'pl-PL')).toBe(false);
+    expect(await w.resolver.servedIn({ entityType: 'cms_page', entityId: HOME }, RETAIL, 'en-US')).toBe(true);
+    w.present.delete('cms');
+    expect(await w.resolver.servedIn({ entityType: 'cms_page', entityId: D }, RETAIL, 'pl-PL')).toBe(false);
+  });
+
+  it('a language the channel does not have is not served', async () => {
+    const w = world();
+    product(w, A, 'a');
+    expect(await w.resolver.servedIn({ entityType: 'product', entityId: A }, RETAIL, 'de-DE')).toBe(false);
+  });
+});

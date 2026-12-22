@@ -14,7 +14,7 @@ import {
   storefrontSeoMetaQuerySchema,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
+import { canonicalCellOf, type MetaTagResolverService } from './services/meta-tag-resolver.service.js';
 import type { SitemapDocument, SitemapIndexAnswer, SitemapServeService } from './services/sitemap-serve.service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
@@ -410,6 +410,9 @@ export async function registerSeoRoutes(
       const target = { entityType, entityId: request.params.entityId, ...scope };
       const { resolved, sources } = await metaResolver.resolveWithSources(target);
       const override = await metaResolver.getOverride(target);
+      // Feature 220 (`directives-api.md` §2) — the directives at the row's language and their state
+      // on every channel serving the page there; additive members.
+      const directives = await metaResolver.directivesFor(target);
       return {
         data: {
           resolved,
@@ -422,8 +425,11 @@ export async function registerSeoRoutes(
                 ogTitle: override.ogTitle ?? null,
                 ogDescription: override.ogDescription ?? null,
                 ogImageUrl: override.ogImageUrl ?? null,
+                robots: override.robots ?? null,
+                canonical: canonicalCellOf(override),
               }
             : null,
+          ...(directives !== null ? { directives } : {}),
         },
       };
     },
@@ -452,6 +458,9 @@ export async function registerSeoRoutes(
         ...(body.ogTitle !== undefined ? { ogTitle: body.ogTitle } : {}),
         ...(body.ogDescription !== undefined ? { ogDescription: body.ogDescription } : {}),
         ...(body.ogImageUrl !== undefined ? { ogImageUrl: body.ogImageUrl } : {}),
+        // Feature 220 — a canonical cell is checked by the service (`422 SEO_CANONICAL_INVALID`).
+        ...(body.robots !== undefined ? { robots: body.robots } : {}),
+        ...(body.canonical !== undefined ? { canonical: body.canonical } : {}),
       });
       return {
         data: {
@@ -463,6 +472,8 @@ export async function registerSeoRoutes(
           ogTitle: row.ogTitle ?? null,
           ogDescription: row.ogDescription ?? null,
           ogImageUrl: row.ogImageUrl ?? null,
+          robots: row.robots ?? null,
+          canonical: canonicalCellOf(row),
         },
       };
     },
