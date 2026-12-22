@@ -12,5 +12,5 @@ const QUOTE_REQUESTS_VISIBILITY = 'quote_requests.visibility';
  * `quote_requests` is present.
  */
 export async function areQuotesNarrowed(settings: Pick<SettingsReadPort, 'get'>): Promise<boolean> {
-  return (await settings.get(QUOTE_REQUESTS_VISIBILITY, null, quoteRequestVisibilitySettingSchema)) === 'own';
+  return (await settings.get(QUOTE_REQUESTS_VISIBILITY, null, quoteRequestVisibilitySettingSchema)) !== 'everyone';
 }

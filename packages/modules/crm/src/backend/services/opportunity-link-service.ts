@@ -442,9 +442,10 @@ export class OpportunityLinkService {
    * Command, since a Command here reads no other module's port.
    */
   async #refuseHiddenQuote(opportunityId: string, linkId: string): Promise<void> {
+    // The setting first: off, the Command alone answers, in its own order of refusals.
+    if (!this.deps.quoteRequests.isPresent() || !(await this.deps.quotesNarrowed())) return;
     const link = await this.#load(this.deps.emFactory(), opportunityId, linkId);
-    if (link.documentKind !== 'quote_request' || !this.deps.quoteRequests.isPresent()) return;
-    if (!(await this.deps.quotesNarrowed())) return;
+    if (link.documentKind !== 'quote_request') return;
     if (await this.deps.quoteRequests.findRecord(link.documentId)) return;
     const exists = await withSystemScope('crm: whether a linked quote is hidden or gone', () =>
       this.deps.quoteRequests.findRecord(link.documentId),
