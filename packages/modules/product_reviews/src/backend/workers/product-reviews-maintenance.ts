@@ -11,9 +11,11 @@ import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/plat
  * a deletion. Every pass is idempotent, so two worker processes ticking at once cost a little work
  * and change nothing.
  *
- * **One run, three passes**, in order: **erasure reconciliation** (the accounts anonymised while the
- * subscriber could not hear it), **drift repair** of the rating summaries, and **retention**. The
- * erasure comes first because it is what a person is owed.
+ * **One run, four passes**, in order: **erasure reconciliation** (the accounts anonymised while the
+ * subscriber could not hear it), **drift repair** of the rating summaries, **retention**, and the
+ * **settings check**, which drops the storefront's cached reviews when the module's channel settings
+ * differ from the ones it last saw (a change made while no subscriber heard it). The erasure comes
+ * first because it is what a person is owed.
  */
 
 export const PRODUCT_REVIEWS_MAINTENANCE_QUEUE = 'product-reviews-maintenance';
@@ -25,6 +27,8 @@ export const PRODUCT_REVIEWS_ERASURE_SCOPE_REASON =
   'product_reviews: erase the personal data of anonymised customer accounts';
 export const PRODUCT_REVIEWS_DRIFT_SCOPE_REASON = 'product_reviews: repair the rating summaries that drifted';
 export const PRODUCT_REVIEWS_RETENTION_SCOPE_REASON = 'product_reviews: delete the data past its retention period';
+export const PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON =
+  'product_reviews: drop the cached storefront reviews after a change of the channel settings';
 
 export type ProductReviewsMaintenanceJobData = Record<string, never>;
 
@@ -42,6 +46,7 @@ export interface ProductReviewsMaintenanceJobDeps {
   readonly erasure: ProductReviewsMaintenancePass;
   readonly drift: ProductReviewsMaintenancePass;
   readonly retention: ProductReviewsMaintenancePass;
+  readonly settingsFingerprint: ProductReviewsMaintenancePass;
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
 
@@ -79,7 +84,7 @@ export async function runProductReviewsMaintenanceJob(
     }
   };
 
-  for (const pass of [deps.erasure, deps.drift, deps.retention]) {
+  for (const pass of [deps.erasure, deps.drift, deps.retention, deps.settingsFingerprint]) {
     if (!deps.isPresent()) return;
     await run(pass);
   }
