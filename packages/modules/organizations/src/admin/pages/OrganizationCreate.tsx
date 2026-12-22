@@ -359,64 +359,72 @@ export function OrganizationCreate(): ReactNode {
                 <span id="org-new-address-legend">{p.labelOverride ?? t('create.field.registeredAddress')}</span>
                 {p.helpOverride !== undefined ? <HelpTip subjectId="org-new-address-legend">{p.helpOverride}</HelpTip> : null}
               </legend>
-              <div className="grid gap-2">
+              <div className="grid content-start gap-1.5">
                 <Label htmlFor="org-new-street">{t('create.field.street')}</Label>
-                <Input
-                  id="org-new-street"
-                  value={address.street}
-                  onChange={(e) => change('org-new-street', 'street', e.target.value)}
-                  maxLength={255}
-                  autoComplete="street-address"
-                  required
-                  readOnly={p.readOnly}
-                  {...wired('org-new-street')}
-                />
-                <DeclaredFieldError id="org-new-street" error={inputErrors['org-new-street']} />
+                <div>
+                  <Input
+                    id="org-new-street"
+                    value={address.street}
+                    onChange={(e) => change('org-new-street', 'street', e.target.value)}
+                    maxLength={255}
+                    autoComplete="street-address"
+                    required
+                    readOnly={p.readOnly}
+                    {...wired('org-new-street')}
+                  />
+                  <DeclaredFieldError id="org-new-street" error={inputErrors['org-new-street']} />
+                </div>
               </div>
               <div className="grid gap-2 md:grid-cols-3">
-                <div className="grid gap-2">
+                <div className="grid content-start gap-1.5">
                   <Label htmlFor="org-new-postal-code">{t('create.field.postalCode')}</Label>
-                  <Input
-                    id="org-new-postal-code"
-                    value={address.postalCode}
-                    onChange={(e) => change('org-new-postal-code', 'postalCode', e.target.value)}
-                    maxLength={20}
-                    autoComplete="postal-code"
-                    required
-                    readOnly={p.readOnly}
-                    {...wired('org-new-postal-code')}
-                  />
-                  <DeclaredFieldError id="org-new-postal-code" error={inputErrors['org-new-postal-code']} />
+                  <div>
+                    <Input
+                      id="org-new-postal-code"
+                      value={address.postalCode}
+                      onChange={(e) => change('org-new-postal-code', 'postalCode', e.target.value)}
+                      maxLength={20}
+                      autoComplete="postal-code"
+                      required
+                      readOnly={p.readOnly}
+                      {...wired('org-new-postal-code')}
+                    />
+                    <DeclaredFieldError id="org-new-postal-code" error={inputErrors['org-new-postal-code']} />
+                  </div>
                 </div>
-                <div className="grid gap-2">
+                <div className="grid content-start gap-1.5">
                   <Label htmlFor="org-new-city">{t('create.field.city')}</Label>
-                  <Input
-                    id="org-new-city"
-                    value={address.city}
-                    onChange={(e) => change('org-new-city', 'city', e.target.value)}
-                    maxLength={120}
-                    autoComplete="address-level2"
-                    required
-                    readOnly={p.readOnly}
-                    {...wired('org-new-city')}
-                  />
-                  <DeclaredFieldError id="org-new-city" error={inputErrors['org-new-city']} />
+                  <div>
+                    <Input
+                      id="org-new-city"
+                      value={address.city}
+                      onChange={(e) => change('org-new-city', 'city', e.target.value)}
+                      maxLength={120}
+                      autoComplete="address-level2"
+                      required
+                      readOnly={p.readOnly}
+                      {...wired('org-new-city')}
+                    />
+                    <DeclaredFieldError id="org-new-city" error={inputErrors['org-new-city']} />
+                  </div>
                 </div>
-                <div className="grid gap-2">
+                <div className="grid content-start gap-1.5">
                   <Label htmlFor="org-new-country">{t('create.field.country')}</Label>
-                  <Input
-                    id="org-new-country"
-                    value={address.country}
-                    onChange={(e) => change('org-new-country', 'country', e.target.value)}
-                    minLength={2}
-                    maxLength={2}
-                    pattern="[A-Za-z]{2}"
-                    autoComplete="country"
-                    required
-                    readOnly={p.readOnly}
-                    {...wired('org-new-country', 'org-new-country-help')}
-                  />
-                  <DeclaredFieldError id="org-new-country" error={inputErrors['org-new-country']} />
+                  <div>
+                    <Input
+                      id="org-new-country"
+                      value={address.country}
+                      onChange={(e) => change('org-new-country', 'country', e.target.value)}
+                      minLength={2}
+                      maxLength={2}
+                      pattern="[A-Za-z]{2}"
+                      autoComplete="country"
+                      required
+                      readOnly={p.readOnly}
+                      {...wired('org-new-country', 'org-new-country-help')}
+                    />
+                    <DeclaredFieldError id="org-new-country" error={inputErrors['org-new-country']} />
+                  </div>
                   <p id="org-new-country-help" className="text-xs text-muted-foreground">
                     {t('create.field.countryHelp')}
                   </p>
@@ -502,7 +510,8 @@ export function OrganizationCreate(): ReactNode {
   return (
     <>
       <PageHeader title={t('create.title')} back={{ label: t('create.back'), to: '/organizations' }} />
-      <Card>
+      {/* A form, not a table: a wide screen does not stretch its fields (TaskCreate's width). */}
+      <Card className="max-w-3xl">
         <CardContent>
           {error ? (
             <div ref={errorRef} tabIndex={-1} className="mb-4 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
