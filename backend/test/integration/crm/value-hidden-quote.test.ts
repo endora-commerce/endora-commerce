@@ -116,6 +116,18 @@ describe('crm computed value with a quote hidden from the caller', () => {
     expect((await change('DELETE', CRM_ADMIN)).statusCode).toBe(204);
   });
 
+  it('does not name a hidden quote among the documents the figure leaves out', async () => {
+    await setCrmSetting(h, 'quote_requests.visibility', 'own');
+    const rfq = await submitCrmQuoteRequest(h);
+    // Another currency than the quote's, so the figure leaves the quote out.
+    const opportunity = await createCrmOpportunity(h, { valueMode: 'computed', organizationId: TEST_ORGANIZATION_ID, currency: 'EUR' });
+    const linked = await linkCrmQuoteRequest(h, opportunity.id, rfq.id);
+    expect(linked.statusCode, linked.body).toBe(201);
+    const excluded = async (cookies: Record<string, string>) => (await detail(opportunity.id, cookies)).excludedDocuments.map((entry) => entry.id);
+    expect(await excluded(CRM_ADMIN)).toEqual([rfq.id]);
+    expect(await excluded(SELLER)).toEqual([]);
+  });
+
   it('names a quote-led opportunity’s quote to nobody it is hidden from', async () => {
     await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
     const rfq = await whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h));

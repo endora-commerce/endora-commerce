@@ -7,7 +7,7 @@ vi.mock('@endora-commerce/platform/tenancy', async () => ({
   ...(await vi.importActual<object>('@endora-commerce/platform/tenancy')),
   getTenantContext: () => (actor === null ? undefined : { mode: 'all', actor }),
 }));
-import { QuoteLedGuard, quoteLedManaged, type QuoteLedManagedToken } from './quote-led-guard.js';
+import { QuoteLedGuard, QuoteLedQuotes, quoteLedManaged, type QuoteLedManagedToken } from './quote-led-guard.js';
 
 /**
  * `specs/209-quote-led-crm/` FR-003, FR-031, FR-032 (Q13), FR-005 (Q7) — the guard behind every
@@ -121,7 +121,11 @@ describe('QuoteLedGuard', () => {
       const settings = { get: vi.fn(async () => true) } as never;
       const execute = vi.fn(async () => [{ opportunity_id: OPP, quote_request_id: 'q1', quote_business_id: 'QR-1' }]);
       const mayOpenQuotes = vi.fn(async () => mayOpen);
-      return { g: new QuoteLedGuard(settings, () => true, mayOpenQuotes), em: { execute } as never, mayOpenQuotes };
+      return { g: new QuoteLedQuotes({
+        guard: new QuoteLedGuard(settings),
+        mayOpenQuotes,
+        visibleQuoteIds: async (ids) => new Set(ids),
+      }), em: { execute } as never, mayOpenQuotes };
     }
 
     it('keeps the id for a reader who may open quotes', async () => {
@@ -147,7 +151,11 @@ describe('QuoteLedGuard', () => {
           { opportunity_id: 'opp-2', quote_request_id: 'q2', quote_business_id: 'QR-2' },
         ]),
       } as never;
-      const g = new QuoteLedGuard(settings, () => true, async () => true, async () => new Set(['q2']));
+      const g = new QuoteLedQuotes({
+        guard: new QuoteLedGuard(settings),
+        mayOpenQuotes: async () => true,
+        visibleQuoteIds: async () => new Set(['q2']),
+      });
       const map = await asAdmin('admin-1', () => g.quotesForReader(em, [OPP, 'opp-2']));
       expect([...map]).toEqual([['opp-2', { id: 'q2', businessId: 'QR-2' }]]);
     });

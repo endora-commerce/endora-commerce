@@ -144,7 +144,7 @@ interface QuoteLedCradle {
 }
 import { OpportunityTransitionService } from './services/opportunity-transition-service.js';
 import { QuoteTriggerService } from './services/quote-trigger-service.js';
-import { QuoteLedGuard } from './services/quote-led-guard.js';
+import { QuoteLedGuard, QuoteLedQuotes } from './services/quote-led-guard.js';
 import { QuoteLedSeedService } from './services/quote-led-seed-service.js';
 import { QuoteLedSweepProbe } from './services/quote-led-sweep-probe.js';
 import { CRM_SETTING_CODES } from '../manifest.js';
@@ -245,12 +245,16 @@ export function registerModule(ctx: ModuleContext): void {
   const crmQuoteLedGuard = new QuoteLedGuard(
     lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
     () => effectiveState.isPresent('quote_requests'),
-    (adminUserId) => createMayOpenQuotes(lazyPort<PermissionReadPort>(ctx, 'permissionService'))(adminUserId),
-    async (ids) => new Set((await crmQuotePort.findByIds([...ids])).map((quote) => quote.id)),
   );
+  const crmQuoteLedQuotes = new QuoteLedQuotes({
+    guard: crmQuoteLedGuard,
+    mayOpenQuotes: (adminUserId) =>
+      createMayOpenQuotes(lazyPort<PermissionReadPort>(ctx, 'permissionService'))(adminUserId),
+    visibleQuoteIds: async (ids) => new Set((await crmQuotePort.findByIds([...ids])).map((quote) => quote.id)),
+  });
   // `specs/209-quote-led-crm/` research R-13 — where a link to an Opportunity leads, for a recipient.
   const crmVisibleQuotesOf: ActiveQuotesOf = (opportunityIds) =>
-    crmQuoteLedGuard.visibleQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
+    crmQuoteLedQuotes.visibleQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
   const crmPermissionsOf = lazyPort<PermissionReadPort>(ctx, 'permissionService');
   const crmOpportunityLinkTarget = createOpportunityLinkTargets({
     // For a recipient, so not narrowed to whoever caused the message; `quoteVisibleTo` asks for them.
@@ -601,6 +605,7 @@ export function registerModule(ctx: ModuleContext): void {
           crmMentionService,
         }: CrmCradle & ValueCradle & ReferencesCradle) =>
           new OpportunityService({
+            quoteLedQuotes: crmQuoteLedQuotes,
             quoteLed: crmQuoteLedGuard,
             emFactory,
             commandBus,
@@ -1532,7 +1537,7 @@ export function registerModule(ctx: ModuleContext): void {
           new CalendarService({
             emFactory,
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
-            quoteLed: crmQuoteLedGuard,
+            quoteLedQuotes: crmQuoteLedQuotes,
           }),
       )
       .singleton(),

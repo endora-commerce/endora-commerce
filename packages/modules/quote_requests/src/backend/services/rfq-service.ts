@@ -728,6 +728,9 @@ export class RfqService {
           customer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
           salesChannelId,
           currency: lineCurrency,
+          // Only somebody the rule narrows: whoever sees every quote anyway leaves the request the
+          // customer's alone, so `crm` keeps giving its Opportunity to the Organization's owner.
+          createdByAdminUserId: (await this.deps.quoteVisibility.current())?.adminUserId ?? null,
           headerNote: input.headerNote ?? null,
           lines,
         },

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { QuoteRequestReadPort } from '@endora-commerce/contracts';
+import type { CustomFieldCarryReceiverPort, QuoteRequestCommandPort, QuoteRequestReadPort, RfqCustomerPort } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
@@ -280,6 +280,27 @@ describe('quote_requests.visibility [integration]', () => {
       expect(await withSystemScope('220: the system reads', async () => (await port().findByIds(ids)).length)).toBe(5);
     });
 
+    it('takes no write from another module for a hidden quote', async () => {
+      const writes = (quoteRequestId: string, organizationId: string) =>
+        asAdmin(sellerId, async () => {
+          const merges: string[] = [];
+          const set = await (h.container.resolve('quoteRequestCommandPort') as QuoteRequestCommandPort)
+            .setCustomFieldValues(quoteRequestId, async (current) => {
+              merges.push(quoteRequestId);
+              return current;
+            })
+            .then(() => 'written', (error: { statusCode?: number }) => error.statusCode);
+          const carried = await (h.container.resolve('quoteRequestCustomFieldCarryPort') as CustomFieldCarryReceiverPort).receiveCarriedValues({
+            recordId: quoteRequestId,
+            organizationId,
+            source: { entityType: 'opportunity', recordId: UNKNOWN_ID, reference: 'OPP-220', values: {} },
+          });
+          return { set, merged: merges.length, carried: carried.outcome };
+        });
+      expect(await writes(quotes.hidden, orgs.foreign)).toEqual({ set: 404, merged: 0, carried: 'not-found' });
+      expect(await writes(quotes.authored, orgs.foreign)).toEqual({ set: 'written', merged: 1, carried: 'applied' });
+    });
+
     it('leaves hidden quotes out of the customer screen and of a representative’s open count', async () => {
       // The customer screen lists shared quotes only.
       await withSystemScope('220: share two quotes', async () => {
@@ -301,6 +322,23 @@ describe('quote_requests.visibility [integration]', () => {
       };
       expect(await openCount(SELLER)).toEqual([2]);
       expect(await openCount(LEAD)).toEqual([3]);
+    });
+
+    it('shows an administrator the quote they raised the customer’s way, as an order cloned to a quote is', async () => {
+      const raised = (id: string) =>
+        asAdmin(id, () =>
+          (h.container.resolve('rfqService') as RfqCustomerPort).createForCustomer(
+            { customerAccountId: accounts.foreign, organizationId: orgs.foreign },
+            { items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2 }] },
+            { minimums: 'warn' },
+          ),
+        );
+      const mine = await raised(sellerId);
+      expect((await call('GET', `${LIST}/${mine.id}`, SELLER)).statusCode).toBe(200);
+      // One who sees everything leaves it the customer's, so nobody is recorded as its creator.
+      const customers = await raised(leadId);
+      expect((await call('GET', `${LIST}/${customers.id}`, SELLER)).statusCode).toBe(404);
+      expect((await asAdmin(leadId, () => port().findById(customers.id)))?.createdByAdminUserId).toBeNull();
     });
 
     it('a quote handed over is answered once more, then hidden from who handed it over', async () => {

@@ -375,6 +375,8 @@ export class EventReminderService {
     try {
       return await this.deps.linkTarget(claim.opportunityId, recipientId);
     } catch (error) {
+      // The quote's owner switched off since its presence was asked: a presence answer is never swallowed.
+      rethrowIfModuleDisabled(error);
       this.deps.log('crm: the reminder e-mail’s link target could not be resolved; it links to the opportunity', {
         err: error,
         eventId: claim.id,

@@ -48,6 +48,9 @@ modelled on `projects.visibility`; the default keeps #957.
   the reminder e-mail decide it for their recipient. A link to a hidden quote is listed as
   unavailable, as any document the reader may not see, and answers 404 to a change or a removal.
 - **FR-012** Work done on an administrator's behalf is narrowed as that administrator is.
+- **FR-013** Under `own`, a request that an administrator without `rfqs:see_all` raises the customer's
+  way (an order cloned to a quote, a quick order) records them as its creator, so they see it.
+  Otherwise nothing is recorded, as before.
 
 ## Decisions
 
