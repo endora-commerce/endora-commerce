@@ -249,8 +249,11 @@ per-rate VAT method, the correction is worked out from what the invoice keeps:
 
 **A complaint** settled with money is a **price reduction**: the buyer keeps the
 goods, so their price is reduced and no quantity comes back. The correction's
-line is named *Obniżka ceny (reklamacja RMA-…, uzgodniona 2026-12-10): product*,
-with the day the complaint was settled, and has quantity 0. The correction is
+line is named
+*Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny: product*
+on a Polish invoice and
+*Accepted complaint (RMA-… agreed 2026-12-10) – price reduction: product*
+on an English one, with the day the complaint was settled, and has quantity 0. The correction is
 recorded in the VAT period in which it is issued; the date the complaint was
 accepted is printed in its reason. Its net value is the reduction, and its unit
 price is the reduction spread over the units still on the invoice. It credits no
@@ -259,6 +262,33 @@ the quantity a later return of the same line is credited from. For an
 integration that reads invoice lines: on a correction or a proforma, a line with
 quantity 0 and a non-zero net value is a price reduction, and its value is its
 net and gross values. A VAT invoice never carries one.
+
+**The reason and the cause.** A correction issued from 0.117.0 on states, once for
+the whole document, why it corrects and what caused it:
+
+- `correctionReason` — the reason of its lines without the product, from the same
+  wording and in the invoice's language:
+  *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* for a return,
+  *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny* for a complaint. Lines that state different reasons (a fee withheld on
+  one of them, say) give each reason once, joined with `; `. The text is at most 256
+  characters, the length a structured e-invoice carries a correction's reason in. A
+  longer one first lists fewer of the complaints a returned line folds in, ending the
+  list with `…`, and always keeps the return and its day. Still too long, it keeps as
+  many whole reasons as fit and ends with `; …`, so a reason is never cut in the
+  middle. A correction that credits only the delivery or the surcharge states its
+  return. A caller that sends no return day gets the same wording without the day,
+  such as *Zwrot towaru (zwrot RMA-…)*, so every correction issued from 0.117.0 on
+  has a reason.
+- `correctionCause` — `return`, `complaint`, `refused_parcel`, or `mixed` when more than
+  one applies, such as a line returned in full after the complaints it folds in. More
+  values may be added later. A consumer that meets a value it does not know treats the
+  correction as `mixed` and reads its reason.
+
+The PDF prints the reason right under the title, as *Przyczyna korekty: …* on a
+Polish invoice (`pdf.label.correctionReason`). Both fields are on the admin invoice
+detail, on the `invoiceReadPort` record, and on the `invoice.corrected.v1` payload,
+for an e-invoicing producer to read. A correction issued before 0.117.0, and every
+other kind of invoice, has `null` in both, and nothing is filled in afterwards.
 
 A correction that would credit more goods at one VAT rate than the invoice still
 charges at that rate is refused with

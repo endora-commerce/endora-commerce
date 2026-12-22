@@ -720,6 +720,9 @@ export class InvoiceService {
       ksefProcessedAt: inv.ksefProcessedAt ? inv.ksefProcessedAt.toISOString() : null,
       lines,
       vatSummary,
+      // Issue #2820 — printed under a correction's header.
+      correctionReason: inv.correctionReason ?? null,
+      correctionCause: inv.correctionCause ?? null,
       seller: inv.sellerSnapshot ?? {
         legalName: '',
         addressLine1: '',
