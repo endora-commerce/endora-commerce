@@ -377,7 +377,7 @@ export async function registerCatalogPublicRoutes(
     if (deps.productCountCache) {
       return { totalItems: await deps.productCountCache.totalItems(prepared.listing, ctx.audience, prepared.count) };
     }
-    const outcome = await prepared.count();
+    const outcome = await prepared.count(ctx.audience);
     return { totalItems: outcome === 'timeout' ? null : outcome };
   });
 

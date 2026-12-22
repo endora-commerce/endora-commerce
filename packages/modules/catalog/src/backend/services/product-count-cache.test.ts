@@ -71,6 +71,19 @@ function cacheWith(
 
 const sha = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+describe("ProductCountCache — the count is taken with the key's audience (FR-013)", () => {
+  it.each([
+    ['a guest', ANON, ANON],
+    ['a signed-in caller without an organisation', SIGNED_IN, SIGNED_IN],
+    ['a buyer of an organisation on no allow-list', OFF_LIST, SIGNED_IN],
+    ['a buyer of an allow-listed organisation', ON_LIST, ON_LIST],
+  ])('for %s', async (_who, caller, counted) => {
+    const count = vi.fn(async () => 1);
+    await cacheWith(fakeRedis()).cache.totalItems(LISTING, caller, count);
+    expect(count).toHaveBeenCalledWith(counted);
+  });
+});
+
 describe('ProductCountCache — the key (FR-051)', () => {
   it('is the sha-256 of channel, language, audience, sorted category ids and sorted filters', () => {
     expect(ProductCountCache.keyFor(LISTING, 'anon')).toBe(

@@ -167,8 +167,8 @@ is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer 
 - **It is always read from PostgreSQL**, whatever `CATALOG_SEARCH_BACKEND` says.
 
 Like every public read, it is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`).
-The read relies on its own bounds: the time limit, the five-minute cache and the one-minute memory
-of a count that did not finish.
+Its own bounds: the time limit, the five-minute cache and the one-minute memory of a count that did
+not finish.
 
 **For engineers.** The route reads its parameters with `parseListingFilterQuery`, as the listing
 and the facet counts do. `CatalogQueryService.prepareProductCount` builds the count. It is

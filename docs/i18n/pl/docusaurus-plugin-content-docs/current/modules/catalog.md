@@ -171,8 +171,8 @@ filtrowalny, jest odrzucany z `400 FILTER_NOT_ALLOWED`, tak jak odrzuca go lista
 - **Jest zawsze odczytywana z PostgreSQL**, niezależnie od `CATALOG_SEARCH_BACKEND`.
 
 Jak każdy publiczny odczyt podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`).
-Odczyt opiera się na własnych ograniczeniach: limicie czasu, pięciominutowej pamięci podręcznej i
-minutowym zapamiętaniu liczenia, które się nie skończyło.
+Jego własne ograniczenia: limit czasu, pięciominutowa pamięć podręczna i minutowe zapamiętanie
+liczenia, które się nie skończyło.
 
 **Dla programistów.** Trasa czyta parametry przez `parseListingFilterQuery`, tak jak lista i
 liczniki filtrów. Liczenie przygotowuje `CatalogQueryService.prepareProductCount`. To `count(*)`

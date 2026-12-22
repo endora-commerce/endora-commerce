@@ -3054,7 +3054,8 @@ export class CatalogQueryService {
   /**
    * `specs/221-numbered-pagination/` FR-046 — the product count of a listing narrowed by `filter`
    * (the listing's category and attribute filters, read by `parseListingFilterQuery`): what it is
-   * keyed by, and the count itself, for {@link ProductCountCache} to run when it has no answer.
+   * keyed by, and the count itself, for {@link ProductCountCache} to run when it has no answer, with
+   * the audience its key stands for.
    *
    * An attribute that is not filterable is refused here, as the listing refuses it. The count is
    * `count(*)` over the listing's own narrowing with the availability condition in its **joined**
@@ -3065,7 +3066,7 @@ export class CatalogQueryService {
   async prepareProductCount(
     filter: { categorySlug?: string | undefined; attributeFilters?: Record<string, string[]> | undefined },
     ctx: CatalogQueryContext,
-  ): Promise<{ listing: ProductCountListing; count: () => Promise<ProductCountOutcome> }> {
+  ): Promise<{ listing: ProductCountListing; count: (audience: ProductAudience) => Promise<ProductCountOutcome> }> {
     const params: ListProductsParams = {
       limit: 0,
       categorySlug: filter.categorySlug,
@@ -3089,8 +3090,8 @@ export class CatalogQueryService {
     };
     return {
       listing,
-      count: async () => {
-        const narrowing = this.#narrowingFor(categoryIds, scope);
+      count: async (audience) => {
+        const narrowing = this.#narrowingFor(categoryIds, { ...scope, audience });
         if (narrowing === null) return 0;
         const [availability, ...rest] = narrowing;
         const conditions = [...rest, ...filters.conditions];
