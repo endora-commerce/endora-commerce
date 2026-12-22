@@ -78,7 +78,7 @@ describe('projects — a quote based on another joins the base’s Project', () 
     expect(outcomes).toEqual(['linked']);
     expect((await links(p.id)).map((link) => link.recordId).sort()).toEqual([a, b].sort());
     const audit = (await linkAudit(p.id)).find((row) => (row.stateAfter as { recordId?: string } | null)?.recordId === b);
-    expect(audit).toMatchObject({ actorAdminUserId: TEST_ADMIN_ID, stateAfter: { recordKind: 'quote_request', recordId: b, source: 'quote_request_origin' } });
+    expect(audit).toMatchObject({ actorAdminUserId: TEST_ADMIN_ID, callerSource: 'quote_request_origin', stateAfter: { recordKind: 'quote_request', recordId: b } });
   });
 
   it('an explicit Project origin wins over the base’s Project', async () => {
