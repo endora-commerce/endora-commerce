@@ -155,6 +155,8 @@ function ports(recorder: Recorder, product: CatalogProductRecord | null): {
         recorder.subtreesFor.push(categoryId);
         return ['p1', 'p2'];
       },
+      // Issue #2680 — every assigned category is shown on the channel.
+      servedOnChannel: async (categoryIds: readonly string[]) => new Set(categoryIds),
     } as unknown as CatalogCategoryReadPort,
     channelMembership: {
       listChannelsForEntity: async (_type: string, entityId: string) => {
