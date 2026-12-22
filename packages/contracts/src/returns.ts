@@ -170,7 +170,7 @@ export const returnCaseItemDeductionSchema = z.object({
   kind: deductionKindSchema,
   /** Gross, what was withheld below the line's effective default. */
   amount: z.number().finite(),
-  /** The operator's words; `null` on a line settled before 0.118.0 or once erased. */
+  /** The operator's words; `null` on a line settled before 0.117.0 or once erased. */
   reason: z.string().nullable(),
 });
 export type ReturnCaseItemDeduction = z.infer<typeof returnCaseItemDeductionSchema>;
@@ -202,7 +202,7 @@ export const returnCaseItemSchema = z.object({
   /**
    * Issue #2787 — on a settled return line that withheld an amount: whether it
    * was a fee or damages, how much, and why. Absent when nothing was withheld,
-   * on an open case, and on a line settled before 0.118.0, whose withheld
+   * on an open case, and on a line settled before 0.117.0, whose withheld
    * amount is a fee. Optional on the wire, so an older producer still parses.
    */
   deduction: returnCaseItemDeductionSchema.optional(),
@@ -1386,10 +1386,10 @@ export interface OrderReturnedQuantity {
    * afterwards charges it at the line's VAT rate. Absent or `'0.00'` when
    * nothing was withheld.
    *
-   * Issue #2787 (PR 3) — fees only, from 0.118.0: an amount the operator
+   * Issue #2787 (PR 3) — fees only, from 0.117.0: an amount the operator
    * declared as damages is outside VAT, set off against the refund and
    * documented by a debit note, so it is not counted here. A line settled
-   * before 0.118.0 declared no kind, and its withheld amount is a fee.
+   * before 0.117.0 declared no kind, and its withheld amount is a fee.
    */
   retained?: string;
   /**
@@ -1728,7 +1728,11 @@ export interface CorrectionIncludedComplaint {
 export interface CorrectionLineFee {
   /** Gross, in the correction's currency. Never credited. */
   amount: number;
-  /** Why it was withheld. Absent: the generic return-related fee wording. */
+  /**
+   * Why it was withheld. Absent: the generic return-related fee wording.
+   * Issue #2787 — names the line only: the correction's document-level
+   * reason, and `invoice.corrected.v1`, state the generic wording.
+   */
   reason?: string;
 }
 
