@@ -1,0 +1,235 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  PRODUCT_REVIEWS_SETTING_CODES as CODES,
+  productReviewEligibilitySchema,
+  productReviewOwnPageSchema,
+  productReviewOwnSchema,
+} from '@endora-commerce/contracts';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID, SEED_PRODUCT_103_ID } from '../../helpers/seed-catalog.js';
+import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
+import {
+  PR_CHANNEL_A,
+  PR_CHANNEL_B,
+  channelIdOf,
+  clearProductReviews,
+  insertAuthorWrite,
+  insertUnlistedProduct,
+  readRows,
+  resetReviewSettings,
+  setReviewSetting,
+} from '../../helpers/seed-product-reviews.js';
+import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
+
+/**
+ * `specs/215-product-reviews/` T040 — the signed-in customer's routes (contracts/storefront-api.md §2;
+ * FR-010 – FR-018). What the Commands write and record is `review-submission.test.ts`'s; the off
+ * state is `off-state.test.ts`'s.
+ */
+
+const CUSTOMER = { b2b_session: 'stub-customer-session' };
+const OTHER = { b2b_session: 'stub-customer-session-other-org' };
+const ON_A = { 'x-sales-channel': PR_CHANNEL_A };
+const ON_B = { 'x-sales-channel': PR_CHANNEL_B };
+const NOTHING = '00000000-0000-4000-8000-0000000215f0';
+
+describe('product_reviews — customer routes (storefront-api.md §2)', () => {
+  let h: BackendServerHandle;
+  let unlisted: string;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    await seedOtherTestCustomer(h.em().fork());
+    unlisted = await insertUnlistedProduct(h);
+  }, 120_000);
+
+  afterEach(async () => {
+    await clearProductReviews(h);
+    await resetReviewSettings(h);
+  });
+
+  afterAll(async () => {
+    if (h) await clearProductReviews(h);
+    await teardownBackendServer(h);
+  });
+
+  const submit = (payload: unknown, cookies: Record<string, string> = CUSTOMER, headers = ON_A) =>
+    h.app.inject({ method: 'POST', url: '/api/v1/product-reviews', cookies, headers, payload: payload as object });
+  const edit = (id: string, payload: unknown, cookies: Record<string, string> = CUSTOMER) =>
+    h.app.inject({ method: 'PATCH', url: `/api/v1/me/product-reviews/${id}`, cookies, headers: ON_A, payload: payload as object });
+  const remove = (id: string, cookies: Record<string, string> = CUSTOMER) =>
+    h.app.inject({ method: 'DELETE', url: `/api/v1/me/product-reviews/${id}`, cookies, headers: ON_A });
+  const mine = (cookies: Record<string, string> = CUSTOMER, headers = ON_A) =>
+    h.app.inject({ method: 'GET', url: '/api/v1/me/product-reviews', cookies, headers });
+  const eligibility = (productId: string, cookies: Record<string, string> = CUSTOMER) =>
+    h.app.inject({ method: 'GET', url: `/api/v1/product-reviews/products/${productId}/eligibility`, cookies, headers: ON_A });
+  const errorOf = (res: { json(): unknown }) => (res.json() as { error: { code: string; details?: Record<string, unknown> } }).error;
+
+  it('answers 401 to every customer route without a session: there is no anonymous submission', async () => {
+    const anonymous = [
+      { method: 'GET' as const, url: `/api/v1/product-reviews/products/${SEED_PRODUCT_101_ID}/eligibility` },
+      { method: 'POST' as const, url: '/api/v1/product-reviews', payload: { productId: SEED_PRODUCT_101_ID, rating: 5 } },
+      // A malformed body too: the session is asked first.
+      { method: 'POST' as const, url: '/api/v1/product-reviews', payload: { rating: 'x' } },
+      { method: 'GET' as const, url: '/api/v1/me/product-reviews' },
+      { method: 'PATCH' as const, url: `/api/v1/me/product-reviews/${NOTHING}`, payload: { rating: 1, expectedVersion: 1 } },
+      { method: 'DELETE' as const, url: `/api/v1/me/product-reviews/${NOTHING}` },
+    ];
+    for (const probe of anonymous) {
+      const res = await h.app.inject({ ...probe, headers: ON_A });
+      expect(res.statusCode, `${probe.method} ${probe.url}`).toBe(401);
+    }
+    expect(await readRows(h, `select 1 from "product_reviews"`)).toEqual([]);
+  });
+
+  it('POST answers 201 with the author’s own review, stamped by the server', async () => {
+    const res = await submit({ productId: SEED_PRODUCT_101_ID, rating: 4, title: 'Solid', body: 'Works.' });
+    expect(res.statusCode, res.body).toBe(201);
+    const review = productReviewOwnSchema.parse((res.json() as { data: unknown }).data);
+    expect(review).toMatchObject({
+      productId: SEED_PRODUCT_101_ID,
+      rating: 4,
+      title: 'Solid',
+      body: 'Works.',
+      displayName: 'Stub C.',
+      status: 'pending',
+      rejectionReason: null,
+      salesChannelId: await channelIdOf(h, PR_CHANNEL_A),
+      verification: 'none',
+      imported: false,
+      editedByShop: false,
+      reply: null,
+      version: 1,
+      productName: expect.any(String),
+      productPath: expect.stringContaining('/p/'),
+    });
+  });
+
+  it('answers an unavailable product exactly as an unknown one (FR-015)', async () => {
+    const unknown = await submit({ productId: NOTHING, rating: 5 });
+    const hidden = await submit({ productId: unlisted, rating: 5 });
+    expect(unknown.statusCode).toBe(404);
+    expect(hidden.statusCode).toBe(404);
+    expect(errorOf(unknown).code).toBe('PRODUCT_NOT_FOUND');
+    expect({ ...errorOf(hidden), requestId: undefined }).toEqual({ ...errorOf(unknown), requestId: undefined });
+    expect((await eligibility(unlisted)).statusCode).toBe(404);
+  });
+
+  it('answers 404 PRODUCT_REVIEWS_NOT_OFFERED on a channel that offers no reviews', async () => {
+    await setReviewSetting(h, CODES.CHANNEL_ENABLED, false, [PR_CHANNEL_A]);
+    const res = await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 });
+    expect(res.statusCode).toBe(404);
+    expect(errorOf(res).code).toBe('PRODUCT_REVIEWS_NOT_OFFERED');
+    expect((await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 }, CUSTOMER, ON_B)).statusCode).toBe(201);
+    const answer = productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_102_ID)).json().data);
+    expect(answer).toMatchObject({ canReview: false, reason: 'not_offered' });
+  });
+
+  it('refuses a body that names what the server decides (data-model §7)', async () => {
+    for (const field of ['customerAccountId', 'organizationId', 'verified', 'status', 'salesChannelId', 'language']) {
+      const res = await submit({ productId: SEED_PRODUCT_101_ID, rating: 5, [field]: field === 'verified' ? true : NOTHING });
+      expect(res.statusCode, field).toBe(400);
+      expect(errorOf(res).code).toBe('VALIDATION_FAILED');
+    }
+    expect(await readRows(h, `select 1 from "product_reviews"`)).toEqual([]);
+  });
+
+  it('eligibility: ok, then already reviewed with the review’s id', async () => {
+    const first = productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_101_ID)).json().data);
+    expect(first).toEqual({
+      canReview: true,
+      reason: 'ok',
+      existingReviewId: null,
+      wouldBeVerified: null,
+      defaultDisplayName: 'Stub C.',
+      // Reporting arrives with its route (PR C); nothing offers it before then.
+      canReport: false,
+    });
+    const created = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 })).json().data as { id: string };
+    expect(productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_101_ID)).json().data)).toMatchObject({
+      canReview: false,
+      reason: 'already_reviewed',
+      existingReviewId: created.id,
+    });
+  });
+
+  it('eligibility computes wouldBeVerified only on a verified-buyers channel (review S13)', async () => {
+    await setReviewSetting(h, CODES.SUBMISSION_POLICY, 'verified_buyers', [PR_CHANNEL_A]);
+    expect(productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_103_ID)).json().data)).toMatchObject({
+      canReview: false,
+      reason: 'purchase_required',
+      wouldBeVerified: false,
+    });
+  });
+
+  it('a second review of a product is refused 409 with the first one’s id', async () => {
+    const first = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 })).json().data as { id: string };
+    // On another channel too: one review per product across channels (FR-014).
+    const second = await submit({ productId: SEED_PRODUCT_101_ID, rating: 1 }, CUSTOMER, ON_B);
+    expect(second.statusCode).toBe(409);
+    expect(errorOf(second)).toMatchObject({ code: 'PRODUCT_REVIEW_ALREADY_EXISTS', details: { reviewId: first.id } });
+  });
+
+  it('PATCH and DELETE answer 429 once the shared cap of 30 writes a day is reached (FR-016)', async () => {
+    const review = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 })).json().data as { id: string; version: number };
+    for (let i = 0; i < 29; i += 1) await insertAuthorWrite(h, TEST_CUSTOMER_ID);
+    const patched = await edit(review.id, { rating: 3, expectedVersion: review.version });
+    const deleted = await remove(review.id);
+    const posted = await submit({ productId: SEED_PRODUCT_102_ID, rating: 5 });
+    for (const res of [patched, deleted, posted]) {
+      expect(res.statusCode, res.body).toBe(429);
+      expect(errorOf(res).code).toBe('PRODUCT_REVIEW_RATE_LIMITED');
+      expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+    }
+  });
+
+  it('GET /me lists only the caller’s reviews, across channels, with the rejection reason and never the note', async () => {
+    const onA = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 })).json().data as { id: string };
+    const onB = (await submit({ productId: SEED_PRODUCT_102_ID, rating: 2 }, CUSTOMER, ON_B)).json().data as { id: string };
+    await submit({ productId: SEED_PRODUCT_103_ID, rating: 3 }, OTHER);
+    await readRows(
+      h,
+      `update "product_reviews" set "status" = 'rejected', "rejection_reason" = 'spam', "internal_note" = 'S215-NOTE' where "id" = ?`,
+      [onB.id],
+    );
+    const res = await mine();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain('S215-NOTE');
+    const page = productReviewOwnPageSchema.parse(res.json().data);
+    expect(page.reviews.map((review) => review.id).sort()).toEqual([onA.id, onB.id].sort());
+    expect(page.reviews.find((review) => review.id === onB.id)).toMatchObject({ status: 'rejected', rejectionReason: 'spam' });
+    expect(page.reviews[0]!.id).toBe(onB.id);
+  });
+
+  it('PATCH and DELETE of another customer’s review answer as a missing one', async () => {
+    const theirs = (await submit({ productId: SEED_PRODUCT_103_ID, rating: 3 }, OTHER)).json().data as { id: string };
+    for (const res of [
+      await edit(theirs.id, { rating: 1, expectedVersion: 1 }),
+      await edit(NOTHING, { rating: 1, expectedVersion: 1 }),
+      await remove(theirs.id),
+      await remove(NOTHING),
+    ]) {
+      expect(res.statusCode).toBe(404);
+      expect(errorOf(res).code).toBe('PRODUCT_REVIEW_NOT_FOUND');
+    }
+    expect((await readRows(h, `select "rating" from "product_reviews" where "id" = ?`, [theirs.id]))[0]).toEqual({ rating: 3 });
+  });
+
+  it('PATCH with a version that is not the review’s answers 409 VERSION_CONFLICT', async () => {
+    const review = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 })).json().data as { id: string };
+    const res = await edit(review.id, { rating: 2, expectedVersion: 7 });
+    expect(res.statusCode).toBe(409);
+    expect(errorOf(res).code).toBe('VERSION_CONFLICT');
+  });
+
+  it('PATCH answers the edited review and DELETE answers 204', async () => {
+    const review = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5, title: 'Old' })).json().data as { id: string };
+    const edited = await edit(review.id, { title: 'New', expectedVersion: 1 });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(productReviewOwnSchema.parse(edited.json().data)).toMatchObject({ title: 'New', version: 2 });
+    const deleted = await remove(review.id);
+    expect(deleted.statusCode).toBe(204);
+    expect(await readRows(h, `select 1 from "product_reviews" where "id" = ?`, [review.id])).toEqual([]);
+  });
+});
