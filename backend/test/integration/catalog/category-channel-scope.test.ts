@@ -92,7 +92,8 @@ describe('catalog — the categories a sales channel shows (#2680) [integration]
   afterAll(async () => {
     if (h) {
       for (const channel of channels) await sql(`delete from sales_channels where id = ?`, [channel]);
-      for (const name of ['grandchild', 'child', 'sibling', 'root', 'lone', 'under-off', 'off']) {
+      if (ids['loop-a']) await sql(`update categories set parent_category_id = null where id in (?, ?)`, [ids['loop-a'], ids['loop-b']]);
+      for (const name of ['grandchild', 'child', 'sibling', 'root', 'lone', 'under-off', 'off', 'loop-a', 'loop-b']) {
         if (ids[name]) await sql(`delete from categories where id = ?`, [ids[name]]);
       }
       await teardownBackendServer(h);
@@ -122,6 +123,30 @@ describe('catalog — the categories a sales channel shows (#2680) [integration]
       await sql(`delete from sales_channel_categories where sales_channel_id = ? and category_id = ?`, [restricted, ids.child]);
     }
     expect(await port().servedOnChannel([], restricted)).toEqual(new Set());
+  });
+
+  it('a channel id that names no channel shows nothing', async () => {
+    expect(await served(randomUUID())).toEqual([]);
+  });
+
+  // Two categories that are each other's parent, both assigned: no root reaches them, so neither is
+  // shown — and the statement ends at the repeat rather than walking a bounded depth.
+  it('a parent cycle is shown on no channel, and the rule ends on it', async () => {
+    await insertCategory('loop-a', null);
+    await insertCategory('loop-b', 'loop-a');
+    await sql(`update categories set parent_category_id = ? where id = ?`, [ids['loop-b'], ids['loop-a']]);
+    await assign(restricted, 'loop-a', 'loop-b');
+    const membership = (h.container.cradle as unknown as { salesChannelMembershipPort: SalesChannelMembershipPort })
+      .salesChannelMembershipPort;
+    const shown = categoriesShownInChannel(membership, restricted);
+    const rows = await h
+      .em()
+      .getConnection()
+      .execute<Array<{ id: string }>>(
+        `select c."id"::text as "id" from "categories" c where c."id" in (?, ?) and ${shown.sql('c')}`,
+        [ids['loop-a'], ids['loop-b'], ...shown.params],
+      );
+    expect(rows).toEqual([]);
   });
 
   // The rule's one statement is the scope 217's sitemap source pages with: the ancestor closure
