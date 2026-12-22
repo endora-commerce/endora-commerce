@@ -101,6 +101,11 @@
   --color-bad: var(--bad-700);
   --color-bad-soft: var(--bad-100);
 
+  /* Touch target → min-h-touch / min-w-touch / h-touch / w-touch. In pixels on
+     purpose: the root font here is 14px, so Tailwind's own `-11` (2.75rem) is
+     38.5px, not 44 (issue #2863). `touch-target-size.test.ts` refuses it. */
+  --spacing-touch: 44px;
+
   /* Radii → rounded-* (overrides Tailwind defaults with the Industria scale) */
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
@@ -131,7 +136,10 @@
   --ink-100: #f5f5f5;
   --ink-200: #e5e7eb;
   --ink-300: #d4d4d8;
-  --ink-400: #a1a1aa;
+  /* `text-subtle`, and text only: at least 4.5:1 on every surface a theme here
+     sets (issue #2835). About as dark as `--ink-500`: on `--surface-alt` a
+     lighter grey fails, so subtle text is told apart by its size, not its tone. */
+  --ink-400: #6e6e77;
   --ink-500: #71717a;
   --ink-600: #52525b;
   --ink-700: #3f3f46;
@@ -882,7 +890,7 @@
     /* 44px minimum target, full width — the thumb arc on mobile (Fitts's Law).
        Bordered, never filled: the password submit is the one primary CTA on
        this screen (Von Restorff). */
-    @apply inline-flex min-h-11 w-full items-center justify-center rounded-sm border border-line bg-surface px-[16px] py-[10px] text-[14px] font-medium text-fg no-underline transition-[background-color,border-color] duration-150;
+    @apply inline-flex min-h-touch w-full items-center justify-center rounded-sm border border-line bg-surface px-[16px] py-[10px] text-[14px] font-medium text-fg no-underline transition-[background-color,border-color] duration-150;
   }
   .b2b-auth__social-btn:hover { @apply border-line-strong bg-surface-alt; }
   .b2b-auth__social-btn:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
@@ -908,7 +916,7 @@
   .b2b-auth__lookup { @apply flex items-stretch gap-2 max-[480px]:flex-col; }
   .b2b-auth__lookup > .b2b-auth__field { @apply flex-1; }
   .b2b-auth__secondary {
-    @apply inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-sm border border-line bg-surface px-[14px] py-[8px] text-[14px] font-medium text-fg transition-[background-color,border-color] duration-150;
+    @apply inline-flex min-h-touch shrink-0 items-center justify-center gap-2 rounded-sm border border-line bg-surface px-[14px] py-[8px] text-[14px] font-medium text-fg transition-[background-color,border-color] duration-150;
   }
   .b2b-auth__secondary:hover { @apply border-line-strong bg-surface-alt; }
   .b2b-auth__secondary:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
@@ -950,12 +958,12 @@
   .b2b-account__link:focus-visible { @apply rounded-sm outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
   /* In a cell: the 44px touch floor, pulled into the cell's own 10px padding
      so the row does not grow (Fitts's Law, WCAG 2.5.8). */
-  .b2b-account__table .b2b-account__link { @apply -my-[10px] inline-flex min-h-11 min-w-11 items-center; }
+  .b2b-account__table .b2b-account__link { @apply -my-[10px] inline-flex min-h-touch min-w-touch items-center; }
   /* Issue #1214 — the same class outside the tables. In a sentence it stays
      inline: WCAG 2.5.8 exempts an inline target, and growing it would break
      the line spacing. A link on a line of its own (a back link, "View order")
      takes `--standalone`, the 44px floor (Fitts's Law). */
-  .b2b-account__link--standalone { @apply inline-flex min-h-11 items-center; }
+  .b2b-account__link--standalone { @apply inline-flex min-h-touch items-center; }
   /* Inside a success or error notice the link takes the notice's own colour,
      contrast-checked against that background; the accent, and in dark mode the
      light brand tint, are not — the notice backgrounds stay light in dark
@@ -966,7 +974,7 @@
      only the name — its first child — is underlined, so the SKU does not read
      as a second link. After the table rule, whose `inline-flex items-center`
      it overrides at the same specificity. */
-  .b2b-account__link.b2b-account__link--stacked { @apply flex min-h-11 flex-col items-start justify-center no-underline; }
+  .b2b-account__link.b2b-account__link--stacked { @apply flex min-h-touch flex-col items-start justify-center no-underline; }
   .b2b-account__link--stacked > :first-child { @apply underline underline-offset-2; }
   .b2b-account__link--stacked:hover > :first-child { @apply decoration-2; }
   .b2b-account__comments { @apply m-0 flex list-none flex-col gap-[10px] p-0; }
@@ -988,12 +996,12 @@
      scrolling body, primary action last (rightmost), each target at the 44px
      touch floor (Fitts). Wraps rather than overflows on a narrow phone. */
   .b2b-dialog__foot { @apply flex flex-wrap items-center justify-end gap-2 border-t border-line px-[16px] py-[12px]; }
-  .b2b-dialog__foot > .btn { @apply min-h-11 justify-center; }
+  .b2b-dialog__foot > .btn { @apply min-h-touch justify-center; }
   /* The default trigger reads as an inline link: it carries `.b2b-account__link`
      too (issue #1178), which paints it; this is the button reset and the 44px
      touch floor, pulled into the table cell's own padding so the row does not
      grow (Fitts). */
-  .b2b-dialog__trigger { @apply -my-[10px] inline-flex min-h-11 cursor-pointer items-center border-0 bg-transparent p-0 font-sans text-[13px]; }
+  .b2b-dialog__trigger { @apply -my-[10px] inline-flex min-h-touch cursor-pointer items-center border-0 bg-transparent p-0 font-sans text-[13px]; }
   /* Issue #1220 — a shared link inside `.b2b-auth__warning` takes the warning
      ink, not the accent: in dark mode the accent is the light brand tint,
      unreadable on the pale amber. The underline still marks it as a link (never

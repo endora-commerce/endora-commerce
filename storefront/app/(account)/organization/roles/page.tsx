@@ -83,7 +83,7 @@ export default async function OrganizationRolesPage({
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         {heading}
-        <LocalizedLink href="/organization/roles/new" className="btn btn--dark min-h-11">
+        <LocalizedLink href="/organization/roles/new" className="btn btn--dark min-h-touch">
           {t('account.roles.new')}
         </LocalizedLink>
       </div>
@@ -125,7 +125,7 @@ export default async function OrganizationRolesPage({
                 {role.kind === 'administrator' ? null : (
                   <LocalizedLink
                     href={`/organization/roles/${encodeURIComponent(role.id)}`}
-                    className="btn btn--outline btn--sm min-h-11"
+                    className="btn btn--outline btn--sm min-h-touch"
                   >
                     {role.kind === 'member' ? t('account.roles.editPermissions') : t('account.roles.edit')}
                   </LocalizedLink>
