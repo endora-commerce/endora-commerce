@@ -52,8 +52,27 @@ Module off: the gate answers `MODULE_DISABLED`; `seo` resolves it per use only a
 interface UrlRedirectRuleReadPort {
   /** Rows the **caller** may see (research R-16): a rule whose entity target is hidden from the caller is omitted and counted. */
   exportRows(filter: UrlRedirectExportFilter, cursor: string | null, limit: number): Promise<{ rows: UrlRedirectCsvRow[]; omittedNotVisible: number; next: string | null }>;
+  /** Issue #2682 (T161): per item, in order, the rules already at that address. Rule ids and `applies` only. */
+  rulesAtSources(
+    salesChannelId: string,
+    items: readonly { languageCode: string | null; logicalPath: string }[],
+    exceptTarget?: { entityType: string; entityId: string },
+  ): Promise<{ ruleId: string; applies: 'always' | 'if_not_found' }[][]>;
 }
 ```
+
+`rulesAtSources` (amendment, issue #2682) is the `LAZY_RULE_OVER_LIVE_PAGE` matching read the other
+way round, for spec 214's redirect-shadow warning on category URL keys (214
+`contracts/ports-and-events.md` §8, ruling OQ-4a). A rule answers an item when it is enabled, matches
+**exactly**, is not bound to a query (`queryHandling` `match` fires only with its query), is on the
+channel or on all channels, and is in the item's language or language-neutral; an item with no
+language is answered by language-neutral rules only. Paths compare as the channel's compiled map
+compares them — normalised, case-folded unless `url_redirects.case_sensitive` is on for the channel.
+Rules targeting `exceptTarget` are left out. Each list is ordered by rule id; an address no rule sits
+at, or one that does not normalise, answers `[]`. It is not narrowed to what the caller may see: it
+answers no source, target or tier. Consumers declare the port `degrades-without` and resolve it per
+use after `effectiveState.isPresent('url_redirects')`; with the module off it answers
+`MODULE_DISABLED`.
 
 ### `urlRedirectRuleCommandPort` (aggregate write port, composition item 2a)
 
