@@ -38,6 +38,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/postgresql` ^7.2.11
 - `bullmq` ^5
 - `ioredis` ^5
+- `zod` ^4
 
 ## What the tarball carries
 

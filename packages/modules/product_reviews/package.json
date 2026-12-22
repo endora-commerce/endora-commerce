@@ -3,7 +3,7 @@
   "version": "0.116.0",
   "type": "module",
   "sideEffects": false,
-  "description": "Customer reviews of products: ratings and texts written by signed-in customers, a verified-purchase marker, moderation, abuse reports and exact rating summaries per channel and language.",
+  "description": "Customer reviews of products: ratings and texts written by signed-in customers, a verified-purchase marker and exact rating summaries per channel and language, served through the storefront API.",
   "license": "MIT",
   "endora": {
     "type": "module",
@@ -62,7 +62,9 @@
     "@mikro-orm/migrations": "^7.2.11",
     "@mikro-orm/postgresql": "^7.2.11",
     "bullmq": "^5",
-    "ioredis": "^5"
+    "fastify": "^5.11.0",
+    "ioredis": "^5",
+    "zod": "^4"
   },
   "peerDependenciesMeta": {
     "@endora-commerce/admin-kit": {
@@ -80,8 +82,10 @@
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
     "bullmq": "^5.76.1",
+    "fastify": "^5.12.8",
     "ioredis": "^5.10.1",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "zod": "^4.6.7"
   }
 }
