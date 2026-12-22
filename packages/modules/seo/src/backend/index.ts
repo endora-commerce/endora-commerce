@@ -348,7 +348,13 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<SeoProductMetaWritePort<EntityManager>>(
     'seoProductMetaWritePort',
-    ctx.asFunction((): SeoProductMetaWritePort<EntityManager> => createSeoProductMetaWritePort()).singleton(),
+    ctx
+      .asFunction(
+        ({ seoMetaResolver }: SeoCradle): SeoProductMetaWritePort<EntityManager> =>
+          // Spec 220 — a canonical target is checked through its owner's read port, as the SEO screen's write does.
+          createSeoProductMetaWritePort({ targetExists: (target) => seoMetaResolver.canonicalTargetExists(target) }),
+      )
+      .singleton(),
   );
 
   /**

@@ -434,14 +434,19 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     if (value.entityType === page.entityType && value.entityId === page.entityId.toLowerCase()) {
       throw canonicalInvalid('target_self', 'A page cannot name itself as its canonical page; choose "this page".');
     }
-    const exists =
-      value.entityType === 'product'
-        ? (await this.catalogProducts.findById(value.entityId, { liveOnly: true })) !== null
-        : value.entityType === 'category'
-          ? (await this.catalogCategories.findById(value.entityId, { liveOnly: true })) !== null
-          : this.isModulePresent('cms') && (await this.cmsPages.findById(value.entityId)) !== null;
-    if (!exists) throw canonicalInvalid('target_missing', 'The canonical page does not exist.');
+    if (!(await this.canonicalTargetExists(value))) throw canonicalInvalid('target_missing', 'The canonical page does not exist.');
     return value;
+  }
+
+  /**
+   * Feature 220 — whether an identity canonical target exists, through its owner's read port: a live
+   * product or category, or a CMS page while `cms` is present. Shared by the category / CMS page
+   * write above and the product write port (`directives-api.md` §3).
+   */
+  async canonicalTargetExists(target: { entityType: SeoEntityType; entityId: string }): Promise<boolean> {
+    if (target.entityType === 'product') return (await this.catalogProducts.findById(target.entityId, { liveOnly: true })) !== null;
+    if (target.entityType === 'category') return (await this.catalogCategories.findById(target.entityId, { liveOnly: true })) !== null;
+    return this.isModulePresent('cms') && (await this.cmsPages.findById(target.entityId)) !== null;
   }
 
   /**
