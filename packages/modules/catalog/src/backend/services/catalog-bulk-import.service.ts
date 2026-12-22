@@ -589,12 +589,28 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // binds again. An existing category the file names is bound too when it
         // is in no channel (a category an earlier, post-commit bind missed);
         // `bindToDefaultIfEmpty` leaves one that has a channel as it is.
+        //
+        // Issue #2680 (owner ruling (a)) — a category this run creates under a parent first takes
+        // the parent's channels, as `category.create` does. Parents go first, so a child of a
+        // category created earlier in the file copies what that parent was just given.
         if (this.salesChannelMembership) {
+          const membershipOptions = { em, actorAdminUserId: actor.actorAdminUserId };
+          const bound = new Set<string>();
+          const bindCreated = async (id: string): Promise<void> => {
+            if (bound.has(id)) return;
+            bound.add(id);
+            const parentId = created.get(id)?.parentCategoryId ?? null;
+            if (parentId !== null) {
+              if (created.has(parentId)) await bindCreated(parentId);
+              await this.salesChannelMembership!.copyMemberships('category', parentId, id, membershipOptions);
+            }
+            await this.salesChannelMembership!.bindToDefaultIfEmpty('category', id, membershipOptions);
+          };
+          for (const id of createdIds) await bindCreated(id);
           for (const id of [...new Set(rowIds)]) {
-            await this.salesChannelMembership.bindToDefaultIfEmpty('category', id, {
-              em,
-              actorAdminUserId: actor.actorAdminUserId,
-            });
+            if (bound.has(id)) continue;
+            bound.add(id);
+            await this.salesChannelMembership.bindToDefaultIfEmpty('category', id, membershipOptions);
           }
         }
 
