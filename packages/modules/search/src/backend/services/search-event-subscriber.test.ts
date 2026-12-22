@@ -347,7 +347,7 @@ describe('SearchEventSubscriber — a category joining or leaving a channel', ()
     const onError = vi.fn();
     const indexer = {
       channelHasCategoryAssignments: vi.fn(async () => options.restrictedNow),
-      channelMemberProductIds: vi.fn(async (): Promise<string[]> => ['all-1', 'all-2', 'all-3', 'all-4']),
+      channelProductIds: vi.fn(async (): Promise<string[]> => ['all-1', 'all-2', 'all-3', 'all-4']),
       categorySubtreeProductIds: vi.fn(async (): Promise<string[]> => ['p-1', 'p-2']),
       syncProducts: vi.fn(),
     };
@@ -397,7 +397,7 @@ describe('SearchEventSubscriber — a category joining or leaving a channel', ()
     const h = categoryHarness({ restrictedNow: true, known: true });
     await h.change('cat-1', 'add');
     await h.change('cat-1', 'add');
-    expect(h.indexer.channelMemberProductIds).not.toHaveBeenCalled();
+    expect(h.indexer.channelProductIds).not.toHaveBeenCalled();
     expect(h.mark.mock.calls.map(([ids]) => ids)).toEqual([['p-1', 'p-2'], ['p-1', 'p-2']]);
   });
 
@@ -438,7 +438,7 @@ describe('SearchEventSubscriber — a category joining or leaving a channel', ()
     const mark = vi.fn(async () => undefined);
     const indexer = {
       channelHasCategoryAssignments: vi.fn(async () => true),
-      channelMemberProductIds: vi.fn(async (): Promise<string[]> => ['all-1']),
+      channelProductIds: vi.fn(async (): Promise<string[]> => ['all-1']),
       categorySubtreeProductIds: vi.fn(async (): Promise<string[]> => ['p-1']),
     };
     const subscriber = new SearchEventSubscriber({

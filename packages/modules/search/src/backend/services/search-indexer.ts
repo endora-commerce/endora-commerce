@@ -28,6 +28,7 @@ import {
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { DEFAULT_INDEX_TASK_TIMEOUT_SECONDS, SEARCH_SETTING_CODES } from '../../manifest.js';
+import type { SearchIndexSync } from './search-index-sync.js';
 
 /**
  * SearchIndexer (T067 — initial offline path).
@@ -146,6 +147,13 @@ export interface SearchIndexerOptions {
    * what lets a test construct an indexer without composing the settings store.
    */
   resolveTaskTimeoutMs?: () => Promise<number>;
+  /**
+   * Issue #2680 — where a full reindex records the category scope each channel's documents were
+   * built under ({@link SearchIndexSync.categoryScope}), so the first category change after it
+   * re-projects only what it touches. Absent in a test that does not ask: nothing is recorded, and
+   * the next category change on a channel re-projects the whole channel, which is never wrong.
+   */
+  categoryScope?: Pick<SearchIndexSync, 'recordCategoryScope'>;
 }
 
 /**
@@ -448,6 +456,7 @@ export class SearchIndexer {
   private readonly channelMembership: SalesChannelMembershipPort;
   private readonly availability: Pick<CatalogProductAvailabilityPort, 'describeChannelAvailability'>;
   private readonly resolveTaskTimeoutMs: () => Promise<number>;
+  private readonly categoryScope: Pick<SearchIndexSync, 'recordCategoryScope'> | undefined;
 
   constructor(options: SearchIndexerOptions) {
     const host =
@@ -466,6 +475,7 @@ export class SearchIndexer {
     this.availability = options.availability;
     this.resolveTaskTimeoutMs =
       options.resolveTaskTimeoutMs ?? (async () => DEFAULT_INDEX_TASK_TIMEOUT_MS);
+    this.categoryScope = options.categoryScope;
   }
 
   /**
@@ -708,25 +718,6 @@ export class SearchIndexer {
   }
 
   /**
-   * Feature 068 — the products assigned to a category or any of its descendants: a renamed or
-   * deactivated category changes the `categorySlugs` projection of each, and a stale projection
-   * keeps a hidden category working as a PLP filter. `search` marks them for the index-sync drain
-   * on `category.updated.v1` (spec 202, R-22). The subtree walk and the de-duplication belong to
-   * `catalog`, which owns `categories` and `product_categories`.
-   */
-  /**
-   * Issue #2680 — the products to re-project when `categoryId` joined or left `channelId` (`op`):
-   * its subtree's, whose documents on that channel name it — or, when the change was the channel's
-   * first category assignment or its last, every product of the channel, since then which
-   * categories the channel shows changed for every category (`categoriesShownInChannel`).
-   */
-  async categoryChannelChangeProductIds(categoryId: string, channelId: string, op: 'add' | 'remove'): Promise<string[]> {
-    const { total } = await this.channelMembership.listEntityIdsForChannel(channelId, 'category', 1, 2);
-    const flipped = op === 'add' ? total === 1 : total === 0;
-    return flipped ? this.channelMemberProductIds(channelId) : this.categorySubtreeProductIds(categoryId);
-  }
-
-  /**
    * Issue #2680 — each product's categories that `channelId` shows (the catalogue's channel rule,
    * asked of its port once for the batch): a category the channel does not show is no filter in
    * that channel's index, as an inactive one is in none.
@@ -747,6 +738,28 @@ export class SearchIndexer {
     return out;
   }
 
+  /**
+   * Issue #2680 — whether `channelId` has any category assignment now: on a channel with none every
+   * category is shown, on one with any only the assigned ones (`categoriesShownInChannel`). The
+   * subscriber compares it with the state recorded for the channel's documents.
+   */
+  async channelHasCategoryAssignments(channelId: string): Promise<boolean> {
+    const { total } = await this.channelMembership.listEntityIdsForChannel(channelId, 'category', 0, 1);
+    return total > 0;
+  }
+
+  /** Issue #2680 — every product the channel carries: what a change of its category scope re-projects. */
+  async channelProductIds(channelId: string): Promise<string[]> {
+    return this.channelMemberProductIds(channelId);
+  }
+
+  /**
+   * Feature 068 — the products assigned to a category or any of its descendants: a renamed or
+   * deactivated category changes the `categorySlugs` projection of each, and a stale projection
+   * keeps a hidden category working as a PLP filter. `search` marks them for the index-sync drain
+   * on `category.updated.v1` (spec 202, R-22). The subtree walk and the de-duplication belong to
+   * `catalog`, which owns `categories` and `product_categories`.
+   */
   async categorySubtreeProductIds(categoryId: string): Promise<string[]> {
     return [...new Set(await this.categories.listProductIdsInSubtree(categoryId))];
   }
@@ -875,7 +888,11 @@ export class SearchIndexer {
     // One run for every channel: the option labels are read once, not per channel per language.
     const run = newIndexingRun();
     for (const channel of channels) {
+      // Issue #2680 — read before the rebuild and recorded after it: a category change in between
+      // finds the state it changed and re-projects the channel again, which is never wrong.
+      const restricted = this.categoryScope !== undefined ? await this.channelHasCategoryAssignments(channel.id) : false;
       const summary = await this.reindexChannel(em, channel, run, guard);
+      if (this.categoryScope !== undefined) await this.categoryScope.recordCategoryScope(channel.id, restricted);
       results.push({
         channelCode: channel.code,
         indexUid: summary.indexUid,

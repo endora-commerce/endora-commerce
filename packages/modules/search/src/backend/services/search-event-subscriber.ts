@@ -102,7 +102,8 @@ export interface SearchEventSubscriberDeps {
    * a subscriber of its own over its own indexer — it is the inline mode over
    * `indexer`, the behaviour before R-22.
    */
-  indexSync?: Pick<SearchIndexSync, 'mark'> & Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty'>>;
+  indexSync?: Pick<SearchIndexSync, 'mark'> &
+    Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty' | 'categoryScope' | 'recordCategoryScope'>>;
   /**
    * Universal-getter for Settings — required when the LLM-toggle reactor
    * is enabled (feature 006). When undefined, the `settings.value_changed`
@@ -154,7 +155,8 @@ const booleanSchema = z.boolean();
 export const SEARCH_ATTRIBUTE_SETTINGS_WAIT_MS = 10_000;
 
 export class SearchEventSubscriber {
-  private readonly indexSync: Pick<SearchIndexSync, 'mark'> & Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty'>>;
+  private readonly indexSync: Pick<SearchIndexSync, 'mark'> &
+    Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty' | 'categoryScope' | 'recordCategoryScope'>>;
 
   constructor(private readonly deps: SearchEventSubscriberDeps) {
     this.indexSync =
@@ -219,7 +221,7 @@ export class SearchEventSubscriber {
     op: 'add' | 'remove';
   }): Promise<void> {
     if (payload.entityType === 'category') {
-      await this.onCategoryChannelChanged(payload.entityId, payload.channelId, payload.op);
+      await this.onCategoryChannelChanged(payload.entityId, payload.channelId);
       return;
     }
     if (payload.entityType !== 'product') return;
@@ -228,18 +230,46 @@ export class SearchEventSubscriber {
 
   /**
    * Issue #2680 — a document's categories are the ones its channel shows, so a category joining or
-   * leaving a channel re-projects the products the indexer names (the category's subtree, or the
-   * whole channel when the change was its first or last category assignment), marked with it.
+   * leaving a channel re-projects products on it: the category's subtree, whose documents name it,
+   * or **every** product of the channel when its category scope changed — it went from no category
+   * assignment to some, or from some to none, which changes the rule for every category.
+   *
+   * The scope change is told from the state recorded for the channel's documents
+   * (`indexSync.categoryScope`), never from a count read now: several categories joining or leaving
+   * at once (`addManyToChannel`, an import) all read the final count, so no event of the batch
+   * would see the first or last one (#2878 review). A state not known, or a sync that keeps none,
+   * re-projects the whole channel. The new state is recorded only once the marks are stored, so a
+   * failed mark leaves the old one and the next change does the work again.
    */
-  private async onCategoryChannelChanged(categoryId: string, channelId: string, op: 'add' | 'remove'): Promise<void> {
+  private async onCategoryChannelChanged(categoryId: string, channelId: string): Promise<void> {
+    const eventName = 'sales_channels.membership_changed';
     let productIds: string[];
+    let restricted: boolean;
     try {
-      productIds = await this.deps.indexer.categoryChannelChangeProductIds(categoryId, channelId, op);
+      restricted = await this.deps.indexer.channelHasCategoryAssignments(channelId);
+      const recorded = await this.indexSync.categoryScope?.(channelId);
+      productIds =
+        recorded === restricted
+          ? await this.deps.indexer.categorySubtreeProductIds(categoryId)
+          : await this.deps.indexer.channelProductIds(channelId);
     } catch (err) {
-      this.log(err, 'sales_channels.membership_changed');
+      this.log(err, eventName);
       return;
     }
-    if (productIds.length > 0) await this.mark(productIds, 'sales_channels.membership_changed', channelId);
+    if (productIds.length > 0) {
+      try {
+        await this.indexSync.mark(productIds, { channelId });
+      } catch (err) {
+        this.log(err, eventName, { searchIndexMarkFailed: true, productIds: [...productIds], channelId });
+        return;
+      }
+    }
+    try {
+      await this.indexSync.recordCategoryScope?.(channelId, restricted);
+    } catch (err) {
+      // The marks are stored; an unrecorded state only makes the next change re-project the channel.
+      this.log(err, eventName);
+    }
   }
 
   /**

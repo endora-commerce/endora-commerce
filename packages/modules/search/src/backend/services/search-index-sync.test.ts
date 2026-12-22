@@ -7,6 +7,7 @@ import {
   SEARCH_INDEX_SYNC_WAKE_JOB_ID,
   createInlineSearchIndexSync,
   createQueuedSearchIndexSync,
+  createRedisSearchIndexSyncStore,
   createThrottledWake,
   runSearchIndexSyncPass,
   type PendingEntry,
@@ -1339,6 +1340,27 @@ describe('the category scope a channel was last projected under', () => {
     expect(store.categoryScopes.get(CH_1)).toBe(true);
     await queued.recordCategoryScope(CH_1, false);
     expect(await queued.categoryScope(CH_1)).toBe(false);
+  });
+
+  it('Redis: one hash field per channel under the store prefix, 1 or 0', async () => {
+    const hash = new Map<string, Map<string, string>>();
+    const redis = {
+      hget: async (key: string, field: string) => hash.get(key)?.get(field) ?? null,
+      hset: async (key: string, field: string, value: string) => {
+        if (!hash.has(key)) hash.set(key, new Map());
+        hash.get(key)!.set(field, value);
+        return 1;
+      },
+    };
+    const store = createRedisSearchIndexSyncStore(redis as unknown as Parameters<typeof createRedisSearchIndexSyncStore>[0], {
+      keyPrefix: 'test:',
+    });
+    expect(await store.categoryScope(CH_1)).toBeUndefined();
+    await store.recordCategoryScope(CH_1, true);
+    expect(hash.get('test:category_scope')?.get(CH_1)).toBe('1');
+    expect(await store.categoryScope(CH_1)).toBe(true);
+    await store.recordCategoryScope(CH_1, false);
+    expect(await store.categoryScope(CH_1)).toBe(false);
   });
 
   it('inline: kept by the process, unknown until recorded', async () => {
