@@ -409,3 +409,7 @@ export * from './url-redirects.js';
 export * from './url-redirect-matcher.js';
 // The redirect tester's shapes (specs/213-url-redirects/ User Story 7).
 export * from './url-redirect-tester.js';
+// Feature 218 — filter landing pages: the admin and storefront schemas, the change event and the
+// pure signature helpers, which the storefront also imports by their own Zod-free subpath,
+// `@endora-commerce/contracts/filter-landing-page-signature` (specs/218-filter-landing-pages/).
+export * from './filter-landing-pages.js';
