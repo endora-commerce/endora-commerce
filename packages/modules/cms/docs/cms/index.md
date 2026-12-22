@@ -382,8 +382,12 @@ page's path in the address** is on (`parentPathInUrl`, stored as
 slug. The path is computed when the page is read, per sales channel, from the
 slug each channel serves a page under; it is never stored. So:
 
-- **Renaming or moving a parent moves every nested page below it.** The old
-  address stops answering; there is no automatic redirect from it.
+- **Renaming or moving a parent moves every nested page below it.** While
+  *URL redirects* (`url_redirects`) is on, the old address
+  of the page and of every nested page that moved with it gets an automatic
+  permanent (308) redirect to the page, in every sales channel and language it
+  was served in, within seconds; a renamed page's own slug gets one too.
+  Without it, the old address stops answering.
 - **The page's own slug keeps answering**, with a permanent (308) redirect to
   its path, so links made before the option was switched on keep working.
 - **A parent the channel does not serve** leaves the page at its own slug in

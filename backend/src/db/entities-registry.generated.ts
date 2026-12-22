@@ -113,6 +113,7 @@ import { entities as staffAnnouncementsEntities } from '@endora-commerce/mod-sta
 import { entities as tasksEntities } from '@endora-commerce/mod-tasks/backend';
 import { entities as taxesEntities } from '@endora-commerce/mod-taxes/backend';
 import { entities as i18nEntities } from '@endora-commerce/mod-i18n/backend';
+import { entities as urlRedirectsEntities } from '@endora-commerce/mod-url-redirects/backend';
 import { entities as webhooksEntities } from '@endora-commerce/mod-webhooks/backend';
 
 export const ALL_ENTITIES = [
@@ -191,6 +192,7 @@ export const ALL_ENTITIES = [
   ...(tasksEntities as readonly EntityClassLike[]),
   ...(taxesEntities as readonly EntityClassLike[]),
   ...(i18nEntities as readonly EntityClassLike[]),
+  ...(urlRedirectsEntities as readonly EntityClassLike[]),
   ...(webhooksEntities as readonly EntityClassLike[]),
 ] as const;
 
@@ -264,5 +266,6 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['tasks', tasksEntities as readonly EntityClassLike[]],
   ['taxes', taxesEntities as readonly EntityClassLike[]],
   ['_i18n', i18nEntities as readonly EntityClassLike[]],
+  ['url_redirects', urlRedirectsEntities as readonly EntityClassLike[]],
   ['webhooks', webhooksEntities as readonly EntityClassLike[]],
 ];

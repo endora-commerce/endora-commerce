@@ -184,8 +184,10 @@ import * as module69 from '@endora-commerce/mod-shopping-lists/backend';
 import { manifest as manifest69 } from '@endora-commerce/mod-shopping-lists';
 import * as module70 from '@endora-commerce/mod-tasks/backend';
 import { manifest as manifest70 } from '@endora-commerce/mod-tasks';
-import * as module71 from '@endora-commerce/mod-webhooks/backend';
-import { manifest as manifest71 } from '@endora-commerce/mod-webhooks';
+import * as module71 from '@endora-commerce/mod-url-redirects/backend';
+import { manifest as manifest71 } from '@endora-commerce/mod-url-redirects';
+import * as module72 from '@endora-commerce/mod-webhooks/backend';
+import { manifest as manifest72 } from '@endora-commerce/mod-webhooks';
 
 export const MODULES: readonly ModuleEntry[] = [
   { id: '_lifecycle', version: manifest0.version, registerModule: module0.registerModule },
@@ -259,5 +261,6 @@ export const MODULES: readonly ModuleEntry[] = [
   { id: 'shipments', version: manifest68.version, registerModule: module68.registerModule },
   { id: 'shopping_lists', version: manifest69.version, registerModule: module69.registerModule },
   { id: 'tasks', version: manifest70.version, registerModule: module70.registerModule },
-  { id: 'webhooks', version: manifest71.version, registerModule: module71.registerModule },
+  { id: 'url_redirects', version: manifest71.version, registerModule: module71.registerModule },
+  { id: 'webhooks', version: manifest72.version, registerModule: module72.registerModule },
 ];

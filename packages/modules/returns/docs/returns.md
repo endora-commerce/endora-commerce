@@ -518,7 +518,8 @@ still names.
   and the correction of each return settled before it is issued straight after
   it, one per return case; until then the case shows its corrective invoice as
   waiting. Before the invoice the correction is mandatory: the settlement shows
-  *Create corrective invoice* ticked and disabled, with a hint saying why. The
+  *Create corrective invoice* ticked and disabled, with a hint saying why. See
+  *The corrective invoice after a VAT invoice* below for a settlement after it. The
   correction's line names the return and the calendar day it was settled in the
   shop's `returns.time_zone`. What was withheld — the effective default less the
   approved amount — is a fee or damages, as the operator declares it on the
@@ -705,8 +706,9 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
 - **After the order's first VAT invoice** the goods are on it, so the refusal is
   corrected like any return, and the correction is mandatory: goods never
   delivered cannot stay on the invoice. The settlement shows *Create corrective
-  invoice* ticked and disabled, with a hint saying why, and ignores a request to
-  switch it off (`correctiveInvoiceRequired: true`). The correction's line
+  invoice* ticked and disabled, with a hint saying why, and refuses a request to
+  switch it off, as every settlement after a VAT invoice the platform issued
+  does (see *The corrective invoice after a VAT invoice*). The correction's line
   names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an
   English invoice, and the Polish equivalent on a Polish one, the date being
   the day the case was settled in `returns.time_zone`.
@@ -791,6 +793,39 @@ shop):
 > liquidated damages of `[amount]` to redress the loss caused by the failure to
 > perform the obligation to take delivery of the goods. This amount is set off
 > against the amount to be refunded and is documented by a debit note.
+
+## The corrective invoice after a VAT invoice {#corrective-invoice-after-invoice}
+
+Since 0.117.0 (issue #2819), once the **platform issued** the order's VAT
+invoice, every settlement that lowers its value issues a corrective invoice:
+when an issued invoice's taxable amount goes down, art. 106j(1) of the Polish
+VAT Act requires one. That covers a returned-goods refund, partial or full, a
+complaint settled with a refund or a credit, and a refused parcel.
+
+- **The form.** *Create corrective invoice* is ticked and disabled, with a hint
+  saying the platform issued the order's VAT invoice.
+- **The API.** `POST /api/v1/admin/returns/:id/settlement` with
+  `createCorrectiveInvoice: false` and a refund or a credit is refused with
+  `422 VALIDATION_FAILED`, `details.code` `corrective_invoice_required`, before
+  any money moves. If the invoice is issued while the form is open, the page
+  says so and fixes the option on. `GET …/settlement` answers
+  `correctiveInvoiceRequired: true` and `correctiveInvoiceBasis`
+  `platform_invoice`.
+- **A VAT invoice issued elsewhere.** When the order's only VAT invoice was
+  imported from an ERP, or `invoices` is off, the platform cannot correct it:
+  the option stays the operator's (`correctiveInvoiceBasis`
+  `issued_elsewhere`), and the hint says the corrective invoice is issued where
+  the invoice was issued.
+- **Unchanged.** A replacement or a repair moves no money and issues none.
+  Before the order's first VAT invoice the correction follows that invoice
+  (`correctiveInvoiceBasis` `awaiting_first_invoice`), and
+  `createCorrectiveInvoice: false` is ignored rather than refused; a refused
+  parcel before it needs none.
+- **Earlier opt-outs.** A case settled before 0.117.0 whose correction was
+  switched off keeps its `not_requested` outcome (*No corrective invoice was
+  requested for this settlement.*): nothing migrates it, and no
+  correction is issued for it. Review such cases on orders the platform
+  invoiced with your accountant.
 
 ## Refusals
 

@@ -16,7 +16,7 @@ const ITEM_ID = 'aaaaaaaa-0000-4000-8000-000000000002';
 
 function harness(
   getReturnContext: OrderReturnContextPort['getReturnContext'],
-  over: { rc?: Record<string, unknown>; awaitingFirstInvoice?: boolean; firstInvoiceIssued?: boolean } = {},
+  over: { rc?: Record<string, unknown>; awaitingFirstInvoice?: boolean; vatInvoiceIssuer?: 'platform' | 'elsewhere' | null } = {},
 ) {
   const rc = {
     id: CASE_ID,
@@ -59,8 +59,8 @@ function harness(
     orderContext: { getReturnContext: vi.fn(getReturnContext) },
     // Issue #2787 — the prefill asks for a return too whether its correction is mandatory.
     awaitingFirstInvoice: vi.fn(async () => over.awaitingFirstInvoice ?? false),
-    // Issue #2787 (PR 3) — a refused parcel's correction is mandatory once the platform invoiced the order.
-    firstInvoiceIssued: vi.fn(async () => over.firstInvoiceIssued ?? false),
+    // Issues #2787, #2819 — every correction is mandatory once the platform issued the order's VAT invoice.
+    vatInvoiceIssuer: vi.fn(async () => over.vatInvoiceIssuer ?? null),
     commandBus: { run: vi.fn() },
   };
   const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
@@ -107,20 +107,39 @@ describe('ReturnSettlementService — an order it cannot read (#875)', () => {
     expect((await refused.service.getPrefill(CASE_ID)).correctiveInvoiceRequired).toBe(false);
   });
 
-  // Issue #2787 (coordinator's ruling) — a refused parcel settled after the
-  // first VAT invoice the platform issued: that invoice covers goods never
-  // delivered, so their correction is mandatory. An ordinary return keeps the
-  // operator's choice.
-  it('makes the correction of a refused parcel mandatory after the first invoice, and of nothing else', async () => {
-    const refused = harness(async () => null, { firstInvoiceIssued: true, rc: { deliveryRefused: true } });
-    expect((await refused.service.getPrefill(CASE_ID)).correctiveInvoiceRequired).toBe(true);
-    const delivered = harness(async () => null, { firstInvoiceIssued: true });
-    expect((await delivered.service.getPrefill(CASE_ID)).correctiveInvoiceRequired).toBe(false);
-    const complaint = harness(async () => null, { firstInvoiceIssued: true, rc: { kind: 'complaint' } });
-    expect((await complaint.service.getPrefill(CASE_ID)).correctiveInvoiceRequired).toBe(false);
-    // No VAT invoice the platform issued (none yet, or `invoices` off): nothing is mandatory.
-    const notInvoiced = harness(async () => null, { firstInvoiceIssued: false, rc: { deliveryRefused: true } });
-    expect((await notInvoiced.service.getPrefill(CASE_ID)).correctiveInvoiceRequired).toBe(false);
+  // Issue #2819 (owner's ruling, 2026-12-22) — once the platform issued the
+  // order's VAT invoice, every settlement that lowers its value is corrected
+  // (art. 106j(1) of the Polish VAT Act): a return, a complaint and a refused
+  // parcel alike (#2787). The prefill says so, and on what basis.
+  it('makes every correction mandatory after the VAT invoice the platform issued', async () => {
+    for (const rc of [{}, { kind: 'complaint' }, { deliveryRefused: true }]) {
+      const { service } = harness(async () => null, { vatInvoiceIssuer: 'platform', rc });
+      const prefill = await service.getPrefill(CASE_ID);
+      expect(prefill.correctiveInvoiceRequired).toBe(true);
+      expect(prefill.correctiveInvoiceBasis).toBe('platform_invoice');
+    }
+  });
+
+  // Issue #2819 — `invoices` off, or a VAT invoice issued elsewhere (an ERP
+  // import): the opt-out stays, and the form says where the correction belongs.
+  it('leaves the correction to the operator when the VAT invoice was issued elsewhere', async () => {
+    for (const rc of [{}, { kind: 'complaint' }, { deliveryRefused: true }]) {
+      const { service } = harness(async () => null, { vatInvoiceIssuer: 'elsewhere', rc });
+      const prefill = await service.getPrefill(CASE_ID);
+      expect(prefill.correctiveInvoiceRequired).toBe(false);
+      expect(prefill.correctiveInvoiceBasis).toBe('issued_elsewhere');
+    }
+  });
+
+  // Before any VAT invoice: unchanged (#2754, #2787) — mandatory, after that
+  // invoice, except for a refused parcel, whose goods stay off it.
+  it('keeps the rule before the first VAT invoice', async () => {
+    const delivered = harness(async () => null, { awaitingFirstInvoice: true });
+    expect(await delivered.service.getPrefill(CASE_ID)).toMatchObject({ correctiveInvoiceRequired: true, correctiveInvoiceBasis: 'awaiting_first_invoice' });
+    const refused = harness(async () => null, { awaitingFirstInvoice: true, rc: { deliveryRefused: true } });
+    const prefill = await refused.service.getPrefill(CASE_ID);
+    expect(prefill.correctiveInvoiceRequired).toBe(false);
+    expect(prefill).not.toHaveProperty('correctiveInvoiceBasis');
   });
 
   it('keeps showing the stored figures in the prefill', async () => {
@@ -210,8 +229,10 @@ describe('ReturnSettlementService — the discount a returned line carries back 
     /** Issue #2787 — the operator's opt-out, and whether the order still waits for its first VAT invoice. */
     createCorrectiveInvoice?: boolean;
     awaitingFirstInvoice?: boolean;
-    /** Issue #2787 — whether the platform issued the order's first VAT invoice. */
-    firstInvoiceIssued?: boolean;
+    /** Issues #2787, #2819 — who issued the order's VAT invoice: the platform, elsewhere, or nobody yet. */
+    vatInvoiceIssuer?: 'platform' | 'elsewhere' | null;
+    /** Issue #2819 — the resolution settled; a refund unless given. */
+    resolutionType?: 'refund' | 'credit' | 'replacement' | 'repair';
     /** Issue #2787 (PR 2) — the case marked *Parcel refused — never delivered*. */
     deliveryRefused?: boolean;
     /** When given, the settlement is expected to be refused before any correction is asked for; the refusal lands here. */
@@ -277,7 +298,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       orderContext: { getReturnContext: vi.fn(async () => opts.order) },
       resolveTimeZone: vi.fn(async () => 'Europe/Warsaw'),
       awaitingFirstInvoice: vi.fn(async () => opts.awaitingFirstInvoice ?? false),
-      firstInvoiceIssued: vi.fn(async () => opts.firstInvoiceIssued ?? false),
+      vatInvoiceIssuer: vi.fn(async () => opts.vatInvoiceIssuer ?? null),
       commandBus: { run: vi.fn() },
       // Issue #2787 (PR 3) — the debit note damages are documented on.
       debitNote: { validateForReturn: vi.fn(), issueForReturn: vi.fn() },
@@ -285,17 +306,22 @@ describe('ReturnSettlementService — the discount a returned line carries back 
     };
     const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
     const settling = service.settle(CASE_ID, 'admin', {
-      resolutionType: 'refund',
+      resolutionType: opts.resolutionType ?? 'refund',
       refundPaymentMethodId: 'aaaaaaaa-0000-4000-8000-000000000006',
       lines: items.map((it, i) => ({ returnCaseItemId: it.id, approvedRefundAmount: opts.approved[i]!, ...opts.deductions?.[i] })),
       ...(opts.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: opts.createCorrectiveInvoice }),
     });
     if (opts.noCorrection) {
       // The settlement goes on past the money into the unit of work, which this harness does not wire.
-      await settling.catch(() => undefined);
+      const stopped = await settling.then(
+        () => undefined,
+        (err: unknown) => err,
+      );
       expect(deps.correctiveInvoice.validateCorrection).not.toHaveBeenCalled();
       expect(deps.correctiveInvoice.createCorrection).not.toHaveBeenCalled();
-      expect(deps.paymentRefund.refund).toHaveBeenCalledTimes(1);
+      expect(deps.paymentRefund.refund).toHaveBeenCalledTimes(opts.resolutionType === undefined || opts.resolutionType === 'refund' ? 1 : 0);
+      // Whatever stopped the harness, it was never the opt-out refused.
+      expect((stopped as { details?: { code?: unknown } } | undefined)?.details?.code).not.toBe('corrective_invoice_required');
       return asked!;
     }
     if (opts.refusal) {
@@ -516,30 +542,69 @@ describe('ReturnSettlementService — the discount a returned line carries back 
     expect(refusal.error).toMatchObject({ statusCode: 422, details: { code: 'deduction_not_applicable' } });
   });
 
-  // Issue #2787 (coordinator's ruling) — a refused parcel settled after the
-  // first VAT invoice the platform issued has its correction whatever the
-  // opt-out, as a case settled before that invoice does (Q-6).
-  it('validates the correction of a refused parcel after the first invoice whatever the opt-out', async () => {
+  // Issue #2819 (owner's ruling, 2026-12-22) — after the VAT invoice the
+  // platform issued, the opt-out is refused before any money moves: a return,
+  // a complaint and a refused parcel (#2787) alike, refunded or credited.
+  it('refuses the opt-out after the VAT invoice the platform issued, before any money moves', async () => {
+    for (const opts of [
+      { kind: 'return' as const },
+      { kind: 'complaint' as const },
+      { kind: 'return' as const, deliveryRefused: true },
+      { kind: 'return' as const, resolutionType: 'credit' as const },
+    ]) {
+      const refusal: { error?: unknown } = {};
+      await correctionAsked({
+        order: discountedBolts(),
+        lines: [oneBolt],
+        approved: [10.01],
+        createCorrectiveInvoice: false,
+        vatInvoiceIssuer: 'platform',
+        refusal,
+        ...opts,
+      });
+      expect(refusal.error).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED', details: { code: 'corrective_invoice_required' } });
+    }
+  });
+
+  it('validates the correction after the VAT invoice the platform issued when it is asked for', async () => {
     const asked = await correctionAsked({
       order: discountedBolts(),
       kind: 'return',
       lines: [oneBolt],
       approved: [10.01],
-      createCorrectiveInvoice: false,
-      firstInvoiceIssued: true,
+      vatInvoiceIssuer: 'platform',
       deliveryRefused: true,
     });
     expect(asked).toMatchObject({ deliveryRefused: true, lines: [expect.objectContaining({ amount: 10.01, basis: 'returned_goods' })] });
   });
 
-  // The operator's opt-out stands for an ordinary return after the invoice, and
-  // for a refused parcel before it (its goods stay off that invoice).
-  it('asks for no correction of an ordinary return after the first invoice, nor of a refused parcel before it, when opted out', async () => {
+  // What stays as it was: the opt-out after a VAT invoice issued elsewhere
+  // (`invoices` off, or an ERP import), and for a refused parcel before the
+  // first invoice (its goods stay off that invoice).
+  it('asks for no correction when opted out after an invoice issued elsewhere, nor of a refused parcel before the first invoice', async () => {
     for (const opts of [
-      { firstInvoiceIssued: true, deliveryRefused: false },
-      { firstInvoiceIssued: false, awaitingFirstInvoice: true, deliveryRefused: true },
+      { vatInvoiceIssuer: 'elsewhere' as const, deliveryRefused: false },
+      { vatInvoiceIssuer: 'elsewhere' as const, deliveryRefused: true },
+      { vatInvoiceIssuer: null, awaitingFirstInvoice: true, deliveryRefused: true },
     ]) {
       await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [10.01], createCorrectiveInvoice: false, noCorrection: true, ...opts });
+    }
+  });
+
+  // A complaint settled by replacement or repair moves no money: no
+  // correction, and nothing refused, whoever issued the invoice.
+  it('neither asks for a correction nor refuses the opt-out of a replacement after the invoice', async () => {
+    for (const resolutionType of ['replacement', 'repair'] as const) {
+      await correctionAsked({
+        order: discountedBolts(),
+        kind: 'complaint',
+        lines: [oneBolt],
+        approved: [0],
+        createCorrectiveInvoice: false,
+        vatInvoiceIssuer: 'platform',
+        resolutionType,
+        noCorrection: true,
+      });
     }
   });
 });
@@ -636,7 +701,7 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       orderContext: { getReturnContext: vi.fn(async () => order) },
       resolveTimeZone: vi.fn(async () => 'Europe/Warsaw'),
       awaitingFirstInvoice: vi.fn(async () => false),
-      firstInvoiceIssued: vi.fn(async () => false),
+      vatInvoiceIssuer: vi.fn(async () => null),
       commandBus: {
         run: vi.fn(async (cmd: { action: string; run: (ctx: unknown) => Promise<{ result: unknown; after: unknown }> }) => {
           const out = await cmd.run({ run: async () => rc });

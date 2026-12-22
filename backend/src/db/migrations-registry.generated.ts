@@ -137,6 +137,9 @@ import { Migration20261104T121504CatalogProductContentValues } from '@endora-com
 import { Migration20261107T093126CatalogSkuUniqueAmongLive } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261107T120008CatalogProductCreatedAtMilliseconds } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261114T000706CatalogCategoryMainImage } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101034CatalogProductLinkAccessoryKind } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101038CatalogProductsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101042CatalogProductVariantsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
 
 // ── cms ─────────────────────────────────────────────────────────────────────
 import { Migration20260425T162418CmsPagesInit } from '@endora-commerce/mod-cms/migrations';
@@ -290,6 +293,7 @@ import { Migration20261024T145631InvoicesVatSummary } from '@endora-commerce/mod
 import { Migration20261108T073244InvoicesInvoiceLineKind } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261116T204304InvoicesInvoiceLineKindRetained } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261221T135630InvoicesDebitNotes } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261222T073820InvoicesCorrectionReason } from '@endora-commerce/mod-invoices/migrations';
 
 // ── languages ───────────────────────────────────────────────────────────────
 import { Migration20260425T161557LanguagesCurrenciesInit } from '@endora-commerce/mod-languages/migrations';
@@ -522,6 +526,10 @@ import { Migration20260629T113442TransactionalEmailsInit } from '@endora-commerc
 import { Migration20260801T111001TransactionalEmailsEmailDefaultsReseed } from '@endora-commerce/mod-transactional-emails/migrations';
 import { Migration20260903T101748TransactionalEmailsNamespaceBlockNames } from '@endora-commerce/mod-transactional-emails/migrations';
 
+// ── url_redirects ───────────────────────────────────────────────────────────
+import { Migration20261217T160245UrlRedirectsInit } from '@endora-commerce/mod-url-redirects/migrations';
+import { Migration20261220T080011UrlRedirectsOperations } from '@endora-commerce/mod-url-redirects/migrations';
+
 // ── webhooks ────────────────────────────────────────────────────────────────
 import { Migration20260425T091359WebhooksUs7Init } from '@endora-commerce/mod-webhooks/migrations';
 import { Migration20260724T203140WebhooksOrgFilter } from '@endora-commerce/mod-webhooks/migrations';
@@ -639,6 +647,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261107T093126CatalogSkuUniqueAmongLive),
   migration('catalog', Migration20261107T120008CatalogProductCreatedAtMilliseconds),
   migration('catalog', Migration20261114T000706CatalogCategoryMainImage),
+  migration('catalog', Migration20261216T101034CatalogProductLinkAccessoryKind),
+  migration('catalog', Migration20261216T101038CatalogProductsAttributeValuesGin),
+  migration('catalog', Migration20261216T101042CatalogProductVariantsAttributeValuesGin),
 
   // ── cms ─────────────────────────────────────────────────────────────────────
   migration('cms', Migration20260425T162418CmsPagesInit),
@@ -792,6 +803,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('invoices', Migration20261108T073244InvoicesInvoiceLineKind),
   migration('invoices', Migration20261116T204304InvoicesInvoiceLineKindRetained),
   migration('invoices', Migration20261221T135630InvoicesDebitNotes),
+  migration('invoices', Migration20261222T073820InvoicesCorrectionReason),
 
   // ── languages ───────────────────────────────────────────────────────────────
   migration('languages', Migration20260425T161557LanguagesCurrenciesInit),
@@ -1023,6 +1035,10 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('transactional_emails', Migration20260629T113442TransactionalEmailsInit),
   migration('transactional_emails', Migration20260801T111001TransactionalEmailsEmailDefaultsReseed),
   migration('transactional_emails', Migration20260903T101748TransactionalEmailsNamespaceBlockNames),
+
+  // ── url_redirects ───────────────────────────────────────────────────────────
+  migration('url_redirects', Migration20261217T160245UrlRedirectsInit),
+  migration('url_redirects', Migration20261220T080011UrlRedirectsOperations),
 
   // ── webhooks ────────────────────────────────────────────────────────────────
   migration('webhooks', Migration20260425T091359WebhooksUs7Init),

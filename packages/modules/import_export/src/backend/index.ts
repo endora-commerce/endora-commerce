@@ -10,6 +10,8 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  UrlRedirectRuleCommandPort,
+  UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
@@ -86,6 +88,9 @@ export function registerModule(ctx: ModuleContext): void {
             // A kernel registration: no module edge, nothing to switch off.
             salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
             organizationRoles: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
+            // Spec 213 — the URL redirects file, read and written through `url_redirects`' ports.
+            urlRedirectRules: lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
+            urlRedirectRuleCommands: lazyPort<UrlRedirectRuleCommandPort>(ctx, 'urlRedirectRuleCommandPort'),
           }),
       )
       .singleton(),

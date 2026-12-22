@@ -469,7 +469,18 @@ export class SettingsAdminService {
     // refusal writes nothing. Before the version check is a judgement call and
     // it is deliberate: a stale-version write that is *also* illegal should
     // say so, because the operator will refetch and re-submit the same value.
-    await this.runWriteValidators(em, setting, parsed.data, target, language);
+    //
+    // A validator runs here, on the service's own entity manager and with no
+    // transaction, unless it declares `transactional: true`: one of those runs
+    // as the Command's guard, on the write's own transaction, which it receives
+    // as `em` (`specs/213-url-redirects/` T136), so a transaction-scoped lock it
+    // takes is held until the value commits. Opt-in, because a validator inside
+    // the guard holds the transaction and its connection for as long as it runs
+    // (review of #2726, finding 2): a DNS lookup or a read on another connection
+    // must not.
+    const validated = parsed.data;
+    await this.runWriteValidators(em, setting, validated, target, language, false);
+    const guard = (tx: EntityManager): Promise<void> => this.runWriteValidators(tx, setting, validated, target, language, true);
 
     // Secret settings (feature 043, FR-021): persist a ciphertext envelope,
     // never the plaintext. An empty string clears the value (stored as '' so
@@ -500,13 +511,14 @@ export class SettingsAdminService {
     // entry per channel, each a child of the batch.
     const command =
       target.scope === 'all'
-        ? makeSetGlobalValueCommand({ settingId: setting.id, expectedVersion, value: parsed.data, storedFor })
+        ? makeSetGlobalValueCommand({ settingId: setting.id, expectedVersion, value: parsed.data, storedFor, guard })
         : makeSetChannelValuesCommand({
             settingId: setting.id,
             expectedVersion,
             value: parsed.data,
             storedFor,
             channelCodes: target.channelCodes,
+            guard,
           });
     const result = await this.commandBus.run(command);
     const globalValueUpdated = target.scope === 'all';
@@ -555,13 +567,19 @@ export class SettingsAdminService {
    */
   private async runWriteValidators(
     em: EntityManager,
-    setting: Setting,
+    loaded: Setting,
     proposed: unknown,
     target: { scope: 'all' } | { scope: 'subset'; channelCodes: string[] },
     language: string | undefined,
+    /** `true`: the Command's guard, on its transaction — the validators that opt in, given `em`. */
+    transactional: boolean,
   ): Promise<void> {
-    const validators = this.writeValidators?.forCode(setting.code) ?? [];
+    const validators = (this.writeValidators?.forCode(loaded.code) ?? []).filter(
+      (validator) => (validator.transactional === true) === transactional,
+    );
     if (validators.length === 0) return;
+    // Inside the transaction, read again: the values in force are the ones it sees.
+    const setting = transactional ? ((await em.findOne(Setting, { id: loaded.id })) ?? loaded) : loaded;
 
     const channels = await em.find(SalesChannel, {});
     const currentValues = await em.find(
@@ -607,6 +625,7 @@ export class SettingsAdminService {
         currentValues: [setting.globalValue ?? setting.defaultValue, ...currentValues.map((value) => value.value)],
         projection,
         targetedChannelIds,
+        ...(transactional ? { em } : {}),
       });
     }
   }

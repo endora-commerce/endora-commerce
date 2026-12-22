@@ -334,6 +334,18 @@ export function ReturnDetail(): ReactNode {
         });
   // Issue #2754 — the settlement cannot opt this case out of its correction.
   const correctionRequired = prefill?.correctiveInvoiceRequired === true;
+  // Issue #2819 — why, or, when it may, where the correction is issued instead.
+  const correctionBasis = prefill?.correctiveInvoiceBasis;
+  // A refused parcel is required only after the platform's invoice (#2787).
+  const correctionHint = correctionRequired
+    ? rc.deliveryRefused === true
+      ? tr('detail.settlement.correctiveInvoiceRequiredDeliveryRefused')
+      : correctionBasis === 'platform_invoice'
+        ? tr('detail.settlement.correctiveInvoiceRequiredIssued')
+        : tr('detail.settlement.correctiveInvoiceRequired')
+    : correctionBasis === 'issued_elsewhere'
+      ? tr('detail.settlement.correctiveInvoiceIssuedElsewhere')
+      : null;
   // A correction an operator may issue from here (issues #2754, #2787):
   // waiting for the order's first VAT invoice or failed after it, for a return
   // as for a complaint, or a complaint's left `not_due` by 0.115.0.
@@ -364,10 +376,18 @@ export function ReturnDetail(): ReactNode {
   // without resetting what the operator has typed into the form.
   const deliveryRefusedChanged = async (detail: ReturnCaseDetail): Promise<void> => {
     setRc(detail);
+    await rereadCorrectionRule();
+  };
+  // Issues #2787, #2819 — whether the settlement may opt out of the correction, re-read.
+  const rereadCorrectionRule = async (): Promise<void> => {
     if (!prefill) return;
     const pf = await returnsClient.settlementPrefill(id).catch(() => null);
     if (!pf) return;
-    setPrefill((current) => (current ? { ...current, correctiveInvoiceRequired: pf.correctiveInvoiceRequired } : current));
+    setPrefill((current) =>
+      current
+        ? { ...current, correctiveInvoiceRequired: pf.correctiveInvoiceRequired, correctiveInvoiceBasis: pf.correctiveInvoiceBasis }
+        : current,
+    );
     if (pf.correctiveInvoiceRequired === true) setCreateCorrectiveInvoice(true);
   };
   const notReturnableBadge = (
@@ -773,24 +793,24 @@ export function ReturnDetail(): ReactNode {
                     Issue #2754 — a complaint settled before the order's first VAT
                     invoice is a price reduction the correction after that invoice
                     documents: the option is fixed on, and the hint says why.
-                    Issue #2787 — so is a refused parcel's after that invoice,
-                    which covers goods never delivered; required, it can only be
-                    that one, so the mark picks the hint.
+                    Issue #2819 — so is every settlement's after a VAT invoice the
+                    platform issued, whose value it lowers; a refused parcel's
+                    hint says it covers goods never delivered (#2787). After a
+                    VAT invoice issued elsewhere the option stays, and the hint
+                    says where the correction is issued.
                   */}
                   <Checkbox
                     id="createCorrectiveInvoice"
                     checked={correctionRequired || createCorrectiveInvoice}
                     disabled={correctionRequired}
-                    aria-describedby={correctionRequired ? correctionRequiredHintId : undefined}
+                    aria-describedby={correctionHint ? correctionRequiredHintId : undefined}
                     onChange={(e) => setCreateCorrectiveInvoice(e.target.checked)}
                   />
                   {t('returns.detail.settlement.createCorrectiveInvoice')}
                 </label>
-                {correctionRequired && (
+                {correctionHint && (
                   <p id={correctionRequiredHintId} className="text-xs text-muted-foreground">
-                    {rc.deliveryRefused === true
-                      ? tr('detail.settlement.correctiveInvoiceRequiredDeliveryRefused')
-                      : tr('detail.settlement.correctiveInvoiceRequired')}
+                    {correctionHint}
                   </p>
                 )}
               </div>
@@ -867,7 +887,12 @@ export function ReturnDetail(): ReactNode {
                     await refresh();
                     if (settled.refund?.settlementState !== 'failed') actionsStatus.show(t('returns.detail.settlement.done'));
                   } catch (err) {
+                    // Issue #2819 — the platform issued the order's VAT invoice
+                    // after the form was opened: the option is re-read, and fixed on.
+                    const correctionRefused = correctiveInvoiceRequiredRefusal(err, tr);
+                    if (correctionRefused) void rereadCorrectionRule();
                     setError(
+                      correctionRefused ??
                       withheldOnRefusedParcel(err, tr) ??
                       deductionRefusal(err, tr) ??
                       (err instanceof ApiError
@@ -1494,3 +1519,18 @@ function AcceptedClausesCard({ rc }: { rc: ReturnCaseDetail }): ReactNode {
 }
 
 export default ReturnDetail;
+
+/**
+ * Issue #2819 — the backend refuses an opt-out of the correction after a VAT
+ * invoice the platform issued with `VALIDATION_FAILED` and `details.code`
+ * `corrective_invoice_required`; the envelope never translates that code, so
+ * the operator's sentence is this module's. `null` for any other error.
+ */
+function correctiveInvoiceRequiredRefusal(
+  err: unknown,
+  tr: (key: string, params?: Record<string, string | number>) => string,
+): string | null {
+  if (!(err instanceof ApiError)) return null;
+  const details = err.envelope.error.details as { code?: unknown } | undefined;
+  return details?.code === 'corrective_invoice_required' ? tr('detail.settlement.correctiveInvoiceRequiredRefused') : null;
+}

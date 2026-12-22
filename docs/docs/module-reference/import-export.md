@@ -42,6 +42,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `organizations` | no | degrades-without `organizationDetailsPort` — The import/export centre stops offering the Customers export; every other entity is unaffected. |
 | `organizations` | no | degrades-without `organizationRoleReadPort` — The import/export centre stops offering the Customers export; every other entity is unaffected. |
 | `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — every administrator who may export or import products does so, as before the feature |
+| `url_redirects` | no | degrades-without `urlRedirectRuleCommandPort` — The import/export centre stops offering the URL redirects entity; every other entity is unaffected. |
+| `url_redirects` | no | degrades-without `urlRedirectRuleReadPort` — The import/export centre stops offering the URL redirects entity; every other entity is unaffected. |
 
 ## Permissions
 

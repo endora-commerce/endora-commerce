@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, compareDecimals, isUuidShape, returnCaseOrderLockKey, roundHalfUp } from '@endora-commerce/contracts';
 import type {
+  CorrectiveInvoiceBasis,
   CorrectiveInvoiceInput,
   CorrectiveInvoicePort,
   CreditTopupPort,
@@ -41,6 +42,7 @@ import {
 } from '../domain/consumer-withdrawal.js';
 import type { PreparedReturnTransition, ReturnTransitionService } from './return-transition-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
+import type { VatInvoiceIssuer } from './order-invoiced.js';
 
 /** How long a settlement waits for another settlement of the same order. */
 const SETTLEMENT_LOCK_TIMEOUT = '15s';
@@ -63,12 +65,12 @@ export interface ReturnSettlementServiceDeps {
    */
   awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
   /**
-   * Whether the platform issued the order's first VAT invoice, through the
-   * same published reader (issue #2787, coordinator's ruling): a refused parcel
-   * settled after it must have its correction, so `createCorrectiveInvoice:
-   * false` is ignored for it. `false` while `invoices` is off.
+   * Who issued the order's VAT invoice, through the same published reader
+   * (issues #2787, #2819): after one the platform issued, every settlement
+   * with money must have its correction, and `createCorrectiveInvoice: false`
+   * is refused. `elsewhere` while `invoices` is off.
    */
-  firstInvoiceIssued: (orderId: string) => Promise<boolean>;
+  vatInvoiceIssuer: (orderId: string) => Promise<VatInvoiceIssuer>;
   /**
    * `orders`' return context (a hard manifest dependency): the order facts the
    * default refund is recomputed from at settlement (issue #875), and the
@@ -214,10 +216,10 @@ export class ReturnSettlementService {
       consentRequiredFor: consentRequiredFor(consentStateOf(rc)),
       defaultRefundPaymentMethodId: order?.paymentMethodId ?? null,
       // Issue #2754 — on an open case: whether the form may switch the
-      // correction off. Not for a case the order's VAT invoice is not issued
-      // for yet: its correction follows that invoice, mandatorily; nor for a
-      // refused parcel that invoice already covers (issue #2787).
-      ...(rc.resolutionType == null ? { correctiveInvoiceRequired: await this.#correctionRequired(rc) } : {}),
+      // correction off, and why (issue #2819). Not after a VAT invoice the
+      // platform issued, nor before the order's first VAT invoice, which its
+      // correction follows, mandatorily.
+      ...(rc.resolutionType == null ? await this.#correctionRule(rc) : {}),
       // Issue #2787 (PR 3) — on an open return: what an amount withheld on a
       // line may be declared as, and whether the debit note damages need can
       // be issued now.
@@ -250,22 +252,32 @@ export class ReturnSettlementService {
   }
 
   /**
-   * Issues #2754, #2787 — a case settled with money before the order's first
-   * VAT invoice is corrected after it: that invoice documents the sale at full
-   * value, from the delivery, and the correction must follow it — a
-   * complaint's price reduction and a return of goods alike — so the operator
-   * cannot switch it off. After the invoice the choice is theirs, except for a
-   * refused parcel.
+   * Issues #2754, #2787, #2819 — whether a case settled with money must have
+   * its correction, and on what basis.
+   *
+   * - After a VAT invoice the platform issued (owner's ruling on #2819): a
+   *   settlement with money lowers that invoice's value, and art. 106j(1) of
+   *   the Polish VAT Act requires its correction — a return, a complaint's price
+   *   reduction and a refused parcel's goods never delivered (#2787) alike.
+   * - Before the order's first VAT invoice (#2754, #2787): that invoice
+   *   documents the sale at full value, from the delivery, and the correction
+   *   follows it. A refused parcel excepted: its goods stay off that invoice
+   *   and nothing corrects them.
+   * - After a VAT invoice issued elsewhere — an ERP import, or anything while
+   *   `invoices` is off: the choice is the operator's, and the correction is
+   *   issued where that invoice was.
    */
-  async #correctionRequired(rc: ReturnCase): Promise<boolean> {
-    if (rc.orderId == null) return false;
-    // Issue #2787 — a refused parcel is the other way round. Before the first
-    // VAT invoice its goods stay off that invoice and nothing corrects them,
-    // so nothing is mandatory. After the first VAT invoice the platform issued
-    // (coordinator's ruling), that invoice covers goods never delivered, so
-    // their correction is mandatory, as Q-6 makes it before the invoice.
-    if (rc.deliveryRefused === true) return this.deps.firstInvoiceIssued(rc.orderId);
-    return this.deps.awaitingFirstInvoice(rc.orderId);
+  async #correctionRule(
+    rc: ReturnCase,
+  ): Promise<{ correctiveInvoiceRequired: boolean; correctiveInvoiceBasis?: CorrectiveInvoiceBasis }> {
+    if (rc.orderId == null) return { correctiveInvoiceRequired: false };
+    const issuer = await this.deps.vatInvoiceIssuer(rc.orderId);
+    if (issuer === 'platform') return { correctiveInvoiceRequired: true, correctiveInvoiceBasis: 'platform_invoice' };
+    if (issuer === 'elsewhere') return { correctiveInvoiceRequired: false, correctiveInvoiceBasis: 'issued_elsewhere' };
+    if (rc.deliveryRefused === true || !(await this.deps.awaitingFirstInvoice(rc.orderId))) {
+      return { correctiveInvoiceRequired: false };
+    }
+    return { correctiveInvoiceRequired: true, correctiveInvoiceBasis: 'awaiting_first_invoice' };
   }
 
   /**
@@ -593,11 +605,17 @@ export class ReturnSettlementService {
     // The correction this settlement will ask for, built once and validated
     // **before** any money moves (issue #417, review of PR #423): a correction
     // that cannot be made must never follow a refund that was.
-    // A case settled before the order's first VAT invoice, and a refused parcel
-    // settled after it, has its correction whatever the caller asked (issues
-    // #2754, #2787): it is mandatory.
+    // A case settled before the order's first VAT invoice has its correction
+    // whatever the caller asked (issues #2754, #2787): it is mandatory. After a
+    // VAT invoice the platform issued it is mandatory too, and an opt-out is
+    // refused rather than ignored (issue #2819): the caller asked for something
+    // the law does not allow, and must know it was not done.
+    const rule = movesMoney ? await this.#correctionRule(rc) : null;
+    if (rule?.correctiveInvoiceBasis === 'platform_invoice' && input.createCorrectiveInvoice === false) {
+      throw correctiveInvoiceRequired();
+    }
     const wantsCorrection =
-      movesMoney && ((input.createCorrectiveInvoice ?? true) || (await this.#correctionRequired(rc)));
+      movesMoney && ((input.createCorrectiveInvoice ?? true) || rule?.correctiveInvoiceRequired === true);
     // The settlement's moment: the case is resolved at it, and a complaint's
     // price reduction is agreed at it (issue #2754), which its correction names.
     const resolvedAt = new Date();
@@ -1103,4 +1121,20 @@ function deductionNotApplicable(returnCaseItemId: string): HttpError {
     code: 'deduction_not_applicable',
     returnCaseItemId,
   });
+}
+
+/**
+ * Issue #2819 (owner's ruling, 2026-12-22) — a settlement with money that opts
+ * out of the correction after a VAT invoice the platform issued: the invoice's
+ * value goes down, so its correction is required (art. 106j(1) of the Polish
+ * VAT Act). Refused before any money moves; the operator settles again with
+ * the correction.
+ */
+export function correctiveInvoiceRequired(): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.VALIDATION_FAILED,
+    'The order has a VAT invoice issued by the platform: a settlement that lowers its value must issue a corrective invoice, so createCorrectiveInvoice cannot be false.',
+    { code: 'corrective_invoice_required' },
+  );
 }

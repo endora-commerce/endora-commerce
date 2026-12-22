@@ -369,7 +369,7 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   ],
   'ports/organizations.js': ['OrganizationReadPort', 'OrganizationSnapshot'],
   'ports/require-customer.js': ['RequireCustomerGuard'],
-  'ports/settings.js': ['SettingsReadPort', 'SettingsReadResult'],
+  'ports/settings.js': ['SettingsReadOptions', 'SettingsReadPort', 'SettingsReadResult'],
   'ports/sales-channel.js': [
     'ResolvedChannel',
     'SalesChannelAccessPort',

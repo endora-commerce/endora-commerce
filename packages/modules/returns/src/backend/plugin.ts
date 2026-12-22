@@ -26,6 +26,7 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
+import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
@@ -107,11 +108,11 @@ export interface ReturnsModuleOptions {
    */
   awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
   /**
-   * Issue #2787 (coordinator's ruling) — whether the platform issued the
-   * order's first VAT invoice: a refused parcel settled after it must have its
-   * correction. `false` while `invoices` is off.
+   * Issues #2787, #2819 — who issued the order's VAT invoice: after one the
+   * platform issued, every settlement with money must have its correction.
+   * `elsewhere` while `invoices` is off.
    */
-  firstInvoiceIssued: (orderId: string) => Promise<boolean>;
+  vatInvoiceIssuer: (orderId: string) => Promise<VatInvoiceIssuer>;
   /**
    * Issue #2787 — the order's first VAT invoice and when it was issued: a
    * refund recorded before it is corrected straight after it. Read through
@@ -324,7 +325,7 @@ export function returnsModule(
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
     awaitingFirstInvoice: options.awaitingFirstInvoice,
-    firstInvoiceIssued: options.firstInvoiceIssued,
+    vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
     isPersonalOrganization,
     resolveTimeZone,

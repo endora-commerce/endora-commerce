@@ -105,7 +105,8 @@ import { manifest as manifest67 } from '@endora-commerce/mod-staff-announcements
 import { manifest as manifest68 } from '@endora-commerce/mod-tasks';
 import { manifest as manifest69 } from '@endora-commerce/mod-taxes';
 import { manifest as manifest70 } from '@endora-commerce/mod-transactional-emails';
-import { manifest as manifest71 } from '@endora-commerce/mod-webhooks';
+import { manifest as manifest71 } from '@endora-commerce/mod-url-redirects';
+import { manifest as manifest72 } from '@endora-commerce/mod-webhooks';
 
 export interface DiscoveredManifestEntry {
   id: string;
@@ -195,5 +196,6 @@ export const DISCOVERED_MANIFESTS: ReadonlyArray<DiscoveredManifestEntry> = [
   { id: 'tasks', manifest: manifest68, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-tasks') },
   { id: 'taxes', manifest: manifest69, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-taxes') },
   { id: 'transactional_emails', manifest: manifest70, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-transactional-emails') },
-  { id: 'webhooks', manifest: manifest71, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-webhooks') },
+  { id: 'url_redirects', manifest: manifest71, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-url-redirects') },
+  { id: 'webhooks', manifest: manifest72, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-webhooks') },
 ];

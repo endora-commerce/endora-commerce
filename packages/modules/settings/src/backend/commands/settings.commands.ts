@@ -176,6 +176,12 @@ export interface SetValueCommandInput {
   readonly value: unknown;
   /** What is stored at one location: the value itself, or a `secret`'s envelope bound to that location. */
   readonly storedFor: (location: SecretValueLocation) => unknown;
+  /**
+   * Runs first, on the Command's own transaction: the owning module's write validators
+   * (feature 078), so a transaction-scoped lock one takes is held until the value commits
+   * (`specs/213-url-redirects/` T136). A throw writes nothing and records nothing.
+   */
+  readonly guard?: (em: EntityManager) => Promise<void>;
 }
 
 export interface SetValueCommandResult {
@@ -196,6 +202,7 @@ export function makeSetGlobalValueCommand(input: SetValueCommandInput): Command<
     objectId: input.settingId,
     run: async ({ em: tx }) => {
       const em = tx as EntityManager;
+      await input.guard?.(em);
       const setting = await loadSetting(em, input.settingId, false);
       assertVersion(computeSettingVersion(setting, await valuesOf(em, setting)), input.expectedVersion);
 
@@ -236,6 +243,7 @@ export function makeSetChannelValuesCommand(
     run: async (ctx) => {
       const run = childRunner(ctx, SETTING_ACTIONS.valuesSet);
       const em = ctx.em as EntityManager;
+      await input.guard?.(em);
       const setting = await loadSetting(em, input.settingId, true);
       const existingValues = await valuesOf(em, setting);
       assertVersion(computeSettingVersion(setting, existingValues), input.expectedVersion);

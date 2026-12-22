@@ -1,0 +1,206 @@
+import { describe, expect, it } from 'vitest';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type { CompiledRedirectMap } from '@endora-commerce/contracts';
+import { RedirectCompileService, type CompileServiceDeps } from './compile-service.js';
+import type { CompilerRule } from './compiler.js';
+import type { RedirectMapStore } from './map-store.js';
+
+/**
+ * `specs/213-url-redirects/` T038, review of PR #2735 (S1, S2) — the compile service's ordering:
+ * a compile asked for while one is running never answers from that running one's rule read, and a
+ * slower process never leaves an older compile in the serving copy.
+ */
+
+const CHANNEL = '21300000-0000-4000-8000-0000000000a1';
+
+function rule(id: string, source: string): CompilerRule {
+  return {
+    id,
+    salesChannelId: CHANNEL,
+    languageCode: null,
+    matchType: 'exact',
+    sourcePath: source,
+    sourcePathFolded: source.toLowerCase(),
+    sourceQuery: null,
+    queryHandling: 'ignore',
+    applies: 'always',
+    statusCode: 301,
+    targetKind: 'path',
+    targetPath: '/to',
+    targetUrl: null,
+    targetEntityType: null,
+    targetEntityId: null,
+    keepRemainder: false,
+    enabled: true,
+    origin: 'manual',
+    createdAt: new Date(Date.UTC(2026, 0, 1)),
+  };
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+/** The database as two processes share it: the rules, the state row, one advisory lock per channel. */
+class FakeDatabase {
+  rules: CompilerRule[] = [];
+  state: Record<string, unknown> | null = null;
+  #lock: Promise<void> = Promise.resolve();
+  /** Awaited inside each rule read, in call order; lets a test hold a compile mid-transaction. */
+  readonly readGates: Promise<void>[] = [];
+
+  em(): EntityManager {
+    const db = this;
+    return {
+      async transactional<T>(body: (tx: unknown) => Promise<T>): Promise<T> {
+        let release: () => void = () => undefined;
+        const tx = {
+          async execute(sql: string): Promise<unknown[]> {
+            if (sql.includes('pg_advisory_xact_lock')) {
+              const previous = db.#lock;
+              const mine = deferred();
+              db.#lock = previous.then(() => mine.promise);
+              await previous;
+              release = mine.resolve;
+            }
+            return [];
+          },
+          async find(): Promise<CompilerRule[]> {
+            const snapshot = db.rules.map((r) => ({ ...r }));
+            const gate = db.readGates.shift();
+            if (gate !== undefined) await gate;
+            return snapshot;
+          },
+          async findOne(): Promise<unknown> {
+            return db.state;
+          },
+          create(_entity: unknown, data: Record<string, unknown>): Record<string, unknown> {
+            db.state = { ...data };
+            return db.state;
+          },
+          async flush(): Promise<void> {
+            return undefined;
+          },
+        };
+        try {
+          return await body(tx);
+        } finally {
+          // The commit: the advisory lock goes with the transaction.
+          release();
+        }
+      },
+    } as unknown as EntityManager;
+  }
+}
+
+/** The serving copy; `writeGates` hold a write in call order. */
+class FakeStore {
+  publicMap: CompiledRedirectMap | null = null;
+  readonly writeGates: Promise<void>[] = [];
+  async read(): Promise<CompiledRedirectMap | null> {
+    return this.publicMap;
+  }
+  async write(_channelId: string, tiers: { publicMap?: CompiledRedirectMap }): Promise<void> {
+    const gate = this.writeGates.shift();
+    if (gate !== undefined) await gate;
+    if (tiers.publicMap !== undefined) this.publicMap = tiers.publicMap;
+  }
+  async forget(): Promise<void> {
+    this.publicMap = null;
+  }
+}
+
+function service(db: FakeDatabase, store: FakeStore): RedirectCompileService {
+  const deps: CompileServiceDeps = {
+    emFactory: () => db.em(),
+    channels: async () => [
+      { id: CHANNEL, active: true, anonymousAccess: true, defaultLanguage: 'en-US', prefixDefaultLanguage: false, languages: ['en-US'] },
+    ],
+    validator: {
+      allowedHosts: async () => ({ hosts: [], channelByHost: new Map() }),
+      caseSensitivity: async () => new Map(),
+    } as unknown as CompileServiceDeps['validator'],
+    settings: { getMany: async () => new Map() },
+    sources: { list: () => [], lookup: () => null },
+    store: store as unknown as RedirectMapStore,
+    emit: () => undefined,
+  };
+  return new RedirectCompileService(deps);
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+describe('RedirectCompileService ordering (213 T038; PR #2735 review S1, S2)', () => {
+  it('answers a compile asked for while one runs from a rule read that begins after the ask', async () => {
+    const db = new FakeDatabase();
+    const store = new FakeStore();
+    const compiles = service(db, store);
+    const held = deferred();
+    db.readGates.push(held.promise);
+
+    const first = compiles.compile(CHANNEL);
+    await tick(); // the first compile has read the rules (none) and is held
+    db.rules.push(rule('new-rule', '/new'));
+    const second = compiles.compile(CHANNEL);
+    const third = compiles.compile(CHANNEL);
+    held.resolve();
+
+    expect((await first)?.publicMap.rules.id).toEqual([]);
+    expect((await second)?.publicMap.rules.id).toEqual(['new-rule']);
+    // A third ask while the second waits shares the second.
+    expect(third).toBe(second);
+    expect(store.publicMap?.rules.id).toEqual(['new-rule']);
+  });
+
+  it('starts one compile for many asks made while nothing runs', async () => {
+    const db = new FakeDatabase();
+    const compiles = service(db, new FakeStore());
+    const a = compiles.compile(CHANNEL);
+    const b = compiles.compile(CHANNEL);
+    expect(b).toBe(a);
+    await a;
+  });
+
+  it('never leaves an older compile in the serving copy when its process writes late', async () => {
+    const db = new FakeDatabase();
+    const store = new FakeStore();
+    const slow = service(db, store);
+    const fast = service(db, store);
+    const slowWrite = deferred();
+    store.writeGates.push(slowWrite.promise);
+
+    // Process A compiles the rules as they were; its write to Redis is slow.
+    const older = slow.compile(CHANNEL);
+    await tick();
+    // A rule commits; process B compiles it.
+    db.rules.push(rule('newer-rule', '/newer'));
+    const newer = fast.compile(CHANNEL);
+    await tick();
+    slowWrite.resolve();
+    await Promise.all([older, newer]);
+
+    expect(store.publicMap?.rules.id).toEqual(['newer-rule']);
+  });
+});
+
+describe('RedirectCompileService and the reconcile warning (213 T089, S5)', () => {
+  it("keeps the channel's automatic_overflow warning as the record Command left it, and rewrites its own", async () => {
+    const db = new FakeDatabase();
+    db.state = {
+      salesChannelId: CHANNEL,
+      revision: '1',
+      publicHash: '0'.repeat(64),
+      lazyHash: '0'.repeat(64),
+      warnings: [
+        { ruleId: 'gone-rule', code: 'disabled' },
+        { ruleId: null, code: 'automatic_overflow', count: 3 },
+      ],
+    };
+    await service(db, new FakeStore()).compile(CHANNEL);
+    expect(db.state?.['warnings']).toEqual([{ ruleId: null, code: 'automatic_overflow', count: 3 }]);
+  });
+});

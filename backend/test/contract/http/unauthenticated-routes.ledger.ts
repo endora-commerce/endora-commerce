@@ -95,6 +95,11 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'GET /api/v1/storefront/settings/quote-requests',
   'GET /api/v1/storefront/shop-info',
   'GET /api/v1/storefront/speculation-rules',
+  // The request channel's public redirect map (`specs/213-url-redirects/contracts/storefront-map.md`
+  // §1): the storefront middleware reads it before any session exists. It holds only rules whose
+  // outcome an anonymous visitor may see; a channel closed to anonymous visitors answers the empty
+  // map. Read-only, from the compiled copy.
+  'GET /api/v1/storefront/url-redirects/map',
   'GET /assets/file/:assetId',
   'GET /assets/file/*',
   'PATCH /api/v1/cart/items/:itemId',
@@ -140,6 +145,17 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'POST /api/v1/storefront/google-tag-manager/collect',
   'POST /api/v1/storefront/inventory/notify-when-available',
   'POST /api/v1/storefront/pwa/subscriptions',
+  // The lazy redirect tier (storefront-map.md §7). Ordinary channel access, so a closed channel
+  // refuses this caller before the handler; on an open one the handler answers `none` to a caller
+  // with no customer session without reading anything. Behind it: a 4 KB body cap, a per-session
+  // and per-forwarded-address rate limit, one answer shape and a response-time floor.
+  'POST /api/v1/storefront/url-redirects/resolve',
+  // The storefront's redirect hits and not-found paths (storefront-map.md §5), flushed with no
+  // session; the channel is the request's, never the body's. Behind it: a per-address rate limit
+  // (`URL_REDIRECT_TELEMETRY_RATE_LIMIT`), a body cap (`URL_REDIRECT_TELEMETRY_BODY_LIMIT`), the
+  // trusted-peer check that tells the storefront from a direct caller (`telemetryCallerOf`), and
+  // per-window quotas that count a direct caller under a hash of its address.
+  'POST /api/v1/storefront/url-redirects/telemetry',
 ];
 
 /**

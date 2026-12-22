@@ -470,7 +470,8 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   zamówionej ilości, a korekta każdego zwrotu rozliczonego przed nią jest wystawiana zaraz po niej,
   jedna na sprawę zwrotu; do tego czasu sprawa pokazuje, że faktura korygująca czeka. Przed fakturą
   korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako zaznaczone i
-  wyłączone, z podpowiedzią wyjaśniającą dlaczego. Pozycja korekty podaje zwrot i dzień kalendarzowy
+  wyłączone, z podpowiedzią wyjaśniającą dlaczego. Rozliczenie po niej opisuje sekcja *Faktura
+  korygująca po fakturze VAT* niżej. Pozycja korekty podaje zwrot i dzień kalendarzowy
   jego rozliczenia w strefie czasowej sklepu (`returns.time_zone`). To, co zatrzymano — efektywna
   kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą albo odszkodowaniem, zależnie od
   tego, jak operator określi je na pozycji (zob. *Opłata albo odszkodowanie potrącone na pozycji
@@ -628,7 +629,8 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
 - **Po pierwszej fakturze VAT zamówienia** towar jest na niej, więc odmowa jest korygowana jak każdy
   zwrot, a korekta jest obowiązkowa: towar niedoręczony nie może zostać na fakturze. Rozliczenie
   pokazuje *Wystaw fakturę korygującą* jako zaznaczone i wyłączone, z podpowiedzią wyjaśniającą
-  dlaczego, i pomija prośbę o jej wyłączenie (`correctiveInvoiceRequired: true`). Pozycja korekty
+  dlaczego, i odrzuca prośbę o jej wyłączenie, jak każde rozliczenie po fakturze VAT wystawionej
+  przez platformę (zob. *Faktura korygująca po fakturze VAT*). Pozycja korekty
   wskazuje odmowę: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia 2026-12-12): produkt*, gdzie datą
   jest dzień rozliczenia sprawy w `returns.time_zone`.
 
@@ -697,6 +699,35 @@ koszt ponownego przyjęcia na magazyn ani usługę transportową, bo te byłyby 
 Przykładowe postanowienie (nie jest poradą prawną; daj je do sprawdzenia dla swojego sklepu):
 
 > W przypadku nieuzasadnionej odmowy przyjęcia przesyłki przez Kupującego, Sprzedawca jest uprawniony do obciążenia Kupującego karą umowną / zryczałtowanym odszkodowaniem w wysokości `[kwota]` tytułem naprawienia szkody wynikłej z niewykonania obowiązku odbioru towaru. Kwota ta podlega potrąceniu z kwoty podlegającej zwrotowi i jest dokumentowana notą księgową.
+
+## Faktura korygująca po fakturze VAT {#corrective-invoice-after-invoice}
+
+Od wydania 0.117.0 (zgłoszenie #2819), gdy fakturę VAT zamówienia **wystawiła platforma**, każde
+rozliczenie, które obniża jej wartość, wystawia fakturę korygującą: gdy podstawa opodatkowania z
+wystawionej faktury maleje, wymaga jej art. 106j ust. 1 ustawy o VAT. Dotyczy to zwrotu pieniędzy
+za zwrócony towar, częściowego albo pełnego, reklamacji rozliczonej zwrotem pieniędzy albo
+środkami na koncie oraz przesyłki, której przyjęcia odmówiono.
+
+- **Formularz.** *Wystaw fakturę korygującą* jest zaznaczone i wyłączone, z podpowiedzią, że
+  fakturę VAT zamówienia wystawiła platforma.
+- **API.** `POST /api/v1/admin/returns/:id/settlement` z `createCorrectiveInvoice: false` oraz
+  zwrotem pieniędzy albo środkami na koncie jest odrzucane z `422 VALIDATION_FAILED`,
+  `details.code` `corrective_invoice_required`, zanim zostaną przekazane jakiekolwiek pieniądze.
+  Jeśli faktura zostanie wystawiona, gdy formularz jest otwarty, strona to mówi i blokuje opcję
+  jako włączoną. `GET …/settlement` odpowiada `correctiveInvoiceRequired: true` i
+  `correctiveInvoiceBasis` `platform_invoice`.
+- **Faktura VAT wystawiona gdzie indziej.** Gdy jedyną fakturę VAT zamówienia zaimportowano z
+  systemu ERP albo `invoices` jest wyłączony, platforma nie może jej skorygować: opcja pozostaje
+  wyborem operatora (`correctiveInvoiceBasis` `issued_elsewhere`), a podpowiedź mówi, że fakturę
+  korygującą wystawia się tam, gdzie wystawiono fakturę.
+- **Bez zmian.** Wymiana albo naprawa nie przenosi pieniędzy i nie powoduje korekty. Przed pierwszą
+  fakturą VAT zamówienia korekta następuje po tej fakturze (`correctiveInvoiceBasis`
+  `awaiting_first_invoice`), a `createCorrectiveInvoice: false` jest pomijane, a nie odrzucane;
+  przesyłka, której przyjęcia odmówiono przed nią, nie wymaga korekty.
+- **Wcześniejsze rezygnacje.** Sprawa rozliczona przed wydaniem 0.117.0 z wyłączoną korektą
+  zachowuje wynik `not_requested` (*Nie zlecono wystawienia faktury korygującej dla tego
+  rozliczenia.*): nic jej nie migruje i nie jest dla niej wystawiana korekta.
+  Przejrzyj takie sprawy w zamówieniach zafakturowanych przez platformę ze swoim księgowym.
 
 ## Odmowy
 

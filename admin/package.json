@@ -76,6 +76,7 @@
     "@endora-commerce/mod-tasks": "workspace:*",
     "@endora-commerce/mod-taxes": "workspace:*",
     "@endora-commerce/mod-transactional-emails": "workspace:*",
+    "@endora-commerce/mod-url-redirects": "workspace:*",
     "@endora-commerce/mod-webhooks": "workspace:*",
     "@endora-commerce/page-builder-admin": "workspace:^",
     "@endora-commerce/page-builder-core": "workspace:^",

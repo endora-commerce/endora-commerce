@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest';
+import { buildRedirectMap, URL_REDIRECT_TEST_ADDRESSES_MAX, type CompiledRedirectMap, type RedirectRuleDescriptor } from '@endora-commerce/contracts';
+import { sameAddress, simulateRows, type SimulateChannel } from './tester-simulate.js';
+import { TesterService, type TesterServiceDeps } from './tester.service.js';
+
+/**
+ * `specs/213-url-redirects/` T101 (User Story 7 scenario 4; research R-9, R-20) — the simulated
+ * tester: each address evaluated against the channel's public map and then its lazy set, rule
+ * hop by rule hop up to 10, with no network request; the expected target compared after
+ * normalisation; a product or blog former key named; a lazy hit reported `restricted`. A simulate
+ * runs no Command, writes no row and records no audit entry (review 12).
+ */
+
+const CHANNEL = '21300000-0000-4000-8000-0000000001c1';
+const channel: SimulateChannel = { id: CHANNEL, languages: ['en'], defaultLanguage: 'en', prefixDefaultLanguage: false };
+
+let seq = 0;
+function rule(source: string, target: RedirectRuleDescriptor['target'], extra: Partial<RedirectRuleDescriptor> = {}): RedirectRuleDescriptor {
+  seq += 1;
+  return {
+    id: `21300000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
+    scope: 'channel',
+    matchType: 'exact',
+    sourcePath: source,
+    sourceQuery: [],
+    languageCode: null,
+    status: 301,
+    queryHandling: 'ignore',
+    keepRemainder: false,
+    createdAt: '2026-12-19T10:00:00.000Z',
+    target,
+    ...extra,
+  };
+}
+
+function map(rules: RedirectRuleDescriptor[]): CompiledRedirectMap {
+  return buildRedirectMap({ channelId: CHANNEL, revision: 1, caseSensitive: false, notFoundLog: false, allowedHosts: ['old.example.com'], languages: ['en'] }, rules);
+}
+
+const path = (p: string) => ({ kind: 'path' as const, path: p });
+
+const chain = Array.from({ length: 12 }, (_, i) => rule(`/h${i}`, path(`/h${i + 1}`)));
+const publicMap = map([
+  rule('/old', path('/new')),
+  rule('/a', path('/b'), { status: 308 }),
+  rule('/b', path('/c')),
+  rule('/l1', path('/l2')),
+  rule('/l2', path('/l1')),
+  rule('/retired', { kind: 'none' }, { status: 410 }),
+  rule('/away', { kind: 'url', url: 'https://old.example.com/landing' }),
+  rule('/to-hidden', path('/b2b-old')),
+  ...chain,
+]);
+const lazySet = map([rule('/b2b-old', { kind: 'entity', entityType: 'product', entityId: '21300000-0000-4000-8000-0000000009e1' })]);
+
+const noFormer = async () => new Map<string, string>();
+
+describe('simulateRows (213 T101)', () => {
+  it('follows a public rule and compares the expected target after normalisation', async () => {
+    const out = await simulateRows({ channel, publicMap, lazySet, formerKeys: noFormer, rows: [{ url: '/old', expected: '/NEW/' }, { url: 'https://shop.example.com/old?x=1', expected: '/other' }] });
+    expect(out.rows[0]).toEqual({
+      rowNumber: 1,
+      inputUrl: '/old',
+      expectedUrl: '/NEW/',
+      tier: 'public',
+      firstStatus: 301,
+      hops: 1,
+      finalUrl: '/new',
+      finalStatus: null,
+      outcome: 'pass',
+      chain: [{ url: '/old', status: 301, ruleId: publicMap.rules.id[publicMap.exact['/old']![0]!] }],
+      formerKey: null,
+    });
+    expect(out.rows[1]).toMatchObject({ rowNumber: 2, outcome: 'fail', finalUrl: '/new', hops: 1 });
+    expect(out.counts).toEqual({ total: 2, passed: 1, failed: 1, restricted: 0, loops: 0 });
+  });
+
+  it('follows rule to rule, and passes without an expected target when the chain ends', async () => {
+    const out = await simulateRows({ channel, publicMap, lazySet, formerKeys: noFormer, rows: [{ url: '/a' }, { url: '/a', expected: '/c' }] });
+    expect(out.rows[0]).toMatchObject({ firstStatus: 308, hops: 2, finalUrl: '/c', outcome: 'pass' });
+    expect(out.rows[0]!.chain.map((hop) => [hop.url, hop.status])).toEqual([
+      ['/a', 308],
+      ['/b', 301],
+    ]);
+    expect(out.rows[1]!.outcome).toBe('pass');
+  });
+
+  it('reports a loop, and stops after 10 hops', async () => {
+    const out = await simulateRows({ channel, publicMap, lazySet, formerKeys: noFormer, rows: [{ url: '/l1' }, { url: '/h0' }, { url: '/h2' }] });
+    expect(out.rows[0]).toMatchObject({ outcome: 'loop', hops: 2 });
+    expect(out.rows[1]).toMatchObject({ outcome: 'too_many_hops', hops: 10 });
+    // Ten rules from /h2 to /h12, which no rule answers: ten hops, and the chain ends.
+    expect(out.rows[2]).toMatchObject({ outcome: 'pass', hops: 10, finalUrl: '/h12' });
+    expect(out.counts.loops).toBe(1);
+  });
+
+  it('answers a 410 rule as gone, and an off-site target as the end of the chain', async () => {
+    const out = await simulateRows({ channel, publicMap, lazySet, formerKeys: noFormer, rows: [{ url: '/retired' }, { url: '/away', expected: 'https://old.example.com/landing' }] });
+    expect(out.rows[0]).toMatchObject({ firstStatus: 410, hops: 1, finalUrl: '/retired', finalStatus: 410, outcome: 'pass' });
+    expect(out.rows[1]).toMatchObject({ hops: 1, finalUrl: 'https://old.example.com/landing', outcome: 'pass' });
+  });
+
+  it('reports an address the lazy set answers as restricted, at the first hop or later (research R-20)', async () => {
+    const out = await simulateRows({ channel, publicMap, lazySet, formerKeys: noFormer, rows: [{ url: '/b2b-old', expected: '/x' }, { url: '/to-hidden' }] });
+    expect(out.rows[0]).toMatchObject({ tier: 'lazy', firstStatus: 301, outcome: 'restricted', finalUrl: '/b2b-old' });
+    expect(out.rows[1]).toMatchObject({ tier: 'public', hops: 2, outcome: 'restricted' });
+    expect(out.counts.restricted).toBe(2);
+  });
+
+  it('names a product or blog former key when no rule answers the address', async () => {
+    const asked: Array<{ languageCode: string; logicalPath: string }> = [];
+    const out = await simulateRows({
+      channel,
+      publicMap,
+      lazySet,
+      formerKeys: async (items) => {
+        asked.push(...items);
+        return new Map(items.filter((i) => i.logicalPath === '/p/old-key').map((i) => [`${i.languageCode}\n${i.logicalPath}`, 'product']));
+      },
+      rows: [{ url: '/p/old-key' }, { url: '/nothing-here' }, { url: '/old' }],
+    });
+    expect(out.rows[0]).toMatchObject({ tier: 'none', hops: 0, firstStatus: null, finalUrl: '/p/old-key', formerKey: { entityType: 'product' }, outcome: 'pass' });
+    expect(out.rows[1]).toMatchObject({ tier: 'none', formerKey: null });
+    // Only the addresses no rule answers are asked about, in one call.
+    expect(asked.map((i) => i.logicalPath)).toEqual(['/p/old-key', '/nothing-here']);
+  });
+
+  it('evaluates a draft of both tiers as it evaluates the compiled ones', async () => {
+    const draftPublic = map([rule('/old', path('/draft-target'))]);
+    const out = await simulateRows({ channel, publicMap: draftPublic, lazySet: map([]), formerKeys: noFormer, rows: [{ url: '/old' }, { url: '/b2b-old' }] });
+    expect(out.rows[0]).toMatchObject({ finalUrl: '/draft-target' });
+    expect(out.rows[1]).toMatchObject({ tier: 'none', outcome: 'pass' });
+  });
+});
+
+describe('sameAddress', () => {
+  it('compares paths after normalisation, the query as a set, and the origin only when both carry one', () => {
+    expect(sameAddress('/new', '/NEW/', { caseSensitive: false })).toBe(true);
+    expect(sameAddress('/new', '/NEW', { caseSensitive: true })).toBe(false);
+    expect(sameAddress('/new?b=2&a=1', '/new?a=1&b=2', { caseSensitive: false })).toBe(true);
+    expect(sameAddress('https://shop.example.com/new', '/new', { caseSensitive: false })).toBe(true);
+    expect(sameAddress('https://shop.example.com/new', 'https://other.example.com/new', { caseSensitive: false })).toBe(false);
+    expect(sameAddress('https://SHOP.example.com/new', 'https://shop.example.com/new/', { caseSensitive: false })).toBe(true);
+    expect(sameAddress('/a%20b', '/a b', { caseSensitive: false })).toBe(true);
+  });
+});
+
+describe('TesterService.simulate (213 T101, review 12)', () => {
+  function service(overrides: Partial<TesterServiceDeps> = {}) {
+    const touched: string[] = [];
+    const trap = (name: string) => () => {
+      touched.push(name);
+      throw new Error(`${name} must not be touched by a simulate`);
+    };
+    const deps = {
+      channels: async () => [{ ...channel, active: true, anonymousAccess: true }],
+      maps: { publicMap: async () => publicMap, lazySet: async () => lazySet },
+      formerKeys: noFormer,
+      commandBus: { run: trap('commandBus.run') },
+      emFactory: trap('emFactory'),
+      dispatch: trap('dispatch'),
+      settings: trap('settings'),
+      ...overrides,
+    } as unknown as TesterServiceDeps;
+    return { tester: new TesterService(deps), touched };
+  }
+
+  it('answers inline, runs no Command and writes nothing', async () => {
+    const { tester, touched } = service();
+    const out = await tester.simulate({ channelId: CHANNEL, rows: [{ url: '/old', expected: '/new' }] });
+    expect(out.channelId).toBe(CHANNEL);
+    expect(out.rows[0]!.outcome).toBe('pass');
+    expect(touched).toEqual([]);
+  });
+
+  it('reads a pasted list or a CSV text', async () => {
+    const { tester } = service();
+    const out = await tester.simulate({ channelId: CHANNEL, csv: 'url,expected\n/old,/new\n/a\n' });
+    expect(out.rows.map((r) => [r.inputUrl, r.outcome])).toEqual([
+      ['/old', 'pass'],
+      ['/a', 'pass'],
+    ]);
+  });
+
+  it('refuses more than 10 000 addresses with URL_REDIRECT_TEST_LIMIT_REACHED, and an unknown channel', async () => {
+    const { tester } = service();
+    const rows = Array.from({ length: URL_REDIRECT_TEST_ADDRESSES_MAX + 1 }, (_, i) => ({ url: `/x${i}` }));
+    await expect(tester.simulate({ channelId: CHANNEL, rows })).rejects.toMatchObject({
+      statusCode: 429,
+      code: 'URL_REDIRECT_TEST_LIMIT_REACHED',
+      details: { limit: 'addresses', max: URL_REDIRECT_TEST_ADDRESSES_MAX },
+    });
+    await expect(tester.simulate({ channelId: '21300000-0000-4000-8000-0000000001ff', rows: [{ url: '/a' }] })).rejects.toMatchObject({
+      code: 'UNKNOWN_SALES_CHANNEL',
+    });
+  });
+});

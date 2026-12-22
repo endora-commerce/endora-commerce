@@ -124,6 +124,12 @@ export type CmsContentChange =
        * written into the links of *other* pages, so every page read is stale.
        */
       readonly addressesMoved?: true;
+      /**
+       * The ids of the pages the write wrote, and of the descendants whose address it can move
+       * (213 T089a). Read by `cms`' own URL address source, which tells `url_redirects` which
+       * pages to reconcile; a change without it asks for every page.
+       */
+      readonly pageIds?: readonly string[];
     }
   | { readonly kind: 'block'; readonly codes: readonly string[] }
   | { readonly kind: 'template' }

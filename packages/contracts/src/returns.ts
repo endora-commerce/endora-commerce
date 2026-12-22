@@ -936,6 +936,10 @@ export const settlementChargeSchema = z.object({
 });
 export type SettlementCharge = z.infer<typeof settlementChargeSchema>;
 
+/** Issue #2819 — see {@link settlementPrefillSchema}'s `correctiveInvoiceBasis`. */
+export const correctiveInvoiceBasisSchema = z.enum(['platform_invoice', 'awaiting_first_invoice', 'issued_elsewhere']);
+export type CorrectiveInvoiceBasis = z.infer<typeof correctiveInvoiceBasisSchema>;
+
 export const settlementPrefillSchema = z.object({
   currency: z.string().length(3),
   /**
@@ -998,16 +1002,31 @@ export const settlementPrefillSchema = z.object({
     })
     .optional(),
   /**
-   * Issues #2754, #2787 — `true` on an open case whose order has no VAT
-   * invoice yet, a refused parcel excepted: settled with money, its corrective
-   * invoice is mandatory and issued straight after that invoice, and
-   * `createCorrectiveInvoice: false` is ignored. `true` as well on an open
-   * refused parcel (`deliveryRefused`) whose order already has the VAT invoice
-   * the platform issued: that invoice covers goods never delivered, so their
-   * correction is mandatory too. `false` on any other open case with an order;
-   * absent on a settled or an off-platform one.
+   * Issues #2754, #2787, #2819 — on an open case with an order, whether the
+   * settlement may switch the correction off. `true` when the order has a VAT
+   * invoice the platform issued: a settlement with money lowers its value, so
+   * the correction is mandatory and `createCorrectiveInvoice: false` is
+   * refused `422 VALIDATION_FAILED`, `details.code`
+   * `corrective_invoice_required`. `true` as well when the order has no VAT
+   * invoice yet, a refused parcel excepted: the correction is issued straight
+   * after that invoice, and `createCorrectiveInvoice: false` is ignored.
+   * `false` otherwise; absent on a settled or an off-platform case.
+   * {@link settlementPrefillSchema}'s `correctiveInvoiceBasis` says which.
    */
   correctiveInvoiceRequired: z.boolean().optional(),
+  /**
+   * Issue #2819 — why the correction is, or is not, the settlement's to
+   * decide, beside `correctiveInvoiceRequired`:
+   * - `platform_invoice` — required: the platform issued the order's VAT invoice;
+   * - `awaiting_first_invoice` — required: the order has no VAT invoice yet, and
+   *   the correction follows it;
+   * - `issued_elsewhere` — not required: the order's VAT invoice was imported
+   *   from an ERP, or `invoices` is off. The correction is issued where that
+   *   invoice was.
+   * Absent where nothing is corrected (a refused parcel before the first VAT
+   * invoice) and wherever `correctiveInvoiceRequired` is.
+   */
+  correctiveInvoiceBasis: correctiveInvoiceBasisSchema.optional(),
 });
 export type SettlementPrefill = z.infer<typeof settlementPrefillSchema>;
 
@@ -1044,6 +1063,14 @@ export const settlementRequestSchema = z.object({
     })
     .default([]),
   refundPaymentMethodId: uuidSchema.optional(),
+  /**
+   * Whether a refund or a credit issues its corrective invoice; `true` when
+   * omitted. Issue #2819 — `false` is refused `422 VALIDATION_FAILED`,
+   * `details.code` `corrective_invoice_required`, before any money moves, when
+   * the order has a VAT invoice the platform issued; ignored when the order
+   * has no VAT invoice yet (issues #2754, #2787). A replacement or a repair
+   * moves no money and issues none either way.
+   */
   createCorrectiveInvoice: z.boolean().optional(),
   /**
    * Issue #876 — what the case refunds of the order's delivery cost and of its

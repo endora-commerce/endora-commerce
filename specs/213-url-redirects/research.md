@@ -7,7 +7,8 @@ R-20), R4 (how the rulings are labelled). R-20 follows the ruling of 2026-12-17 
 which replaced the "source-only resolve entries" part of OQ-6 with lazy resolution in the not-found
 branch. The review of PR #2676 also reshaped R-7 (when the storefront drops its map), R-8 (how
 moves are observed durably), R-10 (exclusions and quotas), R-11 (hidden sources and sitemaps) and
-added R-21 (trailing slashes).
+added R-21 (trailing slashes). Owner ruling OD-1 (2026-12-17, spec.md § *Owner rulings*) added
+R-22 (the undo of a bulk delete), placed after R-16 beside the import's undo.
 
 **Measured against**: `origin/master` `d7693f88` (2026-12-17). Every file cited below was read at
 that commit. Decisions are numbered R-n; R-1 to R-11 answer the eleven scoping questions of the
@@ -91,7 +92,7 @@ so the middleware bundle stays small — the same reason `crawler-policy.ts` res
 - **Triggers**: any rule Command (`url_redirects.rules.changed.v1`, after commit); an automatic
   rule recorded by the reconcile (R-8); entity change events the registry's sources name (each source lists the event names
   that change its addresses — e.g. `product.updated.v1` with `urlKeys`/availability fields,
-  `category.updated.v1`, `cms_page.*`), so an entity target follows its entity; channel setting
+  `category.updated.v1`, `cms.content_changed.v1`), so an entity target follows its entity; channel setting
   changes (prefix switch, languages); and module activation.
 - **Endpoint**: `GET /api/v1/storefront/url-redirects/map` for the request's resolved channel,
   answered from the API process's in-process copy (Redis on miss), with
@@ -260,6 +261,18 @@ on save and to requests at match time:
 The rule keeps `source_display` (as typed/imported) beside `source_path` (normalised); uniqueness is
 on the normalised form.
 
+**Owner ruling OD-2 (2026-12-17) — case is kept, and folded where the channel ignores it.**
+`source_path` is stored normalised by steps 1–4 with its **case preserved**; the natural key and its
+unique constraint are on that form (no `lower()`). `source_path_folded` beside it is step 5 applied,
+and is what a case-insensitive channel matches. Because `url_redirects.case_sensitive` is a
+per-channel setting, a rule's source cannot be folded once at save for every channel it applies to:
+an all-channels rule may meet a sensitive and an insensitive channel at once. On a channel that
+ignores case, two rules whose sources differ only in case would both match one request, so a save or
+a bulk enable that would create such a pair there is refused with `URL_REDIRECT_SOURCE_CASE_VARIANT`
+(`422`); and turning `url_redirects.case_sensitive` off on a channel while such pairs exist is
+refused by a setting-write validator with `URL_REDIRECT_CASE_VARIANTS_EXIST` (`422`), which lists
+them. The rule validator and the graph check read the setting per channel (ruling Q4).
+
 **Rationale**: the issue's "every variant of an old address reaches its target in one hop" — for
 case, trailing slash, encoding and query variants (ruling R1); repeated-slash variants take Next's
 own hop first (R-21).
@@ -369,8 +382,8 @@ source's current answer, so it is detected whether or not any event reached the 
 - **Fast path**: the source's existing `changeEvents` are already subscribed for recompiles (R-2) —
   for categories `category.updated.v1` **and** `category.url_keys.updated.v1` (a Channel or
   Channel × language key change under spec 214 emits only the second), plus `category.created.v1`
-  and `category.deleted.v1`; for CMS pages the `cms_page.*` events. The same subscription adds each
-  named entity id to a Redis set per entity type (`url_redirects:reconcile-pending:<entityType>`) and
+  and `category.deleted.v1`; for CMS pages `cms.content_changed.v1`. The same subscription adds each
+  id the source's optional `changedIds(event, payload)` answers (T089a; absent, `'*'`: the whole type) to a Redis set per entity type (`url_redirects:reconcile-pending:<entityType>`) and
   enqueues one de-duplicated `url_redirects.reconcile` job for that type (2 s delay). The job drains
   the set and reconciles those ids on every active channel. **Ids accumulate; none is dropped**: an
   event arriving while a job waits or runs adds its ids to the set, and the job — or the next one —
@@ -672,8 +685,11 @@ ingest endpoint grants nothing more than browsing does (counts are advisory, doc
   are by definition not sitemap URLs).
 - Test fixture (SC-005): an "always" rule over a live address of each entity type, a pattern and a
   prefix rule covering live addresses — asserted absent from both sitemaps, and listed again once
-  the rules are deleted; and a lazy rule over a live address — asserted **listed** in both, so the
-  backend sitemap matches the storefront sitemap URL for URL.
+  the rules are deleted; and a lazy rule over a live address — asserted **listed** in both. The
+  redirect filtering of the two sitemaps agrees (SC-005 as narrowed by the owner, 2026-12-18): the
+  storefront's public map, applied to the unfiltered backend sitemap, gives exactly the filtered
+  backend sitemap. The two sitemaps do not list the same addresses in the first place (static
+  routes, blog, product cap — #2667), so address-for-address parity is not asserted.
 - `llms.txt` page lists (`storefront/lib/seo/llms-txt-pages.ts`) are not sitemaps; the same filter
   is a one-line follow-up there and is listed in the plan's follow-ups, not in scope.
 
@@ -728,6 +744,91 @@ Pattern targets with captures are checked by substituting each capture with a se
 a substituted target that matches a rule is a chain warning (not a refusal — the concrete values
 are unknown); the tester finds the real ones.
 
+**Amendment (ruling Q2, 2026-12-17).** The sentinel-substituted target is walked like any other. If
+the walk returns to the start rule, the rule is refused as a loop, because it loops for every value
+no more specific rule intercepts. Any other sentinel hit stays the `PATTERN_TARGET_MAY_CHAIN`
+warning.
+
+**Amendment (ruling Q1, 2026-12-17) — languages.** Step 2's "and language" means the storefront's
+own parse (`parseLocalePath`, minus the `lang` cookie and Accept-Language), applied to every hop on
+the channel the hop lands on: a file (`isDocumentPath`) or a language-neutral path is matched on its
+raw path only; a prefixed language's prefix (any case) gives that language and the rest; the
+unprefixed default's prefix is dropped and the rest re-parsed; a split alias, or an unprefixed
+address while the default language is prefixed, fans out over its variants or over every channel
+language; an unprefixed address under an unprefixed default is the default language. A language
+rule's first location is its target under its language's prefix (FR-003); every later location is
+the matcher's as it stands. Each branch keeps its own visited set, bounded by the same hop limit; a
+loop on any branch refuses the rule, and branches that disagree are a chain with no single target,
+refused even when flattening is chosen. `check-url` uses the same parse, taking the storefront's own
+fallback where it would choose.
+
+**Amendment (review of #2706, N1, 2026-12-18) — what a write takes away.** Walking only the changed
+rules and the stored rules that feed a changed rule's **new** source misses a loop that a write
+*exposes* by taking a match away. Example: X exact `/a` → `/b`, Y prefix `/b` → `/a`, C exact
+`/b` → `/c`. While C is in force, `/b` is answered by C; moving C's source, disabling C or deleting C
+hands `/b` to Y, and `/a` → `/b` → Y → `/a` is live. So the check also takes the **previous** state of
+each changed rule — its stored source, match type, language and channel scope — and walks, against
+the graph **after** the change, every stored rule whose target the previous state answered. A loop
+found on that walk refuses the write as `URL_REDIRECT_LOOP` (`details.ruleIds` in cycle order). A
+chain found on it is **not** reported: the feeder already reached the changed rule, so it was the
+head of a chain the earlier save allowed, and the write does not make it one; flattening it would
+rewrite a rule the operator did not touch. The walk runs on update (any change to source, match
+type, language or channel scope, and `enabled` going to `false`), on bulk disable, and on delete.
+
+*Delete — decision*: an operator's delete runs the **same** walk and is refused on a loop — the
+single delete, the bulk delete (one Command, so the whole batch is refused, naming the cycle) and an
+import's `action=delete` rows. The refusal names every rule of the cycle; deleting or disabling them
+in the same bulk action, or re-pointing one, clears it. The compiler's drop (step 3) stays the
+defence only for writes no operator makes — the automatic purge of a rule whose entity is gone
+(research R-8), and races — and is not the stated defence for any operator write.
+*Rationale*: one invariant for every operator write, "no write puts or leaves a loop in force",
+which is the ground research R-22 §3 already gives for refusing an undo ("the compiler's drop is a
+race guard, not a path an operator action may take on purpose"). Disable is refused on the same walk,
+so a delete that was not would be the way round it — and would lose the rule's hit counts besides.
+The compiler's drop is safe but silent at the point of the action: it takes **both** X and Y out of
+the map, so `/a` and every `/b/…` stop redirecting, and the operator learns of it only from the
+channel status. *Alternatives rejected*: *make the compiler's drop the defence for delete* — a
+deletion would quietly switch off two rules it never named, and contradict R-22 §3; *refuse only
+the single delete and let the bulk delete through* — the bulk path is the one that removes many
+masks at once; *warn and confirm* (a `confirmLoopExposure` flag) — a confirmed loop still reaches
+the compiler's drop, which is the outcome being avoided, and it adds a parameter to `DELETE`.
+
+**Amendment (review of #2706, N2, 2026-12-18) — a keep-the-rest prefix followed by a non-prefix
+rule.** A keep-the-rest prefix `/old` → `/mid` followed by an exact (or pattern) rule `/mid` → `/new`
+is a two-hop chain for the bare address `/old`, while `/old/x` → `/mid/x` is answered in one hop. It
+is a **chain that flattening cannot remove**: rewriting the prefix to `/new` would break every
+`/old/x`. It is refused as `URL_REDIRECT_CHAIN` with `details.unflattenable: 'keep_remainder'`, and
+`flattenChains` does not lift the refusal — as Q1's disagreeing language branches are refused. It is
+a chain only while the prefix rule itself answers its bare source (matched on its channel and
+language): when a more specific rule intercepts `/old`, no visitor takes the two hops and nothing is
+reported. The refusal sentence names the three ways out: an exact rule from the bare source to the
+final target (`/old` → `/new`), making the downstream rule a keep-the-rest prefix (then the chain is
+an ordinary, flattenable one), or pointing the prefix elsewhere. *Rationale*: R-12 refuses every
+chain a save can see, so that a redirect takes one hop (SC-004); the bare address is the section's
+landing page, the one most links point at; a warning is kept for the pattern sentinel only, where
+the concrete values are unknown — here the hop is concrete. *Alternative rejected*: *warn*
+(`PREFIX_MAY_CHAIN`) — the only chain a save would let through knowingly, and the walk already holds
+the evidence to refuse it.
+
+**Reviewer rulings on the amendments above (2026-12-18).** *N1*: a delete that exposes a loop answers
+`409 URL_REDIRECT_LOOP`. A delete of the cycle's own rules in the same bulk action clears it. The
+refusal carries every rule of the cycle as `details.ruleIds`, `details.sources` (each source as
+written, `sourceDisplay`, with its `languageCode`, in cycle order — review of #2726) and
+`details.sourceList` (the same joined, a language rule's source followed by its language). `errors.URL_REDIRECT_LOOP` names them through
+`{sourceList}`, so the operator knows what to delete alongside. *N2*: refused as
+`URL_REDIRECT_CHAIN` with `details.unflattenable: 'keep_remainder'`. The refusal also carries
+`details.code: 'keep_remainder'`, the token that selects the three-ways-out sentence
+`errors.URL_REDIRECT_CHAIN.keep_remainder`. *Delta check of #2726* (T141, T143): the walk also
+covers the addresses of other stored rules that the removed rule was answering for, so a narrower
+rule it was shadowing shows the loop it closes. A loop already in force before the write, formed
+only by rules the write does not change, is still refused (owner decision: this amendment is
+unchanged); the refusal carries `details.preexisting: true` and `details.code: 'preexisting'`, whose
+sentence `errors.URL_REDIRECT_LOOP.preexisting` says the loop already exists and names its rules.
+*N6* (T136): the preferred fix, with no fallback.
+`settings` runs its write validators inside the Command that stores the value and hands them its
+transaction as the optional `SettingWriteValidationInput.em`. The `case_sensitive` validator takes
+`url_redirects:rules` there.
+
 ## R-13 — Statuses
 
 **Decision**: 301 (default manual/import), 302, 307, 308 (automatic), 410. Permanent answers carry
@@ -778,6 +879,14 @@ Commands (actions are audit strings): `url_redirect.create`, `url_redirect.updat
 are reversible (per-record pre-state). Each committed rule Command emits
 `url_redirects.rules.changed.v1 { salesChannelIds: string[] | null }`.
 
+**Amendment (ruling Q3, 2026-12-17).** There is no operations table in PR-1, so nothing stores a
+revert record for an operator to undo: single-rule create/update/delete are not operator-undoable;
+bulk delete gets an operator undo per owner ruling OD-1 (2026-12-17), specified in a separate
+amendment. The rule Commands are therefore not marked `reversible` (the `payment_methods` precedent,
+`payment-method.commands.ts`). They keep returning their per-record `RevertRecord`s and the module
+keeps exporting `ruleRevertHandlers`: imports stay revertible through `url_redirect_imports.pre_state`
+(R-16, PR-6), which reuses those handlers.
+
 A **simulate** run is not a Command: it reads and persists nothing (R-9).
 
 **Not Commands** (stated so the coverage check's ledger entry has its reason): the hit counters on
@@ -824,6 +933,236 @@ measurement.
 **Alternatives rejected**: *a separate upload screen in `url_redirects`* (the issue asks for the
 centre; two import UIs would diverge); *one Command per row* (100 000 audit rows, no whole-import
 undo); *a port per request shape* (composition item 2a: the aggregate's command port carries it).
+
+## R-22 — Operator undo of a bulk delete (owner ruling OD-1)
+
+**Measured against**: `origin/integration/213-url-redirects` `fab0206ecc` for the precedents, and
+PR-1 (`origin/feat/213-pr1-module-core` `a9019a4afc`, #2706) for the rule Commands this builds on.
+FR-044 and User Story 9 state the behaviour; data-model.md §5b and `contracts/admin-api.md` §2a the
+shapes.
+
+**What PR-1 already gives.** `url_redirect.bulk_update` (`rule.commands.ts`) deletes up to 1 000
+rules in one Command and one audit entry and returns a `RevertRecord` per rule —
+`before: { version, row: ruleAuditState }`, `after: { version: null }` — and the module exports
+`ruleRevertHandlers` for the platform's `applyUndo` (`@endora-commerce/platform/commands`,
+`packages/platform/src/commands/reversible.ts`). What is missing is where those records live after
+the request, a Command and a route that run them, and the checks a restore needs beyond `version`.
+
+### 1. Where the pre-state lives — `url_redirect_operations`
+
+**Decision**: the bulk delete writes, in the same Command and transaction, one
+`url_redirect_operations` row holding its `RevertRecord[]` as `revert_state`; the undo reads only
+that row. Precedents: `custom_field_form_layout_operations`
+(`packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.ts`) and
+`catalog_bulk_operations.revert_state` (`packages/modules/catalog/src/backend/entities/bulk-operation.entity.ts`).
+The bulk delete's audit entry takes the operation's id as its `objectId` (it is a random id in PR-1
+today), so the audit screen finds the deletion and its undo under one id without a new field in the
+removal's after-state.
+
+**Rationale**: `specs/conventions/audit-state.md` §4 — a reversible Command keeps its pre-state in
+its own operation row, never in the audit entry, and nothing reverts from
+`audit_log_entries.stateBefore`, even though this module's rules are platform-global and their
+audit state carries full values (§5). The operation row is written by the deleting Command, so a
+rolled-back delete leaves neither.
+
+**Alternatives rejected**: *reverting from the audit entry* — forbidden by §4, and the audit row is
+read under `audit_log:read`, not `url_redirects:write`. *Soft delete (`deleted_at` on the rule)* —
+every reader of `url_redirect_rules` (compiler, graph check, natural-key uniqueness, export, the
+limit count) would need a filter, and a soft-deleted row would hold its natural key against a new
+rule. *Reusing `url_redirect_imports`* — an import row is referenced by rules' `import_id` and is
+counted in the Imports screen; a deletion is neither.
+
+### 2. Window and retention — 180 days, the same as an import's undo
+
+**Decision**: an operation is undoable for 180 days; the daily `url_redirects.maintenance` job then
+**deletes the row** (`expires_at < now()`, in batches of at most 500 rows per statement, repeated
+until a batch comes back short). The route treats an expired row still waiting for the job
+as gone.
+
+**Rationale**: one retention number for both undo kinds in the module (an import's `pre_state` is
+cleared after 180 days, data-model §3); an operator learns one rule. A wrongly deleted rule is
+noticed when its old address shows up in the not-found log, which keeps 90 days by default — the
+window outlasts it. Size is bounded: at most 1 000 rules per operation, each at most a few kilobytes.
+The row is deleted rather than cleared because nothing references it (rules point at imports, not
+at deletions); the audit log keeps the history.
+
+**Alternatives rejected**: *no limit* (the `custom_fields` precedent) — that row is a few kilobytes
+per save of a configuration screen; a deletion can be megabytes, and the module already purges its
+other retained state. *A short window (minutes, or the session)* — undo would then be the toast's
+alone, and a deletion noticed the next day could not be undone, which is the case OD-1 is about.
+*Pausing the clock while the module is off* — no other retention in the module pauses; the job does
+not run while off (it is gated), and expired rows go at its first run after.
+
+### 3. Conflicts — per rule, never overwrite, never touch another rule
+
+**Decision**: the undo does not hand the operation's records to `applyUndo` as they are. It runs
+these steps, in this order, inside the undo Command's transaction (review of #2712, S1–S5):
+
+1. **Lock.** The operation row under `PESSIMISTIC_WRITE`. Then one transaction-scoped advisory lock
+   per candidate's **folded natural key** — the natural key with the normalised source case-folded,
+   whatever the channel's setting, so case variants share a lock — taken with `pg_advisory_xact_lock` in ascending
+   order of the lock key, so two writers never deadlock. Every other path that writes a rule's
+   natural key — `url_redirect.create`, `.update`, `.automatic.record` — takes the same
+   locks through one helper (`lockNaturalKeys(em, keys)`) before its own duplicate check. The import
+   and its revert take `url_redirects:rules` alone (T082 ruling): a file of 50 000 keys exceeds a
+   default `max_locks_per_transaction`, and every writer's re-checks run under
+   `url_redirects:rules`, which is what serialises them. A writer waits for `url_redirects:rules` at
+   most 5 s (`lock_timeout`, set for that statement alone); one that cannot take it in that time —
+   a single save while an import holds it for its whole apply — answers
+   `409 URL_REDIRECT_BULK_CHANGE_IN_PROGRESS`, retryable. The lock
+   key is the first 8 bytes, as a signed bigint, of `sha256('url_redirects:nk' ‖ '\n' ‖ folded key)`;
+   a collision only serialises two unrelated writes. **After** the natural-key locks, the undo takes
+   the rules' own transaction-scoped lock `url_redirects:rules`
+   (`pg_advisory_xact_lock(hashtextextended('url_redirects:rules', 0))`), under which step 5's graph
+   check runs — the order every PR-1 write path uses (`RuleService` in
+   `packages/modules/url_redirects/src/backend/services/rule.service.ts`: `lockNaturalKeys`, then
+   `lockRules`, on save and on bulk enable), so the undo and a save never wait on each other in
+   opposite orders.
+2. **Candidates.** Only the operation's records whose rule id is **not** in `restored_rule_ids` —
+   the ids this operation has already restored, in this or an earlier call (data-model §5b). A rule
+   restored once and deleted again is never brought back by a retry of the first operation: PR-1's
+   `readCurrent` reads a missing rule as `{ version: null }`, equal to the delete's `after`, so
+   without this filter `applyUndo` would restore it again (S1). Candidates are taken in one
+   deterministic order — `created_at` of the deleted rule, then `id` — and every later step that
+   accepts candidates one at a time uses it.
+3. **Natural key.** For each candidate the natural key and `natural_key_hash` are **recomputed** with
+   the current `naturalKeyHash` from the stored columns, never compared or written from the stored
+   hash: under owner ruling OD-2 the key is over the case-preserved normalised source, so a hash
+   stored before OD-2 would be stale and fail the table's `check` (S4). The duplicate check is the
+   rule validator's own, read **per channel** from `url_redirects.case_sensitive`: on a
+   case-sensitive channel an equal key is a duplicate; on a case-insensitive one a **folded**
+   (case-variant) key is too (OD-2). It runs against the rules in force **and the candidates already
+   accepted** in the step 2 order, so two case-variant candidates on a case-insensitive channel
+   restore the first and refuse the second. An all-channels rule is checked on every channel, as the
+   save path checks it.
+4. **Validity.** The rule validator's other refusals as a save would answer them today (FR-013,
+   FR-019 – FR-020, entity target `missing`, language not served), **except the limit**.
+5. **Graph.** The R-12 graph check **once**, over the rules in force plus every candidate still
+   accepted; every candidate in a loop or a chain is refused, with no choice between them.
+6. **Limit** (S5). Per channel: count the rules in force (all-channels rules counted on every
+   channel, as for a save), then accept the remaining candidates in the step 2 order while the
+   channel stays within 100 000 rules and 1 000 `prefix` + `pattern` rules; the rest are refused
+   with `URL_REDIRECT_LIMIT_REACHED`.
+7. **Restore.** `applyUndo` with `ruleRevertHandlers` over the accepted candidates, writing the
+   recomputed hash. Its own `changed_since_operation` (a rule with the candidate's id exists and
+   differs) and `missing` results join the conflicts; `missing` cannot arise with PR-1's handlers
+   (a missing rule reads as `{ version: null }`) and is reported as `changed_since_operation` if it
+   ever does. A rule with the candidate's id that equals its `before` counts as restored
+   (`matchesBefore`).
+
+| Reason | When (step) |
+| --- | --- |
+| `source_taken` | another rule — in force, or a candidate accepted earlier in the order — holds the candidate's natural key, or its folded key on a case-insensitive channel (3) — `details.ruleId` |
+| `no_longer_valid` | a save would refuse it today (4), or the channel's limit is reached in the stated order (6) — `details.code` |
+| `loop` | in a cycle with the rules in force and the accepted candidates (5) — `details.ruleIds` |
+| `chain` | its target is another rule's source, or another rule's target is its source (5) — `details.chain` |
+| `changed_since_operation` | a rule with its id exists and differs from its `before` (7) |
+
+**Status over the whole operation** (S2): after the call, `restored_rule_ids` = the earlier ones ∪
+the ids restored now; `undo_status` is `reverted` when that set holds every record of the operation,
+`none` when it is empty, `partially_reverted` otherwise — never `applyUndo`'s status, which sees only
+the records passed to it. `last_conflicts` is the union of steps 3–7's conflicts of this call. A
+`partially_reverted` operation may be undone again; a `reverted` one answers
+`409 URL_REDIRECT_OPERATION_ALREADY_UNDONE`.
+
+**Concurrency** (S3): with the advisory locks of step 1, a create on a deleted rule's key either
+commits before the undo's lock — and the candidate is `source_taken` — or waits for the undo to
+commit and is then refused `URL_REDIRECT_SOURCE_TAKEN` by its own check. So the undo never reaches
+`url_redirect_rules_natural_key_hash_unique` with a duplicate and is never rolled back as a `500` by
+a `23505`. The locks are needed on the save paths in any case: under OD-2 a folded duplicate on a
+case-insensitive channel is refused by the service, not by the unique index, so two concurrent
+creates of `/A` and `/a` would otherwise both pass.
+
+A restore never flattens and never confirms anything: flattening rewrites another rule, which an
+undo must not do. Shadowing a live page is not a refusal (the rule was confirmed when it was first
+saved); the rule list shows its health as for any rule.
+
+**Rationale**: the newer rule is a later operator decision and wins, as an import's undo leaves rules
+changed since (FR-031). A restore is judged as a save is judged today — the `custom_fields`
+precedent's `no-longer-valid` — so an undo cannot put into force a loop, a chain, a folded duplicate
+or an off-site target that the save path would refuse (SC-004 promises one hop; FR-019 – FR-021
+guard redirects). The order `created_at`, `id` is the one the rules had before the delete and is
+stable across retries.
+
+**Alternatives rejected**: *refuse the whole undo on any conflict* — one re-created rule would block
+999 rules from coming back, which is the opposite of what OD-1 asks for. *Overwrite the newer rule*
+— silently discards a later decision. *Restore loops and let the compiler drop them* (R-12 step 3) —
+the compiler's drop is a race guard, not a path an operator action may take on purpose. *Iterate to a
+fixed point inside one undo* — the order of refusals would decide which rule of a pair comes back;
+a single pass plus an operator retry is deterministic. *Catch `23505`, roll back and re-run once* —
+it covers only the exact key the unique index sees, not OD-2's folded duplicates, and a second race
+on the re-run would still answer `500`. *A per-record "restored" flag inside `revert_state`* — the
+same information as `restored_rule_ids`, but it rewrites a megabyte-sized document on every call.
+
+### 4. What a restored rule looks like
+
+**Decision**: the rule comes back with its own **id**, every column of `ruleAuditState` but
+`natural_key_hash` (recomputed, §3 step 3), its `hit_count`, `last_hit_at` and `created_at` as they
+were at the delete, `version` one above the deleted version, `updated_at` now. `import_id` is
+restored only while that import row still exists, otherwise `null`. The not-found log's
+`resolved_rule_id`, cleared by the delete, is not re-linked.
+
+**Precedence consequence**: keeping `created_at` keeps the rule's place in the age step of the one
+total order (`contracts/storefront-map.md` §3.1, step 5). A restored rule therefore wins over a rule
+of equal specificity created while it was deleted that matches the same request (two patterns, for
+example) — as it did before the delete. Stated in FR-044 and covered by a matcher vector (T115).
+
+**Rationale**: the undo should look like the delete never happened: an id keeps links in the audit
+log, the hit-count sort keeps its meaning (a zeroed rule would look unused in a cleanup) and the
+precedence among overlapping rules is what it was. The counters and `created_at` are not in PR-1's
+`ruleAuditState`, so the bulk delete stores them beside it in the operation row only
+(`before.telemetry`), never in the audit entry. The bumped `version` makes an import's later revert
+see the rule as changed since (a conflict), as for any edit. `resolved_rule_id` is a derived marker,
+not a rule value.
+
+**Alternatives rejected**: *a new `created_at`* — the restored rule would silently lose to rules it
+used to win against, which is a change the operator did not make.
+
+### 5. Scope — bulk delete only (YAGNI)
+
+**Decision**: only `url_redirect.bulk_update` with `action: 'delete'` writes an operation. Bulk
+enable and disable get no undo; single-rule create, update and delete are not operator-undoable (as
+PR-1 records); imports keep `url_redirect.import.revert`; automatic rules' purge is a system action
+with no undo.
+
+**Rationale**: OD-1 names bulk delete, the one bulk action that loses data. A bulk enable or disable
+loses nothing — the opposite bulk action on the same selection reverses it, and the audit entry
+lists the ids. A single delete is confirmed first and loses one rule, which the audit entry holds in
+full. Undo for those would add an operation row per click for a case nobody asked for.
+
+**Alternatives rejected**: *one generic operation for every rule Command* — an operation row on
+every single save, and an undo list nobody reads. *Undo for bulk enable/disable* — duplicates the
+opposite bulk action.
+
+### 6. Command, route, permission, events, admin, off-state
+
+- **Command** `url_redirect.operation.undo` (objectType `url_redirect_operation`, objectId the
+  operation's id), loading the row under `PESSIMISTIC_WRITE` so two undos cannot both restore. Not
+  reversible itself (the precedents' choice: undoing an undo is a new bulk delete). One audit entry
+  with the restored rule **ids**, the counts and the conflicts — not up to 1 000 full rule states;
+  the operation row already holds them, and the bulk delete's own entry recorded them in full. An
+  attempt that restores nothing is still recorded, as the `custom_fields` precedent records it.
+- **Route** `POST /api/v1/admin/url-redirects/operations/:id/undo`, the shape of
+  `custom_fields`' `/forms/operations/:operationId/undo` and `catalog`'s
+  `/bulk-operations/:id/undo`; `GET /operations` lists them, never with `revert_state`.
+- **Permission**: `url_redirects:write` for the undo, `url_redirects:read` for the list — no new code.
+  Whoever may delete the rules may restore them; a separate code would be a role-editor choice with
+  no case behind it (`specs/conventions/module-admin-surfaces.md` § *Admin permissions*). Any holder
+  may undo any administrator's deletion, as in both precedents.
+- **Events**: the undo emits `url_redirects.rules.changed.v1` with the restored rules' channels
+  (`null` when an all-channels rule is among them), after commit, when at least one rule was
+  restored — the compile trigger and `seo`'s stale marking need nothing new. No new event.
+- **Admin**: the rule list's inline status region (`useInlineStatus`, the `custom_fields`
+  form-layout editor's pattern, `FormLayoutEditorPage.tsx`) says how many rules were deleted, with an
+  **Undo** button; it is not a timed toast, so it does not vanish while the operator reads it (WCAG
+  2.2.1). A *Bulk deletions* sub-page lists operations within the window, with **Undo** and the last
+  undo's conflicts, because the inline offer ends when the operator leaves the list and the window is
+  180 days. No palette action: the module's existing actions reach the list, and the Imports sub-page
+  has none either.
+- **Off-state (XVII)**: the routes are registered through `ctx.routes` (`503 MODULE_DISABLED`), the
+  sub-page and inline Undo are absent with the module, the maintenance job is gated, and no
+  operation row is deleted while off — the 180 days run on, and an expired row goes at the job's
+  first run after the module is back.
 
 ## R-17 — Admin surfaces, palette, i18n, settings
 
@@ -881,8 +1220,10 @@ interface UrlAddressSource {
   classifyPaths(channelId: string, items: readonly { languageCode: string; logicalPath: string }[]): Promise<Map<string, AddressClass>>;
   /** Entity ids from business keys (SKU, slug path, slug) for the CSV, within the calling administrator's visibility. */
   resolveKeys(keys: readonly string[], viewer: AdminViewerContext): Promise<Map<string, string>>;
-  /** Which of these ids the calling administrator may see (export filtering, labels). */
+  /** Which of these ids the calling administrator may see under the owner's own admin read rule (export filtering, import, labels). */
   visibleToAdmin(ids: readonly string[], viewer: AdminViewerContext): Promise<Set<string>>;
+  /** Optional (T159): names, never addresses, in languageCode (else a name the owner has), for the ids the viewer may see under the same rule; hidden and missing ids absent. */
+  labels?(ids: readonly string[], viewer: AdminViewerContext, languageCode: string): Promise<Map<string, string>>;
   /** Which of these ids no longer exist (deleted). */
   missing(ids: readonly string[]): Promise<Set<string>>;
   /** Former keys the owner keeps (products, blog) for the read-only list and export; empty for others. */
@@ -894,10 +1235,27 @@ interface UrlAddressSource {
 }
 ```
 
-The two optional methods are the only optional members, and a source that declares `tracksMoves`
-must implement both — the registry refuses the registration otherwise (an interface-level rule, so
-`check:port-shape`'s refusal of optional port methods does not apply: this is a contribution
-descriptor, not a port).
+The two tracking methods and `labels` are the only optional members, and a source that declares
+`tracksMoves` must implement both tracking methods — the registry refuses the registration otherwise,
+and refuses a `labels` that is not a method (an interface-level rule, so `check:port-shape`'s refusal
+of optional port methods does not apply: this is a contribution descriptor, not a port).
+
+**Names (T159, ruling 2026-12-19).** A rule's `targetLabel` is the entity's name, which only its
+owner has. `labels` answers it for the ids the calling administrator may see under the **owner's own
+admin read rule** — the permission the owner's admin list needs — and `visibleToAdmin` and
+`resolveKeys` apply the same rule, so a name, a visible id and a resolved key agree: `catalog:read`
+plus the product visibility rules for a product (named by its Global name, one name in every
+language), `cms.read` for a CMS page (named through `cmsLocalizedPage`), `blog.read` for a blog post
+or category (its name in the language, else a name it has, else its slug). The owners read the
+permission through `admin_roles`' `permissionService` (`listPermissions`, the wildcard included);
+the system caller (`adminUserId: null`) sees everything. `url_redirects` asks `labels` once per
+entity type present on a page (chunks of at most 100 ids) for list rows and `GET /rules/:id`
+(`contracts/admin-api.md` §1); an absent owner's type is not listed, so it is not asked and its rows
+carry no name. *Alternatives rejected*: reading names through each owner's own read port —
+one `degrades-without` edge and one code path per type in `url_redirects`, the shape this section
+rejects for addresses; letting `visibleToAdmin` keep "exists" for CMS pages and blog entities — an
+administrator without `cms.read` or `blog.read` would read names the owner's own screens refuse
+them.
 
 Contributors: `catalog` (product; category through spec 214's
 `categoryStorefrontPaths` / `listCategoryStorefrontPaths` / `classifyCategoryPaths`, every channel
@@ -1093,3 +1451,58 @@ tester's live mode before relying on it.
    matches; these keys are not rules and the middleware does not know them, so the promise does not
    cover them. Making them one hop would need the middleware to know catalogue keys — the cost R-2
    avoids.
+
+## Implementation notes — PR-1 (module core, Phases 1–3)
+
+Decisions taken while implementing, where the plan left a choice open:
+
+- **Error code rename.** `URL_REDIRECT_NOT_FOUND` collided in meaning with the catalogue's
+  not-found codes and with the not-found log this feature adds; the shipped code is
+  `URL_REDIRECT_RULE_NOT_FOUND`.
+- **Natural key.** `natural_key_hash` is the SHA-256 of channel (`*` for all channels), language,
+  match type, normalised source and query key, joined with a newline rather than a NUL byte, so the
+  database check constraint can compute the same value with `chr(10)`. `source_path` is stored
+  normalised with its case preserved, and the natural key is on that form; `source_path_folded`
+  carries the case-folded form a case-insensitive channel matches (owner ruling OD-2, R-5 —
+  corrected 2026-12-17: an earlier version of this note said the source was stored case-folded).
+- **Placeholders until the compiler (PR-2).** A rule's `tier` is `none` and its `health` is
+  `not_compiled` (or `disabled`); the list cursor is an opaque offset. *Superseded by PR-5a (T154):
+  both are read from the last compile.* The graph check walks only the
+  changed rules and the rules feeding their sources, loading rules per channel walked, and reads
+  `url_redirects.case_sensitive` per channel (ruling Q4).
+- **Entity labels.** `UrlAddressSource` has no "name" method, so `targetLabel` is the entity's
+  current storefront address, given only when `visibleToAdmin` admits the id. *Superseded by PR-5a (T156): the address is
+  `resolvedTarget`, and `targetLabel` is absent until a name read exists.*
+- **`check-url`** reports `formerKey: null` — `classifyPaths` returns a classification, not an
+  entity id. The product/blog `origin` filter lists nothing until those sources exist. *Superseded by
+  PR-5a (T155): it lists the owners' former keys.*
+- **Undo.** The rule Commands return `RevertRecord`s and the module exports `ruleRevertHandlers`;
+  no undo route is added in PR-1, and the Commands are not marked `reversible` (R-15 amendment,
+  ruling Q3).
+- **`lockNaturalKeys(em, keys)`** (`services/natural-key.ts`) ships in PR-1, ahead of T125, because
+  under OD-2 the unique index cannot see two case variants racing on a case-insensitive channel. It
+  is R-22 §3 step 1's helper: one `pg_advisory_xact_lock` per distinct folded natural key, in
+  ascending order of the lock key — the first 8 bytes, as a signed bigint, of
+  `sha256('url_redirects:nk' ‖ '\n' ‖ folded key)`, where the folded key is joined exactly as
+  `naturalKeyHash` joins the natural key (channel or `*`, language or `''`, match type, folded
+  source, query key, newline-separated). Create and update (the new key and the one it leaves),
+  the rules a flattening rewrites and bulk enable take it inside the Command's transaction, before
+  the `url_redirects:rules` lock and the case-variant re-check on that transaction. PR-10's undo
+  calls the same helper; the import and its revert do not (T082 ruling, R-22 §3 step 1); `backend/test/integration/url_redirects/concurrent-case-variants.test.ts`
+  races `/Race` against `/race` in both orders.
+- **Shape refusals** carrying a module code (regex source, pattern, target) answer `422` with that
+  code rather than the generic `400 VALIDATION_FAILED`. An unknown sales channel answers
+  `422 UNKNOWN_SALES_CHANNEL`.
+- **Ports.** PR-1 provides no port, and so publishes no port interface either: `check:port-shape`
+  refuses a `Container name:` that nothing registers. `UrlRedirectMapPort` is added to
+  `contracts/url-redirects.ts` with T039, the read and command ports with T079. The storefront off-state probes (map, resolve, telemetry) arrive with
+  those routes.
+- **Error codes withdrawn until raised.** `URL_REDIRECT_TEST_HOST_NOT_ALLOWED`,
+  `URL_REDIRECT_TEST_LIMIT_REACHED` and `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` are not declared in
+  PR-1 — `check:error-translations` refuses a declared code nothing raises. They return, with their
+  `errors.*` sentences and routing-ledger entries, in the tester and import phases.
+- **Setting descriptions** were shortened to the 120-character `check:text-budget`; the longer
+  explanations live on the module's documentation page.
+- **Bundle keyword allowlist.** `'301'` is allowlisted in
+  `backend/test/unit/_i18n/registered-bundles-shape.test.ts` because the palette keywords name the
+  status; drop it if Phase 7's copy stops doing so.

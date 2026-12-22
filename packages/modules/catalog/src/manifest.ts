@@ -407,6 +407,17 @@ export const manifest = defineModuleManifest({
         'non-deactivatable.',
     },
     {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `product` address source ' +
+        'that URL redirects resolves entity targets through, built over its own URL keys, ' +
+        'availability and former keys. Nothing is read back: the registry enumerates only sources ' +
+        'whose module is effectively present. Not `dependencies`: this module is ' +
+        'non-deactivatable, so that would make `url_redirects.enabled` a dead switch.',
+    },
+    {
       moduleId: 'admin_search',
       name: 'adminSearchProviderRegistry',
       kind: 'contributes-to',
