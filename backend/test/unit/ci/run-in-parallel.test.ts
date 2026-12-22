@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -56,7 +58,7 @@ describe('running a list of commands a few at a time', () => {
     expect(out).toMatch(/^FAILED \(exit 1\) .*echo y/m);
   });
 
-  it('runs no more than the limit at once, and does run that many', () => {
+  it('never runs more than the limit at once', () => {
     const stamp = 'echo "start $(date +%s%N)"; sleep 0.3; echo "end $(date +%s%N)"';
     const { out } = runAll(Array.from({ length: 6 }, () => stamp), '3');
     const events = [...out.matchAll(/^(start|end) (\d+)$/gm)]
@@ -64,9 +66,23 @@ describe('running a list of commands a few at a time', () => {
       .sort((a, b) => (a.at < b.at ? -1 : 1));
     expect(events).toHaveLength(12);
     let running = 0;
-    const most = Math.max(...events.map(({ step }) => (running += step)));
-    expect(most).toBe(3);
+    expect(Math.max(...events.map(({ step }) => (running += step)))).toBeLessThanOrEqual(3);
   });
+
+  it('does run as many as the limit at once', () => {
+    // Each command ends only once all three have started, so a runner that
+    // starts fewer never finishes them. How fast the machine is does not matter:
+    // the wait gives up after a minute, and only then does the command fail.
+    const directory = mkdtempSync(join(tmpdir(), 'run-in-parallel-'));
+    try {
+      const meet = (name: string): string =>
+        `touch '${directory}/${name}'; for i in $(seq 600); do ` +
+        `[ "$(ls '${directory}' | wc -l)" -eq 3 ] && exit 0; sleep 0.1; done; exit 1`;
+      expect(runAll(['a', 'b', 'c'].map(meet), '3').status).toBe(0);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   it('refuses an empty list and a limit it cannot read', () => {
     expect(runAll([]).status).toBe(2);
