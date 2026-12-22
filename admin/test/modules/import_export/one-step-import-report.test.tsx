@@ -47,6 +47,7 @@ function keyBundle(): Bundle {
   entries['report.warning.generic'] = 'generic {kind}';
   entries['importedPartial'] = 'importedPartial {count} {refused}';
   entries['importedWithWarnings'] = 'importedWithWarnings {count} {warnings}';
+  entries['report.more'] = 'report.more {count}';
   return { import_export: entries };
 }
 
@@ -199,15 +200,76 @@ describe('One-step import report (spec 214)', () => {
     const card = within(root);
     upload(card);
 
-    expect(await card.findByText('rolledBack')).toBeTruthy();
-    expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')).not.toBeNull();
+    await waitFor(() => expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')?.textContent).toBe('rolledBack'));
     const table = card.getByRole('table', { name: 'report.rowErrors.title' });
     expect(bodyRows(table)).toEqual([
       ['2', 'unknown parent_slug: x'],
       ['5', 'bad row'],
     ]);
-    expect(card.getByTestId('entity-import-status').textContent).toBe('');
+    // The sentence that nothing was saved is announced once: by the status region beside the
+    // trigger, which was mounted before it had text. The banner shows it and announces nothing.
+    const live = Array.from(root.querySelectorAll('[role="status"], [role="alert"], [aria-live]')).filter(
+      (region) => region.getAttribute('aria-live') !== 'off' && (region.textContent ?? '').includes('rolledBack'),
+    );
+    expect(live).toEqual([card.getByTestId('entity-import-status')]);
+    expect(card.getByTestId('entity-import-status').textContent).toBe('rolledBack');
+    // Shown once: the status region carries it for screen readers only.
+    expect(card.getByTestId('entity-import-status')).toHaveClass('sr-only');
+    expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')).not.toHaveAttribute('role');
     await expectNoAxeViolations(root);
+  });
+
+  it('announces only the status sentence: the lists below it are no live region', async () => {
+    respondWith(partialReport);
+    renderPage();
+    const card = within(await categoriesCard());
+    upload(card);
+
+    const list = await card.findByRole('list', { name: 'report.warnings.title' });
+    const table = card.getByRole('table', { name: 'report.fieldErrors.title' });
+    for (const element of [list, table]) {
+      expect(element.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
+    }
+  });
+
+  it('shows the first 100 entries of each list, then how many more there are in the whole list', async () => {
+    const fieldErrors = Array.from({ length: 1234 }, (_, i) => ({ rowNumber: i + 2, column: 'urlKey@retail', code: 'limit_reached' }));
+    const warnings = Array.from({ length: 101 }, (_, i) => ({ kind: 'some_future_warning', index: i }));
+    const errors = Array.from({ length: 150 }, (_, i) => ({ rowNumber: i + 2, reason: `bad row ${i}` }));
+    respondWith({ imported: 1234, errors: [], fieldErrors, warnings });
+    renderPage();
+    const card = within(await categoriesCard());
+    upload(card);
+
+    const table = await card.findByRole('table', { name: 'report.fieldErrors.title' });
+    const rows = bodyRows(table);
+    expect(rows).toHaveLength(100);
+    expect(rows[0]?.[0]).toBe('2');
+    expect(rows[99]?.[0]).toBe('101');
+    expect(card.getByText('report.more 1134')).toBeTruthy();
+    const list = card.getByRole('list', { name: 'report.warnings.title' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(100);
+    expect(card.getByText('report.more 1')).toBeTruthy();
+    // The status counts the whole list, not the rows shown.
+    expect(card.getByTestId('entity-import-status').textContent).toBe('importedPartial 1234 1234');
+
+    respondWith({ imported: 0, errors });
+    upload(card);
+    const rowErrors = await card.findByRole('table', { name: 'report.rowErrors.title' });
+    expect(bodyRows(rowErrors)).toHaveLength(100);
+    expect(card.getByText('report.more 50')).toBeTruthy();
+  });
+
+  it('shows no "more" line for a list of exactly 100', async () => {
+    const fieldErrors = Array.from({ length: 100 }, (_, i) => ({ rowNumber: i + 2, column: 'slug', code: 'CATEGORY_SLUG_TAKEN' }));
+    respondWith({ imported: 100, errors: [], fieldErrors });
+    renderPage();
+    const card = within(await categoriesCard());
+    upload(card);
+
+    const table = await card.findByRole('table', { name: 'report.fieldErrors.title' });
+    expect(bodyRows(table)).toHaveLength(100);
+    expect(card.queryByText(/^report\.more/)).toBeNull();
   });
 
   it('drops the previous report when another file is uploaded', async () => {
@@ -234,6 +296,7 @@ describe('The report copy ships in English and Polish', () => {
     'report.fieldErrors.title',
     'report.fieldErrors.column',
     'report.warnings.title',
+    'report.more',
     'report.warning.urlKeyShadowsRedirect',
     'report.warning.genericAt',
     'report.warning.genericRow',
@@ -244,6 +307,11 @@ describe('The report copy ships in English and Polish', () => {
     'fieldError.limit_reached',
   ];
   const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? '').sort();
+
+  it('titles the warnings neutrally: a warning may say that data was skipped', () => {
+    expect(readBundle('en')['report.warnings.title']).toBe('Warnings');
+    expect(readBundle('pl')['report.warnings.title']).toBe('Ostrzeżenia');
+  });
 
   it('has every key in both bundles, with the same parameters', () => {
     const en = readBundle('en');

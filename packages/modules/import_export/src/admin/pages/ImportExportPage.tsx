@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Download, Upload } from 'lucide-react';
 import type { BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
 import { ApiError, apiBaseUrl, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
@@ -11,19 +11,13 @@ import {
   CardHeader,
   CardTitle,
   PageHeader,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   InlineStatus,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { listProductProfiles } from '../components/import-profiles-api.js';
 import { ImportProfilesSection, type ImportProfilesSectionHandle } from '../components/ImportProfilesSection.js';
-import { ImportWarningsList, RefusedCellsTable, type RefusedCell } from '../components/ImportReportLists.js';
+import { ImportWarningsList, RefusedCellsTable, RowErrorsTable, type RefusedCell } from '../components/ImportReportLists.js';
 import { importOutcome } from '../lib/import-report.js';
 import { ProductsImport, type ProductsImportProps } from '../components/ProductsImport.js';
 import { UrlRedirectsImport } from '../components/UrlRedirectsImport.js';
@@ -216,13 +210,14 @@ function EntityCard({
   const t = useTranslation('import_export');
   const [importing, setImporting] = useState(false);
   // A whole-file success is the result of the action: it goes beside the trigger (DEC-12 a). A
-  // rolled-back file is a refusal and stays a warning banner, with its row errors.
+  // rolled-back file is a refusal and stays a warning banner, with its row errors. Every outcome is
+  // announced once, by the status region mounted before it had text: for a rolled-back file it
+  // carries the banner's sentence unseen, and the banner announces nothing.
   const status = useInlineStatus();
   const { show: showStatus, clear: clearStatus } = status;
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [report, setReport] = useState<OneStepImportReport | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const rowErrorsHeadingId = useId();
 
   const onFileChange = useCallback(
     async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -245,9 +240,12 @@ function EntityCard({
         // Spec 214 — the sentence beside the trigger says which of the four outcomes this was; the
         // lists below it say which rows.
         switch (importOutcome(data)) {
-          case 'rolledBack':
-            setImportMessage(t('rolledBack', { count: data.errors.length }));
+          case 'rolledBack': {
+            const message = t('rolledBack', { count: data.errors.length });
+            setImportMessage(message);
+            showStatus(message, 'warning');
             break;
+          }
           case 'partial':
             showStatus(t('importedPartial', { count: data.imported, refused: data.fieldErrors?.length ?? 0 }), 'warning');
             break;
@@ -314,7 +312,7 @@ function EntityCard({
             </Button>
           ) : null}
           {/* Mounted before it has text, so the result is announced (WCAG 2.2 SC 4.1.3). */}
-          <InlineStatus {...status.props} data-testid="entity-import-status" />
+          <InlineStatus {...status.props} visuallyHidden={importMessage !== null} data-testid="entity-import-status" />
         </div>
 
         {/* Feature 174 — products import through a required profile and a dry run first. */}
@@ -341,34 +339,11 @@ function EntityCard({
           </Alert>
         ) : null}
         {importMessage ? (
-          <Alert variant="warning" live="polite">
+          <Alert variant="warning" live="off">
             <AlertDescription>{importMessage}</AlertDescription>
           </Alert>
         ) : null}
-        {report !== null && report.errors.length > 0 ? (
-          <div className="space-y-1">
-            <h3 id={rowErrorsHeadingId} className="text-sm font-semibold">
-              {t('report.rowErrors.title')}
-            </h3>
-            <Table aria-labelledby={rowErrorsHeadingId}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('column.rowNumber')}</TableHead>
-                  <TableHead>{t('column.reason')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {report.errors.map((err, position) => (
-                  // A row can repeat a reason; the list is never reordered, so its position is a stable key.
-                  <TableRow key={position}>
-                    <TableCell className="tabular-nums">{err.rowNumber}</TableCell>
-                    <TableCell>{err.reason}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        ) : null}
+        {report !== null ? <RowErrorsTable errors={report.errors} /> : null}
         {report !== null ? <RefusedCellsTable fieldErrors={report.fieldErrors ?? []} /> : null}
         {report !== null ? <ImportWarningsList warnings={report.warnings ?? []} /> : null}
       </CardContent>

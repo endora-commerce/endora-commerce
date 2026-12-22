@@ -667,9 +667,9 @@ describe('One-shot import of the other entities (issue #1528 follow-up)', () => 
     const root = await stockCard();
     const card = within(root);
     fireEvent.change(card.getByLabelText('importCsv'), { target: { files: [csvFile()] } });
-    expect(await card.findByText('rolledBack')).toBeTruthy();
-    expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')).not.toBeNull();
+    await waitFor(() => expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')?.textContent).toBe('rolledBack'));
     expect(card.getByText('bad row')).toBeTruthy();
-    expect(card.getByTestId('entity-import-status').textContent).toBe('');
+    // Announced once, by the status region; the banner shows it without a live role.
+    expect(card.getByTestId('entity-import-status').textContent).toBe('rolledBack');
   });
 });
