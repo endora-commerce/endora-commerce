@@ -582,8 +582,10 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - A `verified_buyers` channel shares its pool with a `signed_in` channel, or switched policy while
   older unverified reviews remain visible: the built-in statement is the `signed_in` one (FR-090).
 - An author moves to another organisation, or loses the role to see organisation orders, after
-  writing a verified review: re-verification judges the stored attribution with today's visibility
-  rule (FR-019).
+  writing a verified review: re-verification judges the author's **current** customer context with
+  today's visibility rule, so a buyer who moved from organisation A to B can lose the *Verified
+  purchase* marker on a review written under A; the review itself stays, still attributed to A
+  (FR-019; coordinator ruling of 2026-12-22, superseding review S14).
 - An order is placed with a deferred payment method (trade credit): it verifies from placement; an
   order awaiting payment verifies only once paid.
 - An operator redacts a review and the author later edits it: the author's edit replaces the text and
@@ -660,12 +662,14 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   it verifies. The daily maintenance run additionally re-checks order-verified reviews whose last
   check could not read returns or is older than 30 days, and unverified storefront reviews written in
   the last 90 days (orders stuck awaiting payment and then paid or cancelled while an event was
-  missed). Re-evaluation uses the review's **stored** attribution — the author account and the
-  organisation it was written under — with today's order-visibility rule: an author who moved to
-  another organisation is still judged against orders of the organisation they wrote under that they
-  may still read, and an author who lost the role to see organisation orders keeps only their own
-  orders (research R-5a). It changes only the verification marker and the summary's verified counts,
-  never the moderation status. A change is one audited system write.
+  missed). Re-evaluation resolves the author's **current** customer context — the account and the
+  organisation it belongs to now — and asks the order read inside it, with today's order-visibility
+  rule; an account or membership that no longer resolves does not confirm the purchase. So an author
+  who moved from organisation A to B can lose the marker on a review written under A (the review
+  stays, attributed to A), and an author who lost the role to see organisation orders keeps only
+  their own orders (research R-5a; *coordinator ruling of 2026-12-22*, superseding review S14's
+  "stored attribution" rule). It changes only the verification marker and the summary's verified
+  counts, never the moderation status. A change is one audited system write.
 
 #### Moderation
 
