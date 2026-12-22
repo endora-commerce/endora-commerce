@@ -110,14 +110,16 @@ describe('sales_channels contributes the product editor channels zone', () => {
     expect(typeof zone!.component).toBe('function');
   });
 
-  it('declares exactly this one member', () => {
+  it('declares exactly these two members', () => {
     // The set lives here since feature 154 withdrew the organization detail's
     // contribution (P7b's): `organizations` edits an Organization's channels in
     // a panel of its own, and two editors of one assignment on one page would
     // disagree about who may change it. Asserted as an equality so that it
-    // cannot quietly come back.
+    // cannot quietly come back. Issue #2680 added the category editor's
+    // membership, driven by `category-channels-zone.test.tsx`.
     expect((salesChannels.contributions.zones ?? []).map((zone) => zone.zone)).toEqual([
       'product.editor.channels',
+      'category.editor.after',
     ]);
   });
 
