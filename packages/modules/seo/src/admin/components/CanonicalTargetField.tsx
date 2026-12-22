@@ -1,0 +1,111 @@
+import { useState, type ReactNode } from 'react';
+import type { SeoEntityType } from '@endora-commerce/contracts';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { CategorySelect, CmsPagePicker, ProductPicker } from '@endora-commerce/admin-kit/components';
+import { FormField, Input, Select } from '@endora-commerce/admin-kit/ui';
+import {
+  CANONICAL_KINDS,
+  canonicalFieldProblem,
+  canonicalKindOf,
+  canonicalProblemKey,
+  canonicalTargetIdOf,
+  type CanonicalKind,
+} from '../lib/directives.js';
+
+export interface CanonicalTargetFieldProps {
+  /** The page being edited: a target that is the page itself is refused before a save. */
+  page: { readonly entityType: SeoEntityType; readonly entityId: string };
+  /** The stored cell (`directives-api.md` §1); `null` = *Not set* (inherit). */
+  value: string | null;
+  /** A complete cell, or `null` — also while an identity kind has no page chosen yet. */
+  onChange: (next: string | null) => void;
+  /** `details.reason` of a `422 SEO_CANONICAL_INVALID` the last save was answered with. */
+  refusal?: string;
+  disabled?: boolean;
+}
+
+/**
+ * `specs/220-page-robots-canonical/` T019 (FR-002, FR-004, FR-006) — a page's canonical override:
+ * *Not set*, *This page*, a product, a category or a CMS page chosen with the admin-kit pickers, or a
+ * storefront path typed as written. The hint recommends choosing a page: its address then follows a
+ * URL key change, which a typed path does not. A path's §1 problem and an identity target that is the
+ * page itself are shown inline before any save; a refusal the server answered is shown the same way,
+ * and one this build does not know is shown as refused, without a reason (`@extensible`).
+ */
+export function CanonicalTargetField({ page, value, onChange, refusal, disabled }: CanonicalTargetFieldProps): ReactNode {
+  const t = useTranslation('seo');
+  const [kind, setKind] = useState<CanonicalKind>(() => canonicalKindOf(value));
+  const [pathText, setPathText] = useState(() => (canonicalKindOf(value) === 'path' ? (value ?? '') : ''));
+  const problem = canonicalFieldProblem(value, page) ?? refusal ?? null;
+  const error = problem === null ? undefined : t(canonicalProblemKey(problem));
+
+  const chooseKind = (next: CanonicalKind): void => {
+    setKind(next);
+    if (next === 'inherit') onChange(null);
+    else if (next === 'self') onChange('self');
+    else if (next === 'path') onChange(pathText === '' ? null : pathText);
+    // An identity kind waits for its page; until then nothing is named.
+    else onChange(null);
+  };
+  const pick = (entityType: SeoEntityType) => (id: string | null) => onChange(id === null ? null : `${entityType}:${id}`);
+  const targetId = canonicalTargetIdOf(value);
+
+  return (
+    <div className="space-y-4">
+      <FormField label={t('directives.canonical.kind.label')} hint={t('directives.canonical.hint')}>
+        <Select value={kind} disabled={disabled} onChange={(event) => chooseKind(event.target.value as CanonicalKind)}>
+          {CANONICAL_KINDS.map((option) => (
+            <option key={option} value={option}>
+              {t(`directives.canonical.kind.${option}`)}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+
+      {kind === 'path' ? (
+        <FormField label={t('directives.canonical.path.label')} hint={t('directives.canonical.path.hint')} {...(error !== undefined ? { error } : {})}>
+          <Input
+            value={pathText}
+            disabled={disabled}
+            placeholder="/en/c/drills"
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => {
+              setPathText(event.target.value);
+              onChange(event.target.value === '' ? null : event.target.value);
+            }}
+          />
+        </FormField>
+      ) : null}
+
+      {kind === 'product' || kind === 'category' || kind === 'cms_page' ? (
+        <FormField label={t(`directives.canonical.target.${kind}`)} {...(error !== undefined ? { error } : {})}>
+          {(control) =>
+            kind === 'product' ? (
+              <ProductPicker
+                mode="select"
+                id={control.id}
+                value={targetId}
+                onChange={pick('product')}
+                disabled={disabled}
+                invalid={control['aria-invalid'] === true}
+                {...(control['aria-describedby'] !== undefined ? { ariaDescribedBy: control['aria-describedby'] } : {})}
+              />
+            ) : kind === 'category' ? (
+              <CategorySelect id={control.id} value={targetId} onChange={pick('category')} clearable {...(disabled !== undefined ? { disabled } : {})} />
+            ) : (
+              <CmsPagePicker id={control.id} value={targetId} onChange={pick('cms_page')} clearable {...(disabled !== undefined ? { disabled } : {})} />
+            )
+          }
+        </FormField>
+      ) : null}
+
+      {/* Not set and This page take no further input; a refusal still shows. */}
+      {(kind === 'inherit' || kind === 'self') && error !== undefined ? (
+        <p role="status" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
