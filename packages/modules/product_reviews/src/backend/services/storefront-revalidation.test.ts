@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { PRODUCT_REVIEW_EVENTS, PRODUCT_REVIEWS_SETTING_CODES as CODES } from '@endora-commerce/contracts';
 import {
   PRODUCT_REVIEWS_CACHE_SETTING_CODES,
@@ -70,6 +71,12 @@ describe('the writes a Command emits no event for', () => {
     await expect(h.revalidation.products([PRODUCT])).resolves.toBeUndefined();
     await expect(h.revalidation.all()).resolves.toBeUndefined();
     expect(h.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not swallow a module-disabled refusal', async () => {
+    const h = harness(() => Promise.reject(new ModuleDisabledError('product_reviews')));
+    await expect(h.revalidation.products([PRODUCT])).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(h.warn).not.toHaveBeenCalled();
   });
 });
 

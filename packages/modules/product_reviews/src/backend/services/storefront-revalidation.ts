@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PRODUCT_REVIEWS_SETTING_CODES as CODES, PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS as TAGS } from '@endora-commerce/contracts';
 import type { StorefrontRevalidator } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { ChannelReviewSettings } from './review-scope.js';
 
 /**
@@ -70,6 +71,7 @@ export class ProductReviewsRevalidation {
     try {
       await this.deps.revalidator().revalidate(tags);
     } catch (error) {
+      rethrowIfModuleDisabled(error);
       // The tags name products only; the message is the transport's.
       this.deps.log.warn(
         { error: error instanceof Error ? error.message : String(error) },
