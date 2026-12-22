@@ -91,20 +91,49 @@ describe('admin_notifications — entries of a module that is off', () => {
     await clean();
   });
 
-  it('leaves the entries of an absent module out of the unread cap: not counted, not archived', async () => {
-    const hidden = await record('tasks');
+  it('leaves the entries of an absent module out of the cap: not counted, not archived', async () => {
+    const CAP = 50;
+    const live = { audience: 'admin_user', targetAdminUserId: TEST_RESTRICTED_ADMIN_ID, archivedAt: null } as const;
+    // The recipient's live entries written by other tests count towards the cap too.
+    const before = await h.em().find(AdminNotification, live, { filters: false, fields: ['id'] });
+    const archivedNow = async (): Promise<number> =>
+      h.em().fork().count(
+        AdminNotification,
+        { audience: 'admin_user', targetAdminUserId: TEST_RESTRICTED_ADMIN_ID, archivedAt: { $ne: null } },
+        { filters: false },
+      );
+    const archivedBefore = await archivedNow();
+    expect(before.length, 'room left under the cap for this test').toBeLessThan(CAP);
 
-    await withModuleOff('tasks', 'deactivated', async () => {
-      // One more than the cap (50): each write prunes the recipient's entries beyond it.
-      for (let i = 0; i < 51; i += 1) await record(null);
-    });
+    try {
+      const hidden = await record('tasks');
+      await withModuleOff('tasks', 'deactivated', async () => {
+        // Exactly the cap of visible entries. Counting the hidden one would make 51
+        // and archive the oldest of them.
+        for (let i = before.length; i < CAP; i += 1) await record(null);
+        expect(await archivedNow(), 'the hidden entry is not counted').toBe(archivedBefore);
 
-    const row = await h.em().findOneOrFail(AdminNotification, { id: hidden }, { filters: false });
-    expect(row.archivedAt ?? null, 'an entry nobody could see was not pushed out meanwhile').toBeNull();
-    const restored = (await feed()).items.find((i) => i.id === hidden);
-    expect(restored, 'listed again once the module is back').toBeDefined();
-    expect(restored?.isRead).toBe(false);
-    await clean();
+        await record(null);
+        expect(await archivedNow(), 'one more visible entry: the cap archives one').toBe(archivedBefore + 1);
+      });
+
+      const row = await h.em().fork().findOneOrFail(AdminNotification, { id: hidden }, { filters: false });
+      expect(row.archivedAt ?? null, 'the hidden entry is never archived').toBeNull();
+      const restored = (await feed()).items.find((i) => i.id === hidden);
+      expect(restored, 'listed again once the module is back').toBeDefined();
+      expect(restored?.isRead).toBe(false);
+    } finally {
+      await clean();
+      // Give back what the cap took from other tests' entries.
+      if (before.length > 0) {
+        await h.em().nativeUpdate(
+          AdminNotification,
+          { id: { $in: before.map((r) => r.id) } },
+          { archivedAt: null },
+          { filters: false },
+        );
+      }
+    }
   });
 
   it('hides, refuses and leaves unread the entries of an absent module; restores them when it returns', async () => {

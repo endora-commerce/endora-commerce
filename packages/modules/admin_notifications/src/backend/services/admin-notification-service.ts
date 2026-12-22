@@ -124,21 +124,22 @@ export interface ListNotificationsResult {
  */
 export class AdminNotificationService {
   private readonly maxUnreadPerAudience: number;
-  private readonly presentModuleIds: (() => readonly string[]) | null;
+  private readonly presentModuleIds: () => readonly string[];
 
   constructor(
     private readonly emFactory: () => EntityManager,
-    options?: {
+    options: {
       maxUnreadPerAudience?: number;
       /**
        * The modules effectively present now, as the feed's {@link FeedAccess}
-       * has them. Without it, the cap counts every entry, as before 212.
+       * has them; the cap ranks only the entries they show. Required, like
+       * {@link FeedAccess}.
        */
-      presentModuleIds?: () => readonly string[];
+      presentModuleIds: () => readonly string[];
     },
   ) {
-    this.maxUnreadPerAudience = options?.maxUnreadPerAudience ?? 50;
-    this.presentModuleIds = options?.presentModuleIds ?? null;
+    this.maxUnreadPerAudience = options.maxUnreadPerAudience ?? 50;
+    this.presentModuleIds = options.presentModuleIds;
   }
 
   async record(input: RecordNotificationInput): Promise<AdminNotification> {
@@ -525,8 +526,8 @@ export class AdminNotificationService {
     targetAdminUserId: string | null,
   ): Promise<void> {
     const em = this.emFactory();
-    const present = this.presentModuleIds === null ? '' : `and ${SOURCE_MODULE_PRESENT}`;
-    const presentParams = this.presentModuleIds === null ? [] : [presentModulesLiteral(this.presentModuleIds())];
+    const present = `and ${SOURCE_MODULE_PRESENT}`;
+    const presentParams = [presentModulesLiteral(this.presentModuleIds())];
     if (audience === 'all_admins') {
       await em.execute(
         `
