@@ -28,6 +28,8 @@ import { carryIntoOpportunityBestEffort, type OpportunityCarrySource } from './o
 import { assertMayReadQuoteRequests, type OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityLinkServiceDeps {
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/220-quote-request-visibility/` FR-014). */
+  quotesNarrowed: () => Promise<boolean>;
   /** `specs/209-quote-led-crm/` research R-10 — an operator's link acts are refused in the mode. */
   quoteLed?: Pick<QuoteLedGuard, 'refuseInMode'>;
   emFactory: () => EntityManager;
@@ -442,6 +444,7 @@ export class OpportunityLinkService {
   async #refuseHiddenQuote(opportunityId: string, linkId: string): Promise<void> {
     const link = await this.#load(this.deps.emFactory(), opportunityId, linkId);
     if (link.documentKind !== 'quote_request' || !this.deps.quoteRequests.isPresent()) return;
+    if (!(await this.deps.quotesNarrowed())) return;
     if (await this.deps.quoteRequests.findRecord(link.documentId)) return;
     const exists = await withSystemScope('crm: whether a linked quote is hidden or gone', () =>
       this.deps.quoteRequests.findRecord(link.documentId),

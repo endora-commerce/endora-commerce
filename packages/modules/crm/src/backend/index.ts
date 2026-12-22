@@ -149,6 +149,7 @@ import { QuoteLedSeedService } from './services/quote-led-seed-service.js';
 import { QuoteLedSweepProbe } from './services/quote-led-sweep-probe.js';
 import { CRM_SETTING_CODES } from '../manifest.js';
 import { isQuoteLedMode } from './domain/quote-led-mode.js';
+import { areQuotesNarrowed } from './domain/quote-visibility-setting.js';
 import type { QuoteEventKind } from './domain/quote-triggers.js';
 import { OpportunityValueService } from './services/opportunity-value-service.js';
 import { ReferenceService } from './services/reference-service.js';
@@ -246,8 +247,11 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
     () => effectiveState.isPresent('quote_requests'),
   );
+  // `specs/220-quote-request-visibility/` FR-014 — off, crm asks nothing more about quotes than before.
+  const crmQuotesNarrowed = (): Promise<boolean> => areQuotesNarrowed(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'));
   const crmQuoteLedQuotes = new QuoteLedQuotes({
     guard: crmQuoteLedGuard,
+    quotesNarrowed: crmQuotesNarrowed,
     mayOpenQuotes: (adminUserId) =>
       createMayOpenQuotes(lazyPort<PermissionReadPort>(ctx, 'permissionService'))(adminUserId),
     visibleQuoteIds: async (ids) => new Set((await crmQuotePort.findByIds([...ids])).map((quote) => quote.id)),
@@ -261,7 +265,8 @@ export function registerModule(ctx: ModuleContext): void {
     activeQuotes: (opportunityIds) =>
       crmQuoteLedGuard.activeQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds),
     permissions: crmPermissionsOf,
-    quoteVisibleTo: (adminUserId, quoteRequestId) =>
+    quoteVisibleTo: async (adminUserId, quoteRequestId) =>
+      !(await crmQuotesNarrowed()) ||
       withSystemScopeActingFor(adminUserId, "crm: whether a message's recipient sees the quote", async () =>
         (await crmQuotePort.findById(quoteRequestId)) !== null,
       ),
@@ -324,6 +329,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             quoteRequests: crmQuoteRequests,
+            quotesNarrowed: crmQuotesNarrowed,
             linksChanged: (opportunityId) => crmOpportunityValueService.recalculate(opportunityId),
             mayRead: crmOwnerReadChecks,
             // Feature 162 — an Order joining from its Quote Request carries its
@@ -754,6 +760,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             quoteRequests: crmQuoteRequests,
+            quotesNarrowed: crmQuotesNarrowed,
             mayRead: crmOwnerReadChecks,
             // A queue that cannot be reached is logged and no more: the figure
             // is derived, and whatever changes it next asks again.

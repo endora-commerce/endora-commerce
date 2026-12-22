@@ -7,11 +7,14 @@ import { AdminRole, AdminUser, CrmOpportunity } from '../../helpers/package-enti
 import {
   CRM_ADMIN,
   CRM_API,
+  assignToCrmBook,
   createCrmOpportunity,
   linkCrmOrder,
   linkCrmQuoteRequest,
   restoreDefaultCrmWorkflow,
   seedCrmOrder,
+  seedCrmOrganization,
+  seedCrmSalesRep,
   setCrmCountingStatuses,
   setCrmSetting,
   submitCrmQuoteRequest,
@@ -126,6 +129,32 @@ describe('crm computed value with a quote hidden from the caller', () => {
     const excluded = async (cookies: Record<string, string>) => (await detail(opportunity.id, cookies)).excludedDocuments.map((entry) => entry.id);
     expect(await excluded(CRM_ADMIN)).toEqual([rfq.id]);
     expect(await excluded(SELLER)).toEqual([]);
+  });
+
+  it('refuses a link to a quote beyond the caller’s reach only while the setting is on', async () => {
+    const em = h.em().fork();
+    const elsewhere = await seedCrmOrganization(em, '220 elsewhere');
+    const leaveBook = await assignToCrmBook(em, [TEST_ORGANIZATION_ID]);
+    const rep = await seedCrmSalesRep(em, [TEST_ORGANIZATION_ID], ['rfqs:handle', 'crm:read', 'crm:write']);
+    try {
+      const rfq = await submitCrmQuoteRequest(h);
+      const opportunity = await createCrmOpportunity(h, { valueMode: 'computed', organizationId: TEST_ORGANIZATION_ID });
+      const linked = await linkCrmQuoteRequest(h, opportunity.id, rfq.id);
+      expect(linked.statusCode, linked.body).toBe(201);
+      const linkId = (linked.json() as { data: { id: string } }).data.id;
+      await em.getConnection().execute(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [elsewhere, rfq.id]);
+      const remove = async () =>
+        (await h.app.inject({ method: 'DELETE', url: `${CRM_API}/opportunities/${opportunity.id}/links/${linkId}`, cookies: rep.cookies })).statusCode;
+      // The figure is the caller's for a moved quote, whatever the setting: it is not of this Organization.
+      await setCrmSetting(h, 'quote_requests.visibility', 'own');
+      expect((await detail(opportunity.id, rep.cookies)).computedValue).toBe('0.00');
+      expect(await remove()).toBe(404);
+      await setCrmSetting(h, 'quote_requests.visibility', 'everyone');
+      expect(await remove()).toBe(204);
+    } finally {
+      rep.undo();
+      await leaveBook();
+    }
   });
 
   it('names a quote-led opportunity’s quote to nobody it is hidden from', async () => {

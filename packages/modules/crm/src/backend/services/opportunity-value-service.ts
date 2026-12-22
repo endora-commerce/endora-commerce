@@ -21,6 +21,8 @@ import { isUuid, loadOpportunity } from './opportunity-access.js';
 import type { OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityValueServiceDeps {
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/220-quote-request-visibility/` FR-014). */
+  quotesNarrowed: () => Promise<boolean>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /** `orders`' read port — lazy, resolved per call. */
@@ -268,12 +270,14 @@ export class OpportunityValueService {
         // is read again as the system, and kept only while it is of the Opportunity's own
         // Organization: a quote moved to another branch since may be beyond the caller's reach.
         // Asked second, so an ordinary read opens (and audits) no system scope.
-        const document =
-          (await this.deps.quoteRequests.load(id)) ??
-          (await withSystemScope('crm: a quote an opportunity is valued by', async () => {
+        // Only while the setting is on, so with it off the figure is what it was.
+        let document = await this.deps.quoteRequests.load(id);
+        if (!document && (await this.deps.quotesNarrowed())) {
+          document = await withSystemScope('crm: a quote an opportunity is valued by', async () => {
             const linked = await this.deps.quoteRequests.load(id);
             return linked?.record.organizationId === opportunity.organizationId ? linked : null;
-          }));
+          });
+        }
         if (!document) continue;
         quoteRequests.push({
           id: document.record.id,

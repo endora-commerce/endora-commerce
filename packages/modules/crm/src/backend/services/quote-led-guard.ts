@@ -98,6 +98,8 @@ export class QuoteLedGuard {
 
 export interface QuoteLedQuotesDeps {
   guard: Pick<QuoteLedGuard, 'activeQuotesOf'>;
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/220-quote-request-visibility/` FR-014). */
+  quotesNarrowed: () => Promise<boolean>;
   /** Whether an administrator may open quotes (`rfqs:handle`) — a quote's id is kept only for one who may. */
   mayOpenQuotes: (adminUserId: string) => Promise<boolean>;
   /**
@@ -120,7 +122,7 @@ export class QuoteLedQuotes {
     opportunityIds: readonly string[],
   ): Promise<Map<string, { id: string; businessId: string }>> {
     const quotes = await this.deps.guard.activeQuotesOf(em, opportunityIds);
-    if (quotes.size === 0) return quotes;
+    if (quotes.size === 0 || !(await this.deps.quotesNarrowed())) return quotes;
     const visible = await this.deps.visibleQuoteIds([...quotes.values()].map((quote) => quote.id));
     return new Map([...quotes].filter(([, quote]) => visible.has(quote.id)));
   }

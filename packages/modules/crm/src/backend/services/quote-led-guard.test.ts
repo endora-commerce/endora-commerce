@@ -123,6 +123,7 @@ describe('QuoteLedGuard', () => {
       const mayOpenQuotes = vi.fn(async () => mayOpen);
       return { g: new QuoteLedQuotes({
         guard: new QuoteLedGuard(settings),
+        quotesNarrowed: async () => true,
         mayOpenQuotes,
         visibleQuoteIds: async (ids) => new Set(ids),
       }), em: { execute } as never, mayOpenQuotes };
@@ -151,13 +152,20 @@ describe('QuoteLedGuard', () => {
           { opportunity_id: 'opp-2', quote_request_id: 'q2', quote_business_id: 'QR-2' },
         ]),
       } as never;
-      const g = new QuoteLedQuotes({
-        guard: new QuoteLedGuard(settings),
-        mayOpenQuotes: async () => true,
-        visibleQuoteIds: async () => new Set(['q2']),
-      });
-      const map = await asAdmin('admin-1', () => g.quotesForReader(em, [OPP, 'opp-2']));
-      expect([...map]).toEqual([['opp-2', { id: 'q2', businessId: 'QR-2' }]]);
+      const visibleQuoteIds = vi.fn(async () => new Set(['q2']));
+      const read = (narrowed: boolean) => {
+        const g = new QuoteLedQuotes({
+          guard: new QuoteLedGuard(settings),
+          quotesNarrowed: async () => narrowed,
+          mayOpenQuotes: async () => true,
+          visibleQuoteIds,
+        });
+        return asAdmin('admin-1', () => g.quotesForReader(em, [OPP, 'opp-2']));
+      };
+      // With the setting off nothing is asked and nothing is dropped.
+      expect([...(await read(false)).keys()]).toEqual([OPP, 'opp-2']);
+      expect(visibleQuoteIds).not.toHaveBeenCalled();
+      expect([...(await read(true))]).toEqual([['opp-2', { id: 'q2', businessId: 'QR-2' }]]);
     });
   });
 });
