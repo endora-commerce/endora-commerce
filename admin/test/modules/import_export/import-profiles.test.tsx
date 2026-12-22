@@ -106,10 +106,11 @@ function keyBundle(): Bundle {
   entries['importProfiles.editNamed'] = 'importProfiles.editNamed {name}';
   entries['importProfiles.deleteNamed'] = 'importProfiles.deleteNamed {name}';
   entries['products.step'] = 'Step {current} of {total}';
-  entries['products.warning.genericAt'] = 'products.warning.genericAt {row} {column} {kind}';
-  entries['products.warning.genericRow'] = 'products.warning.genericRow {row} {kind}';
-  entries['products.warning.genericColumn'] = 'products.warning.genericColumn {column} {kind}';
-  entries['products.warning.generic'] = 'products.warning.generic {kind}';
+  entries['report.warning.urlKeyShadowsRedirect'] = 'report.warning.urlKeyShadowsRedirect {row} {column} {key} {rules}';
+  entries['report.warning.genericAt'] = 'report.warning.genericAt {row} {column} {kind}';
+  entries['report.warning.genericRow'] = 'report.warning.genericRow {row} {kind}';
+  entries['report.warning.genericColumn'] = 'report.warning.genericColumn {column} {kind}';
+  entries['report.warning.generic'] = 'report.warning.generic {kind}';
   return { import_export: entries };
 }
 
@@ -496,7 +497,7 @@ describe('Products import: required profile, dry run, then Apply', () => {
 
   // `specs/214-category-url-keys/` (D-307) — `BulkImportWarningKind` is `@extensible`: a kind the
   // screen has no sentence for names its row and column when it has them, else a generic warning,
-  // and a field the screen does not know is ignored.
+  // and a field the screen does not know is ignored. A known kind gets its own sentence.
   it('shows a warning kind it has no sentence for by its row and column, otherwise generically', async () => {
     api.post.mockImplementation(async () => ({
       data: {
@@ -519,10 +520,10 @@ describe('Products import: required profile, dry run, then Apply', () => {
 
     expect(await card.findByText('products.warning.unmappedLocale')).toBeTruthy();
     // `index` is the 0-based data row; the file's row number counts the header too.
-    expect(card.getByText('products.warning.genericAt 3 urlKey url_key_shadows_redirect')).toBeTruthy();
-    expect(card.getByText('products.warning.genericRow 6 future_kind')).toBeTruthy();
-    expect(card.getByText('products.warning.genericColumn name future_column_kind')).toBeTruthy();
-    expect(card.getByText('products.warning.generic future_bare_kind')).toBeTruthy();
+    expect(card.getByText('report.warning.urlKeyShadowsRedirect 3 urlKey drills 1')).toBeTruthy();
+    expect(card.getByText('report.warning.genericRow 6 future_kind')).toBeTruthy();
+    expect(card.getByText('report.warning.genericColumn name future_column_kind')).toBeTruthy();
+    expect(card.getByText('report.warning.generic future_bare_kind')).toBeTruthy();
   });
 
   it('discards the dry run on Cancel without writing', async () => {
@@ -666,9 +667,9 @@ describe('One-shot import of the other entities (issue #1528 follow-up)', () => 
     const root = await stockCard();
     const card = within(root);
     fireEvent.change(card.getByLabelText('importCsv'), { target: { files: [csvFile()] } });
-    expect(await card.findByText('rolledBack')).toBeTruthy();
-    expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')).not.toBeNull();
+    await waitFor(() => expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')?.textContent).toBe('rolledBack'));
     expect(card.getByText('bad row')).toBeTruthy();
-    expect(card.getByTestId('entity-import-status').textContent).toBe('');
+    // Announced once, by the status region; the banner shows it without a live role.
+    expect(card.getByTestId('entity-import-status').textContent).toBe('rolledBack');
   });
 });

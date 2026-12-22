@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asFunction, type Resolver } from 'awilix';
-import { ERROR_CODES, parseCsv, serializeCsv, toScopeChannel, type UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, parseCsv, serializeCsv, toScopeChannel, type BulkImportWarning, type UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { Category } from '../../helpers/package-entities.js';
+import { warningRowNumber } from '../../../../packages/modules/import_export/src/admin/lib/warning-row-number.js';
 
 /**
  * Feature 214 (T046; `specs/214-category-url-keys/contracts/csv-format.md`, research R-12, ruling
@@ -430,6 +431,36 @@ describe('214 T046 — the categories file writes URL keys through the one write
       // Every channel the file makes an address live on is asked once, this file's channel among them.
       expect(seen.calls.filter((id) => id === channel.id)).toHaveLength(1);
       expect(new Set(seen.calls).size).toBe(seen.calls.length);
+    });
+
+    /**
+     * The import screen (T073) shows a warning at `warningRowNumber(warning)`, which turns the owner's
+     * 0-based `index` into the sheet row. Through the real categories adapter, the row it shows is the
+     * row of the sheet the key is on, counting the header as row 1 — the same number the server gives
+     * a refused cell on that row, so the two lists agree.
+     */
+    it('the screen shows the warning at the sheet row of the key, the header being row 1, as it shows a refused cell of that row', async () => {
+      await create(k('row-holder'), [{ channelId: channel.id, key: k('row-taken') }]);
+      const rule = await createRule({ source: `/c/${k('row-shadowed')}`, languageCode: language });
+      const keyColumn = `urlKey@${channel.code}/${language}`;
+      const sheet = [
+        `slug,parent_slug,sort_order,name_en,urlKey@${channel.code},${keyColumn}`,
+        `${k('row-a')},,1,A,,`,
+        `${k('row-b')},,2,B,,`,
+        `${k('row-c')},,3,C,${k('row-taken')},${k('row-shadowed')}`,
+      ];
+      const { status, report, body } = await importCsv(sheet);
+      expect(status, body).toBe(200);
+      expect(report.errors).toEqual([]);
+      expect(report.imported).toBe(3);
+      const warnings = (report as Report & { warnings?: BulkImportWarning[] }).warnings ?? [];
+      expect(warnings).toEqual([{ kind: 'url_key_shadows_redirect', index: 2, column: keyColumn, key: k('row-shadowed'), ruleIds: [rule] }]);
+
+      // The sheet row of the key, as a spreadsheet numbers it: the header is row 1.
+      const sheetRow = sheet.findIndex((line) => line.endsWith(`,${k('row-shadowed')}`)) + 1;
+      expect(sheetRow).toBe(4);
+      expect(warningRowNumber(warnings[0]!)).toBe(sheetRow);
+      expect(report.fieldErrors).toEqual([{ rowNumber: sheetRow, column: `urlKey@${channel.code}`, code: ERROR_CODES.CATEGORY_URL_KEY_TAKEN }]);
     });
 
     it('with url_redirects off: the key is written, nothing warns and the port is not resolved', async () => {

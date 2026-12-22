@@ -20,6 +20,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { errorMessage } from './import-profiles-api.js';
+import { ImportWarningsList, RefusedCellsTable } from './ImportReportLists.js';
 
 /**
  * The products import step (feature 174, `contracts/import-profiles-and-csv.md` §2 and §4): a
@@ -47,28 +48,6 @@ interface ProductsImportReport {
   /** Present when the lists were cut at their cap: how many there were in all. */
   truncated?: { errors: number; fieldErrors: number };
 }
-
-/**
- * Every field-error code a products import can return — this module's grammar refusals, the
- * locale mapping's skips and catalog's write refusals — each with an operator-facing label. A code
- * outside the list is shown as it came.
- */
-const LABELLED_FIELD_ERRORS = new Set([
-  'invalid',
-  'inherit_at_global',
-  'not_a_member',
-  'not_emptyable',
-  'required_empty',
-  'too_long',
-  'language_not_offered',
-  'not_supported',
-  'subject_not_found',
-  'FIELD_NOT_AT_SCOPE',
-  'SCOPE_INVALID',
-  'URL_KEY_TAKEN',
-  // Feature 172 (FR-041) — a cell under a Page Builder content attribute's column.
-  'content_attribute',
-]);
 
 /**
  * Most row errors a products import can return carry a sentence, not a code (`BulkImportRowError`),
@@ -120,30 +99,6 @@ function rowErrorLabel(error: Pick<ProductsImportRowError, 'reason' | 'code'>, t
  * `specs/193-admin-form-extensions/` D-300.93 — one rule a refused row broke: the file column its
  * cell came from (the path where no single cell maps to it) and the rule's sentence.
  */
-/**
- * One run warning's sentence. `BulkImportWarningKind` is `@extensible` (D-302): a kind without a
- * sentence here names the row and column it carries, otherwise it is a generic warning, and a
- * field the screen does not know is ignored. Every field is optional, so a known kind missing one
- * of its fields falls back the same way.
- */
-function warningLabel(warning: BulkImportWarning, t: Translate): string {
-  if (warning.kind === 'unmapped_locale' && warning.locale !== undefined) {
-    return t('products.warning.unmappedLocale', {
-      locale: warning.locale,
-      sourceChannel: warning.sourceChannel ?? t('importProfiles.mapping.anySourceChannel'),
-      products: warning.products ?? 0,
-    });
-  }
-  const kind = String(warning.kind);
-  // `index` is the 0-based data row; the file's row number counts the header too.
-  const row = typeof warning.index === 'number' ? warning.index + 2 : undefined;
-  const column = typeof warning.column === 'string' ? warning.column : undefined;
-  if (row !== undefined && column !== undefined) return t('products.warning.genericAt', { row, column, kind });
-  if (row !== undefined) return t('products.warning.genericRow', { row, kind });
-  if (column !== undefined) return t('products.warning.genericColumn', { column, kind });
-  return t('products.warning.generic', { kind });
-}
-
 function ruleDetailLabel(detail: BulkImportRowErrorDetail, tLifecycle: Translate): { column: string; sentence: string } {
   const limit = detail.params?.['limit'];
   const format = detail.params?.['format'];
@@ -497,17 +452,7 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         )
       ) : null}
 
-      {warnings.length > 0 ? (
-        <Alert variant="warning" live="polite">
-          <AlertDescription>
-            <ul className="list-disc space-y-1 pl-4">
-              {warnings.map((warning, position) => (
-                <li key={position}>{warningLabel(warning, t)}</li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <ImportWarningsList warnings={warnings} as="h4" />
 
       {report.truncated ? (
         <Alert variant="warning">
@@ -555,29 +500,7 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         </Table>
       ) : null}
 
-      {fieldErrors.length > 0 ? (
-        <div className="space-y-1">
-          <h4 className="text-sm font-semibold">{t('products.fieldErrors.title')}</h4>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('column.rowNumber')}</TableHead>
-                <TableHead>{t('products.fieldErrors.column')}</TableHead>
-                <TableHead>{t('column.reason')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {fieldErrors.map((err, position) => (
-                <TableRow key={position}>
-                  <TableCell>{err.rowNumber}</TableCell>
-                  <TableCell className="font-mono text-xs">{err.column}</TableCell>
-                  <TableCell>{LABELLED_FIELD_ERRORS.has(err.code) ? t(`fieldError.${err.code}`) : err.code}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      ) : null}
+      <RefusedCellsTable fieldErrors={fieldErrors} as="h4" />
     </div>
   );
 }
