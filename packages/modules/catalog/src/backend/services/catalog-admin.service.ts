@@ -202,7 +202,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { Command, CommandBus, CommandEvent } from '@endora-commerce/platform/commands';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { withCallerOptions, type CallerOptions } from '@endora-commerce/platform/commands';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
   PRODUCT_BULK_UPDATE_RESTORE_ACTION,

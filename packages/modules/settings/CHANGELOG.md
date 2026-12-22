@@ -1,5 +1,195 @@
 # @endora-commerce/mod-settings
 
+## 0.116.0
+
+### Minor Changes
+
+- 7f945fa: The admin settings API serves `referenceSource` and `referenceFilter` for every setting. A write to a `string_list` setting that declares `referenceSource` refuses a duplicate key, more than 50 keys, an empty key, a key over 200 characters or a key padded with whitespace with `400 SETTING_VALUE_SHAPE_MISMATCH`, naming the position; a `string` reference setting refuses a key over 200 characters or padded with whitespace (`''` stays "none"). A plain `string_list` is unchanged. New `parseDraft(setting, text)`: a reference `string_list` draft is its JSON array text, so keys are never split on commas; every other setting parses as `parseValue` does.
+
+  On the Settings screen a reference setting is edited through the `settings.setting.input` zone instead of a text field. It is read-only without `settings:write` and in a sales-channel view, where it says it applies to all sales channels and offers no Reset; with no contribution for its source the row shows how many keys are stored and why the list is unavailable, with no editable field.
+
+### Patch Changes
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 30c1a96: The Settings screen re-reads the module-presence payload after a saved write or a reset, so a
+  setting published as a surface flag updates the sidebar without a reload
+  (`specs/209-quote-led-crm/` R-11).
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- a23aca0: A settings write runs as a Command: a value write for all channels or for chosen channels, a reset, and a setting group create, change or delete. The write and its audit-log entries commit together, so a write that is refused or fails records nothing. The action names, the objects, the recorded state and the number of entries are unchanged: one entry for an all-channels write or reset, one per channel for a per-channel write or reset, and one each for a group rename and a change of a group's channels. Each entry now names the operator the Command Bus resolves from the request, with the request's IP address, user agent and request id, as every admin Command entry does; the actor a caller passes to `SettingsAdminService` is carried on the `settings.value_changed` event only. `SettingsAdminService` takes the Command Bus as its fourth constructor argument, in place of the optional audit-log writer it took there.
+- 89fe864: Admin lists, pickers and filters name sales channels, payment and delivery methods, blog posts, tags and categories, attribute sets, attributes, attachment types and comparison attributes in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, the record's default where it has one, English, any stored name, then the code.
+
+  - `catalog`: the bulk-edit dialog's channels, attribute sets and attributes (an attribute's `labelDefault` comes before English), and the product's attachment types.
+  - `organizations`: the restrictions' payment and delivery methods, and the sales-channel checklist and panel.
+  - `payment_methods`, `delivery_methods`: the default list renderer. The stored `default` name comes before English, and a method with no name shows its code.
+  - `blog`: the post and tag lists, the tag and related-post pickers and the category tree.
+  - `sales_channels`: the channel list and an entity's channel membership.
+  - `orders`: the channel, payment-method and delivery-method filters and their chips.
+  - `settings`: the channel context. `document_templates`: the _New template_ scope choice. `quick_order`: the ordering-defaults panel. `pwa`: the push audience picker. `comparisons`: the comparison detail's attribute rows.
+
+- 18e5e64: Admin responses name sales channels, products and order statuses in the language the admin reads the response in, any enabled one. A German admin used to read the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, English, any stored name, then the code or SKU.
+
+  - `audit_logs`: the recent-activity card's product names, from the catalog's live name and from the entry's own per-language name.
+  - `catalog`: the product editor's channel names and, at the Global scope, the media library's alternate text; a product's name on the recent-activity card.
+  - `document_templates`: a template's channel name in the list, the detail and every write's answer.
+  - `invoices`: the channel named when an issued invoice number is already used by another channel.
+  - `settings`: the channel names a setting's write check reads, such as the invoice numbering pattern's refusal.
+  - `orders`: an order's status in the admin search results.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/mod-credentials@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

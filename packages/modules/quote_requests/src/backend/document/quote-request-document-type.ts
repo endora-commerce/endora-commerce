@@ -9,11 +9,11 @@ import { quoteDetailsBlock } from './blocks/details.js';
 import { quoteHeaderBlock } from './blocks/header.js';
 import { quoteNotesBlock } from './blocks/notes.js';
 import { quotePartiesBlock } from './blocks/parties.js';
-import { formatQuoteDate } from './blocks/types.js';
+import { formatQuoteDate, quoteTextsOf, type QuoteDocumentPrepared } from './blocks/types.js';
 import { quoteRequestBuiltInLayout } from './built-in-layout.js';
 import { createQuoteLinesCollection, quoteSummary } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
-import { quoteDocumentTexts } from './texts.js';
+import { quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 
 /**
  * The *Quote request* document type (`specs/153-quote-request-pdf-template/`,
@@ -50,11 +50,17 @@ const VARIABLE_KEYS = [
 export interface QuoteRequestDocumentTypeDeps {
   /** The attributes shown on the product page — the catalogue's product-attribute fields. */
   readonly attributes: () => Promise<readonly CatalogAttributeView[]>;
+  /**
+   * Issue #2582 — this module's bundle through `_i18n`: the PDF's own texts,
+   * the catalogue's names and the editor's sample in the document's language,
+   * any enabled one. Absent: the built-in English/Polish table.
+   */
+  readonly translate?: QuoteDocumentTranslate;
 }
 
 export function createQuoteRequestDocumentType(
   deps: QuoteRequestDocumentTypeDeps,
-): DocumentTypeRegistration<QuoteRequestDocumentData, undefined> {
+): DocumentTypeRegistration<QuoteRequestDocumentData, QuoteDocumentPrepared | undefined> {
   return {
     code: QUOTE_REQUEST_DOCUMENT_TYPE,
     moduleId: 'quote_requests',
@@ -64,14 +70,19 @@ export function createQuoteRequestDocumentType(
     coreBlocks: 'all',
     selection: 'per_document',
     variables: VARIABLE_KEYS.map((key) => ({ key, labelKey: `documentTypes.quoteRequest.variables.${key}` })),
-    resolveVariables(data, context) {
+    // Issue #2582 — the texts the blocks and the status print, read once per
+    // render at the quote's own channel, so they do not depend on who asks.
+    async prepareRender(data, input) {
+      return { texts: await quoteDocumentTextsIn(deps.translate, input.language, { channel: data.channel?.id ?? null }) };
+    },
+    resolveVariables(data, context, prepared) {
       const language = context.language;
       const summary = quoteSummary(data);
       return {
         quoteNumber: data.quote.businessId,
         validUntil: formatQuoteDate(data.quote.expiresAt, language) || null,
         revisionNumber: data.quote.revisionNumber > 0 ? String(data.quote.revisionNumber) : null,
-        status: quoteDocumentTexts(language).status[data.quote.status] ?? data.quote.status,
+        status: quoteTextsOf(prepared, language).status[data.quote.status] ?? data.quote.status,
         currency: data.quote.currency,
         organizationName: data.buyer.organizationName,
         organizationTaxId: data.buyer.taxId,
@@ -95,7 +106,11 @@ export function createQuoteRequestDocumentType(
       baseFontSize: 9,
       showPageNumbers: true,
     },
-    sampleData: sampleQuoteRequestData,
-    collections: [createQuoteLinesCollection({ attributes: deps.attributes })],
+    async sampleData(language) {
+      return sampleQuoteRequestData(language, (await quoteDocumentTextsIn(deps.translate, language)).sample);
+    },
+    collections: [
+      createQuoteLinesCollection({ attributes: deps.attributes, ...(deps.translate ? { translate: deps.translate } : {}) }),
+    ],
   };
 }

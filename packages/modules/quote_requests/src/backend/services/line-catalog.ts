@@ -12,7 +12,7 @@ import {
   type QuoteLineCatalog,
   type QuoteLineCatalogEntry,
 } from '@endora-commerce/contracts';
-import { localized } from '../document/texts.js';
+import { localized } from '../../document/texts.js';
 import type { QuoteLineVisibility } from './admin-product-visibility.js';
 import { displayAttributeValue, mergedAttributeValues } from './line-attribute-values.js';
 import type { LineSettingsReaders } from './line-settings.js';

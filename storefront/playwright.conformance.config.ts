@@ -19,10 +19,24 @@ import { defineConfig, devices } from '@playwright/test';
  * emulation produced which observation.
  */
 export default defineConfig({
-  testDir: './test/conformance',
   // The unit tests of the judgement are `*.test.ts` and belong to vitest;
   // Playwright's default `testMatch` would collect them too.
   testMatch: '**/*.spec.ts',
+  /*
+   * Two projects on the same boot, never run together (`scripts/conformance-storefront.sh`
+   * runs `read-only`, then `writes`, as two invocations):
+   *
+   *   * `read-only` — `test/conformance/`, which changes no setting;
+   *   * `writes` — `test/conformance-writes/` (`specs/213-url-redirects/` T152), which saves
+   *     rules, switches a module, closes a channel, creates products and signs a buyer in, and
+   *     puts back what it changed in `afterAll`. Its own output directory, because Playwright
+   *     empties a project's output directory when the project starts, and the read-only run's
+   *     findings file is in `test-results/`.
+   */
+  projects: [
+    { name: 'read-only', testDir: './test/conformance' },
+    { name: 'writes', testDir: './test/conformance-writes', outputDir: './test-results/conformance-writes' },
+  ],
   fullyParallel: false,
   workers: 1,
   retries: 0,

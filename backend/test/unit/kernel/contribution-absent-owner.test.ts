@@ -60,6 +60,10 @@ import { registerModule as registerTasks } from '@endora-commerce/mod-tasks/back
 // `forms` offers `forms.entry.submitted.v1` to `webhooks`' registry
 // (`specs/170-forms-module/`), by its published specifier like the rest.
 import { registerModule as registerForms } from '@endora-commerce/mod-forms/backend';
+// `cms` and `blog` contribute their address sources to `url_redirects`' registry
+// (`specs/213-url-redirects/` T042, T043), by their published specifiers like the rest.
+import { registerModule as registerCms } from '@endora-commerce/mod-cms/backend';
+import { registerModule as registerBlog } from '@endora-commerce/mod-blog/backend';
 
 /**
  * **A contribution to a registry that was never registered is dropped**
@@ -206,6 +210,13 @@ function compose(
   return { runBootHooks: () => composed.runBootHooks(), contributed: () => contributed };
 }
 
+/** Reports `moduleId` off until `afterEach` restores every registered module. */
+function withoutOwnWork(moduleId: string): void {
+  registryCache.__setEnabledForTesting(
+    REGISTERED_MANIFESTS.map((entry) => entry.manifest.id).filter((id) => id !== moduleId),
+  );
+}
+
 /**
  * One composer per contributor.
  *
@@ -320,6 +331,34 @@ const COMPOSERS: Readonly<
   // (`specs/170-forms-module/` contracts/events-and-webhook.md §1). It has no
   // other boot hook.
   forms: (withOwner, ownerNames) => compose('forms', registerForms, ownerNames, withOwner),
+  // `cms` and `blog` offer their address sources to `url_redirects`' registry
+  // (`specs/213-url-redirects/` T042, T043). Their other boot hooks are *work* —
+  // a seeded-hook reconcile, a default category and two roles — each gated on the
+  // module's own presence and reading its own tables, which is not this file's
+  // subject. So each is composed with its own module reported off for the boot:
+  // the work hooks return first, and the contribution-only hooks, which ask
+  // nothing about presence, are what is left to prove.
+  cms: (withOwner, ownerNames) => {
+    withoutOwnWork('cms');
+    return compose('cms', registerCms, ownerNames, withOwner, {
+      resolvedModuleRegistry: [],
+      commandBus: {},
+      salesChannelBridgeRegistry: { register: () => {} },
+      settingWriteValidatorRegistry: { register: () => {} },
+      assetReferenceRegistry: { register: () => {} },
+      languageReferenceRegistry: { register: () => {} },
+    });
+  },
+  blog: (withOwner, ownerNames) => {
+    withoutOwnWork('blog');
+    return compose('blog', registerBlog, ownerNames, withOwner, {
+      assetReferenceRegistry: { register: () => {} },
+      salesChannelBridgeRegistry: { register: () => {} },
+      settingWriteValidatorRegistry: { register: () => {} },
+      cmsReservedSegmentRegistry: { register: () => {} },
+      languageReferenceRegistry: { register: () => {} },
+    });
+  },
   inventory: (withOwner, ownerNames) =>
     compose('inventory', registerInventory, ownerNames, withOwner, {
       countryReferenceRegistry: { register: () => {} },

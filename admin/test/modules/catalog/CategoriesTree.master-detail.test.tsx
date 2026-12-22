@@ -49,7 +49,8 @@ const read = (path: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(process.cwd(), path), 'utf8')) as Record<string, string>;
 const en = read('../packages/modules/catalog/i18n/en.json');
 // #1507 — the name field per content language; the channels are not mocked here, so the
-// form falls back to the admin's own locale (en-US).
+// form falls back to the stored language of the admin's (en-US), and a new category to the
+// canonical tag of the admin language, never the bare `en` (#2597 review).
 const NAME_EN = en['categories.field.nameIn']!.replace('{language}', 'English (United States)');
 const coreEn = read('../packages/modules/_i18n/i18n/en.json');
 const bundle = { catalog: en, core: coreEn };

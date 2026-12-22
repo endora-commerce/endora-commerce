@@ -23,6 +23,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
+import type { AdminI18nTranslatePort } from '@endora-commerce/contracts';
 import { AvailabilityNotificationOrganizationMergeParticipant, type AvailabilityNotificationMergeParticipantDeps } from './merge/organization-merge-participant.js';
 /**
  * This module's own `EntityManager`-taking interface (feature 080, T048;
@@ -211,6 +212,11 @@ export function registerModule(ctx: ModuleContext): void {
             'catalogProductAvailabilityPort',
           ),
           mailer: lazyPort<EmailMailerPort>(ctx, 'emailMailer'),
+          // Issue #2581 — the low-stock alert's fallback text from this module's
+          // bundle. Resolved per call, so the gate stays live; `_i18n` is a
+          // declared dependency.
+          translate: (key, language, params) =>
+            lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('inventory', key, language, params),
           requireAdmin: deferRequireAdmin(() => ctx.cradle<InventoryCradle>().requireAdmin),
           requireCustomer: (req, reply) =>
             ctx.cradle<InventoryCradle>().requireCustomer(req, reply),

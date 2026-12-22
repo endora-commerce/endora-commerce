@@ -59,8 +59,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `_i18n` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
-| `rfqs:handle` | Handle quote requests | `price_lists:read` |
+| `rfqs:handle` | Handle quote requests | `price_lists:read`, `customers:read`, `catalog:read` |
 
 ## Paleta poleceń
 

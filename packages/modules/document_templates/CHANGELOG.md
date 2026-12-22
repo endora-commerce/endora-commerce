@@ -1,5 +1,214 @@
 # @endora-commerce/mod-document-templates
 
+## 0.116.0
+
+### Minor Changes
+
+- 457f2e0: A line collection may declare divider rows, and stored quote request templates gain the line description (`specs/208-quote-line-editing/`). Additive.
+
+  - Contracts: `DocumentCollectionDeclaration.dividers?(data)`, `documentItemDividerSchema` / `DocumentItemDivider` (`key`, `label`, `sectionKey`, `beforeItemIndex`) and the pure `placeDocumentDividers`, shared by the renderer and the editor canvas. A type's collection detail gains `sampleDividers` (default empty).
+  - The Line items table prints each divider as one bold row spanning the table, its label as typed (never interpolated), before its line or at the end of its section — with _Document's groups_ and with _No grouping_, never in a table grouped by a field. A collection whose `dividers` throws or answers an invalid list is logged and printed without dividers.
+
+  **Upgrade note.** A data migration adds `{ field: 'lineDescription', label: 'Description' | 'Opis', visibleWhen: has_value }` to the detail row of every stored `quote_requests.quote_request` template's Line items table, after its `lineNote` entry or at the end, bumping the template's version. It does so **only where the detail row is switched on and holds fewer than 8 entries**. A template whose detail row is **off, absent or full** is left unchanged and its id is named in a `NOTICE` during the migration: add _Description_ to that template's detail row by hand if the description should print there. A second run changes nothing; `down()` restores nothing.
+
+### Patch Changes
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- ee78e70: The Line items table's own texts (the _No._ column's label, the _Other items_ heading and the item
+  count) are read at the document's sales channel, so a channel's wording on the Translations screen
+  applies whoever produces the PDF. A table that does not print the document's groups no longer reads
+  the heading and the count. Until the edited layout's language has loaded, the editor's canvas draws
+  the built-in English or Polish wording of that language, which is what the PDF prints when its
+  texts cannot be read. `DocumentTypeRegistry.catalogue` takes an optional sales channel, and the
+  translator's methods an optional `options`.
+- d6817f3: The Line items table's own texts (the _No._ column's label, the _Other items_ heading and the
+  item count of a grouped table) are read from the `document_templates` bundle in the document's
+  language, so any language enabled on the Languages screen and the wording set on the Translations
+  screen reach the PDF and the editor's canvas. English and Polish stay the fallback. The module now
+  declares `_i18n` as a dependency; `_i18n` cannot be switched off, so no operator choice changes.
+  `DocumentTypeRegistry` takes an optional translator as its third constructor argument and
+  `DocumentRendererDeps` an optional `translator`. The invoice template canvas reads its tree's
+  language through `useTranslationIn`, with no change in what it draws.
+- 89fe864: Admin lists, pickers and filters name sales channels, payment and delivery methods, blog posts, tags and categories, attribute sets, attributes, attachment types and comparison attributes in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, the record's default where it has one, English, any stored name, then the code.
+
+  - `catalog`: the bulk-edit dialog's channels, attribute sets and attributes (an attribute's `labelDefault` comes before English), and the product's attachment types.
+  - `organizations`: the restrictions' payment and delivery methods, and the sales-channel checklist and panel.
+  - `payment_methods`, `delivery_methods`: the default list renderer. The stored `default` name comes before English, and a method with no name shows its code.
+  - `blog`: the post and tag lists, the tag and related-post pickers and the category tree.
+  - `sales_channels`: the channel list and an entity's channel membership.
+  - `orders`: the channel, payment-method and delivery-method filters and their chips.
+  - `settings`: the channel context. `document_templates`: the _New template_ scope choice. `quick_order`: the ordering-defaults panel. `pwa`: the push audience picker. `comparisons`: the comparison detail's attribute rows.
+
+- 18e5e64: Admin responses name sales channels, products and order statuses in the language the admin reads the response in, any enabled one. A German admin used to read the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, English, any stored name, then the code or SKU.
+
+  - `audit_logs`: the recent-activity card's product names, from the catalog's live name and from the entry's own per-language name.
+  - `catalog`: the product editor's channel names and, at the Global scope, the media library's alternate text; a product's name on the recent-activity card.
+  - `document_templates`: a template's channel name in the list, the detail and every write's answer.
+  - `invoices`: the channel named when an issued invoice number is already used by another channel.
+  - `settings`: the channel names a setting's write check reads, such as the invoice numbering pattern's refusal.
+  - `orders`: an order's status in the admin search results.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [eba135e]
+- Updated dependencies [0e63690]
+- Updated dependencies [eba135e]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [a202da3]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/page-builder-admin@0.116.0
+  - @endora-commerce/page-builder-core@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

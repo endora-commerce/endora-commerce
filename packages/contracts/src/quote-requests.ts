@@ -1771,8 +1771,8 @@ export interface QuoteRequestReadPort {
  * by every method that changes the request — `update`, `approve` and `cancel`,
  * whose routes read `If-Match`, and `assign` and `setCustomFieldValues`;
  * `create` has no version to compare and `sendDocument` never touches the
- * offer, so both ignore it. `source` is recorded on the audit entry beside the
- * actor. `extensions` reaches the command hooks of the action; none of these
+ * offer, so both ignore it. `source` is recorded as the audit entry's
+ * `callerSource`, beside the actor. `extensions` reaches the command hooks of the action; none of these
  * actions is declared hookable (the module's one hookable action is the
  * buyer's `quote_request.create`, issue #1906, which this port does not run),
  * so any key is refused `422 COMMAND_EXTENSION_UNCLAIMED` before anything is

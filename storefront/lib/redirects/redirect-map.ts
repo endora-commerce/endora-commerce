@@ -1,0 +1,99 @@
+import type { CompiledRedirectMap } from '@endora-commerce/contracts/url-redirect-matcher';
+import {
+  PROCESS_READER_DEPS,
+  createChannelCache,
+  type CrawlerPolicyReaderDeps,
+  type KnownRead,
+} from '../seo/crawler-policy';
+import { redirectMapAnswer } from './map-answer';
+
+/**
+ * The middleware's copy of each sales channel's **public** redirect map
+ * (`specs/213-url-redirects/contracts/storefront-map.md` §1; research R-2, R-7).
+ *
+ * One entry per channel on `createChannelCache`'s terms (`lib/seo/crawler-policy.ts`): it never
+ * rejects, concurrent requests share one read, a process that knows nothing waits for its first
+ * read once (within the two-second read limit), a stale copy is refreshed within a small budget and
+ * served meanwhile, and the number of channels held is bounded. Two differences, both from the
+ * contract:
+ *
+ * - **15 s freshness and a conditional GET.** A stale copy is checked with `If-None-Match` and the
+ *   backend's `ETag`, so a check that finds nothing new costs one `304`. A rule saved on the backend
+ *   is in force here within the window plus the compile (SC-002's 60 s).
+ * - **What drops the copy.** Only a `503` with code `MODULE_DISABLED` — and a map of a format
+ *   version this storefront cannot apply — drops it (off means absent). A `404`, a `5xx`, a `503`
+ *   without the code, a timeout or an unreadable body keeps it, so a proxy's outage page does not
+ *   switch every redirect off while it lasts (review item 1). The classification is
+ *   `redirectMapAnswer`, shared with the sitemap's reader.
+ *
+ * Per process and per runtime, in the middleware's module scope: the render runtime holds no copy
+ * (review item 13).
+ */
+
+/** The backend route the map is read from. */
+export const REDIRECT_MAP_PATH = '/api/v1/storefront/url-redirects/map';
+
+/** How long a map is served without asking again (research R-2). */
+export const REDIRECT_MAP_FRESH_FOR_MS = 15_000;
+
+interface HeldMap {
+  readonly map: CompiledRedirectMap;
+  /** The backend's `ETag` for it, sent back as `If-None-Match`; `null` when it sent none. */
+  readonly etag: string | null;
+}
+
+export interface RedirectMapReader {
+  /** `channelCode`'s public map, or `null` when there is none to apply. Never rejects. */
+  read(channelCode: string | undefined): Promise<CompiledRedirectMap | null>;
+  /** How many channels are held. For tests. */
+  size(): number;
+}
+
+async function jsonOrNull(response: Response): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+async function classify(response: Response, known: KnownRead<HeldMap> | null): Promise<KnownRead<HeldMap> | null> {
+  const answer = redirectMapAnswer(response.status, response.status === 304 ? null : await jsonOrNull(response));
+  switch (answer.kind) {
+    case 'map':
+      return { kind: 'value', value: { map: answer.map, etag: response.headers.get('etag') } };
+    case 'unchanged':
+      // Only ever asked conditionally about a map that is known; anything else is unreadable.
+      return known !== null && known.kind === 'value' ? known : null;
+    case 'absent':
+      return { kind: 'none' };
+    case 'unreadable':
+      return null;
+  }
+}
+
+export function createRedirectMapReader(deps: CrawlerPolicyReaderDeps): RedirectMapReader {
+  const cache = createChannelCache<HeldMap>(deps, {
+    path: REDIRECT_MAP_PATH,
+    // Unused: `classify` reads every answer.
+    parse: () => null,
+    freshForMs: REDIRECT_MAP_FRESH_FOR_MS,
+    requestHeaders: (known) =>
+      known !== null && known.kind === 'value' && known.value.etag !== null ? { 'if-none-match': known.value.etag } : {},
+    classify,
+  });
+  return {
+    async read(channelCode) {
+      const read = await cache.read(channelCode);
+      return read.kind === 'value' ? read.value.map : null;
+    },
+    size: () => cache.size(),
+  };
+}
+
+const reader = createRedirectMapReader(PROCESS_READER_DEPS);
+
+/** This process's copy of `channelCode`'s public redirect map, or `null`. Never rejects. */
+export function readRedirectMap(channelCode: string | undefined): Promise<CompiledRedirectMap | null> {
+  return reader.read(channelCode);
+}

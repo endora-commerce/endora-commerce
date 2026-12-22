@@ -72,7 +72,7 @@ async function walk(
 ): Promise<{ nodes: unknown[]; prepared: InvoicePrepared }> {
   const blocks = new Map(type.blocks().map((b) => [b.name, b]));
   const placed = tree.content.filter((n) => blocks.has(n.type));
-  const prepared = await type.prepareRender!(data, { placedBlocks: new Set(placed.map((n) => n.type)), preview: false });
+  const prepared = await type.prepareRender!(data, { placedBlocks: new Set(placed.map((n) => n.type)), preview: false, language: 'pl-PL' });
   const nodes: unknown[] = [];
   for (const node of placed) {
     nodes.push(await blocks.get(node.type)!.render({ props: node.props, data, prepared, language: 'pl-PL', context, interpolate: (t) => t }));
@@ -150,10 +150,10 @@ describe('the Invoice document type — registration', () => {
     expect(type.blocks().at(-1)!.describe!()).toEqual({ label: 'KSeF', fields: { caption: { type: 'text', label: 'Caption' } } });
   });
 
-  it('ships a valid Polish built-in layout and a sample with the English amount in words', () => {
+  it('ships a valid Polish built-in layout and a sample with the English amount in words', async () => {
     const { type } = setup();
     expect(Object.keys(documentTemplateContentSchema.parse(type.defaultContent()).languages)).toEqual(['pl-PL']);
-    expect(type.sampleData('pl-PL').amountLocale).toBe('en');
+    expect((await type.sampleData('pl-PL')).amountLocale).toBe('en');
   });
 });
 

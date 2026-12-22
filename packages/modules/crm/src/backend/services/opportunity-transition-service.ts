@@ -7,7 +7,7 @@ import {
   type OrderStatusActor,
   type PropagationOutcome,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
@@ -21,7 +21,6 @@ import {
   type OpportunityEventSink,
 } from '../events/opportunity-status-events.js';
 import { effectiveOpportunityValue } from '../domain/effective-value.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { loadOpportunity } from './opportunity-access.js';
 import type { QuoteLedGuard } from './quote-led-guard.js';
 import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';

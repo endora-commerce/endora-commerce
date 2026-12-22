@@ -1,5 +1,115 @@
 # @endora-commerce/mod-search
 
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: Storefront search index updates are queued (`specs/202-product-visibility-rules/`). `@endora-commerce/mod-search`: where the composition has a queue connection (`moduleQueueRedis`), every per-product index update — `product.created.v1`, `product.updated.v1`, `product.archived.v1`, `product.deleted.v1`, a `category.updated.v1` subtree, `sales_channels.membership_changed` and `SearchReindexPort.reindexProducts` — marks the product in a Redis sorted set (`search:index_sync:pending`) and returns; the BullMQ queue `search.index_sync` drains it in batches of 500 under a lease, writing each channel index with one add and one delete task per batch. **A search worker process must run** (a process in the worker role): an API-only process with a queue connection marks and never drains, and logs one `warn` at boot with `searchIndexSyncNoWorker: true`. `reindexProducts` now queues and returns once the products are marked. Every full reindex (the admin _Reindex products_ action, the CLI, the `search_reindex` bulk operation, the periodic sweep) and the attribute-settings rewrite take the drain's lease: the admin action waits 30 s then answers `503`, the CLI waits 10 min then exits 1, the bulk operation waits 5 min then fails, the sweep retries in 60 s, the settings rewrite is deferred to the next pass; a reindex that loses the lease part-way stops writing and fails. A document Meilisearch refuses on its own is quarantined in `search:index_sync:poison` and logged with the full Meilisearch error. Requires one standalone Redis ≥ 6.2 database per deployment (no Cluster). New peer dependencies `bullmq` and `ioredis` `^5`. Without a queue connection the index is written at once, as before. `@endora-commerce/contracts`: the event `search.index.products_synced` (`SEARCH_INDEX_PRODUCTS_SYNCED_EVENT`, `SearchIndexProductsSyncedEventSchema`: `channelIds`, `productCount`), announced by the drain for the channels a membership change named once their products are indexed — a hint only. `@endora-commerce/mod-catalog`: on `search.index.products_synced` naming a channel a website rule governs, the storefront revalidation drops the listing and search reads (`catalog:products`) again, so a search answer cached before the index caught up is not kept; an unparsable announcement is logged (bounded to 8 KB and redacted) and counts as every channel; channel ids match whatever their case. The event is dispatched in the draining process, so **the worker process needs `STOREFRONT_BASE_URL` and `REVALIDATE_SECRET`** as the API process does; a process without them logs one `warn` ("search.index.products_synced received but storefront revalidation is not configured in this process") and drops nothing. `STOREFRONT_BASE_URL` must not embed credentials (`https://user:password@…`); the shared secret is `REVALIDATE_SECRET`.
+
+### Patch Changes
+
+- 838c498: `GET /api/v1/catalog/filters` counts the facets of the listing it sits beside. It accepts the listing's own `filter[category]=<slug>` and repeated `filter[attr.<key>]=<value>`, read by the same parser as `GET /api/v1/catalog/products`: the category narrows the counts to its active subtree on the PostgreSQL path (an unknown or inactive category leaves no product facet), and a key that is not filterable is refused `400 FILTER_NOT_ALLOWED`, as the listing refuses it. Each facet is counted under every selected filter except its own — OR within a facet, AND across facets — so an option's count is the number of products that carry it among those matching every other facet's selection: what the listing shows with that option as its facet's only selected value. A selected option that no product carries any more is still returned, with `count: 0`, when it is a value the attribute can take — one of its defined options, or `true` / `false` for a boolean; for an attribute with no option list, at most 50 such values of at most 200 characters are returned. Options are listed by value, numbers in numeric order. The price range does not narrow the counts. A request with none of these parameters is answered as before; a client that already sent one of them, ignored until now, gets narrowed counts, or the `400` for a key that is not filterable.
+
+  `SearchMatchingIdsParams` (`@endora-commerce/contracts`) gains an optional `categorySlug`, and `search`'s `matchingProductIds` applies it, so a search page's ids are the category's. An implementation that ignores it stays correct: `catalog` narrows the ids to the category itself. `matchingProductIds` never applies attribute filters.
+
+  Two differences remain where the search index answers, tracked separately: the index records only a product's direct categories, so with `q` and a category the counts (like the listing) cover the category's direct products only, and with `CATALOG_SEARCH_BACKEND=meilisearch` a category listing without `q` covers direct products while its counts cover the active subtree; and the index's attribute filter matches base attribute values while the counts apply the selection to channel-effective values, so a product with a channel override of a filterable attribute can be counted under a value the listing does not return it for.
+
+- 555c5f6: Describing an error for the search log costs the same however long its strings are: the URL scheme the pattern matches is at most 32 characters, and the string patterns read only the first 8 KB and the 1 KB after it before the string is cut. A 200,000-character message no longer takes most of a minute to log. What a log line holds is unchanged: the same values are redacted, a value straddling the cut is still matched, and `…[truncated N chars]` still counts the characters cut.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

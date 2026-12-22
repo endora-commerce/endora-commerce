@@ -7,16 +7,18 @@ import {
   type BulkImportRowErrorDetail,
   type ImportExportEntity,
   type ImportProfile,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState } from '@endora-commerce/platform/kernel';
-import type { AdapterImportReport, ImportExportAdapter, ImportExportPorts } from './adapter.js';
+import type { AdapterImportReport, AdapterReportRow, ImportExportAdapter, ImportExportPorts } from './adapter.js';
 import { productsAdapter } from './adapters/products.adapter.js';
 import { ProductsFileError } from './adapters/products-csv-grammar.js';
 import { categoriesAdapter } from './adapters/categories.adapter.js';
 import { stockAdapter } from './adapters/stock.adapter.js';
 import { customersAdapter } from './adapters/customers.adapter.js';
 import { ordersAdapter } from './adapters/orders.adapter.js';
+import { urlRedirectsAdapter } from './adapters/url-redirects.adapter.js';
 
 /**
  * ImportExportService — adapter dispatcher.
@@ -53,6 +55,15 @@ export interface ImportReport {
   fieldErrors?: Array<{ rowNumber: number; column: string; code: string }>;
   /** Present when the lists were cut at their cap: how many row and field errors there were in all. */
   truncated?: { errors: number; fieldErrors: number };
+  /**
+   * Spec 213 — URL redirects only: a refused row does not stop the run, so the report says what
+   * happened to each row instead (`errors` stays empty). `rows` lists the refused, skipped, warned,
+   * updated and deleted rows by their spreadsheet row number; `importId` names an applied run.
+   */
+  summary?: AdapterImportReport['summary'];
+  rows?: Array<Omit<AdapterReportRow, 'index'> & { rowNumber: number }>;
+  rowsTruncated?: number;
+  importId?: string;
 }
 
 /** Feature 174 — how a products run is asked for (`POST …/import/products?profileId=&dryRun=`). */
@@ -61,6 +72,11 @@ export interface ImportRunOptions {
   readonly dryRun?: boolean | undefined;
   /** The run's profile, read once (snapshot); answers `404 IMPORT_PROFILE_NOT_FOUND` for an unknown id. */
   readonly loadProfile?: (id: string) => Promise<ImportProfile>;
+  /** Spec 213 — URL redirects only. */
+  readonly flattenChains?: boolean | undefined;
+  readonly fileName?: string | undefined;
+  /** Spec 213 (T081a) — the request's language, for the URL redirects report's sentences. */
+  readonly language?: TranslationLanguage | undefined;
 }
 
 export class ImportExportService {
@@ -73,6 +89,7 @@ export class ImportExportService {
       stockAdapter(ports),
       customersAdapter(ports),
       ordersAdapter(ports),
+      urlRedirectsAdapter(ports),
     ];
   }
 
@@ -144,15 +161,30 @@ export class ImportExportService {
   }
 
   async exportToCsv(entity: string): Promise<string> {
+    return (await this.exportFile(entity)).csv;
+  }
+
+  /**
+   * The export file, and — for an entity that leaves out rows the caller may not see what they
+   * point at (URL redirects, spec 213) — how many it left out; `null` for every other entity.
+   * `query` is the request's query string, which only such an entity reads.
+   */
+  async exportFile(entity: string, query: Readonly<Record<string, unknown>> = {}): Promise<{ csv: string; omittedNotVisible: number | null }> {
     const adapter = this.adapterFor(entity);
     // An adapter whose columns depend on the data (feature 163 — one scoped-status
     // column per sales channel and language) answers the whole table.
     if (adapter.exportTable) {
-      const table = await adapter.exportTable();
-      return serializeCsv([table.header, ...table.rows], { neutralise: adapter.guardsOwnCells !== true });
+      const table = await adapter.exportTable(query);
+      return {
+        csv: serializeCsv([table.header, ...table.rows], { neutralise: adapter.guardsOwnCells !== true }),
+        omittedNotVisible: table.omittedNotVisible ?? null,
+      };
     }
     const rows = await adapter.exportRows();
-    return serializeCsv([Array.from(adapter.exportHeader), ...rows], { neutralise: adapter.guardsOwnCells !== true });
+    return {
+      csv: serializeCsv([Array.from(adapter.exportHeader), ...rows], { neutralise: adapter.guardsOwnCells !== true }),
+      omittedNotVisible: null,
+    };
   }
 
   /**
@@ -229,6 +261,9 @@ export class ImportExportService {
         ...(profile ? { profile } : {}),
         dryRun: options.dryRun === true,
         header: rawHeader,
+        ...(options.flattenChains === true ? { flattenChains: true } : {}),
+        ...(options.fileName !== undefined ? { fileName: options.fileName } : {}),
+        ...(options.language !== undefined ? { language: options.language } : {}),
       });
     } catch (err) {
       if (err instanceof ProductsFileError) {
@@ -247,6 +282,12 @@ export class ImportExportService {
       ...(report.cellCounts ? { cellCounts: report.cellCounts } : {}),
       ...(report.warnings ? { warnings: report.warnings } : {}),
       ...(report.truncated ? { truncated: report.truncated } : {}),
+      ...(report.summary ? { summary: report.summary } : {}),
+      ...(report.rows
+        ? { rows: report.rows.map(({ index, ...row }) => ({ rowNumber: index + 2, ...row })) }
+        : {}),
+      ...(report.rowsTruncated !== undefined ? { rowsTruncated: report.rowsTruncated } : {}),
+      ...(report.importId !== undefined ? { importId: report.importId } : {}),
       ...(report.fieldErrors
         ? {
             fieldErrors: report.fieldErrors.map((error) => ({

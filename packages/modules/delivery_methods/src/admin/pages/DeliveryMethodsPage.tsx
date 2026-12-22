@@ -5,14 +5,17 @@ import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, 
 import {
   CurrencyPicker,
   ListPage,
+  LocalizedTextFields,
   MethodSalesChannelsCell,
   MethodSalesChannelsField,
   ModalDialog,
   RowActionMenu,
   RowActionMenuItem,
   RowActionMenuSeparator,
+  localizedTextToSave,
   salesChannelIdsToSubmit,
   useConfirmDialog,
+  useContentLanguageOffer,
   useRemovalFocus,
   useSalesChannelOptions,
   type ListPageLoad,
@@ -177,15 +180,12 @@ export function DeliveryMethodsPage(): ReactNode {
   /** Throws on a refused save, so the dialog stays open and says why. */
   const handleUpsert = useCallback(
     async (input: UpsertFormValue): Promise<void> => {
-      const name: Record<string, string> = {};
-      if (input.nameEn) name['en-US'] = input.nameEn;
-      if (input.namePl) name['pl-PL'] = input.namePl;
       await deliveryMethodsClient.upsert(input.code, {
         code: input.code,
         // Always sent: the API's default for a missing adapter is the code,
         // which is how a method nobody can ship came to be saved silently.
         adapter: input.adapter,
-        name,
+        name: localizedTextToSave(input.name),
         cost: input.cost,
         currency: input.currency,
         status: input.status,
@@ -437,8 +437,8 @@ function AdapterCell({ method }: { method: AdminDeliveryMethod }): ReactNode {
 interface UpsertFormValue {
   code: string;
   adapter: string;
-  nameEn: string;
-  namePl: string;
+  /** Every language the form holds — the stored ones it does not draw included (#2600). */
+  name: Record<string, string>;
   cost: number;
   currency: string;
   status: 'active' | 'inactive';
@@ -501,8 +501,8 @@ function UpsertDialog({
   const keepsCurrentOption =
     editing !== null && !adapters.some((a) => a.key === editing.adapter);
   const adapterHintId = 'dadapter-hint';
-  const [nameEn, setNameEn] = useState(editing?.name['en-US'] ?? '');
-  const [namePl, setNamePl] = useState(editing?.name['pl-PL'] ?? '');
+  const [name, setName] = useState<Record<string, string>>(() => ({ ...(editing?.name ?? {}) }));
+  const nameOffer = useContentLanguageOffer(Object.keys(editing?.name ?? {}));
   const [cost, setCost] = useState(editing ? String(editing.cost.amount) : '0');
   const [currency, setCurrency] = useState(editing?.cost.currency ?? 'PLN');
   const [status, setStatus] = useState<'active' | 'inactive'>(editing?.status ?? 'active');
@@ -530,8 +530,7 @@ function UpsertDialog({
       await onSubmit({
         code,
         adapter,
-        nameEn,
-        namePl,
+        name,
         cost: Number(cost),
         currency,
         status,
@@ -658,13 +657,14 @@ function UpsertDialog({
               ) : null}
             </div>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="dnameen">{t('legacyMethods.fields.nameEn')}</Label>
-            <Input id="dnameen" value={nameEn} onChange={(e): void => setNameEn(e.target.value)} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="dnamepl">{t('legacyMethods.fields.namePl')}</Label>
-            <Input id="dnamepl" value={namePl} onChange={(e): void => setNamePl(e.target.value)} />
+          <div className="md:col-span-2">
+            <LocalizedTextFields
+              idBase="dname"
+              offer={nameOffer}
+              values={name}
+              onChange={(language, value): void => setName((previous) => ({ ...previous, [language]: value }))}
+              fieldLabel={(language): string => t('localizedTextFields.nameIn', { language })}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="dcost">{t('legacyMethods.fields.cost')}</Label>

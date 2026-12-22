@@ -242,7 +242,11 @@ export const manifest = defineModuleManifest({
   // Feature 169 (research R-6): `email` owns `emailMailer`, the transport the contact form
   // sends through, and `_i18n` owns `adminI18nService`, which writes that e-mail in the
   // channel's language. Both are non-deactivatable, so neither edge costs the operator a switch.
-  dependencies: ['assets_library', 'languages', 'sales_channels', 'auth', 'settings', 'email', '_i18n'],
+  // `specs/213-url-redirects/` T159: `admin_roles` owns `permissionService`, which the `cms_page`
+  // address source asks whether an administrator holds `cms.read` before it names a page or
+  // answers it visible. `admin_roles` is non-deactivatable and depends on nothing, so the edge
+  // closes no cycle and costs no operator a switch.
+  dependencies: ['assets_library', 'languages', 'sales_channels', 'auth', 'settings', 'email', '_i18n', 'admin_roles'],
   nonBindingDependencies: [
     {
       moduleId: 'credentials',
@@ -256,6 +260,16 @@ export const manifest = defineModuleManifest({
         '`unavailable` / `409 CMS_TRANSLATION_UNAVAILABLE` when it is not. Not `dependencies`: ' +
         'the function is optional and off by default, and the edge would make `credentials` ' +
         'a module the operator could not switch off while the CMS is on.',
+    },
+    {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `cms_page` address source ' +
+        'that URL redirects resolves entity targets through, built over the page paths. Nothing ' +
+        'is read back: the registry enumerates only sources whose module is effectively present. ' +
+        'Not `dependencies`: either module may be switched off without the other.',
     },
   ],
   /**
@@ -347,12 +361,16 @@ export const manifest = defineModuleManifest({
   settings,
   permissions: [
     { code: 'cms.read', label: 'View CMS content' },
-    { code: 'cms.write', label: 'Edit CMS content' },
+    // Issue #177 (advisory, D-175) — the page builder's image, video and file
+    // fields and the page's sharing image choose from the assets library.
+    // Issue #2722 — the editor's breadcrumb parent picker lists CMS pages.
+    { code: 'cms.write', label: 'Edit CMS content', requires: ['assets.read', 'cms.read'] },
     { code: CMS_TRANSLATE_PERMISSION, label: 'Translate Page Builder content with AI' },
     // Feature 163 — the brand tokens are every page at once, so saving them is
     // its own decision; reading them stays `cms.read` (the canvas is styled with
     // them). `PUT /api/v1/admin/cms/brand-tokens`.
-    { code: 'cms.brand', label: 'Edit brand settings', requires: ['cms.read'] },
+    // Issue #177 — the logo and font fields choose from the assets library.
+    { code: 'cms.brand', label: 'Edit brand settings', requires: ['cms.read', 'assets.read'] },
   ],
   actions: [
     {

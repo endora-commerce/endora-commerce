@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import { TaskHistoryService, withStoredValues } from './task-history-service.js';
+import { showsReminder, TaskHistoryService, withStoredValues } from './task-history-service.js';
 
 /**
  * Issue #470 (D-288) — a Task's audit entry names what changed and points at
@@ -20,7 +20,7 @@ interface StoredRow {
 }
 
 function build(
-  entries: Array<{ before: unknown; after: unknown }>,
+  entries: Array<{ before: unknown; after: unknown; action?: string }>,
   stored: StoredRow[] = [],
   canSeeContext = true,
   mayReadCustomFields = true,
@@ -38,7 +38,7 @@ function build(
         entries.map((entry, index) => ({
           id: `entry-${index}`,
           actedAt: new Date(Date.UTC(2026, 10, 10, 12) - index * 1000),
-          action: 'tasks.task.update',
+          action: entry.action ?? 'tasks.task.update',
           actorAdminUserId: null,
           stateBefore: entry.before,
           stateAfter: entry.after,
@@ -47,7 +47,8 @@ function build(
     adminUsers: { findByIds: async () => [] } as never,
     mayReadCustomFields: async () => mayReadCustomFields,
   } as never);
-  const list = () => withSystemScopeActingFor(ADMIN, 'test: task history', () => service.list(TASK, { limit: 50 }));
+  const list = (limit = 50, cursor?: string) =>
+    withSystemScopeActingFor(ADMIN, 'test: task history', () => service.list(TASK, { limit, ...(cursor ? { cursor } : {}) }));
   return { list, execute };
 }
 
@@ -129,5 +130,119 @@ describe('TaskHistoryService — custom fields need custom_fields:read', () => {
   it('still hides the names when no row is found', async () => {
     const page = await build([{ before: null, after: { changedCustomFields: ['risk'] } }], [], true, false).list();
     expect(page.data[0]?.after).toEqual({});
+  });
+});
+
+/**
+ * Issue #1989 — a removal's after-state may carry write notes (a port caller's
+ * `source`) and no field of the removed reminder (`specs/conventions/audit-state.md`
+ * §8). Who set the reminder and whom it names are read from the side that
+ * carries them, not from whichever side is not null.
+ */
+describe('showsReminder — reads the side that names the reminder (#1989)', () => {
+  const READER = '00000000-0000-4000-8000-0000000019a1';
+  const removed = {
+    reminderId: '00000000-0000-4000-8000-0000000019b1',
+    mode: 'absolute',
+    recipientIds: [READER],
+    createdById: READER,
+  };
+
+  it('shows a removal its setter reads, when the after-state carries only the caller’s source', () => {
+    expect(
+      showsReminder({ action: 'tasks.reminder.remove', stateBefore: removed, stateAfter: { source: 'x' } }, READER),
+    ).toBe(true);
+  });
+
+  it('shows a removal to a recipient, when the after-state carries only the caller’s source', () => {
+    expect(
+      showsReminder(
+        { action: 'tasks.reminder.remove', stateBefore: { ...removed, createdById: ADMIN }, stateAfter: { source: 'x' } },
+        READER,
+      ),
+    ).toBe(true);
+  });
+
+  it('still hides a removal from a reader it does not name', () => {
+    expect(
+      showsReminder({ action: 'tasks.reminder.remove', stateBefore: removed, stateAfter: { source: 'x' } }, ADMIN),
+    ).toBe(false);
+  });
+
+  it('reads an addition from its after-state, its setter being the actor', () => {
+    expect(
+      showsReminder(
+        { action: 'tasks.reminder.add', actorAdminUserId: READER, stateBefore: null, stateAfter: { recipientIds: [] } },
+        READER,
+      ),
+    ).toBe(true);
+  });
+});
+
+/**
+ * Issue #2535 — a relative reminder moved with the due date is recorded as its
+ * own `tasks.reminder.moved_with_due` entry, naming its setter and recipients,
+ * so the reminder filter shows it to them alone. Entries the time-zone pass
+ * wrote before carry `remindersMoved`, a count of reminders nobody may be
+ * credited with seeing: the history serves them without it, and leaves out an
+ * entry that recorded nothing else (O-4: the stored rows stay as they are).
+ */
+describe('reminders moved with the due date (#2535)', () => {
+  const SETTER = '00000000-0000-4000-8000-0000000025a1';
+  const NAMED = '00000000-0000-4000-8000-0000000025a2';
+  const moved = {
+    action: 'tasks.reminder.moved_with_due',
+    stateBefore: {
+      reminderId: '00000000-0000-4000-8000-0000000025b1',
+      mode: 'relative',
+      offsetMinutes: 60,
+      remindAt: '2032-03-10T09:00:00.000Z',
+      recipientIds: [NAMED],
+      createdById: SETTER,
+    },
+    stateAfter: {
+      reminderId: '00000000-0000-4000-8000-0000000025b1',
+      mode: 'relative',
+      offsetMinutes: 60,
+      remindAt: '2032-03-11T09:00:00.000Z',
+      recipientIds: [NAMED],
+      createdById: SETTER,
+      reason: 'due_changed',
+    },
+  };
+
+  it('shows a moved reminder to whoever set it and to those it names, and to nobody else', () => {
+    expect(showsReminder(moved, SETTER)).toBe(true);
+    expect(showsReminder(moved, NAMED)).toBe(true);
+    expect(showsReminder(moved, ADMIN)).toBe(false);
+    expect(showsReminder(moved, null)).toBe(false);
+  });
+
+  it('serves a stored time-zone entry without its count of moved reminders', async () => {
+    const { list } = build([
+      { before: { dueOn: '2032-03-13' }, after: { dueOn: '2032-03-12', remindersMoved: 2, reason: 'time_zone_changed' } },
+    ]);
+    const page = await list();
+    expect(page.data).toHaveLength(1);
+    expect(page.data[0]).toMatchObject({ before: { dueOn: '2032-03-13' } });
+    expect(page.data[0]?.after).toEqual({ dueOn: '2032-03-12', reason: 'time_zone_changed' });
+  });
+
+  it('leaves out a stored time-zone entry that recorded only moved reminders, and pages over what it shows', async () => {
+    const entries = [
+      { action: 'tasks.task.update', before: { dueOn: '2032-03-12' }, after: { dueOn: '2032-03-12', remindersMoved: 1, reason: 'time_zone_changed' } },
+      { action: 'tasks.task.update', before: { dueOn: '2032-03-13' }, after: { dueOn: '2032-03-12', remindersMoved: 0, reason: 'time_zone_changed' } },
+      { action: 'tasks.task.create', before: null, after: { number: 'TASK-1' } },
+    ];
+    const all = await build(entries).list();
+    expect(all.data.map((entry) => entry.id)).toEqual(['entry-1', 'entry-2']);
+    expect(JSON.stringify(all.data)).not.toContain('remindersMoved');
+
+    const first = await build(entries).list(1);
+    expect(first.data.map((entry) => entry.id)).toEqual(['entry-1']);
+    expect(first.pagination.hasMore).toBe(true);
+    const second = await build(entries).list(1, first.pagination.cursor ?? undefined);
+    expect(second.data.map((entry) => entry.id)).toEqual(['entry-2']);
+    expect(second.pagination.hasMore).toBe(false);
   });
 });

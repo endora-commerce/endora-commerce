@@ -47,6 +47,7 @@ import { Migration20261209T120000AdminActionsWhenSetting } from '@endora-commerc
 // ── admin_notifications ─────────────────────────────────────────────────────
 import { Migration20260611T140350AdminNotificationsInit } from '@endora-commerce/mod-admin-notifications/migrations';
 import { Migration20261007T194748AdminNotificationsMessageKeys } from '@endora-commerce/mod-admin-notifications/migrations';
+import { Migration20261214T142419AdminNotificationsSourceModule } from '@endora-commerce/mod-admin-notifications/migrations';
 
 // ── admin_users ─────────────────────────────────────────────────────────────
 import { Migration20260425T053028AdminUsersInit } from '@endora-commerce/mod-admin-users/migrations';
@@ -179,6 +180,7 @@ import { Migration20261110T140633CoreSchemaExtensionsLedger } from '@endora-comm
 import { Migration20261112T124348CoreCommandOutbox } from '@endora-commerce/platform/migrations';
 import { Migration20261125T082017CoreRecordMerges } from '@endora-commerce/platform/migrations';
 import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-commerce/platform/migrations';
+import { Migration20261217T194428CoreAuditCallerSource } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -344,6 +346,7 @@ import { Migration20261108T000543OrdersCompletedAt } from '@endora-commerce/mod-
 import { Migration20261108T073238OrdersChargeLines } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261110T143322OrdersOrderExternalReferences } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261118T162646OrdersPayerOnOrder } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261217T180424OrdersChildForeignKeys } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -481,6 +484,11 @@ import { Migration20261108T125405ReturnsCaseChargeRefunds } from '@endora-commer
 import { Migration20261113T145001ReturnsAuthorizerStatusNotifications } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261113T155433ReturnsOffPlatformComplaints } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261116T104415ReturnsGuestComplaints } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261217T180428ReturnsChildForeignKeys } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261218T200247ReturnsLineForeignKeys } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261221T093810ReturnsCaseDeliveryRefused } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -498,6 +506,9 @@ import { Migration20260819T171006ShipmentsStatusPendingManual } from '@endora-co
 import { Migration20260426T135443ShoppingListsInit } from '@endora-commerce/mod-shopping-lists/migrations';
 import { Migration20260611T140418ShoppingListsDefault } from '@endora-commerce/mod-shopping-lists/migrations';
 
+// ── staff_announcements ─────────────────────────────────────────────────────
+import { Migration20261214T144650StaffAnnouncementsInit } from '@endora-commerce/mod-staff-announcements/migrations';
+
 // ── tasks ───────────────────────────────────────────────────────────────────
 import { Migration20261026T133731TasksInit } from '@endora-commerce/mod-tasks/migrations';
 import { Migration20261028T140002TasksTaskManagement } from '@endora-commerce/mod-tasks/migrations';
@@ -511,6 +522,10 @@ import { Migration20260912T094654TaxesSalesChannelTaxes } from '@endora-commerce
 import { Migration20260629T113442TransactionalEmailsInit } from '@endora-commerce/mod-transactional-emails/migrations';
 import { Migration20260801T111001TransactionalEmailsEmailDefaultsReseed } from '@endora-commerce/mod-transactional-emails/migrations';
 import { Migration20260903T101748TransactionalEmailsNamespaceBlockNames } from '@endora-commerce/mod-transactional-emails/migrations';
+
+// ── url_redirects ───────────────────────────────────────────────────────────
+import { Migration20261217T160245UrlRedirectsInit } from '@endora-commerce/mod-url-redirects/migrations';
+import { Migration20261220T080011UrlRedirectsOperations } from '@endora-commerce/mod-url-redirects/migrations';
 
 // ── webhooks ────────────────────────────────────────────────────────────────
 import { Migration20260425T091359WebhooksUs7Init } from '@endora-commerce/mod-webhooks/migrations';
@@ -539,6 +554,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── admin_notifications ─────────────────────────────────────────────────────
   migration('admin_notifications', Migration20260611T140350AdminNotificationsInit),
   migration('admin_notifications', Migration20261007T194748AdminNotificationsMessageKeys),
+  migration('admin_notifications', Migration20261214T142419AdminNotificationsSourceModule),
 
   // ── admin_users ─────────────────────────────────────────────────────────────
   migration('admin_users', Migration20260425T053028AdminUsersInit),
@@ -671,6 +687,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261112T124348CoreCommandOutbox),
   migration('core', Migration20261125T082017CoreRecordMerges),
   migration('core', Migration20261210T155304CoreSettingsReferenceSource),
+  migration('core', Migration20261217T194428CoreAuditCallerSource),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),
@@ -836,6 +853,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261108T073238OrdersChargeLines),
   migration('orders', Migration20261110T143322OrdersOrderExternalReferences),
   migration('orders', Migration20261118T162646OrdersPayerOnOrder),
+  migration('orders', Migration20261217T180424OrdersChildForeignKeys),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),
@@ -973,6 +991,11 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261113T145001ReturnsAuthorizerStatusNotifications),
   migration('returns', Migration20261113T155433ReturnsOffPlatformComplaints),
   migration('returns', Migration20261116T104415ReturnsGuestComplaints),
+  migration('returns', Migration20261217T180428ReturnsChildForeignKeys),
+  migration('returns', Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys),
+  migration('returns', Migration20261218T200247ReturnsLineForeignKeys),
+  migration('returns', Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting),
+  migration('returns', Migration20261221T093810ReturnsCaseDeliveryRefused),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),
@@ -990,6 +1013,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('shopping_lists', Migration20260426T135443ShoppingListsInit),
   migration('shopping_lists', Migration20260611T140418ShoppingListsDefault),
 
+  // ── staff_announcements ─────────────────────────────────────────────────────
+  migration('staff_announcements', Migration20261214T144650StaffAnnouncementsInit),
+
   // ── tasks ───────────────────────────────────────────────────────────────────
   migration('tasks', Migration20261026T133731TasksInit),
   migration('tasks', Migration20261028T140002TasksTaskManagement),
@@ -1003,6 +1029,10 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('transactional_emails', Migration20260629T113442TransactionalEmailsInit),
   migration('transactional_emails', Migration20260801T111001TransactionalEmailsEmailDefaultsReseed),
   migration('transactional_emails', Migration20260903T101748TransactionalEmailsNamespaceBlockNames),
+
+  // ── url_redirects ───────────────────────────────────────────────────────────
+  migration('url_redirects', Migration20261217T160245UrlRedirectsInit),
+  migration('url_redirects', Migration20261220T080011UrlRedirectsOperations),
 
   // ── webhooks ────────────────────────────────────────────────────────────────
   migration('webhooks', Migration20260425T091359WebhooksUs7Init),

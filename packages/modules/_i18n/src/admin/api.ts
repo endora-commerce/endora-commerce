@@ -21,8 +21,7 @@ import type {
   TranslationSummaryResponseSchema,
   TranslationSurface,
 } from '@endora-commerce/contracts';
-import { apiClient } from '@endora-commerce/admin-kit/lib';
-import { adminLanguageToLocale } from '@endora-commerce/admin-kit/components';
+import { apiClient, type useAdminName } from '@endora-commerce/admin-kit/lib';
 import { buildListQuery, type ListQueryState } from './lib/editor-model.js';
 
 const BASE = '/api/v1/admin/i18n';
@@ -103,19 +102,14 @@ export async function listTranslationScopeChannels(): Promise<TranslationScopeCh
 
 /**
  * Every sales channel's name in the admin language, by id — for the editor's
- * title and for the channel an orphan belongs to. The picker's own rule: the
- * admin locale, then `en-US`, then any name, then the code. Inactive channels
- * are included; a deleted one is simply absent.
+ * title and for the channel an orphan belongs to. The picker's own rule,
+ * `adminName` being the kit's `useAdminName()` (#2597): the admin language,
+ * any enabled one, then English, then any name, then the code. Inactive
+ * channels are included; a deleted one is simply absent.
  */
-export async function listSalesChannelNames(language: string): Promise<Map<string, string>> {
+export async function listSalesChannelNames(adminName: ReturnType<typeof useAdminName>): Promise<Map<string, string>> {
   const channels = await listTranslationScopeChannels();
-  const locale = adminLanguageToLocale(language);
-  return new Map(
-    channels.map((channel) => [
-      channel.id,
-      channel.name[locale] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code,
-    ]),
-  );
+  return new Map(channels.map((channel) => [channel.id, adminName(channel.name, channel.code)]));
 }
 
 /**

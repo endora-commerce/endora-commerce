@@ -1,7 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  SUPPORTED_LANGUAGES,
   type CreateOrganizationRoleRequest,
   type CustomerAccountReadPort,
   type CustomerAccountRoleCommandPort,
@@ -18,6 +17,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { enabledTranslationLanguages } from '@endora-commerce/platform/kernel';
 import { makeCreateOrganizationRoleCommand } from '../commands/organization-role-create.command.js';
 import { makeDeleteOrganizationRoleCommand } from '../commands/organization-role-delete.command.js';
 import { makeUpdateOrganizationRoleCommand } from '../commands/organization-role-update.command.js';
@@ -254,10 +254,13 @@ export class OrganizationRoleService {
     return translatedOr(this.deps.translate, moduleId, key, fallback, language);
   }
 
-  /** The predefined labels in every shipped language — names a custom role may not take (R-29). */
+  /**
+   * The predefined labels in every enabled translation language — names a custom role may not
+   * take (R-29; issue #2605: every language enabled on the Languages screen, not only en/pl).
+   */
   private async reservedNames(): Promise<string[]> {
     const names = new Set<string>(Object.values(PREDEFINED_FALLBACK_NAMES));
-    for (const language of SUPPORTED_LANGUAGES) {
+    for (const language of enabledTranslationLanguages()) {
       for (const kind of ['administrator', 'member'] as const) {
         names.add(await this.roleName({ kind, name: null }, language));
       }

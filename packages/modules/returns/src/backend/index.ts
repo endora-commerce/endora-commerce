@@ -5,7 +5,6 @@ import { z } from 'zod';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   RETURN_CASE_CREATED_EVENT,
-  supportedLanguageOf,
   type CustomerAccountAnonymizedEventV1,
 } from '@endora-commerce/contracts';
 import { RETURNS_ERASE_PERSONAL_DATA_ACTION, ReturnErasureService } from './services/return-erasure-service.js';
@@ -26,6 +25,7 @@ import type {
   TransactionalEmailStatePort,
   CorrectiveInvoicePort,
   CreditTopupPort,
+  InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
   EmailMailerPort,
@@ -35,6 +35,7 @@ import type {
   OrganizationPermissionPort,
   PaymentRefundPort,
   PermissionReadPort,
+  ReturnCaseCommandPort,
   ReturnRefundReadPort,
   SettingWriteValidatorRegistryPort,
   TransactionalEmailSender,
@@ -47,12 +48,15 @@ import {
   effectiveState,
   lazyPort,
   deferRequireAdmin,
+  messageLanguageOf,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
-import { createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
+import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
+import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
+import { createAwaitingFirstInvoiceReader, createFirstInvoiceIssuedReader, createFirstInvoiceReader } from './services/order-invoiced.js';
 import {
   createChannelLanguageResolver,
   createCustomerEmailResolver,
@@ -307,6 +311,22 @@ export function registerModule(ctx: ModuleContext): void {
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
           creditTopup: lazyPort<CreditTopupPort>(ctx, 'creditTopupPort'),
+          // Issue #2754 — whether the order still waits for its first VAT invoice,
+          // through `invoices`' published reader; asked only while that owner is present.
+          awaitingFirstInvoice: createAwaitingFirstInvoiceReader({
+            isPresent: () => effectiveState.isPresent('invoices'),
+            invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
+          }),
+          // Issue #2787 (coordinator's ruling) — whether the platform issued the
+          // first VAT invoice, for a refused parcel's mandatory correction; asked
+          // only while `invoices` is present.
+          firstInvoiceIssued: createFirstInvoiceIssuedReader({
+            isPresent: () => effectiveState.isPresent('invoices'),
+            invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
+          }),
+          // Issue #2787 — when the first VAT invoice was issued, for the operator's
+          // correction; read only where `invoices` is asked to correct anything.
+          firstInvoice: createFirstInvoiceReader({ invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') }),
           notifier,
           // `specs/180-off-platform-complaints/` research R-2: filing, a notifying
           // comment and a transition into a marked status each enqueue a job.
@@ -327,12 +347,13 @@ export function registerModule(ctx: ModuleContext): void {
             erasure: cradle().returnsGuestDataErasure,
           },
           // The CSV export's wording, from this module's own bundle in the
-          // request's language (`_i18n`, non-deactivatable).
+          // request's language, any enabled one (`_i18n`, non-deactivatable;
+          // issue #2557).
           translate: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
               'returns',
               key,
-              supportedLanguageOf(language),
+              messageLanguageOf(language),
             ),
         });
       })
@@ -385,12 +406,13 @@ export function registerModule(ctx: ModuleContext): void {
             tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
           }),
           guestLinks: returnsGuestLinks,
-          // 181 FR-050 — "{name} (guest)" in the e-mail's language.
+          // 181 FR-050 — "{name} (guest)" in the e-mail's language, any enabled
+          // one (issue #2605); a language that is not enabled reads English.
           translate: (key, language, params) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
               'returns',
               key,
-              supportedLanguageOf(language),
+              messageLanguageOf(language),
               params,
             ),
           // Issue #2457 — the kind label in any enabled language; `messages.ts`
@@ -558,7 +580,48 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<ReturnRefundReadPort>(
     'returnRefundReadPort',
-    ctx.asFunction(({ emFactory }: ReturnsCradle) => new ReturnRefundReadService(emFactory)).singleton(),
+    ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new ReturnRefundReadService(
+            emFactory,
+            // Issue #2787 — a legacy outcome waits for the first VAT invoice while
+            // there is none; asked only while `invoices` is present.
+            createAwaitingFirstInvoiceReader({
+              isPresent: () => effectiveState.isPresent('invoices'),
+              invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
+            }),
+          ),
+      )
+      .singleton(),
+  );
+
+  /**
+   * Issue #2754 — the return case aggregate's write port: the corrections the
+   * order's complaints wait for, issued straight after the order's first VAT
+   * invoice by `invoices`, which calls it inside the order's returns lock.
+   */
+  ctx.di.providePort<ReturnCaseCommandPort>(
+    'returnCaseCommandPort',
+    ctx
+      .asFunction(
+        ({ emFactory, commandBus }: ReturnsCradle) =>
+          new ReturnCorrectiveInvoiceService({
+            emFactory,
+            commandBus,
+            correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
+            // The days a correction names are calendar days in the shop's
+            // `returns.time_zone`, as the settlement names them.
+            resolveTimeZone: createReturnsTimeZoneResolver(
+              lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort'),
+            ),
+            // Issue #2787 — the ordered quantities and the line ceiling's facts,
+            // and when the first VAT invoice was issued.
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            firstInvoice: createFirstInvoiceReader({ invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') }),
+          }),
+      )
+      .singleton(),
   );
 
   /**

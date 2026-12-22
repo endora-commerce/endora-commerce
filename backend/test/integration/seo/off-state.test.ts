@@ -82,6 +82,14 @@ describe('seo off-state (Constitution XVII)', () => {
         // what makes it serve the system-generated rules alone; any other
         // failure would make it answer `503` or keep an earlier text.
         { url: '/api/v1/storefront/seo/crawler-files', headers: channel },
+        // Issue #2688 — a category's or CMS page's overrides. `MODULE_DISABLED`
+        // is what makes the storefront render the page head it derives itself,
+        // exactly as before overrides existed. While on, an id naming nothing
+        // answers `404`, which is not the module's absence.
+        {
+          url: '/api/v1/storefront/seo/meta/category/00000000-0000-4000-8000-000000000000?language=en-US',
+          headers: channel,
+        },
         // The preview beside *Custom robots.txt instructions* on the Settings
         // screen (`specs/144-seo-search-engine-robots/`, FR-034, FR-038). The
         // row it sits on stays visible and read-only while the module is off;

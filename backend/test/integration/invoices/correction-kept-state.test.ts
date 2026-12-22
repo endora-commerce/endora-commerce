@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compareDecimals, moneyDifference, moneySum, roundHalfUp } from '@endora-commerce/contracts';
+import type { CorrectiveInvoicePort } from '@endora-commerce/contracts';
 import { CreditLimit, Invoice, InvoiceLine, Order, OrderItem, Refund, ReturnCase } from '../../helpers/package-entities.js';
 import type { InvoiceRow } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
@@ -21,8 +22,9 @@ type Rows = Map<string, { net: string; vat: string; gross: string }>;
 /**
  * Issue #873 — a correction is anchored on what the invoice keeps. An order
  * invoiced first and then returned (corrections) ends with the same per-rate
- * figures, to the cent, as the same order returned first and then invoiced (a
- * kept-lines invoice, #435), and both equal what is left paid.
+ * figures, to the cent, as the same order returned first and then invoiced
+ * (since #2787 a full-value invoice and the corrections issued straight after
+ * it; a kept-lines invoice, #435, before), and both equal what is left paid.
  *
  * Issue #885 — a complaint settled with money after invoicing is a price
  * reduction: the correction credits the approved amount at the line's rate,
@@ -141,6 +143,8 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       kind?: 'return' | 'complaint';
       resolutionType?: 'refund' | 'credit' | 'replacement' | 'repair';
       amounts?: number[];
+      /** `false` settles without a correction (the settlement's own switch). */
+      createCorrectiveInvoice?: boolean;
     } = {},
   ): Promise<{ caseId: string; rmaNumber: string; correctiveInvoiceId: string | null }> {
     const reasonId = await anyReasonId(h.em());
@@ -175,6 +179,7 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
           approvedRefundAmount: movesMoney ? (opts.amounts?.[i] ?? it.defaultRefundAmount) : 0,
         })),
         ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
+        ...(opts.createCorrectiveInvoice === false ? { createCorrectiveInvoice: false } : {}),
       },
     });
     expect(settled.statusCode, settled.body).toBe(200);
@@ -261,16 +266,18 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
         const cases = s.cases(x.items);
         for (const [k, lines] of cases.entries()) {
           await settleCase(x.orderId, lines);
-          // Y: the same first k + 1 returns, then invoiced — the invoice lists the kept lines.
+          // Y: the same first k + 1 returns, then invoiced — the invoice at full
+          // value, and the corrections issued straight after it (#2787).
           const y = await s.seed();
           for (const earlier of s.cases(y.items).slice(0, k + 1)) await settleCase(y.orderId, earlier);
-          const yInvoice = await issueInvoice(y.orderId);
+          await issueInvoice(y.orderId);
+          const yKept = await keptRows(y.orderId);
 
           const xKept = await keptRows(x.orderId);
-          expect(xKept.rows, `after case ${k + 1}`).toEqual(rowsOf(yInvoice));
-          expect(xKept.gross).toBe(roundHalfUp(yInvoice.total));
+          expect(xKept.rows, `after case ${k + 1}`).toEqual(yKept.rows);
+          expect(xKept.gross).toBe(yKept.gross);
           expect(await leftPaid(x.orderId, x.total)).toBe(xKept.gross);
-          expect(await leftPaid(y.orderId, y.total)).toBe(roundHalfUp(yInvoice.total));
+          expect(await leftPaid(y.orderId, y.total)).toBe(yKept.gross);
         }
       });
     }
@@ -297,9 +304,18 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       const correction = await h.em().fork().findOneOrFail(Invoice, { id: correctiveInvoiceId! });
       expect(correction.vatSummary).toEqual([{ taxRate: '0.2300', netTotal: '5.00', vatAmount: '1.15', grossTotal: '6.15' }]);
       const lines = await correctionLines(correction.id);
+      // Issue #2754 — the reason names the date the reduction was agreed: the calendar day the
+      // complaint was settled in the shop's `returns.time_zone` (the default, Europe/Warsaw).
+      const settledCase = await withSystemScope('test: read the case', () => h.em().fork().findOneOrFail(ReturnCase, { id: caseId }));
+      const agreedOn = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Warsaw',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(settledCase.resolvedAt as Date);
       expect(lines.map((l) => [l.name, l.quantity, l.unitNetPrice, l.taxRate, l.netValue, l.grossValue])).toEqual([
         // Named in the invoice's language (owner answer N5).
-        [`Obniżka ceny (reklamacja ${rmaNumber}): Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],
+        [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${agreedOn}): Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],
       ]);
       const refund = await withSystemScope('test: read the refund', () => h.em().fork().findOneOrFail(Refund, { returnCaseId: caseId }));
       expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', correction.id]);
@@ -378,6 +394,186 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       await settleCase(x.orderId, [{ orderItemId: x.items[0]!, quantity: 1 }], { kind: 'complaint', resolutionType: 'replacement' });
       await settleCase(x.orderId, [{ orderItemId: x.items[0]!, quantity: 1 }], { kind: 'complaint', resolutionType: 'repair' });
       expect(await h.em().fork().find(Invoice, { originalInvoiceId: invoice.id, kind: 'correction' })).toHaveLength(0);
+    });
+  });
+
+  /**
+   * Issue #1365 (`specs/pricing/worked-examples.md` §10.22) — a return approved
+   * below its default after invoicing carries the line's whole default
+   * discount back, so the invoice less its corrections splits the VAT as an
+   * invoice issued after the same cases does: what was withheld stays at the
+   * goods' rate and carries no discount (issue #854).
+   */
+  describe('a reduced return after invoicing carries its whole discount back (#1365)', () => {
+    type Lines = (items: string[]) => Array<{ orderItemId: string; quantity: number }>;
+    type Step = { lines: Lines; opts?: Parameters<typeof settleCase>[2] };
+
+    /** X: invoiced, then the cases (corrections). Y: the same cases, then invoiced (a kept-lines invoice). */
+    async function bothPaths(seed: () => ReturnType<typeof seedOrder>, steps: Step[]) {
+      const x = await seed();
+      await issueInvoice(x.orderId);
+      const xCases = [];
+      for (const step of steps) xCases.push(await settleCase(x.orderId, step.lines(x.items), step.opts));
+      const y = await seed();
+      for (const step of steps) await settleCase(y.orderId, step.lines(y.items), step.opts);
+      await issueInvoice(y.orderId);
+      const xKept = await keptRows(x.orderId);
+      // Issue #2754 — a complaint settled before the invoice is corrected straight
+      // after it, so the invoiced-after path keeps the invoice less that correction.
+      const yKept = await keptRows(y.orderId);
+      return {
+        x,
+        xCases,
+        xKept,
+        yRows: yKept.rows,
+        yGross: roundHalfUp(yKept.gross),
+        xLeft: await leftPaid(x.orderId, x.total),
+        yLeft: await leftPaid(y.orderId, y.total),
+      };
+    }
+
+    /**
+     * Both paths agree per rate on the gross and the VAT split; `nearest` lists the
+     * rates whose gross no net carries, where each path keeps a nearest net (E1).
+     */
+    function expectSameRows(xRows: Rows, yRows: Rows, nearest: string[] = []) {
+      expect([...xRows.keys()].sort()).toEqual([...yRows.keys()].sort());
+      for (const [rate, y] of yRows) {
+        const x = xRows.get(rate)!;
+        if (nearest.includes(rate)) {
+          expect(x.gross, `gross at ${rate}`).toBe(y.gross);
+          expect(Math.abs(Number(moneyDifference(x.net, y.net))), `net at ${rate}: ${x.net} against ${y.net}`).toBeLessThanOrEqual(0.01);
+        } else {
+          expect(x, `at ${rate}`).toEqual(y);
+        }
+      }
+    }
+
+    const seedDiscountedBolts = () => seedOrder([BOLT], { subtotal: '30.03', taxTotal: '6.91', discount: '6.94' });
+    const oneBolt: Lines = (items) => [{ orderItemId: items[0]!, quantity: 1 }];
+
+    it('RD1 — 5.00 of 10.01 back: both paths keep 24.09 / 5.54 / 29.63 at 23 % and −4.63 at 0 %', async () => {
+      const r = await bothPaths(seedDiscountedBolts, [{ lines: oneBolt, opts: { amounts: [5] } }]);
+      const expected: Rows = new Map([
+        ['0.0000', { net: '-4.63', vat: '0.00', gross: '-4.63' }],
+        ['0.2300', { net: '24.09', vat: '5.54', gross: '29.63' }],
+      ]);
+      expect(r.yRows).toEqual(expected);
+      expect(r.xKept.rows).toEqual(expected);
+      expect([r.xKept.gross, r.xLeft, r.yGross, r.yLeft]).toEqual(['25.00', '25.00', '25.00', '25.00']);
+      // The correction: the goods at 5.00 + 2.31, the whole share back on the discount line.
+      const lines = await correctionLines(r.xCases[0]!.correctiveInvoiceId!);
+      expect(lines.map((l) => [l.taxRate, l.netValue, l.grossValue])).toEqual([
+        ['0.2300', '5.94', '7.31'],
+        ['0.0000', '-2.31', '-2.31'],
+      ]);
+    });
+
+    it('RD2 — 0.00 of 10.01 approved: a zero correction moves 2.31 from 0 % to 23 %; the paths agree but for the E1 grosz', async () => {
+      const r = await bothPaths(seedDiscountedBolts, [{ lines: oneBolt, opts: { amounts: [0] } }]);
+      // After invoicing: the correction totals 0.00, 1.88 / 0.43 / 2.31 at 23 % and −2.31 at 0 %.
+      const correction = await h.em().fork().findOneOrFail(Invoice, { id: r.xCases[0]!.correctiveInvoiceId! });
+      expect(roundHalfUp(correction.total)).toBe('0.00');
+      const lines = await correctionLines(correction.id);
+      expect(lines.map((l) => [l.taxRate, l.netValue, l.grossValue])).toEqual([
+        ['0.2300', '1.88', '2.31'],
+        ['0.0000', '-2.31', '-2.31'],
+      ]);
+      // 34.63 has no exact net at 23 %: the corrected invoice keeps the nearest (E1), the money exact.
+      expect(r.xKept.rows).toEqual(
+        new Map([
+          ['0.0000', { net: '-4.63', vat: '0.00', gross: '-4.63' }],
+          ['0.2300', { net: '28.15', vat: '6.48', gross: '34.63' }],
+        ]),
+      );
+      expect([r.xKept.gross, r.xLeft]).toEqual(['30.00', '30.00']);
+      // The first invoice takes the same 2.31 off its discount line. Its 23 % row is set by the
+      // row target, which no net carries either, so it is a grosz off (E1, unchanged by #1365).
+      expect(r.yRows.get('0.0000')).toEqual(r.xKept.rows.get('0.0000'));
+      const y = r.yRows.get('0.2300')!;
+      expect(Math.abs(Number(moneyDifference(y.gross, '34.63')))).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(Number(moneyDifference(y.net, '28.15')))).toBeLessThanOrEqual(0.01);
+    });
+
+    it('two rates with a discount (K2): 5.50 of 11.03 on 1A and 1B at its default agree per rate', async () => {
+      const r = await bothPaths(seedTwoRate, [
+        {
+          lines: (items) => [
+            { orderItemId: items[0]!, quantity: 1 },
+            { orderItemId: items[1]!, quantity: 1 },
+          ],
+          opts: { amounts: [5.5] },
+        },
+      ]);
+      expectSameRows(r.xKept.rows, r.yRows);
+      expect(r.xKept.gross).toBe(r.xLeft);
+      expect(r.yGross).toBe(r.yLeft);
+      expect(r.xKept.gross).toBe(r.yGross);
+    });
+
+    it('ceiling-bound (P3): a complaint of 11.03 on 1A, then 2A approved at 15.00 of 22.04, agree per rate', async () => {
+      const seed = () => seedOrder([BOLT, WASHER], { subtotal: '40.02', taxTotal: '7.71', discount: '5.00' });
+      const r = await bothPaths(seed, [
+        { lines: oneBolt, opts: { kind: 'complaint', amounts: [11.03] } },
+        { lines: (items) => [{ orderItemId: items[0]!, quantity: 2 }], opts: { amounts: [15] } },
+      ]);
+      expectSameRows(r.xKept.rows, r.yRows);
+      // 0 %: −5.00 + the whole 2.58 of 2A.
+      expect(r.xKept.rows.get('0.0000')).toEqual({ net: '-2.42', vat: '0.00', gross: '-2.42' });
+      expect([r.xKept.gross, r.yGross]).toEqual([r.xLeft, r.yLeft]);
+      expect(r.xKept.gross).toBe(r.yGross);
+    });
+
+    it('a correction issued before the fix (scaled carry), then a reduced return: nothing refused, the old document untouched, the gross is what is left paid', async () => {
+      const port = h.container.resolve<CorrectiveInvoicePort>('correctiveInvoicePort');
+      const x = await seedDiscountedBolts();
+      const invoice = await issueInvoice(x.orderId);
+      // Case 1, settled before the upgrade: 5.00 of 10.01, its correction carrying 2.31 × 5.00 / 10.01 = 1.15.
+      const first = await settleCase(x.orderId, oneBolt(x.items), { amounts: [5], createCorrectiveInvoice: false });
+      const old = await withSystemScope('test: a correction issued before the upgrade', () =>
+        port.createCorrection({
+          orderId: x.orderId,
+          lines: [{ orderItemId: x.items[0]!, productName: 'Bolt', quantity: 1, amount: 5, basis: 'returned_goods', discount: 1.15 }],
+          total: 5,
+          currency: 'PLN',
+          idempotencyKey: first.caseId,
+        }),
+      );
+      if (!old.issued) throw new Error(`expected the pre-fix correction, got ${old.reason}`);
+      const snapshot = async () => {
+        const em = h.em().fork();
+        const doc = await em.findOneOrFail(Invoice, { id: old.invoiceId });
+        const lines = await em.find(InvoiceLine, { invoiceId: old.invoiceId }, { orderBy: { ordinal: 'asc' } });
+        return { doc: [doc.total, doc.netTotal, doc.taxTotal, doc.vatSummary], lines: lines.map((l) => [l.taxRate, l.netValue, l.grossValue]) };
+      };
+      const before = await snapshot();
+      expect(before.lines).toEqual([
+        ['0.2300', '5.00', '6.15'],
+        ['0.0000', '-1.15', '-1.15'],
+      ]);
+
+      // Case 2, after the upgrade: 4.00 of the next unit's default, carrying its whole share.
+      const second = await settleCase(x.orderId, oneBolt(x.items), { amounts: [4] });
+      expect(second.correctiveInvoiceId).not.toBeNull();
+      expect(await snapshot()).toEqual(before);
+      const kept = await keptRows(x.orderId);
+      expect(kept.gross).toBe(await leftPaid(x.orderId, x.total));
+      expect(kept.gross).toBe('21.00');
+      const corrections = await h.em().fork().find(Invoice, { originalInvoiceId: invoice.id, kind: 'correction' });
+      expect(corrections).toHaveLength(2);
+
+      // The same two cases before invoicing, corrected after it (#2787): the same gross; case 1's
+      // residual, −2.31 × (1 − 5.00 / 10.01) = −1.16, stays on the discount line of the invoice
+      // corrected before the fix, and its counterpart at 23 %.
+      const y = await seedDiscountedBolts();
+      await settleCase(y.orderId, oneBolt(y.items), { amounts: [5] });
+      await settleCase(y.orderId, oneBolt(y.items), { amounts: [4] });
+      await issueInvoice(y.orderId);
+      const yKept = await keptRows(y.orderId);
+      const yRows = yKept.rows;
+      expect(yKept.gross).toBe(kept.gross);
+      expect(moneyDifference(kept.rows.get('0.0000')!.gross, yRows.get('0.0000')!.gross)).toBe('-1.16');
+      expect(moneyDifference(kept.rows.get('0.2300')!.gross, yRows.get('0.2300')!.gross)).toBe('1.16');
     });
   });
 });

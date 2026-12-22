@@ -44,6 +44,11 @@ const notFound = vi.fn(() => {
 
 describe('a page past the last is a 404 (feature 171)', () => {
   vi.doMock('next/navigation', () => ({ notFound, permanentRedirect: vi.fn(), redirect: vi.fn() }));
+  // Spec 213 — a 404 asks the lazy URL redirect set first; an anonymous request does not ask.
+  vi.doMock('next/headers', () => ({
+    headers: async () => new Headers(),
+    cookies: async () => ({ get: () => undefined }),
+  }));
   vi.doMock('../../lib/server-context', () => ({
     getServerContext: async () => ({ ctx: { locale: 'pl-PL' }, locale: 'pl-PL', modules: undefined }),
   }));

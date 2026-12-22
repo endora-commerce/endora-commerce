@@ -64,6 +64,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'resolution',
   'at',
   'source',
+  // `return_case.delivery_refused.set` (issue #2787): the refused-parcel mark, a boolean.
+  'deliveryRefused',
   // `return_case.erase_personal_data` / `.guest_data.erase`: counts, the trigger code and the
   // names of the fields cleared.
   'caseCount',
@@ -79,6 +81,12 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'loserId',
   'moved',
   'ids',
+  // `return_case.corrective_invoice.record` (issue #2754): the refund and the correction by id,
+  // the outcome code (`correctiveInvoice`) and the trigger code.
+  'refundId',
+  'correctiveInvoiceId',
+  // Issue #2787 (Q-B): the return cases whose corrections carry a complaint's money, by id.
+  'includedInReturnCaseIds',
 ]);
 
 /**

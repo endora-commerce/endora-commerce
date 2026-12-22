@@ -18,7 +18,10 @@
  *   for a tab in `tabs`, run once per mount and per change of the zone props'
  *   *values* (an unmemoised props literal does not re-read), aborted when it is
  *   superseded and on unmount. While pending, after a failure, or for an
- *   answer that is not a non-negative integer, the tab has no count.
+ *   answer that is not a non-negative integer, the tab has no count. Pass
+ *   `ready: false` to skip every keyed read (forwards, availability probes and
+ *   counts) until the host's props are filled in (issue #2285); omit it or pass
+ *   `true` to keep the default behaviour.
  * - **`renderPanel(id)`** renders the contributed panel inside the zone's
  *   error boundary, contribution context and `Suspense`, with `section`
  *   chrome and a `data-module` naming the contributor — or `null` for an id
@@ -121,6 +124,15 @@ export interface RecordTabZoneOptions {
    * `scopes` with it. Omitted, every tab is available.
    */
   readonly scopeLevel?: ScopeRef['level'];
+  /**
+   * When `false`, no keyed reads run — forwards, availability probes and counts stay idle —
+   * until the host flips it to `true` (or omits it). Use this when zone props fill in after the
+   * first render — e.g. a product type that is `''` until the record loads — so a loader without
+   * `match` does not run twice on first load (#2285). Tabs without an `available` probe still
+   * appear in the strip with no count; tabs that declare one stay out until the probe can run.
+   * Default: ready.
+   */
+  readonly ready?: boolean;
 }
 
 export interface RecordTabZone {
@@ -330,24 +342,28 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
 
   // Every asynchronous answer — a forward's props, a tab's availability, a tab's count — is keyed
   // on its own subject and props value, so an answer landing for one tab never restarts or blanks
-  // another's (RT3, RT16: once per props value).
+  // another's (RT3, RT16: once per props value). `ready: false` passes no reads until the host's
+  // props are filled in (#2285).
+  const ready = options.ready !== false;
   const resolved = useKeyedReads<Readonly<Record<string, unknown>> | null>(
-    forwards.map((forward) => ({
-      id: `${forwardIdOf(forward)}@${propsKey}`,
-      run: async (signal) => {
-        const loaded = await forward.resolve();
-        const value = await (loaded.default as ForwardResolver)(propsRecord, signal);
-        return value !== null && typeof value === 'object' ? value : null;
-      },
-      onFailure: (failure) =>
-        // Nothing is forwarded; the page reports nothing.
-        warnOnce(
-          `forward:${zone}:${forwardIdOf(forward)}`,
-          `[admin-zone] '${forward.module}' could not resolve the props of '${forward.forward.from}' for '${zone}'; ` +
-            'its tabs are not drawn.',
-          { always: true, cause: failure },
-        ),
-    })),
+    ready
+      ? forwards.map((forward) => ({
+          id: `${forwardIdOf(forward)}@${propsKey}`,
+          run: async (signal) => {
+            const loaded = await forward.resolve();
+            const value = await (loaded.default as ForwardResolver)(propsRecord, signal);
+            return value !== null && typeof value === 'object' ? value : null;
+          },
+          onFailure: (failure) =>
+            // Nothing is forwarded; the page reports nothing.
+            warnOnce(
+              `forward:${zone}:${forwardIdOf(forward)}`,
+              `[admin-zone] '${forward.module}' could not resolve the props of '${forward.forward.from}' for '${zone}'; ` +
+                'its tabs are not drawn.',
+              { always: true, cause: failure },
+            ),
+        }))
+      : [],
   );
 
   const candidates = useMemo(() => {
@@ -371,27 +387,29 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
 
   /** RT16 — the availability probes, imported only for a tab that passed every gate. */
   const availability = useKeyedReads<boolean>(
-    candidates.flatMap((candidate) => {
-      const load = candidate.contribution.available;
-      if (load === undefined) return [];
-      return [
-        {
-          id: availabilityIdOf(candidate),
-          run: async (signal: AbortSignal) => {
-            const loaded = await load();
-            return (await (loaded.default as Availability)(candidate.props, signal)) === true;
-          },
-          onFailure: (failure: unknown) =>
-            // Not drawn, nothing shown to the reader; a development warning names the module.
-            warnOnce(
-              `available:${zone}:${candidate.contribution.module}:${candidate.tab.id}`,
-              `[admin-zone] '${candidate.contribution.module}' could not tell whether its tab '${candidate.tab.id}' ` +
-                `is available in '${zone}'; it is not drawn.`,
-              { cause: failure },
-            ),
-        },
-      ];
-    }),
+    ready
+      ? candidates.flatMap((candidate) => {
+          const load = candidate.contribution.available;
+          if (load === undefined) return [];
+          return [
+            {
+              id: availabilityIdOf(candidate),
+              run: async (signal: AbortSignal) => {
+                const loaded = await load();
+                return (await (loaded.default as Availability)(candidate.props, signal)) === true;
+              },
+              onFailure: (failure: unknown) =>
+                // Not drawn, nothing shown to the reader; a development warning names the module.
+                warnOnce(
+                  `available:${zone}:${candidate.contribution.module}:${candidate.tab.id}`,
+                  `[admin-zone] '${candidate.contribution.module}' could not tell whether its tab '${candidate.tab.id}' ` +
+                    `is available in '${zone}'; it is not drawn.`,
+                  { cause: failure },
+                ),
+            },
+          ];
+        })
+      : [],
   );
 
   const visible = useMemo(
@@ -405,27 +423,29 @@ export function useRecordTabZone<Z extends RecordTabZoneName>(
 
   /** The counts, one read per drawn tab and props value; none before a tab is drawn. */
   const counts = useKeyedReads<number | null>(
-    visible.flatMap((candidate) => {
-      const load = candidate.contribution.count;
-      if (load === undefined) return [];
-      return [
-        {
-          id: availabilityIdOf(candidate),
-          run: async (signal: AbortSignal) => {
-            const loaded = await load();
-            const value = await (loaded.default as Counter)(candidate.props, signal);
-            return Number.isInteger(value) && value >= 0 ? value : null;
-          },
-          onFailure: (failure: unknown) =>
-            // The tab stays without a count; the page reports nothing (User Story 1, scenario 4).
-            warnOnce(
-              `count:${zone}:${candidate.contribution.module}`,
-              `[admin-zone] '${candidate.contribution.module}' could not count its tab in '${zone}'; it is shown without a count.`,
-              { always: true, cause: failure },
-            ),
-        },
-      ];
-    }),
+    ready
+      ? visible.flatMap((candidate) => {
+          const load = candidate.contribution.count;
+          if (load === undefined) return [];
+          return [
+            {
+              id: availabilityIdOf(candidate),
+              run: async (signal: AbortSignal) => {
+                const loaded = await load();
+                const value = await (loaded.default as Counter)(candidate.props, signal);
+                return Number.isInteger(value) && value >= 0 ? value : null;
+              },
+              onFailure: (failure: unknown) =>
+                // The tab stays without a count; the page reports nothing (User Story 1, scenario 4).
+                warnOnce(
+                  `count:${zone}:${candidate.contribution.module}`,
+                  `[admin-zone] '${candidate.contribution.module}' could not count its tab in '${zone}'; it is shown without a count.`,
+                  { always: true, cause: failure },
+                ),
+            },
+          ];
+        })
+      : [],
   );
 
   // Layer 2a: the tabs whose participants hold a counted change. No session, no tab.

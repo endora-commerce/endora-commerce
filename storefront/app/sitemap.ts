@@ -1,12 +1,18 @@
 import type { MetadataRoute } from 'next';
+import {
+  isRedirectSource,
+  type CompiledRedirectMap,
+  type RedirectRequest,
+} from '@endora-commerce/contracts/url-redirect-matcher';
 
 import { getBlogIndex } from '../lib/api/blog';
 import { getCategoryTree, listProducts } from '../lib/api/catalog';
 import { getCmsPageIndex, normalizeCmsUrlPath } from '../lib/api/cms';
 import { getHomepageConfig } from '../lib/api/homepage';
+import { getPublicRedirectMap } from '../lib/api/url-redirects';
 import { getServerContext } from '../lib/server-context';
 import { absoluteUrl } from '../lib/seo/site-url';
-import { localizePath, type UrlLanguageState } from '../lib/i18n/locale-path';
+import { localizePath, parseLocalePath, type UrlLanguageState } from '../lib/i18n/locale-path';
 
 /**
  * What this storefront tells crawlers to fetch
@@ -109,6 +115,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // redirects, so it advertises nothing and asks nothing.
   if (anonymousAccess === false) return [];
 
+  // Spec 213 (FR-038) — the channel's public redirect map, read once for this
+  // generation, alongside the sources below, and dropped with it.
+  const redirectMap = getPublicRedirectMap(ctx);
+
   // Feature 167 (FR-032) — every page is listed under each channel language's path
   // prefix (none for the unprefixed default). Without known URL languages (an older
   // backend) the paths are listed as they are, in the request's language only.
@@ -169,7 +179,43 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   }
 
-  return localized;
+  return withoutRedirected(localized, await redirectMap, urlState);
+}
+
+/**
+ * Spec 213 (FR-038, research R-11) — no URL a redirect rule served to everyone
+ * would redirect. Each URL is read as the middleware parses it (its language,
+ * logical path and prefix) and asked of the public map with the published
+ * matcher, so this sitemap and the redirects cannot disagree. Rules whose
+ * outcome only some visitors may see are never in that map, so a live page that
+ * is one's source stays listed (ruling R2). No map ⇒ nothing is filtered.
+ */
+function withoutRedirected(
+  entries: MetadataRoute.Sitemap,
+  map: CompiledRedirectMap | null,
+  urlState: UrlLanguageState,
+): MetadataRoute.Sitemap {
+  if (map === null || map.rules.id.length === 0) return entries;
+  return entries.filter((entry) => !isRedirectSource(map, redirectRequest(new URL(entry.url).pathname, urlState)));
+}
+
+function redirectRequest(pathname: string, urlState: UrlLanguageState): RedirectRequest {
+  const parse =
+    urlState.languages.length === 0
+      ? null
+      : parseLocalePath({
+          pathname,
+          search: '',
+          acceptLanguage: null,
+          langCookie: null,
+          languages: urlState.languages,
+          aliases: urlState.aliases,
+        });
+  const language =
+    parse?.kind === 'render' && parse.languageCode !== ''
+      ? { code: parse.languageCode, logicalPath: parse.logicalPath, prefix: parse.prefix === '' ? '' : `/${parse.prefix}` }
+      : null;
+  return { rawPath: pathname, search: '', language };
 }
 
 /**

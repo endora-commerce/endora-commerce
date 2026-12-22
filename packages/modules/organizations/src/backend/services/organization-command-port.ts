@@ -27,10 +27,9 @@ import {
   type OrganizationWriteCreateInput,
   type OrganizationWriteUpdatePatch,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { assertCallerSource, withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
-import { assertCallerSource, withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { makeChangeTaxIdCommand } from '../commands/change-tax-id.command.js';
 import { makeConvertToCompanyCommand } from '../commands/convert-to-company.command.js';
 import { makeCreateOrganizationCommand } from '../commands/create-organization.command.js';

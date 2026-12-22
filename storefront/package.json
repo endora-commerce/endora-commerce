@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint app components lib scripts test",
     "test": "vitest run",
-    "conformance": "playwright test --config playwright.conformance.config.ts"
+    "conformance": "playwright test --config playwright.conformance.config.ts --project read-only",
+    "conformance:writes": "playwright test --config playwright.conformance.config.ts --project writes"
   },
   "dependencies": {
     "@endora-commerce/cms-components": "workspace:^",

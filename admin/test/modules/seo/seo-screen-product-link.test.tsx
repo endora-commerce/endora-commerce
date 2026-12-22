@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import seoEn from '../../../../packages/modules/seo/i18n/en.json';
 import coreEn from '../../../../packages/modules/_i18n/i18n/en.json';
-import { adminSession, withSession } from '../../helpers/render-with-session';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
  * Feature 174 (T148; FR-094, US10 #5) — the SEO screen edits categories (and CMS pages); a
@@ -63,7 +63,10 @@ function renderAt(url: string): void {
             language="en"
             initialBundle={{ seo: seoEn as Record<string, string>, core: coreEn as Record<string, string> }}
           >
-            {withSession(<SeoPage />, { session: adminSession({ permissions: ['catalog:read', 'catalog:write'] }) })}
+            {withSession(<SeoPage />, {
+              session: adminSession({ permissions: ['catalog:read', 'catalog:write'] }),
+              presence: modulePresence({ present: ['cms'] }),
+            })}
           </TranslationProvider>
         </AppLanguageContext.Provider>
       </MemoryRouter>

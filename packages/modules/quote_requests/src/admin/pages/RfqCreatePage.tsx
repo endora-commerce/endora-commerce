@@ -7,6 +7,7 @@ import {
   productVisibilityLineRefusalOf,
   readReturnTo,
   refusedLineKeys,
+  useAdminName,
   useAuth,
   withReturnTo,
 } from '@endora-commerce/admin-kit/lib';
@@ -30,11 +31,9 @@ import {
   Textarea,
 } from '@endora-commerce/admin-kit/ui';
 import {
-  adminLanguageToLocale,
   CustomFieldValuesPanel,
   customFieldErrorsOf,
   LineGroupsEditor,
-  pickCategoryDisplayName,
   ProductBrowserDialog,
   ProductBrowserTrigger,
   NoFixedPriceMarker,
@@ -172,11 +171,6 @@ function channelChoices(
   return { options, preselected: options.length === 1 ? options[0]!.id : '' };
 }
 
-/** The channel's name in the admin language, picked as every admin surface picks a name map. */
-function channelLabel(c: OrganizationSalesChannelOption, locale: string): string {
-  return pickCategoryDisplayName(c.name, c.code, locale);
-}
-
 /**
  * The quote request's selectability rules for the picker and the quick search (Clarifications).
  * An archived product cannot be quoted (feature 163, owner decision P-3 → A): the browser offers
@@ -229,7 +223,8 @@ const EMPTY_VALUES: Record<string, unknown> = {};
 export function RfqCreatePage(): ReactNode {
   const t = useTranslation('core');
   const { language, tPlural } = useTranslationContext();
-  const locale = adminLanguageToLocale(language);
+  // The channel's name in the admin language, picked as every admin surface picks a name map (#2597).
+  const adminName = useAdminName();
   const format = useRfqNumberFormat();
   // Feature 175 (FR-019, FR-039) — the request's custom fields, embedded in the
   // form: their bag travels as `customFieldValues` in the create and a refusal
@@ -1026,7 +1021,7 @@ export function RfqCreatePage(): ReactNode {
                 ariaLabel={t('rfqCreate.field.salesChannel')}
                 options={channelOptions.map((c) => ({
                   value: c.id,
-                  label: channelLabel(c, locale),
+                  label: adminName(c.name, c.code),
                   // 199 FR-021 — the currency the quote is priced in on this channel, beside it.
                   description: c.defaultCurrency
                     ? t('rfqCreate.channelOption', { code: c.code, currency: c.defaultCurrency })

@@ -527,6 +527,26 @@ describe('renderItemsTable — sections (159 FR-042, FR-043)', () => {
     expect(rowTexts(withRest.table.body).at(1 + 1 + 1)).toEqual(['Pozostałe pozycje · 3 pozycje']);
   });
 
+  it('issue #2582 — a German document prints the texts preloaded from the bundle', () => {
+    const many = numberItems(Array.from({ length: 4 }, (_, i) => ({ values: { name: text(`n${i}`) } })));
+    const sections: DocumentItemSection[] = [
+      { key: 'a', kind: 'group', label: 'Halle A', itemIndexes: [0], summary: {} },
+      { key: 'ungrouped', kind: 'ungrouped', label: null, itemIndexes: [1, 2, 3], summary: {} },
+    ];
+    const sectionTexts = {
+      otherItems: 'Weitere Positionen',
+      itemCount: (count: number) => (count === 1 ? `${count} Position` : `${count} Positionen`),
+    };
+    const table = tableOf(
+      render({ columns: [column('c1', 'name')] }, { items: many, sections, language: 'de-DE', sectionTexts }),
+    );
+    expect(rowTexts(table.table.body).filter((row) => row.length === 1 && !row[0]!.startsWith('n'))).toEqual([
+      ['L:name'],
+      ['Halle A · 1 Position'],
+      ['Weitere Positionen · 3 Positionen'],
+    ]);
+  });
+
   it('striping continues across sections; detail rows stay with their line', () => {
     const table = tableOf(
       render(

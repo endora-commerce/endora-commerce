@@ -65,6 +65,8 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   // Feature 169 — `app/forms/contact/route.ts`, the contact form's handler; feature 170 —
   // `app/forms/submit/route.ts`, the `forms.Form` block's handler.
   'forms',
+  // Spec 213 — `app/gone/page.tsx`, the page a URL redirect rule answering 410 renders.
+  'gone',
   'invitations',
   'kontakt',
   'llms.txt',
@@ -104,6 +106,7 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
  * - `pwa` — the service worker's files;
  * - `offline` — the static offline page, precached at one address;
  * - `service-unavailable` — the outage rewrite target, never linked;
+ * - `gone` — the rewrite target of a URL redirect rule answering 410 (spec 213), never linked;
  * - the files served at the root (`robots.txt`, `llms.txt`, `manifest.webmanifest`).
  *
  * Route handlers in the page namespace (`/newsletter/subscribe`, `/session-expired`)
@@ -111,6 +114,7 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
  */
 export const LANGUAGE_NEUTRAL_SEGMENTS: readonly string[] = [
   'api',
+  'gone',
   'pwa',
   'offline',
   'service-unavailable',

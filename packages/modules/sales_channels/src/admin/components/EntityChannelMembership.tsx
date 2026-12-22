@@ -6,7 +6,7 @@ import type {
   SalesChannelListResponse,
   SalesChannelSummary,
 } from '@endora-commerce/contracts';
-import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, useAdminName } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -89,6 +89,7 @@ export function EntityChannelMembership({
   readOnly = false,
 }: EntityChannelMembershipProps): ReactNode {
   const t = useTranslation('sales_channels');
+  const adminName = useAdminName();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [channels, setChannels] = useState<SalesChannelSummary[]>([]);
   const [allChannels, setAllChannels] = useState<SalesChannelSummary[]>([]);
@@ -230,7 +231,7 @@ export function EntityChannelMembership({
                       </Badge>
                     )}
                     <span className="text-xs text-muted-foreground">
-                      {c.name['en-US'] ?? c.name['en'] ?? Object.values(c.name)[0] ?? ''}
+                      {adminName(c.name, '')}
                     </span>
                   </span>
                   {readOnly ? null : (

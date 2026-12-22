@@ -127,6 +127,18 @@ describe('import_export routes — gates', () => {
     expect(await (await harness(['settings:read'])).gate(EXPORT, 'nonexistent')).toBe(403);
   });
 
+  it('gates the URL redirects file on url_redirects:read to export and url_redirects:write to import (213 T080)', async () => {
+    const reader = await harness(['url_redirects:read']);
+    expect(await reader.gate(EXPORT, 'url-redirects')).toBe(200);
+    expect(await reader.gate(IMPORT, 'url-redirects')).toBe(403);
+    expect(await reader.gate('POST /api/v1/admin/import/url-redirects', 'url-redirects')).toBe(403);
+    const writer = await harness(['url_redirects:write']);
+    expect(await writer.gate(IMPORT, 'url-redirects')).toBe(200);
+    expect(await writer.gate('POST /api/v1/admin/import/url-redirects', 'url-redirects')).toBe(200);
+    expect(await writer.gate(EXPORT, 'url-redirects')).toBe(403);
+    expect(await writer.gate(EXPORT, 'products')).toBe(403);
+  });
+
   it('lists only the entities the caller may use', async () => {
     const h = await harness(['orders:read']);
     const body = (await h.listed()) as { data: { entities: Array<{ name: string }> } };
@@ -140,11 +152,33 @@ describe('import_export routes — gates', () => {
  * as before 174.
  */
 describe('import body limit', () => {
-  it('is 10 MiB on the products import and the server default on every other entity', async () => {
+  it('is 10 MiB on the products import, 20 MiB on the URL redirects import and the server default on every other entity', async () => {
     const { routes } = await harness(['catalog:write']);
     expect(routes.get('POST /api/v1/admin/import/products')?.bodyLimit).toBe(10 * 1024 * 1024);
+    expect(routes.get('POST /api/v1/admin/import/url-redirects')?.bodyLimit).toBe(20 * 1024 * 1024);
     const other = routes.get('POST /api/v1/admin/import/:entity');
     expect(other).toBeDefined();
     expect(other?.bodyLimit).toBeUndefined();
+  });
+});
+
+/**
+ * `specs/213-url-redirects/` T081a — the URL redirects import answers its rows' sentences in the
+ * language the error envelope would answer this request in (`request.responseLanguage()`, feature
+ * 155's one resolution per request), so the route hands that language on.
+ */
+describe('url-redirects import language (213 T081a)', () => {
+  it('passes the request\'s resolved language to the import', async () => {
+    const { routes, service } = await harness(['url_redirects:write']);
+    const seen: Array<Record<string, unknown>> = [];
+    vi.spyOn(service, 'importFromCsv').mockImplementation(async (_entity, _csv, options) => {
+      seen.push({ ...(options ?? {}) });
+      return { imported: 0, errors: [] } as Awaited<ReturnType<typeof service.importFromCsv>>;
+    });
+    const route = routes.get('POST /api/v1/admin/import/url-redirects');
+    if (!route) throw new Error('no url-redirects import route');
+    const request = { body: 'source\n/a\n', query: { dryRun: 'true' }, params: {}, responseLanguage: async () => 'pl' } as unknown as FastifyRequest;
+    await route.handler(request, {} as FastifyReply);
+    expect(seen[0]).toMatchObject({ dryRun: true, language: 'pl' });
   });
 });

@@ -20,7 +20,9 @@ plakietki, do czego atrybut służy (wyszukiwanie, filtry, oś wariantu, porówn
 masowa, szybkie zamówienie, reguły promocyjne i reguły cennika). **Nowy atrybut** w nagłówku
 albo nazwa atrybutu w jego wierszu otwiera edytor atrybutu w oknie dialogowym. Jego przycisk
 **Zapisz** to jedyny zapis na tym ekranie: zastosowania włącza się i wyłącza właśnie tam, a nie
-na liście. Opcje atrybutu wyboru edytuje się w tym samym oknie i obowiązują od razu.
+na liście. Opcje atrybutu wyboru edytuje się w tym samym oknie i obowiązują od razu. Edytor ma
+jedno pole etykiety na każdy język oferowany przez aktywne kanały sprzedaży. Etykieta zapisana w
+języku, którego nie oferuje żaden kanał, jest pokazana tylko do odczytu, a **Zapisz** ją zachowuje.
 
 ## Budowa
 
@@ -125,7 +127,8 @@ Trasy administracyjne są chronione przez `catalog:read` (lista i odczyt) i `cat
 
 Panel filtrów korzysta z `GET /api/v1/catalog/filters` (opisanego na stronie
 [katalogu](../catalog.md)) — ten endpoint wyznacza widoczne obecnie atrybuty filtrowalne w danym
-kanale sprzedaży i sortuje je według `filterPosition`.
+kanale sprzedaży, sortuje je według `filterPosition` i liczy ich opcje wśród produktów listy, obok
+której stoi panel ([Liczniki filtrów](../catalog.md#facet-counts)).
 
 ## Usuwanie atrybutu
 
@@ -188,9 +191,20 @@ ustawienie atrybutu z treścią dla typu podanego w tym samym żądaniu — nada
 ### Panel filtrów
 
 Strony kategorii i wyszukiwania pokazują filtr dla każdego atrybutu `isFilterable`, który ma co
-najmniej jedną wartość wśród aktualnie widocznych produktów. Filtry są posortowane rosnąco według
-`filterPosition`, a remisy — alfabetycznie według etykiety w danym języku. Atrybuty bez wartości na
-bieżącej stronie są pomijane (nie ma pustych filtrów).
+najmniej jedną wartość wśród produktów pokazywanych przez listę — w kategorii (razem z jej
+podkategoriami tam, gdzie odpowiada PostgreSQL; indeks wyszukiwarki opisuje sekcja
+[Liczniki filtrów](../catalog.md#facet-counts)), dla wyszukiwanego tekstu i przy filtrach wybranych
+przez klienta w pozostałych atrybutach. Filtry są posortowane rosnąco według `filterPosition`, a remisy — alfabetycznie według
+etykiety w danym języku. Atrybuty bez wartości na liście są pomijane (nie ma pustych filtrów), chyba
+że wybrano którąś z ich wartości: wybrana wartość, którą atrybut może przyjąć, pozostaje
+zaznaczona, z liczbą 0, gdy żaden produkt już jej nie ma, dzięki czemu klient może ją odznaczyć.
+Opcje są uporządkowane według wartości, a liczby w porządku liczbowym.
+
+Każda opcja pokazuje, ile produktów ma tę wartość wśród produktów pasujących do kategorii strony, jej
+wyszukiwanego tekstu i wszystkich wybranych filtrów z wyjątkiem filtrów atrybutu tej opcji. Wartości
+jednego atrybutu są alternatywami, więc wybranie jednej nie zmienia liczb przy pozostałych; wybranie
+wartości jednego atrybutu zawęża liczby we wszystkich pozostałych atrybutach. Zakres cen nie zmienia
+liczb. Reguły opisuje strona katalogu w sekcji [Liczniki filtrów](../catalog.md#facet-counts).
 
 ### Zakładka „Parametry produktu”
 

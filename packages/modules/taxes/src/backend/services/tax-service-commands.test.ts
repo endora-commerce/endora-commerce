@@ -119,12 +119,15 @@ function storedTax(code: string, extra: Row = {}): Row {
   }) as unknown as Row;
 }
 
-function harness(stored: Row[] = []) {
+function harness(stored: Row[] = [], bind: () => Promise<unknown> = async () => ({ changed: true })) {
   const ems = memoryEms(stored);
   const entries: RecordAuditInput[] = [];
   const handWritten: RecordAuditInput[] = [];
+  // The order the Command's steps ran in: the bind, then the bus's own entry.
+  const steps: string[] = [];
   const auditPort = {
     recordWithin: (_em: unknown, input: RecordAuditInput) => {
+      steps.push('entry');
       entries.push(structuredClone(input));
       return input as never;
     },
@@ -138,13 +141,18 @@ function harness(stored: Row[] = []) {
   // It answers both shapes, so a write that still records by hand is counted in
   // `handWritten` rather than failing on a missing method.
   const commandBus = { run: bus.run.bind(bus), record: auditPort.record, recordWithin: auditPort.recordWithin };
-  const membership = { bindToDefaultIfEmpty: vi.fn(async () => ({ changed: true })) };
+  const membership = {
+    bindToDefaultIfEmpty: vi.fn(async (..._args: unknown[]) => {
+      steps.push('bind');
+      return bind();
+    }),
+  };
   const service = new TaxService(
     () => ems.outside as unknown as EntityManager,
     commandBus as never,
     membership as never,
   );
-  return { service, entries, handWritten, membership, ...ems };
+  return { service, entries, handWritten, membership, steps, ...ems };
 }
 
 function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
@@ -171,13 +179,33 @@ describe('a tax rule write is a Command (#2474)', () => {
     expect(h.rows.map((r) => r['code'])).toEqual(['pl_std']);
   });
 
-  it('a new rule is bound to the default sales channel once, after it is written', async () => {
+  it('a new rule is bound to the default sales channel once, on the Command transaction, naming the operator (#2542)', async () => {
     const h = harness();
 
     const row = await asAdmin(() => h.service.upsertByCode({ code: 'pl_std', name: 'PL standard', rate: 0.23 }));
 
     expect(h.membership.bindToDefaultIfEmpty).toHaveBeenCalledTimes(1);
-    expect(h.membership.bindToDefaultIfEmpty).toHaveBeenCalledWith('tax', row.id);
+    expect(h.membership.bindToDefaultIfEmpty).toHaveBeenCalledWith('tax', row.id, {
+      em: h.tx,
+      actorAdminUserId: ADMIN_USER,
+    });
+    // Inside the Command: before the bus records the rule's entry and commits.
+    expect(h.steps).toEqual(['bind', 'entry']);
+  });
+
+  it('a bind that fails fails the create, and the bus records no entry (#2542)', async () => {
+    const h = harness([], async () => {
+      throw new Error('test: no system-default sales channel');
+    });
+
+    await expect(
+      asAdmin(() => h.service.upsertByCode({ code: 'pl_std', name: 'PL standard', rate: 0.23 })),
+    ).rejects.toThrow('no system-default sales channel');
+
+    expect(h.membership.bindToDefaultIfEmpty).toHaveBeenCalledTimes(1);
+    expect(h.entries).toEqual([]);
+    expect(h.handWritten).toEqual([]);
+    expect(h.writesOutside).toEqual([]);
   });
 
   it('a change to a stored rule records one entry against that rule, and binds nothing', async () => {

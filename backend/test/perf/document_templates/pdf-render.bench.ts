@@ -92,7 +92,7 @@ describe.skipIf(!shouldRun)('document templates — PDF production cost (SC-003)
     const { renderer, registry } = engine();
     const type = createInvoiceDocumentType({ contributed: new InvoicePdfBlockRegistry(), loadAssetImage: async () => null });
     registry.register(type);
-    const data = type.sampleData('pl-PL');
+    const data = await type.sampleData('pl-PL');
     const samples = await time(() => renderer.render({ documentType: 'invoices.invoice', salesChannelId: null, language: 'pl-PL', data }));
     console.log(`[perf] invoice built-in layout: p95 ${p95(samples).toFixed(0)} ms`);
     expect(p95(samples)).toBeLessThan(5_000);

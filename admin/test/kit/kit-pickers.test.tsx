@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, type ReactElement, type ReactNode } from 'react';
-import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
+import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { renderWithI18n } from '../helpers/render-with-i18n';
@@ -57,8 +57,9 @@ const { AuthProvider } = await import('@endora-commerce/admin-kit/lib');
 
 /**
  * `<Combobox>` calls `useTranslation`, so every picker needs the translation
- * provider; `SalesChannelPicker` additionally reads the admin language, which is
- * a context with no fallback — `useAppLanguage` throws rather than defaulting.
+ * provider, which also carries the admin language `SalesChannelPicker` names
+ * channels in (#2597). The app-language context is set beside it, as `App.tsx`
+ * sets both.
  */
 function withLanguage(ui: ReactElement, language: 'en' | 'pl' = 'en'): ReactElement {
   const node = ((): ReactNode => ui)();
@@ -66,6 +67,23 @@ function withLanguage(ui: ReactElement, language: 'en' | 'pl' = 'en'): ReactElem
     <AppLanguageContext.Provider value={{ language, setLanguage: (): void => {} }}>
       <>{node}</>
     </AppLanguageContext.Provider>
+  );
+}
+
+/**
+ * A German admin (#2597): the admin language is any enabled language, so the
+ * translation context and the app-language context both say `de`. The copy is
+ * the shipped English `core` bundle, standing in as the fallback a German
+ * admin reads for a key no German bundle carries.
+ */
+function renderInGerman(ui: ReactElement): ReturnType<typeof render> {
+  const bundle = shippedCoreBundle('en');
+  return render(
+    <TranslationProvider language="de" initialBundle={bundle} initialFallbackBundle={bundle}>
+      <AppLanguageContext.Provider value={{ language: 'de', setLanguage: (): void => {} }}>
+        {ui}
+      </AppLanguageContext.Provider>
+    </TranslationProvider>,
   );
 }
 
@@ -120,10 +138,32 @@ describe('SalesChannelPicker', () => {
       total: 2,
     });
 
-    renderWithI18n(withLanguage(<SalesChannelPicker value={null} onChange={vi.fn()} />, 'pl'));
+    // The admin language is the translation context's, as `App.tsx` wires it:
+    // both contexts carry the same language.
+    renderWithI18n(withLanguage(<SalesChannelPicker value={null} onChange={vi.fn()} />, 'pl'), {}, { language: 'pl' });
     await userEvent.setup().click(screen.getByRole('combobox'));
     const options = await screen.findAllByRole('option');
     expect(options.map((o) => o.textContent)).toEqual(['Sklepweb', 'Wholesaleb2b']);
+  });
+
+  it('labels the channels for an admin language other than English or Polish (#2597)', async () => {
+    // A German admin used to be read as an English one, so `de-DE` was never
+    // tried. A channel with no German name shows English first, then any name.
+    getSpy.mockResolvedValue({
+      items: [
+        { id: 'ch-1', code: 'web', name: { 'en-US': 'Web store', 'de-DE': 'Webshop' }, active: true },
+        { id: 'ch-2', code: 'pl', name: { 'pl-PL': 'Sklep' }, active: true },
+        { id: 'ch-3', code: 'b2b', name: { 'pl-PL': 'Hurt', 'en-US': 'Wholesale' }, active: true },
+      ],
+      page: 1,
+      pageSize: 200,
+      total: 3,
+    });
+
+    renderInGerman(<SalesChannelPicker value={null} onChange={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole('combobox'));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Webshopweb', 'Skleppl', 'Wholesaleb2b']);
   });
 
   it('speaks Polish to a Polish admin, and an inactive channel says so', async () => {

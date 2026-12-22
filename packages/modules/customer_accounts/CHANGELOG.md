@@ -1,5 +1,165 @@
 # @endora-commerce/mod-customer-accounts
 
+## 0.116.0
+
+### Minor Changes
+
+- bd05b02: Issue #2672 — a write through these modules' aggregate ports records the caller's `source` as the audit entry's `callerSource`, no longer as `stateAfter.source`. A record field named `source` keeps its value (a CRM Opportunity's origin on `crm.opportunity.create`), and a removal written through a port records a `null` after-state again. Each module's own `withCallerOptions` copy is gone in favour of `@endora-commerce/platform/commands`.
+
+  - `quote_requests`: the admin Commands and the `assign` child of a buyer submission set `callerSource` (the hook's module id for `assign`); `source` is no longer a recorded audit key. A hook module id that is not a valid caller code is mapped to one (lower-cased, other characters replaced with `_`, leading non-letters dropped, at most 64 characters), so the buyer's submission is not refused for it.
+  - `orders`: the status-authorship reader takes an entry's `callerSource`, and falls back to `stateAfter.source` for entries recorded before 0.116.0.
+  - `customer_accounts`: `customer_account.set_preferred_language` keeps `source` in its state for `self_service` and `sign_in` only; another caller's code is the entry's `callerSource`.
+  - `catalog`: `product.scoped_values.import` keeps `source` in its states and sets `callerSource` as well.
+  - `projects`: the link a quote request's origin makes records `quote_request_origin` as `callerSource`.
+  - `crm`: the Opportunity history's `withoutCallerSource` now matters only for entries recorded before 0.116.0.
+
+### Patch Changes
+
+- e511c7a: Issue #1989 — documentation only. The JSDoc on `CommandOutcome.after` states that `null` is not a removal marker: a removal's after-state may come out as `{ source }` or `{ extensions }`, and a reader tells a removal by the entry's action. Each module's `withCallerOptions` notes that it turns a `null` after-state into `{ source }`. Behaviour is unchanged.
+- d641f32: A storefront registration (`customer_account.register_standalone`) and a first federated sign-in (`customer_account.register_social`) now write the account through a child `customer_account.create`, run in the registration's transaction after the personal organisation is created, as a business registration (`organization.register`) already did. For a module or overlay that hooks `customer_account.create`:
+
+  - a `beforeCommit` hook now runs on both registrations, and one that refuses refuses the registration: neither the account nor its personal organisation is written, and no audit-log entry is recorded;
+  - an `afterCommit` handler now gets an outbox row for each of them, whose `organizationId` is the new personal organisation. These runs carry no `extensions`, and `createStandalone` still refuses every `extensions` key;
+  - an integrator reading the audit log finds a `customer_account.create` entry for the new account beside the registration's own entry, with the same request id; only the registration's entry carries `buyerSelfServiceCaller`.
+
+  A deployment's field rules on the account's e-mail and names hold exactly the callers they held before. The two registrations are no longer listed as rule-check-only actions: their child `customer_account.create` is the writer the rules are checked on. The comment in `@endora-commerce/contracts`' `customer-account-hooks.ts` now names all three buyer registrations that run `customer_account.create` as a child.
+
+- 89d44e7: A customer's own password change (`customerAuthPort.changePassword`, behind `POST /api/v1/me/password` and `POST /api/v1/me/customer/change-password`) runs as the `customer_account.change_password` Command, and the deprecated `customerAccountMemberWritePort.attachToOrganization` as the `customer_account.attach_organization` Command. Each write and its one audit-log entry commit together, and the services no longer write the entry by hand. The action names, the object, the actor and the recorded state are unchanged. An administrator changing the password in a session opened on a customer's behalf now has the request's IP address and user agent on the entry, as other administrator entries do; a customer's own change still records neither. The new password is hashed and the current one checked before the Command's transaction opens, and the other sessions and pending logins still end after it commits. `attachToOrganization` now needs an ambient tenant context, a request's or a worker's `withSystemScope`, like every Command Bus write. `CustomerAuthService` takes the Command Bus as its fourth constructor argument, where it took the audit port, and `CustomerAccountMemberWriteService` takes `(commandBus, twoFactorEnrolments, personalMembership)`.
+- fb935bf: `passwordResetService` implements `issueResetTokenForAccount(customerAccountId)` as the new `customer_account.password_reset_requested` Command: the reset token and its audit-log entry commit together, and the entry's actor and request details come from the request. The request is counted in the account's password-reset throttle as a request by e-mail address is, so it shares that budget with the account holder's own requests. `PasswordResetService` takes the Command Bus as an optional sixth constructor argument.
+- 198c3a0: Redeeming a password-reset token (`customerPasswordResetPort.confirmReset`, behind `POST /api/v1/auth/password-reset/confirm`) runs as the `customer_account.password_reset` Command. The new password hash, the consumed token, the retired outstanding tokens and the one audit-log entry commit together, and the service no longer writes the entry by hand. The action name, the object, the empty actor, the recorded state (`{ via: 'reset_token' }`) and the request id are unchanged, and the entry still has no IP address or user agent. The token is checked and the new password hashed before the Command's transaction opens, so an unknown, consumed or expired token is still refused with 400 `TOKEN_INVALID_OR_EXPIRED` and records nothing; a token another redemption consumed after that check is refused with the same 400 on the Command's transaction. The account's sessions and pending logins still end after the commit. `confirmReset` now needs the Command Bus, the sixth `PasswordResetService` constructor argument, which the module's composition already passes.
+- 3a61e36: An audit-log entry caused by a customer no longer records the IP address or the user agent; every entry written in a request records its `requestId`.
+
+  - `CommandBus.run` leaves `ipAddress` and `userAgent` null when the resolved actor is a customer acting for themselves, and when the actor is the system — a Command run under `withSystemScope` or `withOrgScope` — inside a request made in a customer's session. An admin user, also while impersonating a customer, and an API key keep both, and so does a system actor inside their requests or outside any request. `requestId` is recorded as before.
+  - `recordAuditFromContext` follows the same rule, a write with no ambient context counting as the system: for a customer-caused entry it drops an `ipAddress` the caller passes. `AuditFromContextInput` gains an optional `requestId`, which defaults to the id of the request in flight.
+  - `AuditPort.record` and `recordWithin` (`AuditLogService`) fill `requestId` from the request in flight when the call names none, and keep a value the call passes, `null` included. They never fill `ipAddress` or `userAgent`.
+  - `AttemptThrottleProfile` gains an optional `auditAddress`. The throttle's `…authentication_throttled` entry records the address the attempt came from only when it is `true`; the default is `false`. The log line keeps the address either way. The administrator profile in `@endora-commerce/mod-admin-users` sets it to `true`; the customer profile in `@endora-commerce/mod-customer-accounts` sets it to `false`, so `customer_account.authentication_throttled` records no address.
+  - The `@endora-commerce/mod-audit-logs` module page describes which columns an entry records.
+
+  To find the network details of a customer-caused entry, join its `requestId` to the request log. Entries recorded before the upgrade are unchanged; no migration, no setting.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [70dd83d]
+- Updated dependencies [2c3993f]
+- Updated dependencies [6c659b1]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [89fe864]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [21ff18d]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [b9484a2]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/mod-organizations@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

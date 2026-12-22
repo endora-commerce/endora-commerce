@@ -13,14 +13,17 @@ import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
 import {
   ListPage,
+  LocalizedTextFields,
   MethodSalesChannelsCell,
   MethodSalesChannelsField,
   ModalDialog,
   RowActionMenu,
   RowActionMenuItem,
   RowActionMenuSeparator,
+  localizedTextToSave,
   salesChannelIdsToSubmit,
   useConfirmDialog,
+  useContentLanguageOffer,
   useRemovalFocus,
   useSalesChannelOptions,
   type ListPageLoad,
@@ -155,12 +158,9 @@ export function PaymentMethodsPage(): ReactNode {
   /** Throws on a refused save, so the dialog stays open and says why. */
   const handleUpsert = useCallback(
     async (input: UpsertFormValue): Promise<void> => {
-      const name: Record<string, string> = {};
-      if (input.nameEn) name['en-US'] = input.nameEn;
-      if (input.namePl) name['pl-PL'] = input.namePl;
       await paymentMethodsClient.upsert(input.code, {
         code: input.code,
-        name,
+        name: localizedTextToSave(input.name),
         kind: input.kind,
         ...(input.adapter ? { adapter: input.adapter } : {}),
         additionalPrice: Number.isFinite(input.additionalPrice) ? input.additionalPrice : 0,
@@ -423,8 +423,8 @@ function AvailabilityNote({ method }: { method: AdminPaymentMethod }): ReactNode
 
 interface UpsertFormValue {
   code: string;
-  nameEn: string;
-  namePl: string;
+  /** Every language the form holds — the stored ones it does not draw included (#2600). */
+  name: Record<string, string>;
   kind: AdminPaymentMethod['kind'];
   adapter: string;
   additionalPrice: number;
@@ -463,8 +463,8 @@ function UpsertDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState(initial?.code ?? '');
-  const [nameEn, setNameEn] = useState(initial?.name['en-US'] ?? '');
-  const [namePl, setNamePl] = useState(initial?.name['pl-PL'] ?? '');
+  const [name, setName] = useState<Record<string, string>>(() => ({ ...(initial?.name ?? {}) }));
+  const nameOffer = useContentLanguageOffer(Object.keys(initial?.name ?? {}));
   const [kind, setKind] = useState<AdminPaymentMethod['kind']>(initial?.kind ?? 'bank_transfer');
   const [adapter, setAdapter] = useState(initial?.adapter ?? '');
   const [additionalPrice, setAdditionalPrice] = useState(String(initial?.additionalPrice ?? '0'));
@@ -492,8 +492,7 @@ function UpsertDialog({
     try {
       await onSubmit({
         code,
-        nameEn,
-        namePl,
+        name,
         kind,
         adapter,
         additionalPrice: Number(additionalPrice),
@@ -586,13 +585,14 @@ function UpsertDialog({
               ))}
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="pmnameen">{t('legacyMethods.fields.nameEn')}</Label>
-            <Input id="pmnameen" value={nameEn} onChange={(e): void => setNameEn(e.target.value)} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="pmnamepl">{t('legacyMethods.fields.namePl')}</Label>
-            <Input id="pmnamepl" value={namePl} onChange={(e): void => setNamePl(e.target.value)} />
+          <div className="md:col-span-2">
+            <LocalizedTextFields
+              idBase={`${formId}-name`}
+              offer={nameOffer}
+              values={name}
+              onChange={(language, value): void => setName((previous) => ({ ...previous, [language]: value }))}
+              fieldLabel={(language): string => t('localizedTextFields.nameIn', { language })}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="pmadapter">{t('legacyMethods.fields.adapter')}</Label>

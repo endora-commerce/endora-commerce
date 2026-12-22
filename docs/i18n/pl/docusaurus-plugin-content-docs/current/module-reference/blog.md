@@ -39,10 +39,13 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `languages` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `url_redirects` | nie | contributes-to `urlAddressSourceRegistry` |
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `blog.write` | Author + publish blog content | `assets.read` |
 
 ## Paleta poleceń
 

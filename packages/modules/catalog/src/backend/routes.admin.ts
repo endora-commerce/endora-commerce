@@ -926,7 +926,7 @@ export async function registerCatalogAdminRoutes(
       async (request) => {
         const query = scopedValuesQuerySchema.parse(request.query ?? {});
         await requestVisibility.refuseHiddenProduct(request, request.params.id);
-        return { data: await scopedSvc.read(request.params.id, query) };
+        return { data: await scopedSvc.read(request.params.id, query, await request.responseLanguage()) };
       },
     );
     app.put<{ Params: { id: string } }>(
@@ -944,7 +944,7 @@ export async function registerCatalogAdminRoutes(
           throw new ZodError(parsed.error.issues);
         }
         await requestVisibility.refuseHiddenProduct(request, request.params.id);
-        return scopedSvc.save(request.params.id, parsed.data, hiddenFor(request));
+        return scopedSvc.save(request.params.id, parsed.data, hiddenFor(request), await request.responseLanguage());
       },
     );
     // Feature 174 (T115; §4, FR-086) — "Copy to other channels": one Command, one audit entry.

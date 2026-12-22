@@ -8,9 +8,8 @@ import {
   type TaskStatusChangeBody,
   type TaskStatusChangedEvent,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { resolveTaskStatusName, type TaskStatusGraph } from '../domain/task-status-graph.js';
 import { TaskStatus } from '../entities/task-status.entity.js';
 import type { TaskAccess } from './task-access.js';

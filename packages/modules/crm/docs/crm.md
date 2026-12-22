@@ -2582,7 +2582,7 @@ transaction of its own.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`erp`, `crm.connector`,
-  at most 64 characters), recorded as `source` in the audit entry beside the
+  at most 64 characters), recorded as the audit entry's own `callerSource` beside the
   actor. Any other value is refused with `422 VALIDATION_FAILED` before
   anything is read or written. The opportunity's change history does not show
   it; the audit log does.

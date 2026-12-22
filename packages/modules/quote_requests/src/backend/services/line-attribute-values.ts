@@ -1,4 +1,4 @@
-import { localized } from '../document/texts.js';
+import { localized, quoteBooleanTexts, type QuoteBooleanTexts } from '../../document/texts.js';
 
 /**
  * `specs/208-quote-line-editing/` T009 (A-12) — what a quote line's product
@@ -11,6 +11,8 @@ import { localized } from '../document/texts.js';
  *   labels resolved, per-locale values picked (with the default-locale
  *   fallback attributes already use), several values joined with `, `,
  *   booleans as yes/no, numbers in the language's format; nothing → `''`.
+ *   The quote PDF hands over the yes and no it read from this module's bundle
+ *   (issue #2582); without them, the built-in English/Polish pair.
  *
  * Pure: no I/O.
  */
@@ -22,12 +24,6 @@ export interface AttributeValueOption {
   readonly labelDefault: string;
 }
 
-const BOOLEAN_TEXT: Readonly<Record<'en' | 'pl', readonly [string, string]>> = { en: ['Yes', 'No'], pl: ['Tak', 'Nie'] };
-
-function booleanText(value: boolean, language: string): string {
-  const pair = language.split('-')[0]?.toLowerCase() === 'pl' ? BOOLEAN_TEXT.pl : BOOLEAN_TEXT.en;
-  return value ? pair[0] : pair[1];
-}
 
 /** The product's attribute values, overlaid by the variant's own; `{}` for a product the catalogue no longer has. */
 export function mergedAttributeValues(
@@ -39,7 +35,12 @@ export function mergedAttributeValues(
 }
 
 /** A stored value as a reader of `language` should see it — option labels resolved, per-locale values picked. */
-export function displayAttributeValue(raw: unknown, options: readonly AttributeValueOption[], language: string): string {
+export function displayAttributeValue(
+  raw: unknown,
+  options: readonly AttributeValueOption[],
+  language: string,
+  booleans?: QuoteBooleanTexts,
+): string {
   if (raw === null || raw === undefined) return '';
   const optionLabel = (value: string): string => {
     const option = options.find((candidate) => candidate.value === value);
@@ -47,11 +48,14 @@ export function displayAttributeValue(raw: unknown, options: readonly AttributeV
   };
   if (Array.isArray(raw)) {
     return raw
-      .map((entry) => displayAttributeValue(entry, options, language))
+      .map((entry) => displayAttributeValue(entry, options, language, booleans))
       .filter((text) => text !== '')
       .join(', ');
   }
-  if (typeof raw === 'boolean') return booleanText(raw, language);
+  if (typeof raw === 'boolean') {
+    const [yes, no] = booleans ?? quoteBooleanTexts(language);
+    return raw ? yes : no;
+  }
   if (typeof raw === 'number') return Number.isFinite(raw) ? new Intl.NumberFormat(language).format(raw) : '';
   if (typeof raw === 'string') return optionLabel(raw);
   if (typeof raw === 'object') {

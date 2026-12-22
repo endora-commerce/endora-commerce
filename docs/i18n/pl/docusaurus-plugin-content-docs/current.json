@@ -230,6 +230,9 @@
   "sidebar.main.category.shopping_lists": {
     "message": "Listy zakupowe"
   },
+  "sidebar.main.category.staff_announcements": {
+    "message": "Ogłoszenia dla pracowników"
+  },
   "sidebar.main.category.tasks": {
     "message": "Zadania"
   },
@@ -241,6 +244,9 @@
   },
   "sidebar.main.category.upgrading-an-instance": {
     "message": "Aktualizacja instancji"
+  },
+  "sidebar.main.category.url_redirects": {
+    "message": "Przekierowania URL"
   },
   "sidebar.main.category.webhooks": {
     "message": "Webhooki"

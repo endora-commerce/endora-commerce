@@ -15,6 +15,7 @@ import {
   mountPageBuilderEditor,
   outlineButtons,
   selectOutlineItem,
+  serveShippedBundles,
   shippedBundles,
   stubEditorApi,
 } from './page-builder-editor-harness';
@@ -44,6 +45,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 afterEach(() => {
   vi.mocked(apiClient.get).mockReset();
+  vi.unstubAllGlobals();
 });
 
 const PL = shippedBundles('pl') as Record<string, Record<string, string>>;
@@ -273,6 +275,7 @@ describe('section presets insert their copy in the content language (#1684)', ()
 
   async function insertPreset(id: SectionPresetId, activeLanguage: string): Promise<string> {
     stubEditorApi(vi.mocked(apiClient));
+    serveShippedBundles();
     const editor = await mountPageBuilderEditor(page(), { language: 'en', activeLanguage });
     const label = EN['cms']?.[SECTION_PRESETS.find((preset) => preset.id === id)!.labelKey] ?? 'missing';
     const button = within(presetsPanel(EN))

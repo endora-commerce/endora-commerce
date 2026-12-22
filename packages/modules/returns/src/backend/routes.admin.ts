@@ -17,6 +17,7 @@ import {
   returnStatusUpdateSchema,
   returnTransitionsSetSchema,
   settlementRequestSchema,
+  setDeliveryRefusedRequestSchema,
   updateReturnSavedViewRequestSchema,
   createReturnCaseClauseRequestSchema,
   updateReturnCaseClauseRequestSchema,
@@ -30,6 +31,8 @@ import type { ReturnAuthorizationService } from './services/return-authorization
 import type { ReturnCommentService } from './services/return-comment-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
+import type { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
+import type { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import type { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import type { ReturnShipmentService } from './services/return-shipment-service.js';
 import type { ReturnReasonService } from './services/return-reason-service.js';
@@ -55,6 +58,10 @@ export interface ReturnsAdminRoutesDeps {
   commentService: ReturnCommentService;
   settlementService: ReturnSettlementService;
   consentService: ReturnConsentService;
+  /** Issue #2787 — the refused-parcel mark, Command `return_case.delivery_refused.set`. */
+  deliveryRefusedService: ReturnDeliveryRefusedService;
+  /** Issue #2754 — the operator's *Issue corrective invoice* on a complaint whose correction waits or failed. */
+  correctiveInvoiceService: ReturnCorrectiveInvoiceService;
   deliveryMethodService: ReturnDeliveryMethodService;
   shipmentService: ReturnShipmentService;
   reasonService: ReturnReasonService;
@@ -87,6 +94,8 @@ export async function registerReturnsAdminRoutes(
     commentService,
     settlementService,
     consentService,
+    deliveryRefusedService,
+    correctiveInvoiceService,
     deliveryMethodService,
     shipmentService,
     reasonService,
@@ -404,6 +413,19 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
+  // Issue #2754 — a complaint's correction that waits for the order's first
+  // VAT invoice, failed after it, or was left `not_due` by 0.115.0: issued
+  // through the Command `return_case.corrective_invoice.record`. An issued one
+  // answers as it is; one with no invoice to correct yet answers its outcome.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/corrective-invoice',
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      const data = await correctiveInvoiceService.issueForCase(request.params.id);
+      return { data };
+    },
+  );
+
   // --- The consumer's consent to another resolution (issue #905, design D1)
   // Both are Commands; the route answers the case detail, as the other case
   // actions do.
@@ -422,6 +444,20 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write') },
     async (request) => {
       await consentService.revoke(request.params.id);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- The refused parcel (issue #2787) -------------------------------------
+  // *Parcel refused — never delivered*, set or cleared until the case is
+  // settled; a case action like any other, so `returns:write`. Answers the
+  // case detail.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/delivery-refused',
+    { preHandler: requireAdmin('returns:write'), schema: { body: setDeliveryRefusedRequestSchema } },
+    async (request) => {
+      const body = setDeliveryRefusedRequestSchema.parse(request.body);
+      await deliveryRefusedService.set(request.params.id, body.deliveryRefused);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  pickLocalized,
   valueSchemaForSetting,
   type SettingValueType,
   type SettingWriteChannelProjection,
@@ -328,8 +329,13 @@ export class SettingsAdminService {
     rawValue: unknown,
     expectedVersion: string | null,
     actor: AdminAuditContext,
+    /**
+     * Issue #2602 — the language the admin is answered in, any enabled one: a
+     * write validator's refusal names channels in it. Absent: English first.
+     */
+    language?: string,
   ): Promise<SetValueResult> {
-    return this.setValue(code, rawValue, expectedVersion, actor, { scope: 'all' });
+    return this.setValue(code, rawValue, expectedVersion, actor, { scope: 'all' }, language);
   }
 
   async setValueForSubset(
@@ -338,6 +344,8 @@ export class SettingsAdminService {
     rawValue: unknown,
     expectedVersion: string | null,
     actor: AdminAuditContext,
+    /** Issue #2602 — as {@link setValueForAllChannels}. */
+    language?: string,
   ): Promise<SetValueResult> {
     // Feature 073 / FR-009, Constitution XII. Refused here as well as in
     // `setValue`, and refused *before* the empty-subset check: activation is
@@ -362,10 +370,14 @@ export class SettingsAdminService {
         'A subset save must target at least one sales channel.',
       );
     }
-    return this.setValue(code, rawValue, expectedVersion, actor, {
-      scope: 'subset',
-      channelCodes,
-    });
+    return this.setValue(
+      code,
+      rawValue,
+      expectedVersion,
+      actor,
+      { scope: 'subset', channelCodes },
+      language,
+    );
   }
 
   private async setValue(
@@ -374,6 +386,7 @@ export class SettingsAdminService {
     expectedVersion: string | null,
     actor: AdminAuditContext,
     target: { scope: 'all' } | { scope: 'subset'; channelCodes: string[] },
+    language?: string,
   ): Promise<SetValueResult> {
     const em = this.emFactory();
     const setting = await em.findOne(
@@ -456,7 +469,18 @@ export class SettingsAdminService {
     // refusal writes nothing. Before the version check is a judgement call and
     // it is deliberate: a stale-version write that is *also* illegal should
     // say so, because the operator will refetch and re-submit the same value.
-    await this.runWriteValidators(em, setting, parsed.data, target);
+    //
+    // A validator runs here, on the service's own entity manager and with no
+    // transaction, unless it declares `transactional: true`: one of those runs
+    // as the Command's guard, on the write's own transaction, which it receives
+    // as `em` (`specs/213-url-redirects/` T136), so a transaction-scoped lock it
+    // takes is held until the value commits. Opt-in, because a validator inside
+    // the guard holds the transaction and its connection for as long as it runs
+    // (review of #2726, finding 2): a DNS lookup or a read on another connection
+    // must not.
+    const validated = parsed.data;
+    await this.runWriteValidators(em, setting, validated, target, language, false);
+    const guard = (tx: EntityManager): Promise<void> => this.runWriteValidators(tx, setting, validated, target, language, true);
 
     // Secret settings (feature 043, FR-021): persist a ciphertext envelope,
     // never the plaintext. An empty string clears the value (stored as '' so
@@ -487,13 +511,14 @@ export class SettingsAdminService {
     // entry per channel, each a child of the batch.
     const command =
       target.scope === 'all'
-        ? makeSetGlobalValueCommand({ settingId: setting.id, expectedVersion, value: parsed.data, storedFor })
+        ? makeSetGlobalValueCommand({ settingId: setting.id, expectedVersion, value: parsed.data, storedFor, guard })
         : makeSetChannelValuesCommand({
             settingId: setting.id,
             expectedVersion,
             value: parsed.data,
             storedFor,
             channelCodes: target.channelCodes,
+            guard,
           });
     const result = await this.commandBus.run(command);
     const globalValueUpdated = target.scope === 'all';
@@ -542,12 +567,19 @@ export class SettingsAdminService {
    */
   private async runWriteValidators(
     em: EntityManager,
-    setting: Setting,
+    loaded: Setting,
     proposed: unknown,
     target: { scope: 'all' } | { scope: 'subset'; channelCodes: string[] },
+    language: string | undefined,
+    /** `true`: the Command's guard, on its transaction — the validators that opt in, given `em`. */
+    transactional: boolean,
   ): Promise<void> {
-    const validators = this.writeValidators?.forCode(setting.code) ?? [];
+    const validators = (this.writeValidators?.forCode(loaded.code) ?? []).filter(
+      (validator) => (validator.transactional === true) === transactional,
+    );
     if (validators.length === 0) return;
+    // Inside the transaction, read again: the values in force are the ones it sees.
+    const setting = transactional ? ((await em.findOne(Setting, { id: loaded.id })) ?? loaded) : loaded;
 
     const channels = await em.find(SalesChannel, {});
     const currentValues = await em.find(
@@ -571,7 +603,7 @@ export class SettingsAdminService {
     const projection: SettingWriteChannelProjection[] = channels.map((channel) => ({
       salesChannelId: channel.id,
       salesChannelCode: channel.code,
-      salesChannelName: channelDisplayName(channel),
+      salesChannelName: channelDisplayName(channel, language),
       // A per-channel row always beats a platform-wide write, so an `all` write
       // does not reach a channel that carries its own value — which is exactly
       // the fact a collision predicate has to see.
@@ -593,6 +625,7 @@ export class SettingsAdminService {
         currentValues: [setting.globalValue ?? setting.defaultValue, ...currentValues.map((value) => value.value)],
         projection,
         targetedChannelIds,
+        ...(transactional ? { em } : {}),
       });
     }
   }
@@ -798,10 +831,10 @@ export class SettingsAdminService {
 
 /**
  * A channel's display name for a message. `SalesChannel.name` is a per-language
- * map, so a caller that needs one string picks English, then whatever is there,
- * then the code — which is never empty.
+ * map, so a caller that needs one string picks it in `language` (issue #2602:
+ * the exact tag, the same primary language), then English, then whatever is
+ * there, then the code — which is never empty. Without a language, English first.
  */
-function channelDisplayName(channel: SalesChannel): string {
-  const names = channel.name ?? {};
-  return names['en'] ?? Object.values(names)[0] ?? channel.code;
+function channelDisplayName(channel: SalesChannel, language: string | undefined): string {
+  return pickLocalized(channel.name ?? {}, language) || channel.code;
 }

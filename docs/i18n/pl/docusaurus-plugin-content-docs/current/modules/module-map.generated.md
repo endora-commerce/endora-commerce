@@ -85,7 +85,9 @@ platformy, a nie tego, co akurat zostało opisane.
 | [Ustawienia](./settings/index.md) | Konfiguracja platformy deklarowana w manifestach, z wartościami dla poszczególnych kanałów sprzedaży i API odczytu z pamięcią podręczną | @endora-commerce/mod-settings |
 | [Przesyłki](./shipments.md) | Rekord przesyłki z możliwością ponowienia i jego cykl życia — odpowiednik modułu payments po stronie dostawy | @endora-commerce/mod-shipments |
 | [Listy zakupowe](./shopping_lists.md) | Nazwane listy zakupów klienta, które można zamienić w koszyk lub zapytanie ofertowe | @endora-commerce/mod-shopping-lists |
+| [Ogłoszenia dla pracowników](./staff-announcements.md) | Ogłoszenia pisane w panelu administracyjnym do wszystkich pracowników lub do wybranych ról, dostarczane do dzwonka powiadomień, z opcjonalnym potwierdzeniem przeczytania i raportem odczytów | @endora-commerce/mod-staff-announcements |
 | [Zadania](./tasks.md) | Zadania dla administratorów — wiele osób przypisanych, terminy, priorytety, etykiety, przebieg określony przez operatora, lista i tablica, komentarze, podzadania, powiązania, przypomnienia i dzienne podsumowanie — które inne moduły mogą przejmować przez kontekst zadania | @endora-commerce/mod-tasks |
 | [Podatki](./taxes.md) | Wyznaczanie stawek podatkowych według kraju, typu produktu i statusu VAT | @endora-commerce/mod-taxes |
 | [Maile transakcyjne](./transactional-emails.md) | E-maile transakcyjne edytowane w panelu administracyjnym — temat, treść i wygląd, globalnie i dla poszczególnych kanałów sprzedaży | @endora-commerce/mod-transactional-emails |
+| [Przekierowania URL](./url-redirects.md) | Reguły przekierowań ze starych adresów sklepu na ich nowe strony, dla kanału sprzedaży i języka. | @endora-commerce/mod-url-redirects |
 | [Webhooki](./webhooks.md) | Subskrypcje zdarzeń wychodzących podpisywanych HMAC | @endora-commerce/mod-webhooks |

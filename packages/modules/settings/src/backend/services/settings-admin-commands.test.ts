@@ -30,7 +30,9 @@ import {
   type RecordAuditInput,
 } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import type { SettingWriteValidationInput, SettingWriteValidator } from '@endora-commerce/contracts';
 import { SettingsAdminService } from './settings-admin.service.js';
+import { SettingWriteValidatorRegistry } from './setting-write-validators.js';
 
 const ADMIN_USER = randomUUID();
 const SECRET_KEY = Buffer.alloc(32, 7).toString('base64');
@@ -136,7 +138,7 @@ function memoryEms() {
   return { tables, tx, outside, writesOutside };
 }
 
-function harness() {
+function harness(writeValidators?: SettingWriteValidatorRegistry) {
   const ems = memoryEms();
   const entries: RecordAuditInput[] = [];
   const handWritten: RecordAuditInput[] = [];
@@ -163,6 +165,8 @@ function harness() {
     cache as never,
     commandBus as never,
     SECRET_KEY,
+    undefined,
+    writeValidators,
   );
 
   const channels = ems.tables.get(SalesChannel)!;
@@ -481,5 +485,75 @@ describe('a setting group write is a Command (#2474)', () => {
     });
     expect(s['group']).toBe(h.general);
     expect(h.tables.get(SettingGroup)!.map((r) => r['code'])).toEqual(['general']);
+  });
+});
+
+/**
+ * Review of #2726, finding 2: a contributed write validator runs before the Command, on no
+ * transaction, unless it opts in with `transactional: true`. Only then does it run inside the
+ * Command, on its transaction, which it receives as `em` — a validator that looks a host up or
+ * reads on its own connection must not hold the write's transaction open meanwhile.
+ */
+describe('contributed write validators: outside the write transaction unless they opt in', () => {
+  function recording(transactional?: boolean) {
+    const calls: { em: unknown }[] = [];
+    const validator: SettingWriteValidator = {
+      contributorModuleId: 'probe',
+      codes: ['probe.url'],
+      ...(transactional === undefined ? {} : { transactional }),
+      validate: async (input: SettingWriteValidationInput) => {
+        calls.push({ em: input.em });
+      },
+    };
+    return { calls, validator };
+  }
+
+  it('hands no transaction to a validator that does not opt in, and runs it before the Command', async () => {
+    const plain = recording();
+    const registry = new SettingWriteValidatorRegistry();
+    registry.register(plain.validator);
+    const h = harness(registry);
+    h.setting('probe.url');
+
+    await asAdmin(() => h.service.setValueForAllChannels('probe.url', 'https://new.example', null, PASSED));
+    await asAdmin(() => h.service.setValueForSubset('probe.url', ['b2b-pl'], 'https://pl.example', null, PASSED));
+
+    expect(plain.calls).toEqual([{ em: undefined }, { em: undefined }]);
+  });
+
+  it('runs a `transactional: true` validator inside the Command, on its transaction', async () => {
+    const plain = recording(false);
+    const inside = recording(true);
+    const registry = new SettingWriteValidatorRegistry();
+    registry.register(plain.validator);
+    registry.register(inside.validator);
+    const h = harness(registry);
+    h.setting('probe.url');
+
+    await asAdmin(() => h.service.setValueForAllChannels('probe.url', 'https://new.example', null, PASSED));
+
+    expect(plain.calls.map((call) => call.em)).toEqual([undefined]);
+    expect(inside.calls.map((call) => call.em)).toEqual([h.tx]);
+  });
+
+  it('writes nothing when either kind refuses', async () => {
+    for (const transactional of [false, true]) {
+      const registry = new SettingWriteValidatorRegistry();
+      registry.register({
+        contributorModuleId: 'probe',
+        codes: ['probe.url'],
+        transactional,
+        validate: async () => {
+          throw new Error(`refused (${String(transactional)})`);
+        },
+      });
+      const h = harness(registry);
+      const s = h.setting('probe.url', { globalValue: 'https://old.example' });
+      await expect(asAdmin(() => h.service.setValueForAllChannels('probe.url', 'https://new.example', null, PASSED))).rejects.toThrow(
+        `refused (${String(transactional)})`,
+      );
+      expect(s['globalValue']).toBe('https://old.example');
+      expect(h.entries).toEqual([]);
+    }
   });
 });
