@@ -22,8 +22,6 @@ export interface PublicReviewRoutesDeps {
 
 const productIdSchema = z.string().uuid();
 
-const PUBLIC_VARY = ['X-Sales-Channel', 'Host', 'Accept-Language', 'Cookie', 'Authorization'];
-
 /**
  * How long, and for whom, an answer may be kept (contracts/storefront-api.md §1, PR B3a). It depends
  * on the channel, the language and the audience. An anonymous answer is the same for every anonymous
@@ -41,7 +39,8 @@ function markCacheable(reply: FastifyReply, read: PublicReadRequest): void {
   // `reply.header` replaces, and `@fastify/cors` has already written `Vary: Origin` on a cross-origin
   // answer: kept, or one origin's answer would be served to another.
   const written = reply.getHeader('Vary');
-  reply.header('Vary', [...(written === undefined ? [] : [String(written)]), ...PUBLIC_VARY].join(', '));
+  reply.header('Vary', 'X-Sales-Channel, Host, Accept-Language, Cookie, Authorization');
+  if (written !== undefined) reply.header('Vary', `${String(written)}, ${String(reply.getHeader('Vary'))}`);
 }
 
 /** The channel, its language and the reader's audience — never anything the caller states in a body. */
