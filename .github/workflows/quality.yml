@@ -334,9 +334,15 @@ jobs:
           exit $status
 
   test-backend-unit-run:
-    name: test:backend:unit:run
+    name: test:backend:unit:run (shard ${{ matrix.shard }}/2)
     needs: packages-build
     runs-on: ubuntu-24.04
+    strategy:
+      # Both shards report, so one run names every failure.
+      fail-fast: false
+      matrix:
+        # `backend/test/unit-shards.ts` divides the files.
+        shard: [1, 2]
     permissions:
       contents: read
     steps:
@@ -368,7 +374,7 @@ jobs:
       # required check that is skipped blocks a pull request permanently — and
       # the ladder was a wall-clock optimisation, never a gate. Running it on
       # every pull request is strictly stronger than the rung it replaces.
-      - run: pnpm --filter backend run test:unit:fast
+      - run: pnpm --filter backend run test:unit:fast --shard=${{ matrix.shard }}/2
 
   test-backend-unit:
     # The required check. See *One build, and the four checks that report for

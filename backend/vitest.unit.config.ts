@@ -21,6 +21,7 @@ import baseConfig from '../vitest.config.base.js';
 import { BACKEND_TRANSFORM, backendTestOptions, mergeBackendConfig } from './vitest.shared.js';
 import { SERVICE_DEPENDENT_UNIT_TEST_PATHS } from './test/service-dependent-unit-tests.js';
 import { SERVICE_FREE_OUTER_TEST_PATHS } from './test/service-free-outer-tests.js';
+import { UnitShardSequencer } from './test/unit-shards.js';
 
 // Choosing this config *is* the declaration that the run has no services —
 // which is why it is made here and not left to whoever writes the command line.
@@ -78,6 +79,8 @@ export default mergeBackendConfig(
       // where `packages/platform/vitest.config.ts` passes the same flag. The
       // flag is still needed here; the file that needs it is a different one.
       execArgv: ['--expose-gc'],
+      // CI runs this config in shards; see `test/unit-shards.ts` for who gets what.
+      sequence: { sequencer: UnitShardSequencer },
     },
   }),
 );

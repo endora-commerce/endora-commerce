@@ -250,8 +250,8 @@ const TESTED_MEMBERS: readonly string[] = ['backend', 'admin', 'storefront', 'do
   .filter((manifest) => manifest.scripts?.['test'] !== undefined)
   .map((manifest) => manifest.name);
 
-/** `pnpm --filter … run test`, whole or one shard of it. */
-const MEMBER_TESTS = /^pnpm((?: --filter '?!?[\w@/-]+'?)+) run test(?: --shard=(\S+|\$\{\{.*\}\}\/\d+))?$/;
+/** `pnpm --filter … run test` or `run test:unit:fast`, whole or one shard of it. */
+const MEMBER_TESTS = /^pnpm((?: --filter '?!?[\w@/-]+'?)+) run (test|test:unit:fast)(?: --shard=(\S+|\$\{\{.*\}\}\/\d+))?$/;
 
 /**
  * The members a list of `run test` commands runs, one entry per run of a
@@ -271,15 +271,18 @@ function membersTested(jobs: ReadonlyArray<{ commands: readonly string[]; body: 
         for (const name of [...named, ...excluded]) {
           if (!TESTED_MEMBERS.includes(name)) throw new Error(`\`${command}\` names no tested member: ${name}`);
         }
-        if (match[2] !== undefined) {
-          const count = Number(/^\$\{\{ matrix\.shard \}\}\/(\d+)$/.exec(match[2])?.[1]);
+        if (match[3] !== undefined) {
+          const count = Number(/^\$\{\{ matrix\.shard \}\}\/(\d+)$/.exec(match[3])?.[1]);
           const shards = /^ {8}shard: \[([\d, ]+)\]$/m.exec(body)?.[1]?.split(',').map(Number) ?? [];
           const every = Array.from({ length: count || 0 }, (_, index) => index + 1);
           if (every.length === 0 || shards.join() !== every.join()) {
             throw new Error(`\`${command}\` runs shards [${shards.join()}], not every one it divides into`);
           }
         }
-        return (named.length > 0 ? named : TESTED_MEMBERS).filter((name) => !excluded.includes(name));
+        const suite = match[2] === 'test' ? '' : ` ${match[2]}`;
+        return (named.length > 0 ? named : TESTED_MEMBERS)
+          .filter((name) => !excluded.includes(name))
+          .map((name) => `${name}${suite}`);
       }),
     )
     .sort();
@@ -307,17 +310,25 @@ describe('every floor job runs exactly what its GitLab twin runs', () => {
   }
 });
 
-describe('the split frontend tests run every suite the one job ran, once', () => {
-  const actionsJobs = jobsBehindCheck(QUALITY_JOBS, 'test:frontend').map((job) => ({
-    commands: gateCommands(job.runLines.join('\n')),
-    body: job.body,
-  }));
+describe('the split tests run every suite the one job ran, once', () => {
+  const jobsOf = (check: string) =>
+    jobsBehindCheck(QUALITY_JOBS, check).map((job) => ({
+      commands: gateCommands(job.runLines.join('\n')),
+      body: job.body,
+    }));
+  const actionsJobs = jobsOf('test:frontend');
 
   it('covers every member but `backend`, with none missing and none twice', () => {
     const gitlab = membersTested([{ commands: gitlabGateCommands('test:frontend'), body: '' }]);
     expect(gitlab.length, 'the GitLab job names no suite, so this compared nothing').toBeGreaterThan(50);
     expect(gitlab).toEqual(TESTED_MEMBERS.filter((name) => name !== 'backend').sort());
     expect(membersTested(actionsJobs)).toEqual(gitlab);
+  });
+
+  it('covers the fast backend suite in every shard, once', () => {
+    const gitlab = membersTested([{ commands: gitlabGateCommands('test:backend:unit'), body: '' }]);
+    expect(gitlab).toEqual(['backend test:unit:fast']);
+    expect(membersTested(jobsOf('test:backend:unit'))).toEqual(gitlab);
   });
 
   it('refuses a shard no job runs', () => {
@@ -328,7 +339,7 @@ describe('the split frontend tests run every suite the one job ran, once', () =>
 
   it('reads every test command of the check', () => {
     // A spelling the pattern does not know would drop out of both comparisons.
-    for (const command of actionsJobs.flatMap((job) => job.commands).filter((line) => /\btest\b/.test(line))) {
+    for (const command of [...actionsJobs, ...jobsOf('test:backend:unit')].flatMap((job) => job.commands).filter((line) => /\btest\b/.test(line))) {
       expect(isMemberTests(command), command).toBe(true);
     }
   });
