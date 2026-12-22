@@ -786,7 +786,7 @@ T050's (block C).
 ## Moved onto upstream master (2026-12-22)
 
 - **Branch** `feat/219-quote-base-document`, rebased onto upstream `master` (889 commits ahead of the old merge base);
-  `feat/213-quote-base-document` is kept as it was. The spec is renumbered 213 → 219: 213 is the url-redirects spec on
+  the branch it was built on is kept unchanged as a backup. The spec is renumbered 213 → 219: 213 is the url-redirects spec on
   master.
 - **The orders index migration is re-stamped** `20261217T111325` → `20261222T064211`: master added
   `20261217T180424_orders_child_foreign_keys` to the same module, which sorted after ours. The quote_requests migration
