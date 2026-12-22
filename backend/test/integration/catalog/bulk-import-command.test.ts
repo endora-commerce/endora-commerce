@@ -220,6 +220,32 @@ describe('CatalogBulkImportService — one Command per run [real DB]', () => {
     }
   });
 
+  // A parent on no channel has nothing to copy: the child is bound to the default channel alone,
+  // as a root is, and the parent stays on none (#2871 review).
+  it('a child of a parent on no channel is bound to the default channel alone', async () => {
+    const connection = h.em().getConnection();
+    await run('the parent', () => service.importCategories([{ slug: 'bi-bare-root', parentSlug: null, name: { 'en-US': 'Bare' } }]));
+    await connection.execute(
+      `delete from sales_channel_categories where category_id = (select id from categories where slug = 'bi-bare-root')`,
+    );
+
+    await run('a child of it', () =>
+      service.importCategories([{ slug: 'bi-bare-child', parentSlug: 'bi-bare-root', name: { 'en-US': 'Child' } }]),
+    );
+
+    const channels = async (slug: string): Promise<Array<{ id: string; isDefault: boolean }>> =>
+      (await connection.execute(
+        `select m.sales_channel_id::text as id, s.system_default as "isDefault" from sales_channel_categories m
+           join categories c on c.id = m.category_id join sales_channels s on s.id = m.sales_channel_id
+          where c.slug = ?`,
+        [slug],
+      )) as Array<{ id: string; isDefault: boolean }>;
+    const child = await channels('bi-bare-child');
+    expect(child).toHaveLength(1);
+    expect(child[0]!.isDefault).toBe(true);
+    expect(await channels('bi-bare-root')).toEqual([]);
+  });
+
   it('a re-import binds an existing category that is in no channel', async () => {
     const em = h.em().fork();
     const orphan = em.create(Category, { slug: 'bi-unbound', sortOrder: 0, name: { 'en-US': 'Unbound' } });
