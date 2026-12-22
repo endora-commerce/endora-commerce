@@ -79,6 +79,14 @@ import type { KnownViolation } from './assertions';
  * are the same three sites under the pattern that now serves them. The page
  * count is unmoved at eight: the tree declared nine route types and excused one
  * for having no subject, and it now declares eight and excuses none.
+ *
+ * ## The ten facet counts on `/c/[slug]` were retired as stale (issue #2781)
+ *
+ * After #1380 a category's facet counts are single digits, and axe reports
+ * their contrast as `incomplete` rather than as a violation, so the ten entries
+ * keyed `span.font-mono.text-[11px].text-subtle` on `/c/[slug]` matched nothing
+ * and the run reported each of them as stale. The same spans on `/catalog`
+ * still match and stay. The token itself is #2835.
  */
 export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
   {
@@ -304,86 +312,6 @@ export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
     impact: 'serious',
     reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
     repairedBy: 'the footer muted token being lightened against its dark surface',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#2',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#3',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#4',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#5',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#6',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#7',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#8',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#9',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span.font-mono.text-[11px].text-subtle#10',
-    impact: 'serious',
-    reason: 'a facet count in the category filter panel — `text-subtle` on white, 2.56:1 at 11px',
-    repairedBy: 'the `--color-subtle` token being darkened, which retires most of this ledger at once',
   },
   {
     route: '/c/[slug]',

@@ -80,6 +80,11 @@ export interface DomainContentExpectation {
   readonly priceOrQuote?: { readonly currencyAffix: string; readonly quotePhrase: string };
   /** A category page must link at least one product. */
   readonly linksProducts?: boolean;
+  /**
+   * The path a product link starts with where this page is served: `/p/`, or `/pl/p/` under
+   * a prefixed language (spec 167 FR-020 — every internal link carries the prefix).
+   */
+  readonly productPath?: string;
 }
 
 /**
@@ -125,6 +130,7 @@ export interface AxeRun {
 export type ConformanceFindingKind =
   | 'non-200'
   | 'absent-page-not-404'
+  | 'unprefixed-address-not-redirected'
   | 'missing-title'
   | 'missing-meta-description'
   | 'missing-canonical'
@@ -278,9 +284,15 @@ export function visibleText(html: string): string {
  * Scripts are removed first, deliberately: a client-rendered grid ships its
  * links inside a payload, and a page whose catalogue only exists there is
  * exactly the page a crawler sees empty.
+ *
+ * `productPath` is where a product link starts on this page: `/p/`, or `/pl/p/` under a
+ * prefixed language. Matched exactly, so an unprefixed link on a prefixed page is no link.
  */
-export function linksAProduct(html: string): boolean {
-  return /href="\/p\/[^"#]+"/iu.test(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, ' '));
+export function linksAProduct(html: string, productPath = '/p/'): boolean {
+  const escaped = productPath.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return new RegExp(`href="${escaped}[^"#]+"`, 'iu').test(
+    html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, ' '),
+  );
 }
 
 /**
@@ -401,7 +413,7 @@ export function assertServedPage(page: ServedPage): readonly ConformanceFinding[
           'question is a product page with no commercial content in it',
       );
     }
-    if (expectation.linksProducts === true && !linksAProduct(page.html)) {
+    if (expectation.linksProducts === true && !linksAProduct(page.html, expectation.productPath)) {
       at(
         'missing-domain-content',
         `${page.url} links no product detail page at all. A category page whose catalogue is ` +
@@ -443,6 +455,44 @@ export function assertAbsentPage(page: AbsentPage): readonly ConformanceFinding[
       kind: 'absent-page-not-404',
       route: page.route,
       detail: `${page.url} ${what}`,
+    },
+  ];
+}
+
+/**
+ * The first half of an absent probe under a prefixed default language (issue #2781).
+ *
+ * `specs/167-storefront-locale-path/` FR-011: with the setting on, an unprefixed document
+ * request answers `307` to the prefixed URL — temporary, because which language it lands in
+ * is the reader's. Only then is the prefixed address asked for its `404` (`assertAbsentPage`,
+ * url-shape §7). Keeping this half is what keeps the unprefixed address covered at all.
+ */
+export interface LanguageRedirect {
+  readonly route: string;
+  /** The unprefixed address that was asked. */
+  readonly url: string;
+  readonly status: number;
+  /** The `Location` path, origin dropped, or `null` when there was none. */
+  readonly location: string | null;
+  /** The prefixed address the redirect has to name. */
+  readonly expected: string;
+}
+
+export function assertLanguageRedirect(probe: LanguageRedirect): readonly ConformanceFinding[] {
+  if (probe.status === 307 && probe.location === probe.expected) return [];
+  const what =
+    probe.status === 307
+      ? `answered 307 to \`${probe.location ?? '(no Location)'}\` rather than to \`${probe.expected}\``
+      : probe.status === 0
+        ? 'could not be fetched at all, so nothing about it was measured'
+        : `answered HTTP ${probe.status} rather than 307 to \`${probe.expected}\``;
+  return [
+    {
+      kind: 'unprefixed-address-not-redirected',
+      route: probe.route,
+      detail:
+        `${probe.url} ${what}. With the default language prefixed, an unprefixed document request ` +
+        'is sent to its language (spec 167 FR-011), and only the prefixed address answers for the page',
     },
   ];
 }
@@ -772,9 +822,10 @@ export function runRefusal(input: {
  */
 export const WHAT_A_GREEN_DOES_NOT_MEAN = [
   'A green here means: no violation of the rules axe can decide, at `serious` or above, on the',
-  'representative pages, in one sales channel, in one language, with one module set. It does not',
-  'mean the storefront is accessible. Automated accessibility testing covers a minority of WCAG,',
-  'and one rule of the floor — "colour is never the only carrier of meaning" — is decided by no',
-  'automated rule at all and stays a design-review obligation under',
+  'representative pages, in one sales channel, in one language and one URL-prefix state, with one',
+  'module set. It does not mean the storefront is accessible. Automated accessibility testing',
+  'covers a minority of WCAG, and one rule of the floor —',
+  '"colour is never the only carrier of meaning" — is decided by no automated rule at all and',
+  'stays a design-review obligation under',
   '`.claude/skills/ux-laws/SKILL.md` § 7 item 9.',
 ].join('\n');

@@ -487,6 +487,7 @@ describe('what a green does not mean', () => {
   it('names the three bounds and the rule no automated pass decides', () => {
     expect(WHAT_A_GREEN_DOES_NOT_MEAN).toContain('one sales channel');
     expect(WHAT_A_GREEN_DOES_NOT_MEAN).toContain('one language');
+    expect(WHAT_A_GREEN_DOES_NOT_MEAN).toContain('one URL-prefix state');
     expect(WHAT_A_GREEN_DOES_NOT_MEAN).toContain('colour is never the only carrier of meaning');
   });
 });
