@@ -182,17 +182,17 @@ two can never disagree about whether a path is a live or a former address. Each 
 runs both over the same fixture and asserts they agree for a **live** path, a **former** path and an
 **unknown** path (T027).
 
-- [ ] T027 [P] [US2] Failing tests beside each built-in source — `catalog` products, `catalog` categories,
+- [x] T027 [P] [US2] Failing tests beside each built-in source — `catalog` products, `catalog` categories,
   `cms`: `entitiesAtPaths` answers `live` with the entity id for a current address in its language,
   `former` for a former key the owner keeps, nothing for another language's spelling, another channel's
   key or an unknown path; availability and audience are ignored; one statement per call; and, per owner,
   `entitiesAtPaths` and `classifyPaths` agree over one fixture for a live, a former and an unknown path
   (one shared lookup, above). `[OQ-1]`
-- [ ] T028 [US2] Add `entitiesAtPaths?` to `SitemapSource` (`CON/seo-sitemap.ts`, spec 217's file, after
+- [x] T028 [US2] Add `entitiesAtPaths?` to `SitemapSource` (`CON/seo-sitemap.ts`, spec 217's file, after
   its PR-1 is on the branch) and implement it in the three sources over the lookups their
   `UrlAddressSource.classifyPaths` already run; T027 passes; `check:release-intent --since` reports an
   addition.
-- [ ] T029 [US2] Failing then passing tests in `page-directive-resolver.test.ts` and
+- [x] T029 [US2] Failing then passing tests in `page-directive-resolver.test.ts` and
   `BT/integration/seo/canonical-key-change.test.ts`: a path that is product B's current English address
   on channel 1 is evaluated as B (every §4 reason; `verified: true`, `target` B; `target_self` when it is
   the page's own address); the same stored path on channel 2, held by no page, is active and unverified;
@@ -203,6 +203,14 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
   implement the resolver's step 3.2 (`page-head-resolution.md` §4) and the editors' "resolves to" label
   in `DirectiveStatusList.tsx` (i18n under `directives.*`, EN + PL). Changeset (`contracts`, `catalog`,
   `cms`, `seo`); verification.
+  *Done (PR-1p)*: the T027 tests are database tests and sit in `BT/integration/catalog/` and
+  `BT/integration/cms/sitemap-entities-at-paths.test.ts`, building each source directly over the test
+  transaction. Categories have no `UrlAddressSource` yet (213 T041b), so their agreement test runs
+  against spec 214's `classifyCategoryPaths`, which shares the lookup. Categories and CMS pages keep no
+  former key, so their "former" case is a path that is not held. "One statement per call" is checked
+  as a statement count that does not grow with the number of items (at most products 3, categories 2,
+  cms 2; none for an item the owner cannot hold), because the lookup is the one `classifyPaths` already
+  runs.
 
 ## Phase 5: PR-2 — product editor (US4, US2)
 

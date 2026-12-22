@@ -234,8 +234,29 @@ describe('DirectiveStatusList', () => {
     expect(screen.getByText(tr('directives.status.empty'))).toBeTruthy();
   });
 
+  it('names the page a path resolves to, active or not, by its name where the host has one (T029, FR-007)', () => {
+    const targetLabel = (target: { entityType: string; entityId: string }) => (target.entityId === TARGET ? 'Drill 1-pack' : undefined);
+    withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} canonicalIsPath targetLabel={targetLabel} />);
+    const items = screen.getAllByRole('listitem');
+    const named = tr('directives.status.resolvesTo', { type: tr('entityType.product'), name: 'Drill 1-pack' });
+    expect(items[0]!.textContent).toContain(tr('directives.status.active', { path: '/en/p/drill' }));
+    expect(items[0]!.textContent).toContain(named);
+    // Unverified: no page holds the path there, so nothing is named.
+    expect(items[1]!.textContent).not.toContain(tr('entityType.product'));
+    expect(items[2]!.textContent).toContain(named);
+  });
+
+  it('names the type alone without a name, and nothing for an identity override', () => {
+    const { unmount } = withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} canonicalIsPath />);
+    expect(screen.getAllByRole('listitem')[0]!.textContent).toContain(tr('directives.status.resolvesToType', { type: tr('entityType.product') }));
+    unmount();
+    withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} targetLabel={() => 'Drill 1-pack'} />);
+    expect(screen.getAllByRole('listitem')[0]!.textContent).not.toContain('Drill 1-pack');
+  });
+
   it('has no axe violations, in Polish too', async () => {
-    const { container } = withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} />, 'pl');
+    const { container } = withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} canonicalIsPath targetLabel={() => 'Wiertarka'} />, 'pl');
+    expect(screen.getAllByText(tr('directives.status.resolvesTo', { type: tr('entityType.product', {}, plBundle), name: 'Wiertarka' }, plBundle)).length).toBe(2);
     expect(screen.getAllByText(tr('directives.status.excluded', {}, plBundle)).length).toBe(2);
     await expectNoAxeViolations(container);
   });
