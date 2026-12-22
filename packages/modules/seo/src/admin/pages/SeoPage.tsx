@@ -206,7 +206,7 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
           showStatus(
             t('sitemap.rebuilt', {
               channel: row.salesChannelName,
-              count: (res.data.urlCount ?? 0).toLocaleString(language),
+              count: formatNumber(res.data.urlCount ?? 0, language),
               size: formatBytes(res.data.byteSize ?? 0, language),
             }),
           );
@@ -398,8 +398,8 @@ function SitemapChannelRows(props: {
           </div>
         </TableCell>
         <TableCell>{row.generatedAt ? formatDateTime(row.generatedAt, language) : '—'}</TableCell>
-        <TableCell className="text-right">{row.fileCount.toLocaleString(language)}</TableCell>
-        <TableCell className="text-right">{row.urlCount === null ? '—' : row.urlCount.toLocaleString(language)}</TableCell>
+        <TableCell className="text-right">{formatNumber(row.fileCount, language)}</TableCell>
+        <TableCell className="text-right">{row.urlCount === null ? '—' : formatNumber(row.urlCount, language)}</TableCell>
         <TableCell className="text-right">{row.byteSize === null ? '—' : formatBytes(row.byteSize, language)}</TableCell>
         <TableCell className="text-right">
           <div className="flex flex-wrap justify-end gap-2">
@@ -647,7 +647,7 @@ function SitemapFiles(props: {
               ) : null}
             </TableCell>
             <TableCell>{sitemapTypeLabels.label(t, file.type)}</TableCell>
-            <TableCell className="text-right">{file.urlCount.toLocaleString(language)}</TableCell>
+            <TableCell className="text-right">{formatNumber(file.urlCount, language)}</TableCell>
             <TableCell className="text-right">{formatBytes(file.byteSize, language)}</TableCell>
             <TableCell>{formatDateTime(file.lastModified, language)}</TableCell>
             <TableCell className="text-right">
@@ -777,11 +777,15 @@ function EntityPicker(props: {
   }
 }
 
+/** A number as the language writes it. */
+function formatNumber(value: number, language: string, fractionDigits = 0): string {
+  return new Intl.NumberFormat(language, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits }).format(value);
+}
+
 /** A size in binary units, with the language's decimal separator. */
 function formatBytes(bytes: number, language: string): string {
-  const one = (value: number): string => value.toLocaleString(language, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-  if (bytes < 1024) return `${bytes.toLocaleString(language)} B`;
-  if (bytes < 1024 * 1024) return `${one(bytes / 1024)} KiB`;
-  return `${one(bytes / (1024 * 1024))} MiB`;
+  if (bytes < 1024) return `${formatNumber(bytes, language)} B`;
+  if (bytes < 1024 * 1024) return `${formatNumber(bytes / 1024, language, 1)} KiB`;
+  return `${formatNumber(bytes / (1024 * 1024), language, 1)} MiB`;
 }
 export default SeoPage;
