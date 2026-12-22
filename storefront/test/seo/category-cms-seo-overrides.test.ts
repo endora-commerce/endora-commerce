@@ -62,6 +62,8 @@ vi.mock('../../lib/server-context', () => ({
   }),
 }));
 vi.mock('../../lib/api/catalog', () => ({
+  // Spec 221 — numbered pages read the product count beside the listing; unknown here.
+  getProductCount: async () => null,
   // Feature 214 — the head is built for the category the key resolves to, at the resolve's canonical.
   resolveCategoryKey: async () => ({
     kind: 'category',

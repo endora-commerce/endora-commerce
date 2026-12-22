@@ -1,13 +1,16 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { permanentRedirect, redirect } from 'next/navigation';
+import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { ProductGrid } from '../../../components/ProductGrid';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { FilterPanel } from '../../../components/FilterPanel';
 import { Pagination } from '../../../components/Pagination';
+import { NumberedListingPagination } from '../../../components/NumberedListingPagination';
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
 import { CatalogToolbar } from '../../../components/CatalogToolbar';
 import { MobileFilterSheet } from '../../../components/mobile/MobileFilterSheet';
-import { listProducts, getFilters } from '../../../lib/api/catalog';
+import { listProducts, getFilters, getProductCount } from '../../../lib/api/catalog';
 import { getServerContext } from '../../../lib/server-context';
 import { tForLocale } from '../../../lib/i18n/messages';
 import {
@@ -16,9 +19,16 @@ import {
   parseSortParam,
   priceControlsActive,
 } from '../../../lib/catalog-price-query';
-import type { ProductListSort } from '@endora-commerce/contracts';
+import { LISTING_DEFAULT_PAGE_SIZE, type ProductListSort } from '@endora-commerce/contracts';
 import { seo } from './seo';
-import { localizedAlternates } from '../../../lib/i18n/navigation';
+import { localizedAlternates, localizedPath } from '../../../lib/i18n/navigation';
+import {
+  hasTextQuery,
+  listingPageCanonical,
+  listingPageHeadFields,
+  readListingPageRequest,
+  withListingQuery,
+} from '../../../lib/catalog/listing-page';
 
 /**
  * Indexable (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010/FR-012). The
@@ -26,12 +36,36 @@ import { localizedAlternates } from '../../../lib/i18n/navigation';
  * this page accepts are facets of one listing, and pointing every one of them
  * at the same canonical is what stops a crawler indexing them as separate
  * pages.
+ *
+ * `specs/221-numbered-pagination/` (`contracts/listing-pages.md` §3) — except page N ≥ 2 of the plain
+ * series (no filter, no text query, the default order, the default page size; any view), which names
+ * itself canonical at `/catalog?page=N` (FR-020); at another page size page N names the bare listing
+ * (FR-021). From page 2 there are no language alternates (FR-022), and the page's title and
+ * description — the layout's, as on page 1 — end in " – page N" (FR-023). No robots of its own: the
+ * channel's default is the middleware's (FR-024). Whether page N exists is the page component's to
+ * decide (FR-003); a malformed `page` is not found whatever the listing holds.
  */
-export async function generateMetadata(): Promise<Metadata> {
+export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+  // A caller that passes no query (a test, a tool) asks for page 1.
+  const search = (await searchParams) ?? {};
+  const pageRequest = readListingPageRequest(search, { textQuery: hasTextQuery(search) });
+  if (pageRequest.param.kind === 'not-found') return { robots: { index: false, follow: false } };
+  const { page } = pageRequest;
   const alternates = await localizedAlternates(seo.route);
+  const head =
+    page >= 2
+      ? await (async () => {
+          const t = tForLocale((await getServerContext()).locale);
+          return listingPageHeadFields({ title: t('chrome.layout.title'), description: t('chrome.layout.description') }, page, t);
+        })()
+      : {};
   return {
-    // Feature 167 — canonical under the language prefix, with hreflang alternates.
-    alternates: { ...alternates, canonical: alternates.canonical },
+    ...head,
+    // Feature 167 — canonical under the language prefix, with hreflang alternates (page 1 only).
+    alternates: {
+      ...(page === 1 ? alternates : {}),
+      canonical: listingPageCanonical(alternates.canonical, page, pageRequest.canonical),
+    },
   };
 }
 
@@ -40,19 +74,49 @@ interface PageProps {
 }
 
 /**
- * Catalog listing — SSR, with cursor pagination and a hidden-form filter
- * panel that round-trips through the URL. Same page handles `?q=…`
- * search; the dedicated `/search` route just defers to this listing.
+ * Catalog listing — SSR, with a hidden-form filter panel that round-trips
+ * through the URL. Same page handles `?q=…` search; the dedicated `/search`
+ * route just defers to this listing.
+ *
+ * `specs/221-numbered-pagination/` (`contracts/listing-pages.md` §2, §5) — the plain listing (no
+ * filter, no text query, the default order) is numbered: page N at `?page=N`, read by position with
+ * the count read beside it; search, filters, other orders and price bounds keep "Next" by cursor.
+ * `page` is read first and every respelling is one redirect. Page N ≥ 2 that holds nothing for this
+ * visitor is not found, decided here from the page read before anything is returned — before the
+ * boundary that waits for the count, so the status is 404. That is also why this route has no
+ * `loading.tsx`: a route-level boundary would flush a 200 before this page could decide anything.
  */
 export default async function CatalogPage({ searchParams }: PageProps): Promise<ReactNode> {
   const params = await searchParams;
   const { ctx, locale, modules } = await getServerContext();
   const t = tForLocale(locale);
+
+  // Spec 221 (FR-002, FR-003) — `page` before anything is read.
+  const pageRequest = readListingPageRequest(params, { textQuery: hasTextQuery(params) });
+  // Spec 213 — a redirect rule for the address (a former shop's paged URL) may still answer it.
+  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
+  if (pageRequest.param.kind === 'redirect') {
+    const target = withListingQuery(await localizedPath('/catalog'), pageRequest.param.query);
+    if (pageRequest.param.permanent) permanentRedirect(target);
+    redirect(target);
+  }
+
   const query = parseQuery(params);
   const priceQuery = parseCatalogPriceQuery(params);
+  // A cursor alone is today's listing (FR-005); `page` with a cursor was redirected above.
+  const numbered = pageRequest.numbered && query.list.cursor === undefined;
+  const { page } = pageRequest;
+  // The query every link starts from: a view switch keeps `page` (FR-032); the control, the sort,
+  // the page size and the filters drop it.
+  if (page >= 2) query.baseQuery['page'] = String(page);
+  const pageSize = query.list.limit ?? LISTING_DEFAULT_PAGE_SIZE;
+  // Spec 221 (FR-033) — the count, beside the page and never before it; it never rejects.
+  const countRead = numbered ? getProductCount({}, ctx).catch(() => null) : null;
 
   const [products, filters] = await Promise.all([
-    listProducts(query.list, ctx),
+    // A numbered page is read by position at the page size shown, page 1 included, so its "next"
+    // is page 2's address rather than a cursor.
+    listProducts(numbered ? { ...query.list, page, limit: pageSize } : query.list, ctx),
     // Issue #1326 — the counts of the listed result set, not the catalogue's;
     // issue #1380 — under the selected filters too, as the listing is.
     getFilters(ctx, {
@@ -60,6 +124,11 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
       ...(query.list.attributeFilters !== undefined ? { attributeFilters: query.list.attributeFilters } : {}),
     }),
   ]);
+  // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
+  // never from the count, and before the count's boundary is returned, so the status is 404.
+  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  // An older backend ignores `page` and sends no `pageInfo`: today's page, cursor and all.
+  const pageInfo = numbered ? products.pageInfo : undefined;
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
 
@@ -109,6 +178,7 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
           </div>
           <CatalogToolbar
             shown={products.data.length}
+            {...(pageInfo ? { page: pageInfo.page } : {})}
             sort={query.list.sort ?? 'relevance'}
             limit={query.list.limit ?? 24}
             view={query.view}
@@ -147,13 +217,25 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
             more={products.pagination.hasMore}
             presence={moduleActionPresence(modules)}
           />
-          <Pagination
-            basePath="/catalog"
-            baseQuery={query.baseQuery}
-            nextCursor={products.pagination.cursor}
-            hasMore={products.pagination.hasMore}
-            locale={locale}
-          />
+          {pageInfo && countRead ? (
+            <NumberedListingPagination
+              basePath="/catalog"
+              baseQuery={query.baseQuery}
+              page={pageInfo.page}
+              hasMore={products.pagination.hasMore}
+              count={countRead}
+              pageSize={pageInfo.pageSize}
+              locale={locale}
+            />
+          ) : (
+            <Pagination
+              basePath="/catalog"
+              baseQuery={query.baseQuery}
+              nextCursor={products.pagination.cursor}
+              hasMore={products.pagination.hasMore}
+              locale={locale}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -162,11 +244,11 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
 
 /**
  * Build the "clear all filters" href: keep the chrome query (sort/limit/q)
- * but drop the pagination cursor and every applied attribute filter.
+ * but drop the pagination cursor and page and every applied attribute filter.
  */
 function buildClearHref(basePath: string, baseQuery: Record<string, string>): string {
   const params = new URLSearchParams(
-    Object.entries(baseQuery).filter(([k]) => k !== 'cursor'),
+    Object.entries(baseQuery).filter(([k]) => k !== 'cursor' && k !== 'page'),
   );
   const qs = params.toString();
   return qs ? `${basePath}?${qs}` : basePath;
