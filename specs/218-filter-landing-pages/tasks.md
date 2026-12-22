@@ -54,18 +54,18 @@ lists them.
 
 ## Phase 1: Setup (PR-1)
 
-- [ ] T001 Create the module package `FLP/` (`package.json` as `@endora-commerce/mod-filter-landing-pages`
+- [x] T001 Create the module package `FLP/` (`package.json` as `@endora-commerce/mod-filter-landing-pages`
   with `endora.id: 'filter_landing_pages'`, `tsconfig.json`, `README.md`, `src/manifest.ts` stub,
   `src/backend/index.ts` stub, `i18n/{en,pl}.json` empty flat maps, `docs/filter-landing-pages.md`
   stub **and its Polish counterpart** — cache entry and materialised file under `docs/i18n/pl/`,
   `check:docs-translations` green (review S4: no English-only page ever lands)); follow `specs/conventions/building-packages.md` `[OQ-7]`.
-- [ ] T002 [P] Changeset `.changeset/2668-filter-landing-pages.md` (`@endora-commerce/mod-filter-landing-pages`
+- [x] T002 [P] Changeset `.changeset/2668-filter-landing-pages.md` (`@endora-commerce/mod-filter-landing-pages`
   and `@endora-commerce/contracts`: minor; `@endora-commerce/mod-catalog`: minor) per
   `specs/conventions/release-intent.md`.
 
 ## Phase 2: Foundational (PR-1) — blocks every story
 
-- [ ] T003 [P] Failing `CON/filter-landing-pages.test.ts` over `CON/filter-landing-pages.vectors.ts`:
+- [x] T003 [P] Failing `CON/filter-landing-pages.test.ts` over `CON/filter-landing-pages.vectors.ts`:
   `canonicalLandingFilters`, `landingFilterSignature`, `parseLandingFilters` (round trip, escaping of
   `% ; | =`, order and duplicate insensitivity, malformed input), `requestLandingSignature` (price bound
   ⇒ null, > 8 values ⇒ null, empty ⇒ null) `[OQ-4]`; casing and encoding: `filter[attr.brand]=BOSCH`
@@ -73,9 +73,9 @@ lists them.
   decode once and then match exactly, a double-encoded value does not (research R-3); the 214
   composition table of `contracts/storefront-api.md` §3 (permanent + temporary ⇒ temporary). (The filter count for the robots rule is `seo`'s
   — T102 — ruling OQ-2 (b).)
-- [ ] T004 Implement the pure helpers in `CON/filter-landing-pages.ts` (Zod-free section, exported on a
+- [x] T004 Implement the pure helpers in `CON/filter-landing-pages.ts` (Zod-free section, exported on a
   Zod-free subpath too); T003 green.
-- [ ] T005 [P] Failing schema tests in `CON/filter-landing-pages.test.ts`: create/update requests (1–8
+- [x] T005 [P] Failing schema tests in `CON/filter-landing-pages.test.ts`: create/update requests (1–8
   values, ≤ 4 attributes, code grammar, title/description/heading lengths), admin page, storefront
   index and resolution unions, `filterLandingPagesChangedEventSchema`; `CON/storefront-cache-tags.test.ts`
   for `FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS`.
@@ -83,14 +83,17 @@ lists them.
   interfaces, CSV row and report types, error code list, cache tags, and the admin zone
   `filter_landing_page.content.editor` + `FilterLandingPageContentEditorZoneProps` in
   `CON/admin-contributions.ts`; export from `CON/index.ts`; T005 green.
-- [ ] T007 [P] Failing `CAT/src/backend/services/category-storefront-paths.test.ts` (or the read-port
+  *Partly done in PR-1:* schemas, event, error codes and cache tags are in. The two port interfaces
+  and the CSV types wait for PR-7 (T081), and the zone waits for PR-3: `check:port-shape` refuses a
+  port with no registered container name, and `check:admin-zones` refuses a zone nothing renders.
+- [x] T007 [P] Failing `CAT/src/backend/services/category-storefront-paths.test.ts` (or the read-port
   test beside it): `reachableStorefrontPaths` answers effective paths per channel language for reachable
   categories only, omits inactive / under-inactive-parent / deleted ids, and with `memberOnly` omits
   non-members (spec 217 ruling OQ-6).
-- [ ] T008 Add `reachableStorefrontPaths` to `CatalogCategoryReadPort` (`CON/catalog.ts`) and implement it
+- [x] T008 Add `reachableStorefrontPaths` to `CatalogCategoryReadPort` (`CON/catalog.ts`) and implement it
   in `CAT/` over `categoryStorefrontPaths` (create `category-storefront-paths.ts` with 214's signatures if
   neither spec 214 nor spec 213 has landed it yet) and the sanctioned membership accessor; T007 green.
-- [ ] T009a [P] [US8] Failing `FLP/src/manifest.test.ts` `[OQ-9]` (FR-052): the manifest `description` —
+- [x] T009a [P] [US8] Failing `FLP/src/manifest.test.ts` `[OQ-9]` (FR-052): the manifest `description` —
   what the platform modules screen shows beside the switch — warns that switching the module off makes
   every landing page address answer "not found" and says to retire landing pages through URL redirects
   first; `module.description` in `FLP/i18n/en.json` equals it, and `FLP/i18n/pl.json` carries the Polish
@@ -98,32 +101,32 @@ lists them.
   exactly one setting, `filter_landing_pages.enabled`, with `activation` default `true` `[OQ-10]`
   (no robots setting — ruling OQ-2 (b)). Keys as `packages/platform/src/lifecycle/module-text.ts` reads
   them.
-- [ ] T009 Manifest `FLP/src/manifest.ts` `[OQ-7]`: id, the T009a description, `dependencies: ['auth',
+- [x] T009 Manifest `FLP/src/manifest.ts` `[OQ-7]`: id, the T009a description, `dependencies: ['auth',
   'catalog', 'settings']`, permissions with advisory `requires`, the activation setting
   `filter_landing_pages.enabled` and `activation` default `true` `[OQ-10]`, `errorCodes`, `i18n`,
   `docs`; permission labels and `module.description` in `FLP/i18n/{en,pl}.json` `[OQ-9]`; T009a green.
-- [ ] T010a [P] Failing `BT/integration/filter_landing_pages/migration.test.ts`: on a fresh database
+- [x] T010a [P] Failing `BT/integration/filter_landing_pages/migration.test.ts`: on a fresh database
   the module's migration creates both tables of `data-model.md` §1–§2 with their columns, unique
   indexes, checks and cascade (deleting a page deletes its language rows; a duplicate code per channel,
   a duplicate signature per (channel, category) and a duplicate slug per (channel, category, language)
   are refused), and `down` removes
   them; red until T010.
-- [ ] T010 Scaffold the module's migration with `pnpm --filter backend run migration:new` and write the
+- [x] T010 Scaffold the module's migration with `pnpm --filter backend run migration:new` and write the
   two tables of `data-model.md` §1–§2 (indexes, checks, cascade) `[OQ-1]`; T010a green; entities
   `filter-landing-page.entity.ts`, `filter-landing-page-language.entity.ts` (`@GlobalEntity()`); the
   tenancy classification entry the platform requires for a new entity.
-- [ ] T011 [P] Failing `FLP/src/backend/services/landing-page-writer.test.ts`: slug normalisation and
+- [x] T011 [P] Failing `FLP/src/backend/services/landing-page-writer.test.ts`: slug normalisation and
   grammar, uniqueness per (channel, category, language) `[OQ-1]`, code uniqueness, duplicate filter set
   (409 naming the holder), attribute filterable + value-based + option exists `[OQ-4]`, language offered
   by the channel, category exists, 20 000 limit, Page Builder size limit, channel and category immutable
   on update, `languages` as the complete set.
-- [ ] T012 Implement `landing-page-writer.ts` and `landing-page-validity.ts` (attribute checks through
+- [x] T012 Implement `landing-page-writer.ts` and `landing-page-validity.ts` (attribute checks through
   `catalogAttributeReadPort`); T011 green.
-- [ ] T013 [P] Failing `FLP/src/backend/commands/filter-landing-page.commands.test.ts`: create / update /
+- [x] T013 [P] Failing `FLP/src/backend/commands/filter-landing-page.commands.test.ts`: create / update /
   delete are one Command each with before/after values, Page Builder documents recorded as
   `{ bytes, sha256 }` (`specs/conventions/audit-state.md`), `changedFields` naming them;
   `expectedVersion` conflict.
-- [ ] T014 Implement the Commands (`FLP/src/backend/commands/filter-landing-page.commands.ts`); T013 green.
+- [x] T014 Implement the Commands (`FLP/src/backend/commands/filter-landing-page.commands.ts`); T013 green.
 - [ ] T015 [P] [US5] Failing `BT/contract/filter_landing_pages/admin-api.test.ts`: every route of
   `contracts/admin-api.md` §2 with its gate (`401`/`403` before validation), list filters and states,
   `409`/`422` codes with holder details, `428 …_REDIRECT_CONFIRMATION_REQUIRED` shape (no rules while
@@ -133,13 +136,15 @@ lists them.
   `LANDING_NO_MATCHING_PRODUCTS` when a language's count is 0 and `LANDING_DUPLICATES_CATEGORY` when it
   equals the category's own count — warnings, never refusals; FR-041, research R-11),
   `filterable-attributes` (value-based types only, labels in the requested language).
-- [ ] T016 Implement `FLP/src/backend/routes.admin.ts` and the composition in `FLP/src/backend/index.ts`
+  *Partly done in PR-1:* everything except the `428` confirmation and its redirect warning, which
+  need `url_redirects`' rules-at-sources read (PR-6).
+- [x] T016 Implement `FLP/src/backend/routes.admin.ts` and the composition in `FLP/src/backend/index.ts`
   (`ctx.routes`, `ctx.di`, `lazyPort` for catalog ports); T015 green.
-- [ ] T017 [P] [US8] Failing `BT/contract/filter_landing_pages/off-state.test.ts` (API half): module off ⇒
+- [x] T017 [P] [US8] Failing `BT/contract/filter_landing_pages/off-state.test.ts` (API half): module off ⇒
   every admin and storefront route answers `503 MODULE_DISABLED`; settings not editable; back on ⇒
   data intact.
-- [ ] T018 Make T017 green (registration through `defineModuleRoutes`, nothing per handler).
-- [ ] T019 Regenerate (`composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`) and
+- [x] T018 Make T017 green (registration through `defineModuleRoutes`, nothing per handler).
+- [x] T019 Regenerate (`composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`) and
   commit; run `permission-inventory.test.ts`, `registered-bundles-shape.test.ts`, `check:naming`,
   `check:language`, `check:port-dependencies`, `check:module-boundary`; PR-1 verification.
 

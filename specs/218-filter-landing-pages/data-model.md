@@ -17,7 +17,7 @@ kernel and of `catalog` by id only, so the module stays detachable (Principle I)
 | `category_id` | uuid | no | fixed after create |
 | `code` | varchar(64) | no | `^[a-z0-9][a-z0-9_-]{0,63}$`; the file's business key |
 | `filters` | jsonb | no | `[{ "attributeKey": string, "values": string[] }]`, canonical order (keys and values sorted by code point, values unique) |
-| `filter_signature` | varchar(1024) | no | `landingFilterSignature(filters)` (contracts, research R-3) |
+| `filter_signature` | text | no | `landingFilterSignature(filters)` (contracts, research R-3); at most 1 867 characters for a filter set that passes validation, which the unique index holds |
 | `is_active` | boolean | no | default `true` |
 | `position` | integer | no | default `0`; order within its category in "popular selections" |
 | `version` | integer | no | optimistic concurrency (`expectedVersion` on update) |

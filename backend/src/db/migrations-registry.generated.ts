@@ -256,6 +256,9 @@ import { Migration20260817T070014EmailDeliveryRecord } from '@endora-commerce/mo
 // ── erp_connector ───────────────────────────────────────────────────────────
 import { Migration20260911T120000ErpConnectorInit } from '@endora-commerce/mod-erp-connector/migrations';
 
+// ── filter_landing_pages ────────────────────────────────────────────────────
+import { Migration20261222T151149FilterLandingPagesInit } from '@endora-commerce/mod-filter-landing-pages/migrations';
+
 // ── forms ───────────────────────────────────────────────────────────────────
 import { Migration20261102T111501FormsInit } from '@endora-commerce/mod-forms/migrations';
 
@@ -760,6 +763,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
 
   // ── erp_connector ───────────────────────────────────────────────────────────
   migration('erp_connector', Migration20260911T120000ErpConnectorInit),
+
+  // ── filter_landing_pages ────────────────────────────────────────────────────
+  migration('filter_landing_pages', Migration20261222T151149FilterLandingPagesInit),
 
   // ── forms ───────────────────────────────────────────────────────────────────
   migration('forms', Migration20261102T111501FormsInit),

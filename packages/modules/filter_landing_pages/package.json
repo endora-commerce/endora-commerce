@@ -1,0 +1,71 @@
+{
+  "name": "@endora-commerce/mod-filter-landing-pages",
+  "version": "0.116.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Filter landing pages: chosen filter combinations of a category, each with its own address and content.",
+  "license": "MIT",
+  "endora": {
+    "type": "module",
+    "id": "filter_landing_pages"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/endora-commerce/endora-commerce.git",
+    "directory": "packages/modules/filter_landing_pages"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/manifest.d.ts",
+      "default": "./dist/manifest.js"
+    },
+    "./backend": {
+      "types": "./dist/backend/index.d.ts",
+      "default": "./dist/backend/index.js"
+    },
+    "./migrations": {
+      "types": "./dist/migrations/index.d.ts",
+      "default": "./dist/migrations/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "i18n",
+    "docs",
+    "!dist/**/*.map"
+  ],
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "scripts": {
+    "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@endora-commerce/contracts": "workspace:*",
+    "@endora-commerce/platform": "workspace:*",
+    "@mikro-orm/core": "^7.2.11",
+    "@mikro-orm/decorators": "^7.2.11",
+    "@mikro-orm/migrations": "^7.2.11",
+    "@mikro-orm/postgresql": "^7.2.11",
+    "fastify": "^5.11.0"
+  },
+  "devDependencies": {
+    "@endora-commerce/contracts": "workspace:*",
+    "@endora-commerce/platform": "workspace:*",
+    "@mikro-orm/core": "^7.2.13",
+    "@mikro-orm/decorators": "^7.2.13",
+    "@mikro-orm/migrations": "^7.2.13",
+    "@mikro-orm/postgresql": "^7.2.13",
+    "@types/node": "^22.20.7",
+    "fastify": "^5.12.8",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  }
+}

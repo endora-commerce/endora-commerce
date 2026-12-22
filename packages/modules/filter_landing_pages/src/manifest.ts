@@ -1,0 +1,62 @@
+import { defineModuleManifest } from '@endora-commerce/contracts';
+
+/**
+ * Filter landing pages — `specs/218-filter-landing-pages/` (issue #2668).
+ *
+ * Operators define, on one sales channel, a category plus 1 – 8 attribute values, with one version
+ * per channel language carrying a slug, a title, a meta description, a heading and two Page Builder
+ * documents. The reference storefront serves each version at `/c/<category key>/<slug>`.
+ */
+export const manifest = defineModuleManifest({
+  id: 'filter_landing_pages',
+  name: 'Filter landing pages',
+  // The platform modules screen renders this sentence verbatim beside the switch, so what
+  // switching the module off withdraws — and how landing pages are retired — is said here
+  // (ruling OQ-9, FR-052; `module.description` in `i18n/{en,pl}.json` carries it too).
+  description:
+    'Filter landing pages: chosen filter combinations of a category, each with its own address and content. Switching it off makes every landing page address answer "not found"; to retire landing pages, import redirect rules for their addresses into URL redirects first.',
+  version: '1.0.0',
+  // `auth` owns the `requireAdmin` port the admin routes are gated by; `catalog` owns categories,
+  // attributes and the product filter port; `settings` stores the activation setting. All three
+  // are non-deactivatable, so the binding edges cost no operator a switch (research R-1).
+  dependencies: ['auth', 'catalog', 'settings'],
+  settings: {
+    moduleCode: 'filter_landing_pages',
+    groups: [{ code: 'filter_landing_pages', name: 'Filter landing pages' }],
+    settings: [
+      {
+        // The operator's activation control, platform-wide. On by default (ruling OQ-10): while no
+        // landing page exists the storefront answers exactly as before. The filtered-listing
+        // robots setting is `seo`'s, not this module's (ruling OQ-2 (b), research R-18).
+        code: 'filter_landing_pages.enabled',
+        name: 'Filter landing pages enabled',
+        description:
+          'While off, landing page addresses answer "not found" and no category redirects to a landing page. Nothing is deleted.',
+        groupCode: 'filter_landing_pages',
+        valueType: 'boolean',
+        defaultValue: true,
+      },
+    ],
+  },
+  // `contracts/storefront-api.md` §6. Each has its sentence under `errors.<CODE>` in `i18n/{en,pl}.json`.
+  errorCodes: [
+    { code: 'FILTER_LANDING_PAGE_NOT_FOUND' },
+    { code: 'FILTER_LANDING_PAGE_DUPLICATE_FILTERS', tokens: ['holder_unknown'] },
+    { code: 'FILTER_LANDING_PAGE_SLUG_TAKEN', tokens: ['holder_unknown'] },
+    { code: 'FILTER_LANDING_PAGE_CODE_TAKEN' },
+    { code: 'FILTER_LANDING_PAGE_SLUG_INVALID' },
+    { code: 'FILTER_LANDING_PAGE_FILTER_INVALID' },
+    { code: 'FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED' },
+    { code: 'FILTER_LANDING_PAGE_CATEGORY_UNKNOWN' },
+    { code: 'FILTER_LANDING_PAGE_LIMIT_REACHED' },
+    { code: 'FILTER_LANDING_PAGE_VERSION_CONFLICT' },
+  ],
+  i18n: { bundlesDir: 'i18n' },
+  docs: { dir: 'docs' },
+  permissions: [
+    // Advisory (D-175): the editor's category and attribute pickers read catalogue data.
+    { code: 'filter_landing_pages:read', label: 'View filter landing pages', requires: ['catalog:read'] },
+    { code: 'filter_landing_pages:write', label: 'Manage filter landing pages', requires: ['catalog:read'] },
+  ],
+  activation: { settingCode: 'filter_landing_pages.enabled', default: true },
+});

@@ -1,0 +1,21 @@
+{
+  "module.name": "Filter landing pages",
+  "module.description": "Filter landing pages: chosen filter combinations of a category, each with its own address and content. Switching it off makes every landing page address answer \"not found\"; to retire landing pages, import redirect rules for their addresses into URL redirects first.",
+  "settingGroups.filter_landing_pages.name": "Filter landing pages",
+  "settingLabels.filter_landing_pages.enabled.name": "Filter landing pages enabled",
+  "settingLabels.filter_landing_pages.enabled.description": "While off, landing page addresses answer \"not found\" and no category redirects to a landing page. Nothing is deleted.",
+  "adminRoles.permission.filter_landing_pages:read": "View filter landing pages",
+  "adminRoles.permission.filter_landing_pages:write": "Manage filter landing pages",
+  "errors.FILTER_LANDING_PAGE_NOT_FOUND": "This landing page does not exist.",
+  "errors.FILTER_LANDING_PAGE_DUPLICATE_FILTERS": "Another landing page of this sales channel already has this category and these filter values: {holderCode}.",
+  "errors.FILTER_LANDING_PAGE_DUPLICATE_FILTERS.holder_unknown": "Another landing page of this sales channel was saved with this category and these filter values at the same time. Try again.",
+  "errors.FILTER_LANDING_PAGE_SLUG_TAKEN": "Another landing page of this category already uses this address in this language: {holderCode}.",
+  "errors.FILTER_LANDING_PAGE_SLUG_TAKEN.holder_unknown": "Another landing page of this category was saved with this address in this language at the same time. Try again.",
+  "errors.FILTER_LANDING_PAGE_CODE_TAKEN": "Another landing page of this sales channel already has this code.",
+  "errors.FILTER_LANDING_PAGE_SLUG_INVALID": "The address must be lower-case letters and digits in words joined by single hyphens, at most 160 characters, for example drills-bosch.",
+  "errors.FILTER_LANDING_PAGE_FILTER_INVALID": "A filter value cannot be used: its attribute must be filterable and have options or yes/no values, and the value must be one of them.",
+  "errors.FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED": "The sales channel does not offer this language.",
+  "errors.FILTER_LANDING_PAGE_CATEGORY_UNKNOWN": "The category does not exist.",
+  "errors.FILTER_LANDING_PAGE_LIMIT_REACHED": "This sales channel already has the most landing pages it may have ({limit}).",
+  "errors.FILTER_LANDING_PAGE_VERSION_CONFLICT": "Someone else changed this landing page. Reload it and try again."
+}

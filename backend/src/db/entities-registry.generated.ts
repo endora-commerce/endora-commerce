@@ -80,6 +80,7 @@ import { entities as emailEntities } from '@endora-commerce/mod-email/backend';
 import { entities as organizationsEntities } from '@endora-commerce/mod-organizations/backend';
 import { entities as erpConnectorEntities } from '@endora-commerce/mod-erp-connector/backend';
 import { entities as productFeedsEntities } from '@endora-commerce/mod-product-feeds/backend';
+import { entities as filterLandingPagesEntities } from '@endora-commerce/mod-filter-landing-pages/backend';
 import { entities as formsEntities } from '@endora-commerce/mod-forms/backend';
 import { entities as googleAnalyticsEntities } from '@endora-commerce/mod-google-analytics/backend';
 import { entities as importExportEntities } from '@endora-commerce/mod-import-export/backend';
@@ -159,6 +160,7 @@ export const ALL_ENTITIES = [
   ...(organizationsEntities as readonly EntityClassLike[]),
   ...(erpConnectorEntities as readonly EntityClassLike[]),
   ...(productFeedsEntities as readonly EntityClassLike[]),
+  ...(filterLandingPagesEntities as readonly EntityClassLike[]),
   ...(formsEntities as readonly EntityClassLike[]),
   ...(googleAnalyticsEntities as readonly EntityClassLike[]),
   ...(importExportEntities as readonly EntityClassLike[]),
@@ -233,6 +235,7 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['organizations', organizationsEntities as readonly EntityClassLike[]],
   ['erp_connector', erpConnectorEntities as readonly EntityClassLike[]],
   ['product_feeds', productFeedsEntities as readonly EntityClassLike[]],
+  ['filter_landing_pages', filterLandingPagesEntities as readonly EntityClassLike[]],
   ['forms', formsEntities as readonly EntityClassLike[]],
   ['google_analytics', googleAnalyticsEntities as readonly EntityClassLike[]],
   ['import_export', importExportEntities as readonly EntityClassLike[]],
