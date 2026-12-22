@@ -24,23 +24,33 @@ export function createAwaitingFirstInvoiceReader(deps: {
 }
 
 /**
- * Issue #2787 (coordinator's ruling) — whether the platform issued the order's
- * first VAT invoice: a row of kind `invoice` for the order, through the same
- * published reader. A refused parcel settled after it must have its correction,
- * because that invoice covers goods never delivered; the settlement and its
- * prefill ask here.
+ * Who issued the order's VAT invoice, as far as a settlement's correction is
+ * concerned (issues #2787, #2819).
  *
- * `false` while `invoices` is off, as {@link createAwaitingFirstInvoiceReader}
- * is: nothing can say, and the operator's choice on the settlement stands.
+ * - `platform` — `invoices` issued a row of kind `invoice` for the order. A
+ *   settlement that lowers its value must have its correction (owner's ruling
+ *   on #2819, art. 106j(1) of the Polish VAT Act), and a refused parcel's
+ *   correction removes goods never delivered (#2787).
+ * - `elsewhere` — the only VAT invoice was imported from an ERP connector, or
+ *   `invoices` is off and nothing can say. The operator's choice stands, and
+ *   the correction belongs where that invoice was issued.
+ * - `null` — `invoices` is on and the order has no VAT invoice yet.
  */
-export function createFirstInvoiceIssuedReader(deps: {
+export type VatInvoiceIssuer = 'platform' | 'elsewhere' | null;
+
+/**
+ * Issues #2787, #2819 — {@link VatInvoiceIssuer} for an order, through the
+ * same published reader. The settlement and its prefill ask here.
+ */
+export function createVatInvoiceIssuerReader(deps: {
   isPresent: () => boolean;
   invoices: Pick<InvoiceReadPort, 'listForOrder'>;
-}): (orderId: string) => Promise<boolean> {
+}): (orderId: string) => Promise<VatInvoiceIssuer> {
   return async (orderId) => {
-    if (!deps.isPresent()) return false;
-    const invoices = await deps.invoices.listForOrder(orderId);
-    return invoices.some((invoice) => invoice.kind === 'invoice');
+    if (!deps.isPresent()) return 'elsewhere';
+    const vatInvoices = (await deps.invoices.listForOrder(orderId)).filter((invoice) => invoice.kind === 'invoice');
+    if (vatInvoices.some((invoice) => invoice.origin === 'platform')) return 'platform';
+    return vatInvoices.length > 0 ? 'elsewhere' : null;
   };
 }
 

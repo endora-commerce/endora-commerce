@@ -102,7 +102,7 @@ export function HierarchyPanel(props: HierarchyPanelProps): ReactNode {
           </Alert>
         ) : null}
 
-        <div className="space-y-2">
+        <div className="space-y-2 md:max-w-md">
           <Label htmlFor="org-parent-picker">
             {t('organizations.detail.hierarchyParentLabel')}
           </Label>

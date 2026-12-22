@@ -20,7 +20,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
-import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
+import { ADMIN_COOKIE, setSellerSettings, settledPastTheMandatoryCorrection } from './helpers.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
 
 let CH: string;
@@ -300,7 +300,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
     // The sale date is the first invoice's; the correction's own issue date is today.
     expect(correction.saleDate).toBe(original.saleDate);
     expect(lines.map((l) => [l.name, l.quantity, l.taxRate, l.netValue, l.grossValue, l.orderItemId])).toEqual([
-      [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${date}): Widget`, '0.000', '0.2300', '10.00', '12.30', widget],
+      [`Uznana reklamacja (${rmaNumber} uzgodniona ${date}) – obniżka ceny: Widget`, '0.000', '0.2300', '10.00', '12.30', widget],
     ]);
     expect(issued.corrections).toEqual({
       issued: [{ returnCaseId: caseId, invoiceId: correction.id, number: correction.number }],
@@ -359,7 +359,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
       [correctiveInvoiceId, original.id, '12.30', '10.00', '2.30'],
     ]);
     expect(lines.map((l) => [l.name, l.quantity, l.taxRate])).toEqual([
-      [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${date}): Widget`, '0.000', '0.2300'],
+      [`Uznana reklamacja (${rmaNumber} uzgodniona ${date}) – obniżka ceny: Widget`, '0.000', '0.2300'],
     ]);
     const refund = await refundOf(caseId);
     expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', correctiveInvoiceId]);
@@ -408,20 +408,36 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
     expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('issued');
   });
 
-  it('keeps the opt-out for a complaint settled after the first invoice', async () => {
+  // Issue #2819 (owner's ruling) — after the VAT invoice the platform issued
+  // the correction is mandatory as well: the opt-out is refused, not ignored.
+  it('refuses the opt-out for a complaint settled after the first invoice', async () => {
     const { orderId, widget } = await seedOrder();
     await issue(orderId);
     let required: unknown;
+    let optedOut: { statusCode: number; body: string } | undefined;
     const { caseId } = await settleCase(orderId, widget, 'complaint', 12.3, {
-      createCorrectiveInvoice: false,
       beforeSettling: async (id) => {
         const prefill = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${id}/settlement`, cookies: ADMIN_COOKIE });
-        required = (prefill.json() as { data: { correctiveInvoiceRequired?: boolean } }).data.correctiveInvoiceRequired;
+        const data = (prefill.json() as { data: { correctiveInvoiceRequired?: boolean; items: Array<{ returnCaseItemId: string }> } }).data;
+        required = data.correctiveInvoiceRequired;
+        optedOut = await h.app.inject({
+          method: 'POST',
+          url: `/api/v1/admin/returns/${id}/settlement`,
+          cookies: ADMIN_COOKIE,
+          payload: {
+            resolutionType: 'refund',
+            lines: data.items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: 12.3 })),
+            refundPaymentMethodId: randomUUID(),
+            createCorrectiveInvoice: false,
+          },
+        });
       },
     });
-    expect(required).toBe(false);
-    expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('not_requested');
-    expect(await h.em().fork().find(Invoice, { orderId, kind: 'correction' })).toHaveLength(0);
+    expect(required).toBe(true);
+    expect(optedOut?.statusCode, optedOut?.body).toBe(422);
+    expect(JSON.parse(optedOut!.body)).toMatchObject({ error: { code: 'VALIDATION_FAILED', details: { code: 'corrective_invoice_required' } } });
+    expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('issued');
+    expect(await h.em().fork().find(Invoice, { orderId, kind: 'correction' })).toHaveLength(1);
   });
 
   describe('a complaint 0.115.0 settled before the invoice (outcome `not_due`)', () => {
@@ -445,7 +461,9 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
       const { orderId, widget } = await seedOrder();
       await issue(orderId);
       // The shape 0.115.0 left when the invoice came after the complaint: no correction, `not_due`.
-      const { caseId } = await settleCase(orderId, widget, 'complaint', 12.3, { createCorrectiveInvoice: false });
+      const { caseId } = await settledPastTheMandatoryCorrection(h, orderId, () =>
+        settleCase(orderId, widget, 'complaint', 12.3, { createCorrectiveInvoice: false }),
+      );
       await asLegacyNotDue(caseId);
 
       const res = await issueCorrection(caseId);
