@@ -96,7 +96,7 @@ describe('admin SEO directives for categories and CMS pages (220 T012)', () => {
 
   /** The suite's own channels' elements, by channel. */
   const ownStatus = (status: SeoDirectiveStatus[]) =>
-    new Map(status.filter((element) => [channelId, otherChannelId].includes(element.channelId)).map((element) => [element.channelId, element]));
+    new Map(status.filter((element) => ([channelId, otherChannelId] as string[]).includes(element.channelId)).map((element) => [element.channelId, element]));
 
   for (const entity of [
     { type: 'category', id: () => categoryId },
