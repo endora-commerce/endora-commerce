@@ -106,11 +106,15 @@ describe('admin_notifications — entries of a module that is off', () => {
     expect(before.length, 'room left under the cap for this test').toBeLessThan(CAP);
 
     try {
+      // A visible entry older than the hidden one, so the hidden one is never the
+      // oldest: ranking it would push this one past the cap even if a wrong fix
+      // only spared the hidden row itself from archiving.
+      await record(null);
       const hidden = await record('tasks');
       await withModuleOff('tasks', 'deactivated', async () => {
         // Exactly the cap of visible entries. Counting the hidden one would make 51
         // and archive the oldest of them.
-        for (let i = before.length; i < CAP; i += 1) await record(null);
+        for (let i = before.length + 1; i < CAP; i += 1) await record(null);
         expect(await archivedNow(), 'the hidden entry is not counted').toBe(archivedBefore);
 
         await record(null);
