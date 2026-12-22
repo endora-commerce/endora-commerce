@@ -57,25 +57,25 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
 
 ## Phase 2: PR-0 — contracts, new files only (US1, US2, US3) — starts at once
 
-- [ ] T001 [P] [US3] Write `CON/seo-page-head.vectors.ts` — the 24 rows of `page-head-resolution.md`
+- [x] T001 [P] [US3] Write `CON/seo-page-head.vectors.ts` — the 24 rows of `page-head-resolution.md`
   §3a, the rows of §3c (home included), the alternates cases of §2 (one excluded; default excluded ⇒
   no `x-default`; only `x-default` left ⇒ none; nothing excluded ⇒ identity), and `directives: null` ⇒
   identity. `CON/seo-page-head.test.ts` runs them and **fails** (FR-010 – FR-015, FR-017, SC-001,
   SC-002).
-- [ ] T002 [US3] Implement `resolvePageHead` in `CON/seo-page-head.ts` (pure, no Zod; no other export
+- [x] T002 [US3] Implement `resolvePageHead` in `CON/seo-page-head.ts` (pure, no Zod; no other export
   besides its types); T001 passes.
-- [ ] T003 [P] [US1] [US2] Failing tests `CON/seo-page-directives.test.ts`: the robots token schema;
+- [x] T003 [P] [US1] [US2] Failing tests `CON/seo-page-directives.test.ts`: the robots token schema;
   `parseSeoCanonicalOverride` for `self`, each identity form, a prefixed and an unprefixed path, and
   each refusal (`https://x/y` and `http://x` ⇒ `malformed`; `//x`, `/\x`, `/a/../b`, `/%2e%2e/x`,
   control character ⇒ `unsafe_path`; `?q`, `#f` ⇒ `has_query`; `/api/x`, `/sitemap.xml` ⇒
   `protected_path`; 2 049 characters ⇒ `too_long`); a path is kept as written; `formatSeoCanonicalOverride`
   round-trips; `seoCanonicalInactiveReasonSchema` carries the `@extensible` marker; the status schema's
   `target` member (FR-002, FR-003). `[OQ-1]`
-- [ ] T004 [US1] [US2] Implement `CON/seo-page-directives.ts` (values, codec over the path half of
+- [x] T004 [US1] [US2] Implement `CON/seo-page-directives.ts` (values, codec over the path half of
   `url-redirect-matcher.ts`, `storefrontPageDirectivesSchema`, `seoDirectiveStatusSchema`, the reason set,
   event name and payload schema), importing existing exports only. **No existing file is edited**: the
   two files are reached through the `./*` subpath export until PR-1 adds the barrel lines. T003 passes.
-- [ ] T004a Changeset (`@endora-commerce/contracts`, additions); verification as in the header, with
+- [x] T004a Changeset (`@endora-commerce/contracts`, additions); verification as in the header, with
   `check:release-intent --since` reporting additions only.
 
 ## Phase 3: PR-1 — store, resolver, APIs (US1, US2, US3, US4, US6) — after spec 217's PR-1 is merged in
@@ -170,10 +170,19 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
 
 ## Phase 4: PR-1p — path page-address lookup (US2) — ruling OQ-1
 
+**One lookup per owner (PR-0 review).** In `catalog` (products, categories) and `cms`,
+`SitemapSource.entitiesAtPaths` and `UrlAddressSource.classifyPaths` MUST share **one**
+address-to-entity lookup per owner — `classifyPaths` answers from it without the entity id — so the
+two can never disagree about whether a path is a live or a former address. Each owner gets a test that
+runs both over the same fixture and asserts they agree for a **live** path, a **former** path and an
+**unknown** path (T027).
+
 - [ ] T027 [P] [US2] Failing tests beside each built-in source — `catalog` products, `catalog` categories,
   `cms`: `entitiesAtPaths` answers `live` with the entity id for a current address in its language,
   `former` for a former key the owner keeps, nothing for another language's spelling, another channel's
-  key or an unknown path; availability and audience are ignored; one statement per call. `[OQ-1]`
+  key or an unknown path; availability and audience are ignored; one statement per call; and, per owner,
+  `entitiesAtPaths` and `classifyPaths` agree over one fixture for a live, a former and an unknown path
+  (one shared lookup, above). `[OQ-1]`
 - [ ] T028 [US2] Add `entitiesAtPaths?` to `SitemapSource` (`CON/seo-sitemap.ts`, spec 217's file, after
   its PR-1 is on the branch) and implement it in the three sources over the lookups their
   `UrlAddressSource.classifyPaths` already run; T027 passes; `check:release-intent --since` reports an

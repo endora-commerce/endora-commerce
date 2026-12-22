@@ -24,9 +24,11 @@ type alias written as a union of string literals, or a `z.infer` of an exported 
   `scopedValueInvalidDetailsSchema`'s `reason`. That is why the storefront read and the change event
   below are new, why product refusals use the existing reason `invalid`, and why the `noindex` warning
   is computed by the editor (§3).
-- **New closed set marked extensible**: `SeoCanonicalInactiveReason` (§2) carries
-  `@extensible unknown values: show the override as not active, without a reason.` from its first
-  release, so a later reason is compatible.
+- **New closed sets marked extensible**: `SeoCanonicalInactiveReason` (§2) carries
+  `@extensible unknown values: show the override as not active, without a reason.` and
+  `SeoCanonicalProblem` (§1) carries `@extensible unknown values: show the cell as refused, without a
+  reason.` from their first release, so a later reason or problem is compatible. So does the refusal
+  reason of `SEO_CANONICAL_INVALID` (§2), which is a problem or `target_self` / `target_missing`.
 
 ## 1. Values
 
@@ -45,6 +47,10 @@ export type SeoCanonicalOverride =
   | { kind: 'entity'; entityType: SeoEntityType; entityId: string }
   | { kind: 'path'; path: string };
 
+/**
+ * Why a canonical override cell is refused.
+ * @extensible unknown values: show the cell as refused, without a reason.
+ */
 export type SeoCanonicalProblem = 'malformed' | 'unsafe_path' | 'has_query' | 'protected_path' | 'too_long';
 
 /**
