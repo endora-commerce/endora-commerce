@@ -205,6 +205,9 @@ powyżej.
 - Zmiany kluczy liczą się do niezapisanych zmian edytora i zapisuje je jego jeden przycisk **Zapisz**,
   razem z resztą kategorii. Jeśli klucz zostanie odrzucony, nic nie jest zapisywane: klucz, którego
   używa już inna kategoria, jest pokazywany pod jego polem wraz z nazwą tej kategorii.
+- Gdy Przekierowania URL są włączone, a nowy klucz nadaje kategorii adres, pod którym zaczyna się
+  reguła przekierowania, **Zapisz** najpierw prosi o potwierdzenie; zobacz
+  [Nowy klucz pod adresem reguły przekierowania](#a-new-key-at-a-redirect-rules-address).
 - Klucz zachowany dla języka, którego kanał już nie oferuje, jest oznaczony **Już nie obowiązuje**.
   Nadal rezerwuje swój klucz, dopóki go nie **usuniesz**.
 - Bez `catalog:write` klucz URL i sekcja są tylko do odczytu.
@@ -232,6 +235,9 @@ powyżej.
 Wpis bez `languageCode` (albo z `null`) to klucz kanału; wpis z językiem to klucz kanału × języka.
 Klucz pominięty pozostaje bez zmian; `{ "inherit": true }` usuwa klucz w tym zakresie, więc znów
 obowiązuje tam klucz dziedziczony; `null` jest odrzucany. Jedno żądanie zawiera najwyżej 2 000 wpisów.
+`confirmRedirectShadows`, lista kluczy, potwierdza klucze, których nowy adres jest początkiem reguły
+Przekierowań URL; zobacz
+[Nowy klucz pod adresem reguły przekierowania](#a-new-key-at-a-redirect-rules-address).
 
 `GET /api/v1/admin/catalog/categories/:id/url-keys` (`catalog:read`) zwraca klucz globalny, własne
 klucze kanału i kanału × języka kategorii (`applies: false` oznacza klucz dla języka, którego kanał
@@ -252,7 +258,9 @@ integracja: każdy zapis to `{ channelId, languageCode, key }`, gdzie `channelId
 globalny, a `key` `null` usuwa własny klucz. Klucz integracji nigdy nie jest wymuszany — klucz
 należący do innej kategorii nie zostaje zapisany, a wynik zgłasza
 `{ written: false, issue: { kind: "current", heldByCategoryId } }`; jedno wywołanie rezerwuje
-najwyżej 1 000 nowych kluczy, pozostałe są zgłaszane jako `limit_reached`.
+najwyżej 1 000 nowych kluczy, pozostałe są zgłaszane jako `limit_reached`. Klucz, którego nowy adres
+jest początkiem reguły Przekierowań URL, i tak zostaje zapisany, a jego wynik zawiera w `warnings`
+po jednym wpisie `{ kind: "shadows_redirect", ruleId, applies }` na każdą regułę.
 `catalogCategoryReadPort.effectiveUrlKeys(categoryIds, channelId)` odczytuje klucz obowiązujący
 każdej kategorii w każdym języku kanału.
 
@@ -286,8 +294,10 @@ jedna kolumna `urlKey@<kod kanału>/<język>` na każdy język oferowany przez k
 kanału × języka. Komórka zawiera własny klucz kategorii, `INHERIT` go usuwa, a pusta komórka niczego
 nie zmienia. Wiersz z `id` jest dopasowywany po nim, więc inny `slug` zmienia klucz globalny. Plik
 zapisuje klucze tak jak integracja: klucz należący do innej kategorii jest zgłaszany dla swojej
-komórki i nie zostaje zapisany, a reszta pliku zostaje zastosowana. Kolumny, komórki i odrzucenia
-opisuje strona modułu `import_export`.
+komórki i nie zostaje zapisany, a reszta pliku zostaje zastosowana. Klucz zapisany tam, gdzie
+zaczyna się reguła Przekierowań URL, jest zgłaszany w `warnings` wyniku jako
+`{ kind: "url_key_shadows_redirect", index, column, key, ruleIds }`, a plik i tak zostaje
+zastosowany. Kolumny, komórki i odrzucenia opisuje strona modułu `import_export`.
 
 ### W sklepie {#categories-on-the-storefront}
 
@@ -352,12 +362,49 @@ zapisywane: stary adres odpowiada „nie znaleziono”, chyba że nadal jest tam
 kategorii — wtedy przekierowuje, jak opisano wyżej. Ponowne włączenie Przekierowań URL nie dodaje
 reguł dla zmian wprowadzonych w czasie, gdy były wyłączone; reguły utworzone wcześniej działają dalej.
 
+### Nowy klucz pod adresem reguły przekierowania {#a-new-key-at-a-redirect-rules-address}
+
+Reguła Przekierowań URL może już zaczynać się pod adresem, który zmiana klucza nadaje kategorii — na
+przykład `/en/c/cordless`, gdy nadajesz kategorii angielski klucz `cordless`. Gdy moduł
+**Przekierowania URL** jest włączony, każdy zapis klucza kategorii sprawdza to przed zapisaniem.
+Bierze pod uwagę adresy, które zapis dodaje kategorii, w każdym kanale i języku: nowy klucz w jego
+zakresie i nowy klucz globalny w każdym kanale, w którym obowiązuje. Klucz, który się nie zmienia,
+nie jest sprawdzany. Liczą się włączone reguły dokładnego adresu w tym kanale lub we wszystkich
+kanałach, w tym języku lub bez języka; nie liczą się reguła, która już prowadzi do tej kategorii,
+reguła związana z parametrami zapytania ani reguły prefiksu i wzorca. Wyjątkiem dla reguły, która
+prowadzi do kategorii, jest plik kategorii: sprawdza cały plik naraz, więc zgłasza też taką regułę,
+choć klucz jedynie czyni ją nieosiągalną. To, co kategoria robi z regułą, zależy od reguły:
+
+- reguła, która przekierowuje **tylko, gdy strona nie zostanie znaleziona**, przestaje tam działać,
+  bo pod tym adresem jest strona kategorii;
+- reguła, która przekierowuje **zawsze**, nadal przekierowuje, więc odwiedzający nie trafią pod tym
+  adresem do kategorii — z wyjątkiem kanału sprzedaży wymagającego logowania albo reguły, której cel
+  nie jest publiczny: tam reguła ustępuje stronie kategorii, jak reguła przekierowująca tylko, gdy
+  strona nie zostanie znaleziona.
+
+Sposób powiadomienia zależy od tego, skąd pochodzi klucz:
+
+- **W edytorze kategorii** **Zapisz** najpierw pyta. Potwierdzenie wymienia każdy adres wraz z
+  kanałem sprzedaży i to, co stanie się z jego regułą. **Anuluj** niczego nie zapisuje i zachowuje zmiany; **Zapisz mimo to**
+  zapisuje. W API żądanie jest odrzucane kodem `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` i niczego nie
+  zapisuje; `details.shadows` wymienia `{ channelId, channelCode, languageCode, key, path, ruleId, applies }` dla
+  każdego adresu i reguły. Aby zapisać, wyślij to samo żądanie z tymi kluczami w
+  `confirmRedirectShadows`. Wpis w dzienniku audytu zapisuje potwierdzone klucze i reguły w
+  `confirmedRedirectShadows`.
+- **Z `setUrlKeys` i z pliku kategorii** klucz zostaje zapisany, a ostrzeżenie zgłoszone, jak
+  opisano wyżej. Nic nie jest z tego powodu odrzucane.
+
+To sprawdzenie nigdy nie zmienia ani nie wyłącza reguły: edytuj ją w Przekierowaniach URL. Gdy
+Przekierowania URL są wyłączone, nic nie jest sprawdzane, nic nie pyta i nic nie ostrzega. Reguła
+utworzona w trakcie zapisu może zostać niezauważona.
+
 ### Błędy kluczy kategorii
 
 | Kod | Status | Kiedy |
 | --- | --- | --- |
 | `CATEGORY_SLUG_TAKEN` | 409 | Klucz globalny jest kluczem globalnym, kluczem kanału lub kluczem kanału × języka innej nieusuniętej kategorii; `details.conflicts` wskazuje każdą z nich |
 | `CATEGORY_URL_KEY_TAKEN` | 409 | Klucz kanału lub kanału × języka jest kluczem innej kategorii w tym kanale (w dowolnym języku) albo jej kluczem globalnym |
+| `CATEGORY_URL_KEY_SHADOWS_REDIRECT` | 409 | Przekierowania URL są włączone, a nowy adres kategorii jest początkiem włączonej reguły przekierowania; `details.shadows` wymienia każdy adres i regułę. Nic nie zostało zapisane; wyślij żądanie ponownie z kluczami w `confirmRedirectShadows` |
 | `SCOPE_INVALID` | 422 | Klucz dla kanału, który nie istnieje, albo dla języka, którego kanał nie oferuje |
 | `NOT_FOUND` | 404 | Kategoria zapisu kluczy nie istnieje albo dawna pisownia nie jest jedną z włączonych dawnych pisowni kategorii |
 | `CATEGORY_NOT_FOUND` | 404 | Kategoria wyłączanej dawnej pisowni nie istnieje |

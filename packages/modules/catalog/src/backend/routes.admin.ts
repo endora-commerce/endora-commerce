@@ -1312,7 +1312,12 @@ export async function registerCatalogAdminRoutes(
       async (request, reply) => {
         const body = createCategoryRequestSchema.parse(request.body);
         // Feature 214 — a refusal of a taken key names the holder in the response language.
-        const cat = await categoryService.create(body, {}, { language: await request.responseLanguage() });
+        // Ruling OQ-4a — a key at a URL redirects rule's source is asked about first (409), and
+        // saved once the request confirms it in `confirmRedirectShadows`.
+        const cat = await categoryService.create(body, {}, {
+          language: await request.responseLanguage(),
+          redirectShadows: { confirmed: body.confirmRedirectShadows ?? [] },
+        });
         reply.status(201);
         return { data: serializeAdminCategory(cat) };
       },
@@ -1343,7 +1348,11 @@ export async function registerCatalogAdminRoutes(
           // Feature 214 — the Channel and Channel × language keys, through the one key writer.
           ...(body.channelUrlKeys !== undefined ? { channelUrlKeys: body.channelUrlKeys } : {}),
           ...(body.confirmRedirectShadows !== undefined ? { confirmRedirectShadows: body.confirmRedirectShadows } : {}),
-        }, {}, { language: await request.responseLanguage() });
+        }, {}, {
+          language: await request.responseLanguage(),
+          // Ruling OQ-4a — the interactive redirect-shadow check, with the keys the request confirms.
+          redirectShadows: { confirmed: body.confirmRedirectShadows ?? [] },
+        });
         return { data: serializeAdminCategory(cat) };
       },
     );
