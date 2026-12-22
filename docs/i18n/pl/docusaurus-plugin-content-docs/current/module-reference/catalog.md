@@ -58,6 +58,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `seo` | nie | refuses-without `seoProductMetaWritePort` — zapis produktu zmieniający pola SEO jest odrzucany, gdy moduł SEO jest wyłączony; zapisy bez zmian SEO i duplikowanie działają bez zmian |
 | `seo` | nie | contributes-to `seoSitemapSourceRegistry` |
 | `url_redirects` | nie | contributes-to `urlAddressSourceRegistry` |
+| `url_redirects` | nie | degrades-without `urlRedirectRuleReadPort` — zapisy kluczy URL kategorii nie ostrzegają już o regułach przekierowania pod tym samym adresem; nic innego się nie zmienia. |
 | `webhooks` | nie | contributes-to `webhookEventRegistry` |
 
 ## Uprawnienia

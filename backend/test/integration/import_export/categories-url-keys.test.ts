@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, parseCsv, serializeCsv, toScopeChannel } from '@endora-commerce/contracts';
+import { asFunction, type Resolver } from 'awilix';
+import { ERROR_CODES, parseCsv, serializeCsv, toScopeChannel, type UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { Category } from '../../helpers/package-entities.js';
 
 /**
@@ -350,4 +352,100 @@ describe('214 T046 — the categories file writes URL keys through the one write
     const [, ...rowsAgain] = await exportCsv();
     expect(rowsAgain.filter((row) => row[1]!.startsWith(`${prefix}-big-`))).toEqual(mine);
   }, 180_000);
+
+  /**
+   * Feature 214 (T066; ruling OQ-4a, `contracts/csv-format.md` § *Warnings*) — a key the file writes
+   * at the exact source of an enabled URL redirects rule is written, and the report warns about it
+   * per row; the port is asked once per channel for the whole file, before the import's Command.
+   * With `url_redirects` off the port is not resolved and nothing warns.
+   */
+  describe('keys over a URL redirects rule\'s source (214 T066)', () => {
+    const PORT = 'urlRedirectRuleReadPort';
+    const rules: string[] = [];
+
+    async function createRule(body: Record<string, unknown>): Promise<string> {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/url-redirects/rules',
+        cookies: ADMIN,
+        payload: { salesChannelId: channel.id, languageCode: null, matchType: 'exact', target: { kind: 'path', path: '/elsewhere' }, ...body },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const id = (res.json() as { data: { id: string } }).data.id;
+      rules.push(id);
+      return id;
+    }
+
+    /** Runs `body` with the port's registration wrapped: each resolution and each `rulesAtSources` call counted. */
+    async function counting<T>(body: (seen: { resolved: number; calls: string[] }) => Promise<T>): Promise<T> {
+      const original = h.container.registrations[PORT] as Resolver<UrlRedirectRuleReadPort>;
+      const seen = { resolved: 0, calls: [] as string[] };
+      h.container.register({
+        [PORT]: asFunction((): UrlRedirectRuleReadPort => {
+          seen.resolved += 1;
+          const port = original.resolve(h.container);
+          return {
+            exportRows: (...args) => port.exportRows(...args),
+            rulesAtSources: (channelId, items, exceptTarget) => {
+              seen.calls.push(channelId);
+              return port.rulesAtSources(channelId, items, exceptTarget);
+            },
+          };
+        }),
+      });
+      try {
+        return await body(seen);
+      } finally {
+        h.container.register(PORT, original);
+      }
+    }
+
+    afterAll(async () => {
+      for (const id of rules) await conn().execute('delete from "url_redirect_rules" where "id" = ?', [id]);
+    });
+
+    it('a cell over a rule\'s source is written and the report warns about it; one rulesAtSources call per channel for the file', async () => {
+      const scoped = await createRule({ source: `/c/${k('shadowed')}`, languageCode: language });
+      const global = await createRule({ source: `/c/${k('sh-global')}`, salesChannelId: null, applies: 'if_not_found' });
+      const column = `urlKey@${channel.code}/${language}`;
+      const { status, report, body, seen } = await counting(async (seen) => ({
+        ...(await importCsv([
+          `slug,parent_slug,sort_order,name_en,${column}`,
+          `${k('sh-a')},,1,A,${k('shadowed')}`,
+          `${k('sh-b')},,2,B,${k('sh-b-cl')}`,
+          `${k('sh-global')},,3,G,`,
+        ])),
+        seen,
+      }));
+      expect(status, body).toBe(200);
+      expect(report.errors).toEqual([]);
+      expect(report.imported).toBe(3);
+      const warnings = (report as Report & { warnings?: unknown[] }).warnings;
+      expect(warnings).toEqual([
+        { kind: 'url_key_shadows_redirect', index: 0, column, key: k('shadowed'), ruleIds: [scoped] },
+        { kind: 'url_key_shadows_redirect', index: 2, column: 'slug', key: k('sh-global'), ruleIds: [global] },
+      ]);
+      const a = await categoryBySlug(k('sh-a'));
+      expect(await keysOf(a!.id)).toEqual([{ channel: channel.id, language, key: k('shadowed') }]);
+      // Every channel the file makes an address live on is asked once, this file's channel among them.
+      expect(seen.calls.filter((id) => id === channel.id)).toHaveLength(1);
+      expect(new Set(seen.calls).size).toBe(seen.calls.length);
+    });
+
+    it('with url_redirects off: the key is written, nothing warns and the port is not resolved', async () => {
+      await createRule({ source: `/c/${k('sh-off')}`, languageCode: language });
+      const { status, report, body, seen } = await counting(async (seen) => ({
+        ...(await withModuleOff('url_redirects', 'deactivated', () =>
+          importCsv([`slug,parent_slug,sort_order,name_en,urlKey@${channel.code}/${language}`, `${k('sh-off-a')},,1,A,${k('sh-off')}`]),
+        )),
+        seen,
+      }));
+      expect(status, body).toBe(200);
+      expect(report.imported).toBe(1);
+      expect((report as Report & { warnings?: unknown[] }).warnings).toBeUndefined();
+      expect(seen.resolved).toBe(0);
+      const a = await categoryBySlug(k('sh-off-a'));
+      expect(await keysOf(a!.id)).toEqual([{ channel: channel.id, language, key: k('sh-off') }]);
+    });
+  });
 });

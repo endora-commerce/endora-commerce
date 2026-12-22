@@ -185,6 +185,13 @@ export const ERROR_CODES = {
    */
   CATEGORY_URL_KEY_TAKEN: 'CATEGORY_URL_KEY_TAKEN',
   /**
+   * 409 — an admin category key write would make the category live at the exact source of an
+   * enabled URL redirects rule, and the key is not in `confirmRedirectShadows` (feature 214, ruling
+   * OQ-4a; `details.shadows[]`). Raised only while `url_redirects` is present. Nothing was written;
+   * the same request with the keys confirmed saves.
+   */
+  CATEGORY_URL_KEY_SHADOWS_REDIRECT: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT',
+  /**
    * 409 — a category URL key write waited its 30 s for the category key namespace, which a categories
    * file of more than 64 keys holds while it imports (feature 214). Nothing was written; retryable
    * once the file finishes. No details.

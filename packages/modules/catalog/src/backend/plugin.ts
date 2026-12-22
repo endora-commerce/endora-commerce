@@ -56,6 +56,7 @@ import {
   CategoryAdminService,
   type CategoryEventBus,
 } from './services/category-admin.service.js';
+import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
 import { AttributeSetService } from './services/attribute-set.service.js';
 import { ProductContentService } from './services/product-content.service.js';
 import { GalleryService } from './services/gallery.service.js';
@@ -117,6 +118,11 @@ export interface CatalogModuleOptions {
    * once the Fastify instance exists.
    */
   categoryRevalidator?: StorefrontRevalidator;
+  /**
+   * Feature 214, ruling OQ-4a — `url_redirects`' rule read behind the admin category routes'
+   * redirect-shadow check, asked only while that module is present. Absent, no save asks.
+   */
+  redirectShadows?: RedirectShadowSource;
   requireAdmin?: RequireAdminFactory;
   /**
    * `specs/193-admin-form-extensions/` D-300.1, FR-127 — the platform's admin-read
@@ -583,6 +589,8 @@ export function catalogModule(options: CatalogModuleOptions) {
       // Feature 214 — a write's category revalidations are posted once (a Global key change
       // announces two events).
       options.categoryRevalidator,
+      // Feature 214, ruling OQ-4a — a key at a URL redirects rule's source is asked about first.
+      options.redirectShadows,
     );
 
     // Feature 068 — the storefront serves the category tree from a fetch cache

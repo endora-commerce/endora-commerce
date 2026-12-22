@@ -284,6 +284,21 @@ export const manifest = defineModuleManifest({
         'option; the recorder is the whole answer.',
     },
     {
+      // Feature 214, ruling OQ-4a (research R-19) — the redirect-shadow check of a category key write.
+      moduleId: 'url_redirects',
+      name: 'urlRedirectRuleReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'Category URL key saves no longer warn about redirect rules at the same address; nothing else changes.',
+      reason:
+        'Feature 214 (`specs/214-category-url-keys/` research R-19). A category key save asks, before ' +
+        'its Command, which URL redirects rules already start at the addresses it makes live: the ' +
+        'admin editor asks the operator to confirm, the command port and the categories file report ' +
+        'a warning. A warning, never a reason to refuse a save, so the absent owner degrades to ' +
+        'asking nothing — presence is decided in front of the resolution and the call has no ' +
+        '`catch`. Not `dependencies`: this module is `nonDeactivatable`, so the edge would make ' +
+        '`url_redirects.enabled` a dead switch, and `url_redirects` gains no edge back to catalog.',
+    },
+    {
       moduleId: 'inventory',
       // `inventoryAvailabilityPort`, which this module resolves itself since
       // `specs/117-instance-bring-up/` Phase 6. The entry named
@@ -659,14 +674,14 @@ export const manifest = defineModuleManifest({
    * its admin writes. Each arrives with a token-free sentence in both bundles —
    * their `details` carry channel ids, keys and product names, never a `code`.
    *
-   * **Five were minted by feature 214** (`specs/214-category-url-keys/`
+   * **Six were minted by feature 214** (`specs/214-category-url-keys/`
    * `contracts/admin-api.md` §3, §3a): `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_NOT_FOUND`,
    * `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (a key write that waited out a categories file holding the
    * key namespace), `CATEGORIES_IMPORT_IN_PROGRESS` (a categories file that waited out another one,
-   * or key writes in flight) and `CATEGORY_URL_KEY_WRITE_CONTENDED` (a key write that waited out
-   * another save of the same category or key), D-121 T1 — category keys are rows of this module. Its third, the redirect-shadow refusal, is declared by
-   * the change that raises it (PR-5, over spec 213's rule read port): a declared code nothing
-   * raises fails `check:error-translations` (P7). Each arrives with a sentence in both bundles. The same
+   * or key writes in flight), `CATEGORY_URL_KEY_WRITE_CONTENDED` (a key write that waited out
+   * another save of the same category or key) and `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (an admin key
+   * save over a URL redirects rule's source, until confirmed — ruling OQ-4a), D-121 T1 — category
+   * keys are rows of this module. Each arrives with a sentence in both bundles. The same
    * feature gives `SCOPE_INVALID` the token `category`, carried in the category key writer's
    * `details.code`, so a category refusal does not read as a product's.
    */
@@ -715,6 +730,8 @@ export const manifest = defineModuleManifest({
     // holds, and an unknown category on the routes that name one apart from the Global key's.
     { code: 'CATEGORY_NOT_FOUND' },
     { code: 'CATEGORY_URL_KEY_TAKEN' },
+    // Feature 214, ruling OQ-4a — an admin key save over a URL redirects rule's source, until confirmed.
+    { code: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT' },
     // Feature 214 — a key write that waited its 30 s for a categories file holding the key namespace.
     { code: 'CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS' },
     // Feature 214 — a categories file that waited its 30 s for the key namespace, refused whole.

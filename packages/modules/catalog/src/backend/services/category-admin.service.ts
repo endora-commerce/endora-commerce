@@ -15,6 +15,7 @@ import {
   type UpdateCategoryInput,
   type UpdateCategoryRequest,
   isUuidShape,
+  normaliseCategoryUrlKey,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
@@ -35,8 +36,17 @@ import {
   type CategoryEventEmitter,
   type CategoryKeyWriteOptions,
   type SetCategoryUrlKeysResult,
+  channelUrlKeyWrites,
 } from '../commands/category.commands.js';
 import { CategoryUrlKeyService } from './category-url-key.service.js';
+import {
+  confirmedShadowsRecord,
+  findRedirectShadows,
+  newlyLiveCategoryAddresses,
+  withShadowWarnings,
+  type CategoryRedirectShadow,
+  type RedirectShadowSource,
+} from './category-redirect-shadows.js';
 import { withDeferredCategoryRevalidation, type CategoryRevalidator } from './category-revalidation-batch.js';
 import type { LinkableAssetReader } from './linkable-asset.js';
 
@@ -113,6 +123,15 @@ export type { UpdateCategoryInput };
  */
 export type UpdateCategoryWrite = UpdateCategoryInput & Pick<UpdateCategoryRequest, 'channelUrlKeys' | 'confirmRedirectShadows'>;
 
+/**
+ * The admin routes' options for a create or update: the Command's key options, and — ruling OQ-4a —
+ * the interactive redirect-shadow check with the keys the operator confirmed. Absent (the command
+ * port's `create` and `update`), no shadow is asked about.
+ */
+export interface CategoryAdminWriteOptions extends CategoryKeyWriteOptions {
+  readonly redirectShadows?: { readonly confirmed: readonly string[] } | undefined;
+}
+
 export class CategoryAdminService {
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -145,7 +164,54 @@ export class CategoryAdminService {
      * posted once (a Global key change announces two events). Absent, each subscriber posts at once.
      */
     private readonly categoryRevalidator?: CategoryRevalidator,
+    /**
+     * Feature 214, ruling OQ-4a — `url_redirects`' rule read behind the redirect-shadow check, asked
+     * only while that module is present. Absent, no key write asks or warns.
+     */
+    private readonly redirectShadows?: RedirectShadowSource,
   ) {}
+
+  /**
+   * Ruling OQ-4a (research R-19) — the pre-flight before a key write's Command: the URL redirects
+   * rules at the addresses the write makes newly live, `[]` while `url_redirects` is absent (the
+   * port then is not resolved and nothing is read). A write the Command refuses (an unknown
+   * category, a key outside the grammar) asks nothing: the Command answers it.
+   */
+  async #shadowsOf(categoryId: string | null, writes: readonly CategoryUrlKeyWrite[], slug?: string): Promise<CategoryRedirectShadow[]> {
+    const source = this.redirectShadows;
+    if (source === undefined || !source.isPresent()) return [];
+    const preview = await this.#urlKeys.preview(this.emFactory(), categoryId, writes, slug);
+    if (preview === null) return [];
+    return findRedirectShadows(source, categoryId, newlyLiveCategoryAddresses(preview.before, preview.after, preview.channels));
+  }
+
+  /**
+   * The admin routes' interactive check (ruling OQ-4a): `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`
+   * naming every shadow whose key is not in the confirmed list; otherwise the Command's options with
+   * the confirmed shadows its audit entry records. Without `redirectShadows` it asks nothing.
+   */
+  async #confirmShadows(
+    categoryId: string | null,
+    writes: readonly CategoryUrlKeyWrite[],
+    slug: string | undefined,
+    options: CategoryAdminWriteOptions | undefined,
+  ): Promise<CategoryKeyWriteOptions | undefined> {
+    if (options?.redirectShadows === undefined) return options;
+    const { redirectShadows, ...keyOptions } = options;
+    const shadows = await this.#shadowsOf(categoryId, writes, slug);
+    if (shadows.length === 0) return keyOptions;
+    const confirmed = new Set(redirectShadows.confirmed.map((key) => normaliseCategoryUrlKey(key)));
+    const unconfirmed = shadows.filter((shadow) => !confirmed.has(shadow.key));
+    if (unconfirmed.length > 0) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.CATEGORY_URL_KEY_SHADOWS_REDIRECT,
+        'A URL redirects rule starts at an address this save gives the category. Check the addresses and confirm to save.',
+        { shadows: unconfirmed },
+      );
+    }
+    return { ...keyOptions, confirmedRedirectShadows: confirmedShadowsRecord(shadows) };
+  }
 
   /** Feature 214 — the one category URL-key writer (stateless). */
   readonly #urlKeys = new CategoryUrlKeyService();
@@ -231,7 +297,8 @@ export class CategoryAdminService {
    * Feature 005 / FR-011 — the Command binds the category to Default inside its
    * own transaction (issue #1970).
    */
-  async create(input: CreateCategoryRequest, caller?: CallerOptions, options?: CategoryKeyWriteOptions): Promise<Category> {
+  async create(input: CreateCategoryRequest, caller?: CallerOptions, options?: CategoryAdminWriteOptions): Promise<Category> {
+    const keyOptions = await this.#confirmShadows(null, channelUrlKeyWrites(input.channelUrlKeys), input.slug, options);
     return this.#run(
       makeCreateCategoryCommand(
         {
@@ -241,7 +308,7 @@ export class CategoryAdminService {
           emit: this.#emit,
         },
         input,
-        options,
+        keyOptions,
       ),
       caller,
     );
@@ -252,8 +319,14 @@ export class CategoryAdminService {
    * `move`). `customFieldValues` is a patch validated with the administrator's
    * rules.
    */
-  async update(id: string, input: UpdateCategoryWrite, caller?: CallerOptions, options?: CategoryKeyWriteOptions): Promise<Category> {
+  async update(id: string, input: UpdateCategoryWrite, caller?: CallerOptions, options?: CategoryAdminWriteOptions): Promise<Category> {
     const { customFieldValues, ...patch } = input;
+    const keyed = patch.slug !== undefined || patch.channelUrlKeys !== undefined;
+    const keyWrites: CategoryUrlKeyWrite[] = [
+      ...(patch.slug !== undefined ? [{ channelId: null, languageCode: null, key: patch.slug }] : []),
+      ...channelUrlKeyWrites(patch.channelUrlKeys),
+    ];
+    const keyOptions = keyed ? await this.#confirmShadows(id, keyWrites, undefined, options) : withoutShadowCheck(options);
     return this.#run(
       makeUpdateCategoryCommand(
         { linkableAssets: () => this.#requireAssets(), urlKeys: this.#urlKeys, emit: this.#emit },
@@ -264,7 +337,7 @@ export class CategoryAdminService {
             ? { customFields: (current: Record<string, unknown>) => this.#mergeCustomFields(current, customFieldValues) }
             : {}),
         },
-        options,
+        keyOptions,
       ),
       caller,
     );
@@ -272,10 +345,14 @@ export class CategoryAdminService {
 
   /**
    * Feature 214 — `category.url_keys.set` (`catalogCategoryCommandPort.setUrlKeys`): the keys at the
-   * scopes named, in the writer's integration mode; one outcome per write.
+   * scopes named, in the writer's integration mode; one outcome per write. Ruling OQ-4a — never a
+   * refusal for a URL redirects rule at a new address: the written key's outcome carries a
+   * `shadows_redirect` warning per rule, found before the Command.
    */
   async setUrlKeys(id: string, writes: readonly CategoryUrlKeyWrite[], caller?: CallerOptions): Promise<SetCategoryUrlKeysResult> {
-    return this.#run(makeSetCategoryUrlKeysCommand({ urlKeys: this.#urlKeys, emit: this.#emit }, { categoryId: id, writes }), caller);
+    const shadows = await this.#shadowsOf(id, writes);
+    const result = await this.#run(makeSetCategoryUrlKeysCommand({ urlKeys: this.#urlKeys, emit: this.#emit }, { categoryId: id, writes }), caller);
+    return shadows.length === 0 ? result : { ...result, outcomes: withShadowWarnings(result.outcomes, shadows) };
   }
 
   /**
@@ -373,6 +450,13 @@ export class CategoryAdminService {
   ): Promise<Category> {
     return this.#run(makeSetCategoryInventoryThresholdsCommand({ categoryId: id, patch }), caller);
   }
+}
+
+/** The Command's key options without the admin's shadow check: a write that names no key asks nothing. */
+function withoutShadowCheck(options: CategoryAdminWriteOptions | undefined): CategoryKeyWriteOptions | undefined {
+  if (options === undefined) return undefined;
+  const { redirectShadows: _ignored, ...keyOptions } = options;
+  return keyOptions;
 }
 
 /** The actor a no-bus run hands its Command; nothing is audited on that path. */

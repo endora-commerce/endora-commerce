@@ -3349,6 +3349,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by feature 214 (`contracts/admin-api.md` §3a) for a former-spelling route naming no ' +
       'live category, apart from the row it addresses (`NOT_FOUND`). The noun is the category.',
   },
+  CATEGORY_URL_KEY_SHADOWS_REDIRECT: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (ruling OQ-4a, research R-19) for an admin category save whose new key ' +
+      'gives the category an address where an enabled URL redirects rule starts, not confirmed in ' +
+      '`confirmRedirectShadows`. The noun is a category URL key, a `catalog` row; the one raise site ' +
+      'is the category admin service.',
+  },
 };
 
 /**
