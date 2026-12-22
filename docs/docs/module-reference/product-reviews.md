@@ -37,6 +37,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `returns` | no | degrades-without `returnRefundReadPort` — nothing counts as returned, so a purchase stays verified, and the review is marked as checked without returns |
 
 ## Permissions
 
@@ -50,7 +51,15 @@ _None._
 
 | Code | Name | Type |
 | --- | --- | --- |
+| `product_reviews.blocked_terms` | Words that hold a review | `string_list` |
+| `product_reviews.channel_enabled` | Collect reviews on this channel | `boolean` |
+| `product_reviews.channel_pool` | Reviews shown from | `string` |
 | `product_reviews.enabled` | Product reviews enabled | `boolean` |
+| `product_reviews.language_display` | Review languages shown | `string` |
+| `product_reviews.listing_stars` | Average on product lists | `boolean` |
+| `product_reviews.moderation_mode` | Publishing of new reviews | `string` |
+| `product_reviews.page_size` | Reviews per page | `number` |
+| `product_reviews.submission_policy` | Who can write a review | `string` |
 
 ## Translations
 
