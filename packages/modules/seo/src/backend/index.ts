@@ -83,6 +83,8 @@ export interface SitemapOptions {
   readonly baseUrl?: string;
   /** Without a queue: how old a served sitemap may be before the next request refreshes it. */
   readonly staleAfterMs?: number;
+  /** Addresses a file aims at; a test sets it low to see several files. */
+  readonly targetUrls?: number;
 }
 
 export interface SeoCradle {
@@ -199,7 +201,7 @@ export function registerModule(ctx: ModuleContext): void {
 
     seoSitemapBuild: ctx
       .asFunction(
-        ({ emFactory, seoSitemapSourceRegistry }: SeoCradle) =>
+        ({ emFactory, seoSitemapSourceRegistry, sitemapOptions }: SeoCradle) =>
           new SitemapBuildService({
             emFactory,
             registry: seoSitemapSourceRegistry,
@@ -218,6 +220,7 @@ export function registerModule(ctx: ModuleContext): void {
               if (effectiveState.isPresent(moduleId)) return 'present';
               return effectiveState.presence(moduleId)?.platformAvailable === true ? 'off' : 'absent';
             },
+            ...(sitemapOptions.targetUrls === undefined ? {} : { targetUrls: sitemapOptions.targetUrls }),
             log: ctx.log,
           }),
       )
