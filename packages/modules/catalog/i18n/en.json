@@ -1530,6 +1530,8 @@
   "productEditor.scopeOverview.field.seoOgTitle": "Social title",
   "productEditor.scopeOverview.field.seoOgDescription": "Social description",
   "productEditor.scopeOverview.field.seoOgImageUrl": "Social image",
+  "productEditor.scopeOverview.field.seoRobots": "Robots directive",
+  "productEditor.scopeOverview.field.seoCanonical": "Canonical page",
   "productEditor.gallery.itemOption": "{item} · {file}",
   "productEditor.scopeOverview.wholeChannelColumn": "Whole channel",
   "productEditor.scopeOverview.nothingSetChannel": "Nothing set for the whole channel.",

@@ -25,6 +25,7 @@ import type {
   CmsPageRecord,
   ResolvedMeta,
   SeoEntityType,
+  SeoProductDirectiveField,
   SeoProductMetaField,
   SeoProductMetaPort,
   SeoProductMetaSource,
@@ -542,9 +543,9 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     return out;
   }
 
-  async listScopesForProduct(
-    productId: string,
-  ): Promise<Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[] }>> {
+  async listScopesForProduct(productId: string): Promise<
+    Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[]; directives: SeoProductDirectiveField[] }>
+  > {
     const rows = await this.emFactory().find(
       SeoMetaOverride,
       { entityType: 'product', entityId: productId },
@@ -554,6 +555,11 @@ export class MetaTagResolverService implements SeoProductMetaPort {
       channelId: row.salesChannelId ?? null,
       languageCode: row.locale ?? null,
       fields: FIELDS.filter((field) => row[field] != null),
+      // Spec 220 — the page directives the row holds, apart from the metadata fields.
+      directives: [
+        ...(row.robots != null ? (['robots'] as const) : []),
+        ...(storedCanonicalOverride(row) !== null ? (['canonical'] as const) : []),
+      ],
     }));
   }
 

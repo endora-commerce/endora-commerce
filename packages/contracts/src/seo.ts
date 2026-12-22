@@ -650,10 +650,13 @@ export interface SeoProductMetaPort {
   }): Promise<SeoProductMetaValues & { sources: Record<SeoProductMetaField, SeoProductMetaSource> }>;
   /** Admin: each field's view at one scope; an invalid scope → `422 SCOPE_INVALID`, never an empty view. */
   readScoped(productId: string, scope: ScopeRef): Promise<Record<SeoProductMetaField, ScopedFieldView<string>>>;
-  /** Overview: every scope holding a product row. */
-  listScopesForProduct(
-    productId: string,
-  ): Promise<Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[] }>>;
+  /**
+   * Overview: every scope holding a product row, with the metadata fields it holds and (spec 220) the
+   * page directives it holds — a list of its own, so `fields` keeps its element type.
+   */
+  listScopesForProduct(productId: string): Promise<
+    Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[]; directives: SeoProductDirectiveField[] }>
+  >;
 }
 
 /**
