@@ -190,7 +190,9 @@ export function CheckoutReview({
     canTransact, deliveryMethodCount, paymentMethodCount: selection.paymentMethodId ? 1 : 0,
     belowMinimum: !canPlaceOrder({ belowMinimumLines: lines }), quoteEnded: quote !== null,
   });
-  const blocked = block ?? (totals && !checking && !creditRefusal ? null : 'preview');
+  const previewBlocksPlacement = checking || result.kind === 'currency-mismatch' || result.kind === 'product-refusal' ||
+    (result.kind === 'unavailable' ? isPayer : !totals || Boolean(creditRefusal));
+  const blocked = block ?? (previewBlocksPlacement ? 'preview' : null);
   useCheckoutSubmitGuard((data) => blocked === null && sameSelection(selection, readSelection(data)));
   const blockedBy = block === 'below-minimum' ? 'checkout-below-minimum'
     : block === 'quote-ended' ? 'checkout-quote-ended' : blocked === 'preview' && notice ? 'checkout-preview-status' : undefined;
@@ -201,6 +203,10 @@ export function CheckoutReview({
     cart.items.every((item) => item.unitPrice.currency === cart.subtotal.currency) &&
     (!cart.discount || cart.discount.currency === cart.subtotal.currency) &&
     (!cart.grandTotal || cart.grandTotal.currency === cart.subtotal.currency) ? cart : null;
+  // Preview subtotal is the sum of rounded line nets, before order-level adjustments.
+  const previewLineAmountsMatch = totals !== null && !checking && totals.currency === cart.subtotal.currency &&
+    cart.items.every((item) => item.unitPrice.currency === totals.currency) &&
+    compareDecimals(decimalSum(...cart.items.map((item) => lineAmountHalfUp(item.unitPrice.amount, item.quantity))), totals.subtotal) === 0;
   const currency = totals?.currency ?? snapshot?.subtotal.currency;
   const subtotal = !checking ? totals?.subtotal ?? snapshot?.subtotal.amount : undefined;
   const discount = totals?.discountTotal ?? snapshot?.discount?.amount ?? 0;
@@ -235,7 +241,7 @@ export function CheckoutReview({
                 {item.productSku ? <div className="font-mono text-[11px] uppercase text-muted">{item.productSku}</div> : null}
               </td>
               <td className="text-right">{format(t('commerce.checkout.quantity'), { count: formatCount(item.quantity, locale) })}</td>
-              {snapshot && !checking ? <td className="text-right">{money(Number(lineAmountHalfUp(item.unitPrice.amount, item.quantity)), item.unitPrice.currency)}</td> : null}
+              {previewLineAmountsMatch || (snapshot && !checking) ? <td className="text-right">{money(Number(lineAmountHalfUp(item.unitPrice.amount, item.quantity)), item.unitPrice.currency)}</td> : null}
             </tr>
           ))}
         </tbody>

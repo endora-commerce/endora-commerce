@@ -346,7 +346,7 @@ describe('orders — the currency guard for a basket made from a quote (199 T038
     }
   });
 
-  it('preview does not total a drifted line whose current agreement is still in EUR', async () => {
+  it('preview reports a currency mismatch for a drifted line whose current agreement is still in EUR', async () => {
     const { cartId } = await eurQuoteBasket();
     await sql('update sales_channels set default_currency = ? where id = ?', ['PLN', probe.id]);
     try {
@@ -361,9 +361,12 @@ describe('orders — the currency guard for a basket made from a quote (199 T038
 
       const res = await preview();
 
-      expect.soft(res.statusCode, res.body).toBe(422);
+      expect.soft(res.statusCode, res.body).toBe(409);
       expect.soft(res.json()).toMatchObject({
-        error: { code: 'CART_PRODUCT_UNPRICED', details: { productId: probe.soldHereId } },
+        error: {
+          code: 'ORDER_CURRENCY_MISMATCH',
+          details: { orderCurrency: 'PLN', lineCurrencies: ['EUR'] },
+        },
       });
       expect.soft(res.json()).not.toHaveProperty('data');
       expect.soft(spies.reserve).not.toHaveBeenCalled();

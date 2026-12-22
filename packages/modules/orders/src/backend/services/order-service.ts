@@ -1687,6 +1687,7 @@ export class OrderService {
       .map((line) => line.cartItemId));
     const previewItems: typeof items = [];
     const unavailablePriceItemIds: string[] = [];
+    const offCurrencyPriceItemIds: string[] = [];
     let unpricedProductId: string | undefined;
     for (const item of items) {
       const drift = driftByItem.get(item.id);
@@ -1700,6 +1701,8 @@ export class OrderService {
         // amount is already in the channel currency and no current price exists.
         if (drift.currentUnitPrice === null && item.currency === orderCurrency) previewItems.push(item);
         else unavailablePriceItemIds.push(item.id);
+      } else if (drift.currentUnitPrice !== null && drift.currentCurrency !== null) {
+        offCurrencyPriceItemIds.push(item.id);
       } else {
         unpricedProductId ??= item.productId;
       }
@@ -1708,6 +1711,15 @@ export class OrderService {
     // A historical fallback remains advisory; any refusal suppresses all totals.
     if (unavailablePriceItemIds.length > 0) {
       throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.', { cartItemIds: unavailablePriceItemIds });
+    }
+    if (offCurrencyPriceItemIds.length > 0) {
+      const currentPriceCurrencies = items.map((item) => {
+        const drift = driftByItem.get(item.id);
+        return offCurrencyPriceItemIds.includes(item.id) && drift?.currentCurrency
+          ? { currency: drift.currentCurrency }
+          : item;
+      });
+      throw orderCurrencyMismatch(orderCurrency, currentPriceCurrencies);
     }
     if (unpricedProductId !== undefined) {
       throw new HttpError(422, ERROR_CODES.CART_PRODUCT_UNPRICED, 'This product has no orderable price in the channel currency.', {

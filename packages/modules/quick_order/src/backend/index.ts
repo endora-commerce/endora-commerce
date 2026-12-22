@@ -21,7 +21,7 @@ import type {
   RfqCustomerPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -237,6 +237,7 @@ export function registerModule(ctx: ModuleContext): void {
             deliveryMethods: lazyPort<DeliveryMethodReadPort>(ctx, 'deliveryMethodReadPort'),
             addresses: lazyPort<AddressReadPort>(ctx, 'addressReadPort'),
             restriction: lazyPort<OrganizationRestrictionPort>(ctx, 'organizationRestrictionPort'),
+            salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
           }),
       )
       .singleton(),
