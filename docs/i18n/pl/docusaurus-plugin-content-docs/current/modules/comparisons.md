@@ -91,8 +91,12 @@ produktów**: operator projektuje go w **Szablonach dokumentów** (otwiera je pr
 na ekranie **Porównania**), z nagłówkiem porównania, tabelą porównania, linkiem do udostępniania i
 blokami ogólnymi, takimi jak logo czy stopka. Dopóki żaden szablon nie jest ustawiony jako domyślny,
 używany jest układ wbudowany. Przykładowe porównanie w edytorze nazywa produkty i wiersze w
-edytowanym języku. Gdy moduł Szablony dokumentów jest wyłączony, PDF ma stały układ z angielskim
-tytułem, a każdy wiersz atrybutu nazywa w języku PDF, a gdy go brak — po angielsku.
+edytowanym języku. Gdy moduł Szablony dokumentów jest wyłączony, PDF zachowuje stały układ.
+Tytuł i podpis trybu pochodzą z tłumaczeń modułu Porównania w języku eksportu, z uwzględnieniem
+zmian operatora i angielskiego jako języka zapasowego; każdy wiersz atrybutu nazywany jest
+w języku PDF, a gdy go brak — po angielsku.
+Kolumny usuniętych produktów w PDF o stałym układzie podlegają tym samym regułom tłumaczenia;
+strona porównania i PDF z szablonu zachowują dotychczasowe brzmienie.
 
 ### 7. Zakończ
 

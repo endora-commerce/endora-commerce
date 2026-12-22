@@ -1445,7 +1445,6 @@ export const HARDCODED_STRINGS_BASELINE: Readonly<Record<string, number>> = {
   'packages/modules/cms/src/admin/components/PageBuilderActionBar.tsx': 7,
   'packages/modules/cms/src/admin/components/SectionBlockFields.tsx': 6,
   'packages/modules/orders/src/admin/pages/OrderStatusConfigPage.tsx': 2,
-  'packages/modules/organizations/src/admin/pages/OrganizationDetail.tsx': 1,
   'packages/modules/quick_order/src/admin/pages/QuickOrderOnBehalfPage.tsx': 1,
   'packages/modules/settings/src/admin/components/ConflictBanner.tsx': 2,
   'packages/modules/settings/src/admin/pages/SettingsPage.tsx': 6,

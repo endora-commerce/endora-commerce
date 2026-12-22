@@ -486,6 +486,10 @@ a pointer to it that the platform cap may archive. A recipient whose entry was a
 the announcement — unread, and outstanding when it asks for acknowledgement — in *My
 announcements*, and the report still counts them.
 
+**Follow-up (upstream review of #2658)**: the cap ranks only the entries a reader could see now
+(the R-7 presence filter), so while a module is off its hidden entries neither use up the cap nor
+get archived by it; once the module is back they count again.
+
 **Alternatives rejected**: *Exempt announcement entries from the cap* — changes the bell's bounded
 growth contract for every module to serve one; *Re-raise an archived entry* — a second
 notification for the same announcement, which FR-017's "without a new notification" spirit and the
