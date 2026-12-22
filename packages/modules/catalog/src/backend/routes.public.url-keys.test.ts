@@ -1,22 +1,23 @@
-import type { FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildServer } from '@endora-commerce/platform/composition';
 import type { CategoryKeyResolution } from '@endora-commerce/contracts';
-import { registerCatalogUrlKeyPublicRoutes } from '../../../../packages/modules/catalog/src/backend/routes.public.url-keys.js';
-import type { UrlKeyResolutionService } from '../../../../packages/modules/catalog/src/backend/services/url-key-resolution.service.js';
-import type { CategoryUrlKeyResolutionService } from '../../../../packages/modules/catalog/src/backend/services/category-url-key-resolution.service.js';
-import type { CatalogQueryContext } from '../../../../packages/modules/catalog/src/backend/services/catalog-query.service.js';
+import { registerCatalogUrlKeyPublicRoutes } from './routes.public.url-keys.js';
+import type { UrlKeyResolutionService } from './services/url-key-resolution.service.js';
+import type { CategoryUrlKeyResolutionService } from './services/category-url-key-resolution.service.js';
+import type { CatalogQueryContext } from './services/catalog-query.service.js';
 
 /**
  * Feature 214 (plan.md § *Release gate*, part 4; `contracts/storefront-api.md` §2) — the category
  * resolve is the named-parameter route `GET /api/v1/catalog/categories/resolve/:key`, not the
  * wildcard it was registered on while issue #2741 kept Fastify's `maxParamLength` at 100.
  *
- * The server is the platform's own `buildServer`, so the router limit under test is the one every
- * deployment runs with (320 UTF-16 code units, `packages/platform/src/http/server.ts`): a key of
- * 160 characters reaches the handler in any script, one code unit past the limit never does.
- * The resolution service is a stub that records the key it was handed — what it answers is the
- * contract suite's (`backend/test/contract/catalog/category-resolve.test.ts`).
+ * The router runs with the limit the platform's `buildServer` sets for every deployment —
+ * `MAX_PARAM_LENGTH`, 320 UTF-16 code units (`packages/platform/src/http/server.ts`, pinned by
+ * `packages/platform/src/http/max-param-length.test.ts`; a module may not import the host's
+ * composition surface, so the number is restated here). A key of 160 characters then reaches the
+ * handler in any script, one code unit past the limit never does. The resolution service is a stub
+ * that records the key it was handed — what it answers is the contract suite's
+ * (`backend/test/contract/catalog/category-resolve.test.ts`).
  */
 const ROUTER_PARAM_LIMIT = 320;
 const KEY_MAX = 160;
@@ -37,18 +38,11 @@ async function server(): Promise<FastifyInstance> {
       return { kind: 'redirect', key: 'k', languageCode: 'en-US', path: '/c/k', permanent: true };
     },
   } as unknown as CategoryUrlKeyResolutionService;
-  app = await buildServer({
-    sessionCookieSecret: 'test-secret-do-not-use-in-production',
-    openApi: { title: 'category resolve route test', version: 'test', serverUrl: 'http://localhost' },
-    disableRateLimit: true,
-    modules: [
-      (instance) =>
-        registerCatalogUrlKeyPublicRoutes(instance, {
-          resolutionService: {} as UrlKeyResolutionService,
-          readContext: () => ctx,
-          categoryResolutionService,
-        }),
-    ],
+  app = Fastify({ routerOptions: { maxParamLength: ROUTER_PARAM_LIMIT } });
+  await registerCatalogUrlKeyPublicRoutes(app, {
+    resolutionService: {} as UrlKeyResolutionService,
+    readContext: () => ctx,
+    categoryResolutionService,
   });
   await app.ready();
   return app;
