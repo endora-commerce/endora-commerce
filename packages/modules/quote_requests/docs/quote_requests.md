@@ -296,6 +296,11 @@ about the closure.
   `confirmedBaseQuoteStatus: "Approved"`.
 - **Already ordered.** A base quote an order has been placed from counts as completed, even before
   its status says so: it is not superseded.
+- **Limit: an order that used the base quote only through basket lines.** Only an order placed from
+  the base quote itself counts. An order placed from another quote, with a basket line agreed on the
+  base quote, does not stop the base quote from becoming `Superseded`: an order line keeps no quote.
+  Placement itself stays safe: a placement and a share that closes the base quote never both go
+  through, and a basket that relies on a `Superseded` quote is refused at checkout.
 - **Changed while starting.** A choice switched to *close* while the share was starting answers
   `409 VERSION_CONFLICT`; share again.
 - **Final.** Neither the share nor the closure can be undone, and cancelling, rejecting or the expiry
@@ -330,7 +335,9 @@ their representative.
   base quote, and *Created based on quote …* on the derived one.
 - **Customer's account.** Nothing of an unshared derived quote shows anywhere: no link, number,
   count, history entry or notification. Once it is shared, each quote links the other and both
-  history entries appear, dated at the share.
+  history entries appear, dated at the share. Limit: under *Newer quote* the newer quote shows its
+  plain status, such as *From your account manager*, where the list and the quote's own page say
+  *Awaiting your acceptance*.
 - **A quote the reader may not open** is never named by number or link. The administrator reads one
   sentence, *A related quote exists outside your access.*, and never a count; the customer reads
   nothing, and a `Superseded` quote says it was replaced, without a link.

@@ -286,6 +286,12 @@ o przygotowanej ofercie i nie dostaje osobnej wiadomości o zamknięciu.
   udostępnienie ponownie z `confirmedBaseQuoteStatus: "Approved"`.
 - **Już zamówiona.** Oferta bazowa, z której złożono zamówienie, liczy się jako zrealizowana, nawet
   zanim jej status to pokaże: nie zostaje zastąpiona.
+- **Ograniczenie: zamówienie, które korzystało z oferty bazowej tylko przez pozycje koszyka.** Liczy
+  się tylko zamówienie złożone z samej oferty bazowej. Zamówienie złożone z innej oferty, z pozycją
+  koszyka uzgodnioną w ofercie bazowej, nie powstrzymuje oferty bazowej przed przejściem w
+  `Superseded`: pozycja zamówienia nie zapisuje oferty. Samo składanie zamówienia pozostaje
+  bezpieczne: złożenie zamówienia i udostępnienie zamykające ofertę bazową nigdy nie przechodzą
+  oba, a koszyk oparty na ofercie `Superseded` jest odrzucany przy składaniu zamówienia.
 - **Zmieniony w trakcie.** Wybór przełączony na zamknięcie w chwili, gdy udostępnienie się
   rozpoczynało, daje `409 VERSION_CONFLICT`; udostępnij ponownie.
 - **Ostateczne.** Ani udostępnienia, ani zamknięcia nie da się cofnąć, a anulowanie, odrzucenie czy
@@ -320,7 +326,9 @@ nowszej oferty, widzi status i komunikat bez odnośnika i pyta swojego opiekuna.
   oferty jako odnośnikiem, przy ofercie bazowej oraz *Utworzona na bazie oferty …* przy pochodnej.
 - **Konto klienta.** Nic z nieudostępnionej oferty pochodnej nigdzie się nie pokazuje: żaden
   odnośnik, numer, licznik, wpis historii ani powiadomienie. Po jej udostępnieniu każda z ofert
-  wskazuje drugą, a oba wpisy historii pojawiają się z datą udostępnienia.
+  wskazuje drugą, a oba wpisy historii pojawiają się z datą udostępnienia. Ograniczenie: pod
+  *Nowsza oferta* nowsza oferta pokazuje zwykły status, na przykład *Od opiekuna*, tam gdzie lista
+  i strona samej oferty mówią *Oczekuje akceptacji*.
 - **Oferta, której czytelnik nie może otworzyć**, nigdy nie jest wskazana numerem ani odnośnikiem.
   Administrator czyta jedno zdanie, *Powiązana oferta jest poza Twoim dostępem.*, i nigdy liczbę;
   klient nie czyta nic, a oferta `Superseded` mówi, że została zastąpiona, bez odnośnika.
