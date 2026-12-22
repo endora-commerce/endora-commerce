@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { OrganizationSalesChannelOptionsResponse } from '@endora-commerce/contracts';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { adminSession, renderWithSession } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
 
@@ -194,6 +195,72 @@ describe('OrganizationCreate', () => {
     expect(
       (screen.getByRole('button', { name: en['create.submit']! }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  function fillAll(): void {
+    fill(en['create.field.name']!, 'Acme Trade');
+    fill(en['create.field.taxId']!, 'PL5260001246');
+    fill(en['create.field.street']!, 'ul. Prosta 1');
+    fill(en['create.field.postalCode']!, '00-001');
+    fill(en['create.field.city']!, 'Warszawa');
+    fill(en['create.field.country']!, 'PL');
+  }
+
+  it('says at each field what is missing or malformed, focuses the first one and sends nothing', async () => {
+    const { container } = renderCreate();
+    await waitFor(() => screen.getByRole('checkbox', { name: /Retail/ }));
+    fillAll();
+    // Eight characters as typed, six as the server reads them: separators do not count.
+    fill(en['create.field.taxId']!, 'PL-526-0');
+    fill(en['create.field.street']!, '   ');
+    fill(en['create.field.country']!, 'P1');
+    fireEvent.click(screen.getByRole('button', { name: en['create.submit']! }));
+
+    const taxId = screen.getByLabelText(en['create.field.taxId']!);
+    expect(taxId).toHaveAccessibleDescription(en['create.error.taxIdLength']);
+    expect(taxId).toHaveFocus();
+    expect(screen.getByLabelText(en['create.field.street']!)).toHaveAccessibleDescription(en['create.error.required']);
+    expect(screen.getByLabelText(en['create.field.country']!)).toHaveAccessibleDescription(
+      `${en['create.error.country']} ${en['create.field.countryHelp']}`,
+    );
+    // A valid field says nothing, and the page shows no refusal of the server's.
+    expect(screen.getByLabelText(en['create.field.city']!)).not.toHaveAttribute('aria-invalid', 'true');
+    expect(postSpy).not.toHaveBeenCalled();
+    await expectNoAxeViolations(container);
+
+    fill(en['create.field.street']!, 'ul. Prosta 1');
+    expect(screen.getByLabelText(en['create.field.street']!)).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('answers a tax ID in use in the operator\'s words, focused, with a link to the list searched for it', async () => {
+    postSpy.mockRejectedValue(
+      new ApiError(409, { error: { code: 'ORGANIZATION_TAX_ID_EXISTS', message: 'Sign in or ask its administrator.' } } as never),
+    );
+    renderCreate();
+    await waitFor(() => screen.getByRole('checkbox', { name: /Retail/ }));
+    fillAll();
+    fireEvent.click(screen.getByRole('button', { name: en['create.submit']! }));
+
+    const link = await screen.findByRole('link', { name: en['create.error.taxIdExistsLink']! });
+    expect(link).toHaveAttribute('href', '/organizations?q=PL5260001246');
+    expect(screen.getByText(en['create.error.taxIdExists']!)).toBeInTheDocument();
+    expect(screen.queryByText('Sign in or ask its administrator.')).toBeNull();
+    expect(document.activeElement).toContainElement(link);
+  });
+});
+
+describe('OrganizationsList — opened searched', () => {
+  it('reads the search from ?q= and asks the server for it', async () => {
+    renderWithSession(
+      <MemoryRouter initialEntries={['/organizations?q=PL5260001246']}>
+        <OrganizationsList />
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['customers:read'] }), bundle },
+    );
+    expect(await screen.findByDisplayValue('PL5260001246')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(getSpy.mock.calls.some(([url]) => String(url).includes('q=PL5260001246'))).toBe(true),
+    );
   });
 });
 
