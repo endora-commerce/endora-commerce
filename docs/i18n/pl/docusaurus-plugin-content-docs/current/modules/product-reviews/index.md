@@ -161,7 +161,7 @@ administracyjnego. Podaje ono produkt i kanał sprzedaży oraz kiedy powstała n
 opinia; nigdy nie zawiera tekstu opinii. Jedna opinia daje najwyżej jedno powiadomienie dziennie,
 niezależnie od tego, jak często autor ją zmienia.
 
-Powiadomienie wymaga modułu **Powiadomienia administracyjne**. Bez niego opinia jest zapisywana i czeka
+Powiadomienie wymaga modułu **Powiadomienia panelu**. Bez niego opinia jest zapisywana i czeka
 jak zwykle, a nikt nie dostaje powiadomienia. Ustawienie **Powiadomienia o opiniach do moderacji**
 wyłącza powiadomienie dla całej platformy.
 
