@@ -19,6 +19,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * - `GET …/resolve` — steps 1 – 4: the slug at L ⇒ the page; another spelling ⇒ permanent redirect;
  *   another language's slug ⇒ temporary redirect; else `404 FILTER_LANDING_PAGE_NOT_FOUND`; the
  *   alternates and `x-default` leave out versions whose listing is empty (research R-20).
+ * - the resolve answers both Page Builder documents in full — they are lazy columns, read on a hit;
  * - `channel` naming another channel than the request's ⇒ `400 VALIDATION_FAILED`; a landing page
  *   of channel A is never answered on channel B; a request whose channel does not resolve gets no
  *   landing answer.
@@ -27,6 +28,16 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const ADMIN_BASE = '/api/v1/admin/filter-landing-pages';
 const BASE = '/api/v1/storefront/filter-landing-pages';
+
+/** Two Page Builder documents with nesting, so a partial or empty answer cannot pass. */
+const INTRO = { root: { props: { title: 'Wstęp' } }, content: [{ type: 'Text', props: { id: 'intro-1', text: 'Wstęp', marks: ['bold'] } }], zones: {} };
+const FOOTER = {
+  root: { props: {} },
+  content: [
+    { type: 'Heading', props: { id: 'footer-1', text: 'Stopka', level: 2 } },
+    { type: 'Text', props: { id: 'footer-2', text: 'Więcej o wiertarkach Bosch' } },
+  ],
+};
 
 describe('filter_landing_pages storefront API (218 T021)', () => {
   let h: BackendServerHandle;
@@ -118,7 +129,7 @@ describe('filter_landing_pages storefront API (218 T021)', () => {
       position: 1,
       filters: [{ attributeKey: brand, values: ['bosch'] }],
       languages: [
-        v('pl-PL', slug('wiertarki-bosch'), 'Wiertarki Bosch', { metaDescription: 'Opis', introContent: { root: { props: {} }, content: [{ type: 'Text', props: { text: 'Wstęp' } }] } }),
+        v('pl-PL', slug('wiertarki-bosch'), 'Wiertarki Bosch', { metaDescription: 'Opis', introContent: INTRO, footerContent: FOOTER }),
         v('en-US', slug('bosch-drills'), 'Bosch drills'),
       ],
     });
@@ -239,8 +250,9 @@ describe('filter_landing_pages storefront API (218 T021)', () => {
         title: 'Wiertarki Bosch title',
         metaDescription: 'Opis',
         heading: 'Wiertarki Bosch',
-        introContent: { root: { props: {} }, content: [{ type: 'Text', props: { text: 'Wstęp' } }] },
-        footerContent: null,
+        // Both documents are lazy columns: the resolve reads them in full (populated), not empty.
+        introContent: INTRO,
+        footerContent: FOOTER,
         paths: {
           canonical: `/c/${plKey}/${slug('wiertarki-bosch')}`,
           alternates: [
