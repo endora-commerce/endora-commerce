@@ -81,6 +81,7 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
+import { categoryIdsShownInChannel } from './services/category-channel-scope.js';
 import { createCategoriesSitemapSource, createProductsSitemapSource } from './services/sitemap-sources.js';
 import { createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
@@ -1037,10 +1038,14 @@ export function registerModule(ctx: ModuleContext): void {
                 ? null
                 : { id: channel.id, languages: channel.languages, defaultLanguage: channel.defaultLanguage };
             },
+            // Spec 220 T010a — the categories the channel **shows** (issue #2680): the assigned ones,
+            // and every one on a channel with none assigned. Strict membership would hide every
+            // category of an unassigned channel, where the storefront and the sitemap show them.
             membersOf: (channelId, categoryIds) =>
-              lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').filterEntityIdsAvailableInChannel(
+              categoryIdsShownInChannel(
+                emFactory(),
+                lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
                 channelId,
-                'category',
                 categoryIds,
               ),
           }),
