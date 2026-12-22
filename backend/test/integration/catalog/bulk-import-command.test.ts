@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -171,6 +172,78 @@ describe('CatalogBulkImportService — one Command per run [real DB]', () => {
         .execute('select sales_channel_id from sales_channel_categories where category_id = ?', [created.id])) as unknown[];
       expect(links).toHaveLength(1);
     }
+  });
+
+  // Issue #2680 (owner ruling (a)) — a category the import creates under a parent takes the
+  // parent's channels, as `category.create` does; the default bind then binds only a category the
+  // copy left in none. A parent created earlier in the same file is bound first.
+  it('a created child copies its parent’s channels, also from a parent created in the same file', async () => {
+    const connection = h.em().getConnection();
+    const channelsOf = async (slug: string): Promise<string[]> =>
+      (
+        (await connection.execute(
+          `select m.sales_channel_id::text as id from sales_channel_categories m
+             join categories c on c.id = m.category_id where c.slug = ? order by 1`,
+          [slug],
+        )) as Array<{ id: string }>
+      ).map((row) => row.id);
+
+    await run('the parent', () => service.importCategories([{ slug: 'bi-chan-root', parentSlug: null, name: { 'en-US': 'Root' } }]));
+    // The parent leaves the default channel and is on one other channel only.
+    const other = randomUUID();
+    await connection.execute(
+      `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency,
+                                   active, created_at, updated_at)
+       values (?, ?, '{"en-US":"2680 import"}'::jsonb, 'en-US', '["en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, now(), now())`,
+      [other, `c2680-import-${other.slice(0, 8)}`],
+    );
+    try {
+      await connection.execute(
+        `delete from sales_channel_categories where category_id = (select id from categories where slug = 'bi-chan-root')`,
+      );
+      await connection.execute(
+        `insert into sales_channel_categories (sales_channel_id, category_id)
+         select ?, id from categories where slug = 'bi-chan-root'`,
+        [other],
+      );
+
+      await run('a child and a grandchild of it', () =>
+        service.importCategories([
+          { slug: 'bi-chan-child', parentSlug: 'bi-chan-root', name: { 'en-US': 'Child' } },
+          { slug: 'bi-chan-grandchild', parentSlug: 'bi-chan-child', name: { 'en-US': 'Grandchild' } },
+        ]),
+      );
+      expect(await channelsOf('bi-chan-child')).toEqual([other]);
+      expect(await channelsOf('bi-chan-grandchild')).toEqual([other]);
+    } finally {
+      await connection.execute(`delete from sales_channels where id = ?`, [other]);
+    }
+  });
+
+  // A parent on no channel has nothing to copy: the child is bound to the default channel alone,
+  // as a root is, and the parent stays on none (#2871 review).
+  it('a child of a parent on no channel is bound to the default channel alone', async () => {
+    const connection = h.em().getConnection();
+    await run('the parent', () => service.importCategories([{ slug: 'bi-bare-root', parentSlug: null, name: { 'en-US': 'Bare' } }]));
+    await connection.execute(
+      `delete from sales_channel_categories where category_id = (select id from categories where slug = 'bi-bare-root')`,
+    );
+
+    await run('a child of it', () =>
+      service.importCategories([{ slug: 'bi-bare-child', parentSlug: 'bi-bare-root', name: { 'en-US': 'Child' } }]),
+    );
+
+    const channels = async (slug: string): Promise<Array<{ id: string; isDefault: boolean }>> =>
+      (await connection.execute(
+        `select m.sales_channel_id::text as id, s.system_default as "isDefault" from sales_channel_categories m
+           join categories c on c.id = m.category_id join sales_channels s on s.id = m.sales_channel_id
+          where c.slug = ?`,
+        [slug],
+      )) as Array<{ id: string; isDefault: boolean }>;
+    const child = await channels('bi-bare-child');
+    expect(child).toHaveLength(1);
+    expect(child[0]!.isDefault).toBe(true);
+    expect(await channels('bi-bare-root')).toEqual([]);
   });
 
   it('a re-import binds an existing category that is in no channel', async () => {

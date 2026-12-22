@@ -237,17 +237,19 @@ describe('a price-ordered page costs a constant number of statements in page siz
     //      default ordering's one product read that carries membership as a
     //      sub-select;
     //   1  the category display-mode overrides, which the seeded products the
-    //      price ordering leads with have and the bulk products do not.
+    //      price ordering leads with have and the bulk products do not;
+    //   1  which of those categories the channel shows (issue #2680), asked
+    //      once for the page and only when its cards name a category.
     //
     // With the caches on, the precedence and the books of the profile are
     // memoised per pricing generation, so production pays fewer. None of the
-    // fourteen is per card, which is the property that matters and which the
+    // fifteen is per card, which is the property that matters and which the
     // two page sizes above assert directly.
     const priced = await statementsFor(50, 'price');
     const byDate = await statementsFor(50, '-createdAt');
     // eslint-disable-next-line no-console
     console.log(`[086] price=${priced.count} default=${byDate.count} statements at page 50`);
-    expect(priced.count - byDate.count).toBeLessThanOrEqual(14);
+    expect(priced.count - byDate.count).toBeLessThanOrEqual(15);
   });
 
   it('costs the same number of statements at page 5 and 50 with a range filter too', async () => {

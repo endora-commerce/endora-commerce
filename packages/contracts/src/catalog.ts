@@ -2978,6 +2978,13 @@ export interface CatalogCategoryReadPort {
     categoryId: string,
     options?: EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogCategoryRecord>[]>;
+  /**
+   * Which of `categoryIds` the sales channel shows (issue #2680): each one that is reachable —
+   * live, active, every ancestor live and active — and, on a channel with category assignments,
+   * assigned together with every ancestor. A channel with no assignments shows every reachable
+   * category. `channelId` is a resolved channel; ids not shown are simply absent from the set.
+   */
+  servedOnChannel(categoryIds: readonly string[], channelId: string): Promise<Set<string>>;
 
   /**
    * The category assignments of the given products (feature 075 / D-87).
