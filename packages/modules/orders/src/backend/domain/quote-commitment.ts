@@ -97,7 +97,7 @@ export function quoteValidityHasLapsed(expiresAt: Date | null, now: Date): boole
  *   price (fail-closed, the same reading the minimums exemption takes);
  * - `withdrawn` — the quote is gone, is another Organization's, or is no
  *   longer in a state whose prices bind (see {@link IN_FORCE});
- * - `superseded` — a newer quote replaced it (`specs/213-quote-base-document/`);
+ * - `superseded` — a newer quote replaced it (`specs/219-quote-base-document/`);
  * - `lapsed` — its validity date has passed.
  *
  * Several quotes: `withdrawn` for any, else `superseded` for any, else `lapsed`.
@@ -119,7 +119,7 @@ export function judgeQuoteCommitments(input: {
   for (const id of relied.quoteRequestIds) {
     const quote = input.quotes.get(id) ?? null;
     if (quote === null || quote.organizationId !== input.organizationId) return 'withdrawn';
-    // `specs/213-quote-base-document/` (FR-054, research R-07) — a quote a newer one replaced is
+    // `specs/219-quote-base-document/` (FR-054, research R-07) — a quote a newer one replaced is
     // told as such, not as `withdrawn`, which also covers re-opened and cancelled quotes. Only for a
     // quote of this Organization: another's status is not told.
     if (quote.status === 'Superseded') {

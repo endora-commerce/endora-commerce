@@ -30,7 +30,7 @@ interface Gate {
 }
 
 /**
- * `specs/213-quote-base-document/` T031 (FR-053, FR-056, SC-007; research R-06 table) — the share that
+ * `specs/219-quote-base-document/` T031 (FR-053, FR-056, SC-007; research R-06 table) — the share that
  * closes a base quote A against every other transition of A, each overlap **forced** in both orders.
  *
  * The first operation is held inside its own transaction once its locks are taken: a bus Command by

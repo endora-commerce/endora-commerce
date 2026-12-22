@@ -11,7 +11,7 @@ import { expectNoAxeViolations } from '../../helpers/axe';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
- * `specs/213-quote-base-document/` T041 (FR-001, FR-011, FR-012, FR-014, FR-053 – FR-055;
+ * `specs/219-quote-base-document/` T041 (FR-001, FR-011, FR-012, FR-014, FR-053 – FR-055;
  * contracts/ui.md §1 "Quote screen", §2, §3) — the quote screen of a quote in a base-document
  * chain: the *New quote based on this one* action, the base and derived links, the out-of-reach
  * sentence, the choice on a draft and its conflicts, the share confirmation's outcome for the base,

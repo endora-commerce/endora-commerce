@@ -15,7 +15,7 @@ const Q = (n: number) => ({
   businessId: `RFQ-${n}`,
   organizationId: `org-${n}`,
   salesChannelId: null,
-  // `specs/213-quote-base-document/` — the fourth quote was replaced by a newer one.
+  // `specs/219-quote-base-document/` — the fourth quote was replaced by a newer one.
   status: n === 4 ? 'Superseded' : 'Pending',
 });
 const QUOTES = [Q(1), Q(2), Q(3), Q(4)];

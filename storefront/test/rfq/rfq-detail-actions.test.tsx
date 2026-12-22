@@ -217,7 +217,7 @@ describe('Place order for a quote of another organization (199 D-8)', () => {
     expect(pl).toMatch(/role="note"/);
   });
 
-  // `specs/213-quote-base-document/` (FR-054) — *Submit again* is all a Superseded quote keeps, so
+  // `specs/219-quote-base-document/` (FR-054) — *Submit again* is all a Superseded quote keeps, so
   // a head-office viewer meets it disabled and told why, as on a Canceled one.
   it.each(['Canceled', 'Superseded'] as const)('explains the missing Submit again on a %s quote for a head-office viewer (issue #2371.3)', (status) => {
     const html = render({ status, awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });

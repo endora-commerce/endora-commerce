@@ -204,7 +204,7 @@ describe('RfqDetail — the quote_request.detail.sidebar zone', () => {
     expect(markup(shown)).not.toBe(baseline);
   });
 
-  // `specs/213-quote-base-document/` (research R-10) — the base's id reaches the zone only when the
+  // `specs/219-quote-base-document/` (research R-10) — the base's id reaches the zone only when the
   // reader may read the base; a base out of reach is never named to a contributor.
   it.each([
     ['a readable base: its id', { baseQuote: { id: '00000000-0000-4000-8000-0000000000a0', businessId: 'QR-1', status: 'Pending' } }, ' based on 00000000-0000-4000-8000-0000000000a0'],

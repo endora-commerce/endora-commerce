@@ -48,7 +48,7 @@ describe('toQuoteRequestRecord — parties and currency', () => {
   });
 });
 
-/** `specs/213-quote-base-document/` T023 (FR-050) — a *Superseded* quote is closed: never counted open. */
+/** `specs/219-quote-base-document/` T023 (FR-050) — a *Superseded* quote is closed: never counted open. */
 describe('listOpenForOrganizations — Superseded is not open', () => {
   it('asks for the open statuses only, Superseded not among them', async () => {
     const wheres: Array<Record<string, unknown>> = [];

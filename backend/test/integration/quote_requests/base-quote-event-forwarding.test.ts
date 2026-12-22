@@ -32,7 +32,7 @@ class RecordingMailer implements EmailMailerPort {
 }
 
 /**
- * `specs/213-quote-base-document/` block A review — B's stored `created` event names its base
+ * `specs/219-quote-base-document/` block A review — B's stored `created` event names its base
  * (`baseRfqId`, data-model §3), and `rfq.created_by_admin.v1` carries `baseQuoteRequestId` (FR-042).
  * Neither may travel further: no webhook delivery and no customer notification — record, e-mail,
  * notification centre entry or storefront feed — names A, by id or by number. A is left unshared, so
@@ -118,7 +118,7 @@ describe('the base of a derived quote travels to no webhook and no customer noti
     await shareQuoteRequestForTest(h.app, b.id);
     const delivery = (h.container.resolve('quoteRequests') as { handle(): { deliveryService: { deliverInScope(): Promise<unknown> } } }).handle()
       .deliveryService;
-    await withSystemScope('213: deliver the derived quote’s notifications', () => delivery.deliverInScope());
+    await withSystemScope('219: deliver the derived quote’s notifications', () => delivery.deliverInScope());
 
     // Control: the subscription does receive what this module offers — a customer's own submission.
     await whenEventDelivered(h, QUOTE_REQUEST_WEBHOOK_EVENTS.CREATED, () => true, async () => {

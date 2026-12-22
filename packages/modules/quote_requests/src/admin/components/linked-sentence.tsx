@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 export const LINK_MARK = '\u0000';
 
 /**
- * `specs/213-quote-base-document/` (contracts/ui.md §3) — a translated sentence whose `{id}` is a
+ * `specs/219-quote-base-document/` (contracts/ui.md §3) — a translated sentence whose `{id}` is a
  * quote's number as a real link to that quote: translate with `{ id: LINK_MARK }`, then hand the
  * sentence here. The words around the number stay the translation's, in its order.
  */

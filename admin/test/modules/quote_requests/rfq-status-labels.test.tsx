@@ -49,7 +49,7 @@ const STATUS_KEYS: Record<string, string> = {
   Approved: 'rfq.status.approved',
   Completed: 'rfq.status.completed',
   Expired: 'rfq.status.expired',
-  // `specs/213-quote-base-document/` (FR-050).
+  // `specs/219-quote-base-document/` (FR-050).
   Superseded: 'rfq.status.superseded',
 };
 const RAW = Object.keys(STATUS_KEYS);

@@ -1,6 +1,6 @@
 # Tasks: New quote based on an existing one, and the base-document chain
 
-**Input**: `specs/213-quote-base-document/`: [spec.md](./spec.md), [plan.md](./plan.md),
+**Input**: `specs/219-quote-base-document/`: [spec.md](./spec.md), [plan.md](./plan.md),
 [research.md](./research.md), [data-model.md](./data-model.md), [contracts/](./contracts/)
 
 A = the base quote, B = the quote derived from it.
@@ -47,7 +47,7 @@ phase. Phase 12 starts after both.
 ## Phase 1 — Gates and contracts
 
 - [x] T001 [Q] Re-check drift: `git fetch`, then look for changes on `origin/master` since `eecfc594df` in
-  the files of plan.md *Source Code*; check that spec id 213 is still free. Note differences in
+  the files of plan.md *Source Code*; check that spec id 219 is still free. Note differences in
   research.md. Re-run the status search of R-02 and add any new reader to its table.
 - [ ] T002 [Q] **Merge gate (Q-A, decided).** A separate pull request marks `QuoteRequestStatus` and `RfqStatus` in
   `CT/quote-requests.ts` with the `@extensible` text of research R-01 (frozen once released), plus a changeset. This

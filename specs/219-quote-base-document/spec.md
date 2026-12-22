@@ -1,6 +1,6 @@
 # Feature Specification: New quote based on an existing one, and the base-document chain
 
-**Feature Branch**: `feat/213-quote-base-document`
+**Feature Branch**: `feat/219-quote-base-document`
 **Created**: 2026-12-15
 **Status**: Draft, clarified 2026-12-16 (*Clarifications*). No question is open;
 Q1 – Q11 and Q-A – Q-C are answered and DR-1 – DR-11 accepted; DR-12 is a default told to the owner.

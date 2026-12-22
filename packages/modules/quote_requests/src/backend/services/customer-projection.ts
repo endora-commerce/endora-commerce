@@ -144,7 +144,7 @@ export function pickAllowed(source: Record<string, unknown>, allowed: ReadonlySe
 }
 
 /**
- * A stored event payload as a customer may read it. `specs/213-quote-base-document/` (FR-023,
+ * A stored event payload as a customer may read it. `specs/219-quote-base-document/` (FR-023,
  * research R-04): `sourceRfqId` and `newRfqId` are kept only when this customer may open the quote
  * they name (`readable`, from `base-quote-chain.ts`); `baseRfqId` and `supersededByRfqId` are never
  * on the allow-list.
@@ -169,7 +169,7 @@ export function customerEventPayload(
   return out;
 }
 
-/** `specs/213-quote-base-document/` — the chain as this customer may see it (`base-quote-chain.ts`). */
+/** `specs/219-quote-base-document/` — the chain as this customer may see it (`base-quote-chain.ts`). */
 export interface CustomerChainInput {
   /** The quote this one is based on, when this customer may open it. */
   readonly base: RelatedQuote | null;
@@ -189,7 +189,7 @@ interface CustomerReplyEvent {
 }
 
 /**
- * `specs/213-quote-base-document/` T013 (FR-021, FR-022, FR-058, customer-api.md §2) — the
+ * `specs/219-quote-base-document/` T013 (FR-021, FR-022, FR-058, customer-api.md §2) — the
  * customer's history with the chain: `events` are the reply's events (already filtered), each with
  * its stored payload.
  *

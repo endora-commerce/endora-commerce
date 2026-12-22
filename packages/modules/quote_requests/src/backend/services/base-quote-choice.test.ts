@@ -3,7 +3,7 @@ import { rfqStatusSchema } from '@endora-commerce/contracts';
 import { defaultBaseQuoteOnShare, storedBaseQuoteOnShare } from './base-quote-choice.js';
 
 /**
- * `specs/213-quote-base-document/` T016 (FR-052, research R-11) — the preselected choice for the
+ * `specs/219-quote-base-document/` T016 (FR-052, research R-11) — the preselected choice for the
  * base quote is decided here and nowhere else: close an open base, offer nothing for a closed one.
  */
 describe('defaultBaseQuoteOnShare', () => {

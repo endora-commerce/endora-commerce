@@ -20,7 +20,7 @@ export interface SupersedeQuoteRequestResult {
 
 /**
  * `quote_request.supersede` — the closure of a base quote A by the share of a quote B derived from it
- * (`specs/213-quote-base-document/` FR-051, FR-057 – FR-059; research R-06; data-model §2, §5).
+ * (`specs/219-quote-base-document/` FR-051, FR-057 – FR-059; research R-06; data-model §2, §5).
  *
  * Run **only** as a child of `quote_request.share`, with `ctx.run`, after the share has taken the
  * orders lock on A, locked both rows in id order and judged A open and closable: this Command judges

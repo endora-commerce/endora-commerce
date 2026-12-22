@@ -37,7 +37,7 @@ export type QuoteRequestEventType =
   // a set payer changed; or an empty payer was filled, and nothing else.
   | 'parties-changed'
   | 'parties-filled'
-  // `specs/213-quote-base-document/` (data-model §3) — the share of a quote derived
+  // `specs/219-quote-base-document/` (data-model §3) — the share of a quote derived
   // from this one closed it; payload `{ type: 'superseded', supersededByRfqId }`.
   | 'superseded';
 

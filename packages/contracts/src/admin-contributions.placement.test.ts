@@ -52,7 +52,7 @@ describe('placement members of the zone enum', () => {
     expectTypeOf<AdminZoneProps<'opportunity.detail.sidebar'>>().toEqualTypeOf<OpportunityDetailZoneProps>();
   });
 
-  it('213 — the quote sidebar alone also names the base quote, when the reader may read it (research R-10)', () => {
+  it('219 — the quote sidebar alone also names the base quote, when the reader may read it (research R-10)', () => {
     expectTypeOf<AdminZoneProps<'quote_request.detail.sidebar'>>().toEqualTypeOf<QuoteRequestDetailSidebarZoneProps>();
     expectTypeOf<QuoteRequestDetailSidebarZoneProps>().toEqualTypeOf<{
       readonly quoteRequestId: string;

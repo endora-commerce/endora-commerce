@@ -1,7 +1,7 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /**
- * The base-document chain (`specs/213-quote-base-document/` data-model §1–§4, research R-03,
+ * The base-document chain (`specs/219-quote-base-document/` data-model §1–§4, research R-03,
  * R-12).
  *
  * - `quote_requests.base_quote_request_id` — the quote this one is based on; `on delete set

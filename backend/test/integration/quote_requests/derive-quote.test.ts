@@ -16,7 +16,7 @@ const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/213-quote-base-document/` T017 (FR-003 – FR-009, FR-042, SC-001, SC-003) — creating B
+ * `specs/219-quote-base-document/` T017 (FR-003 – FR-009, FR-042, SC-001, SC-003) — creating B
  * from A through the real create route: the link, the choice and the creation are one write; a
  * base line's hidden data comes from A's line; every refusal is answered before anything is
  * written; A's whole footprint, its customer's replies included, is untouched; the currency
@@ -198,7 +198,7 @@ describe('creating a quote based on another one', () => {
 
   it('quoteRequestCommandPort.create takes a base: links it, copies the base line; a base of another Organization is the unknown id’s 404, a foreign line the 400 of the route', async () => {
     const port = h.container.resolve<QuoteRequestCommandPort>('quoteRequestCommandPort');
-    const asSystem = <T>(work: () => Promise<T>) => withSystemScope('213 T017: a worker creates a quote based on another', work);
+    const asSystem = <T>(work: () => Promise<T>) => withSystemScope('219 T017: a worker creates a quote based on another', work);
     // The route's body, as the port's caller types it.
     const input = (extra: Record<string, unknown>, items?: unknown[]) => body(extra, items) as AdminCreateQuoteRequest;
     const refusal = async (work: Promise<unknown>) => {

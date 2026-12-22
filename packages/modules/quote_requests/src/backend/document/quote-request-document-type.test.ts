@@ -77,7 +77,7 @@ describe('the Quote request document type', () => {
     expect(pl['grossTotal']).toMatch(/zł$/);
   });
 
-  it('prints a Superseded quote’s status in the layout’s language (spec 213, FR-050), and every status by a name', () => {
+  it('prints a Superseded quote’s status in the layout’s language (spec 219, FR-050), and every status by a name', () => {
     const superseded = (language: string) => {
       const data = sampleQuoteRequestData(language);
       return type.resolveVariables!({ ...data, quote: { ...data.quote, status: 'Superseded' } }, context(language))['status'];

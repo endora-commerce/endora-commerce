@@ -15,12 +15,12 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const NONE_ID = '00000000-0000-4000-8000-0000002130c1';
 const REP_ID = '00000000-0000-4000-8000-0000002130c2';
 const OTHER_REP_ID = '00000000-0000-4000-8000-0000002130c3';
-const REP = { b2b_session: `stub-213-draft-rep-${Date.now()}` };
-const WITHOUT_HANDLE = { b2b_session: `stub-213-draft-none-${Date.now()}` };
+const REP = { b2b_session: `stub-219-draft-rep-${Date.now()}` };
+const WITHOUT_HANDLE = { b2b_session: `stub-219-draft-none-${Date.now()}` };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/213-quote-base-document/` T015 (FR-001, FR-002, FR-004, FR-008, FR-010, FR-043,
+ * `specs/219-quote-base-document/` T015 (FR-001, FR-002, FR-004, FR-008, FR-010, FR-043,
  * contracts/admin-api.md §1) — `GET …/:id/derivation-draft`, the prefill of a quote based on another.
  * It copies what the base carries, never a proposed price; offers no contact, payer or channel that
  * is no longer usable; leaves out a line whose product is gone or hidden from the caller by product
@@ -49,12 +49,12 @@ describe('GET /api/v1/admin/quote-requests/:id/derivation-draft', () => {
     await em.persist(role).flush();
     for (const id of [REP_ID, OTHER_REP_ID]) {
       if (await em.findOne(AdminUser, { id })) continue;
-      em.create(AdminUser, { id, email: `213-draft-${id.slice(-4)}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role.id, firstName: '213', lastName: 'rep' });
+      em.create(AdminUser, { id, email: `219-draft-${id.slice(-4)}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role.id, firstName: '219', lastName: 'rep' });
     }
     await em.flush();
     ADMIN_COOKIES[REP.b2b_session] = { adminUserId: REP_ID };
     const other = em.create(Organization, {
-      name: '213 draft elsewhere',
+      name: '219 draft elsewhere',
       taxId: `PL213D${String(Date.now()).slice(-7)}`,
       status: 'active',
       vatStatus: 'vat_payer',
@@ -195,9 +195,9 @@ describe('GET /api/v1/admin/quote-requests/:id/derivation-draft', () => {
     const em = h.em().fork();
     const contact = em.create(CustomerAccount, {
       organizationId: TEST_ORGANIZATION_ID,
-      email: `213-draft-contact-${randomUUID().slice(0, 8)}@scope.local`,
+      email: `219-draft-contact-${randomUUID().slice(0, 8)}@scope.local`,
       passwordHash: 'x',
-      firstName: '213',
+      firstName: '219',
       lastName: 'contact',
     });
     await em.persist(contact).flush();

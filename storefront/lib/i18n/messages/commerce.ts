@@ -343,7 +343,7 @@ export const commerce = defineMessages({
       'The quote these prices were agreed on is no longer in force, so the cart cannot be ordered at them. Ask your sales representative for a new quote, or remove the quoted items from your cart.',
     'commerce.error.QUOTE_VALIDITY_ENDED.unavailable':
       'Prices agreed on a quote cannot be confirmed at the moment, so the cart cannot be ordered at them. Remove the quoted items from your cart to order at current prices.',
-    // `specs/213-quote-base-document/` (FR-054) — placement refused: a newer quote replaced this one.
+    // `specs/219-quote-base-document/` (FR-054) — placement refused: a newer quote replaced this one.
     'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
       'The quote these prices were agreed on was replaced by a newer one, so the cart cannot be ordered at them. Ask your sales representative about the newer quote, or remove the quoted items from your cart.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':

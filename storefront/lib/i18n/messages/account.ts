@@ -864,7 +864,7 @@ export const account = defineMessages({
     'account.quoteRequest.role.system': 'System',
     'account.quoteRequest.role.administrator': 'Administrator',
     'account.quoteRequest.event.partiesChanged': 'Contact person changed',
-    // `specs/213-quote-base-document/` (contracts/ui.md §6) — the chain of quotes on the customer's page.
+    // `specs/219-quote-base-document/` (contracts/ui.md §6) — the chain of quotes on the customer's page.
     'account.quoteRequest.event.derivedQuoteCreated': 'A newer quote was made from this one',
     'account.quoteRequest.event.superseded': 'Replaced by a newer quote',
     'account.quoteRequest.event.createdBasedOn': 'Based on an earlier quote',
@@ -964,7 +964,7 @@ export const account = defineMessages({
     'account.quoteRequest.error.RFQ_EXPIRED':
       'This quote is no longer valid — its validity period has ended. Ask your sales representative for a new quote, or submit the request again.',
     'account.quoteRequest.error.RFQ_NOT_QUOTED': 'This action is not available for the quote request in its current state.',
-    // `specs/213-quote-base-document/` (FR-054) — also the note every Superseded quote shows.
+    // `specs/219-quote-base-document/` (FR-054) — also the note every Superseded quote shows.
     'account.quoteRequest.error.RFQ_SUPERSEDED': 'This quote was replaced by a newer one.',
     'account.quoteRequest.error.QUOTE_INCOMPLETE':
       'This quote request has a line with no agreed price. The seller must price every line before the request can be accepted or ordered.',

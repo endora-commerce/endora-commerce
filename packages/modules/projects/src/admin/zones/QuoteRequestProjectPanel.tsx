@@ -4,7 +4,7 @@ import { ProjectPanel } from './ProjectPanel.js';
 
 /**
  * `projects`' contribution to `quote_request.detail.sidebar`: the Project the record is in (User
- * Story 6). `specs/213-quote-base-document/` (research R-10) — the host passes the base quote's id
+ * Story 6). `specs/219-quote-base-document/` (research R-10) — the host passes the base quote's id
  * only when the reader may read it, and the panel then says when this quote is not in the base's
  * Project.
  */

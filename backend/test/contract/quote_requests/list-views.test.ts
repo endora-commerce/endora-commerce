@@ -254,7 +254,7 @@ describe('Quote Request saved views — names, ownership and the gate (spec 147)
     expect((await listAs(admin)).some((v) => v.id === view.id)).toBe(false);
   });
 
-  it('saves and reads back a view filtered on Superseded (spec 213, FR-050)', async () => {
+  it('saves and reads back a view filtered on Superseded (spec 219, FR-050)', async () => {
     const created = await createView(admin, { name: `Superseded ${run}`, shared: false, filters: { scope: 'all', status: ['Superseded'] } });
     expect(created.statusCode, JSON.stringify(created.body)).toBe(201);
     const view = (created.body as { data: ViewItem }).data;

@@ -149,7 +149,7 @@ function RfqStatusBadge({
     Completed: 'industria-status--delivered',
     Canceled: 'industria-status--draft',
     Expired: 'industria-status--draft',
-    // `specs/213-quote-base-document/` (FR-050) — closed, as Canceled and Expired.
+    // `specs/219-quote-base-document/` (FR-050) — closed, as Canceled and Expired.
     Superseded: 'industria-status--draft',
   };
   const cls = tone[status] ?? 'industria-status--draft';

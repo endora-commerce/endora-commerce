@@ -1461,7 +1461,7 @@ export interface QuoteRequestDetailZoneProps {
 }
 
 /**
- * `quote_request.detail.sidebar` alone (`specs/213-quote-base-document/`, research
+ * `quote_request.detail.sidebar` alone (`specs/219-quote-base-document/`, research
  * R-10): beside the request's id, the id of the quote it is based on — passed
  * only when the reader may read that quote, absent otherwise. The other two
  * quote zones keep {@link QuoteRequestDetailZoneProps}.

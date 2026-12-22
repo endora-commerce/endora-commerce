@@ -12,7 +12,7 @@ import { quoteRequestErrorText } from '../../lib/quote-requests/error-notice';
 import { tForLocale } from '../../lib/i18n/messages';
 
 /**
- * `specs/213-quote-base-document/` (FR-021 – FR-023, FR-050, FR-054, DR-9; contracts/ui.md §1, §3) —
+ * `specs/219-quote-base-document/` (FR-021 – FR-023, FR-050, FR-054, DR-9; contracts/ui.md §1, §3) —
  * the customer's quote page shows the other quotes of the chain the reply names, and nothing it
  * does not: the base quote, the newer quotes, the history entries naming them, and on every
  * *Superseded* quote one note saying it was replaced, with or without a link to the newer one.

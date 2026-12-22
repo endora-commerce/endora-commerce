@@ -93,7 +93,7 @@ class FakeEm {
     return row;
   }
 
-  /** The locked status read of a path a *Superseded* quote refuses (spec 213, FR-054). */
+  /** The locked status read of a path a *Superseded* quote refuses (spec 219, FR-054). */
   async execute(sql: string): Promise<Row[]> {
     const quote = this.table('QuoteRequest')[0] as unknown as { status: string; version: number } | undefined;
     return sql.includes('"status"') && quote ? [{ status: quote.status, version: quote.version }] : [];
@@ -374,7 +374,7 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     expect(QUOTE_REQUEST_AUDIT_KEYS.has('lineDescriptionCount')).toBe(true);
   });
 
-  it('spec 213 — .create_on_behalf of a quote based on another records the base by id and the choice by code (T018)', () => {
+  it('spec 219 — .create_on_behalf of a quote based on another records the base by id and the choice by code (T018)', () => {
     const base = randomUUID();
     const entries = [
       {
@@ -391,7 +391,7 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     expect(Object.keys(entries[0]!.stateAfter)).not.toContain('baseQuoteBusinessId');
   });
 
-  it('spec 213 — .supersede records the status, the moment, the version and the derived quote by id; never a number (T029)', async () => {
+  it('spec 219 — .supersede records the status, the moment, the version and the derived quote by id; never a number (T029)', async () => {
     const h = harness();
     const quote = seedQuote(h.em);
     const derived = randomUUID();
@@ -420,7 +420,7 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     );
   });
 
-  it('spec 213 — .set_base_quote_choice records the code before and after and the version, nothing of either quote (T030)', async () => {
+  it('spec 219 — .set_base_quote_choice records the code before and after and the version, nothing of either quote (T030)', async () => {
     const h = harness();
     const base = randomUUID();
     const quote = seedQuote(h.em);

@@ -90,7 +90,7 @@ describe('quote_requests admin search provider — mapping', () => {
     ]);
   });
 
-  it('names a Superseded quote by its label (spec 213, FR-050)', async () => {
+  it('names a Superseded quote by its label (spec 219, FR-050)', async () => {
     const provider = createQuoteRequestAdminSearchProvider({
       search: async () => ({ rows: [{ ...row, status: 'Superseded' }], hasMore: false }),
       translate: async (key, language) => `${language}:${key}`,

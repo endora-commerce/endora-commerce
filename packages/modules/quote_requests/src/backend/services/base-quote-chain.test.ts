@@ -21,7 +21,7 @@ vi.mock('./admin-org-visibility.js', async (original) => ({
 }));
 
 /**
- * `specs/213-quote-base-document/` T009 (contracts/customer-api.md §4, research R-05) — which
+ * `specs/219-quote-base-document/` T009 (contracts/customer-api.md §4, research R-05) — which
  * related quote a reader is shown. The rule is the reader's own detail route's: the batch forms
  * of `findVisibleForCustomer` (the detail page's variant, `contactAcrossSubtree`, unshared quotes
  * excluded) and of `findVisibleForAdmin`. An unreadable quote is silence for a customer, and only

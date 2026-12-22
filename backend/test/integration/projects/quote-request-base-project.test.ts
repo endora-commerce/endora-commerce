@@ -11,7 +11,7 @@ const ORIGIN_TYPE = 'projects_project';
 type Cookies = { b2b_session: string };
 
 /**
- * `specs/213-quote-base-document/` T035 (FR-004, FR-042; research R-10) — a quote created based on
+ * `specs/219-quote-base-document/` T035 (FR-004, FR-042; research R-10) — a quote created based on
  * another, with no Project origin, joins the base quote's Project through the Projects module's own
  * link Command, as the administrator who created it, under 207's checks. An explicit Project origin
  * wins. A refusal leaves the quote created and links nothing; a base in no Project and a

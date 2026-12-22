@@ -386,7 +386,7 @@ export const manifest = defineModuleManifest({
       moduleId: 'orders',
       port: 'orderQuoteSourcePort',
       reason:
-        'specs/213-quote-base-document/ (research R-06): sharing a quote based on another one closes the ' +
+        'specs/219-quote-base-document/ (research R-06): sharing a quote based on another one closes the ' +
         'base under the lock order placement takes before it relies on a quote, so the share asks orders ' +
         'for that lock on its own transaction. Declaring it closes a cycle through carts, as for ' +
         'orderReadPort. The seam fails closed: with orders absent, a share that would close its base ' +
@@ -652,7 +652,7 @@ export const manifest = defineModuleManifest({
       tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact', 'head_office_contact_basket'],
     },
     { code: 'RFQ_CHANNEL_MISMATCH', tokens: ['unnamed'] },
-    // `specs/213-quote-base-document/` — the base-document chain. Minted by this feature;
+    // `specs/219-quote-base-document/` — the base-document chain. Minted by this feature;
     // owner and reason in `MINTED_ERROR_CODES`.
     { code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' },
     { code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' },

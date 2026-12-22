@@ -99,14 +99,14 @@ describe('order completion reactor', () => {
     expect(r.append.mock.calls[0]![1]).toBe(r.tx);
   });
 
-  it('takes the row lock before it writes (spec 213, research R-06)', async () => {
+  it('takes the row lock before it writes (spec 219, research R-06)', async () => {
     const r = rig({ reads: [order()] });
     await r.reactor.onOrderCreated({ orderId: ORDER_ID });
     expect(r.statements.some((sql) => /for update/.test(sql))).toBe(true);
     expect(r.quote.status).toBe('Completed');
   });
 
-  it('leaves a Superseded quote alone and logs the quote and the order (spec 213, FR-056, FR-057)', async () => {
+  it('leaves a Superseded quote alone and logs the quote and the order (spec 219, FR-056, FR-057)', async () => {
     const r = rig({ reads: [order()], quoteStatus: 'Superseded' });
     await r.reactor.onOrderCreated({ orderId: ORDER_ID });
     expect(r.quote).toMatchObject({ status: 'Superseded', convertedOrderId: null, completedAt: null, version: 3 });

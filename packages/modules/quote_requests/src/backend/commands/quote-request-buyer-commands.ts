@@ -192,7 +192,7 @@ export function makeBuyerResubmitQuoteRequestCommand(
     ref: RESUBMIT,
     ids: (rfq, itemCount) => ({ ...createdIds(rfq, itemCount), sourceQuoteRequestId: source }),
     createdPayload: { type: 'created', sourceRfqId: source },
-    // `specs/213-quote-base-document/` T019 (FR-024) — the base-document link to the source.
+    // `specs/219-quote-base-document/` T019 (FR-024) — the base-document link to the source.
     baseQuoteRequestId: source,
     submitted: (rfq) => ({
       eventType: 're-submitted',
@@ -225,7 +225,7 @@ interface BuyerSubmission<TData, TOutbox extends QuoteRequestCreateOutbox> {
   ) => { eventType: QuoteRequestEventType; payload: QuoteRequestEventPayload };
   readonly change: 'submitted' | 'resubmitted';
   readonly event: ((rfq: QuoteRequest) => CommandEvent) | null;
-  /** `specs/213-quote-base-document/` — *Submit again*'s source, linked when still of this Organization. */
+  /** `specs/219-quote-base-document/` — *Submit again*'s source, linked when still of this Organization. */
   readonly baseQuoteRequestId?: string;
 }
 
@@ -277,7 +277,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
       const payer = parties === null ? { payerOrganizationId: null } : createPayer(undefined, parties, { allowEmpty: true });
       // No payer is named and an empty one is allowed, so this cannot refuse; were it to, it fails loudly.
       if ('refusal' in payer) throw payer.refusal;
-      // `specs/213-quote-base-document/` T019 (FR-024, research R-08) — *Submit again* links the new
+      // `specs/219-quote-base-document/` T019 (FR-024, research R-08) — *Submit again* links the new
       // request to its source: read here, under `for share`, so a branch change of the source waits
       // for this write and sees the link. Linked only while the source is of the new request's
       // Organization; otherwise the request is created as before, without a link (DR-12).
@@ -354,7 +354,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
           status: rfq.status,
           itemCount,
           salesChannelId: rfq.salesChannelId ?? null,
-          // `specs/213-quote-base-document/` (FR-040) — the linked source, by id.
+          // `specs/219-quote-base-document/` (FR-040) — the linked source, by id.
           ...(baseQuoteRequestId !== null ? { baseQuoteRequestId } : {}),
         },
       };

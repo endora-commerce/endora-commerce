@@ -56,7 +56,7 @@ export async function lockUnchangedRow(
   rfq: Pick<QuoteRequest, 'id' | 'version'>,
   options: {
     /**
-     * `specs/213-quote-base-document/` (FR-054, research R-07) — a path that a *Superseded* quote
+     * `specs/219-quote-base-document/` (FR-054, research R-07) — a path that a *Superseded* quote
      * refuses asks the locked row's status before its version: a quote superseded between the
      * caller's read and this lock answers `RFQ_SUPERSEDED`, the reason, not `VERSION_CONFLICT`.
      */
@@ -71,7 +71,7 @@ export async function lockUnchangedRow(
 }
 
 /**
- * `specs/213-quote-base-document/` — the one read of a quote's status and version under a row lock,
+ * `specs/219-quote-base-document/` — the one read of a quote's status and version under a row lock,
  * on the caller's transaction: `update` for a transition ({@link lockUnchangedRow}), `share` for a
  * path that only relies on the status, such as the basket seed, so a share closing the quote (which
  * holds the row `for update`) and that path take turns. `undefined` for a row that is gone.

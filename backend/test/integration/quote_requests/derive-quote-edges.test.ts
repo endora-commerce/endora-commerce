@@ -10,7 +10,7 @@ const PLATFORM = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/213-quote-base-document/` — edge cases of creating a quote based on another one that the
+ * `specs/219-quote-base-document/` — edge cases of creating a quote based on another one that the
  * main files leave open: a chain of three, a deleted base, every status as a base, the same
  * product on two lines, and an administrator whose reach excludes the base.
  */
@@ -144,7 +144,7 @@ describe('quote based on another one — edge cases', () => {
     else role.permissions = Array.from(new Set([...role.permissions, ...grants]));
     await em.persist(role).flush();
     const foreignOrg = em.create(Organization, {
-      name: `213 edge foreign ${stamp}`,
+      name: `219 edge foreign ${stamp}`,
       taxId: `PL213E${String(stamp).slice(-8)}`,
       status: 'active',
       vatStatus: 'vat_payer',
@@ -152,7 +152,7 @@ describe('quote based on another one — edge cases', () => {
     });
     await em.persist(foreignOrg).flush();
     const mk = (tag: string) =>
-      em.create(AdminUser, { email: `213-edge-${tag}-${stamp}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role.id, firstName: '213', lastName: tag });
+      em.create(AdminUser, { email: `219-edge-${tag}-${stamp}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role.id, firstName: '219', lastName: tag });
     const rep = mk('rep');
     const other = mk('other');
     await em.persist([rep, other]).flush();
@@ -162,7 +162,7 @@ describe('quote based on another one — edge cases', () => {
         em.create(OrganizationSalesRepAssignment, { organizationId: foreignOrg.id, adminUserId: other.id }),
       ])
       .flush();
-    const session = `stub-213-edge-${stamp}`;
+    const session = `stub-219-edge-${stamp}`;
     ADMIN_COOKIES[session] = { adminUserId: rep.id };
     await bindOrganizationToDefaultChannel(h, TEST_ORGANIZATION_ID);
 

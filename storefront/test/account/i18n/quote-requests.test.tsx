@@ -258,7 +258,7 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     }
   });
 
-  // `specs/213-quote-base-document/` (FR-050, contracts/ui.md §5, §6) — the new status, the note on a
+  // `specs/219-quote-base-document/` (FR-050, contracts/ui.md §5, §6) — the new status, the note on a
   // Superseded quote, the chain's terms and its history entries read in the shop language.
   it('renders a Superseded quote and its chain in Polish, with no English left', async () => {
     const newer = { id: 'bbbbbbbb-0000-4000-8000-000000000001', businessId: 'RFQ-0009', status: 'Pending' as const };

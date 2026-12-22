@@ -17,7 +17,7 @@ import { manifest } from '../../../../packages/modules/quote_requests/src/manife
 const ADMIN = { b2b_session: 'stub-admin-session' };
 
 /**
- * `specs/213-quote-base-document/` T014 (SC-003, SC-004, FR-020, FR-023, contracts/customer-api.md
+ * `specs/219-quote-base-document/` T014 (SC-003, SC-004, FR-020, FR-023, contracts/customer-api.md
  * §5) — a derived quote that is unshared, or that this customer may not open, leaves no trace on
  * any customer read of its base quote: the raw bodies before and after it exists are equal, and
  * none holds its id, its number or the first 8 characters of its id. Rows are inserted directly,
@@ -48,7 +48,7 @@ describe('base quote chain — nothing of an unreadable related quote reaches a 
       lastName: label,
     });
     await em.persist(created).flush();
-    const cookie = `stub-213-${label}-${created.id.slice(0, 8)}`;
+    const cookie = `stub-219-${label}-${created.id.slice(0, 8)}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId: created.id, organizationId: TEST_ORGANIZATION_ID };
     cookies.push(cookie);
     return { id: created.id, cookies: { b2b_session: cookie } };
@@ -73,7 +73,7 @@ describe('base quote chain — nothing of an unreadable related quote reaches a 
   /** A derived quote of `base`, inserted directly: unshared unless `shared`, of `contact`. */
   async function derivedQuote(contact: string, shared: boolean): Promise<{ id: string; businessId: string }> {
     const id = randomUUID();
-    const businessId = `QR-213-${id.slice(0, 8)}`;
+    const businessId = `QR-219-${id.slice(0, 8)}`;
     await sql(
       `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","currency",
          "shared_with_customer","shared_at","base_quote_request_id","base_quote_on_share","created_at","updated_at")
@@ -171,7 +171,7 @@ describe('base quote chain — the basket and the order of a base quote name not
 
   async function derivedOf(base: string, contact: string, shared: boolean): Promise<{ id: string; businessId: string }> {
     const id = randomUUID();
-    const businessId = `QR-213-${id.slice(0, 8)}`;
+    const businessId = `QR-219-${id.slice(0, 8)}`;
     await sql(
       `insert into "quote_requests" ("id","business_id","organization_id","customer_account_id","status","currency",
          "shared_with_customer","shared_at","base_quote_request_id","base_quote_on_share","created_at","updated_at")
@@ -297,7 +297,7 @@ describe('base quote chain — the real writes about a derived quote leave the b
       lastName: label,
     });
     await em.persist(created).flush();
-    const cookie = `stub-213-writes-${label}-${created.id.slice(0, 8)}`;
+    const cookie = `stub-219-writes-${label}-${created.id.slice(0, 8)}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId: created.id, organizationId: TEST_ORGANIZATION_ID };
     cookies.push(cookie);
     return { id: created.id, cookies: { b2b_session: cookie } };

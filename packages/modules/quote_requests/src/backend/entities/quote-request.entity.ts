@@ -31,7 +31,7 @@ export type QuoteRequestStatus =
   | 'Approved'
   | 'Completed'
   | 'Expired'
-  // `specs/213-quote-base-document/` (FR-050) — closed and final.
+  // `specs/219-quote-base-document/` (FR-050) — closed and final.
   | 'Superseded';
 
 @OrgScoped()
@@ -244,7 +244,7 @@ export class QuoteRequest {
   currency!: string;
 
   /**
-   * `specs/213-quote-base-document/` (data-model §1) — the quote this one is based on (its base
+   * `specs/219-quote-base-document/` (data-model §1) — the quote this one is based on (its base
    * document): an operator's derivation or the customer's *Submit again*. Set at insert, never
    * updated by application code; always of the same Organization. `on delete set null`, indexed
    * by `quote_requests_base_idx` for the derived quotes.
@@ -253,14 +253,14 @@ export class QuoteRequest {
   baseQuoteRequestId?: string | null;
 
   /**
-   * `specs/213-quote-base-document/` (FR-052, FR-053) — what this quote's share does to its base:
+   * `specs/219-quote-base-document/` (FR-052, FR-053) — what this quote's share does to its base:
    * `close` sets it to `Superseded`, `keep_open` leaves it. `null` without a base, when the base
    * was closed at creation, and for *Submit again*.
    */
   @Property({ type: 'string', length: 16, nullable: true })
   baseQuoteOnShare?: 'close' | 'keep_open' | null;
 
-  /** `specs/213-quote-base-document/` — when the quote became `Superseded`, set with the status. */
+  /** `specs/219-quote-base-document/` — when the quote became `Superseded`, set with the status. */
   @Property({ type: 'datetime', nullable: true })
   supersededAt?: Date | null;
 

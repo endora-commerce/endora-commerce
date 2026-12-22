@@ -479,7 +479,7 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
   });
-  // `specs/213-quote-base-document/` (research R-10) — or, with no Project origin, the quote it was
+  // `specs/219-quote-base-document/` (research R-10) — or, with no Project origin, the quote it was
   // based on: the new quote joins that quote's Project under the same checks.
   ctx.subscribe(RFQ_CREATED_BY_ADMIN_EVENT, async (payload) => {
     if (!namesProjectOrBaseOrigin(payload)) return;

@@ -31,7 +31,7 @@ interface Verb {
 }
 
 /**
- * `specs/213-quote-base-document/` T021 (FR-014, FR-023, FR-054, FR-057, SC-008) — a *Superseded* quote
+ * `specs/219-quote-base-document/` T021 (FR-014, FR-023, FR-054, FR-057, SC-008) — a *Superseded* quote
  * refuses every verb of FR-054 with `409 RFQ_SUPERSEDED` and changes nothing; for each verb a caller
  * who may not see the quote gets the `404` of an unknown id, byte for byte, so the refusal never tells
  * that the quote exists. Reading, the PDF download, assignment, a derivation and *Submit again* work,
@@ -44,7 +44,7 @@ interface Verb {
 describe('a Superseded quote refuses every change and every order, and says why', () => {
   let h: BackendServerHandle;
   const stamp = Date.now();
-  const REP_SESSION = `stub-213-superseded-rep-${stamp}`;
+  const REP_SESSION = `stub-219-superseded-rep-${stamp}`;
   const REP = { b2b_session: REP_SESSION };
   let quote: { id: string; version: number; revision: number };
 
@@ -93,10 +93,10 @@ describe('a Superseded quote refuses every change and every order, and says why'
     await em.persist(role).flush();
     const rep = (label: string) =>
       em.create(AdminUser, {
-        email: `213-sup-${label}-${stamp}@scope.local`,
+        email: `219-sup-${label}-${stamp}@scope.local`,
         passwordHash: 'x'.repeat(60),
         adminRoleId: role.id,
-        firstName: '213',
+        firstName: '219',
         lastName: label,
       });
     const outOfReach = rep('out');

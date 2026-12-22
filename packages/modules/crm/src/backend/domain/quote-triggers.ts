@@ -18,7 +18,7 @@ export type BuiltInQuoteTrigger = (typeof BUILT_IN_QUOTE_TRIGGERS)[number];
  * | `draft_discarded` | `rfq.canceled.v1`, cancelled by an operator, never shared                 |
  * | `expired`         | `rfq.expired.v1`                                                          |
  * | `superseded`      | `rfq.superseded.v1`: the share of a quote derived from it closed it       |
- * |                   | (`specs/213-quote-base-document/` research R-09)                          |
+ * |                   | (`specs/219-quote-base-document/` research R-09)                          |
  *
  * `shared` fires once: the caller claims `shared_trigger_at` in the transition's Command. An
  * operator draft's edits never fire it — its `shared` comes only from `rfq.shared.v1`.
@@ -78,7 +78,7 @@ function canceledTrigger(quote: TriggerQuoteFacts): BuiltInQuoteTrigger {
  * and facts read now. Several may be owed (a shared quote that was then accepted). A first
  * response is seen as `payerFixedAt` set on a quote that started shared.
  *
- * `specs/213-quote-base-document/` (research R-09) — a *Superseded* quote owes `shared` when it was
+ * `specs/219-quote-base-document/` (research R-09) — a *Superseded* quote owes `shared` when it was
  * shared or answered, `accepted` when it had been accepted (`approvedAt`), then `superseded`: an
  * accepted quote lands in its accepted stage first and stays there, since that stage closes the
  * Opportunity.

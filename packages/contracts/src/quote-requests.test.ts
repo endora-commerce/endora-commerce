@@ -280,12 +280,12 @@ describe('quote request history — entries and response', () => {
       expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind }).kind).toBe(kind);
     }
     // 192 added `shared`; `specs/199-quote-request-parties/` added `parties_changed` and `parties_filled`;
-    // `specs/213-quote-base-document/` added `derived_quote_created` (projected) and `superseded`.
+    // `specs/219-quote-base-document/` added `derived_quote_created` (projected) and `superseded`.
     expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(19);
     expect(quoteRequestHistoryEntryKindSchema.options).toEqual(expect.arrayContaining(['derived_quote_created', 'superseded']));
   });
 
-  it('213 — an entry may name its related quote, as its reader may see it', () => {
+  it('219 — an entry may name its related quote, as its reader may see it', () => {
     const related = { id: ID(40), businessId: 'Q-40', status: 'Superseded' };
     expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind: 'derived_quote_created', relatedQuote: related }).relatedQuote).toEqual(related);
     expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind: 'superseded', relatedQuote: null }).relatedQuote).toBeNull();
@@ -1630,7 +1630,7 @@ describe('208 — the representative description and separators (contracts/quote
   });
 });
 
-describe('213 — the base-document chain (contracts/admin-api.md §1–§5, events-and-ports.md §1, §4)', () => {
+describe('219 — the base-document chain (contracts/admin-api.md §1–§5, events-and-ports.md §1, §4)', () => {
   const A = '0b8f5f0e-2a0e-4f55-8a53-0f3f7cbe0a01';
   const ORG = '6a3b1e9d-0c1f-4a8e-9a2d-4b7f0c5d2e02';
   const ACCOUNT = '7c4d2f0e-1d2a-4b9f-8a3e-5c8f1d6e3f03';
@@ -1752,7 +1752,7 @@ describe('213 — the base-document chain (contracts/admin-api.md §1–§5, eve
   });
 });
 
-describe('213 — the chain on the quote replies (admin-api.md §5, customer-api.md §1; T011)', () => {
+describe('219 — the chain on the quote replies (admin-api.md §5, customer-api.md §1; T011)', () => {
   const REPLY = {
     id: ID(10),
     businessId: 'Q-1',

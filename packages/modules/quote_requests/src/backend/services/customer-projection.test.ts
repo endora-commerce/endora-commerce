@@ -119,7 +119,7 @@ describe('spec 208 — the customer reply carries descriptions and the separator
   });
 });
 
-describe('213 — related-quote ids in a customer payload (FR-023, research R-04; T013)', () => {
+describe('219 — related-quote ids in a customer payload (FR-023, research R-04; T013)', () => {
   const SOURCE = '00000000-0000-4000-8000-0000000000a1';
   const NEW = '00000000-0000-4000-8000-0000000000a2';
   const payload = { type: 're-submitted', sourceRfqId: SOURCE, newRfqId: NEW, baseRfqId: SOURCE, supersededByRfqId: NEW };
@@ -149,7 +149,7 @@ describe('213 — related-quote ids in a customer payload (FR-023, research R-04
   });
 });
 
-describe('213 — the chain in the customer history (FR-021, FR-022, FR-058; T013)', () => {
+describe('219 — the chain in the customer history (FR-021, FR-022, FR-058; T013)', () => {
   const A = { id: '00000000-0000-4000-8000-0000000000b1', businessId: 'Q-A', status: 'Superseded' as const };
   const B = { id: '00000000-0000-4000-8000-0000000000b2', businessId: 'Q-B', status: 'Pending' as const };
   const at = (minute: number) => new Date(Date.UTC(2026, 11, 16, 10, minute)).toISOString();

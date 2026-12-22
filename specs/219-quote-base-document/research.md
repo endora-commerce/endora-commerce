@@ -1,6 +1,6 @@
 # Research: New quote based on an existing one, and the base-document chain
 
-Measured on branch `feat/213-quote-base-document`, base `origin/master` `eecfc594df` (2026-12-16).
+Measured on branch `feat/219-quote-base-document`, base `origin/master` `eecfc594df` (2026-12-16).
 A = the base quote, B = the derived quote. `QR` = `packages/modules/quote_requests`.
 
 ## R-01 — *Superseded* widens a published closed set
@@ -349,7 +349,7 @@ No question is open.
 ## T001 — drift since `eecfc594df` (re-checked 2026-12-16, block A)
 
 Read with `git log eecfc594df..HEAD` on the paths of plan.md *Source Code* (the branch carries a newer master,
-PR #2388 included). Spec id 213 is still free.
+PR #2388 included). Spec id 219 is still free.
 
 - **Product visibility rules (`specs/202-product-visibility-rules/`).** `QuoteRequestOperator` is now a union
   tagged `kind: 'admin' | 'system'`; `quoteRequestCommandPort` resolves the operator first

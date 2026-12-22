@@ -337,7 +337,7 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
         <p className="mt-1 whitespace-pre-wrap break-words">{t('note', { text: entry.note })}</p>
       ) : null}
       {entry.relatedQuote !== undefined ? (
-        // `specs/213-quote-base-document/` (FR-013, FR-058) — the other quote by its number, as a
+        // `specs/219-quote-base-document/` (FR-013, FR-058) — the other quote by its number, as a
         // link; `null` (out of the reader's reach) says the sentence without number or link.
         <p className="mt-1 text-muted-foreground empty:hidden">
           <RelatedQuoteLine kind={entry.kind} related={entry.relatedQuote} t={t} />

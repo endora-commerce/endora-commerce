@@ -145,7 +145,7 @@ export type OpportunityReferenceType = RecordReferenceType;
 
 /**
  * Every `QuoteRequestStatus` value — a fixed union, unlike Order statuses.
- * `specs/213-quote-base-document/` (FR-034, FR-050) added `Superseded`, which
+ * `specs/219-quote-base-document/` (FR-034, FR-050) added `Superseded`, which
  * counts towards an Opportunity's value only when an administrator selects it.
  */
 export const QUOTE_REQUEST_STATUS_VALUES = [
@@ -2196,7 +2196,7 @@ export const BUILT_IN_QUOTE_TRIGGERS = [
   'rejected',
   'canceled',
   'draft_discarded',
-  // `specs/213-quote-base-document/` (FR-030, research R-09) — the quote was closed as
+  // `specs/219-quote-base-document/` (FR-030, research R-09) — the quote was closed as
   // superseded by the share of a quote derived from it.
   'superseded',
   'expired',

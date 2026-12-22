@@ -44,7 +44,7 @@ function rig(
     expectedVersion?: number | null;
     /** Whether the quote's assignee reaches an Organization (`assigneeEligibility`). */
     assigneeReaches?: (organizationId: string) => boolean;
-    /** `specs/213-quote-base-document/` — what the chain read after the row lock answers. */
+    /** `specs/219-quote-base-document/` — what the chain read after the row lock answers. */
     chain?: { base: string | null; derived: boolean };
   } = {},
 ) {
@@ -192,7 +192,7 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
     expect(JSON.stringify([out.before, out.after])).not.toMatch(new RegExp(`${BRANCH}|${OTHER_BRANCH}|${BRANCH_MEMBER}|${OTHER_BRANCH_MEMBER}`));
   });
 
-  it('213 — a branch change of a quote with a base, or with derived quotes, is refused after the row lock; nothing moves (T020)', async () => {
+  it('219 — a branch change of a quote with a base, or with derived quotes, is refused after the row lock; nothing moves (T020)', async () => {
     for (const chain of [
       { base: OTHER_BRANCH, derived: false },
       { base: null, derived: true },
@@ -206,7 +206,7 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
     }
   });
 
-  it('213 — a contact change of a linked quote passes; a quote the caller cannot see is 404, never the refusal (T020)', async () => {
+  it('219 — a contact change of a linked quote passes; a quote the caller cannot see is 404, never the refusal (T020)', async () => {
     const contact = rig({ body: { customerAccountId: OTHER_MEMBER }, chain: { base: OTHER_BRANCH, derived: true } });
     await contact.command.run(contact.ctx);
     expect(contact.quote.customerAccountId).toBe(OTHER_MEMBER);
@@ -398,7 +398,7 @@ describe('quote_request.fill_parties (T041)', () => {
     expect(r.deps.eventService.append).not.toHaveBeenCalled();
   });
 
-  it('a Superseded quote keeps its empty payer: no entry, no version, no audit row (spec 213, FR-057)', async () => {
+  it('a Superseded quote keeps its empty payer: no entry, no version, no audit row (spec 219, FR-057)', async () => {
     const r = fillRig({ status: 'Superseded' });
     const outcome = await r.command.run(r.ctx);
     expect(outcome).toMatchObject({ result: { payerOrganizationId: null, skipped: 'superseded' }, skipAudit: true });

@@ -40,7 +40,7 @@ export interface QuoteLineVisibility {
     lines: ReadonlyArray<{ readonly productId: string; readonly variantId: string | null }>,
   ): Promise<ReadonlyArray<boolean>>;
   /**
-   * `specs/213-quote-base-document/` (FR-010, research R-08) — per line, in order, whether the
+   * `specs/219-quote-base-document/` (FR-010, research R-08) — per line, in order, whether the
    * operator may put it on a quote: its product or variant inside their visibility category. The
    * module absent, the system scope or an unrestricted operator: every line. Read live
    * (`checkLines`); a failure while present is not caught.

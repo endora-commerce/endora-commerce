@@ -276,7 +276,7 @@ export interface RfqAdminServiceDeps {
    */
   partyCandidates: PartyCandidatesService;
   /**
-   * `specs/213-quote-base-document/` (research R-06) — `orders`' lock on a base quote, taken by a
+   * `specs/219-quote-base-document/` (research R-06) — `orders`' lock on a base quote, taken by a
    * share that closes it. Composed always (`orders` is non-deactivatable); optional for unit fakes.
    */
   orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
@@ -671,7 +671,7 @@ export class RfqAdminService {
 
     const deliveries = await this.#historyDeliveries(em, rfq.id, events.map((event) => event.id));
 
-    // `specs/213-quote-base-document/` T012 (FR-013, FR-014) — the chain as this administrator may
+    // `specs/219-quote-base-document/` T012 (FR-013, FR-014) — the chain as this administrator may
     // see it: a related quote out of reach adds no entry and is named by no entry or payload.
     const chain = await readQuoteChainWith(em, this.adminReader(ctx), rfq, relatedQuoteIdsOf(events));
     // The role each derived quote's creator acted under, from its creation event (one read for all).
@@ -1036,7 +1036,7 @@ export class RfqAdminService {
   }
 
   /**
-   * `specs/213-quote-base-document/` T030 (contracts/admin-api.md §3) — what sharing this derived
+   * `specs/219-quote-base-document/` T030 (contracts/admin-api.md §3) — what sharing this derived
    * draft does to its base quote: `quote_request.set_base_quote_choice`. Notifies nobody.
    */
   async setBaseQuoteChoice(ctx: AdminContext, rfqId: string, expectedVersion: number | null, onShare: BaseQuoteOnShare): Promise<RfqDto> {
@@ -1219,7 +1219,7 @@ export class RfqAdminService {
   }
 
   /**
-   * `specs/213-quote-base-document/` T010 (research R-05) — the batch form of
+   * `specs/219-quote-base-document/` T010 (research R-05) — the batch form of
    * `findVisibleForAdmin`: the quotes among `ids` this administrator may open. One read of the
    * rows; the reach asked once per Organization. The predicate is the single read's.
    */
@@ -1236,7 +1236,7 @@ export class RfqAdminService {
   }
 
   /**
-   * `GET /api/v1/admin/quote-requests/:id/derivation-draft` (`specs/213-quote-base-document/` T016,
+   * `GET /api/v1/admin/quote-requests/:id/derivation-draft` (`specs/219-quote-base-document/` T016,
    * contracts/admin-api.md §1) — the prefill of a quote based on `rfqId`. Reads only. An unknown,
    * malformed or out-of-reach id answers the one `404` of `findVisibleForAdmin`. A line whose
    * product is gone, or outside the operator's visibility category, is left out and named; an
@@ -1298,7 +1298,7 @@ export class RfqAdminService {
     });
   }
 
-  /** `specs/213-quote-base-document/` — this administrator as a reader of related quotes (`base-quote-chain.ts`). */
+  /** `specs/219-quote-base-document/` — this administrator as a reader of related quotes (`base-quote-chain.ts`). */
   adminReader(ctx: AdminContext): QuoteReader {
     return { audience: 'admin', visibleAmong: (em, ids) => this.visibleForAdmin(em, ctx, ids) };
   }

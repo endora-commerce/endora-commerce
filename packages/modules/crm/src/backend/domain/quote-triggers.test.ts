@@ -18,7 +18,7 @@ const draft: TriggerQuoteFacts = { ...operatorShared, sharedWithCustomer: false,
 const unfired = { sharedTriggerAt: null };
 const fired = { sharedTriggerAt: SHARED_AT };
 
-describe('superseded — specs/213-quote-base-document/ (FR-030 – FR-032, research R-09)', () => {
+describe('superseded — specs/219-quote-base-document/ (FR-030 – FR-032, research R-09)', () => {
   it('rfq.superseded.v1 fires superseded, whatever the pair has fired', () => {
     expect(triggersOf('superseded', operatorShared, unfired)).toEqual(['superseded']);
     expect(triggersOf('superseded', operatorShared, fired)).toEqual(['superseded']);

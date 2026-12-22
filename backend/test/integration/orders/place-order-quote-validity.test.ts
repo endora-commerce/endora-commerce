@@ -208,7 +208,7 @@ describe('orders — a quote’s validity is checked again when the order is pla
     await expectRefused('withdrawn');
   });
 
-  it('a quote superseded after the basket was seeded: the preview and placement say it was replaced (spec 213, FR-054)', async () => {
+  it('a quote superseded after the basket was seeded: the preview and placement say it was replaced (spec 219, FR-054)', async () => {
     const superseded = await seededBasket();
     await setQuote(superseded.id, `"status" = 'Superseded', "superseded_at" = now()`);
     expect((await preview()).quoteCommitmentRefusal).toBe('superseded');

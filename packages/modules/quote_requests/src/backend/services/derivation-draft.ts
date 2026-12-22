@@ -2,7 +2,7 @@ import type { AdminQuoteRequestDerivationDraft, RelatedQuote, RfqStatus } from '
 import { defaultBaseQuoteOnShare } from './base-quote-choice.js';
 
 /**
- * `specs/213-quote-base-document/` T016 (FR-002, FR-004, FR-010, contracts/admin-api.md §1) — the
+ * `specs/219-quote-base-document/` T016 (FR-002, FR-004, FR-010, contracts/admin-api.md §1) — the
  * prefill of the create screen for a quote based on another one. Pure: the base quote as read,
  * what is still usable, and the answer. Reads nothing and writes nothing.
  *

@@ -294,7 +294,7 @@ export interface RfqServiceDeps {
  * (`specs/199-quote-request-parties/` fix round item 5).
  */
 export function assertApprovedForBasket(rfq: Pick<QuoteRequest, 'status'>): void {
-  // `specs/213-quote-base-document/` (FR-054) — a replaced quote says so, before "not approved".
+  // `specs/219-quote-base-document/` (FR-054) — a replaced quote says so, before "not approved".
   assertNotSuperseded(rfq);
   if (rfq.status !== 'Approved') {
     throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not approved.');
@@ -757,7 +757,7 @@ export class RfqService {
   ): Promise<RfqDto> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx);
-    // `specs/213-quote-base-document/` (FR-054) — after visibility, before the status.
+    // `specs/219-quote-base-document/` (FR-054) — after visibility, before the status.
     assertNotSuperseded(rfq);
     if (rfq.status !== 'Pending') {
       throw new HttpError(409, ERROR_CODES.RFQ_NOT_DRAFT, 'Quote Request is not editable.');
@@ -1129,7 +1129,7 @@ export class RfqService {
   ): Promise<RfqDto> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
-    // `specs/213-quote-base-document/` (FR-054) — after visibility, before the status.
+    // `specs/219-quote-base-document/` (FR-054) — after visibility, before the status.
     assertNotSuperseded(rfq);
 
     if (rfq.status !== 'Pending' && rfq.status !== 'Created from admin') {
@@ -1335,7 +1335,7 @@ export class RfqService {
     owner: { customerAccountId: string; organizationId: string; salesChannelId: string },
   ): Promise<{ cartId: string; itemCount: number; quoteLineCount: number; consolidateLines: boolean }> {
     assertApprovedForBasket(rfq);
-    // `specs/213-quote-base-document/` (FR-054) — asked again on the row as locked, `for share`, on
+    // `specs/219-quote-base-document/` (FR-054) — asked again on the row as locked, `for share`, on
     // the seeding Command's transaction: a share that closes this quote holds it `for update`, so a
     // closure and a seed take turns, and a seed after the closure is refused for it.
     const locked = await readRowUnderLock(em, rfq.id, 'share');
@@ -1498,7 +1498,7 @@ export class RfqService {
   }
 
   /**
-   * `specs/213-quote-base-document/` T010 (research R-05) — the batch form of
+   * `specs/219-quote-base-document/` T010 (research R-05) — the batch form of
    * {@link findVisibleForCustomer} in the detail page's variant (`contactAcrossSubtree`): the
    * quotes among `ids` this customer may open, unshared ones never. One read of the rows; the
    * rule's own lookups once per batch. The predicate is the single read's, so the two cannot drift.
@@ -1516,7 +1516,7 @@ export class RfqService {
   }
 
   /**
-   * `specs/213-quote-base-document/` T018 (FR-006, owner answer Q-C) — each line's reference price
+   * `specs/219-quote-base-document/` T018 (FR-006, owner answer Q-C) — each line's reference price
    * for the quote's owner on its channel, captured when an operator creates a quote based on
    * another one, as a customer's own request captures it. A pricing failure answers no reference
    * and never blocks the create (`resolveReferencePrices`).
@@ -1525,7 +1525,7 @@ export class RfqService {
     return resolveReferencePrices(this.deps.buyerLinePrices, request);
   }
 
-  /** `specs/213-quote-base-document/` — this customer as a reader of related quotes (`base-quote-chain.ts`). */
+  /** `specs/219-quote-base-document/` — this customer as a reader of related quotes (`base-quote-chain.ts`). */
   customerReader(ctx: CustomerContext): QuoteReader {
     return { audience: 'customer', visibleAmong: (em, ids) => this.visibleForCustomer(em, ids, ctx) };
   }
@@ -1622,7 +1622,7 @@ export class RfqService {
   }
 
   /**
-   * `specs/213-quote-base-document/` (research R-05) — `reader` says for whom the reply is built:
+   * `specs/219-quote-base-document/` (research R-05) — `reader` says for whom the reply is built:
    * an administrator gets the admin keys, a customer the allow-listed ones, and each gets the
    * related quotes of the chain, and the related-quote ids of the history payloads, only as far as
    * that reader may open them (`base-quote-chain.ts`). A projection cannot be built without saying
@@ -1642,7 +1642,7 @@ export class RfqService {
       { orderBy: { createdAt: 'asc' } },
     );
     const forAdmin = includeFullActorIdentity;
-    // `specs/213-quote-base-document/` T011 — the chain and the quotes the payloads name, in one batch.
+    // `specs/219-quote-base-document/` T011 — the chain and the quotes the payloads name, in one batch.
     const chain = await readQuoteChainWith(em, reader, rfq, relatedQuoteIdsOf(events));
     const submittedProposals = forAdmin
       ? await submissionRecordProposals(em, items, events)
@@ -1757,11 +1757,11 @@ export class RfqService {
       events: forAdmin
         ? events.map((e) => ({
             ...eventReply(e),
-            // `specs/213-quote-base-document/` T011 — a related quote out of reach is named by no payload.
+            // `specs/219-quote-base-document/` T011 — a related quote out of reach is named by no payload.
             payload: withReadableRelatedIds(e.payload, chain.readable),
             actorAdminUserId: e.actorAdminUserId ?? null,
           }))
-        : // `specs/213-quote-base-document/` T013 — the chain as this customer may see it.
+        : // `specs/219-quote-base-document/` T013 — the chain as this customer may see it.
           customerChainEvents(
             customerEventsOf(events, rfq.sharedAt ?? null).map((e) => ({
               reply: { ...pickKeys(eventReply(e), CUSTOMER_EVENT_KEYS), payload: customerEventPayload(e.payload, chain.readable) },
@@ -1800,7 +1800,7 @@ export class RfqService {
       // Feature 153 (owner answer Q2) — the remembered PDF template, admin
       // replies only; the customer reply carries no key.
       ...(includeFullActorIdentity ? { documentTemplateId: rfq.documentTemplateId ?? null } : {}),
-      // `specs/213-quote-base-document/` (admin-api.md §5, customer-api.md §1) — the chain as this
+      // `specs/219-quote-base-document/` (admin-api.md §5, customer-api.md §1) — the chain as this
       // reader may see it; the flags, the choice and the closing moment are the administrator's.
       baseQuote: chain.baseQuote,
       derivedQuotes: chain.derivedQuotes,
@@ -1838,7 +1838,7 @@ function eventReply(e: QuoteRequestEvent) {
   };
 }
 
-/** What `#customerMayOpen` looks up about the caller, once per batch (`specs/213-quote-base-document/`). */
+/** What `#customerMayOpen` looks up about the caller, once per batch (`specs/219-quote-base-document/`). */
 interface CustomerVisibilityMemo {
   account?: ReturnType<RfqServiceDeps['customerAccounts']['findById']>;
   eligibleIn?: Map<string, Promise<boolean>>;

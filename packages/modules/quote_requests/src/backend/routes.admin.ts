@@ -169,7 +169,7 @@ export async function registerQuoteRequestsAdminRoutes(
     },
   );
 
-  // `specs/213-quote-base-document/` T016 (contracts/admin-api.md §1) — the prefill of a quote
+  // `specs/219-quote-base-document/` T016 (contracts/admin-api.md §1) — the prefill of a quote
   // based on `:id`. Reads only; an unknown or out-of-reach id is the detail's `404`.
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id/derivation-draft',
@@ -252,7 +252,7 @@ export async function registerQuoteRequestsAdminRoutes(
     },
   );
 
-  // `specs/213-quote-base-document/` T030 (contracts/admin-api.md §3) — what sharing this derived
+  // `specs/219-quote-base-document/` T030 (contracts/admin-api.md §3) — what sharing this derived
   // draft does to its base quote. `If-Match` as on `PATCH /:id`; creates no revision.
   app.put<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id/base-quote-choice',

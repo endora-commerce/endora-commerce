@@ -302,7 +302,7 @@ export function makeApproveQuoteRequestCommand(
     run: async ({ em }) => {
       const { operator } = input;
       const rfq = await findVisible(em, deps, operator, input.quoteRequestId);
-      // `specs/213-quote-base-document/` (FR-054) — after visibility, before the status.
+      // `specs/219-quote-base-document/` (FR-054) — after visibility, before the status.
       assertNotSuperseded(rfq);
       if (rfq.status !== 'Pending') {
         throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not pending approval.');
@@ -875,7 +875,7 @@ export function makeCreateOnBehalfCommand(
         adminUserId: operator.adminUserId,
         // Handed on as it came: this module validates its shape and reads nothing in it.
         origin: body.origin ?? null,
-        // `specs/213-quote-base-document/` FR-042 — the base, as stored; absent without one.
+        // `specs/219-quote-base-document/` FR-042 — the base, as stored; absent without one.
         ...(rfq.baseQuoteRequestId ? { baseQuoteRequestId: rfq.baseQuoteRequestId } : {}),
       } satisfies RfqCreatedByAdminEventPayload),
     run: async ({ em }) => {
@@ -889,7 +889,7 @@ export function makeCreateOnBehalfCommand(
       );
       if (!reach) throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Not authorized for this organization.');
 
-      // `specs/213-quote-base-document/` T018 (FR-003, FR-009, research R-08) — a quote based on
+      // `specs/219-quote-base-document/` T018 (FR-003, FR-009, research R-08) — a quote based on
       // another: the base read under `for share`, so a branch change of it waits for this write
       // and sees the link; every check before anything is written.
       const derivation = body.baseQuoteRequestId === undefined ? null : await readDerivationBase(em, deps, operator, body);
@@ -1002,7 +1002,7 @@ export function makeCreateOnBehalfCommand(
       // the quote's document currency (`specs/199-quote-request-parties/`
       // FR-020) and every line's.
       const businessId = await deps.rfqService.generateBusinessId(em);
-      // `specs/213-quote-base-document/` (research R-08) — a quote based on another keeps its
+      // `specs/219-quote-base-document/` (research R-08) — a quote based on another keeps its
       // currency while it stays on the base's channel; on another channel it takes that one's.
       const lineCurrency =
         derivation !== null && derivation.base.salesChannelId === channelId
@@ -1067,7 +1067,7 @@ export function makeCreateOnBehalfCommand(
       // Feature 163 (FR-017 d, N2) — an operator's lines are named at the
       // request channel's default language.
       const lineNames = await deps.rfqService.lineNames([...productById.values()], rfq.salesChannelId ?? null, null);
-      // `specs/213-quote-base-document/` (FR-006, Q-C) — a quote based on another captures its
+      // `specs/219-quote-base-document/` (FR-006, Q-C) — a quote based on another captures its
       // lines' reference prices, as a customer's request does; the agreed price is the screen's.
       const references = derivation
         ? await deps.rfqService.referencePricesFor({
@@ -1169,7 +1169,7 @@ export function makeCreateOnBehalfCommand(
           // value: a quote that has one names it, never the number (#470, owner ruling).
           sharedWithCustomer: rfq.sharedWithCustomer,
           ...((rfq.shareValidityDays ?? null) !== null ? { changedFields: ['shareValidityDays'] } : {}),
-          // `specs/213-quote-base-document/` (FR-040) — ids and codes only.
+          // `specs/219-quote-base-document/` (FR-040) — ids and codes only.
           ...(rfq.baseQuoteRequestId
             ? { baseQuoteRequestId: rfq.baseQuoteRequestId, baseQuoteOnShare: rfq.baseQuoteOnShare ?? null }
             : {}),
@@ -1220,7 +1220,7 @@ async function writeLineGroups(
 }
 
 /**
- * `specs/213-quote-base-document/` T018 (FR-009, research R-08, contracts/admin-api.md §2) — the base
+ * `specs/219-quote-base-document/` T018 (FR-009, research R-08, contracts/admin-api.md §2) — the base
  * of a quote being created, read under `for share` on this transaction, and the base line each body
  * line was carried from. Answers, before anything is written:
  *

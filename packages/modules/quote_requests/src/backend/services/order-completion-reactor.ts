@@ -24,7 +24,7 @@ export interface OrderCompletionReactorDeps {
   /** Whether this module is still present — asked before every deferred read. */
   stillPresent: () => boolean;
   /**
-   * `specs/213-quote-base-document/` (FR-057) — where a refused completion is said. The
+   * `specs/219-quote-base-document/` (FR-057) — where a refused completion is said. The
    * composition's logger; without one, the console.
    */
   log?: { warn(context: Record<string, unknown>, message: string): void };
@@ -108,7 +108,7 @@ export function createOrderCompletionReactor(deps: OrderCompletionReactorDeps): 
     // (`specs/179-rfq-and-customer-notifications/` research R-6): a completion
     // whose entry failed is not left `Completed` without one.
     //
-    // `specs/213-quote-base-document/` (research R-06) — under the row lock, as every other write
+    // `specs/219-quote-base-document/` (research R-06) — under the row lock, as every other write
     // of the status: the row is read, locked and compared (`lockUnchangedRow`), so the status judged
     // below is the one stored when the lock was taken. A row that changed between the read and the
     // lock is read again, a bounded number of times.
@@ -133,7 +133,7 @@ export function createOrderCompletionReactor(deps: OrderCompletionReactorDeps): 
       // wrote the column.
       if (rfq.organizationId !== order.organizationId) return;
       await lockUnchangedRow(em, rfq);
-      // `specs/213-quote-base-document/` (FR-056, FR-057) — a *Superseded* quote is final. The
+      // `specs/219-quote-base-document/` (FR-056, FR-057) — a *Superseded* quote is final. The
       // share that closes a quote takes the order's lock first and leaves a quote an order names
       // open, so this is unreachable while those locks hold; if it is ever reached, the quote stays
       // as it is and both records are named for an operator.

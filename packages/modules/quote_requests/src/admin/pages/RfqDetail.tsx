@@ -276,7 +276,7 @@ interface AdminRfqDetail {
   currency?: QuoteRequest['currency'];
   /** `specs/199-quote-request-parties/` — payer, branch and contact; absent on older replies. */
   parties?: QuoteRequest['parties'];
-  /** `specs/213-quote-base-document/` (admin-api §5) — the quote's base-document chain. */
+  /** `specs/219-quote-base-document/` (admin-api §5) — the quote's base-document chain. */
   baseQuote?: BaseQuoteChainFields['baseQuote'];
   baseQuoteOutOfReach?: boolean;
   baseQuoteOnShare?: BaseQuoteChainFields['baseQuoteOnShare'];
@@ -287,7 +287,7 @@ interface AdminRfqDetail {
   version: number;
 }
 
-// `specs/213-quote-base-document/` (FR-057) — a Superseded quote is final: no transition is offered.
+// `specs/219-quote-base-document/` (FR-057) — a Superseded quote is final: no transition is offered.
 const TERMINAL: RfqStatus[] = ['Approved', 'Completed', 'Canceled', 'Expired', 'Superseded'];
 
 /**
@@ -323,7 +323,7 @@ export function RfqDetail(): ReactNode {
   const location = useLocation();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
-  /** Bumped to move the focus to the page alert once it shows (`specs/213-quote-base-document/`). */
+  /** Bumped to move the focus to the page alert once it shows (`specs/219-quote-base-document/`). */
   const [focusAlert, setFocusAlert] = useState(0);
   const pageAlertRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLSpanElement | null>(null);
@@ -578,7 +578,7 @@ export function RfqDetail(): ReactNode {
     }
   };
   const shareAsked = async (rfq: AdminRfqDetail): Promise<void> => {
-    // `specs/213-quote-base-document/` (FR-053, FR-055) — what the share does to the base, said in
+    // `specs/219-quote-base-document/` (FR-053, FR-055) — what the share does to the base, said in
     // the question; nothing about a base out of reach.
     const baseSentence = baseQuoteShareSentence(tPdf, (status) => rfqStatusLabels.label(t, status as RfqStatus), {
       baseQuote: rfq.baseQuote,
@@ -586,7 +586,7 @@ export function RfqDetail(): ReactNode {
     });
     const ok = await confirm({
       title: tPdf('share.confirm.title', { id: rfq.businessId ?? rfq.id.slice(0, 8) }),
-      // `specs/213-quote-base-document/` — what happens to the base, in a paragraph of its own.
+      // `specs/219-quote-base-document/` — what happens to the base, in a paragraph of its own.
       message: (
         <>
           <p>
@@ -645,7 +645,7 @@ export function RfqDetail(): ReactNode {
         actionStatus.show(refusal.message, 'info');
       } else {
         setShareRefusal(refusal);
-        // `specs/213-quote-base-document/` (ui.md §2) — after a conflict the focus goes to the message.
+        // `specs/219-quote-base-document/` (ui.md §2) — after a conflict the focus goes to the message.
         if (refusal.code === ERROR_CODES.VERSION_CONFLICT) setFocusAlert((n) => n + 1);
       }
     } finally {
@@ -653,7 +653,7 @@ export function RfqDetail(): ReactNode {
     }
   };
 
-  /** `specs/213-quote-base-document/` — a refused choice save, said in the page alert with the focus. */
+  /** `specs/219-quote-base-document/` — a refused choice save, said in the page alert with the focus. */
   const choiceRefused = async (message: string, reread: boolean): Promise<void> => {
     if (reread) await refresh();
     setError(message);
@@ -822,7 +822,7 @@ export function RfqDetail(): ReactNode {
   const draftBlockedTitle = draftOpen ? t('rfq.detail.modify.unsaved.blocked') : undefined;
   const headerActions = (
     <DetailHeaderActions primary={primaryAction} moreDisabled={busy} status={actionStatus.props}>
-      {/* `specs/213-quote-base-document/` (FR-001; ui.md §1) — first in More, in every status, so More
+      {/* `specs/219-quote-base-document/` (FR-001; ui.md §1) — first in More, in every status, so More
           is never empty and never starts with a separator. An open Modify draft does not hold it back:
           leaving asks Save / Discard / Stay. */}
       <RowActionMenuItem
@@ -873,7 +873,7 @@ export function RfqDetail(): ReactNode {
             : { label: t('rfq.list.title'), to: '/quote-requests' }
         }
         title={
-          // `specs/213-quote-base-document/` (final review, item 6) — where the focus lands after a
+          // `specs/219-quote-base-document/` (final review, item 6) — where the focus lands after a
           // share takes its own button away; the header's status line announces the result.
           <span ref={titleRef} tabIndex={-1} className="inline-flex items-center gap-2.5 outline-none">
             <button
@@ -1053,7 +1053,7 @@ export function RfqDetail(): ReactNode {
                 <CardContent className="space-y-(--section-gap)">
                   <AdminZone
                   name="quote_request.detail.sidebar"
-                  // `specs/213-quote-base-document/` (R-10) — the base's id, only when the reader may read it.
+                  // `specs/219-quote-base-document/` (R-10) — the base's id, only when the reader may read it.
                   props={{ quoteRequestId: id, ...(rfq.baseQuote ? { baseQuoteRequestId: rfq.baseQuote.id } : {}) }}
                   chrome="section"
                 />
@@ -1173,7 +1173,7 @@ export function RfqDetail(): ReactNode {
                   </div>
                 )}
 
-                {/* `specs/213-quote-base-document/` (FR-011, FR-012) — the quote's base and derived
+                {/* `specs/219-quote-base-document/` (FR-011, FR-012) — the quote's base and derived
                     quotes, under the parties; absent when there is nothing to show. */}
                 <BaseQuotePanel
                   quote={rfq}

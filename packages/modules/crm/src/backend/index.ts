@@ -1811,7 +1811,7 @@ const QUOTE_REQUEST_VALUE_EVENTS = [
   'rfq.canceled.v1',
   'rfq.modified.v1',
   'rfq.expired.v1',
-  // `specs/213-quote-base-document/` (FR-030 – FR-032, research R-09) — a base quote closed by the
+  // `specs/219-quote-base-document/` (FR-030 – FR-032, research R-09) — a base quote closed by the
   // share of a quote derived from it: its value, its Opportunity, then the `superseded` trigger.
   'rfq.superseded.v1',
 ] as const;

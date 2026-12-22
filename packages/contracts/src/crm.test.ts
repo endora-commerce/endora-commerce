@@ -212,7 +212,7 @@ describe('§4 workflow configuration', () => {
     rejects(crm.SetValueCountingStatusesRequestSchema, { order: [], quoteRequest: ['approved'] });
   });
 
-  it('213 — Superseded is a quote status value, selectable among those that count', () => {
+  it('219 — Superseded is a quote status value, selectable among those that count', () => {
     expect(crm.QUOTE_REQUEST_STATUS_VALUES).toContain('Superseded');
     expect(crm.QUOTE_REQUEST_STATUS_VALUES).toHaveLength(7);
     accepts(crm.SetValueCountingStatusesRequestSchema, { order: [], quoteRequest: ['Superseded'] });
@@ -1213,7 +1213,7 @@ describe('209 — webhook events v2 (events-and-ports.md §5; AQ-1 = A, SEC-1 = 
 });
 
 describe('209 — quote triggers (events-and-ports.md §7–§8)', () => {
-  it('names the eight built-in triggers, superseded between draft_discarded and expired (213)', () => {
+  it('names the eight built-in triggers, superseded between draft_discarded and expired (219)', () => {
     expect(crm.BUILT_IN_QUOTE_TRIGGERS).toEqual([
       'shared',
       'accepted',

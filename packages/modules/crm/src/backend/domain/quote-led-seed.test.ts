@@ -21,7 +21,7 @@ describe('planQuoteLedSeed — research R-05', () => {
     expect(plan.kindMismatch).toEqual([]);
     expect(plan.mappings).toHaveLength(8);
     expect(plan.mappings).toContainEqual({ triggerCode: 'accepted', opportunityStatusCode: 'won' });
-    // `specs/213-quote-base-document/` FR-033 — the eighth trigger is mapped to the stage seeded for it.
+    // `specs/219-quote-base-document/` FR-033 — the eighth trigger is mapped to the stage seeded for it.
     expect(plan.mappings).toContainEqual({ triggerCode: 'superseded', opportunityStatusCode: 'superseded' });
     expect(plan.mappings).toContainEqual({ triggerCode: 'draft_discarded', opportunityStatusCode: 'discarded' });
   });
@@ -49,7 +49,7 @@ describe('planQuoteLedSeed — research R-05', () => {
     expect(plan.edges.map((edge) => edge.toStatusCode)).not.toContain('expired');
   });
 
-  it('213 — a superseded stage of another kind leaves the superseded trigger unmapped', () => {
+  it('219 — a superseded stage of another kind leaves the superseded trigger unmapped', () => {
     const plan = planQuoteLedSeed({ stages: [...stock, { code: 'superseded', kind: 'lost' }], mappedTriggers: new Set(), edges: new Set() });
     expect(plan.kindMismatch).toEqual(['superseded']);
     expect(plan.mappings.map((mapping) => mapping.triggerCode)).not.toContain('superseded');

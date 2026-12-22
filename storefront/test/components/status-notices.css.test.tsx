@@ -189,7 +189,7 @@ describe('no warning surface pairs the pale amber with a mode-flipping ink (issu
     }
   });
 
-  // Final review of spec 213, item 9 — the checkout renders this box inside `.b2b-auth`, whose
+  // Final review of spec 219, item 9 — the checkout renders this box inside `.b2b-auth`, whose
   // `.b2b-auth p { text-muted }` beats the inherited warning ink: muted on the pale amber is 4.3:1.
   // A paragraph of the box therefore names the warning ink itself (a utility, so it outranks the rule).
   it('gives every paragraph of the checkout quote notice the warning ink, past the .b2b-auth paragraph rule', () => {

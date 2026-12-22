@@ -451,7 +451,7 @@ interface QuoteRequestSourceAssessment {
  * client can branch on.
  */
 /**
- * `specs/213-quote-base-document/` (research R-06) — the quotes a placement locks: the basket's mark
+ * `specs/219-quote-base-document/` (research R-06) — the quotes a placement locks: the basket's mark
  * and every quote a line relies on ({@link quotesReliedOn}), each once, in id order. Empty for an
  * ordinary basket.
  */
@@ -1837,7 +1837,7 @@ export class OrderService {
    * makes two concurrent placements take turns: without it both count zero
    * under `read committed`, both stamp, and both keep the exemption.
    *
-   * **The lock is not taken here** (`specs/213-quote-base-document/`, research
+   * **The lock is not taken here** (`specs/219-quote-base-document/`, research
    * R-06). Placement takes it, before this is called, in **one** call to
    * {@link lockQuoteSources} with the distinct, sorted set of the basket's mark
    * and every quote a line relies on. Taken here, first and alone, the mark's
@@ -1845,7 +1845,7 @@ export class OrderService {
    * and lines (mark X with a line of Y, mark Y with a line of X) would wait on
    * each other for ever.
    *
-   * **Lock order (feature 155, plan I7; spec 213).** The locks are taken right
+   * **Lock order (feature 155, plan I7; spec 219).** The locks are taken right
    * after the basket is read and before its products are
    * (`specs/202-product-visibility-rules/` FR-090: the vouched quote decides
    * which lines that read admits) — before the minimum check, the value gate,
@@ -1931,7 +1931,7 @@ export class OrderService {
   }
 
   /**
-   * `specs/213-quote-base-document/` (FR-056, research R-06) — `OrderQuoteSourcePort.lockForSupersession`:
+   * `specs/219-quote-base-document/` (FR-056, research R-06) — `OrderQuoteSourcePort.lockForSupersession`:
    * placement's lock on the quote, taken on the caller's transaction, and whether an Order names the
    * quote, counted under it. A call outside a transaction throws: the lock would end with the
    * statement and protect nothing.
@@ -2306,7 +2306,7 @@ export class OrderService {
         // only the basket's lines, and the reads it now precedes take no lock (see
         // `#vouchedQuoteRequestSource`), so the lock order is unchanged.
         //
-        // `specs/213-quote-base-document/` (FR-056, research R-06) — **one** lock call, before any
+        // `specs/219-quote-base-document/` (FR-056, research R-06) — **one** lock call, before any
         // quote is read: the distinct, sorted set of the basket's mark and every quote a line relies
         // on. A share that closes a quote takes the same lock (`lockForSupersession`) before its row
         // locks, so a closure and a placement at that quote's prices take turns; sorted, so two

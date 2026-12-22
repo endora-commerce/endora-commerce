@@ -765,7 +765,7 @@ describe('PaidOrderDetail — the payer\'s read-only projection (FR-071, ports.m
   });
 });
 
-describe('213 — a superseded quote refuses its basket (FR-054, research R-07)', () => {
+describe('219 — a superseded quote refuses its basket (FR-054, research R-07)', () => {
   it('the commitment refusal gains superseded, beside the three it had', async () => {
     const { quoteCommitmentRefusalSchema } = await import('./orders.js');
     expect(quoteCommitmentRefusalSchema.options).toEqual(['lapsed', 'withdrawn', 'unavailable', 'superseded']);

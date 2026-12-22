@@ -29,7 +29,7 @@ function rig(
     lines?: Array<{ agreedUnitPrice: string | null }>;
     account?: Record<string, unknown> | null;
     expectedVersion?: number | null;
-    /** `specs/213-quote-base-document/` — the base quote A's row, as the share's locked read sees it. */
+    /** `specs/219-quote-base-document/` — the base quote A's row, as the share's locked read sees it. */
     base?: { status: string; organizationId?: string } | null;
     /** The choice as the share's first, plain read saw it, when it differs from the locked row's. */
     choiceAtStart?: 'close' | 'keep_open' | null;
@@ -233,7 +233,7 @@ describe('quote_request.share (contracts/admin-api.md §1)', () => {
     expect(quote).toMatchObject({ sharedWithCustomer: true, payerFixedAt: NOW });
   });
 
-  describe('closing the base quote (spec 213, research R-06)', () => {
+  describe('closing the base quote (spec 219, research R-06)', () => {
     const derived = (base: { status: string; organizationId?: string }, extra: Record<string, unknown> = {}) =>
       rig({ quote: { baseQuoteRequestId: BASE, baseQuoteOnShare: 'close' } as never, base, ...extra });
 

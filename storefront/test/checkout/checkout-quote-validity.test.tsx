@@ -73,7 +73,7 @@ describe('QuoteValidityNotice', () => {
     expect(html).toContain('href="/cart"');
   });
 
-  // `specs/213-quote-base-document/` (FR-054) — a quote replaced by a newer one: the newer quote is in
+  // `specs/219-quote-base-document/` (FR-054) — a quote replaced by a newer one: the newer quote is in
   // the buyer's quote requests, so that is where the notice leads.
   it('leads a superseded quote to the quote requests, where the newer one is', () => {
     const html = render('superseded');

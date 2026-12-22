@@ -3,7 +3,7 @@ import { assertNotSuperseded } from './superseded-guard.js';
 import { lockUnchangedRow } from './transition-lock.js';
 
 /**
- * `specs/213-quote-base-document/` T022 (FR-054, research R-07) — the one guard, and its second
+ * `specs/219-quote-base-document/` T022 (FR-054, research R-07) — the one guard, and its second
  * asking under the row lock: a quote superseded between a path's read and its lock is refused for
  * that reason, not as a concurrent update.
  */

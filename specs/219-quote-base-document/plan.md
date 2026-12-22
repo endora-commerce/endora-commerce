@@ -1,8 +1,8 @@
 # Implementation Plan: New quote based on an existing one, and the base-document chain
 
-**Branch**: `feat/213-quote-base-document` | **Date**: 2026-12-16 | **Spec**: [spec.md](./spec.md)
+**Branch**: `feat/219-quote-base-document` | **Date**: 2026-12-16 | **Spec**: [spec.md](./spec.md)
 
-**Input**: `specs/213-quote-base-document/spec.md`, clarification exhausted (Q1–Q11 and Q-A–Q-C answered).
+**Input**: `specs/219-quote-base-document/spec.md`, clarification exhausted (Q1–Q11 and Q-A–Q-C answered).
 
 **Measured against**: `origin/master` `eecfc594df`. T001 re-runs the drift check.
 
@@ -119,7 +119,7 @@ reactor guard.
 ### Documentation (this feature)
 
 ```text
-specs/213-quote-base-document/
+specs/219-quote-base-document/
 ├── spec.md
 ├── plan.md
 ├── research.md

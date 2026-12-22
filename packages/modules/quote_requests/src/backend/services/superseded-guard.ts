@@ -3,7 +3,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 
 /**
- * `specs/213-quote-base-document/` (FR-054, research R-07) — a *Superseded* quote refuses every
+ * `specs/219-quote-base-document/` (FR-054, research R-07) — a *Superseded* quote refuses every
  * action that would change it or rely on it: accept, reject, the customer's edit, modify, share,
  * approve, cancel, a change of parties, the PDF send and both baskets. One code, `409
  * RFQ_SUPERSEDED`, and a sentence that names no quote.

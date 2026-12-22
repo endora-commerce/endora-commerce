@@ -3,7 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { BackendServerHandle } from './test-server.js';
 
 /**
- * Forcing an overlap between two Commands (`specs/213-quote-base-document/` T019, T020; the
+ * Forcing an overlap between two Commands (`specs/219-quote-base-document/` T019, T020; the
  * method of T031). Starting two calls together proves nothing, so one of them is **held**: the
  * next Command of `action` the composed bus runs pauses inside its own transaction, `before` its
  * `run` (the transaction is open, nothing is locked yet) and `after` it (every lock it took is

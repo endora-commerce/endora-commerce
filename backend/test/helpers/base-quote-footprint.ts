@@ -2,7 +2,7 @@ import { expect } from 'vitest';
 import type { BackendServerHandle } from './test-server.js';
 
 /**
- * `specs/213-quote-base-document/` — what a quote shows of itself, so a test can prove that a write on
+ * `specs/219-quote-base-document/` — what a quote shows of itself, so a test can prove that a write on
  * another quote left it untouched (T017, reused by T032; contracts/customer-api.md §5).
  *
  * {@link customerReplies} is every reply its customer reads about it: the list, the detail, the

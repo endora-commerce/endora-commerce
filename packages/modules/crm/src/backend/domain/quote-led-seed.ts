@@ -20,7 +20,7 @@ export const QUOTE_LED_SEED_STAGES: ReadonlyArray<{ code: string; kind: CrmOppor
 ];
 
 /**
- * The mapping each built-in trigger gets when it has none. `specs/213-quote-base-document/`
+ * The mapping each built-in trigger gets when it has none. `specs/219-quote-base-document/`
  * (FR-033) maps the `superseded` trigger to the stage seeded under that code; an installation
  * already seeded before it keeps the trigger unmapped (the seed mark makes seeding once-only).
  */

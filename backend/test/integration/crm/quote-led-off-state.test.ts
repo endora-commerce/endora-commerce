@@ -360,7 +360,7 @@ describe('crm quote-led mode off — today’s behaviour (FR-003, US5 1)', () =>
       expect(await triggerMoves()).toBe(0);
     });
 
-    // `specs/213-quote-base-document/` T048 (FR-034, DR-7): with the mode off a quote based on
+    // `specs/219-quote-base-document/` T048 (FR-034, DR-7): with the mode off a quote based on
     // another is a new quote like any other, and the share that supersedes its base moves nothing.
     it('a quote based on another gets a classic opportunity of its own; the share that supersedes the base moves neither', async () => {
       const stages = (ids: string[]) =>

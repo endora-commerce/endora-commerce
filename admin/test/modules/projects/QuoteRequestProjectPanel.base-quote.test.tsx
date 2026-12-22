@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { en, renderProjects, summary } from './projects-fixtures';
 
 /**
- * `specs/213-quote-base-document/` T044 (FR-004; research R-10) — the Project panel on a quote based
+ * `specs/219-quote-base-document/` T044 (FR-004; research R-10) — the Project panel on a quote based
  * on another one. The quote screen hands the zone `baseQuoteRequestId` only when the reader may read
  * the base. When the quote is in no Project and the base is in one the reader may see, the panel says
  * the link was not copied; when the reader may not see the base's Project, it says nothing, since
@@ -33,7 +33,7 @@ beforeEach(() => {
   getSpy.mockImplementation((path: string) => (answers[path] ?? (() => Promise.reject(new Error(`unexpected GET ${path}`))))());
 });
 
-describe('QuoteRequestProjectPanel — a quote based on another one (spec 213, T044)', () => {
+describe('QuoteRequestProjectPanel — a quote based on another one (spec 219, T044)', () => {
   it('the base in a Project the reader may see, the quote in none: says the link was not copied, naming that Project', async () => {
     answers[ofRecord(QUOTE)] = notFound;
     answers[ofRecord(BASE)] = () => Promise.resolve({ data: summary({ number: 'PRJ-000042' }) });

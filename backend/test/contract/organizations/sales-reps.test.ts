@@ -93,7 +93,7 @@ describe('Sales-rep assignment routes (US7)', () => {
     expect(body.data.find((o) => o.organizationId === TEST_ORGANIZATION_ID)).toBeTruthy();
   });
 
-  it('counts a Superseded quote as no longer open (spec 213, FR-050)', async () => {
+  it('counts a Superseded quote as no longer open (spec 219, FR-050)', async () => {
     await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/organizations/${TEST_ORGANIZATION_ID}/sales-reps`,

@@ -63,7 +63,7 @@ export interface ShareCommandDeps extends ApplyShareDeps {
   /** The share's moment. Injectable for the unit test only. */
   readonly now?: () => Date;
   /**
-   * `specs/213-quote-base-document/` (FR-056, research R-06) — `orders`' lock on the base quote,
+   * `specs/219-quote-base-document/` (FR-056, research R-06) — `orders`' lock on the base quote,
    * taken on this transaction before any quote row is locked. Asked only when a share would close
    * a base quote; `orders` is non-deactivatable, so it is always composed.
    */
@@ -79,7 +79,7 @@ export interface ShareQuoteRequestInput {
   /** Recorded on the `shared` entry as the actor's role, as every admin entry is. */
   readonly roleLabel: string | null;
   /**
-   * `specs/213-quote-base-document/` (FR-055, research R-11) — the base quote's status as the share
+   * `specs/219-quote-base-document/` (FR-055, research R-11) — the base quote's status as the share
    * confirmation showed it. An `Approved` base is closed only when this says `Approved`.
    */
   readonly confirmedBaseQuoteStatus?: RfqStatus;
@@ -111,7 +111,7 @@ export function makeShareQuoteRequestCommand(
     objectId: input.quoteRequestId,
     run: async ({ em, actor, run }) => {
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
-      // `specs/213-quote-base-document/` research R-06 — the lock order every share takes:
+      // `specs/219-quote-base-document/` research R-06 — the lock order every share takes:
       //  1. B read plainly for its base and its choice (the base id never changes; the choice is
       //     read again under the row lock), and the caller's reach on B judged on that read;
       //  2. with a base and the choice *close*: `orders`' lock on A, on this transaction, and
@@ -152,7 +152,7 @@ export function makeShareQuoteRequestCommand(
       if (!quote) throw notFound();
       // A quote of an organisation the caller may not see answers as an unknown one.
       if (!(await canSee(quote.organizationId))) throw notFound();
-      // `specs/213-quote-base-document/` (FR-054) — on the row as locked, after visibility and
+      // `specs/219-quote-base-document/` (FR-054) — on the row as locked, after visibility and
       // before every other check.
       assertNotSuperseded(quote);
       if (quote.sharedWithCustomer) {
@@ -177,7 +177,7 @@ export function makeShareQuoteRequestCommand(
       const { eligibility } = await deps.partyCandidates.contactFacts(quote.customerAccountId, quote.organizationId);
       if (eligibility !== 'eligible') throw customerUnavailableError(eligibility);
 
-      // `specs/213-quote-base-document/` (FR-051, FR-053, FR-055, FR-056; research R-06 steps 3, 5, 6).
+      // `specs/219-quote-base-document/` (FR-051, FR-053, FR-055, FR-056; research R-06 steps 3, 5, 6).
       const base = baseId === null ? undefined : locked.get(baseId);
       const closing = base !== undefined && quote.baseQuoteOnShare === 'close';
       // The choice became *close* after step 1 read *keep open*: the orders lock was not taken, and

@@ -111,7 +111,7 @@ describe('acknowledgedPortEdgesFrom — the withheld edges, from the manifests',
     // validator into `settings`' `settingWriteValidatorRegistry`, and `settings`
     // declares `assets_library`.
     //
-    // And one with `specs/213-quote-base-document/` (research R-06): sharing a quote based on
+    // And one with `specs/219-quote-base-document/` (research R-06): sharing a quote based on
     // another one closes the base under `orders`' lock, asked through `orderQuoteSourcePort` on the
     // share's transaction; declared, it would close the cycle through `carts` that
     // `orderReadPort` is acknowledged for.

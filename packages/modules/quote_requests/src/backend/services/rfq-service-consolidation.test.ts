@@ -39,7 +39,7 @@ function service(resolve?: (salesChannelId: string) => Promise<boolean>) {
   const lines = [line('00000000-0000-4000-8000-0000000205e1', 5, 1), line('00000000-0000-4000-8000-0000000205e2', 3, 2)];
   const em = {
     find: async (entity: unknown) => (entity === QuoteRequestItem ? lines : []),
-    // The seed asks the locked row's status again (spec 213, FR-054).
+    // The seed asks the locked row's status again (spec 219, FR-054).
     execute: async () => [{ status: 'Approved' }],
   };
   const replaceItemsForCustomer = vi.fn(async (_owner: unknown, seed: readonly unknown[]) => ({

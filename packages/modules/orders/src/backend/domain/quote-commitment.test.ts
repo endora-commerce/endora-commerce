@@ -145,7 +145,7 @@ describe('judgeQuoteCommitments — a quote’s agreed prices bind until its val
     },
   );
 
-  it('refuses a Superseded quote as superseded, not withdrawn: the buyer is told it was replaced (spec 213, FR-054)', () => {
+  it('refuses a Superseded quote as superseded, not withdrawn: the buyer is told it was replaced (spec 219, FR-054)', () => {
     expect(judge({ [QUOTE]: approved({ status: 'Superseded' }) })).toBe('superseded');
   });
 

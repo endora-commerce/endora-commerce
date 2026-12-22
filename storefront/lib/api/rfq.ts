@@ -28,11 +28,11 @@ export type RfqStatus =
   | 'Approved'
   | 'Completed'
   | 'Expired'
-  /** `specs/213-quote-base-document/` (FR-050) — closed and final: a newer quote replaced it. */
+  /** `specs/219-quote-base-document/` (FR-050) — closed and final: a newer quote replaced it. */
   | 'Superseded';
 
 /**
- * `specs/213-quote-base-document/` (customer-api.md §1) — another quote of the chain, only ever one
+ * `specs/219-quote-base-document/` (customer-api.md §1) — another quote of the chain, only ever one
  * this user may open: its id, number (`businessId`) and status.
  */
 export type { RelatedQuote };
@@ -84,7 +84,7 @@ export interface RfqEvent {
   payload: Record<string, unknown>;
   revisionId: string | null;
   /**
-   * `specs/213-quote-base-document/` (customer-api.md §2) — the quote this entry names, resolved for
+   * `specs/219-quote-base-document/` (customer-api.md §2) — the quote this entry names, resolved for
    * this user: `null` when they may not open it, absent on an entry that names none.
    */
   relatedQuote?: RelatedQuote | null;
@@ -169,7 +169,7 @@ export interface RfqDetail {
    */
   parties?: Pick<QuoteRequestParties, 'branch' | 'payer' | 'contact'>;
   /**
-   * `specs/213-quote-base-document/` (FR-021 – FR-023) — the quote this one is based on and the
+   * `specs/219-quote-base-document/` (FR-021 – FR-023) — the quote this one is based on and the
    * quotes based on it (newest first), each only when this user may open it; a quote they may not
    * open is absent and unannounced. Absent on an older backend.
    */

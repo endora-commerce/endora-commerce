@@ -3,7 +3,7 @@ import { isUuidShape, type RelatedQuote, type RfqStatus } from '@endora-commerce
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 
 /**
- * `specs/213-quote-base-document/` (research R-05, FR-014, FR-020 – FR-023) — the one place that
+ * `specs/219-quote-base-document/` (research R-05, FR-014, FR-020 – FR-023) — the one place that
  * turns a base-document link into something shown.
  *
  * It holds **no visibility rule of its own**. A reader answers which quotes it may open by its own
@@ -73,7 +73,7 @@ export function relatedQuoteIdsOf(events: ReadonlyArray<{ readonly payload: Reco
 
 /**
  * A stored payload with every related-quote key whose quote the reader may not open left out
- * (`specs/213-quote-base-document/` FR-014, FR-023, research R-04). Other keys are untouched.
+ * (`specs/219-quote-base-document/` FR-014, FR-023, research R-04). Other keys are untouched.
  */
 export function withReadableRelatedIds(
   payload: Record<string, unknown>,

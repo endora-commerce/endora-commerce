@@ -5,7 +5,7 @@ import { Migration20261216T084045QuoteRequestsBaseQuoteChain } from '@endora-com
 import { setupMigratorTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
- * `specs/213-quote-base-document/` T006 (data-model §1–§4, research R-12) — the base-document
+ * `specs/219-quote-base-document/` T006 (data-model §1–§4, research R-12) — the base-document
  * chain's schema, its two widened checks and the backfill of earlier *Submit again*.
  *
  * The file drives the migration on its own clone of the template (`setupMigratorTestDb`), because

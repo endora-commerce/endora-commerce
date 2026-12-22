@@ -174,7 +174,7 @@ export default async function QuoteRequestDetailPage({
       </p>
 
       {/*
-        `specs/213-quote-base-document/` (FR-021, FR-022, DR-9) — the quotes of the chain this user
+        `specs/219-quote-base-document/` (FR-021, FR-022, DR-9) — the quotes of the chain this user
         may open, and on every Superseded quote the note that a newer one replaced it.
       */}
       <RfqRelatedQuotes
@@ -390,7 +390,7 @@ export default async function QuoteRequestDetailPage({
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 500 }}>{quoteRequestEventLabel(t, e.eventType)}</div>
                 {/*
-                  `specs/213-quote-base-document/` (customer-api.md §2) — the quote this entry names,
+                  `specs/219-quote-base-document/` (customer-api.md §2) — the quote this entry names,
                   as a link, when this user may open it; `null` says nothing more (a link-less
                   `superseded` entry still reads "Replaced by a newer quote").
                 */}

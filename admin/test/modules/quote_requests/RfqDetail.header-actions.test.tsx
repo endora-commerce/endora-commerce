@@ -185,7 +185,7 @@ describe('RfqDetail — the primary of each status (SALES-12)', () => {
     },
   );
 
-  // `specs/213-quote-base-document/` (ui.md §1) — More: *New quote based on this one*, separator, the
+  // `specs/219-quote-base-document/` (ui.md §1) — More: *New quote based on this one*, separator, the
   // PDFs, separator, Cancel (only when not terminal).
   it.each(['Pending', 'Created from admin'])(
     '%s: the new-quote action, the PDFs, then Cancel last and set apart, in "More"',

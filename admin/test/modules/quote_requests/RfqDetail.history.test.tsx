@@ -208,7 +208,7 @@ const FULL: QuoteRequestHistory = {
     // detail lines are T036's).
     entry('parties_changed', REP),
     entry('parties_filled', REP),
-    // `specs/213-quote-base-document/` T012 — the projected derivation and the closure.
+    // `specs/219-quote-base-document/` T012 — the projected derivation and the closure.
     entry('derived_quote_created', REP),
     entry('superseded', REP),
     // Feature 153 (owner answer Q4) — the quote PDF e-mailed.
@@ -245,7 +245,7 @@ function renderHistory(language: Language): ReturnType<typeof render> {
   const bundle: Bundle = { core: ENTRIES[language], quote_requests: MODULE_ENTRIES[language] };
   const wrapper = ({ children }: { children: ReactNode }): ReactElement => (
     <TranslationProvider language={language} initialBundle={bundle}>
-      {/* The entries link the related quote by its number (spec 213): a router, as on the screen. */}
+      {/* The entries link the related quote by its number (spec 219): a router, as on the screen. */}
       <MemoryRouter>{children}</MemoryRouter>
     </TranslationProvider>
   );
@@ -703,7 +703,7 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     }
   });
 
-  // `specs/213-quote-base-document/` T043 (FR-013, FR-058) — the other quote of the chain by its full
+  // `specs/219-quote-base-document/` T043 (FR-013, FR-058) — the other quote of the chain by its full
   // number, as a link; out of the reader's reach, the sentence alone, no number. A derivation and a
   // closure say the sentence in their title, so their body is the link alone (final review, note 10).
   it.each([
@@ -711,7 +711,7 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     ['superseded', null, null],
     ['created_by_admin', 'createdBasedOn', 'relatedOutOfReach'],
     ['resubmitted', 'relatedRequest', 'relatedOutOfReach'],
-  ] as const)('a %s entry links the related quote by its number, or says it is out of reach without one (spec 213)', async (kind, linked, unlinked) => {
+  ] as const)('a %s entry links the related quote by its number, or says it is out of reach without one (spec 219)', async (kind, linked, unlinked) => {
     const related = { id: '00000000-0000-4000-8000-0000000000d7', businessId: 'QR-000777', status: 'Pending' as const };
     answerHistory({ truncated: false, entries: [entry(kind, REP, { relatedQuote: related }), entry(kind, REP, { relatedQuote: null })] });
     renderHistory(language);

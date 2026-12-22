@@ -91,7 +91,7 @@ describe('rfq.resubmitted.v1', () => {
     }
   });
 
-  it('213 — links the new request to its source, with no choice, visible both ways at once; the source is unchanged', async () => {
+  it('219 — links the new request to its source, with no choice, visible both ways at once; the source is unchanged', async () => {
     const source = await rejectedQuote();
     const sql = (statement: string, params: unknown[]) => h.em().fork().getConnection().execute(statement, params);
     const before = await sql(`select * from "quote_requests" where "id" = ?`, [source]);

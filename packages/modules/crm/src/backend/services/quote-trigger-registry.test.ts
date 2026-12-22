@@ -4,7 +4,7 @@ import { QuoteTriggerRegistry } from './quote-trigger-registry.js';
 
 /**
  * `specs/209-quote-led-crm/` T029, contracts/events-and-ports.md §8 — the trigger registry: the
- * built-ins (eight since `specs/213-quote-base-document/`), a trigger another module registers, and the enumeration policy (an absent
+ * built-ins (eight since `specs/219-quote-base-document/`), a trigger another module registers, and the enumeration policy (an absent
  * owner's trigger is not listed).
  */
 describe('QuoteTriggerRegistry', () => {

@@ -47,7 +47,7 @@ const DRIVES_THE_MIGRATOR = /\borm\.migrator\b/;
 /**
  * A file that takes a database of its own through `setupMigratorTestDb` without reaching
  * `orm.migrator`: it applies a migration's own statements on connections it opens, committed,
- * so it can interleave them with other connections (`specs/213-quote-base-document/` T006). It
+ * so it can interleave them with other connections (`specs/219-quote-base-document/` T006). It
  * mutates the schema outside any fixture exactly as the migrator would, and `test-db.ts` says who
  * may call the seam is this ledger's list. Matched on the import, so a file that only spells the
  * call in a string is not in the population.

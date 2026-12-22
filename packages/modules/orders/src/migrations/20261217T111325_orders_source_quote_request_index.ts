@@ -1,7 +1,7 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /**
- * `specs/213-quote-base-document/` (research R-06) — a partial index on the quote an Order was
+ * `specs/219-quote-base-document/` (research R-06) — a partial index on the quote an Order was
  * placed from. Placement and `OrderQuoteSourcePort.lockForSupersession` count the Orders naming a
  * quote while they hold `orders`' advisory lock on it; without this index each count scanned every
  * order, under the lock. Partial (`where … is not null`): most orders name no quote, and the count

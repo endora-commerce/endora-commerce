@@ -52,7 +52,7 @@ export function hasBaseQuoteChain(quote: BaseQuoteChainFields): boolean {
 }
 
 /**
- * `specs/213-quote-base-document/` (FR-011, FR-012, FR-014, FR-053; contracts/ui.md §1, §2) — the
+ * `specs/219-quote-base-document/` (FR-011, FR-012, FR-014, FR-053; contracts/ui.md §1, §2) — the
  * quote's place in its base-document chain, in Overview under the parties: the quote it is based on
  * and the quotes based on it, each its number as a real link and its status as text. A related
  * quote the reader may not open is one sentence, never a number or a count. On an unshared draft the

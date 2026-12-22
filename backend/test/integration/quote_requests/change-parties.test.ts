@@ -157,7 +157,7 @@ describe('Change parties (199 T029)', () => {
     expect(await preparedByChange(id)).toEqual([]);
   });
 
-  it('213 — the branch of a quote with a base, or with derived quotes, is fixed; its contact still changes (T020)', async () => {
+  it('219 — the branch of a quote with a base, or with derived quotes, is fixed; its contact still changes (T020)', async () => {
     const sql = (statement: string, params: unknown[]) => h.em().fork().getConnection().execute(statement, params);
     for (const shape of ['with a base', 'with a derived quote', 'with a cancelled derived quote'] as const) {
       const base = await draft(ids.a, ids.a1);

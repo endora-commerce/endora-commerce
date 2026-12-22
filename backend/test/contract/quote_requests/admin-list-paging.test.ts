@@ -118,7 +118,7 @@ describe('Admin quote request list — server-side page, filters and sort (issue
     expect(body.pagination.total).toBe(body.data.length);
   });
 
-  it('narrows to Superseded on the server, and lists a Superseded quote with its status (spec 213, FR-050)', async () => {
+  it('narrows to Superseded on the server, and lists a Superseded quote with its status (spec 219, FR-050)', async () => {
     const closed = priced[2]!;
     await h.em().getConnection().execute(`update "quote_requests" set "status" = 'Superseded', "superseded_at" = now() where "id" = ?`, [closed.id]);
     try {

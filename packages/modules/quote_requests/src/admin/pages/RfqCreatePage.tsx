@@ -117,7 +117,7 @@ interface LineRow {
   quantityInput: string;
   agreedUnitPrice: string;
   /**
-   * `copied` (`specs/213-quote-base-document/`): the agreed price carried from the base quote. Like a
+   * `copied` (`specs/219-quote-base-document/`): the agreed price carried from the base quote. Like a
    * typed one it is never prefilled over, until a channel of another currency clears it.
    */
   priceSource: 'resolved' | 'manual' | 'none' | 'copied';
@@ -127,7 +127,7 @@ interface LineRow {
    */
   noFixedPrice: boolean;
   /**
-   * `specs/213-quote-base-document/` (FR-004) — a line carried from the base quote: the line it
+   * `specs/219-quote-base-document/` (FR-004) — a line carried from the base quote: the line it
    * came from, and what the screen shows of it read-only and sends back unchanged. The server
    * copies the variant and the packaging from that line, so neither is sent.
    */
@@ -144,7 +144,7 @@ interface CarriedLine {
 }
 
 /**
- * `specs/213-quote-base-document/` — a separator carried from the base quote: a heading before the
+ * `specs/219-quote-base-document/` — a separator carried from the base quote: a heading before the
  * line `beforeLineKey` (it moves with that line), or at the end of its section when `null` or when
  * that line was removed.
  */
@@ -180,7 +180,7 @@ type BaseDraftState =
  */
 interface OpenedWith {
   origin: { type: string; id: string } | null;
-  /** `specs/213-quote-base-document/` — the quote this one is based on (`?baseQuoteId=`); `''` = none. */
+  /** `specs/219-quote-base-document/` — the quote this one is based on (`?baseQuoteId=`); `''` = none. */
   baseQuoteId: string;
   organizationId: string;
   customerAccountId: string;
@@ -256,7 +256,7 @@ function productLine(item: ProductBrowserItem, groupKey: string | null, key: str
   };
 }
 
-/** `specs/213-quote-base-document/` — a line of the derivation draft as a row of this screen. */
+/** `specs/219-quote-base-document/` — a line of the derivation draft as a row of this screen. */
 function carriedLine(line: AdminQuoteRequestDerivationDraft['lines'][number]): LineRow {
   return {
     key: `base-${line.baseLineId}`,
@@ -328,7 +328,7 @@ export function RfqCreatePage(): ReactNode {
   const [searchParams] = useSearchParams();
   // Read once: what the page was opened with does not change under the form.
   const [openedWith] = useState(() => readOpenedWith(searchParams));
-  // `specs/213-quote-base-document/` (FR-002, FR-004) — opened with a base quote: its derivation
+  // `specs/219-quote-base-document/` (FR-002, FR-004) — opened with a base quote: its derivation
   // draft prefills the form. Nothing is stored until the operator saves.
   const [baseDraft, setBaseDraft] = useState<BaseDraftState>(() =>
     openedWith.baseQuoteId !== '' ? { status: 'loading' } : { status: 'none' },
@@ -620,7 +620,7 @@ export function RfqCreatePage(): ReactNode {
   const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
 
-  // `specs/213-quote-base-document/` — read the base's derivation draft and prefill the form from it,
+  // `specs/219-quote-base-document/` — read the base's derivation draft and prefill the form from it,
   // once. A 404 (unknown, or out of reach: one answer) shows no form; another failure keeps the form
   // unsavable, with a retry.
   const baseApplied = useRef(false);
@@ -770,7 +770,7 @@ export function RfqCreatePage(): ReactNode {
     linesRef.current = lines;
   });
   const pricedForRef = useRef<string | null>(null);
-  // `specs/213-quote-base-document/` (research R-08) — a copied price holds while the channel's
+  // `specs/219-quote-base-document/` (research R-08) — a copied price holds while the channel's
   // currency is the base's; a channel of another currency clears it, and that is said.
   // On the base's own channel the quote keeps the base's currency, whatever that channel's default.
   const onBaseChannel = draftReady !== null && draftReady.salesChannelId !== null && chosenChannelId === draftReady.salesChannelId;
@@ -882,7 +882,7 @@ export function RfqCreatePage(): ReactNode {
   // Issue #2001 — the currency the server stamps on every line of the request: the chosen
   // channel's default (`line-currency.ts`). Until a channel is chosen there is none to say,
   // and the amount is said alone, as the section summaries say it.
-  // `specs/213-quote-base-document/` — on the base's own channel, the base's currency (research R-08).
+  // `specs/219-quote-base-document/` — on the base's own channel, the base's currency (research R-08).
   const currency = channelCurrency;
   const money = (amount: number): string => (currency === null ? format.amount(amount) : format.money(amount, currency));
   // Feature 159 — every group needs a name before the request can be created.
@@ -892,7 +892,7 @@ export function RfqCreatePage(): ReactNode {
   // Until the default is known the question could not name the validity the share writes.
   const defaultPending = defaultDays.status === 'loading' && !validityTouched;
   const refusedOnForm = lines.some((row) => refusedKeys.has(row.key));
-  // `specs/213-quote-base-document/` — opened with a base: nothing is saved before its draft is in.
+  // `specs/219-quote-base-document/` — opened with a base: nothing is saved before its draft is in.
   const baseSettled = baseDraft.status === 'none' || baseDraft.status === 'ready';
   const canSave =
     baseSettled &&
@@ -916,7 +916,7 @@ export function RfqCreatePage(): ReactNode {
   ];
 
   /**
-   * `specs/213-quote-base-document/` — the carried separators as the create sends them: before the
+   * `specs/219-quote-base-document/` — the carried separators as the create sends them: before the
    * line each is anchored to, counted within that line's section; one whose line was removed goes to
    * the end of its own section, and one of a group no longer on the form is dropped.
    */
@@ -974,7 +974,7 @@ export function RfqCreatePage(): ReactNode {
   const confirmShare = (days: number | null | undefined, existing?: { reference: string }): Promise<boolean> =>
     confirm({
       title: existing ? tGroups('share.confirm.title', { id: existing.reference }) : tGroups('create.confirm.title'),
-      // `specs/213-quote-base-document/` — what happens to the base, in a paragraph of its own.
+      // `specs/219-quote-base-document/` — what happens to the base, in a paragraph of its own.
       message: (
         <>
           <p>
@@ -1001,7 +1001,7 @@ export function RfqCreatePage(): ReactNode {
     try {
       await apiClient.post(
         `/api/v1/admin/quote-requests/${id}/share`,
-        // `specs/213-quote-base-document/` (FR-055) — the base's status as the question showed it.
+        // `specs/219-quote-base-document/` (FR-055) — the base's status as the question showed it.
         draftReady !== null ? { confirmedBaseQuoteStatus: draftReady.baseQuote.status } : {},
         { headers: { 'If-Match': `"${version}"` } },
       );
@@ -1027,7 +1027,7 @@ export function RfqCreatePage(): ReactNode {
     }
   };
 
-  // `specs/213-quote-base-document/` — the base's stored values, then what the operator changed.
+  // `specs/219-quote-base-document/` — the base's stored values, then what the operator changed.
   const sentCustomFields = { ...(draftReady?.customFieldValues ?? {}), ...customFieldValues };
   const submit = (mode: 'save' | 'share'): Promise<void> => once(() => submitNow(mode));
   const submitNow = async (mode: 'save' | 'share'): Promise<void> => {
@@ -1059,7 +1059,7 @@ export function RfqCreatePage(): ReactNode {
           ...(groups.length > 0
             ? { groupKey: l.row.groupKey !== null && knownGroups.has(l.row.groupKey) ? l.row.groupKey : null }
             : {}),
-          // `specs/213-quote-base-document/` (FR-004) — a carried line names the line it came from,
+          // `specs/219-quote-base-document/` (FR-004) — a carried line names the line it came from,
           // and keeps its note and description.
           ...(l.row.carried
             ? {
@@ -1134,7 +1134,7 @@ export function RfqCreatePage(): ReactNode {
       { label: t('common.action.back'), to: openedWith.returnTo }
     : { label: t('rfq.list.title'), to: '/quote-requests' };
 
-  // `specs/213-quote-base-document/` (contracts/ui.md §2) — an unknown base, or one out of reach (one
+  // `specs/219-quote-base-document/` (contracts/ui.md §2) — an unknown base, or one out of reach (one
   // answer): said once, and no form.
   if (baseDraft.status === 'notFound') {
     return (
@@ -1202,7 +1202,7 @@ export function RfqCreatePage(): ReactNode {
           <FormField
             label={tGroups('parties.branch')}
             id="organizationId"
-            // `specs/213-quote-base-document/` (FR-009) — a quote based on another one keeps its buyer.
+            // `specs/219-quote-base-document/` (FR-009) — a quote based on another one keeps its buyer.
             description={openedWith.baseQuoteId !== '' ? tGroups('errors.RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH') : undefined}
           >
             {(control) => (
@@ -1653,7 +1653,7 @@ export function RfqCreatePage(): ReactNode {
         </div>
       ) : null}
 
-      {/* `specs/213-quote-base-document/` (FR-052) — what this quote's share does to its base: chosen
+      {/* `specs/219-quote-base-document/` (FR-052) — what this quote's share does to its base: chosen
           here when the base is open, its default preselected from the draft; a closed base is said. */}
       {draftReady !== null ? (
         <Card className="mb-4">
@@ -1779,7 +1779,7 @@ export function RfqCreatePage(): ReactNode {
 }
 
 /**
- * `specs/213-quote-base-document/` (FR-004) — what a carried line keeps from the base quote, read-only:
+ * `specs/219-quote-base-document/` (FR-004) — what a carried line keeps from the base quote, read-only:
  * its variant, its packaging, the customer's note and the representative's description.
  */
 function CarriedLineFacts(props: { carried: CarriedLine }): ReactNode {

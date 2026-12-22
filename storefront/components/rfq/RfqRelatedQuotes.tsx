@@ -5,7 +5,7 @@ import { quoteRequestStatusLabel } from '../../lib/account/labels';
 import type { RelatedQuote, RfqStatus } from '../../lib/api/rfq';
 
 /**
- * `specs/213-quote-base-document/` (FR-021 – FR-023, FR-050, DR-9; contracts/ui.md §1, §3) — the
+ * `specs/219-quote-base-document/` (FR-021 – FR-023, FR-050, DR-9; contracts/ui.md §1, §3) — the
  * other quotes of the chain on the customer's quote page, under its meta line: *Based on quote*
  * (`baseQuote`) and *Newer quote* (`derivedQuotes`, newest first as the API sends them), each its
  * number as a real link and its status as text.

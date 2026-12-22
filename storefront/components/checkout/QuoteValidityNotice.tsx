@@ -12,7 +12,7 @@ const LINK_CLASS =
  * which refusal it is and what to do, above the Place Order button it describes while blocked.
  *
  * Server component, static, rendered like `BelowMinimumSummary` beside it. A lapsed, withdrawn or
- * superseded (`specs/213-quote-base-document/`, FR-054) quote leads to the buyer's quote requests,
+ * superseded (`specs/219-quote-base-document/`, FR-054) quote leads to the buyer's quote requests,
  * where a new one is asked for or the newer one is; while quote prices
  * cannot be confirmed at all (the quote desk is switched off) that page is not there to lead to,
  * so only the basket is offered. Renders nothing without a refusal.

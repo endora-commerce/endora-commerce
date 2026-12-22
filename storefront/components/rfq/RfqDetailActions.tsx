@@ -82,7 +82,7 @@ export function RfqDetailActions({
    * Approved / Canceled / Superseded — statuses where Place order and/or Submit again are the
    * expected actions for the quote organization (issue #2371.3; the issue says "Rejected", the
    * storefront status is `Canceled`). On a Superseded quote *Submit again* is the only action
-   * left (`specs/213-quote-base-document/`, FR-054).
+   * left (`specs/219-quote-base-document/`, FR-054).
    */
   const outsideOrgActionStatus = status === 'Approved' || status === 'Canceled' || status === 'Superseded';
   const showConvertRefusal = status === 'Approved' && canConvert && convertRefusal !== null;

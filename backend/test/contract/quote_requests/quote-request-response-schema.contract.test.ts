@@ -94,10 +94,10 @@ describe('quote-request responses parse with the published schemas', () => {
     }
   });
 
-  // `specs/213-quote-base-document/` T011 (admin-api.md §5, customer-api.md §1).
+  // `specs/219-quote-base-document/` T011 (admin-api.md §5, customer-api.md §1).
   const ADMIN_CHAIN_KEYS = ['baseQuoteOutOfReach', 'derivedQuotesOutOfReach', 'baseQuoteOnShare', 'supersededAt'];
 
-  it('213 — both details name the chain; the flags, the choice and the closing moment are the admin reply’s alone', async () => {
+  it('219 — both details name the chain; the flags, the choice and the closing moment are the admin reply’s alone', async () => {
     // A second request, linked to the first as Submit again links it; rows written directly.
     const res = await h.app.inject({
       method: 'POST',

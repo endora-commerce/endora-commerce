@@ -238,7 +238,7 @@ describe('quote request PDF — Send PDF to customer, route Q4 (spec 153, owner 
     expect(all.at(-1)!.payload['recipients']).toEqual(['ok@example.com']);
   });
 
-  it('holds no lock on the quote row while the mail server answers, so a closure or an accept need not wait (spec 213)', async () => {
+  it('holds no lock on the quote row while the mail server answers, so a closure or an accept need not wait (spec 219)', async () => {
     let reached!: () => void;
     let release!: () => void;
     const atServer = new Promise<void>((resolve) => (reached = resolve));

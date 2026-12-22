@@ -81,7 +81,7 @@ export function namesProjectOrigin(payload: unknown): boolean {
 }
 
 /**
- * `specs/213-quote-base-document/` (FR-042, research R-10) — the quote a create was based on, when the
+ * `specs/219-quote-base-document/` (FR-042, research R-10) — the quote a create was based on, when the
  * event names one (`baseQuoteRequestId` of `rfq.created_by_admin.v1`), else `null`.
  */
 export function readBaseQuoteRequestId(payload: unknown): string | null {
@@ -135,7 +135,7 @@ function readString(payload: unknown, key: string): string | null {
  * created, and its creator learns nothing about the Project from the reply.
  * A create that names no administrator links nothing.
  *
- * `specs/213-quote-base-document/` (FR-004, FR-042; research R-10) — a create with **no** Project
+ * `specs/219-quote-base-document/` (FR-004, FR-042; research R-10) — a create with **no** Project
  * origin that names the quote it was based on joins **that** quote's Project, read with `holderOf`,
  * under every check above, as the creating administrator. An explicit Project origin wins. A base
  * quote in no Project is `not-ours`, silently; a refusal is the same one `warn` line, naming the base

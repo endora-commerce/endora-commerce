@@ -159,7 +159,7 @@ export interface QuoteRequestsModuleOptions {
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
   orders: OrderReadPort;
-  /** `specs/213-quote-base-document/` (research R-06) — `orders`' lock on a base quote a share closes. */
+  /** `specs/219-quote-base-document/` (research R-06) — `orders`' lock on a base quote a share closes. */
   orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
   /**
    * `specs/199-quote-request-parties/` (FR-006) — the payer's billing address on the quote.

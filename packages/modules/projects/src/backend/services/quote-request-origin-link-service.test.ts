@@ -348,7 +348,7 @@ describe('QuoteRequestOriginLinkService on a real EventBus (FR-007)', () => {
 });
 
 /**
- * `specs/213-quote-base-document/` T035 (FR-004, FR-042; research R-10) — a quote created based on
+ * `specs/219-quote-base-document/` T035 (FR-004, FR-042; research R-10) — a quote created based on
  * another, with no Project origin, joins the base quote's Project under the same checks, as the
  * creating administrator. An explicit Project origin wins.
  */

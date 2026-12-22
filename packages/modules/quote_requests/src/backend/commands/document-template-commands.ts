@@ -146,7 +146,7 @@ export interface SendDocumentInput {
 const UNAVAILABLE = new Set(['deactivated', 'no_transport', 'no_definition']);
 
 /**
- * `specs/213-quote-base-document/` (FR-054) — the status as stored now, read **without** a lock right
+ * `specs/219-quote-base-document/` (FR-054) — the status as stored now, read **without** a lock right
  * before the first e-mail leaves. A lock held here would last through every recipient's mail server
  * and make a share closing this quote, an accept or a reject wait on it. A mail that leaves in the
  * same moment as the closure is accepted (research, block C notes).
@@ -196,7 +196,7 @@ export function makeSendDocumentCommand(
     ...(input.source !== undefined ? { callerSource: input.source } : {}),
     run: async ({ em, actor }) => {
       const quote = await findVisible(em, actor, deps, input.quoteRequestId);
-      // `specs/213-quote-base-document/` (FR-054) — a replaced quote is not sent to its customer.
+      // `specs/219-quote-base-document/` (FR-054) — a replaced quote is not sent to its customer.
       assertNotSuperseded(quote);
       assertSharedForSend(quote);
       const sender = deps.sender();

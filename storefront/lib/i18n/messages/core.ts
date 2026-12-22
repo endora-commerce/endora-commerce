@@ -169,7 +169,7 @@ export const core = defineMessages({
     'checkout.quoteEnded.heading.lapsed': 'The quote has expired',
     'checkout.quoteEnded.heading.withdrawn': 'The quote is no longer in force',
     'checkout.quoteEnded.heading.unavailable': 'Quote prices cannot be confirmed',
-    // `specs/213-quote-base-document/` (FR-054) — the quote was closed by the share of a newer one.
+    // `specs/219-quote-base-document/` (FR-054) — the quote was closed by the share of a newer one.
     'checkout.quoteEnded.heading.superseded': 'The quote was replaced by a newer one',
     'checkout.quoteEnded.body.lapsed':
       'The prices in your basket were agreed on a quote whose validity date has passed, so the order cannot be placed at them. Ask your sales representative for a new quote, or remove the quoted items from your basket.',

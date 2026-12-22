@@ -37,7 +37,7 @@ interface Row {
 }
 
 /**
- * `specs/213-quote-base-document/` T028 (FR-014, FR-051, FR-055 – FR-059, SC-006) — sharing a derived
+ * `specs/219-quote-base-document/` T028 (FR-014, FR-051, FR-055 – FR-059, SC-006) — sharing a derived
  * quote B whose choice is *close* supersedes its open base A, in the same write as the share; a closed A
  * only keeps the link. Every path is the operator's route; a status the route cannot reach on its own
  * (an awaiting revision, a passed validity, an Organization merge half-way) is written by hand.
@@ -46,7 +46,7 @@ describe('sharing a derived quote closes its base', () => {
   let h: BackendServerHandle;
   const stamp = Date.now();
   /** A representative who reaches the test Organization only; the other one is a colleague's. */
-  const REP_SESSION = `stub-213-share-rep-${stamp}`;
+  const REP_SESSION = `stub-219-share-rep-${stamp}`;
   const REP = { b2b_session: REP_SESSION };
 
   const sql = <T = unknown>(statement: string, params: unknown[] = []): Promise<T> =>
@@ -128,7 +128,7 @@ describe('sharing a derived quote closes its base', () => {
     else role.permissions = Array.from(new Set([...role.permissions, ...grants]));
     await em.persist(role).flush();
     const user = (label: string) =>
-      em.create(AdminUser, { email: `213-share-${label}-${stamp}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role.id, firstName: '213', lastName: label });
+      em.create(AdminUser, { email: `219-share-${label}-${stamp}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role.id, firstName: '219', lastName: label });
     const rep = user('rep');
     const colleague = user('colleague');
     await em.persist([rep, colleague]).flush();
@@ -333,7 +333,7 @@ describe('sharing a derived quote closes its base', () => {
     const kinds = {
       'the command port': async (a: string) => {
         const body = (await bodyFor(a, { baseQuoteOnShare: 'close', salesChannelId: await channelOf(a) })) as AdminCreateQuoteRequest;
-        return (await withSystemScope('213 T028: a worker derives a quote', () => port().create(body))).id;
+        return (await withSystemScope('219 T028: a worker derives a quote', () => port().create(body))).id;
       },
       'a backfilled link': async (a: string) => {
         const b = await createA();

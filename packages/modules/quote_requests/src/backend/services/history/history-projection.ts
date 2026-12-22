@@ -81,7 +81,7 @@ export interface HistoryDirectory {
 }
 
 /**
- * `specs/213-quote-base-document/` (FR-013, FR-014, research R-04) — the chain as the reader may
+ * `specs/219-quote-base-document/` (FR-013, FR-014, research R-04) — the chain as the reader may
  * see it, from `base-quote-chain.ts`. Nothing here decides visibility: a quote the reader may not
  * open is simply not handed in.
  */
@@ -242,7 +242,7 @@ export function projectHistory(
 }
 
 /**
- * `specs/213-quote-base-document/` (FR-013, research R-04) — "quote B created based on this quote",
+ * `specs/219-quote-base-document/` (FR-013, research R-04) — "quote B created based on this quote",
  * one per readable derived quote, computed from B's row (its creator and creation moment) and
  * merged in time order; an entry before a truncated window's start stays out with the events it
  * would sit among. The entry's ids are B's own: there is no stored event behind it.
@@ -350,7 +350,7 @@ function singleKind(event: HistoryEventInput): QuoteRequestHistoryEntryKind {
       return 'parties_changed';
     case 'parties-filled':
       return 'parties_filled';
-    // `specs/213-quote-base-document/` (FR-058) — closed by the share of a derived quote.
+    // `specs/219-quote-base-document/` (FR-058) — closed by the share of a derived quote.
     case 'superseded':
       return 'superseded';
   }
@@ -374,7 +374,7 @@ function toEntry(
     reason:
       kind === 'canceled' || kind === 'rejected_by_customer' ? firstString(group, 'reason') : null,
     changes: kind === 'modified' ? changesOf(first, ctx) : null,
-    // `specs/213-quote-base-document/` (admin-api.md §6) — the source's id only when readable.
+    // `specs/219-quote-base-document/` (admin-api.md §6) — the source's id only when readable.
     relatedQuoteRequestId:
       kind === 'resubmitted' || kind === 'created' || kind === 'submitted'
         ? readableId(firstUuid(group, 'sourceRfqId'), ctx.chain)

@@ -145,7 +145,7 @@ describe('Organization merge — the quote_requests participants', () => {
     expect(fresh.statusCode, fresh.body).toBe(200);
   });
 
-  it('213 — a base quote and its derived quote move together; the link and the choice survive', async () => {
+  it('219 — a base quote and its derived quote move together; the link and the choice survive', async () => {
     const ids = await insertOrganizationPair(h);
     const base = await quoteRequest(ids.loserId);
     const derived = await quoteRequest(ids.loserId);

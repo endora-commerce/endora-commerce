@@ -29,7 +29,7 @@ export interface ProjectPanelProps {
   kind: ProjectPanelRecordKind;
   recordId: string;
   /**
-   * `specs/213-quote-base-document/` (research R-10) — a quote's base quote, of the same kind. When
+   * `specs/219-quote-base-document/` (research R-10) — a quote's base quote, of the same kind. When
    * the record is in no Project and the base is in one the reader may see, the panel names that
    * Project and says the link was not copied; otherwise it stays silent, as for no Project.
    */

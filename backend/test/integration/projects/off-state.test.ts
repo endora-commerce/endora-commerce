@@ -325,12 +325,12 @@ describe('projects off-state (Constitution XVII)', () => {
    * Project as its origin is created as any other, and nothing is linked —
    * not while off, and not once the module is back (the event is not replayed).
    *
-   * `specs/213-quote-base-document/` T048 (FR-004, FR-046) — the same for a quote
+   * `specs/219-quote-base-document/` T048 (FR-004, FR-046) — the same for a quote
    * based on another that sits in a Project: it is created and joins no Project.
    * Its control is a second quote based on the same one once the module is back,
    * which does join it.
    */
-  describe('a quote request naming a Project as its origin (207 FR-016), or based on a quote in one (213)', () => {
+  describe('a quote request naming a Project as its origin (207 FR-016), or based on a quote in one (219)', () => {
     const created: string[] = [];
 
     afterAll(async () => {

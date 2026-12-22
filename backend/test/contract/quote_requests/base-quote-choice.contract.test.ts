@@ -11,7 +11,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
- * `specs/213-quote-base-document/` T030 (FR-053, FR-040; contracts/admin-api.md §3) — changing a
+ * `specs/219-quote-base-document/` T030 (FR-053, FR-040; contracts/admin-api.md §3) — changing a
  * derived draft's choice for its base quote: `PUT /api/v1/admin/quote-requests/:id/base-quote-choice`,
  * the Command `quote_request.set_base_quote_choice`. Every refusal of the contract writes nothing; a
  * base out of the caller's reach answers the unknown id's `404`, so neither its existence nor its status
@@ -20,10 +20,10 @@ const QR = '/api/v1/admin/quote-requests';
 describe('PUT /admin/quote-requests/:id/base-quote-choice', () => {
   let h: BackendServerHandle;
   const stamp = Date.now();
-  const REP_SESSION = `stub-213-choice-rep-${stamp}`;
+  const REP_SESSION = `stub-219-choice-rep-${stamp}`;
   const REP = { b2b_session: REP_SESSION };
   const NONE_ID = '00000000-0000-4000-8000-0000002130c1';
-  const NONE_SESSION = `stub-213-choice-none-${stamp}`;
+  const NONE_SESSION = `stub-219-choice-none-${stamp}`;
 
   const sql = <T = unknown>(statement: string, params: unknown[] = []): Promise<T> =>
     h.em().fork().getConnection().execute(statement, params) as Promise<T>;
@@ -75,7 +75,7 @@ describe('PUT /admin/quote-requests/:id/base-quote-choice', () => {
     else role.permissions = Array.from(new Set([...role.permissions, ...grants]));
     await em.persist(role).flush();
     const user = (label: string) =>
-      em.create(AdminUser, { email: `213-choice-${label}-${stamp}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role.id, firstName: '213', lastName: label });
+      em.create(AdminUser, { email: `219-choice-${label}-${stamp}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId: role.id, firstName: '219', lastName: label });
     const rep = user('rep');
     const colleague = user('colleague');
     await em.persist([rep, colleague]).flush();

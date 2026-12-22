@@ -171,7 +171,7 @@ describe('projectHistory — pairing (research R8, FR-011)', () => {
   });
 
   it('created (with source) + re-submitted is one `resubmitted` entry naming the source', () => {
-    // `specs/213-quote-base-document/` (admin-api.md §6) — named when the reader may read it.
+    // `specs/219-quote-base-document/` (admin-api.md §6) — named when the reader may read it.
     const source = { id: SOURCE, businessId: 'Q-S', status: 'Pending' as const };
     const entries = projectHistory(
       [event('created', { customer: A }, { sourceRfqId: SOURCE }), event('re-submitted', { customer: A }, { sourceRfqId: SOURCE, newRfqId: uuid() })],
@@ -638,7 +638,7 @@ describe('partyIdsOf — ids split by party (199 security warn 1)', () => {
   });
 });
 
-describe('213 — the chain in the admin history (FR-013, FR-014, FR-058; T012)', () => {
+describe('219 — the chain in the admin history (FR-013, FR-014, FR-058; T012)', () => {
   const BASE = { id: 'c1000000-0000-4000-8000-000000000001', businessId: 'Q-1', status: 'Pending' as const };
   const DERIVED = { id: 'c1000000-0000-4000-8000-000000000002', businessId: 'Q-2', status: 'Created from admin' as const };
   const HIDDEN = 'c1000000-0000-4000-8000-000000000003';

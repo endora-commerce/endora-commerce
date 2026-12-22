@@ -124,7 +124,7 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
    * after the restore it answers that it already is — neither is the module's
    * absence.
    *
-   * `specs/213-quote-base-document/` T048 (FR-046) — the derivation draft and
+   * `specs/219-quote-base-document/` T048 (FR-046) — the derivation draft and
    * the choice of what the share does to the base join the same probe. On the
    * shared draft, which has no base, the choice answers a refusal of its own
    * (`RFQ_ALREADY_SHARED`), and the derivation draft its prefill.
@@ -998,13 +998,13 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
   });
 
   /**
-   * `specs/213-quote-base-document/` T048 (FR-046, FR-034) — a quote based on another while the
+   * `specs/219-quote-base-document/` T048 (FR-046, FR-034) — a quote based on another while the
    * module is off. Its two routes are probed with the share above. Here: the base-document link and
    * the *Superseded* status are stored rows the flip leaves alone, and both published reads answer
    * them again once the module is back; and a `rfq.superseded.v1` still in flight when the module
    * goes off moves no Opportunity, which the same event does once it is back.
    */
-  describe('213 — a quote based on another (FR-046)', () => {
+  describe('219 — a quote based on another (FR-046)', () => {
     const QR = '/api/v1/admin/quote-requests';
     type Related = { id: string; businessId: string; status: string };
     type Chain = { status: string; baseQuote: Related | null; derivedQuotes: Related[] };

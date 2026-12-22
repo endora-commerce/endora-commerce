@@ -175,7 +175,7 @@ export interface OrderTotalPreview {
    * Issue #167 — set when the basket is priced at a quote placement will no longer honour
    * (`410 QUOTE_VALIDITY_ENDED`): `lapsed` (its validity date passed), `withdrawn` (it no longer
    * applies), `unavailable` (quote prices cannot be confirmed at all), `superseded` (a newer quote
-   * replaced it, `specs/213-quote-base-document/` FR-054). Absent from an older backend; read as none.
+   * replaced it, `specs/219-quote-base-document/` FR-054). Absent from an older backend; read as none.
    */
   quoteCommitmentRefusal?: QuoteCommitmentRefusal | null;
 }

@@ -33,7 +33,7 @@ export interface QuoteDocumentTexts {
   readonly fields: Readonly<Record<string, string>>;
   readonly groups: Readonly<Record<'line' | 'pricing' | 'product', string>>;
   readonly totals: Readonly<Record<string, string>>;
-  /** Every status of the closed set, so a new one cannot print as its code (spec 213, FR-050). */
+  /** Every status of the closed set, so a new one cannot print as its code (spec 219, FR-050). */
   readonly status: Readonly<Record<RfqStatus, string>> & Readonly<Record<string, string>>;
   readonly header: {
     readonly title: string;

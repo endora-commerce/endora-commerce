@@ -41,7 +41,7 @@ function deferred(): Deferred {
 }
 
 /**
- * `specs/213-quote-base-document/` T025 (FR-056, SC-007, SC-008; research R-06) — the one lock that
+ * `specs/219-quote-base-document/` T025 (FR-056, SC-007, SC-008; research R-06) — the one lock that
  * makes placing an order at a quote's prices and closing that quote exclude each other.
  *
  * `orderQuoteSourcePort.lockForSupersession` takes, on the caller's transaction, the advisory lock
@@ -103,15 +103,15 @@ describe('orders — the lock a quote’s closure and an order placed at its pri
     const em = h.em().fork();
     const account = em.create(CustomerAccount, {
       organizationId: TEST_ORGANIZATION_ID,
-      email: `213-lock-${label}-${stamp}@example.test`,
+      email: `219-lock-${label}-${stamp}@example.test`,
       passwordHash: 'x'.repeat(60),
-      firstName: '213',
+      firstName: '219',
       lastName: label,
       organizationRoleId: await predefinedRoleIdOf(em, TEST_ORGANIZATION_ID, 'member'),
       emailVerifiedAt: new Date(),
     });
     await em.persist(account).flush();
-    const cookie = `stub-213-lock-${label}-${stamp}`;
+    const cookie = `stub-219-lock-${label}-${stamp}`;
     CUSTOMER_COOKIES[cookie] = { customerAccountId: account.id, organizationId: TEST_ORGANIZATION_ID };
     sessions.push(cookie);
     return { cookie, customerAccountId: account.id };
@@ -156,7 +156,7 @@ describe('orders — the lock a quote’s closure and an order placed at its pri
   }, 120_000);
   beforeEach(async () => {
     await sql(`update "carts" set "status" = 'completed' where "status" = 'active' and "customer_account_id" in (select "id" from "customer_accounts" where "email" like ?)`, [
-      `213-lock-%-${stamp}@example.test`,
+      `219-lock-%-${stamp}@example.test`,
     ]);
   });
   afterEach(async () => {

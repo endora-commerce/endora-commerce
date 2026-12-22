@@ -44,7 +44,7 @@ export function shareConfirmMessage(
 }
 
 /**
- * `specs/213-quote-base-document/` (FR-053, FR-055; contracts/ui.md §1) — what the share does to the
+ * `specs/219-quote-base-document/` (FR-053, FR-055; contracts/ui.md §1) — what the share does to the
  * base quote, as one more sentence of the share question, on the detail screen and before *Create
  * and share*: it closes the base, it leaves it open, or the base is already closed. `null` when there
  * is nothing to say: no base, or a base out of the reader's reach (`baseQuote` absent), of which the

@@ -27,7 +27,7 @@ const OPEN = new Set<string>(OPEN_QUOTE_REQUEST_STATUSES);
 
 /**
  * `quote_request.set_base_quote_choice` — what sharing a derived draft B will do to its base quote A
- * (`specs/213-quote-base-document/` FR-053, research R-11, contracts/admin-api.md §3).
+ * (`specs/219-quote-base-document/` FR-053, research R-11, contracts/admin-api.md §3).
  *
  * Allowed while B is an open, unshared operator draft and A is open. The refusals, in this order,
  * each writing nothing: B unknown or out of reach `404`; B shared `RFQ_ALREADY_SHARED`; B not an open
