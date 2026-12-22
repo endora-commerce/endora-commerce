@@ -91,6 +91,19 @@ describe('urlRedirectRuleReadPort.rulesAtSources (#2682)', () => {
     expect(neutral).toEqual([]);
   });
 
+  it("never answers another channel's rule: only the asked channel's and the all-channels rules", async () => {
+    const other = (await h.em().find(SalesChannel, { id: { $ne: channelId } }, { orderBy: { code: 'asc' }, limit: 1 }))[0];
+    expect(other, 'the test database seeds a second sales channel').toBeDefined();
+    const otherRule = await createRule({ source: path('other-channel'), salesChannelId: other!.id, languageCode: null });
+    const [onAsked] = await port().rulesAtSources(channelId, [{ languageCode: null, logicalPath: path('other-channel') }]);
+    expect(onAsked).toEqual([]);
+    const [onOwn] = await port().rulesAtSources(other!.id, [{ languageCode: null, logicalPath: path('other-channel') }]);
+    expect(onOwn).toEqual([{ ruleId: otherRule, applies: 'always' }]);
+    // A rule on the asked channel at the same address is not seen from the other channel either.
+    const [askedFromOther] = await port().rulesAtSources(other!.id, [{ languageCode: lang, logicalPath: path('lazy') }]);
+    expect(askedFromOther).toEqual([]);
+  });
+
   it('leaves out the rules that target exceptTarget', async () => {
     const productId = randomUUID();
     const sql = (text: string, params: unknown[]) => h.em().getConnection().execute(text, params);

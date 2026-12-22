@@ -68,7 +68,8 @@ way round, for spec 214's redirect-shadow warning on category URL keys (214
 channel or on all channels, and is in the item's language or language-neutral; an item with no
 language is answered by language-neutral rules only. Paths compare as the channel's compiled map
 compares them — normalised, case-folded unless `url_redirects.case_sensitive` is on for the channel.
-Rules targeting `exceptTarget` are left out. Each list is ordered by rule id; an address no rule sits
+Another channel's rule is never answered: rules are platform-global (research R-14), so the channel
+is the boundary. Rules targeting `exceptTarget` are left out. Each list is ordered by rule id; an address no rule sits
 at, or one that does not normalise, answers `[]`. It is not narrowed to what the caller may see: it
 answers no source, target or tier. Consumers declare the port `degrades-without` and resolve it per
 use after `effectiveState.isPresent('url_redirects')`; with the module off it answers

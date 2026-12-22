@@ -1050,6 +1050,8 @@ export interface UrlRedirectRuleReadPort {
    * normalised, case-folded unless the channel is case-sensitive. A rule bound to a query
    * (`queryHandling` `match`) is not answered: it never fires on the bare address. Rules targeting
    * `exceptTarget` are left out. Each list is ordered by rule id; an address no rule sits at is `[]`.
+   * Scoped to `salesChannelId`: another channel's rule is never answered. Rules are platform-global
+   * (213 research R-14), so the channel is the boundary; there is no organisation to scope by.
    */
   rulesAtSources(
     salesChannelId: string,
