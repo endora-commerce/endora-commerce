@@ -36,6 +36,7 @@ describe('filter_landing_pages admin API (218 T015)', () => {
   const channel = { id: randomUUID(), code: `t218-${tag}`, languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: false };
   const brand = `flp_brand_${tag}`;
   const cordless = `flp_cordless_${tag}`;
+  const uses = `flp_uses_${tag}`;
   const hidden = `flp_hidden_${tag}`;
   const weight = `flp_weight_${tag}`;
   let category: { id: string; slug: string };
@@ -128,12 +129,15 @@ describe('filter_landing_pages admin API (218 T015)', () => {
       ],
     });
     await createAttribute(cordless, 'boolean');
+    await createAttribute(uses, 'multiselect', {
+      options: ['wood', 'metal', 'met'].map((value) => ({ value, labelDefault: value, isDefault: false })),
+    });
     await createAttribute(hidden, 'select', { isFilterable: false, options: [{ value: 'x', labelDefault: 'X', isDefault: false }] });
     await createAttribute(weight, 'number');
 
     category = await createCategory(`flp-drills-${tag}`);
     emptyCategory = await createCategory(`flp-empty-${tag}`);
-    await createProduct(`FLP-${tag}-1`, category.id, { [brand]: 'bosch' });
+    await createProduct(`FLP-${tag}-1`, category.id, { [brand]: 'bosch', [uses]: ['wood', 'metal'] });
     await createProduct(`FLP-${tag}-2`, category.id, { [brand]: 'makita' });
   });
 
@@ -327,6 +331,42 @@ describe('filter_landing_pages admin API (218 T015)', () => {
     });
   });
 
+  describe('update against the stored documents', () => {
+    const body = () =>
+      page({ code: `stored-${tag}`, filters: [{ attributeKey: brand, values: ['makita'] }], languages: [version({ slug: `stored-${tag}` })] });
+    const put = (id: string, payload: Record<string, unknown>) => h.app.inject({ method: 'PUT', url: `${BASE}/${id}`, cookies: ADMIN, payload });
+    let id: string;
+
+    beforeAll(async () => {
+      const res = await post(body());
+      expect(res.statusCode, res.body).toBe(201);
+      id = adminFilterLandingPageResponseSchema.parse(res.json()).data.id;
+    });
+
+    // `jsonb` answers an object's keys in its own order, so a comparison of serialised text sees a
+    // change in every re-saved document and filter.
+    it('names nothing changed and moves no contentChangedAt when the same content is saved again', async () => {
+      const stored = async () =>
+        adminFilterLandingPageResponseSchema.parse((await h.app.inject({ method: 'GET', url: `${BASE}/${id}`, cookies: ADMIN })).json()).data;
+      const before = await stored();
+      const res = await put(id, { ...body(), expectedVersion: before.version });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((await stored()).languages[0]!.contentChangedAt).toBe(before.languages[0]!.contentChangedAt);
+      const [entry] = await sql<Array<{ state_before: Record<string, unknown>; state_after: Record<string, unknown> }>>(
+        `select "state_before", "state_after" from "audit_log_entries" where "object_id" = ? and "action" = 'filter_landing_page.update'`,
+        [id],
+      );
+      expect(entry!.state_after['changedFields']).toEqual([]);
+      expect(entry!.state_after['languages']).toEqual(entry!.state_before['languages']);
+    });
+
+    it('lets one of several concurrent saves of the same version through and refuses the rest', async () => {
+      const results = await Promise.all([1, 2, 3, 4].map((position) => put(id, { ...body(), position, expectedVersion: 2 })));
+      expect(results.map((res) => res.statusCode).sort()).toEqual([200, 409, 409, 409]);
+      expect(await auditCount(id)).toBe(3);
+    });
+  });
+
   describe('validate', () => {
     const validate = (payload: Record<string, unknown>) => h.app.inject({ method: 'POST', url: `${BASE}/validate`, cookies: READER, payload });
 
@@ -356,6 +396,18 @@ describe('filter_landing_pages admin API (218 T015)', () => {
         (await validate(page({ code: `v3-${tag}`, filters: [{ attributeKey: brand, values: ['bosch', 'makita'] }] }))).json(),
       ).data;
       expect(all.warnings).toEqual(expect.arrayContaining([{ code: 'LANDING_DUPLICATES_CATEGORY', languageCode: 'pl-PL' }]));
+    });
+
+    it('counts a product whose multiselect value holds one of the wanted options', async () => {
+      const count = async (values: string[]) => {
+        const res = await validate(page({ code: `v5-${tag}`, filters: [{ attributeKey: uses, values }], languages: [version({ slug: `v5-${tag}` })] }));
+        expect(res.statusCode, res.body).toBe(200);
+        return filterLandingPageValidateResponseSchema.parse(res.json()).data.matchingProducts;
+      };
+      expect(await count(['metal'])).toMatchObject([{ count: 1, categoryCount: 2 }]);
+      expect(await count(['met', 'wood'])).toMatchObject([{ count: 1 }]);
+      // `met` is an option of its own, not a part of `metal`.
+      expect(await count(['met'])).toMatchObject([{ count: 0 }]);
     });
 
     it('answers every refusal with its field', async () => {

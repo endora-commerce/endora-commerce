@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { UniqueConstraintViolationException } from '@mikro-orm/core';
+import { isDeepStrictEqual } from 'node:util';
+import { LockMode, UniqueConstraintViolationException } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -44,10 +45,24 @@ export const FILTER_LANDING_PAGE_AUDIT_KEYS = [
 /** The per-version fields an update compares and records; the documents as digests. */
 const VERSION_FIELDS = ['slug', 'title', 'metaDescription', 'heading', 'introContent', 'footerContent'] as const;
 
-/** What a stored Page Builder document is recorded as: its size and its hash, never its text. */
+/** The value with every object's keys sorted: `jsonb` answers keys in its own order, not the one written. */
+function keysSorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(keysSorted);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([key, inner]) => [key, keysSorted(inner)]),
+  );
+}
+
+/**
+ * What a stored Page Builder document is recorded as: its size and its hash, never its text. Taken
+ * over sorted keys, so a document has one digest before it is stored and after it is read back.
+ */
 export function documentDigest(document: unknown): { bytes: number; sha256: string } | null {
   if (document === null || document === undefined) return null;
-  const text = JSON.stringify(document);
+  const text = JSON.stringify(keysSorted(document));
   return { bytes: Buffer.byteLength(text, 'utf8'), sha256: createHash('sha256').update(text, 'utf8').digest('hex') };
 }
 
@@ -127,8 +142,9 @@ function changedEvent(pageId: string, salesChannelId: string, categoryId: string
   };
 }
 
-async function findPage(em: EntityManager, id: string): Promise<FilterLandingPage> {
-  const page = await em.findOne(FilterLandingPage, { id });
+/** The page, locked until the Command commits, so two saves of one version run one after the other. */
+async function lockPage(em: EntityManager, id: string): Promise<FilterLandingPage> {
+  const page = await em.findOne(FilterLandingPage, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
   if (page === null) throw refusal(404, ERROR_CODES.FILTER_LANDING_PAGE_NOT_FOUND, 'This landing page does not exist.', { id });
   return page;
 }
@@ -166,9 +182,9 @@ function createVersion(em: EntityManager, page: FilterLandingPage, version: Prep
   return row;
 }
 
-/** Deep equality of two stored values, as their JSON — what the database holds of them. */
+/** Deep equality of two stored values, whatever order their keys come in. */
 function same(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+  return isDeepStrictEqual(left ?? null, right ?? null);
 }
 
 export interface CreateLandingPageInput {
@@ -224,7 +240,7 @@ export function makeUpdateFilterLandingPageCommand(input: UpdateLandingPageInput
     objectType: 'filter_landing_page',
     objectId: input.id,
     run: async ({ em }) => {
-      const page = await findPage(em, input.id);
+      const page = await lockPage(em, input.id);
       if (page.version !== input.expectedVersion) {
         throw refusal(409, ERROR_CODES.FILTER_LANDING_PAGE_VERSION_CONFLICT, 'Someone else changed this landing page.', {
           id: page.id,
@@ -292,7 +308,7 @@ export function makeDeleteFilterLandingPageCommand(input: DeleteLandingPageInput
     objectType: 'filter_landing_page',
     objectId: input.id,
     run: async ({ em }) => {
-      const page = await findPage(em, input.id);
+      const page = await lockPage(em, input.id);
       const versions = await findVersions(em, page.id);
       const before = landingPageAuditState(page, versions);
       // Versions first: the unit of work does not know they reference the page.
