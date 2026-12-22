@@ -327,6 +327,56 @@ describe('146 — sales representative scope [integration]', () => {
     }
   });
 
+  /**
+   * TM-274 — *My assignments* names the quotes of the Organizations an administrator is assigned
+   * to. It must also name the quotes they raised themselves: a quote for an Organization
+   * another representative looks after disappeared from its author's own list.
+   */
+  it('"mine" also lists a quote the administrator raised for an organization assigned to somebody else', async () => {
+    const AUTHOR_SESSION = `stub-tm274-author-${stamp}`;
+    const AUTHOR = { b2b_session: AUTHOR_SESSION };
+    await withSystemScope('TM-274: seed a custom sales role and its admin', async () => {
+      const em = h.orm.em.fork();
+      const role = em.create(AdminRole, {
+        code: `sales_tm274_${stamp}`,
+        name: 'Sales (TM-274)',
+        permissions: ['rfqs:handle'],
+      });
+      await em.persist(role).flush();
+      const admin = em.create(AdminUser, {
+        email: `tm274-author-${stamp}@scope.local`,
+        passwordHash: 'x'.repeat(60),
+        adminRoleId: role.id,
+        firstName: 'TM274',
+        lastName: 'Author',
+      });
+      await em.persist(admin).flush();
+      ADMIN_COOKIES[AUTHOR_SESSION] = { adminUserId: admin.id };
+    });
+    const mine = async () => {
+      const res = await call('GET', '/api/v1/admin/quote-requests?assignmentScope=mine', AUTHOR);
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as { data: Array<{ id: string }>; pagination: { total: number } };
+      return { ids: body.data.map((r) => r.id), total: body.pagination.total };
+    };
+    try {
+      // Others' quotes for the same Organization stay out, before and after.
+      expect(await mine()).toEqual({ ids: [], total: 0 });
+      const created = await withModulesDeactivated(['product_visibility_rules'], () =>
+        call('POST', '/api/v1/admin/quote-requests', AUTHOR, {
+          organizationId: orgForeign,
+          customerAccountId: accountForeign,
+          items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }],
+        }),
+      );
+      expect(created.statusCode, created.body).toBe(201);
+      const { id } = (created.json() as { data: { id: string } }).data;
+      expect(await mine()).toEqual({ ids: [id], total: 1 });
+    } finally {
+      delete ADMIN_COOKIES[AUTHOR_SESSION];
+    }
+  });
+
   describe('effectiveFor and an account row that is deleted or missing', () => {
     const POLICY_SERVICE = 'quoteRequestNegotiationPolicyService';
     type Policy = {
