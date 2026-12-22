@@ -37,6 +37,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `returns` | nie | degrades-without `returnRefundReadPort` — nic nie liczy się jako zwrócone, więc zakup pozostaje zweryfikowany, a opinia zostaje oznaczona jako sprawdzona bez zwrotów |
 
 ## Uprawnienia
 
@@ -50,7 +51,15 @@ _Brak._
 
 | Kod | Nazwa | Typ |
 | --- | --- | --- |
+| `product_reviews.blocked_terms` | Words that hold a review | `string_list` |
+| `product_reviews.channel_enabled` | Collect reviews on this channel | `boolean` |
+| `product_reviews.channel_pool` | Reviews shown from | `string` |
 | `product_reviews.enabled` | Product reviews enabled | `boolean` |
+| `product_reviews.language_display` | Review languages shown | `string` |
+| `product_reviews.listing_stars` | Average on product lists | `boolean` |
+| `product_reviews.moderation_mode` | Publishing of new reviews | `string` |
+| `product_reviews.page_size` | Reviews per page | `number` |
+| `product_reviews.submission_policy` | Who can write a review | `string` |
 
 ## Tłumaczenia
 

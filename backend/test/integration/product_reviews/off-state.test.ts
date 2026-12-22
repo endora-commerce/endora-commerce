@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT } from '@endora-commerce/contracts';
 import { effectiveState } from '../../../src/kernel/lifecycle/effective-state.js';
+import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { expectModuleAbsent, withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
@@ -12,7 +13,28 @@ import {
   type ProductReviewsMaintenanceJobDeps,
 } from '../../../../packages/modules/product_reviews/src/backend/workers/product-reviews-maintenance.js';
 
+/** A file-local literal, so `check:off-state-coverage` can read the subject of each call below. */
+const MODULE_ID = 'product_reviews';
 const ADMIN = { b2b_session: 'stub-admin-session' };
+const CUSTOMER = { b2b_session: 'stub-customer-session' };
+const ON_RETAIL = { 'x-sales-channel': 'pl_retail' };
+const NOTHING = '00000000-0000-4000-8000-0000000215ff';
+const PRODUCT = '00000000-0000-4000-8000-000000000101';
+const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
+
+/**
+ * Every route the module serves (contracts/storefront-api.md §1, §2). Path ids name nothing and the
+ * write bodies are refused, so the "on" phases write nothing.
+ */
+const PROBES = [
+  { method: 'GET' as const, url: `/api/v1/product-reviews/products/${PRODUCT}`, headers: ON_RETAIL },
+  { method: 'GET' as const, url: `/api/v1/product-reviews/summaries?productIds=${PRODUCT}`, headers: ON_RETAIL },
+  { method: 'GET' as const, url: `/api/v1/product-reviews/products/${NOTHING}/eligibility`, headers: ON_RETAIL, cookies: CUSTOMER },
+  { method: 'POST' as const, url: '/api/v1/product-reviews', headers: ON_RETAIL, cookies: CUSTOMER, payload: { rating: 'x' } },
+  { method: 'GET' as const, url: '/api/v1/me/product-reviews', headers: ON_RETAIL, cookies: CUSTOMER },
+  { method: 'PATCH' as const, url: `/api/v1/me/product-reviews/${NOTHING}`, headers: ON_RETAIL, cookies: CUSTOMER, payload: {} },
+  { method: 'DELETE' as const, url: `/api/v1/me/product-reviews/${NOTHING}`, headers: ON_RETAIL, cookies: CUSTOMER },
+];
 const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 const TABLES = [
   'product_reviews',
@@ -24,10 +46,9 @@ const TABLES = [
 /**
  * `product_reviews` off-state — Constitution XVII item 6, `specs/215-product-reviews/` T028.
  *
- * The module has no route yet, which the harness checks against the served OpenAPI document; the
- * probe list arrives with the routes. What is measured is what it does have: its presence, its
- * subscriber, its maintenance run, its one setting and its rows. That setting is the activation
- * control, so there is no ordinary setting whose write has to be refused. That a missed erasure is caught up on return is `erasure.test.ts`'s.
+ * Measured on every surface the module has: its storefront routes (T060), its presence, its
+ * subscriber, its maintenance run, its settings and its rows. That a missed erasure is caught up on
+ * return is `erasure.test.ts`'s.
  */
 describe('product_reviews off-state (Constitution XVII)', () => {
   let h: BackendServerHandle;
@@ -42,6 +63,8 @@ describe('product_reviews off-state (Constitution XVII)', () => {
   }, 90_000);
 
   afterAll(async () => {
+    // Back to the harness's seeded state for whatever runs next in this process.
+    registryCache.__setEnabledForTesting(ALL_IDS);
     if (h) await clearProductReviews(h);
     await teardownBackendServer(h);
   });
@@ -62,8 +85,42 @@ describe('product_reviews off-state (Constitution XVII)', () => {
     expect(registered?.manifest.activation).toEqual({ settingCode: 'product_reviews.enabled', default: false });
   });
 
-  it('is absent from the admin on both axes and back afterwards, and serves no route yet', async () => {
-    await expectModuleAbsent(h, 'product_reviews', { routes: 'none', adminPresence: { cookies: ADMIN } });
+  it('a fresh install has no stored activation: absent, every route 503, until switched on', async () => {
+    await h
+      .em()
+      .getConnection()
+      .execute(`update "settings" set "global_value" = null where "code" = 'product_reviews.enabled'`);
+    const [row] = await h
+      .em()
+      .getConnection()
+      .execute<Array<{ default_value: unknown; global_value: unknown }>>(
+        `select "default_value", "global_value" from "settings" where "code" = 'product_reviews.enabled'`,
+      );
+    expect(row).toEqual({ default_value: false, global_value: null });
+    try {
+      await registryCache.__refreshActivationForTesting(h.em);
+      expect(effectiveState.isPresent(MODULE_ID)).toBe(false);
+      for (const probe of PROBES) {
+        const res = await h.app.inject(probe);
+        expect(res.statusCode, `${probe.method} ${probe.url}`).toBe(503);
+        expect((res.json() as { error: { code: string } }).error.code).toBe('MODULE_DISABLED');
+      }
+    } finally {
+      registryCache.__setEnabledForTesting(ALL_IDS);
+    }
+    expect(effectiveState.isPresent(MODULE_ID)).toBe(true);
+    for (const probe of PROBES) {
+      const res = await h.app.inject(probe);
+      expect(res.statusCode, `${probe.method} ${probe.url}`).not.toBe(503);
+    }
+  });
+
+  it('every route answers 503 and its settings refuse a write on both axes, all restored afterwards', async () => {
+    await expectModuleAbsent(h, MODULE_ID, {
+      routes: PROBES,
+      adminPresence: { cookies: ADMIN },
+      settingWrite: { code: 'product_reviews.page_size', value: 12, cookies: ADMIN },
+    });
   });
 
   it.each(AXES)('hears no event, runs no maintenance and keeps every row while off (%s)', async (axis) => {
@@ -83,7 +140,14 @@ describe('product_reviews off-state (Constitution XVII)', () => {
       expect(await everyRow()).toEqual(before);
       if (axis === 'deactivated') {
         // The activation control alone stays writable: it is how the module comes back.
-        expect(await settings()).toMatchObject([{ code: 'product_reviews.enabled', activationControl: true, editable: true }]);
+        const served = await settings();
+        expect(served.find((setting) => setting['code'] === 'product_reviews.enabled')).toMatchObject({
+          activationControl: true,
+          editable: true,
+        });
+        const others = served.filter((setting) => setting['code'] !== 'product_reviews.enabled');
+        expect(others.length).toBeGreaterThan(0);
+        for (const setting of others) expect(setting['editable'], String(setting['code'])).not.toBe(true);
       }
     });
 

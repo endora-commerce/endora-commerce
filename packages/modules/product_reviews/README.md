@@ -2,7 +2,7 @@
 
 # @endora-commerce/mod-product-reviews
 
-Customer reviews of products: ratings and texts written by signed-in customers, a verified-purchase marker, moderation, abuse reports and exact rating summaries per channel and language.
+Customer reviews of products: ratings and texts written by signed-in customers, a verified-purchase marker and exact rating summaries per channel and language, served through the storefront API.
 
 ## What this is
 
@@ -37,7 +37,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
 - `bullmq` ^5
+- `fastify` ^5.11.0
 - `ioredis` ^5
+- `zod` ^4
 
 ## What the tarball carries
 

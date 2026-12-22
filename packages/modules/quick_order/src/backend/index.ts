@@ -168,9 +168,6 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => ({
         resolveForCustomer: (customerAccountId: string) =>
           cradle().quickOrderPreferenceService.resolveForCustomer(customerAccountId),
-        // The third argument, the caller's audit context, is not read: the
-        // write is a Command, and the Command Bus resolves the entry's actor
-        // and request details from the request itself (issue #2474).
         upsert: (
           actor: Parameters<DefaultPreferencePort['upsert']>[0],
           input: Parameters<DefaultPreferencePort['upsert']>[1],
