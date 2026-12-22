@@ -158,6 +158,13 @@ class MemoryStore implements SearchIndexSyncStore {
   async addChangedChannels(channelIds: readonly string[]) {
     for (const id of channelIds) this.channels.add(id);
   }
+  readonly categoryScopes = new Map<string, boolean>();
+  async categoryScope(channelId: string) {
+    return this.categoryScopes.get(channelId);
+  }
+  async recordCategoryScope(channelId: string, restricted: boolean) {
+    this.categoryScopes.set(channelId, restricted);
+  }
 }
 
 interface LogLine {
@@ -1314,5 +1321,30 @@ describe('createQueuedSearchIndexSync and the wake', () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]![0]).toMatchObject({ error: { message: 'Connection is closed.', code: 'ECONNRESET' } });
+  });
+});
+
+/**
+ * Issue #2680 (#2878 review) — whether a channel had category assignments when its documents were
+ * last projected. It is kept beside the marks, so the subscriber can tell a channel's first category
+ * assignment or its last from any other without reading a count after the commit.
+ */
+describe('the category scope a channel was last projected under', () => {
+  it('queued: kept in the store, unknown until recorded', async () => {
+    const store = new MemoryStore(new Clock());
+    const queued = createQueuedSearchIndexSync({ store, now: () => 0 });
+    expect(await queued.categoryScope(CH_1)).toBeUndefined();
+    await queued.recordCategoryScope(CH_1, true);
+    expect(await queued.categoryScope(CH_1)).toBe(true);
+    expect(store.categoryScopes.get(CH_1)).toBe(true);
+    await queued.recordCategoryScope(CH_1, false);
+    expect(await queued.categoryScope(CH_1)).toBe(false);
+  });
+
+  it('inline: kept by the process, unknown until recorded', async () => {
+    const inline = createInlineSearchIndexSync({ sync: async () => undefined });
+    expect(await inline.categoryScope(CH_1)).toBeUndefined();
+    await inline.recordCategoryScope(CH_1, true);
+    expect(await inline.categoryScope(CH_1)).toBe(true);
   });
 });

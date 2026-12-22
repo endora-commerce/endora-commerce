@@ -23,14 +23,13 @@ function harness(mark: (...args: unknown[]) => Promise<void> = async () => undef
   const onError = vi.fn();
   const categorySubtreeProductIds = vi.fn(async (): Promise<string[]> => ['p-1', 'p-2', 'p-3']);
   const syncProducts = vi.fn(async () => ({ channels: [], written: 0, deleted: 0 }));
-  const categoryChannelChangeProductIds = vi.fn(async (): Promise<string[]> => ['p-1', 'p-2']);
   const subscriber = new SearchEventSubscriber({
     emFactory: () => ({}) as EntityManager,
-    indexer: { categorySubtreeProductIds, syncProducts, categoryChannelChangeProductIds } as unknown as SearchIndexer,
+    indexer: { categorySubtreeProductIds, syncProducts } as unknown as SearchIndexer,
     indexSync: { mark: markFn },
     onError,
   });
-  return { subscriber, mark: markFn, onError, categorySubtreeProductIds, syncProducts, categoryChannelChangeProductIds };
+  return { subscriber, mark: markFn, onError, categorySubtreeProductIds, syncProducts };
 }
 
 afterEach(() => {
@@ -61,15 +60,6 @@ describe('SearchEventSubscriber — every per-product handler marks', () => {
     // One mark reconciles every channel index against the product's memberships, so an `add`
     // and a `remove` take the same call; the channel is recorded for the post-sync announcement.
     expect(h.mark.mock.calls).toEqual([[['product-1'], { channelId: 'chan-1' }]]);
-  });
-
-  // Issue #2680 — a document's categories are the ones its channel shows, so a category joining or
-  // leaving a channel re-projects the products the indexer names, with that channel.
-  it.each(['add', 'remove'] as const)('a category membership change (%s) marks what the indexer names, with the channel', async (op) => {
-    const h = harness();
-    await h.subscriber.onSalesChannelMembershipChanged({ channelId: 'chan-1', entityType: 'category', entityId: 'cat-1', op });
-    expect(h.categoryChannelChangeProductIds).toHaveBeenCalledWith('cat-1', 'chan-1', op);
-    expect(h.mark.mock.calls).toEqual([[['p-1', 'p-2'], { channelId: 'chan-1' }]]);
   });
 
   it('ignores memberships of anything that is not a product', async () => {
@@ -332,5 +322,131 @@ describe('SearchEventSubscriber.onCategoryDeletedEvent', () => {
     expect(eventName).toBe('category.deleted.v1');
     expect(String((err as Error).message)).toMatch(/malformed payload/);
     expect(String((err as Error).message)).toMatch(/categoryId/);
+  });
+});
+
+/**
+ * Issue #2680 (#2878 review) — a document's categories are the ones its channel shows, and whether
+ * a channel shows every category or only its assigned ones turns on whether it has any category
+ * assignment. That is decided from the state the channel's documents were last projected under,
+ * kept beside the marks, and never from a count read after the commit: several categories joining
+ * or leaving at once all read the final count.
+ */
+describe('SearchEventSubscriber — a category joining or leaving a channel', () => {
+  function categoryHarness(options: {
+    restrictedNow: boolean;
+    known?: boolean;
+    mark?: (...args: unknown[]) => Promise<void>;
+  }) {
+    const scope = new Map<string, boolean>();
+    if (options.known !== undefined) scope.set('chan-1', options.known);
+    const mark = vi.fn(options.mark ?? (async () => undefined));
+    const recordCategoryScope = vi.fn(async (channelId: string, restricted: boolean) => {
+      scope.set(channelId, restricted);
+    });
+    const onError = vi.fn();
+    const indexer = {
+      channelHasCategoryAssignments: vi.fn(async () => options.restrictedNow),
+      channelMemberProductIds: vi.fn(async (): Promise<string[]> => ['all-1', 'all-2', 'all-3', 'all-4']),
+      categorySubtreeProductIds: vi.fn(async (): Promise<string[]> => ['p-1', 'p-2']),
+      syncProducts: vi.fn(),
+    };
+    const subscriber = new SearchEventSubscriber({
+      emFactory: () => ({}) as EntityManager,
+      indexer: indexer as unknown as SearchIndexer,
+      indexSync: {
+        mark,
+        categoryScope: async (channelId: string) => scope.get(channelId),
+        recordCategoryScope,
+      },
+      onError,
+    });
+    const change = (categoryId: string, op: 'add' | 'remove') =>
+      subscriber.onSalesChannelMembershipChanged({ channelId: 'chan-1', entityType: 'category', entityId: categoryId, op });
+    return { subscriber, mark, recordCategoryScope, onError, indexer, scope, change };
+  }
+
+  it('three categories added at once to a channel with none re-project the whole channel once, then their subtrees', async () => {
+    // addManyToChannel: every event reads the committed state, three assignments.
+    const h = categoryHarness({ restrictedNow: true, known: false });
+    await h.change('cat-1', 'add');
+    await h.change('cat-2', 'add');
+    await h.change('cat-3', 'add');
+    expect(h.mark.mock.calls).toEqual([
+      [['all-1', 'all-2', 'all-3', 'all-4'], { channelId: 'chan-1' }],
+      [['p-1', 'p-2'], { channelId: 'chan-1' }],
+      [['p-1', 'p-2'], { channelId: 'chan-1' }],
+    ]);
+    expect(h.scope.get('chan-1')).toBe(true);
+  });
+
+  it('the last three removed at once re-project the whole channel once, then their subtrees', async () => {
+    const h = categoryHarness({ restrictedNow: false, known: true });
+    await h.change('cat-1', 'remove');
+    await h.change('cat-2', 'remove');
+    await h.change('cat-3', 'remove');
+    expect(h.mark.mock.calls.map(([ids]) => ids)).toEqual([
+      ['all-1', 'all-2', 'all-3', 'all-4'],
+      ['p-1', 'p-2'],
+      ['p-1', 'p-2'],
+    ]);
+    expect(h.scope.get('chan-1')).toBe(false);
+  });
+
+  it('a change that leaves the state as it was re-projects the subtree alone, also when repeated', async () => {
+    const h = categoryHarness({ restrictedNow: true, known: true });
+    await h.change('cat-1', 'add');
+    await h.change('cat-1', 'add');
+    expect(h.indexer.channelMemberProductIds).not.toHaveBeenCalled();
+    expect(h.mark.mock.calls.map(([ids]) => ids)).toEqual([['p-1', 'p-2'], ['p-1', 'p-2']]);
+  });
+
+  it('a channel whose state is not known re-projects the whole channel and records it', async () => {
+    const h = categoryHarness({ restrictedNow: false });
+    await h.change('cat-1', 'remove');
+    expect(h.mark.mock.calls.map(([ids]) => ids)).toEqual([['all-1', 'all-2', 'all-3', 'all-4']]);
+    expect(h.recordCategoryScope).toHaveBeenCalledWith('chan-1', false);
+  });
+
+  it('a failed mark records nothing, so the next change does the whole channel again', async () => {
+    let fail = true;
+    const h = categoryHarness({
+      restrictedNow: true,
+      known: false,
+      mark: async () => {
+        if (fail) throw new Error('redis down');
+      },
+    });
+    await h.change('cat-1', 'add');
+    expect(h.recordCategoryScope).not.toHaveBeenCalled();
+    expect(h.onError).toHaveBeenCalledWith(
+      expect.any(Error),
+      'sales_channels.membership_changed',
+      expect.objectContaining({ searchIndexMarkFailed: true, channelId: 'chan-1' }),
+    );
+
+    fail = false;
+    await h.change('cat-2', 'add');
+    expect(h.mark.mock.calls.map(([ids]) => ids)).toEqual([
+      ['all-1', 'all-2', 'all-3', 'all-4'],
+      ['all-1', 'all-2', 'all-3', 'all-4'],
+    ]);
+    expect(h.scope.get('chan-1')).toBe(true);
+  });
+
+  it('a sync with no state of its own re-projects the whole channel on every category change', async () => {
+    const mark = vi.fn(async () => undefined);
+    const indexer = {
+      channelHasCategoryAssignments: vi.fn(async () => true),
+      channelMemberProductIds: vi.fn(async (): Promise<string[]> => ['all-1']),
+      categorySubtreeProductIds: vi.fn(async (): Promise<string[]> => ['p-1']),
+    };
+    const subscriber = new SearchEventSubscriber({
+      emFactory: () => ({}) as EntityManager,
+      indexer: indexer as unknown as SearchIndexer,
+      indexSync: { mark },
+    });
+    await subscriber.onSalesChannelMembershipChanged({ channelId: 'chan-1', entityType: 'category', entityId: 'cat-1', op: 'add' });
+    expect(mark.mock.calls).toEqual([[['all-1'], { channelId: 'chan-1' }]]);
   });
 });
