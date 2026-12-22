@@ -23,13 +23,14 @@ function harness(mark: (...args: unknown[]) => Promise<void> = async () => undef
   const onError = vi.fn();
   const categorySubtreeProductIds = vi.fn(async (): Promise<string[]> => ['p-1', 'p-2', 'p-3']);
   const syncProducts = vi.fn(async () => ({ channels: [], written: 0, deleted: 0 }));
+  const categoryChannelChangeProductIds = vi.fn(async (): Promise<string[]> => ['p-1', 'p-2']);
   const subscriber = new SearchEventSubscriber({
     emFactory: () => ({}) as EntityManager,
-    indexer: { categorySubtreeProductIds, syncProducts } as unknown as SearchIndexer,
+    indexer: { categorySubtreeProductIds, syncProducts, categoryChannelChangeProductIds } as unknown as SearchIndexer,
     indexSync: { mark: markFn },
     onError,
   });
-  return { subscriber, mark: markFn, onError, categorySubtreeProductIds, syncProducts };
+  return { subscriber, mark: markFn, onError, categorySubtreeProductIds, syncProducts, categoryChannelChangeProductIds };
 }
 
 afterEach(() => {
@@ -60,6 +61,15 @@ describe('SearchEventSubscriber — every per-product handler marks', () => {
     // One mark reconciles every channel index against the product's memberships, so an `add`
     // and a `remove` take the same call; the channel is recorded for the post-sync announcement.
     expect(h.mark.mock.calls).toEqual([[['product-1'], { channelId: 'chan-1' }]]);
+  });
+
+  // Issue #2680 — a document's categories are the ones its channel shows, so a category joining or
+  // leaving a channel re-projects the products the indexer names, with that channel.
+  it.each(['add', 'remove'] as const)('a category membership change (%s) marks what the indexer names, with the channel', async (op) => {
+    const h = harness();
+    await h.subscriber.onSalesChannelMembershipChanged({ channelId: 'chan-1', entityType: 'category', entityId: 'cat-1', op });
+    expect(h.categoryChannelChangeProductIds).toHaveBeenCalledWith('cat-1', 'chan-1', op);
+    expect(h.mark.mock.calls).toEqual([[['p-1', 'p-2'], { channelId: 'chan-1' }]]);
   });
 
   it('ignores memberships of anything that is not a product', async () => {

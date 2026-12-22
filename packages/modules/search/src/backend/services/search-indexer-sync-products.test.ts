@@ -150,6 +150,8 @@ interface Fixture {
   availability: Record<string, Record<string, ChannelAvailability>>;
   categories?: Array<{ productId: string; categoryId: string; slug: string }>;
   channels?: Array<typeof CH_A>;
+  /** channel id → the category ids it shows; every category when absent. */
+  served?: Record<string, string[]>;
 }
 
 function build(fixture: Fixture) {
@@ -186,6 +188,8 @@ function build(fixture: Fixture) {
         reads.listAssignmentsForProducts.push([...ids]);
         return (fixture.categories ?? []).filter((c) => ids.includes(c.productId));
       },
+      servedOnChannel: async (ids: readonly string[], channelId: string) =>
+        new Set(ids.filter((id) => fixture.served?.[channelId]?.includes(id) ?? true)),
     } as unknown as CatalogCategoryReadPort,
     channelMembership: {
       filterEntityIdsInChannel: async (channelId: string, entityType: string, ids: readonly string[]) => {
@@ -411,3 +415,47 @@ describe('SearchIndexer.upsertProduct ≡ syncProducts([id])', () => {
     expect(calls.map((c) => [c.indexUid, c.op, c.payload])).toEqual([['products_pl_retail', 'delete', ['p1']]]);
   });
 });
+
+// Issue #2680 — a document's categories are the ones its channel shows: a category the channel
+// does not show is no filter there, as an inactive one is not.
+describe('SearchIndexer — a product’s categories per channel', () => {
+  const fixture: Fixture = {
+    products: [productRecord('p1')],
+    members: { 'ch-a': ['p1'], 'ch-b': ['p1'] },
+    availability: { 'ch-a': { p1: live(['pl-PL']) }, 'ch-b': { p1: live(['pl-PL']) } },
+    categories: [
+      { productId: 'p1', categoryId: 'c-tools', slug: 'tools' },
+      { productId: 'p1', categoryId: 'c-gifts', slug: 'gifts' },
+    ],
+    served: { 'ch-a': ['c-tools', 'c-gifts'], 'ch-b': ['c-tools'] },
+  };
+  const slugsIn = (indexUid: string) =>
+    (byIndex(indexUid, 'add')[0]!.payload as Array<{ categorySlugs: string[]; categoryIds: string[] }>)[0]!;
+
+  it('the incremental sync', async () => {
+    const { indexer, em } = build(fixture);
+    await indexer.syncProducts(em, ['p1']);
+    expect(slugsIn('products_a')).toMatchObject({ categorySlugs: ['tools', 'gifts'], categoryIds: ['c-tools', 'c-gifts'] });
+    expect(slugsIn('products_b')).toMatchObject({ categorySlugs: ['tools'], categoryIds: ['c-tools'] });
+  });
+
+  it('a category’s channel change re-projects its subtree, and the whole channel when it is the first or the last', async () => {
+    const { indexer } = build(fixture);
+    const subtree = vi.spyOn(indexer, 'categorySubtreeProductIds').mockResolvedValue(['p-sub']);
+    const assigned: Record<string, string[]> = { 'ch-a': ['c-tools', 'c-gifts'], 'ch-b': ['c-tools'], 'ch-c': [] };
+    (indexer as unknown as { channelMembership: { listEntityIdsForChannel: unknown } }).channelMembership.listEntityIdsForChannel = async (
+      channelId: string,
+      entityType: string,
+    ) => {
+      const entityIds = entityType === 'category' ? (assigned[channelId] ?? []) : (fixture.members[channelId] ?? []);
+      return { entityIds, total: entityIds.length };
+    };
+    // A second assignment, a removal that leaves one: the category's subtree.
+    expect(await indexer.categoryChannelChangeProductIds('c-gifts', 'ch-a', 'add')).toEqual(['p-sub']);
+    // The first assignment (B had none before) and the last removal (C has none left): every product.
+    expect(await indexer.categoryChannelChangeProductIds('c-tools', 'ch-b', 'add')).toEqual(['p1']);
+    expect(await indexer.categoryChannelChangeProductIds('c-tools', 'ch-c', 'remove')).toEqual([]);
+    expect(subtree).toHaveBeenCalledTimes(1);
+  });
+});
+
