@@ -87,7 +87,7 @@ export class ReturnCaseItem {
    * Issue #2787 (PR 3) — what the operator withheld on a settled return line
    * below its effective default: a `fee`, which stays in the goods' value with
    * its VAT, or `damages`, outside VAT and documented on a debit note. `null`
-   * when nothing was withheld, and on a line settled before 0.118.0, which
+   * when nothing was withheld, and on a line settled before 0.117.0, which
    * every reader takes as a fee (D-3).
    */
   @Property({ type: 'string', length: 16, nullable: true })

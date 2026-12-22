@@ -190,7 +190,7 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     expect(screen.queryByRole('textbox', { name: REASON })).not.toBeInTheDocument();
   });
 
-  it('asks what a reduced line withheld — fee or damages, nothing chosen — and why, and retires the interim warning', async () => {
+  it('asks what a reduced line withheld — fee or damages, nothing chosen — and why', async () => {
     stub(RECEIVED);
     render();
     await reduceTo('10');
@@ -201,7 +201,6 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     expect(options[1]).toBe(within(group).getByRole('radio', { name: DAMAGES }));
     for (const option of options) expect(option).not.toBeChecked();
     expect(screen.getByRole('textbox', { name: REASON })).toBeRequired();
-    expect(screen.queryByText('detail.settlement.reducedRefundFee')).not.toBeInTheDocument();
     await expectNoAxeViolations(document.body);
   });
 

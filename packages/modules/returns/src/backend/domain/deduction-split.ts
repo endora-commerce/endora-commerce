@@ -48,7 +48,7 @@ export function returnLineCredit(input: {
 }
 
 /**
- * The deduction a settled line stored, or — on a line settled before 0.118.0,
+ * The deduction a settled line stored, or — on a line settled before 0.117.0,
  * which stored none — a fee of the amount `replay` gives (D-3).
  */
 export function storedDeduction(

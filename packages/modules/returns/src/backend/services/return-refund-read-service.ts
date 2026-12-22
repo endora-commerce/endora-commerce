@@ -146,7 +146,7 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       line.discounts.push(settled.discount);
       // Issue #2787 (PR 3) — only a fee stays in the goods' value; damages
       // are outside VAT, documented on a debit note. A line settled before
-      // 0.118.0 has no kind: a fee.
+      // 0.117.0 has no kind: a fee.
       if (item.deductionKind !== 'damages') line.retained.push(settled.retained);
       byLine.set(key, line);
     }

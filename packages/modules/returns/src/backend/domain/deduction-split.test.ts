@@ -71,7 +71,7 @@ describe('storedDeduction — a legacy line is a fee (#2787, PR 3, D-3)', () => 
     expect(storedDeduction({ deductionKind: 'fee', deductionAmount: '5.00' }, () => '99.00')).toEqual({ kind: 'fee', amount: '5.00' });
   });
 
-  it('replays the amount of a line settled before 0.118.0, and calls it a fee', () => {
+  it('replays the amount of a line settled before 0.117.0, and calls it a fee', () => {
     expect(storedDeduction({ deductionKind: null, deductionAmount: null }, () => '7.04')).toEqual({ kind: 'fee', amount: '7.04' });
     expect(storedDeduction({}, () => '0.00')).toEqual({ kind: 'fee', amount: '0.00' });
   });

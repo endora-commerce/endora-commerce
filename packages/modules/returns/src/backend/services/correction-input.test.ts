@@ -191,7 +191,7 @@ describe('buildCorrectionInput (#2754)', () => {
   });
   // Issue #2787 (PR 3) — the operator classifies what was withheld. A fee
   // stays on the invoice and the line names it with the operator's reason; a
-  // line settled before 0.118.0 has none, and the invoices module says why.
+  // line settled before 0.117.0 has none, and the invoices module says why.
   // Damages are outside VAT: the line credits the goods in full and names no
   // fee; the debit note documents the amount.
   it('names the reason the operator gave for a fee, and none for a legacy line', () => {

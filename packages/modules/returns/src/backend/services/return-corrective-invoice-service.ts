@@ -286,7 +286,7 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       if (refusedBefore.has(rc.id)) continue;
       const pending = isPending(rc, refund, invoice, mode);
       // Issue #2787 (PR 3) — what the settlement stored of a deduction beats
-      // the replay, which only a line settled before 0.118.0 needs: a fee.
+      // the replay, which only a line settled before 0.117.0 needs: a fee.
       let replayed: Map<string, string> | undefined;
       const replay = (id: string) => (replayed ??= withheldOf(rc)).get(id) ?? '0.00';
       const lines = items

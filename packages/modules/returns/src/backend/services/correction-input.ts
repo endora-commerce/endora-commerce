@@ -32,7 +32,7 @@ export interface CorrectionInputLine {
    * Issue #2787 (PR 3) — what `withheld` is. A fee is named on the line and
    * never credited; damages are outside VAT, so the line credits them too and
    * the correction's total grows by them. Absent: a fee (a line settled
-   * before 0.118.0).
+   * before 0.117.0).
    */
   deductionKind?: DeductionKind;
   /** The operator's reason for a fee, named on the line; absent: the generic wording. */

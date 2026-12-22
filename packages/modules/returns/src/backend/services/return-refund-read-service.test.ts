@@ -230,7 +230,7 @@ describe('ReturnRefundReadService — a refused parcel (#2787)', () => {
 /**
  * Issue #2787 (PR 3) — damages are outside VAT: a debit note documents them,
  * never an invoice. The proforma and the first VAT invoice keep on the goods
- * only what was withheld as a fee (a line settled before 0.118.0 counts as
+ * only what was withheld as a fee (a line settled before 0.117.0 counts as
  * one), and the money a refund did not return because of damages is reported
  * with it, so the invoice reconciles what was paid (Q-2).
  */
@@ -253,7 +253,7 @@ describe('ReturnRefundReadService — damages (#2787, PR 3)', () => {
     line('d1', 'r-damages', 'A-line', { deductionKind: 'damages', deductionAmount: '2.00', deductionReason: 'Scratched' }),
     line('d2', 'r-damages', 'B-line', { approvedRefundAmount: '7.50', deductionKind: 'damages', deductionAmount: '2.50', deductionReason: 'Dented' }),
     line('f1', 'r-fee', 'A-line', { deductionKind: 'fee', deductionAmount: '2.00', deductionReason: 'Opened' }),
-    // Settled before 0.118.0: no kind, a fee.
+    // Settled before 0.117.0: no kind, a fee.
     line('l1', 'r-fee', 'B-line', { deductionKind: null, deductionAmount: null, deductionReason: null }),
   ];
   const refunds = [

@@ -44,7 +44,7 @@ export interface PlanLine {
   discount: string;
   /** What the operator withheld on a return line (`withheldAmount`); `'0.00'` for a complaint. */
   withheld: string;
-  /** Issue #2787 (PR 3) — what `withheld` is; absent: a fee (a line settled before 0.118.0). */
+  /** Issue #2787 (PR 3) — what `withheld` is; absent: a fee (a line settled before 0.117.0). */
   deductionKind?: DeductionKind;
   /** The operator's reason for it; absent or `null` on a legacy line. */
   deductionReason?: string | null;

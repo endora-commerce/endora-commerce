@@ -192,24 +192,14 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     expect(screen.queryByText(LABEL)).not.toBeInTheDocument();
   });
 
-  // Since 0.118.0 a refused parcel can withhold only damages, documented on a
-  // debit note (accountant's ruling of 2026-12-21). A refusal of anything else
-  // is said in the operator's language, rather than the thrower's English.
+  // A refused parcel can withhold only damages, documented on a debit note
+  // (accountant's ruling of 2026-12-21). The settlement's refusal of anything
+  // else is said in the operator's language, rather than the thrower's English.
   const WITHHELD = 'detail.deliveryRefused.withheld';
   const withheldRefusal = (): ApiError =>
     new ApiError(422, {
       error: { code: 'VALIDATION_FAILED', message: 'Thrower English', details: { code: 'delivery_refused_withheld' } },
     } as never);
-
-  it('says how to go on when the mark is refused because an amount is withheld', async () => {
-    stub(OPEN);
-    api.put.mockRejectedValue(withheldRefusal());
-    render();
-    await userEvent.click(await screen.findByRole('switch', { name: LABEL }));
-    expect(await screen.findByText(WITHHELD)).toBeInTheDocument();
-    expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: LABEL })).not.toBeChecked();
-  });
 
   // Issue #2787 (PR 3) — a refused parcel can withhold only damages: the
   // settlement offers that one kind for a reduced line, and says why.

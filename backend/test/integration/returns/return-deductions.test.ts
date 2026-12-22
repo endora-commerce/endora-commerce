@@ -410,7 +410,7 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     expect(before!.lines[0]!.name).toBe(`Odszkodowanie (Scratched housing) — zwrot ${rmaNumber}: Gadget`);
   });
 
-  it('a line settled before 0.118.0 — no kind stored — is a fee, and takes no note', async () => {
+  it('a line settled before 0.117.0 — no kind stored — is a fee, and takes no note', async () => {
     const { orderId, gadget } = await seedOrder();
     const { caseId, itemId } = await receivedReturn(orderId, gadget);
     await settled(caseId, itemId, { kind: 'fee', reason: 'Opened packaging' });
