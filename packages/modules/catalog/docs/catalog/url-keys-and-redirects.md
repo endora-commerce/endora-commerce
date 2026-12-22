@@ -236,8 +236,14 @@ category's own Channel and Channel × language keys (`applies: false` marks one 
 channel no longer offers — it still reserves its key), the effective key, its source and its path at
 every channel and language, and `upgradeRenames`: what the upgrade changed on this category.
 `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` (`catalog:write`)
-stops a former spelling from leading to the category; the audited Command
-`category.former_spelling.disable` can be undone.
+stops a former spelling from leading to the category, as the audited Command
+`category.former_spelling.disable`, and answers 204.
+`POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable/undo` (`catalog:write`)
+undoes that: the former spelling leads to the category again, as the audited Command
+`category.former_spelling.disable.undo`. It answers 200 with
+`{ "data": { "undoStatus": "reverted", "reverted": 1, "conflicts": [] } }`, the shape of the other
+admin undo routes. In the read, `legacyRedirectUndoable` marks a disabled former spelling that can
+be undone, and `legacyRedirectDisabledAt` says when it was disabled.
 
 Every key write is one audited Command — `category.create`, `category.update`, or
 `category.url_keys.set` for an integration — and a change to any key announces
@@ -340,7 +346,14 @@ sales channel and in every language, because the slug was served everywhere befo
 The editor lists them under **Former spellings (upgrade)**, each with the address it leads to on
 every channel. With `catalog:write`, **Disable** switches one off at once, without Save, after a
 confirmation: the old spelling then answers not found (or a URL redirects rule, if one exists). The
-change is recorded as `category.former_spelling.disable` and can be undone.
+change is recorded as `category.former_spelling.disable`.
+
+A disabled former spelling stays in the list, marked **Redirect off** with the date it was disabled,
+and **Undo** makes it answer the 308 again, at once and without Save. Focus then moves to the row's
+**Disable**. The undo is recorded as `category.former_spelling.disable.undo`. An undo is refused
+when there is nothing left to undo — it was already undone, for instance in another tab — or when
+the record changed after it was disabled; the editor says which and shows the list as it is now. A
+former spelling the upgrade itself left without a redirect has nothing to undo and is not listed.
 
 ### When a category key changes {#when-a-category-key-changes}
 
@@ -394,8 +407,9 @@ is in progress may not be noticed.
 | `CATEGORY_URL_KEY_TAKEN` | 409 | A Channel or Channel × language key is another category's key in that channel (any language), or its Global key |
 | `CATEGORY_URL_KEY_SHADOWS_REDIRECT` | 409 | URL redirects is on, and a new address of the category is where an enabled redirect rule starts; `details.shadows` lists each address and rule. Nothing was written; send the request again with the keys in `confirmRedirectShadows` |
 | `SCOPE_INVALID` | 422 | A key for a channel that does not exist, or a language the channel does not offer |
-| `NOT_FOUND` | 404 | The category of a key write does not exist, or the former spelling is not one of the category's enabled former spellings |
+| `NOT_FOUND` | 404 | The category of a key write does not exist, or the former spelling is not one of the category's enabled former spellings; for an undo, the former spelling has no disable left to undo |
 | `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |
+| `VERSION_CONFLICT` | 409 | The former spelling changed after it was disabled, so its undo was refused; nothing was written |
 | `VALIDATION_FAILED` | 400 | A key outside the grammar, or more entries than a request may carry |
 | `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | A categories file of more than 64 keys was importing, and the write, which changed a key, waited 30 seconds for it; nothing was written, so send it again once the import has finished |
 | `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file waited 30 seconds: a file of 64 keys or fewer for a larger one, a file of more than 64 keys for another such file or for key changes being saved; the whole file was refused and nothing was imported |

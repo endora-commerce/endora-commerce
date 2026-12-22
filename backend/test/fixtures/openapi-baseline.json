@@ -1382,6 +1382,15 @@
         }
       }
     },
+    "/api/v1/admin/catalog/categories/{id}/former-spellings/{renameId}/disable/undo": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/catalog/categories/{id}/url-keys": {
       "get": {
         "responses": {

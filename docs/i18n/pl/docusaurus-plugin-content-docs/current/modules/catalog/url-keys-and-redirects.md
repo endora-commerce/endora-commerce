@@ -244,8 +244,14 @@ klucze kanału i kanału × języka kategorii (`applies: false` oznacza klucz dl
 już nie oferuje — nadal rezerwuje on swój klucz), klucz obowiązujący, jego źródło i ścieżkę w każdym
 kanale i języku oraz `upgradeRenames`: co aktualizacja zmieniła w tej kategorii.
 `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` (`catalog:write`)
-sprawia, że dawna pisownia przestaje prowadzić do kategorii; polecenie
-`category.former_spelling.disable` trafia do dziennika audytu i można je cofnąć.
+sprawia, że dawna pisownia przestaje prowadzić do kategorii, jako polecenie
+`category.former_spelling.disable` zapisywane w dzienniku audytu, i zwraca 204.
+`POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable/undo` (`catalog:write`)
+cofa to: dawna pisownia znów prowadzi do kategorii, jako polecenie
+`category.former_spelling.disable.undo` zapisywane w dzienniku audytu. Zwraca 200 z
+`{ "data": { "undoStatus": "reverted", "reverted": 1, "conflicts": [] } }`, w kształcie pozostałych
+tras cofania w panelu administracyjnym. W odczycie `legacyRedirectUndoable` oznacza wyłączoną dawną
+pisownię, której wyłączenie można cofnąć, a `legacyRedirectDisabledAt` mówi, kiedy ją wyłączono.
 
 Każdy zapis kluczy to jedno polecenie zapisywane w dzienniku audytu — `category.create`,
 `category.update` albo `category.url_keys.set` dla integracji — a zmiana dowolnego klucza ogłasza
@@ -349,8 +355,15 @@ każdym języku, bo wcześniej slug działał wszędzie.
 Edytor wymienia je w sekcji **Dawne zapisy adresu (aktualizacja)**, każdy z adresem, na który
 prowadzi w każdym kanale. Z uprawnieniem `catalog:write` przycisk **Wyłącz** wyłącza go od razu, bez
 zapisywania, po potwierdzeniu: stary zapis odpowiada wtedy „nie znaleziono” (albo regułą
-Przekierowań URL, jeśli taka istnieje). Zmiana jest zapisywana jako `category.former_spelling.disable`
-i można ją cofnąć.
+Przekierowań URL, jeśli taka istnieje). Zmiana jest zapisywana jako `category.former_spelling.disable`.
+
+Wyłączony dawny zapis zostaje na liście, oznaczony jako **Przekierowanie wyłączone** z datą
+wyłączenia, a przycisk **Cofnij** sprawia, że znów odpowiada 308 — od razu, bez zapisywania. Fokus
+przechodzi wtedy na przycisk **Wyłącz** tego wiersza. Cofnięcie jest zapisywane jako
+`category.former_spelling.disable.undo`. Cofnięcie jest odrzucane, gdy nie ma już czego cofać — na
+przykład zostało już cofnięte w innej karcie — albo gdy zapis zmienił się po wyłączeniu; edytor mówi,
+który to przypadek, i pokazuje listę w obecnym stanie. Dawny zapis, któremu przekierowania nie dała
+już sama aktualizacja, nie ma czego cofać i nie jest wymieniany.
 
 ### Gdy zmienia się klucz kategorii {#when-a-category-key-changes}
 
@@ -406,8 +419,9 @@ utworzona w trakcie zapisu może zostać niezauważona.
 | `CATEGORY_URL_KEY_TAKEN` | 409 | Klucz kanału lub kanału × języka jest kluczem innej kategorii w tym kanale (w dowolnym języku) albo jej kluczem globalnym |
 | `CATEGORY_URL_KEY_SHADOWS_REDIRECT` | 409 | Przekierowania URL są włączone, a nowy adres kategorii jest początkiem włączonej reguły przekierowania; `details.shadows` wymienia każdy adres i regułę. Nic nie zostało zapisane; wyślij żądanie ponownie z kluczami w `confirmRedirectShadows` |
 | `SCOPE_INVALID` | 422 | Klucz dla kanału, który nie istnieje, albo dla języka, którego kanał nie oferuje |
-| `NOT_FOUND` | 404 | Kategoria zapisu kluczy nie istnieje albo dawna pisownia nie jest jedną z włączonych dawnych pisowni kategorii |
+| `NOT_FOUND` | 404 | Kategoria zapisu kluczy nie istnieje albo dawna pisownia nie jest jedną z włączonych dawnych pisowni kategorii; przy cofaniu — dawna pisownia nie ma już wyłączenia do cofnięcia |
 | `CATEGORY_NOT_FOUND` | 404 | Kategoria wyłączanej dawnej pisowni nie istnieje |
+| `VERSION_CONFLICT` | 409 | Dawna pisownia zmieniła się po wyłączeniu, więc jej cofnięcie odrzucono; nic nie zapisano |
 | `VALIDATION_FAILED` | 400 | Klucz spoza gramatyki albo więcej wpisów, niż może zawierać żądanie |
 | `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | Trwał import pliku kategorii z więcej niż 64 kluczami, a zapis, który zmieniał klucz, czekał na niego 30 sekund; nic nie zostało zapisane, więc wyślij go ponownie po zakończeniu importu |
 | `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | Plik kategorii czekał 30 sekund: plik z najwyżej 64 kluczami na większy plik, plik z więcej niż 64 kluczami na inny taki plik albo na zapis zmian kluczy; cały plik został odrzucony i nic nie zostało zaimportowane |
