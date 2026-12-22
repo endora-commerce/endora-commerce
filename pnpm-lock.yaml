@@ -484,6 +484,9 @@ importers:
       '@endora-commerce/mod-erp-connector':
         specifier: workspace:*
         version: link:../packages/modules/erp_connector
+      '@endora-commerce/mod-filter-landing-pages':
+        specifier: workspace:*
+        version: link:../packages/modules/filter_landing_pages
       '@endora-commerce/mod-forms':
         specifier: workspace:*
         version: link:../packages/modules/forms
@@ -2697,6 +2700,24 @@ importers:
       '@mikro-orm/postgresql':
         specifier: ^7.2.13
         version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(happy-dom@21.0.4)(jsdom@31.0.1(@noble/hashes@2.4.0))(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/modules/filter_landing_pages:
+    devDependencies:
+      '@endora-commerce/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@endora-commerce/platform':
+        specifier: workspace:*
+        version: link:../../platform
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7

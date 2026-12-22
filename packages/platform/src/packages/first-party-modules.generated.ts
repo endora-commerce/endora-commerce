@@ -41,6 +41,7 @@ export const FIRST_PARTY_MODULE_PACKAGES: readonly { readonly moduleId: string; 
   { moduleId: 'document_templates', packageName: '@endora-commerce/mod-document-templates' },
   { moduleId: 'email', packageName: '@endora-commerce/mod-email' },
   { moduleId: 'erp_connector', packageName: '@endora-commerce/mod-erp-connector' },
+  { moduleId: 'filter_landing_pages', packageName: '@endora-commerce/mod-filter-landing-pages' },
   { moduleId: 'forms', packageName: '@endora-commerce/mod-forms' },
   { moduleId: 'google_analytics', packageName: '@endora-commerce/mod-google-analytics' },
   { moduleId: 'google_tag_manager', packageName: '@endora-commerce/mod-google-tag-manager' },
