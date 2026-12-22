@@ -142,7 +142,11 @@ export const CANONICAL_LISTING_STATE_VECTORS: readonly {
   { state: { numbered: false, limit: 24 }, expected: false },
 ];
 
-/** `listingPageLinks(current, total)` must answer `expected` (spec.md US2, FR-030). */
+/**
+ * `listingPageLinks(current, total)` must answer `expected` (spec.md US2, FR-030). A `current`
+ * beyond `total` — a count read before the listing grew — reads `total` as `current`, so the
+ * current page is the last one.
+ */
 export const LISTING_PAGE_LINK_VECTORS: readonly {
   readonly current: number;
   readonly total: number;
@@ -158,4 +162,9 @@ export const LISTING_PAGE_LINK_VECTORS: readonly {
   { current: 3, total: 5, expected: [1, 2, 4, 5] },
   { current: 1, total: 125, expected: [2, 3, 11, 101, 125] },
   { current: 12345, total: 25000, expected: [1, 2345, 11345, 12245, 12335, 12343, 12344, 12346, 12347, 12355, 12445, 13345, 22345, 25000] },
+  // A stale count: the current page is beyond the total, and is read as the last page.
+  { current: 7, total: 5, expected: [1, 5, 6] },
+  { current: 2, total: 1, expected: [1] },
+  { current: 3, total: 0, expected: [1, 2] },
+  { current: 30, total: 12, expected: [1, 20, 28, 29] },
 ];
