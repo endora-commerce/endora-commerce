@@ -1026,7 +1026,25 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogCategoryReadPort>(
     'catalogCategoryReadPort',
     ctx
-      .asFunction(({ emFactory }: CatalogCradle) => new CatalogCategoryReadService(emFactory, extensionReads()))
+      .asFunction(
+        ({ emFactory }: CatalogCradle) =>
+          new CatalogCategoryReadService(emFactory, extensionReads(), {
+            // Feature 218 — `reachableStorefrontPaths` reads the channel's languages and the
+            // category membership through the kernel's ports, resolved per call.
+            channel: async (channelId) => {
+              const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(channelId);
+              return channel === null
+                ? null
+                : { id: channel.id, languages: channel.languages, defaultLanguage: channel.defaultLanguage };
+            },
+            membersOf: (channelId, categoryIds) =>
+              lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').filterEntityIdsAvailableInChannel(
+                channelId,
+                'category',
+                categoryIds,
+              ),
+          }),
+      )
       .singleton(),
   );
 
