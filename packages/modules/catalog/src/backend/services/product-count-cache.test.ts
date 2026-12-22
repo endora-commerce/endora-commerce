@@ -238,3 +238,39 @@ describe('ProductCountCache.totalItems', () => {
     expect(await cache.totalItems(LISTING, ANON, async () => 2)).toBe(2);
   });
 });
+
+describe('ProductCountCache.knownTotalItems — the cache only, never a count (FR-043)', () => {
+  it("answers the count cached for the caller's audience", async () => {
+    const redis = fakeRedis();
+    const { cache } = cacheWith(redis);
+    await cache.totalItems(LISTING, ANON, async () => 48);
+    expect(await cache.knownTotalItems(LISTING, ANON)).toBe(48);
+    expect(await cache.knownTotalItems(LISTING, SIGNED_IN)).toBeUndefined();
+  });
+
+  it('answers nothing for no cached count, a remembered unknown, or a failing Redis', async () => {
+    const redis = fakeRedis();
+    const { cache } = cacheWith(redis);
+    expect(await cache.knownTotalItems(LISTING, ANON)).toBeUndefined();
+    await cache.totalItems(LISTING, ANON, async () => 'timeout');
+    expect(await cache.knownTotalItems(LISTING, ANON)).toBeUndefined();
+    expect(await cacheWith(fakeRedis({ failing: true })).cache.knownTotalItems(LISTING, ANON)).toBeUndefined();
+    expect(await cacheWith(undefined).cache.knownTotalItems(LISTING, ANON)).toBeUndefined();
+  });
+
+  it("reads an organisation's audience from the cached allow-listed set only", async () => {
+    const redis = fakeRedis();
+    const { cache, allowListedReads } = cacheWith(redis);
+    redis.store.set(ProductCountCache.keyFor(LISTING, `org:${ORG_ON_LIST}`), '30');
+    redis.store.set(ProductCountCache.keyFor(LISTING, 'auth'), '20');
+
+    // The set is not cached yet: the audience is unknown, so nothing is answered and nothing is read.
+    expect(await cache.knownTotalItems(LISTING, ON_LIST)).toBeUndefined();
+    expect(allowListedReads).not.toHaveBeenCalled();
+
+    redis.store.set(`${ALLOW_LISTED_ORGANIZATIONS_KEY_PREFIX}${CHANNEL}`, JSON.stringify([ORG_ON_LIST]));
+    expect(await cache.knownTotalItems(LISTING, ON_LIST)).toBe(30);
+    expect(await cache.knownTotalItems(LISTING, OFF_LIST)).toBe(20);
+    expect(allowListedReads).not.toHaveBeenCalled();
+  });
+});

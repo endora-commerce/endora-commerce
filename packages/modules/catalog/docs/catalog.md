@@ -24,7 +24,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel |
+| `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel; `?page=` reads one numbered page of the default ordering — see [Numbered pages](#numbered-pages) |
 | `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)) |
 | `GET /api/v1/catalog/categories` | storefront | Nested category tree |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
@@ -135,6 +135,73 @@ tracked separately:
   base attribute values, while the counts apply the selection to the values effective in the Sales
   Channel. A product whose filterable attribute is overridden for the channel can therefore be
   counted under a value the listing does not return it for, and the other way round.
+
+### Numbered pages {#numbered-pages}
+
+`GET /api/v1/catalog/products` pages with a `cursor`: each answer names the cursor of the next
+page. A storefront that shows page numbers asks for a page by its number instead, with `?page=N`.
+The answer is page N of the listing in its default ordering, newest first, with `limit` products a
+page.
+
+| Parameter | Rule |
+| --- | --- |
+| `page` | An integer from 1 to 25 000. Absent, the listing answers exactly as it did before |
+| `limit` with `page` | From 1 to 96. Absent, 50. Without `page`, `limit` still accepts up to 200 |
+
+`filter[category]` and `filter[attr.<key>]` narrow a numbered page as they narrow the listing. The
+answer is the listing's own, plus `pageInfo`:
+
+```jsonc
+{
+  "data": [ /* the page's products */ ],
+  "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
+  "capabilities": { "priceOrdering": true },
+  "pageInfo": { "page": 3, "pageSize": 24 }
+}
+```
+
+- `hasMore` says whether a product follows the page, and `cursor` continues after its last
+  product, so a client can go on with cursor pages from there.
+- **Past the last page** the answer is `200` with no product, `hasMore: false` and no cursor.
+- `pageInfo` holds no total. The number of pages comes from the [product count](#product-count).
+- **Refusals.** Each is `400 VALIDATION_FAILED`, with `details: [{ path, issue }]`:
+
+| Request | `path` | `issue` |
+| --- | --- | --- |
+| `page` that is not an integer, is below 1 or above 25 000, is empty or is repeated | `page` | `must be an integer between 1 and 25000` |
+| `page` with `cursor`, `q`, `ids` or `changedSince` | `page` | `cannot be combined with <name>` |
+| `page` with a `sort` other than `relevance` or `-createdAt`, or with `minPrice` or `maxPrice` | `page` | `is available with the default ordering only` |
+| `page` with a `limit` above 96 | `limit` | `must be at most 96 with page` |
+
+A page is read from PostgreSQL whatever `CATALOG_SEARCH_BACKEND` says, so the answer carries
+`x-search-backend: postgres`. Its statement runs under a 5-second time limit. A page that reaches it
+fails with the ordinary server error, as any failed listing read does. When the
+[product count](#product-count) for the caller is cached and page N starts at least one full page
+beyond it, the answer is the empty past-the-end answer, given without reading products. A page that
+starts nearer is read, so a listing that has just grown answers its new last page. When no count is
+cached, the page is read as any other, and it never waits for a count. Like every public read, a
+numbered page is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`). The read
+relies on its own bounds: the largest page number, the largest page size, the time limit and the
+cached count.
+
+**Page drift.** Pages are cut by position when they are read. A product added or removed between
+two reads moves every later product by one position. Across a visitor's reads of page N and page
+N + 1, one product can then appear twice or not at all. In a newest-first listing every new
+product moves the others down. Each page is correct at the moment it is read.
+
+**What page N tells search engines.** The reference storefront numbers a category page, a landing
+page and `/catalog` when no filter, text query, price bound or other ordering applies, and links
+them at `?page=N`. Page N from 2 on is its own canonical address, at the default page size of 24,
+with no language alternates, and its title and description end with " – page N". At another page
+size its canonical address is the listing without `page`. Page 1 has no `page` in its address, and
+no sitemap lists an address with `page`.
+
+**For engineers.** `CatalogQueryService.listProducts` reads a numbered page with the statement of
+the default listing, `offset (N − 1) × limit` and `limit + 1` rows. Because that statement stops at
+a limit, the availability condition is used in its row-by-row form. The route checks the
+combinations with `productListPageRefusals` from `@endora-commerce/contracts`, using the `limit`
+the request asked for before the cap of 200. It reads the cached count with
+`ProductCountCache.knownTotalItems`, which never computes one.
 
 ### Product count {#product-count}
 

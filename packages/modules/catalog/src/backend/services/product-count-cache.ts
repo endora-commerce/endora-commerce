@@ -86,11 +86,7 @@ export class ProductCountCache {
 
   /** The audience a count is kept under (FR-013); reads the channel's allow-listed set when needed. */
   async audienceOf(channelId: string, audience: ProductAudience): Promise<string> {
-    if (audience.organizationId !== null) {
-      const named = await this.#allowListed(channelId);
-      if (named.includes(audience.organizationId)) return `org:${audience.organizationId}`;
-    }
-    return audience.authenticated ? 'auth' : 'anon';
+    return audienceKey(audience, audience.organizationId === null ? [] : await this.#allowListed(channelId));
   }
 
   /**
@@ -117,6 +113,23 @@ export class ProductCountCache {
       }
       return outcome === 'timeout' ? null : outcome;
     });
+  }
+
+  /**
+   * FR-043 — the listing's count for this audience **as the cache holds it**, never computed:
+   * `undefined` when no count is cached, when the one cached is the remembered "unknown", when Redis
+   * is absent or failing, and for an organisation's buyer while the channel's allow-listed set is not
+   * cached (the audience is then not known without a read).
+   */
+  async knownTotalItems(listing: ProductCountListing, audience: ProductAudience): Promise<number | undefined> {
+    let named: readonly string[] | null = [];
+    if (audience.organizationId !== null) {
+      const raw = await this.#readRaw(`${ALLOW_LISTED_ORGANIZATIONS_KEY_PREFIX}${listing.channelId}`);
+      named = raw.status === 'hit' ? parseOrganizationIds(raw.value) : null;
+    }
+    if (named === null) return undefined;
+    const cached = await this.#read(ProductCountCache.keyFor(listing, audienceKey(audience, named)));
+    return cached.status === 'hit' && cached.value !== null ? cached.value : undefined;
   }
 
   async #allowListed(channelId: string): Promise<readonly string[]> {
@@ -198,6 +211,12 @@ export async function readAllowListedOrganizationIds(em: EntityManager, channelI
     [channelId],
   );
   return rows.map((r) => r.organization_id);
+}
+
+/** `org:<id>` for an organisation `named` holds, else `auth` for a signed-in caller, else `anon`. */
+function audienceKey(audience: ProductAudience, named: readonly string[]): string {
+  if (audience.organizationId !== null && named.includes(audience.organizationId)) return `org:${audience.organizationId}`;
+  return audience.authenticated ? 'auth' : 'anon';
 }
 
 function parseOrganizationIds(raw: string): string[] | null {

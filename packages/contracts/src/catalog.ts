@@ -1862,9 +1862,17 @@ export const productListPageSchema = z.coerce
   .min(1, { error: PRODUCT_LIST_PAGE_RANGE_ISSUE })
   .max(PRODUCT_LIST_MAX_PAGE, { error: PRODUCT_LIST_PAGE_RANGE_ISSUE });
 
+/**
+ * The parameter a refusal of a `page` request names ({@link ProductListPageRefusal}): `page`, or
+ * `limit` for a page size above {@link PRODUCT_LIST_PAGE_MAX_LIMIT}.
+ *
+ * @extensible unknown values: report the refusal against the request as a whole.
+ */
+export type ProductListPageRefusalPath = 'page' | 'limit';
+
 /** One refusal of a `page` request: the parameter it names and the issue, as `VALIDATION_FAILED` details carry them. */
 export interface ProductListPageRefusal {
-  readonly path: 'page' | 'limit';
+  readonly path: ProductListPageRefusalPath;
   readonly issue: string;
 }
 

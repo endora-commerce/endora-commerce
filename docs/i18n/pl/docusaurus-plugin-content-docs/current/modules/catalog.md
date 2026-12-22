@@ -23,7 +23,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
-| `GET /api/v1/catalog/products` | storefront / klucz API | Lista, wyszukiwanie i filtrowanie produktów w aktywnym kanale sprzedaży |
+| `GET /api/v1/catalog/products` | storefront / klucz API | Lista, wyszukiwanie i filtrowanie produktów w aktywnym kanale sprzedaży; `?page=` odczytuje jedną numerowaną stronę w domyślnej kolejności — zob. [Numerowane strony](#numbered-pages) |
 | `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)) |
 | `GET /api/v1/catalog/categories` | storefront | Zagnieżdżone drzewo kategorii |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
@@ -138,6 +138,75 @@ osobnym zgłoszeniu:
   atrybutów produktu, a liczniki stosują wybór do wartości obowiązujących w kanale sprzedaży.
   Produkt, którego atrybut filtrowalny ma nadpisanie w kanale, może więc być policzony przy
   wartości, dla której lista go nie zwraca, i odwrotnie.
+
+### Numerowane strony {#numbered-pages}
+
+`GET /api/v1/catalog/products` stronicuje przez `cursor`: każda odpowiedź podaje kursor następnej
+strony. Storefront, który pokazuje numery stron, prosi zamiast tego o stronę po numerze, przez
+`?page=N`. Odpowiedź to strona N listy w jej domyślnej kolejności, od najnowszych, po `limit`
+produktów na stronę.
+
+| Parametr | Reguła |
+| --- | --- |
+| `page` | Liczba całkowita od 1 do 25 000. Bez niego lista odpowiada dokładnie tak jak wcześniej |
+| `limit` przy `page` | Od 1 do 96. Bez niego 50. Bez `page` `limit` nadal przyjmuje do 200 |
+
+`filter[category]` i `filter[attr.<key>]` zawężają numerowaną stronę tak, jak zawężają listę.
+Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
+
+```jsonc
+{
+  "data": [ /* produkty strony */ ],
+  "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
+  "capabilities": { "priceOrdering": true },
+  "pageInfo": { "page": 3, "pageSize": 24 }
+}
+```
+
+- `hasMore` mówi, czy po stronie jest jeszcze produkt, a `cursor` prowadzi dalej od jej ostatniego
+  produktu, więc klient może stamtąd kontynuować stronami kursora.
+- **Za ostatnią stroną** odpowiedź to `200` bez produktów, z `hasMore: false` i bez kursora.
+- `pageInfo` nie zawiera sumy. Liczba stron wynika z [liczby produktów](#product-count).
+- **Odmowy.** Każda to `400 VALIDATION_FAILED` z `details: [{ path, issue }]`:
+
+| Żądanie | `path` | `issue` |
+| --- | --- | --- |
+| `page`, które nie jest liczbą całkowitą, jest mniejsze niż 1 lub większe niż 25 000, jest puste albo powtórzone | `page` | `must be an integer between 1 and 25000` |
+| `page` razem z `cursor`, `q`, `ids` lub `changedSince` | `page` | `cannot be combined with <name>` |
+| `page` z `sort` innym niż `relevance` lub `-createdAt` albo z `minPrice` lub `maxPrice` | `page` | `is available with the default ordering only` |
+| `page` z `limit` większym niż 96 | `limit` | `must be at most 96 with page` |
+
+Strona jest odczytywana z PostgreSQL niezależnie od `CATALOG_SEARCH_BACKEND`, więc odpowiedź ma
+`x-search-backend: postgres`. Jej zapytanie ma limit czasu 5 sekund. Strona, która go osiągnie,
+kończy się zwykłym błędem serwera, jak każdy nieudany odczyt listy. Gdy
+[liczba produktów](#product-count) dla wywołującego jest w pamięci podręcznej, a strona N zaczyna się
+co najmniej jedną pełną stronę za nią, odpowiedzią jest pusta odpowiedź „za ostatnią stroną”,
+udzielona bez odczytu produktów. Strona, która zaczyna się bliżej, jest odczytywana, więc lista,
+która właśnie urosła, pokazuje swoją nową ostatnią stronę. Gdy liczby nie ma w pamięci podręcznej,
+strona jest odczytywana jak każda inna i nigdy nie czeka na liczbę. Jak każdy publiczny odczyt
+numerowana strona podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`). Odczyt
+opiera się na własnych ograniczeniach: największym numerze strony, największym rozmiarze strony,
+limicie czasu i zapamiętanej liczbie produktów.
+
+**Przesuwanie się stron.** Strony są wycinane według pozycji w chwili odczytu. Produkt dodany lub
+usunięty między dwoma odczytami przesuwa każdy późniejszy produkt o jedną pozycję. Przy odczytach
+strony N i strony N + 1 przez odwiedzającego jeden produkt może się wtedy pojawić dwa razy albo
+wcale. Na liście od najnowszych każdy nowy produkt przesuwa pozostałe w dół. Każda strona jest
+poprawna w chwili, w której jest odczytywana.
+
+**Co strona N mówi wyszukiwarkom.** Storefront referencyjny numeruje stronę kategorii, stronę
+docelową i `/catalog`, gdy nie działa żaden filtr, zapytanie tekstowe, przedział cen ani inna
+kolejność, i podaje do nich odnośniki pod `?page=N`. Strona N od 2 wzwyż jest swoim własnym adresem
+kanonicznym przy domyślnym rozmiarze strony 24, nie ma alternatyw językowych, a jej tytuł i opis
+kończą się „ – strona N”. Przy innym rozmiarze strony jej adresem kanonicznym jest lista bez `page`.
+Strona 1 nie ma `page` w adresie i żadna mapa witryny nie zawiera adresu z `page`.
+
+**Dla programistów.** `CatalogQueryService.listProducts` odczytuje numerowaną stronę zapytaniem
+domyślnej listy, z `offset (N − 1) × limit` i `limit + 1` wierszami. Ponieważ to zapytanie kończy
+się na limicie, warunek dostępności jest użyty w postaci filtra sprawdzanego wiersz po wierszu.
+Trasa sprawdza kombinacje przez `productListPageRefusals` z `@endora-commerce/contracts`, używając
+`limit`, o który prosiło żądanie, przed obcięciem do 200. Zapamiętaną liczbę czyta przez
+`ProductCountCache.knownTotalItems`, która nigdy jej nie liczy.
 
 ### Liczba produktów {#product-count}
 
