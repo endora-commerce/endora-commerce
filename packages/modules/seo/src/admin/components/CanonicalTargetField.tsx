@@ -8,7 +8,7 @@ import {
   canonicalFieldProblem,
   canonicalKindOf,
   canonicalProblemKey,
-  canonicalTargetIdOf,
+  pickerTargetId,
   type CanonicalKind,
 } from '../lib/directives.js';
 
@@ -17,8 +17,12 @@ export interface CanonicalTargetFieldProps {
   page: { readonly entityType: SeoEntityType; readonly entityId: string };
   /** The stored cell (`directives-api.md` §1); `null` = *Not set* (inherit). */
   value: string | null;
-  /** A complete cell, or `null` — also while an identity kind has no page chosen yet. */
-  onChange: (next: string | null) => void;
+  /**
+   * A complete cell; `null` = *Not set* (inherit); `undefined` = nothing chosen yet — an identity
+   * kind with no page picked, or an empty path — which the host must not take for *Not set*: it
+   * keeps what it had (220 PR-2).
+   */
+  onChange: (next: string | null | undefined) => void;
   /** `details.reason` of a `422 SEO_CANONICAL_INVALID` the last save was answered with. */
   refusal?: string;
   /**
@@ -48,12 +52,13 @@ export function CanonicalTargetField({ page, value, onChange, refusal, cmsPages,
     setKind(next);
     if (next === 'inherit') onChange(null);
     else if (next === 'self') onChange('self');
-    else if (next === 'path') onChange(pathText === '' ? null : pathText);
-    // An identity kind waits for its page; until then nothing is named.
-    else onChange(null);
+    else if (next === 'path') onChange(pathText === '' ? undefined : pathText);
+    // An identity kind waits for its page; until then nothing is chosen.
+    else onChange(undefined);
   };
-  const pick = (entityType: SeoEntityType) => (id: string | null) => onChange(id === null ? null : `${entityType}:${id}`);
-  const targetId = canonicalTargetIdOf(value);
+  const pick = (entityType: SeoEntityType) => (id: string | null) => onChange(id === null ? undefined : `${entityType}:${id}`);
+  // A picker shows the stored target only when it is of the picker's kind.
+  const targetId = pickerTargetId(value, kind);
 
   return (
     <div className="space-y-4">
@@ -77,7 +82,7 @@ export function CanonicalTargetField({ page, value, onChange, refusal, cmsPages,
             autoComplete="off"
             onChange={(event) => {
               setPathText(event.target.value);
-              onChange(event.target.value === '' ? null : event.target.value);
+              onChange(event.target.value === '' ? undefined : event.target.value);
             }}
           />
         </FormField>

@@ -124,7 +124,7 @@ describe('CanonicalTargetField', () => {
     cmsPages = true,
   }: {
     initial: string | null;
-    onChange: (v: string | null) => void;
+    onChange: (v: string | null | undefined) => void;
     refusal?: string;
     cmsPages?: boolean;
   }) {
@@ -136,7 +136,8 @@ describe('CanonicalTargetField', () => {
         cmsPages={cmsPages}
         {...(refusal !== undefined ? { refusal } : {})}
         onChange={(next) => {
-          setValue(next);
+          // `undefined` is "nothing chosen yet": the host keeps what it had.
+          if (next !== undefined) setValue(next);
           onChange(next);
         }}
       />
@@ -156,6 +157,23 @@ describe('CanonicalTargetField', () => {
     expect(onChange).toHaveBeenLastCalledWith('/en/c/drills');
     await userEvent.selectOptions(kind, tr('directives.canonical.kind.inherit'));
     expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('an identity kind with no page chosen, or an emptied path, is incomplete — never Not set (220 PR-2)', async () => {
+    const onChange = vi.fn();
+    withBundle(<Host initial={`product:${TARGET}`} onChange={onChange} />);
+    const kind = screen.getByLabelText(tr('directives.canonical.kind.label'));
+    await userEvent.selectOptions(kind, tr('directives.canonical.kind.category'));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(onChange).not.toHaveBeenCalledWith(null);
+    await userEvent.selectOptions(kind, tr('directives.canonical.kind.path'));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    const path = screen.getByLabelText(tr('directives.canonical.path.label'));
+    await userEvent.type(path, '/x');
+    expect(onChange).toHaveBeenLastCalledWith('/x');
+    await userEvent.clear(path);
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(onChange).not.toHaveBeenCalledWith(null);
   });
 
   it("shows a path's problem inline, tied to the input", async () => {
