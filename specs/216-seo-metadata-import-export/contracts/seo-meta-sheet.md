@@ -142,7 +142,8 @@ them).
 
 ## 7. Apply and its side effects
 
-One `seo_meta_override.import` Command over the accepted rows (`contracts/ports.md` §2); refused
+One `seo_meta_override.import` Command over **every** accepted row, those the first read found
+unchanged included, so the counts are those of the rows it locked (`contracts/ports.md` §2); refused
 rows and cells are skipped. Re-uploading the corrected refused rows alone is safe. After commit the
 Command announces every changed (`entityType`, `entityId`) pair through the signal that bug #2688
 gives the SEO editor's `seo_meta_override.upsert` / `.delete` (an event or a cache-tag

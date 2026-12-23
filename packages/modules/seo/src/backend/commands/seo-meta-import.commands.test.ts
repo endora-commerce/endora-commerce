@@ -29,7 +29,11 @@ function memory(options: { flushError?: Error } = {}) {
   const log: string[] = [];
   const of = (entity: unknown) => rows.get(entity) ?? rows.set(entity, new Set()).get(entity)!;
   const em = {
-    execute: async (sql: string) => void log.push(sql.includes('advisory') ? 'lock' : 'purge'),
+    execute: async (sql: string) => {
+      if (sql.includes('clock_timestamp')) return [{ now: new Date() }];
+      log.push(sql.includes('advisory') ? 'lock' : 'purge');
+      return [];
+    },
     find: async (entity: unknown, where: Record<string, unknown>) =>
       [...of(entity)].filter((row) => {
         const r = row as Record<string, unknown>;
@@ -56,7 +60,7 @@ const override = (entityId: string, values: Partial<SeoMetaOverride>) =>
   Object.assign(new SeoMetaOverride(), { entityType: 'category', entityId, locale: 'pl-PL', ...values });
 const write = (entityId: string, values: Record<string, string | null>): SeoMetaSheetWrite => ({ entityType: 'category', entityId, locale: 'pl-PL', values });
 const importOf = (writes: readonly SeoMetaSheetWrite[], announcers: ImportSeoMetaOverridesInput['announcers']) =>
-  makeImportSeoMetaOverridesCommand({ importId: IMPORT, fileName: null, writes, unchanged: 0, refused: 0, announcers });
+  makeImportSeoMetaOverridesCommand({ importId: IMPORT, fileName: null, writes, refused: 0, announcers });
 
 describe('what an import and its undo hand to the announcers', () => {
   it('every changed override once, after the writes, naming exactly the values that changed', async () => {
