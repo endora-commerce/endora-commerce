@@ -283,6 +283,46 @@ describe('the SEO metadata sheet import (T092)', () => {
     expect(address.searchParams.get('fileName')).toBe('é'.repeat(255));
   });
 
+  /** The `fileName` the check was sent with, or `null` when it was sent without one. */
+  const sentFileName = (): string | null =>
+    new URL(postSpy.mock.calls[0]![0] as string, 'http://admin.test').searchParams.get('fileName');
+
+  it('cuts a name of astral characters to 255 UTF-16 units without splitting a surrogate pair', async () => {
+    renderImport();
+    await userEvent.upload(
+      screen.getByLabelText(tr('seoMeta.checkFile')) as HTMLInputElement,
+      new File(['entity_type,language\n'], '😀'.repeat(200), { type: 'text/csv' }),
+    );
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    const sent = sentFileName()!;
+    // 127 emoji are 254 units; a 128th would make 256, and half of one is not a character.
+    expect(sent).toBe('😀'.repeat(127));
+    expect(sent.length).toBeLessThanOrEqual(255);
+    // No lone half of a surrogate pair.
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(sent)).toBe(false);
+  });
+
+  it('trims the name as the server does, and sends none when nothing is left', async () => {
+    renderImport();
+    await userEvent.upload(
+      screen.getByLabelText(tr('seoMeta.checkFile')) as HTMLInputElement,
+      new File(['entity_type,language\n'], `  ${'a'.repeat(260)}  `, { type: 'text/csv' }),
+    );
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    // Trimmed before it is measured: 255 of the name's own characters, no leading space.
+    expect(sentFileName()).toBe('a'.repeat(255));
+    cleanup();
+    postSpy.mockClear();
+    renderImport();
+    await userEvent.upload(
+      screen.getByLabelText(tr('seoMeta.checkFile')) as HTMLInputElement,
+      new File(['entity_type,language\n'], '   ', { type: 'text/csv' }),
+    );
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect(sentFileName()).toBeNull();
+    expect(postSpy.mock.calls[0]![0]).toContain('dryRun=true');
+  });
+
   it('words a refused header by its columns (unknown, missing, named twice)', async () => {
     postSpy.mockRejectedValue(
       new ApiError(400, {

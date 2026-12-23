@@ -661,7 +661,7 @@ deleted since is already as it was before, and counts as restored.
 An override changed by somebody after the import — edited in the SEO editor, deleted, changed by a
 later import or, for one the import removed, created again for the same page and language — is
 **left as it is** and listed as a conflict: its page (the link, named by the page's key in the sheet
-when the undo reports it, opens the SEO editor on it and moves to the editor), its language and why (*Changed since the import*, *Deleted since the import*). At most 1 000 conflicts
+while the page exists and by its type and id once it is deleted, opens the SEO editor on it and moves to the editor), its language and why (*Changed since the import*, *Deleted since the import*). At most 1 000 conflicts
 are listed; the rest are counted. The rest of the import is undone.
 
 The undo is one entry in the audit log, `seo_meta_override.import.revert`, naming the import and

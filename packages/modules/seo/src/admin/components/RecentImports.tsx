@@ -388,13 +388,6 @@ export function RecentImports(): ReactNode {
   );
 }
 
-/**
- * A conflict as the screen reads it: the sheet's `key` (the category's URL key, the CMS page's own
- * slug) is optional — the backend adds it (coordinator, round 2) — and the type and id stand in
- * without it.
- */
-type ConflictRow = SeoMetaImportRevertResult['conflicts'][number] & { readonly key?: string };
-
 /** The overrides an undo left as they are, each opening the SEO editor on its page. */
 function Conflicts({ result }: { readonly result: SeoMetaImportRevertResult }): ReactNode {
   const t = useTranslation('seo');
@@ -403,7 +396,7 @@ function Conflicts({ result }: { readonly result: SeoMetaImportRevertResult }): 
     <Alert variant="warning">
       <AlertDescription className="space-y-2">
         <ul aria-label={t('recentImports.conflicts.label')} className="space-y-1">
-          {(result.conflicts as readonly ConflictRow[]).map((conflict) => (
+          {result.conflicts.map((conflict) => (
             <li
               key={`${conflict.entityType}:${conflict.entityId}:${conflict.language}`}
               className="flex flex-wrap items-baseline gap-x-2"
@@ -412,7 +405,8 @@ function Conflicts({ result }: { readonly result: SeoMetaImportRevertResult }): 
                 to={`/seo?entityType=${encodeURIComponent(conflict.entityType)}&entityId=${encodeURIComponent(conflict.entityId)}`}
                 className="text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {conflict.key !== undefined ? (
+                {/* The sheet's key names the page; `null` once the page is gone, so its type and id do. */}
+                {conflict.key ? (
                   <span className="font-mono text-xs">{conflict.key}</span>
                 ) : (
                   <>

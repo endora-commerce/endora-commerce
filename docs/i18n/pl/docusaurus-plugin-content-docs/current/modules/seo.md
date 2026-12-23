@@ -679,7 +679,8 @@ później usunął, jest już w stanie sprzed importu i liczy się jako przywró
 Nadpisanie zmienione przez kogoś po imporcie — edytowane w edytorze SEO, usunięte, zmienione przez
 późniejszy import albo, w przypadku nadpisania usuniętego przez import, utworzone ponownie dla tej
 samej strony i języka — **pozostaje bez zmian** i trafia na listę konfliktów: jego strona (odnośnik,
-nazwany kluczem strony z arkusza, gdy cofnięcie go podaje, otwiera na niej edytor SEO i przenosi do
+nazwany kluczem strony z arkusza, dopóki strona istnieje, a po jej usunięciu typem i
+identyfikatorem, otwiera na niej edytor SEO i przenosi do
 edytora), język i powód (*Zmienione po imporcie*, *Usunięte po imporcie*). Lista
 obejmuje najwyżej 1 000 konfliktów; pozostałe są liczone. Reszta importu zostaje cofnięta.
 
