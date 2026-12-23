@@ -72,7 +72,7 @@ describe('seo_meta_override.import.revert', () => {
     expect(await revert(importId!)).toEqual({
       reverted: 1,
       conflictCount: 1,
-      conflicts: [{ entityType: 'category', entityId: changed, language: 'pl-PL', reason: 'changed_since_operation' }],
+      conflicts: [{ entityType: 'category', entityId: changed, key: `sheet-${changed}`, language: 'pl-PL', reason: 'changed_since_operation' }],
       undoStatus: 'partially_reverted',
     });
     expect(await f.overridesOf(changed)).toMatchObject([{ title: 'New', og_image_url: '/later.png' }]);
@@ -120,7 +120,7 @@ describe('seo_meta_override.import.revert', () => {
     expect(await revert(importId!)).toEqual({
       reverted: 2,
       conflictCount: 1,
-      conflicts: [{ entityType: 'category', entityId: id, language: 'pl-PL', reason: 'changed_since_operation' }],
+      conflicts: [{ entityType: 'category', entityId: id, key: `sheet-${id}`, language: 'pl-PL', reason: 'changed_since_operation' }],
       undoStatus: 'partially_reverted',
     });
     expect(await f.overridesOf(id)).toMatchObject([{ id: again, locale: 'pl-pl' }]);

@@ -60,7 +60,7 @@ export interface StoredOverride {
 export interface SeoMetaImportServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
-  readonly categories: Pick<CatalogCategoryReadPort, 'listAll'>;
+  readonly categories: Pick<CatalogCategoryReadPort, 'listAll' | 'findByIds'>;
   readonly pages: Pick<CmsPageReadPort, 'findByIds' | 'listBySlugs'>;
   readonly channels: Pick<SalesChannelResolutionPort, 'listAll'>;
   readonly lookup: SeoPageExistenceLookup;
@@ -164,7 +164,20 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
   }
 
   async revertImport(importId: string): Promise<SeoMetaImportRevertResult> {
-    return this.#deps.commandBus.run(makeRevertSeoMetaImportCommand({ importId, announcers: this.#deps.announcers }));
+    const result = await this.#deps.commandBus.run(makeRevertSeoMetaImportCommand({ importId, announcers: this.#deps.announcers }));
+    const keys = await this.#keysOf(result.conflicts);
+    return { ...result, conflicts: result.conflicts.map((conflict) => ({ ...conflict, key: keys.get(conflict.entityId) ?? null })) };
+  }
+
+  /** The export's key of each page that still exists. */
+  async #keysOf(pages: ReadonlyArray<{ entityType: string; entityId: string }>): Promise<Map<string, string>> {
+    const idsOf = (entityType: SheetEntityType) => [...new Set(pages.flatMap((page) => (page.entityType === entityType ? [page.entityId] : [])))];
+    const [categoryIds, pageIds] = [idsOf('category'), idsOf('cms_page')];
+    const found = [
+      ...(categoryIds.length > 0 ? await this.#deps.categories.findByIds(categoryIds, { liveOnly: true }) : []),
+      ...(pageIds.length > 0 ? await this.#deps.pages.findByIds(pageIds) : []),
+    ];
+    return new Map(found.map(({ id, slug }) => [id, slug]));
   }
 
   /** Settles each row's page and language; a row that names none, or an address twice, is refused. */

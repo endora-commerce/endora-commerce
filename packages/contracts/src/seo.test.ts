@@ -789,7 +789,7 @@ describe('the SEO metadata sheet (spec 216, seo-meta-sheet.md §2, §2a)', () =>
     expect(seoMetaImportListResponseSchema.parse({ data: [listed] })).toEqual({ data: [listed] });
     const undo = {
       reverted: 1, conflictCount: 1, undoStatus: 'partially_reverted',
-      conflicts: [{ entityType: 'category', entityId: id, language: 'pl-PL', reason: 'changed_since_operation' }],
+      conflicts: [{ entityType: 'category', entityId: id, key: 'drills', language: 'pl-PL', reason: 'changed_since_operation' }],
     };
     expect(seoMetaImportRevertResponseSchema.parse({ data: undo })).toEqual({ data: undo });
   });
