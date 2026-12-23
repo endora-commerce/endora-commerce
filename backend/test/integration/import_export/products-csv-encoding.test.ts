@@ -124,6 +124,25 @@ describe('174 — products CSV import, the shared encoding cases [integration]',
     }
   });
 
+  // Issue #3006 — the file as Excel on a Polish Windows saves "CSV UTF-8": a byte order mark, `;`
+  // between the cells, CRLF, and a bare comma inside a cell. It lands as the comma file would.
+  it('imports a semicolon-separated "CSV UTF-8" file with a byte order mark', async () => {
+    const product = await seededProduct({ level: 'G', field: 'name' } as ScopedWriteCase);
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/import/products?profileId=${profileId}`,
+      ...ADMIN,
+      headers: { 'content-type': 'text/csv' },
+      payload: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(`sku;name\r\n${product.sku};Wiertarka udarowa, 18 V\r\n`, 'utf8')]),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const report = (res.json() as { data: { errors: unknown[]; fieldErrors?: unknown[] } }).data;
+    expect(report.errors).toEqual([]);
+    expect(report.fieldErrors ?? []).toEqual([]);
+    const view = (await read(product.id, {})).fields.name;
+    expect(view.ownValue ?? view.value).toBe('Wiertarka udarowa, 18 V');
+  });
+
   const valueCases = csvCases.filter((c) => !FIELDS.has(c.field));
   const refusals = valueCases.filter((c) => typeof c.expect === 'string' && c.expect !== 'no_change');
 
