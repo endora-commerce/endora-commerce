@@ -233,7 +233,7 @@ describe('what a row does', () => {
 
   it('refuses a bad cell on its own and applies the row’s others', async () => {
     const report = await world().dry([
-      row({ cells: { title: set('x'.repeat(161)), description: set('Good'), ogImageUrl: set('javascript:alert(1)'), ogTitle: { op: 'empty' }, ogDescription: set('') } }),
+      row({ cells: { title: set('x'.repeat(161)), description: set('Good'), ogImageUrl: set('javascript:alert(1)'), ogTitle: { op: 'empty' } as never, ogDescription: set('') } }),
       row({ key: 'łódź', cells: { ogImageUrl: set('https://user:pass@img.test/a.png') } }),
     ]);
     expect(report.fieldErrors).toEqual([

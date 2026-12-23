@@ -174,7 +174,8 @@ export const manifest = defineModuleManifest({
       // The code that opens the screen, read-only at least (issue #2926); its meta editor's read.
       requiredPermission: 'catalog:read',
       entryApiRoute: '/api/v1/admin/seo/meta/:entityType/:entityId',
-      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines', 'noindex', 'canonical'],
+      // Spec 216 (FR-051): Recent imports and their undo live on this screen.
+      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines', 'noindex', 'canonical', 'seo import', 'seo export'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },

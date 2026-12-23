@@ -236,7 +236,8 @@ export const manifest = defineModuleManifest({
       requiredPermission: 'catalog:write',
       entryApiRoute: '/api/v1/admin/import-export/entities',
       // Feature 174 — the Import profiles section lives on this screen (no route of its own).
-      keywords: ['import', 'export', 'center', 'profile', 'mapping'],
+      // Spec 216 (FR-051) — the SEO metadata sheet is imported and exported here.
+      keywords: ['import', 'export', 'center', 'profile', 'mapping', 'seo import', 'seo export', 'meta'],
       keywordsKey: 'actions.openCenter.keywords',
       weight: 220,
     },

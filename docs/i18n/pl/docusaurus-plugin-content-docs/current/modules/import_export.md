@@ -155,8 +155,8 @@ nagłówku `X-Export-Omitted-Not-Visible`.
 
 `GET /api/v1/admin/export/seo-meta.csv` i `POST /api/v1/admin/import/seo-meta` przenoszą nadpisania SEO
 kategorii i stron CMS, po jednym wierszu na stronę i język. Produktów tu nie ma: ich metadane SEO są w
-pliku produktów ([Kolumny SEO](#kolumny-seo)). Dopóki ekran importu nie ma osobnych kroków dla tego
-pliku, przed zastosowaniem sprawdź go przez API z `?dryRun=true`.
+pliku produktów ([Kolumny SEO](#kolumny-seo)). Centrum importu i eksportu sprawdza i stosuje ten plik w
+dwóch krokach ([W panelu](#sheet-in-the-admin)); przez API wyślij go najpierw z `?dryRun=true`.
 
 | Kolumna | Import | Znaczenie |
 | --- | --- | --- |
@@ -251,12 +251,33 @@ są sprawdzane tak samo w sprawdzeniu bez zapisu i przy zapisie:
 | `canonical_protected_path` | Ścieżka jest zarezerwowana przez system. |
 | `canonical_too_long` | Ponad 2 048 znaków. |
 | `canonical_target_self` | Strona wskazuje siebie swoim id; użyj `self`. |
-| `canonical_target_missing` | Taka strona nie istnieje. |
+| `canonical_target_missing` | Taka strona nie istnieje albo produkt jest zarchiwizowany. |
 
 Ścieżka jest zapisywana tak, jak ją podano, i nigdy nie jest zamieniana na stronę, do której prowadzi; to,
 czy strona kanoniczna obowiązuje, pokazuje edytor SEO, a nie raport. Wyeksportowana komórka, której strona
-została od tego czasu usunięta, jest przy ponownym imporcie odrzucana z kodem `canonical_target_missing`.
+została od tego czasu usunięta albo której produkt zarchiwizowano, jest przy ponownym imporcie odrzucana z kodem `canonical_target_missing`.
 Zapisana wartość zostaje; aby ją zmienić, wpisz `INHERIT` albo inną stronę.
+
+### W panelu {#sheet-in-the-admin}
+
+Karta *Metadane SEO*, dostępna przy włączonym `seo` dla administratora z uprawnieniem
+`catalog:write`, importuje arkusz w dwóch krokach, tak jak import produktów.
+
+1. Wybierz **Sprawdź CSV** i wskaż plik. Ekran wysyła jego bajty bez zmian, z `?dryRun=true` i nazwą
+   pliku jako `fileName`; nic nie jest zapisywane. Odrzucony plik jest opisany z powodem: kolumny
+   nagłówka z nazwy albo, dla pliku, który nie jest w UTF-8, numer wiersza i wskazówka — zapisz go
+   jako „CSV UTF-8” i wgraj ponownie.
+2. Przeczytaj raport pod nagłówkiem z nazwą sprawdzonego pliku: nadpisania do utworzenia, zmiany i
+   usunięcia, te bez zmian oraz odrzucone wiersze; odrzucone wiersze z numerem i powodem; odrzucone
+   komórki; oraz ostrzeżenia.
+3. Wybierz **Zastosuj import**, aby wysłać ten sam plik naprawdę, albo **Porzuć sprawdzenie**.
+   Odrzucone wiersze i komórki są pomijane, więc późniejsze wgranie samych poprawionych odrzuconych
+   wierszy jest bezpieczne.
+
+Po zastosowaniu, które cokolwiek zmieniło, odnośnik *Cofnięcie jest dostępne na ekranie SEO*
+otwiera sekcję **Ostatnie importy** na ekranie SEO, gdzie cały import można cofnąć. Zastosowanie,
+które niczego nie zmieniło, mówi o tym i nie ma czego cofać. **Eksportuj CSV** pobiera arkusz jako
+jeden plik; nie ma wyboru kolumn.
 
 ## Import produktów
 
@@ -363,7 +384,9 @@ Akceptowany jest też plik, w którym komórki rozdziela średnik, przy imporcie
 zapisuje „CSV UTF-8 (rozdzielany przecinkami)” w Windows ustawionym na język polski i na inne języki,
 w których część dziesiętną oddziela przecinek. Rozstrzyga wiersz nagłówka: nagłówek ze średnikami
 i bez przecinka jest czytany jako rozdzielany średnikami, każdy inny jako rozdzielany przecinkami, jak
-dotąd. W pliku ze średnikami przecinek w komórce jest zwykłym tekstem i nie wymaga cudzysłowu. Numer
+dotąd. W pliku ze średnikami przecinek w komórce jest zwykłym tekstem i nie wymaga cudzysłowu, ale
+nazwa kolumny nie może go zawierać: wiersz nagłówka zostałby wtedy odczytany jako rozdzielany
+przecinkami, a plik odrzucony z powodu brakującej kolumny. Numer
 wiersza pliku, który nie jest w UTF-8, jest liczony według tego samego separatora. Eksport zawsze
 rozdziela komórki przecinkami.
 
