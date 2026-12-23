@@ -876,6 +876,16 @@ export const ERROR_CODES = {
    */
   CUSTOMER_AUTHENTICATION_UNAVAILABLE: 'CUSTOMER_AUTHENTICATION_UNAVAILABLE',
 
+  // The communication-consent register (`specs/215-product-reviews/`), owned by customer_accounts.
+  /** 409 — the consent text has changed since it was shown; show the current one and ask again. */
+  COMMUNICATION_CONSENT_TEXT_CHANGED: 'COMMUNICATION_CONSENT_TEXT_CHANGED',
+  /** 422 — no available module declares the purpose, so nobody can agree to it now. */
+  COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
+  /** 422 — a withdrawal link that cannot be used; one answer whatever is wrong with it. */
+  COMMUNICATION_CONSENT_LINK_INVALID: 'COMMUNICATION_CONSENT_LINK_INVALID',
+  /** 403 — a session an administrator opened on the customer's behalf: only the customer can agree. */
+  COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
+
   // Settings (feature 004)
   SETTING_NOT_REGISTERED: 'SETTING_NOT_REGISTERED',
   SETTING_OUT_OF_SCOPE_FOR_CHANNEL: 'SETTING_OUT_OF_SCOPE_FOR_CHANNEL',

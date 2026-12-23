@@ -10614,6 +10614,24 @@
         }
       }
     },
+    "/api/v1/communication-consents/withdraw": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/communication-consents/withdraw/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/comparisons/me": {
       "delete": {
         "responses": {
@@ -10835,6 +10853,24 @@
     },
     "/api/v1/me": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/me/communication-consents": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/me/communication-consents/{purposeCode}": {
+      "delete": {
         "responses": {
           "200": {
             "description": "OK"

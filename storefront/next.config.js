@@ -260,7 +260,9 @@ const nextConfig = {
       // page and the verification page carry a bearer token in their address. No referrer
       // leaves them and no crawler indexes them. After the catch-all, so these win; with and
       // without the channel's language prefix.
-      ...['/returns/track/:path*', '/:lang/returns/track/:path*', '/returns/guest/verify', '/:lang/returns/guest/verify'].map(
+      ...['/returns/track/:path*', '/:lang/returns/track/:path*', '/returns/guest/verify', '/:lang/returns/guest/verify',
+        // Spec 215 — the withdrawal link of an e-mail and the pages it leads to.
+        '/consent/withdraw/:path*', '/:lang/consent/withdraw/:path*'].map(
         (source) => ({
           source,
           headers: [

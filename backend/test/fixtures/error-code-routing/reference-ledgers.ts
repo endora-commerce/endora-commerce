@@ -727,6 +727,34 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'throttle counts in does not answer. The attempt is refused unchecked rather than left ' +
       'waiting or let through uncounted, and the one raise site is `customer_accounts`\' throttle.',
   },
+  COMMUNICATION_CONSENT_TEXT_CHANGED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`), which is ' +
+      '`customer_accounts`\' own: the refusal of a grant whose text is no longer the one the customer ' +
+      'was shown. The one raise site is the register\'s port, called by the module that asks for the consent.',
+  },
+  COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): no present module ' +
+      'declares the purpose, so its text cannot be read and nobody can agree to it. Raised by the ' +
+      'register\'s port.',
+  },
+  COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): an administrator ' +
+      'signed in as the customer cannot agree for them. Raised by the register\'s port, called by the ' +
+      'module that asks for the consent.',
+  },
+  COMMUNICATION_CONSENT_LINK_INVALID: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): the one answer ' +
+      'for a withdrawal link that cannot be used, whatever is wrong with it. Raised by the register\'s ' +
+      'two anonymous routes.',
+  },
   CRM_OPPORTUNITY_NOT_FOUND: {
     to: 'crm',
     reason:
