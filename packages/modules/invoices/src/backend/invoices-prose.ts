@@ -77,6 +77,24 @@ export const INVOICES_PROSE_EN = {
   'lines.complaintAgreed': '{rma} agreed {date}',
   'lines.complaintAgreedUnreferenced': 'agreed {date}',
   'lines.returnFeeReason': 'return-related fee',
+  // Issue #2787 (PR 3) — the debit note a return's damages are documented by.
+  'debitNote.heading': 'Debit note No. {number}',
+  'debitNote.line': 'Damages ({reason}), return {rma}: {product}',
+  'debitNote.lineUnreferenced': 'Damages ({reason}), return: {product}',
+  // What fills `{reason}` when the case has none left: erased with the customer's data.
+  'debitNote.reasonGeneric': 'return-related',
+  'debitNote.lineDeliveryRefused': 'Damages for not taking delivery, return {rma}: {product}',
+  'debitNote.lineDeliveryRefusedUnreferenced': 'Damages for not taking delivery, return: {product}',
+  'debitNote.references': 'Refers to: {references}',
+  'debitNote.reference.order': 'order {order}',
+  'debitNote.reference.return': 'return {rma}',
+  'debitNote.reference.invoice': 'invoice {invoice}',
+  'debitNote.reference.correction': 'correction {correction}',
+  'debitNote.setOff': 'Settled by set-off against the refund (return {rma} of {date})',
+  'debitNote.setOffUnreferenced': 'Settled by set-off against the refund (return of {date})',
+  'debitNote.column.amount': 'Amount',
+  'debitNote.footer':
+    'This document is not a VAT invoice. The amount is not subject to VAT (damages / contractual penalty \u2013 outside the scope of the VAT Act).',
 } as const;
 
 export type InvoicesProseKey = keyof typeof INVOICES_PROSE_EN;

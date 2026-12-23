@@ -28,6 +28,8 @@ export const PRODUCT_REVIEWS_SETTING_CODES = {
   LISTING_STARS: 'product_reviews.listing_stars',
   /** Platform-wide: the terms that hold a review for manual moderation (research R-6). */
   BLOCKED_TERMS: 'product_reviews.blocked_terms',
+  /** Platform-wide: whether operators are told of a review waiting for moderation (FR-025). */
+  NOTIFY_PENDING: 'product_reviews.notify_pending',
 } as const;
 
 export const PRODUCT_REVIEW_SUBMISSION_POLICIES = ['signed_in', 'verified_buyers'] as const;
@@ -227,7 +229,11 @@ export const productReviewEligibilitySchema = z
     existingReviewId: z.string().uuid().nullable(),
     /** Computed on a `verified_buyers` channel only; null elsewhere (review S13). */
     wouldBeVerified: z.boolean().nullable(),
-    defaultDisplayName: z.string(),
+    /**
+     * The name a review would be shown under ("First L."); null for an account without a name, which
+     * the storefront shows as *Anonymous customer* in the reader's language.
+     */
+    defaultDisplayName: z.string().nullable(),
     /** A signed-in shopper may report reviews on this page (User Story 5). */
     canReport: z.boolean(),
   })
@@ -240,7 +246,7 @@ export const productReviewCreateInputSchema = z
     rating: ratingSchema,
     title: titleSchema.optional(),
     body: reviewBodySchema.optional(),
-    /** Defaulted from the account ("First L.") when omitted. */
+    /** Defaulted from the account ("First L.") when omitted; none when the account has no name. */
     displayName: displayNameSchema.optional(),
   })
   .strict();
@@ -286,6 +292,234 @@ export const productReviewOwnPageSchema = z
   })
   .strict();
 export type ProductReviewOwnPage = z.infer<typeof productReviewOwnPageSchema>;
+
+// --- Admin API (contracts/admin-api.md; FR-020 – FR-028, FR-094) ---------------------------------
+//
+// Every body is `.strict()`. No request field and no reason code refers to the rating, except the
+// list's `rating` filter, which reads it and is refused on the pending queue (review S7).
+
+/** The permission codes the module's admin routes are gated by. */
+export const PRODUCT_REVIEWS_PERMISSIONS = {
+  /** The list, the detail and the summaries. */
+  READ: 'product_reviews:read',
+  /** Approve, reject, reply, redact, dismiss reports, delete. */
+  MODERATE: 'product_reviews:moderate',
+} as const;
+
+/** The most reviews one bulk request names (FR-022). */
+export const PRODUCT_REVIEW_BULK_MAX_IDS = 200;
+
+/** The list's orders. The pending queue refuses the two by rating (FR-020). */
+export const PRODUCT_REVIEW_ADMIN_SORTS = ['oldest', 'newest', 'rating_asc', 'rating_desc', 'reports_desc'] as const;
+export type ProductReviewAdminSort = (typeof PRODUCT_REVIEW_ADMIN_SORTS)[number];
+
+const queryBoolean = z.enum(['true', 'false']).transform((value) => value === 'true');
+const internalNoteSchema = z.string().trim().max(1000);
+
+export const productReviewAdminListQuerySchema = z
+  .object({
+    status: z.enum([...PRODUCT_REVIEW_STATUSES, 'all']).default('pending'),
+    salesChannelId: z.string().uuid().optional(),
+    language: z.string().min(1).max(16).optional(),
+    rating: z.coerce.number().int().min(1).max(5).optional(),
+    verified: queryBoolean.optional(),
+    /** Reviews with an open report. */
+    reported: queryBoolean.optional(),
+    verification: productReviewVerificationMarkerSchema.optional(),
+    source: productReviewSourceSchema.optional(),
+    productId: z.string().uuid().optional(),
+    customerAccountId: z.string().uuid().optional(),
+    redacted: queryBoolean.optional(),
+    /** Searched in title, body and display name. */
+    q: z.string().trim().min(2).max(200).optional(),
+    /** `oldest` on the pending queue, `newest` elsewhere, when omitted. */
+    sort: z.enum(PRODUCT_REVIEW_ADMIN_SORTS).optional(),
+    page: z.coerce.number().int().min(1).max(10_000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  })
+  .strict()
+  .superRefine((query, issues) => {
+    // The pending queue is worked oldest first, never by rating (FR-020, FR-094; review S7).
+    if (query.status !== 'pending') return;
+    if (query.rating !== undefined) {
+      issues.addIssue({ code: z.ZodIssueCode.custom, path: ['rating'], message: 'The pending queue cannot be filtered by rating.' });
+    }
+    if (query.sort === 'rating_asc' || query.sort === 'rating_desc') {
+      issues.addIssue({ code: z.ZodIssueCode.custom, path: ['sort'], message: 'The pending queue cannot be sorted by rating.' });
+    }
+  })
+  .transform((query) => ({ ...query, sort: query.sort ?? (query.status === 'pending' ? 'oldest' : 'newest') }));
+export type ProductReviewAdminListQuery = z.infer<typeof productReviewAdminListQuerySchema>;
+
+/** One review as an operator reads it: the public shape and the moderation facts. */
+export const productReviewAdminRowSchema = productReviewPublicSchema
+  .extend({
+    productId: z.string().uuid(),
+    /** The product's name at the review's channel and language; null when the product is gone. */
+    productName: z.string().nullable(),
+    productSku: z.string().nullable(),
+    salesChannelId: z.string().uuid(),
+    status: productReviewStatusSchema,
+    rejectionReason: productReviewRejectionReasonSchema.nullable(),
+    internalNote: z.string().nullable(),
+    source: productReviewSourceSchema,
+    verificationBasis: productReviewVerificationBasisSchema.nullable(),
+    /** The order that verified the purchase, for an operator who may open it. */
+    verifiedOrderId: z.string().uuid().nullable(),
+    verifiedCheckedAt: isoDateTimeSchema.nullable(),
+    redactedAt: isoDateTimeSchema.nullable(),
+    redactionReason: productReviewRedactionReasonSchema.nullable(),
+    externalSource: z.string().nullable(),
+    externalId: z.string().nullable(),
+    /** Null for an imported or an anonymised review. */
+    customerAccountId: z.string().uuid().nullable(),
+    customerName: z.string().nullable(),
+    openReportCount: z.number().int().nonnegative(),
+    moderatedByAdminUserId: z.string().uuid().nullable(),
+    statusChangedAt: isoDateTimeSchema,
+    updatedAt: isoDateTimeSchema,
+    version: z.number().int().min(1),
+  })
+  .strict();
+export type ProductReviewAdminRow = z.infer<typeof productReviewAdminRowSchema>;
+
+export const productReviewAdminListResponseSchema = z
+  .object({
+    reviews: z.array(productReviewAdminRowSchema),
+    page: z.number().int().min(1),
+    pageSize: z.number().int().min(1),
+    total: z.number().int().nonnegative(),
+    pageCount: z.number().int().nonnegative(),
+    /** The oldest review waiting for moderation among the filtered ones, whatever the page; null when none waits. */
+    oldestPendingAt: isoDateTimeSchema.nullable(),
+  })
+  .strict();
+export type ProductReviewAdminListResponse = z.infer<typeof productReviewAdminListResponseSchema>;
+
+/** The reports about a review, by reason. Who reported is not shown to operators (v1). */
+export const productReviewAdminReportSchema = z
+  .object({
+    id: z.string().uuid(),
+    reason: productReviewReportReasonSchema,
+    status: productReviewReportStatusSchema,
+    createdAt: isoDateTimeSchema,
+  })
+  .strict();
+
+export const productReviewAdminDetailSchema = productReviewAdminRowSchema
+  .extend({ reports: z.array(productReviewAdminReportSchema) })
+  .strict();
+export type ProductReviewAdminDetail = z.infer<typeof productReviewAdminDetailSchema>;
+
+const distributionSchema = z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int(), z.number().int()]);
+
+export const productReviewAdminSummariesQuerySchema = z.object({ productId: z.string().uuid() }).strict();
+
+/** Per writing channel, for the product's own reviews tab (FR-026, FR-028). */
+export const productReviewAdminSummariesResponseSchema = z
+  .object({
+    productId: z.string().uuid(),
+    channels: z.array(
+      z
+        .object({
+          salesChannelId: z.string().uuid(),
+          /** Approved reviews. */
+          reviewCount: z.number().int().nonnegative(),
+          averageRating: z.number().min(0).max(5).nullable(),
+          distribution: distributionSchema,
+          verifiedCount: z.number().int().nonnegative(),
+          pendingCount: z.number().int().nonnegative(),
+          /** The ratings of the rejected reviews, so a pattern of rejecting low ratings shows (FR-028). */
+          rejectedDistribution: distributionSchema,
+          oldestPendingAt: isoDateTimeSchema.nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type ProductReviewAdminSummariesResponse = z.infer<typeof productReviewAdminSummariesResponseSchema>;
+
+const expectedVersionSchema = z.number().int().min(1);
+
+export const productReviewApproveInputSchema = z.object({ expectedVersion: expectedVersionSchema }).strict();
+export type ProductReviewApproveInput = z.infer<typeof productReviewApproveInputSchema>;
+
+/** `other` without a note is refused by the Command (`422 PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`). */
+export const productReviewRejectInputSchema = z
+  .object({
+    expectedVersion: expectedVersionSchema,
+    reason: productReviewRejectionReasonSchema,
+    internalNote: internalNoteSchema.optional(),
+  })
+  .strict();
+export type ProductReviewRejectInput = z.infer<typeof productReviewRejectInputSchema>;
+
+/** Explicit ids only: there is no "everything matching the filter" (FR-022, FR-094). */
+export const productReviewBulkModerateInputSchema = z
+  .object({
+    action: z.enum(['approve', 'reject']),
+    ids: z
+      /** With the version read, so a review edited since is refused rather than decided unread. */
+      .array(z.object({ id: z.string().uuid(), expectedVersion: expectedVersionSchema }).strict())
+      .min(1)
+      .max(PRODUCT_REVIEW_BULK_MAX_IDS)
+      .refine((ids) => new Set(ids.map(({ id }) => id.toLowerCase())).size === ids.length, { message: 'Name each review once.' }),
+    reason: productReviewRejectionReasonSchema.optional(),
+    internalNote: internalNoteSchema.optional(),
+  })
+  .strict()
+  .refine((input) => input.action !== 'reject' || input.reason !== undefined, {
+    message: 'A rejection needs a reason.',
+    path: ['reason'],
+  });
+export type ProductReviewBulkModerateInput = z.infer<typeof productReviewBulkModerateInputSchema>;
+
+export const productReviewBulkModerateResponseSchema = z
+  .object({
+    succeeded: z.array(z.string().uuid()),
+    failed: z.array(z.object({ id: z.string().uuid(), code: z.string() }).strict()),
+  })
+  .strict();
+export type ProductReviewBulkModerateResponse = z.infer<typeof productReviewBulkModerateResponseSchema>;
+
+/** A replaced text: an empty one clears it. */
+const redactedText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((value) => (value === '' ? null : value));
+
+/**
+ * A redaction (FR-027): the texts replaced, why, and never the rating. Nothing of what is replaced is
+ * kept (research R-15).
+ */
+export const productReviewRedactInputSchema = z
+  .object({
+    expectedVersion: expectedVersionSchema,
+    reason: productReviewRedactionReasonSchema,
+    /** Required with `other`; kept on the review, never in the audit entry. */
+    internalNote: internalNoteSchema.optional(),
+    title: redactedText(120).optional(),
+    body: redactedText(5000).optional(),
+    displayName: redactedText(60)
+      .refine((value) => value === null || !value.includes('@'), { message: 'A display name cannot hold an e-mail address.' })
+      .optional(),
+  })
+  .strict()
+  .refine((input) => input.title !== undefined || input.body !== undefined || input.displayName !== undefined, {
+    message: 'Name at least one of title, body and displayName.',
+  })
+  .refine((input) => input.reason !== 'other' || (input.internalNote ?? '') !== '', {
+    message: 'A redaction for another reason needs a note.',
+    path: ['internalNote'],
+  });
+export type ProductReviewRedactInput = z.infer<typeof productReviewRedactInputSchema>;
+
+/** The shop's one public reply (FR-021). */
+export const productReviewReplyInputSchema = z.object({ body: z.string().trim().min(1).max(2000) }).strict();
+export type ProductReviewReplyInput = z.infer<typeof productReviewReplyInputSchema>;
 
 // --- Events (contracts/ports-and-events.md §4) ---------------------------------------------------
 

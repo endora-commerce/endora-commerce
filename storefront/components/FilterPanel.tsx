@@ -58,7 +58,7 @@ export function FilterPanel(props: {
       <div className="mb-[14px] flex items-center justify-between">
         <h3 className="text-[14px]">{t('catalog.filters')}</h3>
         {activeChips.length > 0 ? (
-          <LocalizedLink className="text-[12px] text-accent hover:text-accent-hover" href={clearAllHref}>
+          <LocalizedLink className="text-[12px] text-accent-text hover:text-accent-text-hover" href={clearAllHref}>
             {t('commerce.listing.clearFilters')}
           </LocalizedLink>
         ) : null}
@@ -120,7 +120,7 @@ export function FilterPanel(props: {
                   name="minPrice"
                   aria-label={t('catalog.price.min')}
                   defaultValue={props.selectedPriceRange?.min ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px]"
+                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
                 />
               </label>
               <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
@@ -133,7 +133,7 @@ export function FilterPanel(props: {
                   name="maxPrice"
                   aria-label={t('catalog.price.max')}
                   defaultValue={props.selectedPriceRange?.max ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px]"
+                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
                 />
               </label>
             </div>

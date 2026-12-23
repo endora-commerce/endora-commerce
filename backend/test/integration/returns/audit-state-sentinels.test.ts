@@ -15,6 +15,8 @@ import {
   RETURNS_CONFIGURATION_AUDIT_KEYS,
 } from '../../../../packages/modules/returns/src/backend/services/return-audit-state.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { setSellerSettings } from '../invoices/helpers.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { SMALL_PDF, allowOffPlatform, complaintReasonId, file, noOrderBody, upload } from './off-platform-fixtures.js';
 import { allowGuests, fileGuestCase, trackComment, trackUpload } from './guest-fixtures.js';
 import { makeMember, makeOrganization, orderPlacedBy, releaseMembers, submitCase, type ReturnsFixtureMember } from './organization-fixtures.js';
@@ -56,6 +58,7 @@ const EXPECTED_ACTIONS = [
   'return_case.tracking_link.reissue',
   'return_case.comment.add_by_guest',
   'return_case.merge_reassign',
+  'return_case.debit_note.record',
   // The platform-global workflow configuration.
   'return_case_clause.create',
   'return_case_clause.update',
@@ -98,11 +101,15 @@ const S = {
   guestFileName: 'S470-GUEST-FILE.pdf',
   mergeNote: 'S470-MERGE-NOTE',
   mergeFileName: 'S470-MERGE-FILE.pdf',
+  damagesReason: 'S470-REASON-DAMAGES',
+  feeReason: 'S470-REASON-FEE',
 } as const;
 /** The order line's price and the refund approved for it. */
 const LINE_AMOUNT = 4704.47;
 /** A return delivery method's cost: the configuration records it, a case's entry never does. */
 const RETURN_COST = 47047.47;
+/** Issue #2787 (PR 3) — what the operator withheld on a line: the case stores it, its entry never does. */
+const WITHHELD = 470470.47;
 
 type Entry = Pick<AuditLogEntry, 'action' | 'objectType' | 'objectId' | 'stateBefore' | 'stateAfter'>;
 
@@ -164,7 +171,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     undo.push(await allowOffPlatform(h));
     undo.push(await allowGuests(h));
     complaintReason = await complaintReasonId(h.em());
-    caseSentinels = [...Object.values(S), LINE_AMOUNT, RETURN_COST, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID];
+    caseSentinels = [...Object.values(S), LINE_AMOUNT, RETURN_COST, WITHHELD, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID];
   }, 5 * 60_000);
 
   afterAll(async () => {
@@ -265,6 +272,66 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     expect(of('return_case.attachment.add')[0]!.stateAfter).toEqual({ attachmentId: expect.any(String), type: 'other' });
     expect(of('return_shipment.create', shipmentId)[0]!.stateAfter).toEqual({ returnCaseId: caseId, direction: 'inbound' });
     expect(of('return.settled')[0]!.stateAfter).toMatchObject({ resolutionType: 'refund', currency: 'PLN' });
+  });
+
+  // Issue #2787 (PR 3) — the deduction a settlement stores: the entry names its
+  // kind by line, never the amount withheld or the operator's reason.
+  it('a return withholding damages and a fee — the kind by line, never the amount or the reason', async () => {
+    const lineAmount = (WITHHELD + 100).toFixed(2);
+    const { orderId, itemIds } = await seedReturnableOrder(h.em(), {
+      lines: [
+        { quantity: 1, name: S.product },
+        { quantity: 1, name: S.product },
+      ],
+    });
+    const em = h.em().fork();
+    for (const id of itemIds) await em.nativeUpdate(OrderItem, { id }, { unitPrice: lineAmount, lineTotal: lineAmount });
+    const orderTotal = (2 * (WITHHELD + 100)).toFixed(2);
+    await em.nativeUpdate(Order, { id: orderId }, { subtotal: orderTotal, total: orderTotal });
+    const reasonId = await anyReasonId(h.em());
+    const filed = await ok(
+      h.app.inject({
+        method: 'POST',
+        url: '/api/v1/returns',
+        cookies: CUSTOMER_COOKIE,
+        payload: { orderId, kind: 'return', lines: itemIds.map((orderItemId) => ({ orderItemId, quantity: 1, reasonId })) },
+      }),
+    );
+    const { id: caseId, items } = dataOf<{ id: string; items: Array<{ id: string; orderItemId: string }> }>(filed);
+    await ok(admin('POST', `/api/v1/admin/returns/${caseId}/authorize`));
+    await ok(admin('POST', `/api/v1/admin/returns/${caseId}/transition`, { to: 'received' }));
+    // Settled while `invoices` is off: the note is `unavailable`, and the operator
+    // issues it once `invoices` is back (`return_case.debit_note.record`). The
+    // note's seller is configured, so the note can be issued at all.
+    await setSellerSettings(h);
+    await withModuleOff('invoices', 'deactivated', async () => {
+      await ok(
+        admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
+          resolutionType: 'refund',
+          refundPaymentMethodId: randomUUID(),
+          createCorrectiveInvoice: false,
+          lines: [
+            { returnCaseItemId: items[0]!.id, approvedRefundAmount: 100, deductionKind: 'damages', deductionReason: S.damagesReason },
+            { returnCaseItemId: items[1]!.id, approvedRefundAmount: 100, deductionKind: 'fee', deductionReason: S.feeReason },
+          ],
+        }),
+      );
+    });
+    const issued = dataOf<{ outcome: string; id: string; number: string }>(await ok(admin('POST', `/api/v1/admin/returns/${caseId}/debit-note`)));
+    expect(issued.outcome).toBe('issued');
+
+    const entries = await entriesOf([caseId]);
+    expectCaseEntriesClean(entries, [lineAmount]);
+    const settled = only(entries, 'return.settled').stateAfter as { deductions: unknown[]; debitNote: unknown };
+    expect(settled.deductions).toHaveLength(2);
+    expect(settled.deductions).toEqual(
+      expect.arrayContaining([
+        { itemId: items[0]!.id, kind: 'damages' },
+        { itemId: items[1]!.id, kind: 'fee' },
+      ]),
+    );
+    expect(settled.debitNote).toBe('unavailable');
+    expect(only(entries, 'return_case.debit_note.record').stateAfter).toEqual({ debitNote: 'issued', debitNoteId: issued.id });
   });
 
   it('a case without a platform order — its contact, lines, comment and proof, settled outside with a note', async () => {
@@ -408,7 +475,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const entries = await entriesOf([member.id], { action: 'return_case.erase_personal_data' });
     expect(entries).toHaveLength(1);
     expectCaseEntriesClean(entries, [organizationId, member.id, member.email]);
-    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress'] });
+    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason'] });
   });
 
   it('an Organization merge — the cases and files moved, by id', async () => {

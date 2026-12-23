@@ -146,7 +146,7 @@ export function DecideJoinRequestDialog({
       {load.state === 'failed' ? (
         <div role="alert">
           <p className="m-0 text-bad">{t('account.joinRequests.approve.loadFailed')}</p>
-          <button type="button" className="btn btn--outline btn--sm min-h-11 mt-2" data-testid="placements-retry" onClick={(): void => void reload()}>
+          <button type="button" className="btn btn--outline btn--sm min-h-touch mt-2" data-testid="placements-retry" onClick={(): void => void reload()}>
             {t('account.joinRequests.approve.retry')}
           </button>
         </div>
@@ -169,7 +169,7 @@ export function DecideJoinRequestDialog({
               <select
                 id={`${fieldId}-placement`}
                 name="placementOrganizationId"
-                className="industria-select h-11"
+                className="industria-select h-touch"
                 aria-describedby={`${fieldId}-placement-help`}
                 value={placementId ?? ''}
                 onChange={(e): void => choose(e.target.value)}
@@ -197,7 +197,7 @@ export function DecideJoinRequestDialog({
               <select
                 id={`${fieldId}-role`}
                 name="organizationRoleId"
-                className="industria-select h-11"
+                className="industria-select h-touch"
                 value={roleId ?? ''}
                 onChange={(e): void => setRoleId(e.target.value)}
                 {...(several ? {} : { 'data-autofocus': '' })}

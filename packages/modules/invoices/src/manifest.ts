@@ -19,6 +19,8 @@ export const INVOICES_SETTING_CODES = {
   NUMBERING_INVOICE_PATTERN: 'invoices.numbering.invoice.pattern',
   NUMBERING_PROFORMA_PATTERN: 'invoices.numbering.proforma.pattern',
   NUMBERING_CORRECTION_PATTERN: 'invoices.numbering.correction.pattern',
+  /** Issue #2787 (PR 3) — the debit notes' series. */
+  NUMBERING_DEBIT_NOTE_PATTERN: 'invoices.numbering.debit_note.pattern',
   STOREFRONT_BASE_URL: 'invoices.storefront_base_url',
 } as const;
 
@@ -123,6 +125,18 @@ export const invoicesSettingsManifest = defineModuleSettingsManifest({
       valueType: 'string',
       defaultValue: 'KOR {seq}/{channel}/{YYYY}',
       previousDefaultValues: ['KOR {seq}/{YYYY}'],
+    },
+    {
+      // Issue #2787 (PR 3) — debit notes for damages withheld on returns are
+      // numbered in a series of their own. New, so it has no previous default;
+      // the system-default channel is pinned to `NK {seq}/{YYYY}` like the others.
+      code: INVOICES_SETTING_CODES.NUMBERING_DEBIT_NOTE_PATTERN,
+      name: 'Debit note numbering pattern',
+      description:
+        'Format for debit-note numbers (damages withheld on returns). Tokens: {seq}, {seq:N} (zero-padded), {channel} (the sales channel code), {YYYY}, {YY}, {MM}. The sequence resets yearly, per channel, while the number itself must be unique across the whole platform — so a pattern shared by two channels needs {channel} in it.',
+      groupCode: 'invoices',
+      valueType: 'string',
+      defaultValue: 'NK {seq}/{channel}/{YYYY}',
     },
     {
       code: INVOICES_SETTING_CODES.STOREFRONT_BASE_URL,
@@ -349,6 +363,9 @@ export const manifest = defineModuleManifest({
       tokens: ['delivery', 'payment_surcharge'],
     },
     { code: 'INVOICE_CORRECTION_EMPTY' },
+    // Issue #2787 (PR 3) — `debit-note-service.ts` refuses a debit note with
+    // no line or no amount. Its `details` carry `returnCaseId`, no token.
+    { code: 'DEBIT_NOTE_EMPTY' },
   ],
   actions: [
     {
@@ -361,6 +378,20 @@ export const manifest = defineModuleManifest({
       keywords: ['invoices', 'vat', 'billing'],
       keywordsKey: 'actions.openInvoices.keywords',
       weight: 240,
+    },
+    {
+      // Issue #2787 (PR 3) — the debit notes damages withheld on returns are
+      // documented by: a tab of Invoices, reached under ⌘K too.
+      id: 'open-debit-notes',
+      labelKey: 'actions.openDebitNotes.label',
+      descriptionKey: 'actions.openDebitNotes.description',
+      icon: 'FileText',
+      targetRoute: '/invoices/debit-notes',
+      entryApiRoute: '/api/v1/admin/debit-notes',
+      requiredPermission: 'invoices:read',
+      keywords: ['debit notes', 'damages'],
+      keywordsKey: 'actions.openDebitNotes.keywords',
+      weight: 238,
     },
   ],
   activation: { settingCode: 'invoices.enabled', default: true },

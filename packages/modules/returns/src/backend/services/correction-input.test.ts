@@ -189,4 +189,45 @@ describe('buildCorrectionInput (#2754)', () => {
     });
     expect(delivered).not.toHaveProperty('deliveryRefused');
   });
+  // Issue #2787 (PR 3) — the operator classifies what was withheld. A fee
+  // stays on the invoice and the line names it with the operator's reason; a
+  // line settled before 0.117.0 has none, and the invoices module says why.
+  // Damages are outside VAT: the line credits the goods in full and names no
+  // fee; the debit note documents the amount.
+  it('names the reason the operator gave for a fee, and none for a legacy line', () => {
+    const input = build({
+      rc: { id: 'case-10', kind: 'return', orderId: 'order-1', currency: 'PLN', rmaNumber: 'RMA-10' },
+      lines: [
+        { orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 8, discount: '0.00', withheld: '2.00', deductionKind: 'fee', deductionReason: 'Missing packaging' },
+        { orderItemId: 'B', productName: 'Washer', quantity: 1, amount: 4, discount: '0.00', withheld: '1.00' },
+      ],
+      total: 12,
+      deliveryRefund: '0.00',
+      surchargeRefund: '0.00',
+      agreedAt,
+      timeZone,
+    });
+    expect(input.lines[0]).toMatchObject({ amount: 8, fee: { amount: 2, reason: 'Missing packaging' } });
+    expect(input.lines[1]).toMatchObject({ amount: 4, fee: { amount: 1 } });
+    expect(input.lines[1]!.fee).not.toHaveProperty('reason');
+    expect(input.total).toBe(12);
+  });
+
+  it('credits a line withholding damages in full, names no fee, and counts the damages in the total', () => {
+    const input = build({
+      rc: { id: 'case-11', kind: 'return', orderId: 'order-1', currency: 'PLN', rmaNumber: 'RMA-11' },
+      lines: [
+        { orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 80, discount: '0.00', withheld: '20.00', deductionKind: 'damages', deductionReason: 'Scratched housing' },
+        { orderItemId: 'B', productName: 'Washer', quantity: 1, amount: 15, discount: '0.00', withheld: '5.00', deductionKind: 'fee', deductionReason: 'Opened' },
+      ],
+      total: 95,
+      deliveryRefund: '0.00',
+      surchargeRefund: '0.00',
+      agreedAt,
+      timeZone,
+    });
+    expect(input.lines[0]).toEqual({ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 100, basis: 'returned_goods' });
+    expect(input.lines[1]).toMatchObject({ amount: 15, fee: { amount: 5, reason: 'Opened' } });
+    expect(input.total).toBe(115);
+  });
 });

@@ -23,8 +23,8 @@ const PRODUCT = '00000000-0000-4000-8000-000000000101';
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 
 /**
- * Every route the module serves (contracts/storefront-api.md §1, §2). Path ids name nothing and the
- * write bodies are refused, so the "on" phases write nothing.
+ * Every route the module serves (contracts/storefront-api.md §1, §2; contracts/admin-api.md). Path ids
+ * name nothing and the write bodies are refused, so the "on" phases write nothing.
  */
 const PROBES = [
   { method: 'GET' as const, url: `/api/v1/product-reviews/products/${PRODUCT}`, headers: ON_RETAIL },
@@ -34,6 +34,18 @@ const PROBES = [
   { method: 'GET' as const, url: '/api/v1/me/product-reviews', headers: ON_RETAIL, cookies: CUSTOMER },
   { method: 'PATCH' as const, url: `/api/v1/me/product-reviews/${NOTHING}`, headers: ON_RETAIL, cookies: CUSTOMER, payload: {} },
   { method: 'DELETE' as const, url: `/api/v1/me/product-reviews/${NOTHING}`, headers: ON_RETAIL, cookies: CUSTOMER },
+  // contracts/admin-api.md — every admin route, as an administrator holding every code.
+  { method: 'GET' as const, url: '/api/v1/admin/product-reviews', cookies: ADMIN },
+  { method: 'GET' as const, url: `/api/v1/admin/product-reviews/summaries?productId=${PRODUCT}`, cookies: ADMIN },
+  { method: 'GET' as const, url: `/api/v1/admin/product-reviews/${NOTHING}`, cookies: ADMIN },
+  { method: 'POST' as const, url: `/api/v1/admin/product-reviews/${NOTHING}/approve`, cookies: ADMIN, payload: {} },
+  { method: 'POST' as const, url: `/api/v1/admin/product-reviews/${NOTHING}/reject`, cookies: ADMIN, payload: {} },
+  { method: 'PUT' as const, url: `/api/v1/admin/product-reviews/${NOTHING}/content`, cookies: ADMIN, payload: {} },
+  { method: 'POST' as const, url: '/api/v1/admin/product-reviews/bulk-moderate', cookies: ADMIN, payload: {} },
+  { method: 'PUT' as const, url: `/api/v1/admin/product-reviews/${NOTHING}/reply`, cookies: ADMIN, payload: {} },
+  { method: 'DELETE' as const, url: `/api/v1/admin/product-reviews/${NOTHING}/reply`, cookies: ADMIN },
+  { method: 'POST' as const, url: `/api/v1/admin/product-reviews/${NOTHING}/reports/dismiss`, cookies: ADMIN },
+  { method: 'DELETE' as const, url: `/api/v1/admin/product-reviews/${NOTHING}`, cookies: ADMIN },
 ];
 const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 const TABLES = [
@@ -46,7 +58,7 @@ const TABLES = [
 /**
  * `product_reviews` off-state — Constitution XVII item 6, `specs/215-product-reviews/` T028.
  *
- * Measured on every surface the module has: its storefront routes (T060), its presence, its
+ * Measured on every surface the module has: its storefront and admin routes (T060), its presence, its
  * subscriber, its maintenance run, its settings and its rows. That a missed erasure is caught up on
  * return is `erasure.test.ts`'s.
  */

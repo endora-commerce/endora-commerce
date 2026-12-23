@@ -248,7 +248,7 @@ export function OffPlatformForm({
                   <span className="min-w-0 truncate">
                     {value('contact.name', fullName)} · {value('contact.email', account?.email ?? '')}
                   </span>
-                  <span className="shrink-0 text-[13px] font-medium text-accent">{t('returns.elsewhere.editContact')}</span>
+                  <span className="shrink-0 text-[13px] font-medium text-accent-text">{t('returns.elsewhere.editContact')}</span>
                 </summary>
                 {contactFields}
               </details>

@@ -53,6 +53,8 @@ export * from './product-tax-rates.js';
 export * from './promotions.js';
 export * from './inventory.js';
 export * from './invoices.js';
+// Issue #2787 (PR 3) — the debit note a return's damages are documented by.
+export * from './debit-notes.js';
 export * from './payments.js';
 export * from './payment-methods.js';
 export * from './payment-return-url.js';

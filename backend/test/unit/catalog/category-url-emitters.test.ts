@@ -22,7 +22,10 @@ const EXCEPTIONS: Record<string, string> = {
   'storefront/components/Footer.tsx': 'demo links: Global keys',
 };
 
-const REPO = resolve(import.meta.dirname, '../../..');
+// The roots span the storefront and two packages, so the guard lives in the backend's unit
+// tests, which run in the checkout. A storefront scaffolded from the published packages carries
+// its own test directory but not the packages, so a copy there could not read them.
+const REPO = resolve(import.meta.dirname, '../../../..');
 const ROOTS = ['storefront/app', 'storefront/components', 'packages/cms-components/src/components', 'packages/page-builder-admin/src'];
 
 const COMPOSED = [

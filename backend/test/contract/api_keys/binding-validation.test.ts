@@ -24,7 +24,7 @@ const strictList = deepStrict(apiKeyListResponseSchema);
  * (contracts/api-key-binding.md §2).
  *
  *  B1 — any `orders:*` scope ⇒ binding REQUIRED
- *  B2 — binding present ⇒ `catalog:write` FORBIDDEN
+ *  B2 — binding present ⇒ `catalog:write` and `inventory:write` FORBIDDEN
  *  B3 — service account must be an active member of the bound org
  *  B4 — org + channel must exist
  *  B5 — expiresAt, when present, must be a future instant
@@ -155,6 +155,25 @@ describe('API key binding validation (062 / B1–B5)', () => {
     expect(body.error.details).toEqual(
       expect.arrayContaining([expect.objectContaining({ path: 'scopes' })]),
     );
+  });
+
+  it('B2 — binding with inventory:write → 422 VALIDATION_FAILED naming `scopes` (spec 219, FR-020)', async () => {
+    const res = await createKey({
+      name: 'B2 stock key',
+      scopes: ['inventory:write'],
+      binding: validBinding(),
+    });
+    expect(res.statusCode).toBe(422);
+    const body = res.json() as ErrorBody;
+    expect(body.error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    expect(body.error.details).toEqual([
+      { path: 'scopes', issue: 'inventory:write is not allowed on a bound key — stock synchronisation stays unbound-only.' },
+    ]);
+  });
+
+  it('an unbound key may hold inventory:write (spec 219, FR-020)', async () => {
+    const res = await createKey({ name: 'Stock sync key', scopes: ['inventory:write'] });
+    expect(res.statusCode, res.body).toBe(201);
   });
 
   it('B3 — service account from another organization → 422 naming binding.customerAccountId', async () => {
