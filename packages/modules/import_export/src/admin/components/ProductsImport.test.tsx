@@ -137,7 +137,7 @@ describe('ProductsImport — the SEO report additions', () => {
 
   it('words each SEO refusal code of the refused cells', async () => {
     await checkFile();
-    const table = screen.getByRole('table', { name: tr('report.fieldErrors.title') });
+    const table = screen.getByRole('table', { name: tr('products.fieldErrors.title.check') });
     for (const code of ['too_long', 'unsafe_url', 'inherit_at_global', 'not_supported']) {
       expect(within(table).getByText(tr(`fieldError.${code}`))).not.toBeNull();
       expect(within(table).queryByText(code)).toBeNull();
@@ -154,7 +154,7 @@ describe('ProductsImport — the SEO report additions', () => {
         tr('report.warning.seoDisplayLength', { column: 'seo:title@pl_retail/pl-PL', limit: 60, rows: 412, firstRows: '2, 7, 9' }, plBundle),
       ),
     ).not.toBeNull();
-    const table = screen.getByRole('table', { name: tr('report.fieldErrors.title', {}, plBundle) });
+    const table = screen.getByRole('table', { name: tr('products.fieldErrors.title.check', {}, plBundle) });
     for (const code of ['too_long', 'unsafe_url', 'inherit_at_global', 'not_supported']) {
       const sentence = tr(`fieldError.${code}`, {}, plBundle);
       expect(sentence).not.toBe(tr(`fieldError.${code}`));
@@ -168,6 +168,26 @@ describe('ProductsImport — the SEO report additions', () => {
     const sentence = tr('report.warning.seoColumnsIgnoredSeoOff', { columns: 'seo:title, seo:description@pl_b2b', cells: 1830 }, plBundle);
     expect(sentence).not.toBe(tr('report.warning.seoColumnsIgnoredSeoOff', { columns: 'seo:title, seo:description@pl_b2b', cells: 1830 }));
     expect(within(list).getByText(sentence)).not.toBeNull();
+  });
+
+  // A check saves nothing, so its refused cells are titled in the future tense; after Apply, in the
+  // past. The English title says neither, so it reads the same on both.
+  it('titles the refused cells in the future tense on a check and in the past tense after Apply, in Polish', async () => {
+    await checkFile('pl');
+    const checkTitle = tr('products.fieldErrors.title.check', {}, plBundle);
+    const appliedTitle = tr('products.fieldErrors.title.applied', {}, plBundle);
+    expect(checkTitle).not.toBe(appliedTitle);
+    expect(screen.getByRole('table', { name: checkTitle })).not.toBeNull();
+    expect(screen.queryByRole('table', { name: appliedTitle })).toBeNull();
+    postSpy.mockResolvedValue({ data: { ...REPORT, dryRun: false } });
+    await userEvent.setup().click(screen.getByRole('button', { name: tr('products.apply', {}, plBundle) }));
+    expect(await screen.findByRole('table', { name: appliedTitle })).not.toBeNull();
+    expect(screen.queryByRole('table', { name: checkTitle })).toBeNull();
+  });
+
+  it('keeps the English refused-cells title, which is true on a check and after Apply', () => {
+    expect(tr('products.fieldErrors.title.check')).toBe(tr('report.fieldErrors.title'));
+    expect(tr('products.fieldErrors.title.applied')).toBe(tr('report.fieldErrors.title'));
   });
 
   it('has no axe violations with the report shown', async () => {

@@ -501,7 +501,12 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         </Table>
       ) : null}
 
-      <RefusedCellsTable fieldErrors={fieldErrors} as="h4" />
+      {/* A check saves nothing, so its refused cells are titled in the future tense. */}
+      <RefusedCellsTable
+        fieldErrors={fieldErrors}
+        as="h4"
+        title={t(report.dryRun ? 'products.fieldErrors.title.check' : 'products.fieldErrors.title.applied')}
+      />
     </div>
   );
 }

@@ -681,7 +681,8 @@ późniejszy import albo, w przypadku nadpisania usuniętego przez import, utwor
 samej strony i języka — **pozostaje bez zmian** i trafia na listę konfliktów: jego strona (odnośnik,
 nazwany kluczem strony z arkusza, gdy cofnięcie go podaje, otwiera na niej edytor SEO i przenosi do
 edytora), język i powód (*Zmienione po imporcie*, *Usunięte po imporcie*). Lista
-obejmuje najwyżej 1 000 konfliktów; pozostałe są liczone. Reszta importu zostaje cofnięta.
+obejmuje najwyżej 1 000 konfliktów; pozostałe są liczone. Reszta importu zostaje cofnięta. Edytor
+otwiera się w języku konfliktu, a ponowne kliknięcie odnośnika znów przenosi do edytora.
 
 Cofnięcie to jeden wpis w dzienniku audytu, `seo_meta_override.import.revert`, wskazujący import i
 liczby, a każde nadpisanie, które zmienia, dociera do sklepu tak samo jak zapis w edytorze SEO.

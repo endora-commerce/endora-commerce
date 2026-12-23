@@ -405,7 +405,7 @@ function Conflicts({ result }: { readonly result: SeoMetaImportRevertResult }): 
               className="flex flex-wrap items-baseline gap-x-2"
             >
               <Link
-                to={`/seo?entityType=${encodeURIComponent(conflict.entityType)}&entityId=${encodeURIComponent(conflict.entityId)}`}
+                to={`/seo?entityType=${encodeURIComponent(conflict.entityType)}&entityId=${encodeURIComponent(conflict.entityId)}&language=${encodeURIComponent(conflict.language)}`}
                 className="text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {conflict.key !== undefined ? (

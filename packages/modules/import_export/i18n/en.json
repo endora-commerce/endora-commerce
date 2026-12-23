@@ -135,6 +135,8 @@
   "report.warning.genericColumn": "Column {column}: the import reported a warning ({kind}).",
   "report.warning.generic": "The import reported a warning ({kind}).",
   "report.fieldErrors.title": "Refused cells (the rest of each row applies)",
+  "products.fieldErrors.title.check": "Refused cells (the rest of each row applies)",
+  "products.fieldErrors.title.applied": "Refused cells (the rest of each row applies)",
   "report.fieldErrors.column": "Column",
   "report.rowErrors.title": "Rows that stopped the import",
   "report.warnings.title": "Warnings",
