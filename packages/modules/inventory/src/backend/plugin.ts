@@ -236,6 +236,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       commandBus: options.commandBus,
       catalogProducts: options.catalogProducts,
       orderReferences: options.orderReferences,
+      lowStockAlerts: lowStockAlertService,
       ...(options.eventBus ? { eventBus: options.eventBus } : {}),
     });
     if (options.requireApiKey) {
