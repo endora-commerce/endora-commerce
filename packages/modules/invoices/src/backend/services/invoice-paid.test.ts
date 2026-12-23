@@ -392,3 +392,59 @@ describe('invoicePaidPosition — the refunded mark and the deferred refunds (#2
     ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
   });
 });
+
+/**
+ * Issue #2787 (PR 3, ruling Q-2) — damages withheld on a return are settled by
+ * set-off against the refund and documented by a debit note, outside VAT: the
+ * buyer paid them toward the note, never toward the VAT documents. So what an
+ * invoice states paid leaves them out, as it leaves the refund out, and the
+ * invoice less its corrections is what was paid less what was refunded less
+ * the damages.
+ */
+describe('invoicePaidPosition — damages withheld are paid toward the debit note (#2787, Q-2)', () => {
+  it('leaves the damages of a settled return out of what an invoice states paid, and out of what was refunded', () => {
+    expect(invoicePaidPosition(input({ returnRefunds: [refund({ amount: '70.00', damages: '20.00' })] }))).toEqual({
+      paid: '10.00',
+      refunded: '70.00',
+      refundedInFull: false,
+    });
+  });
+
+  it('does so for a gateway order too, whatever payments recorded of the refund', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentKind: 'gateway',
+          payments: { captured: '100.00', refunded: '70.00' },
+          returnRefunds: [refund({ amount: '70.00', damages: '20.00' })],
+        }),
+      ),
+    ).toEqual({ paid: '10.00', refunded: '70.00', refundedInFull: false });
+  });
+
+  it('leaves both in the paid total of a VAT invoice whose correction follows it', () => {
+    expect(
+      invoicePaidPosition(
+        input({ returnRefunds: [refund({ amount: '70.00', damages: '20.00', awaitingCorrection: true })], excludeAwaitingCorrection: true }),
+      ),
+    ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
+  });
+
+  it('counts through the refunded mark only what the deferred refunds and their damages do not cover', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentStatus: 'refunded',
+          returnRefunds: [refund({ amount: '70.00', damages: '20.00', awaitingCorrection: true })],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '90.00', refunded: '10.00', refundedInFull: false });
+  });
+
+  it('counts no damages of a refund that failed', () => {
+    expect(
+      invoicePaidPosition(input({ returnRefunds: [refund({ amount: '70.00', damages: '20.00', settlementState: 'failed' })] })),
+    ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
+  });
+});

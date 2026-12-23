@@ -58,7 +58,7 @@ export function FilterPanel(props: {
       <div className="mb-[14px] flex items-center justify-between">
         <h3 className="text-[14px]">{t('catalog.filters')}</h3>
         {activeChips.length > 0 ? (
-          <LocalizedLink className="text-[12px] text-accent hover:text-accent-hover" href={clearAllHref}>
+          <LocalizedLink className="text-[12px] text-accent-text hover:text-accent-text-hover" href={clearAllHref}>
             {t('commerce.listing.clearFilters')}
           </LocalizedLink>
         ) : null}

@@ -21,6 +21,9 @@ import type { LedgerNumberingLookup } from './services/vendor-number-hold.js';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
+import { DebitNoteService } from './services/debit-note-service.js';
+import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
+import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
 import { InvoiceEmailDispatcher } from './services/invoice-email-dispatch.js';
 import { createAutoIssueReactor } from './services/auto-issue-reactor.js';
@@ -140,6 +143,8 @@ export interface InvoicesModuleHandle {
   invoiceService: InvoiceService;
   numberGenerator: InvoiceNumberGenerator;
   emailDispatcher: InvoiceEmailDispatcher;
+  /** Issue #2787 (PR 3) — the debit notes; published as `debitNotePort`. */
+  debitNoteService: DebitNoteService;
   /**
    * The logo loader this module resolved for itself (T118c).
    *
@@ -210,11 +215,25 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     emailDispatcher,
   });
 
+  // Issue #2787 (PR 3) — the debit notes damages withheld on returns are
+  // documented by: numbered by the same generator, its lines named in the
+  // document's language.
+  const lineLanguage = supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
+  const debitNoteService = new DebitNoteService({
+    emFactory: options.emFactory,
+    orders: options.orderReadPort,
+    numbers: () => numberGenerator,
+    sellerSettings,
+    commandBus: options.commandBus,
+    lineProse: { translate: options.translate, language: lineLanguage },
+  });
+
   const handle: InvoicesModuleHandle = {
     autoIssueReactor,
     invoiceService,
     numberGenerator,
     emailDispatcher,
+    debitNoteService,
     loadAssetImage: options.loadAssetImage,
   };
 
@@ -227,6 +246,8 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       documents: options.documents,
       emailDispatcher,
       resolveAdminUserId: options.resolveAdminUserId,
+      debitNotes: debitNoteService,
+      debitNoteProse: { translate: options.translate, language: lineLanguage },
     });
     await registerInvoicesCustomerRoutes(app, {
       emFactory: options.emFactory,

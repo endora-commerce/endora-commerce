@@ -40,7 +40,7 @@ export function QuoteRequestCta(props: {
     return (
       <LocalizedAnchor
         href={`/p/${encodeURIComponent(productSlug)}#quote`}
-        className="inline-block font-mono text-[12px] text-accent underline"
+        className="inline-block font-mono text-[12px] text-accent-text underline"
         data-product-id={productId}
       >
         {label ?? t('commerce.common.priceOnRequest')}

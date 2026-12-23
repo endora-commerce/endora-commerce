@@ -30,7 +30,7 @@ export function CategoryTile({ category }: { category: BlogCategoryTile }): Reac
         </div>
       )}
       <div className="p-4">
-        <h3 className="text-base font-semibold leading-snug text-fg group-hover:text-accent">
+        <h3 className="text-base font-semibold leading-snug text-fg group-hover:text-accent-text">
           {category.name}
         </h3>
       </div>

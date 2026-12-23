@@ -361,7 +361,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
               </span>
             </LocalizedAnchor>
           ))}
-          <LocalizedAnchor {...option(seeAllIndex)} className={`block font-medium text-accent ${optionClass(seeAllIndex)}`}>
+          <LocalizedAnchor {...option(seeAllIndex)} className={`block font-medium text-accent-text ${optionClass(seeAllIndex)}`}>
             {props.seeAllResultsLabel}
           </LocalizedAnchor>
         </div>
