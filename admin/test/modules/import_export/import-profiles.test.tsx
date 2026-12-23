@@ -65,7 +65,12 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
     '@endora-commerce/admin-kit/lib',
   );
-  return { ...actual, apiClient: { ...actual.apiClient, ...api } };
+  return {
+    ...actual,
+    apiClient: { ...actual.apiClient, ...api },
+    // Spec 216 — the screen reads module presence; every module is present here.
+    useModulePresence: () => ({ isPresent: (): boolean => true }),
+  };
 });
 
 const { ApiError } = await import('@endora-commerce/admin-kit/lib');
@@ -227,6 +232,8 @@ describe('Import profiles section', () => {
       localeMapping: [
         { sourceLocale: 'pl_PL', sourceChannel: null, targets: [{ channelId: CHANNEL_RETAIL, languageCode: 'pl-PL' }] },
       ],
+      // Spec 216 — the dialog's *Allow SEO metadata columns*, left off.
+      allowSeoColumns: false,
     });
   });
 

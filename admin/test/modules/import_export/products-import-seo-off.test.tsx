@@ -27,7 +27,12 @@ const profile = {
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
-  return { ...actual, apiClient: { ...actual.apiClient, ...api } };
+  return {
+    ...actual,
+    apiClient: { ...actual.apiClient, ...api },
+    // Spec 216 — the screen reads module presence: `seo` is off in this file.
+    useModulePresence: () => ({ isPresent: (id: string): boolean => id !== 'seo' }),
+  };
 });
 const { ApiError } = await import('@endora-commerce/admin-kit/lib');
 const { default: ImportExportPage } = await import('../../../../packages/modules/import_export/src/admin/pages/ImportExportPage');
