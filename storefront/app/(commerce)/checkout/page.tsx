@@ -112,6 +112,7 @@ export default async function CheckoutPage(_props: {
     Awaited<ReturnType<typeof getMe>> | null,
     Awaited<ReturnType<typeof getResolvedQuickOrderDefaults>> | null,
     Awaited<ReturnType<typeof listCountries>>,
+    Awaited<ReturnType<typeof readCheckoutConsent>>,
   ];
   try {
     loaded = await Promise.all([
@@ -129,6 +130,8 @@ export default async function CheckoutPage(_props: {
       getResolvedQuickOrderDefaults(session).catch(() => null),
       // Feature 049 — active countries for the address country picker.
       listCountries({ locale }).catch(() => []),
+      // `specs/215-product-reviews/` — never rejects, and holds the page for half a second at most.
+      readCheckoutConsent({ session, ctx, modules }),
     ]);
   } catch (err) {
     // A stale/expired `b2b_session` cookie is still truthy, so it slips past
@@ -149,6 +152,7 @@ export default async function CheckoutPage(_props: {
     me,
     defaults,
     countries,
+    offeredConsent,
   ] = loaded;
   // `carts` is not present (issue #132). There is nothing to check out, and the
   // cart page owns the copy that says so — sending the buyer there is one
@@ -260,7 +264,7 @@ export default async function CheckoutPage(_props: {
   });
   // `specs/215-product-reviews/` FR-064 — a consent is the customer's own to give, so an administrator
   // acting for them is not asked.
-  const reviewConsent = me?.impersonation == null ? await readCheckoutConsent({ session, ctx, modules }) : null;
+  const reviewConsent = me && me.impersonation === null ? offeredConsent : null;
   const belowMinimumRows = checkoutBelowMinimumRows(belowMinimumLines, cart.items, locale);
   const placeOrderBlockReason = placeOrderBlock({
     canTransact,

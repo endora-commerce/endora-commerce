@@ -14,6 +14,7 @@ import { actionsOf, form, redirectOf } from '../url-errors/actions';
 let locale = 'en-US';
 let present = true;
 let impersonating = false;
+let account: 'read' | 'failed' | 'slow' = 'read';
 let placed: { id: string; nextAction?: { kind: string; url: string } } | Error;
 
 vi.mock('../../lib/session', () => ({
@@ -65,7 +66,11 @@ vi.mock('../../lib/api/orders', () => ({
 vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
 vi.mock('../../lib/api/account', () => ({
-  getMe: async () => ({ impersonation: impersonating ? { impersonatorAdminUserId: 'admin-1' } : null }),
+  getMe: async () => {
+    if (account === 'failed') throw new Error('fetch failed');
+    if (account === 'slow') await new Promise((resolve) => setTimeout(resolve, 100));
+    return { impersonation: impersonating ? { impersonatorAdminUserId: 'admin-1' } : null };
+  },
 }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
 
@@ -110,6 +115,7 @@ beforeEach(() => {
   locale = 'en-US';
   present = true;
   impersonating = false;
+  account = 'read';
   placed = { id: ORDER };
   state = STATE;
   refusal = null;
@@ -139,9 +145,20 @@ describe('the review-request consent at the checkout', () => {
     ['the customer agreed already', () => (state = { ...STATE, active: true })],
     ['the state cannot be read', () => (state = new Error('fetch failed'))],
     ['an administrator acts for the customer', () => (impersonating = true)],
+    ['nobody can tell who is acting', () => (account = 'failed')],
   ])('is not shown where %s', async (_name, arrange) => {
     arrange();
     expect(await box()).toBeNull();
+  });
+
+  it('is read together with the rest of the page, not after it', async () => {
+    vi.useFakeTimers();
+    account = 'slow';
+    const shown = box();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(calls).toEqual([{ method: 'GET', path: CONSENT }]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await shown).not.toBeNull();
   });
 
   it('does not hold the checkout for a slow answer', async () => {

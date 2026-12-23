@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { ProductReviewRequestConsentState } from '@endora-commerce/contracts';
 import { StorefrontApiError } from '../../lib/api/client';
@@ -91,6 +93,23 @@ beforeEach(() => {
   sent.length = 0;
 });
 
+let root: Root | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = '';
+});
+/** The page in a live document; a second call is what the browser does with the next answer. */
+async function show(searchParams: Record<string, string> = {}): Promise<void> {
+  const content = await MyReviewsPage({ searchParams: Promise.resolve(searchParams) });
+  if (root === null) {
+    const host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+  }
+  await act(async () => root!.render(<>{content}</>));
+}
+const section = (doc: Document) => doc.querySelector('#review-requests-heading')?.closest('section') ?? null;
+
 describe('Review requests on /account/reviews', () => {
   it.each(['en-US', 'pl-PL'])('shows an unticked box labelled with the consent’s text (%s)', async (language) => {
     locale = language;
@@ -109,20 +128,35 @@ describe('Review requests on /account/reviews', () => {
     expect(box(await page())?.hasAttribute('checked')).toBe(true);
   });
 
-  it('shows nothing where no requests are sent and none was agreed to, or when the state cannot be read', async () => {
+  it('shows nothing where no requests are sent and none was agreed to', async () => {
     consent = { ...NEW, offered: false };
-    expect(box(await page())).toBeNull();
+    expect(section(await page())).toBeNull();
+  });
+
+  it.each(['en-US', 'pl-PL'])('says so when the state cannot be read, and where the consent can still be withdrawn (%s)', async (language) => {
+    locale = language;
     consent = new Error('fetch failed');
     const doc = await page();
     expect(box(doc)).toBeNull();
+    expect(section(doc)?.textContent).toContain(t('reviews.requests.loadError'));
+    expect([...section(doc)!.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
+      expect.stringContaining('/account/reviews'),
+      expect.stringContaining('/account/communication-consents'),
+    ]);
     expect(doc.body.textContent).toContain(t('reviews.account.empty'));
   });
 
   it('in a session opened on the customer’s behalf offers no consent, and lets one be withdrawn', async () => {
     impersonating = true;
-    expect(box(await page())).toBeNull();
+    expect(section(await page())).toBeNull();
     consent = ACTIVE;
-    expect(box(await page())).not.toBeNull();
+    const doc = await page();
+    expect(box(doc)).toBeNull();
+    expect(section(doc)?.textContent).toContain(NEW.text);
+    expect(section(doc)?.querySelector('button')?.textContent).toBe(t('reviews.requests.withdraw'));
+    // Nothing ticked is posted, which withdraws.
+    expect(await save({ textHash: HASH })).toBe('/account/reviews?status=requests-off');
+    expect(sent).toEqual([{ method: 'DELETE', path: CONSENT }]);
   });
 
   it('a ticked box agrees to the text that was shown, an unticked one withdraws', async () => {
@@ -134,7 +168,41 @@ describe('Review requests on /account/reviews', () => {
     ]);
   });
 
-  it('says what was saved, and says it after the section is gone', async () => {
+  it('a consent that is active already is not given again, whatever the shop offers now', async () => {
+    consent = { ...ACTIVE, offered: false };
+    refusal = new StorefrontApiError(422, 'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED', 'x');
+    expect(await save({ reviewRequestConsent: 'on', textHash: HASH })).toBe('/account/reviews?status=requests-on');
+    expect(sent).toEqual([]);
+  });
+
+  it('a consent whose state cannot be read is still given', async () => {
+    consent = new Error('fetch failed');
+    expect(await save({ reviewRequestConsent: 'on', textHash: HASH })).toBe('/account/reviews?status=requests-on');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('after a failed save the box shows what is stored, also the second time', async () => {
+    await show();
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      act(() => box(document)!.click());
+      expect(box(document)!.checked).toBe(true);
+      await show({ requestsError: 'SAVE_FAILED' });
+      expect(box(document)!.checked).toBe(false);
+      expect(document.activeElement?.id).toBe('review-requests-heading');
+    }
+  });
+
+  it.each([
+    [{ status: 'requests-on' }, '[role="status"]', 'reviews.requests.on'],
+    [{ requestsError: 'SAVE_FAILED' }, '[role="alert"]', 'reviews.requests.error.SAVE_FAILED'],
+  ])('answers %j in the section itself, with the focus on its heading', async (query, where, message) => {
+    await show(query as unknown as Record<string, string>);
+    expect(section(document)?.querySelector(where)?.textContent).toBe(t(message));
+    expect([...document.querySelectorAll(where)].filter((node) => node.textContent === t(message))).toHaveLength(1);
+    expect(document.activeElement?.id).toBe('review-requests-heading');
+  });
+
+  it('says what was saved, and says it when nothing is offered any more', async () => {
     const status = (doc: Document) => [...doc.querySelectorAll('[role="status"]')].map((node) => node.textContent).join('');
     expect(status(await page({ status: 'requests-on' }))).toBe(t('reviews.requests.on'));
     consent = { ...NEW, offered: false };
@@ -145,12 +213,29 @@ describe('Review requests on /account/reviews', () => {
   it('a wording that changed since is shown again to be confirmed', async () => {
     refusal = new StorefrontApiError(409, 'COMMUNICATION_CONSENT_TEXT_CHANGED', 'x');
     const target = await save({ reviewRequestConsent: 'on', textHash: HASH });
-    expect(target).toBe('/account/reviews?error=COMMUNICATION_CONSENT_TEXT_CHANGED');
+    expect(target).toBe('/account/reviews?requestsError=COMMUNICATION_CONSENT_TEXT_CHANGED');
     consent = { ...NEW, text: 'A new wording.', textHash: 'b'.repeat(64) };
-    const doc = await page({ error: 'COMMUNICATION_CONSENT_TEXT_CHANGED' });
-    expect(doc.querySelector('[role="alert"]')?.textContent).toBe(t('reviews.error.CONSENT_TEXT_CHANGED'));
+    const doc = await page({ requestsError: 'COMMUNICATION_CONSENT_TEXT_CHANGED' });
+    expect(doc.querySelector('[role="alert"]')?.textContent).toBe(t('reviews.requests.error.TEXT_CHANGED'));
     expect(box(doc)?.closest('label')?.textContent).toContain('A new wording.');
     expect(box(doc)?.hasAttribute('checked')).toBe(false);
+  });
+
+  it.each(['en-US', 'pl-PL'])('a failure speaks of the consent and never of a review (%s)', async (language) => {
+    locale = language;
+    const said = async (fields: Record<string, string>, error: Error) => {
+      refusal = error;
+      const target = new URL(await save(fields), 'https://shop.test');
+      const doc = await page(Object.fromEntries(target.searchParams));
+      return doc.querySelector('[role="alert"]')?.textContent;
+    };
+    const agree = { reviewRequestConsent: 'on', textHash: HASH };
+    expect(await said(agree, new Error('fetch failed'))).toBe(t('reviews.requests.error.SAVE_FAILED'));
+    expect(await said({ textHash: HASH }, new Error('fetch failed'))).toBe(t('reviews.requests.error.WITHDRAW_FAILED'));
+    for (const code of ['COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE', 'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED']) {
+      expect(await said(agree, new StorefrontApiError(422, code, 'x'))).toBe(t('reviews.requests.error.NOT_OFFERED'));
+    }
+    expect(await said(agree, new StorefrontApiError(403, 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED', 'x'))).toBe(t('reviews.requests.error.ON_BEHALF'));
   });
 
   it('a visitor signs in first', async () => {

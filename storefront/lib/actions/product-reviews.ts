@@ -5,6 +5,7 @@ import { productReviewCreateInputSchema, productReviewReportInputSchema, product
 import {
   createReview,
   deleteOwnReview,
+  getRequestConsent,
   grantRequestConsent,
   reportReview,
   updateOwnReview,
@@ -12,6 +13,7 @@ import {
 } from '../api/product-reviews';
 import { localeRedirect } from '../i18n/navigation';
 import {
+  REQUEST_CONSENT_ERRORS,
   REVIEW_ERRORS,
   reviewFieldErrors,
   reviewValuesFrom,
@@ -101,7 +103,11 @@ export async function deleteReviewAction(formData: FormData): Promise<void> {
   return await localeRedirect(target);
 }
 
-/** Agrees to e-mails asking for a review, or withdraws: the box as it was saved. */
+/**
+ * Agrees to e-mails asking for a review, or withdraws: the box as it was saved. A consent that is active
+ * already is not given again: the API could refuse it, and nothing would change. Withdrawing one that is
+ * not active is the API's to answer the same way.
+ */
 export async function saveRequestConsentAction(formData: FormData): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect(`/login?next=${PAGE}`);
@@ -109,10 +115,12 @@ export async function saveRequestConsentAction(formData: FormData): Promise<void
   const agreed = formData.get('reviewRequestConsent') !== null;
   let target = agreed ? `${PAGE}?status=requests-on` : `${PAGE}?status=requests-off`;
   try {
-    if (agreed) await grantRequestConsent(session, ctx, { source: 'account', textHash: field(formData, 'textHash') });
-    else await withdrawRequestConsent(session, ctx);
+    if (!agreed) await withdrawRequestConsent(session, ctx);
+    else if (!(await getRequestConsent(session, ctx).catch(() => null))?.active) {
+      await grantRequestConsent(session, ctx, { source: 'account', textHash: field(formData, 'textHash') });
+    }
   } catch (err) {
-    target = `${PAGE}?error=${REVIEW_ERRORS.failureCode(err, 'SAVE_FAILED')}`;
+    target = `${PAGE}?requestsError=${REQUEST_CONSENT_ERRORS.failureCode(err, agreed ? 'SAVE_FAILED' : 'WITHDRAW_FAILED')}`;
   }
   revalidatePath(PAGE);
   return await localeRedirect(target);

@@ -19,9 +19,6 @@ export const REVIEW_ERRORS = defineUrlErrors({
     PRODUCT_REVIEW_ON_BEHALF_REFUSED: 'reviews.error.PRODUCT_REVIEW_ON_BEHALF_REFUSED',
     PRODUCT_REVIEW_RATE_LIMITED: 'reviews.error.PRODUCT_REVIEW_RATE_LIMITED',
     RATE_LIMITED: 'reviews.error.RATE_LIMITED',
-    COMMUNICATION_CONSENT_TEXT_CHANGED: 'reviews.error.CONSENT_TEXT_CHANGED',
-    COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'reviews.error.CONSENT_ON_BEHALF',
-    PRODUCT_REVIEW_REQUESTS_NOT_OFFERED: 'reviews.error.REQUESTS_NOT_OFFERED',
     VERSION_CONFLICT: 'reviews.error.VERSION_CONFLICT',
     VALIDATION_FAILED: 'reviews.error.VALIDATION_FAILED',
     UNAUTHORIZED: 'reviews.error.SIGNED_OUT',
@@ -33,6 +30,23 @@ export const REVIEW_ERRORS = defineUrlErrors({
     FAILED: 'reviews.error.FAILED',
   },
   generic: 'FAILED',
+});
+
+/** What *E-mails asking for a review* in the customer's account says about a failed save or withdrawal. */
+export const REQUEST_CONSENT_ERRORS = defineUrlErrors({
+  api: {
+    COMMUNICATION_CONSENT_TEXT_CHANGED: 'reviews.requests.error.TEXT_CHANGED',
+    COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'reviews.requests.error.ON_BEHALF',
+    COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'reviews.requests.error.NOT_OFFERED',
+    PRODUCT_REVIEW_REQUESTS_NOT_OFFERED: 'reviews.requests.error.NOT_OFFERED',
+    RATE_LIMITED: 'reviews.error.RATE_LIMITED',
+    UNAUTHORIZED: 'reviews.error.SIGNED_OUT',
+  },
+  own: {
+    SAVE_FAILED: 'reviews.requests.error.SAVE_FAILED',
+    WITHDRAW_FAILED: 'reviews.requests.error.WITHDRAW_FAILED',
+  },
+  generic: 'SAVE_FAILED',
 });
 
 /** The longest texts the API takes (`productReviewCreateInputSchema`). */
