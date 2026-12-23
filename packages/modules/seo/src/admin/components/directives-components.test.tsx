@@ -116,6 +116,38 @@ describe('RobotsSelect', () => {
   });
 });
 
+describe('a refusal of the save belongs to its field (review of PR-2)', () => {
+  const MESSAGE = 'The server refused this value.';
+  const describedByMessage = (control: HTMLElement) => {
+    expect(control.getAttribute('aria-invalid')).toBe('true');
+    const described = (control.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '');
+    expect(described.some((text) => text.includes(MESSAGE))).toBe(true);
+  };
+
+  it('robots: the message describes the select', () => {
+    withBundle(<RobotsSelect value={null} error={MESSAGE} onChange={() => undefined} />);
+    describedByMessage(screen.getByLabelText(tr('directives.robots.label')));
+  });
+
+  it.each([
+    ['Not set', null, 'directives.canonical.kind.label'],
+    ['This page', 'self', 'directives.canonical.kind.label'],
+    ['a path', '/en/c/x', 'directives.canonical.path.label'],
+    ['a product', `product:${TARGET}`, 'directives.canonical.target.product'],
+    ['a category', `category:${TARGET}`, 'directives.canonical.target.category'],
+    ['a CMS page', `cms_page:${TARGET}`, 'directives.canonical.target.cms_page'],
+  ])('canonical, %s: the message describes the control that holds the value', async (_kind, value, label) => {
+    withBundle(<CanonicalTargetField page={PAGE} value={value} cmsPages error={MESSAGE} onChange={() => undefined} />);
+    describedByMessage(await screen.findByLabelText(tr(label)));
+    expect(screen.getAllByText(MESSAGE)).toHaveLength(1);
+  });
+
+  it('canonical, a CMS page that cannot be listed here: the message describes the kind', () => {
+    withBundle(<CanonicalTargetField page={PAGE} value={`cms_page:${TARGET}`} cmsPages={false} error={MESSAGE} onChange={() => undefined} />);
+    describedByMessage(screen.getByLabelText(tr('directives.canonical.kind.label')));
+  });
+});
+
 describe('CanonicalTargetField', () => {
   function Host({
     initial,
@@ -124,7 +156,7 @@ describe('CanonicalTargetField', () => {
     cmsPages = true,
   }: {
     initial: string | null;
-    onChange: (v: string | null) => void;
+    onChange: (v: string | null | undefined) => void;
     refusal?: string;
     cmsPages?: boolean;
   }) {
@@ -136,14 +168,15 @@ describe('CanonicalTargetField', () => {
         cmsPages={cmsPages}
         {...(refusal !== undefined ? { refusal } : {})}
         onChange={(next) => {
-          setValue(next);
+          // `undefined` is "nothing chosen yet": the host keeps what it had.
+          if (next !== undefined) setValue(next);
           onChange(next);
         }}
       />
     );
   }
 
-  it('switches kind: this page, a path, Not set; advises choosing a page', async () => {
+  it('switches kind: this page, a path, Not set; says what a canonical page is', async () => {
     const onChange = vi.fn();
     withBundle(<Host initial={null} onChange={onChange} />);
     expect(screen.getByText(tr('directives.canonical.hint'))).toBeTruthy();
@@ -152,10 +185,29 @@ describe('CanonicalTargetField', () => {
     expect(onChange).toHaveBeenLastCalledWith('self');
     await userEvent.selectOptions(kind, tr('directives.canonical.kind.path'));
     const path = screen.getByLabelText(tr('directives.canonical.path.label'));
+    // What a chosen page gains is said beside the pickers, never as a reproach beside a path.
+    expect(screen.queryByText(tr('directives.canonical.target.hint'))).toBeNull();
     await userEvent.type(path, '/en/c/drills');
     expect(onChange).toHaveBeenLastCalledWith('/en/c/drills');
     await userEvent.selectOptions(kind, tr('directives.canonical.kind.inherit'));
     expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('an identity kind with no page chosen, or an emptied path, is incomplete — never Not set (220 PR-2)', async () => {
+    const onChange = vi.fn();
+    withBundle(<Host initial={`product:${TARGET}`} onChange={onChange} />);
+    const kind = screen.getByLabelText(tr('directives.canonical.kind.label'));
+    await userEvent.selectOptions(kind, tr('directives.canonical.kind.category'));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(onChange).not.toHaveBeenCalledWith(null);
+    await userEvent.selectOptions(kind, tr('directives.canonical.kind.path'));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    const path = screen.getByLabelText(tr('directives.canonical.path.label'));
+    await userEvent.type(path, '/x');
+    expect(onChange).toHaveBeenLastCalledWith('/x');
+    await userEvent.clear(path);
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    expect(onChange).not.toHaveBeenCalledWith(null);
   });
 
   it("shows a path's problem inline, tied to the input", async () => {
@@ -170,6 +222,11 @@ describe('CanonicalTargetField', () => {
     withBundle(<Host initial={`product:${TARGET}`} onChange={() => undefined} />);
     expect((screen.getByLabelText(tr('directives.canonical.kind.label')) as HTMLSelectElement).value).toBe('product');
     expect(screen.getByLabelText(tr('directives.canonical.target.product'))).toBeTruthy();
+  });
+
+  it('says beside a picker that a chosen page keeps working when its address changes', () => {
+    withBundle(<Host initial={`product:${TARGET}`} onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.canonical.target.hint'))).toBeTruthy();
   });
 
   it('names itself as target_self before a save, and shows a refusal the server answered', async () => {
@@ -221,6 +278,26 @@ describe('DirectiveStatusList', () => {
       tr('directives.status.inactiveReason', { reason: tr('directives.reason.target_unavailable') }),
     );
     expect(items[3]!.textContent).toContain(tr('directives.status.home'));
+  });
+
+  it('shows an active override as not applying while the page itself is kept out of search', () => {
+    withBundle(<DirectiveStatusList status={[{ ...status[0]!, pageNoindex: true }, { ...status[2]!, pageNoindex: true }]} channelLabel={channelLabel} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]!.textContent).toContain(tr('directives.status.inactiveReason', { reason: tr('directives.status.pageNoindex') }));
+    expect(items[0]!.textContent).not.toContain('/en/p/drill');
+    // An override that is not active keeps its own reason.
+    expect(items[1]!.textContent).toContain(tr('directives.reason.target_unavailable'));
+  });
+
+  it('says that it shows the saved settings while a change is staged, also with nothing to list', () => {
+    const { unmount } = withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} />);
+    expect(screen.queryByText(tr('directives.status.unsaved'))).toBeNull();
+    unmount();
+    withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} unsaved />);
+    expect(screen.getByText(tr('directives.status.unsaved'))).toBeTruthy();
+    cleanup();
+    withBundle(<DirectiveStatusList status={[]} channelLabel={channelLabel} unsaved />);
+    expect(screen.getByText(tr('directives.status.unsaved'))).toBeTruthy();
   });
 
   it('shows an unknown reason as not active, without a reason (@extensible)', () => {

@@ -15,7 +15,9 @@ type alias written as a union of string literals, or a `z.infer` of an exported 
 (`closedSets` in `contract-surface.ts`). By that definition:
 
 - `FieldPath` is **not** a closed set (its union holds template literals — `` `attribute:${string}` ``
-  and others); adding `` `seo:${SeoProductDirectiveField}` `` is compatible.
+  and others), but two published port methods return it (`catalogBulkImportPort.exportScopedValues`,
+  `catalogProductCommandPort.applyScopedValues`), and `check:release-intent` refuses a wider return.
+  Neither carries a directive, so it is **not** widened (T031).
 - `ProductFieldFamily` (`keyof typeof PRODUCT_FIELD_SCOPE_SETS`) is **not** a closed set (an indexed
   `keyof` type, not a union alias); adding two keys to the frozen object is compatible.
 - `SeoProductDirectiveField` (`(typeof SEO_PRODUCT_DIRECTIVE_FIELDS)[number]`) is not one either.
@@ -143,7 +145,7 @@ language. Computed by `PageDirectiveResolver` (§4).
 export const SEO_PRODUCT_DIRECTIVE_FIELDS = ['robots', 'canonical'] as const;
 export type SeoProductDirectiveField = (typeof SEO_PRODUCT_DIRECTIVE_FIELDS)[number];
 // PRODUCT_FIELD_SCOPE_SETS gains 'seo:robots': spec(ALL, false, false), 'seo:canonical': spec(ALL, false, false)
-// FieldPath gains `seo:${SeoProductDirectiveField}` — compatible (header: not a closed set)
+// FieldPath is not widened (header)
 ```
 
 - `SaveScopedValuesRequest.changes.seo` (`packages/contracts/src/product-scoped-values.ts`) accepts

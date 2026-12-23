@@ -15,6 +15,8 @@ export interface DirectiveStatusListProps {
    * holding it there names that page. Identity overrides name their target in the picker already.
    */
   canonicalIsPath?: boolean;
+  /** A change is staged and not saved: the list, read from the server, does not show it yet. */
+  unsaved?: boolean;
   /** A target page's name, where the host has it; without one the page's type is named. */
   targetLabel?: (target: { entityType: SeoEntityType; entityId: string }) => string | undefined;
 }
@@ -27,13 +29,20 @@ export interface DirectiveStatusListProps {
  * siblings' alternates. For a path, the page it resolves to on that channel and language (T029).
  * Each state is an icon **and** a sentence, never colour alone.
  */
-export function DirectiveStatusList({ status, channelLabel, canonicalIsPath = false, targetLabel }: DirectiveStatusListProps): ReactNode {
+export function DirectiveStatusList({ status, channelLabel, canonicalIsPath = false, unsaved = false, targetLabel }: DirectiveStatusListProps): ReactNode {
   const t = useTranslation('seo');
+  const savedNote = unsaved ? <p className="mb-2 text-sm text-muted-foreground">{t('directives.status.unsaved')}</p> : null;
   if (status.length === 0) {
-    return <p className="text-sm text-muted-foreground">{t('directives.status.empty')}</p>;
+    return (
+      <>
+        {savedNote}
+        <p className="text-sm text-muted-foreground">{t('directives.status.empty')}</p>
+      </>
+    );
   }
   return (
     <section aria-label={t('directives.status.title')}>
+      {savedNote}
       <ul className="space-y-2">
         {status.map((element) => (
           <li key={`${element.channelId}:${element.languageCode}`} className="flex flex-wrap items-center gap-2 text-sm">
@@ -62,6 +71,15 @@ function StatusText({ element }: { element: SeoDirectiveStatus }): ReactNode {
     );
   }
   const canonical = element.canonical;
+  if (canonical.state === 'active' && element.pageNoindex === true) {
+    // The override itself holds, but this page's own `noindex` leaves it without effect (FR-004).
+    return (
+      <span className="inline-flex items-center gap-1">
+        <CircleSlash className={icon} aria-hidden="true" />
+        {t('directives.status.inactiveReason', { reason: t('directives.status.pageNoindex') })}
+      </span>
+    );
+  }
   if (canonical.state === 'active') {
     return (
       <span className="inline-flex items-center gap-1">

@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { SalesChannelCodeSchema } from './sales-channels.js';
-import type { ScopeRef, ScopedSource, SeoProductMetaField } from './product-scope-model.js';
+import type { ScopeRef, ScopedSource, SeoProductDirectiveField, SeoProductMetaField } from './product-scope-model.js';
 import type { ScopedFieldView } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
+import type { SeoDirectiveStatus } from './seo-page-directives.js';
 import { scopeRequestSchema } from './product-scopes.js';
 import {
   SITEMAP_FILE_NAME_RE,
@@ -650,10 +651,32 @@ export interface SeoProductMetaPort {
   }): Promise<SeoProductMetaValues & { sources: Record<SeoProductMetaField, SeoProductMetaSource> }>;
   /** Admin: each field's view at one scope; an invalid scope → `422 SCOPE_INVALID`, never an empty view. */
   readScoped(productId: string, scope: ScopeRef): Promise<Record<SeoProductMetaField, ScopedFieldView<string>>>;
-  /** Overview: every scope holding a product row. */
-  listScopesForProduct(
-    productId: string,
-  ): Promise<Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[] }>>;
+  /**
+   * Spec 220 (`contracts/directives-api.md` §3) — the page directives at one scope: each field's view
+   * (the canonical as its §1 cell) and the canonical override's state on the scope's channel(s) —
+   * every active channel serving the product at Global, the channel's languages at Channel, the one
+   * language at Channel × language. An invalid scope → `422 SCOPE_INVALID`, as {@link readScoped}.
+   */
+  readDirectivesScoped(productId: string, scope: ScopeRef): Promise<SeoProductDirectivesScoped>;
+  /**
+   * Overview: every scope holding a product row, with the metadata fields it holds and (spec 220) the
+   * page directives it holds — a list of its own, so `fields` keeps its element type.
+   */
+  listScopesForProduct(productId: string): Promise<
+    Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[]; directives: SeoProductDirectiveField[] }>
+  >;
+}
+
+/**
+ * Every product field `seoProductMetaWritePort` writes: the five metadata fields and, since spec 220,
+ * the page directives.
+ */
+export type SeoProductWritableField = SeoProductMetaField | SeoProductDirectiveField;
+
+/** Spec 220 — {@link SeoProductMetaPort.readDirectivesScoped}'s answer, as the product SEO read carries it. */
+export interface SeoProductDirectivesScoped {
+  scoped: Record<SeoProductDirectiveField, ScopedFieldView<string>>;
+  status: SeoDirectiveStatus[];
 }
 
 /** A field's own value at a scope for an audit before-state: a text, an empty override, or none. */
@@ -669,9 +692,17 @@ export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inher
  *
  * Row mapping: G = (no channel, no locale); C = (channel, no locale); C×L = (channel, locale).
  * `set` → the column holds the value; `empty` → `''`; `inherit` → `NULL`, and a row whose every
- * column is `NULL` is deleted. Refuses (`422 SCOPED_VALUE_INVALID`) `inherit` at Global, an
- * over-long value (title 160, description 400, OG title 160, OG description 400, image URL 2048)
- * and an image URL that is not `http:` / `https:` or carries credentials (`unsafe_url`).
+ * column — the page directives included — is `NULL` is deleted. Refuses (`422 SCOPED_VALUE_INVALID`)
+ * `inherit` at Global, an over-long value (title 160, description 400, OG title 160, OG description
+ * 400, image URL 2048) and an image URL that is not `http:` / `https:` or carries credentials
+ * (`unsafe_url`).
+ *
+ * Spec 220 (`specs/220-page-robots-canonical/contracts/directives-api.md` §3) — it also takes the
+ * page directives, `robots` (one of `SEO_PAGE_ROBOTS_TOKENS`) and `canonical` (a §1 cell, read back
+ * as the same cell). Neither takes an empty override (`not_emptyable`); at Global the neutral
+ * *Index, follow* and `self` stand for no directive. A canonical cell with a §1 problem, one naming
+ * the product being written, or one naming a page that does not exist is refused with
+ * `fields[].field = 'seo:canonical'`, reason `invalid`, the message naming the specific reason.
  *
  * **No scope check:** it writes any scope it is given — membership and the channel's languages are
  * the caller's to check (`catalog`'s save resolves the scope first; a duplicate writes the copy's
@@ -688,14 +719,14 @@ export interface SeoProductMetaWritePort<EM = unknown> {
    */
   readWithin(
     em: EM,
-    input: { productId: string; scope: ScopeRef; fields: SeoProductMetaField[] },
-  ): Promise<Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>>>;
+    input: { productId: string; scope: ScopeRef; fields: SeoProductWritableField[] },
+  ): Promise<Partial<Record<SeoProductWritableField, SeoProductMetaOwnValue>>>;
   applyWithin(
     em: EM,
     input: {
       productId: string;
       scope: ScopeRef;
-      changes: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>>;
+      changes: Partial<Record<SeoProductWritableField, ScopedWriteOp<string>>>;
     },
   ): Promise<{ before: Record<string, unknown>; after: Record<string, unknown> }>;
 }

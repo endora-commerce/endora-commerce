@@ -121,6 +121,7 @@ describe('admin SEO directives for categories and CMS pages (220 T012)', () => {
           languageCode: 'en-US',
           canonical: { state: 'active', path: `/en/c/x-${run}`, verified: false, target: null },
           excluded: true,
+          pageNoindex: false,
           isHome: false,
         });
         if (entity.type === 'cms_page') {

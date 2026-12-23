@@ -31,6 +31,11 @@ export function canonicalTargetIdOf(cell: string | null): string | null {
   return parsed.ok && parsed.value.kind === 'entity' ? parsed.value.entityId : null;
 }
 
+/** The id a picker of `kind` shows as chosen: the stored target only when it is of that kind (220 PR-2). */
+export function pickerTargetId(cell: string | null, kind: CanonicalKind): string | null {
+  return canonicalKindOf(cell) === kind ? canonicalTargetIdOf(cell) : null;
+}
+
 /** A refusal the field can name — a §1 problem, `target_self` or `target_missing`. */
 export type CanonicalFieldProblem = SeoCanonicalInvalidDetails['reason'];
 

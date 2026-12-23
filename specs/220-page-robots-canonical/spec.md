@@ -257,6 +257,8 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
   the page"), whether or not URL redirects is on. A path that no page held and that a URL redirect rule
   now redirects is not active either; one that nothing redirects stays unverified. The editor
   recommends identity targets for these reasons.
+- **A product is duplicated**: the copy gets neither directive. A copied `noindex` would silently hide
+  the new page, and a copied canonical would point it at the original's target.
 - **The home page** `/`: no directive applies to it (FR-018). A CMS page chosen as home keeps its stored
   directives, which have no effect while it is home — its own address answers a permanent redirect to
   `/` today (`storefront/app/(content)/[...slug]/page.tsx`), and the editor says so; they apply again

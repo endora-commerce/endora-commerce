@@ -580,7 +580,11 @@ cały zapis. Ogólne `PUT` i `DELETE /api/v1/admin/seo/meta/product/:id` odpowia
 `422 VALIDATION_FAILED` (`reason: product_seo_saved_with_product`); edytor na ekranie SEO prowadzi
 w przypadku produktu do edytora produktu. Gdy moduł `seo` jest wyłączony, zapis produktu, który
 zawiera pola SEO, jest odrzucany z kodem `503 MODULE_DISABLED`; zapis bez nich działa bez zmian.
-Duplikowanie produktu kopiuje jego metadane we wszystkich zakresach.
+Duplikowanie produktu kopiuje jego metadane we wszystkich zakresach, ale nie jego ustawienie dla
+robotów ani stronę kanoniczną: skopiowane „nie indeksuj” po cichu ukryłoby nową stronę w wyszukiwarkach.
+
+Stronę kanoniczną najlepiej wybrać jako produkt, kategorię lub stronę CMS: działa dalej, gdy zmieni
+się adres tej strony. Wpisana ścieżka w sklepie przestaje obowiązywać, gdy jej strona zmieni adres.
 
 **Odczyt.** `GET /api/v1/admin/seo/meta/product/:id` (`catalog:read`) zwraca w zakresie
 wskazanym przez `channelId` i `languageCode` własną wartość albo dziedziczenie każdego pola,
