@@ -208,7 +208,9 @@ nigdy jego wartości:
   pola `callerSource` wpisu;
 - zmiana zbiorczego widoku (`customer_account.set_subtree_rollup`) zapisuje
   flagę `subtreeRollupEnabled` przed zmianą i po niej. To polecenie, więc wpis
-  powstaje w transakcji zmiany.
+  powstaje w transakcji zmiany;
+- zgoda na e-maile (`communication_consent.grant`, `.withdraw`) zapisuje cel,
+  źródło i kanał zgody, nigdy jej treść ani język.
 
 Wartości przechowuje samo konto.
 
@@ -369,9 +371,94 @@ logów, a anonimizacja usuwa go razem z imieniem, nazwiskiem i adresem e-mail;
 konto zanonimizowane przed wprowadzeniem tego pola, które nadal go ma, kończy
 najbliższe przejście anonimizacji.
 
+## Zgody na e-maile {#communication-consents}
+
+Niektóre e-maile wolno wysyłać tylko klientowi, który się na nie zgodził. Ten moduł prowadzi jeden rejestr
+takich zgód dla wszystkich modułów, które wysyłają takie wiadomości. Rejestr jest tutaj, bo tego modułu nie
+można wyłączyć: klient zawsze może wycofać zgodę, niezależnie od tego, czy moduł wysyłający wiadomości jest
+włączony. W tej wersji żaden moduł jeszcze o taką zgodę nie prosi, więc rejestr jest pusty, dopóki któryś nie
+zacznie. Zgody na newsletter nie trafiają tutaj; prowadzi je moduł `newsletter`.
+
+**Co jest zapisywane.** Jeden wiersz na zgodę, jako dowód jej udzielenia: kiedy, gdzie (przy składaniu
+zamówienia czy na koncie), w którym kanale sprzedaży, w jakim języku, treść dokładnie taka, jaką klient
+widział, z brzmieniem ustawionym przez wdrożenie, oraz to, z czym zgody udzielono, na przykład zamówienie.
+Wycofanie dopisuje do wiersza czas i sposób. Poza tym wiersz się nie zmienia, a ponowna zgoda tworzy nowy.
+Dziennik audytu odnotowuje każde udzielenie i wycofanie tylko za pomocą kodów i identyfikatorów, nigdy z
+treścią. Przy anonimizacji konta jego zgody są usuwane razem z nim.
+
+**Jak klient wycofuje zgodę.**
+
+- **Linkiem z e-maila.** Otwiera on stronę z jednym przyciskiem i nie wymaga logowania. Samo otwarcie strony
+  niczego nie wycofuje, więc program pocztowy, który sprawdza linki, nie wycofa zgody. Link użyty ponownie
+  znów potwierdza i niczego nie zapisuje. Naciśnięcie przycisku później niż 15 minut po otwarciu linku albo w
+  przeglądarce, która nie zapisuje plików cookie, kończy się prośbą o ponowne otwarcie linku.
+- **Na koncie**, na stronie *Zgody na e-maile*, która pokazuje aktywne zgody z treścią, na którą klient się
+  zgodził, i przyciskiem *Wycofaj* przy każdej. Menu konta pokazuje tę stronę, gdy jest na niej jakaś zgoda
+  albo gdy włączony jest moduł, który o zgodę prosi.
+
+**Zgody udziela tylko klient.** Administrator zalogowany jako klient nie może udzielić zgody w jego imieniu, może ją
+wycofać. Do usuniętego konta nic nie jest wysyłane, dopóki można je jeszcze przywrócić.
+
+**Gdy moduł, który poprosił o zgodę, jest wyłączony**, niczego nie wysyła. Jego zgody pozostają ważne, można je
+zobaczyć i wycofać, a po włączeniu modułu znów obowiązują.
+
+**Gdy link już nie działa**, klient widzi jedną stronę, w języku e-maila, która o tym mówi i prowadzi do strony
+*Zgody na e-maile*, w razie potrzeby przez logowanie. Strona nie podaje powodu. Klient, którego konto nie ma
+dostępu do kanału sprzedaży, zamiast tego dowiaduje się, że ma skontaktować się ze sklepem; zgodę może wtedy wycofać
+administrator zalogowany jako klient. Link przestaje działać, gdy:
+
+- zmieniono klucz sesji instancji (`SESSION_COOKIE_SECRET`). Unieważnia to wszystkie wysłane linki, tak samo jak
+  wylogowuje wszystkich i unieważnia linki gości modułu `returns`. Na stronie konta nadal można wycofać zgodę;
+- klient wycofał zgodę, a potem udzielił jej ponownie. Stary link nie kończy nowej zgody; robi to link z nowszego
+  e-maila.
+
+Link do konta usuniętego lub zanonimizowanego nadal potwierdza wycofanie, bo nic już nie zostanie wysłane.
+
+**Limit dla linku** to 60 żądań na dziesięć minut na odwiedzającego. Sklep wywołuje backend w imieniu
+odwiedzającego i przekazuje jego adres, więc backend musi ufać sklepowi jako serwerowi pośredniczącemu:
+`TRUSTED_PROXY_HOPS` lub `TRUSTED_PROXY_ADDRESSES`. Bez tego wszyscy odwiedzający mają wspólny limit i zalew żądań
+od jednego z nich blokuje link wszystkim.
+
+| Metoda i ścieżka | Przeznaczenie |
+| --- | --- |
+| `GET /api/v1/me/communication-consents` | Aktywne zgody zalogowanego klienta oraz informacja, czy włączony jest moduł, który o zgodę prosi (`offered`). `label` ma wartość `null`, gdy moduł danej zgody jest wyłączony |
+| `DELETE /api/v1/me/communication-consents/:purposeCode` | Wycofanie jednej zgody, `204`; tak samo, gdy żadna nie jest aktywna |
+| `POST /api/v1/communication-consents/withdraw` | Wycofanie za pomocą `token` z linku, bez logowania, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` dla linku, który już nie działa |
+| `POST /api/v1/communication-consents/withdraw/check` | Odpowiedź, której udzieliłaby trasa powyżej; niczego nie zapisuje |
+
+### Prośba o zgodę z innego modułu
+
+Zadeklaruj cel w haku `ctx.onBoot`, z `customer_accounts` w `dependencies` manifestu:
+
+```ts
+ctx.onBoot(() => {
+  const purposes = lazyPort<CommunicationConsentPurposeRegistryPort>(ctx, 'communicationConsentPurposeRegistry');
+  purposes.register({
+    code: 'my_module.follow_up',
+    contributorModuleId: 'my_module',
+    resolveText: (language) => i18n.translate('my_module', 'followUp.consentText', language),
+    labelMessage: { scope: 'my_module', key: 'followUp.consentLabel' },
+  });
+});
+```
+
+Kod to identyfikator modułu, kropka i nazwa w `snake_case`. Treść może mieć do 2 000 znaków. Następnie użyj
+`communicationConsentPort` (`CommunicationConsentPort` w `@endora-commerce/contracts`):
+
+- `state(accountId, code, language)` zwraca aktualną treść, jej skrót i informację, czy zgoda jest aktywna. Pokaż tę
+  treść i odeślij skrót razem z decyzją klienta;
+- `grant(…)` zapisuje zgodę. Skrót innej treści jest odrzucany kodem `409 COMMUNICATION_CONSENT_TEXT_CHANGED`, więc
+  zapisana treść to zawsze ta, którą pokazano. Sesja otwarta przez administratora w imieniu klienta jest odrzucana kodem
+  `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; o tym, kto poza tym może udzielić zgody, decyduje trasa twojego modułu. `state` i `grant` odpowiadają `422 COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` dla celu, którego
+  moduł jest wyłączony;
+- `activeAmong(accountIds, code)` zwraca konta, które się zgodziły, bez usuniętych. Pytaj o to tuż przed wysłaniem;
+- `withdrawalToken(accountId, code)` zwraca token do linku w e-mailu albo `null`, gdy żadna zgoda nie jest aktywna.
+  Link to `/consent/withdraw/link?token=…` w sklepie danego kanału, z prefiksem URL języka e-maila.
+
 ## Encje
 
-`CustomerAccount` (e-mail, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`.
+`CustomerAccount` (e-mail, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`,
+`CustomerCommunicationConsent` (jedna zgoda na określone e-maile; zob. *Zgody na e-maile*).
 `organizationRoleId` wskazuje rolę konta w organizacji. Starsze, dwuwartościowe
 pole `role` (`organization_admin | regular_user`) jest nadal utrzymywane zgodnie
 z nią, dopóki platforma z niego nie zrezygnuje, i zostanie usunięte.

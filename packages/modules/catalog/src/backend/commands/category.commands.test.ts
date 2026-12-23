@@ -226,7 +226,7 @@ describe('category.create — the default-channel bind and the event (issues #19
       return { changed: true };
     });
     const command = makeCreateCategoryCommand(
-      { mergeCustomFields: async (current) => current, salesChannelMembership: { bindToDefaultIfEmpty }, urlKeys: writerFor(calls) },
+      { mergeCustomFields: async (current) => current, salesChannelMembership: { bindToDefaultIfEmpty, copyMemberships: vi.fn() }, urlKeys: writerFor(calls) },
       { name: { en: 'Bolts' }, slug: 'bolts' },
     );
     const outcome = await command.run(ctx);
@@ -237,6 +237,45 @@ describe('category.create — the default-channel bind and the event (issues #19
     expect(calls).toEqual(['flush', 'bind']);
   });
 
+  // Issue #2680 (ruling (a)) — a new child category copies its parent's channel
+  // assignments, so a subcategory created on a channel that lists its categories is on that
+  // channel at once. The default-channel bind follows and binds only when the copy left none.
+  it('a new child copies its parent’s channels, then the default bind runs; a root copies nothing', async () => {
+    const parentId = '00000000-0000-4000-8000-0000000c0002';
+    const { ctx, calls } = createContext();
+    (ctx as { em: unknown }).em = {
+      findOne: vi.fn(async () => categoryRow({ id: parentId })),
+      count: vi.fn(async () => 1),
+    };
+    const copyMemberships = vi.fn(async () => {
+      calls.push('copy');
+      return { copied: 2 };
+    });
+    const bindToDefaultIfEmpty = vi.fn(async () => {
+      calls.push('bind');
+      return { changed: false };
+    });
+    const membership = { bindToDefaultIfEmpty, copyMemberships };
+    const child = await makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current, salesChannelMembership: membership, urlKeys: writerFor(calls) },
+      { name: { en: 'Hex bolts' }, slug: 'hex-bolts', parentCategoryId: parentId },
+    ).run(ctx);
+    expect(copyMemberships).toHaveBeenCalledWith('category', parentId, child.result.id, {
+      em: ctx.em,
+      actorAdminUserId: 'admin-1',
+    });
+    expect(calls).toEqual(['flush', 'copy', 'bind']);
+
+    calls.length = 0;
+    copyMemberships.mockClear();
+    await makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current, salesChannelMembership: membership, urlKeys: writerFor(calls) },
+      { name: { en: 'Bolts' }, slug: 'bolts' },
+    ).run(ctx);
+    expect(copyMemberships).not.toHaveBeenCalled();
+    expect(calls).toEqual(['flush', 'bind']);
+  });
+
   it('fails the create when the bind fails, so the transaction rolls back', async () => {
     const { ctx, calls } = createContext();
     const command = makeCreateCategoryCommand(
@@ -244,6 +283,7 @@ describe('category.create — the default-channel bind and the event (issues #19
         mergeCustomFields: async (current) => current,
         urlKeys: writerFor(calls),
         salesChannelMembership: {
+          copyMemberships: vi.fn(),
           bindToDefaultIfEmpty: async () => {
             throw new Error('bind refused');
           },
@@ -336,7 +376,7 @@ describe('214 T017 — the Commands write keys through the one writer', () => {
   it('category.create refused by the writer binds nothing', async () => {
     const bindToDefaultIfEmpty = vi.fn(async () => ({ changed: true }));
     const command = makeCreateCategoryCommand(
-      { mergeCustomFields: async (current) => current, urlKeys: fakeWriter({ refuse: taken }), salesChannelMembership: { bindToDefaultIfEmpty } },
+      { mergeCustomFields: async (current) => current, urlKeys: fakeWriter({ refuse: taken }), salesChannelMembership: { bindToDefaultIfEmpty, copyMemberships: vi.fn() } },
       { name: { en: 'Bolts' }, slug: 'bolts', channelUrlKeys: [{ channelId: WEB, key: 'x' }] },
     );
     await expect(command.run({ em: { execute: vi.fn(async () => []), flush: vi.fn(async () => undefined) } as unknown as EntityManager, actor })).rejects.toBe(taken);

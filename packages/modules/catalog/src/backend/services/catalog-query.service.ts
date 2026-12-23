@@ -102,6 +102,7 @@ import {
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { categoriesShownInChannel } from './category-channel-scope.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
@@ -789,6 +790,20 @@ export class CatalogQueryService {
     }
   }
 
+  /**
+   * Issue #2680 — which of `categoryIds` the channel shows, by the one statement of the rule
+   * (`categoriesShownInChannel`). Reachability is the caller's to ask.
+   */
+  async #categoriesShownAmong(em: EntityManager, channelId: string, categoryIds: readonly string[]): Promise<Set<string>> {
+    if (categoryIds.length === 0) return new Set();
+    const shown = categoriesShownInChannel(this.#requireChannelMembership(), channelId);
+    const rows = await em.execute<Array<{ id: string }>>(
+      `select c."id"::text as "id" from "categories" c where c."id" = any(array[?]::uuid[]) and ${shown.sql('c')}`,
+      [[...categoryIds], ...shown.params],
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
   #requireChannelMembership(): SalesChannelMembershipPort {
     if (!this.channelMembership) {
       throw new Error(
@@ -1087,15 +1102,18 @@ export class CatalogQueryService {
     );
 
     const ids = [...productIds];
-    const catRows = await em.execute<{ product_id: string; slug: string }[]>(
-      `select pc.product_id::text as product_id, c.slug
+    const catRows = await em.execute<{ product_id: string; category_id: string; slug: string }[]>(
+      `select pc.product_id::text as product_id, c.id::text as category_id, c.slug
          from product_categories pc
          join categories c on c.id = pc.category_id
         where pc.product_id in (${ids.map(() => '?').join(',')})
         order by pc.product_id, pc.category_id`,
       ids,
     );
+    // Issue #2680 — a card names only the categories the request's channel shows.
+    const shownCategories = await this.#categoriesShownAmong(em, channelId, [...new Set(catRows.map((row) => row.category_id))]);
     for (const row of catRows) {
+      if (!shownCategories.has(row.category_id)) continue;
       const slugs = categorySlugsByProduct.get(row.product_id) ?? [];
       slugs.push(row.slug);
       categorySlugsByProduct.set(row.product_id, slugs);
@@ -1230,7 +1248,7 @@ export class CatalogQueryService {
 
     // Issue #151 — everything that decides whether a row is on the listing is
     // part of the statement the page is cut from. See `#listingNarrowing`.
-    const categoryIds = await this.#listingCategoryIds(em, params);
+    const categoryIds = await this.#listingCategoryIds(em, params, scope.channel.id);
     const narrowing = this.#narrowingFor(categoryIds, scope);
     if (narrowing === null) {
       // The category names nothing a storefront may browse, so no row matches
@@ -1394,15 +1412,16 @@ export class CatalogQueryService {
   ): Promise<[AvailabilityCondition, ...ListingCondition[]] | null> {
     // First, because it is the one part that can end the request: an unknown,
     // inactive or deleted category means no row matches.
-    return this.#narrowingFor(await this.#listingCategoryIds(em, params), scope);
+    return this.#narrowingFor(await this.#listingCategoryIds(em, params, scope.channel.id), scope);
   }
 
-  /** The category and its active subtree; `null` without a category, empty for one naming nothing. */
+  /** The category and its active subtree, as far as the channel shows them (issue #2680); `null` without a category, empty for one naming nothing. */
   async #listingCategoryIds(
     em: EntityManager,
     params: Pick<ListProductsParams, 'categorySlug'>,
+    channelId: string,
   ): Promise<string[] | null> {
-    return params.categorySlug ? this.#categoryTreeIds(em, params.categorySlug) : null;
+    return params.categorySlug ? this.#categoryTreeIds(em, params.categorySlug, channelId) : null;
   }
 
   /** {@link #listingNarrowing} over category ids already resolved. */
@@ -1808,7 +1827,9 @@ export class CatalogQueryService {
     availability: PageAvailabilityScope,
     filters: ListingFilters,
   ): Promise<PriceWalkScope> {
-    const categoryIds = params.categorySlug ? await this.productIdsInCategoryTree(em, params.categorySlug) : null;
+    const categoryIds = params.categorySlug
+      ? await this.productIdsInCategoryTree(em, params.categorySlug, ctx.resolvedChannel.id)
+      : null;
     const named = params.ids && params.ids.length > 0 ? params.ids : null;
     const restrictToProductIds = named
       ? named.filter((id) => categoryIds === null || categoryIds.has(id))
@@ -2306,8 +2327,10 @@ export class CatalogQueryService {
     const categoryIds = categoryRows.map((r) => r.category_id);
     // Feature 068 — the PDP breadcrumb/category list is customer-facing: skip
     // deactivated categories, and deleted ones (never filtered here before).
+    // Issue #2680 — and categories the request's channel does not show.
+    const shownCategories = await this.#categoriesShownAmong(em, channel.id, categoryIds);
     const categories = await em.find(Category, {
-      id: { $in: categoryIds },
+      id: { $in: categoryIds.filter((id) => shownCategories.has(id)) },
       deletedAt: null,
       isActive: true,
     });
@@ -2798,11 +2821,15 @@ export class CatalogQueryService {
     // Feature 068 — an inactive category is invisible to customers, and so is
     // everything under it: its children never reach `build()` because only
     // roots seed the walk.
-    const rows = await em.find(
+    // Issue #2680 — and a category the request's channel does not show is left out: the rule
+    // closes over the ancestors, so a hidden category's subtree is hidden with it.
+    const listed = await em.find(
       Category,
       { deletedAt: null, isActive: true },
       { orderBy: { sortOrder: 'asc' } },
     );
+    const shown = await this.#categoriesShownAmong(em, channel.id, listed.map((row) => row.id));
+    const rows = listed.filter((row) => shown.has(row.id));
 
     // Directly-assigned products per category that this caller may see.
     const directSets = await this.directProductSetsByCategory(em, channel, this.#availabilityScope(ctx));
@@ -2904,6 +2931,8 @@ export class CatalogQueryService {
       if (!parent) throw notFound();
       parentId = parent.parentCategoryId ?? null;
     }
+    // Issue #2680 — a category the request's channel does not show has no page there.
+    if (!(await this.#categoriesShownAmong(em, ctx.resolvedChannel.id, [category.id])).has(category.id)) throw notFound();
 
     // Feature 172 (research R-12) — the one language walk product content shares.
     const resolved = resolvePageBuilderLanguage(category.content?.languages ?? {}, ctx);
@@ -3140,7 +3169,7 @@ export class CatalogQueryService {
     }
     const em = this.emFactory();
     const scope = this.#availabilityScope(ctx);
-    const categoryIds = await this.#listingCategoryIds(em, params);
+    const categoryIds = await this.#listingCategoryIds(em, params, scope.channel.id);
     const filters = await this.#listingFilters(params, ctx, attributeViews);
     const listing: ProductCountListing = {
       channelId: scope.channel.id,
@@ -3532,8 +3561,9 @@ export class CatalogQueryService {
   private async productIdsInCategoryTree(
     em: EntityManager,
     categorySlug: string,
+    channelId: string,
   ): Promise<Set<string>> {
-    const all = await this.#categoryTreeIds(em, categorySlug);
+    const all = await this.#categoryTreeIds(em, categorySlug, channelId);
     if (all.length === 0) return new Set();
 
     const rows = await em.execute<{ product_id: string }[]>(
@@ -3545,9 +3575,10 @@ export class CatalogQueryService {
 
   /**
    * The category a slug names and every active descendant of it — empty when
-   * the slug names nothing a storefront may browse.
+   * the slug names nothing a storefront may browse. Issue #2680 — on the channel: a category the
+   * channel does not show narrows to nothing, and contributes no products to a shown ancestor.
    */
-  async #categoryTreeIds(em: EntityManager, categorySlug: string): Promise<string[]> {
+  async #categoryTreeIds(em: EntityManager, categorySlug: string, channelId: string): Promise<string[]> {
     // Feature 068 — an inactive category narrows to nothing, and an inactive
     // branch contributes no products to an active ancestor.
     const root = await em.findOne(Category, {
@@ -3570,7 +3601,8 @@ export class CatalogQueryService {
       all.push(...nextIds);
       frontier = nextIds;
     }
-    return all;
+    const shown = await this.#categoriesShownAmong(em, channelId, all);
+    return shown.has(root.id) ? all.filter((id) => shown.has(id)) : [];
   }
 
   /**

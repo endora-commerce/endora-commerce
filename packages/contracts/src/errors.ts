@@ -269,6 +269,17 @@ export const ERROR_CODES = {
   RFQ_SHARE_CUSTOMER_UNAVAILABLE: 'RFQ_SHARE_CUSTOMER_UNAVAILABLE',
   /** 409 — the quote is not shared with its customer yet, so it cannot be sent to them. */
   RFQ_NOT_SHARED: 'RFQ_NOT_SHARED',
+  // The base-document chain (`specs/219-quote-base-document/`, contracts/admin-api.md §2).
+  /** 422 — a quote based on another must be of that quote's Organization. */
+  RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH',
+  /** 409 — the buyer Organization of a quote with a base quote, or with derived quotes, cannot change. */
+  RFQ_BASE_QUOTE_ORGANIZATION_FIXED: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED',
+  /** 409 — the quote was replaced by a newer one (`Superseded`): it can no longer be changed, answered or ordered. */
+  RFQ_SUPERSEDED: 'RFQ_SUPERSEDED',
+  /** 409 — the base quote was accepted after the share confirmation was shown; confirm again or keep it open. */
+  RFQ_BASE_QUOTE_ACCEPTED: 'RFQ_BASE_QUOTE_ACCEPTED',
+  /** 409 — no choice for the base quote exists: the quote has no base, or the base is closed. */
+  RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE',
   // Issue #1906 — 422: a command hook on the buyer's `quote_request.create`
   // named an assignee who is not an active administrator holding `rfqs:handle`
   // and reaching the request's Organization.
@@ -864,6 +875,16 @@ export const ERROR_CODES = {
    * so the attempt was refused without being checked; answered with 503.
    */
   CUSTOMER_AUTHENTICATION_UNAVAILABLE: 'CUSTOMER_AUTHENTICATION_UNAVAILABLE',
+
+  // The communication-consent register (`specs/215-product-reviews/`), owned by customer_accounts.
+  /** 409 — the consent text has changed since it was shown; show the current one and ask again. */
+  COMMUNICATION_CONSENT_TEXT_CHANGED: 'COMMUNICATION_CONSENT_TEXT_CHANGED',
+  /** 422 — no available module declares the purpose, so nobody can agree to it now. */
+  COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
+  /** 422 — a withdrawal link that cannot be used; one answer whatever is wrong with it. */
+  COMMUNICATION_CONSENT_LINK_INVALID: 'COMMUNICATION_CONSENT_LINK_INVALID',
+  /** 403 — a session an administrator opened on the customer's behalf: only the customer can agree. */
+  COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
 
   // Settings (feature 004)
   SETTING_NOT_REGISTERED: 'SETTING_NOT_REGISTERED',

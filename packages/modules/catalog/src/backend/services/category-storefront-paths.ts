@@ -235,17 +235,23 @@ export async function classifyCategoryPaths(
   em: EntityManager,
   channel: { id: string; languages: readonly string[] },
   items: readonly { languageCode: string; logicalPath: string }[],
+  /** `scope`: only the categories it admits hold a key (issue #2680's `categoriesShownInChannel`). */
+  options: { readonly scope?: ListingCondition } = {},
 ): Promise<Set<number>> {
   const live = new Set<number>();
   const keys = [...new Set(items.map((item) => categoryKeyOfLogicalPath(item.logicalPath)).filter((key): key is string => key !== null))];
   if (keys.length === 0) return live;
+  const scope = options.scope;
   // The reachable holders of any of the keys: by their Global key or by a key row on the channel.
   const holders = await em.execute<ReachableRow[]>(
     `${REACHABLE} select r."id"::text as "id", r."slug" from "reach" r
-      where r."slug" = any(array[?]::text[])
+      where (r."slug" = any(array[?]::text[])
          or exists (select 1 from "category_url_keys" k
-                     where k."category_id" = r."id" and k."sales_channel_id" = ? and k."key" = any(array[?]::text[]))`,
-    [keys, channel.id, keys],
+                     where k."category_id" = r."id" and k."sales_channel_id" = ? and k."key" = any(array[?]::text[])))${
+           scope === undefined ? '' : `
+        and ${scope.sql('r')}`
+         }`,
+    [keys, channel.id, keys, ...(scope?.params ?? [])],
   );
   const rows = await keyRows(em, channel.id, holders.map((row) => row.id));
   items.forEach((item, index) => {

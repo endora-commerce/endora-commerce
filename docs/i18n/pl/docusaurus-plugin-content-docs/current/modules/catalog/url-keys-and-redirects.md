@@ -384,7 +384,9 @@ minuty od zapisu, a najpóźniej przy następnym przebiegu, który odbywa się c
 Przekierowania URL są wyłączone, nic nie jest zapisywane: stary adres odpowiada „nie znaleziono”,
 chyba że nadal jest tam bieżącym kluczem kategorii — wtedy przekierowuje, jak opisano wyżej. Ponowne
 włączenie Przekierowań URL nie dodaje reguł dla zmian wprowadzonych w czasie, gdy były wyłączone;
-reguły utworzone wcześniej działają dalej.
+reguły utworzone wcześniej działają dalej. Kanał sprzedaży, który przestaje pokazywać kategorię albo
+znowu ją pokazuje (zob. *Kategorie w kanale sprzedaży* na stronie modułu Katalog), nie zmienia żadnego
+klucza i nie dodaje reguły.
 
 Taka reguła jest regułą pod starym adresem jak każda inna: nadanie tego adresu innej kategorii
 wymaga najpierw potwierdzenia, jak opisuje następna sekcja, a nowa kategoria jest potem tam

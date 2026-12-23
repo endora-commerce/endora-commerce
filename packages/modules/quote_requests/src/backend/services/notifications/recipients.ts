@@ -9,6 +9,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { NotificationRecipientResolver } from '../rfq-notification-service.js';
 import { contactEligibility, type QuoteRootOf } from '../recipient-eligibility.js';
+import type { QuoteVisibility, QuoteVisibilityFacts } from '../quote-visibility.js';
 
 /** The admin permission a quote request's operator screens open with. */
 export const RFQ_HANDLE_PERMISSION = 'rfqs:handle';
@@ -46,6 +47,8 @@ export interface RecipientResolverDeps {
   salesRepAssignment: Pick<SalesRepAssignmentPort, 'listForOrganization'>;
   adminUsers: Pick<AdminUserReadPort, 'findByIds' | 'listAll'>;
   permissions: Pick<PermissionReadPort, 'listPermissions'>;
+  /** The module's visibility setting: nobody is told about a quote it hides from them. */
+  quoteVisibility: Pick<QuoteVisibility, 'seenBy'>;
 }
 
 /** A customer account that can still be told anything: not deleted, blocked or anonymised. */
@@ -89,7 +92,9 @@ export async function holdsRfqHandle(
  * **Operator side** (research R-5, owner ruling Q6): the request's assignee and
  * the Organization's assigned representatives, each kept only while active
  * and holding `rfqs:handle` (the wildcard role included, as `requireAdmin`
- * judges it); when none remains, every active administrator holding it.
+ * judges it); when none remains, every active administrator holding it. Either
+ * way only those `quote_requests.visibility` lets see the request
+ * (`specs/222-quote-request-visibility/`).
  *
  * Both answers are de-duplicated and in a stable order: the requester first,
  * then members as `listByOrganization` orders them; the assignee first, then
@@ -98,10 +103,11 @@ export async function holdsRfqHandle(
 export function createRecipientResolver(deps: RecipientResolverDeps): NotificationRecipientResolver {
   const holdsHandle = (adminUserId: string): Promise<boolean> => holdsRfqHandle(deps.permissions, adminUserId);
 
-  const handlers = async (admins: readonly AdminUserRecord[]): Promise<string[]> => {
+  const handlers = async (rfq: QuoteVisibilityFacts, admins: readonly AdminUserRecord[]): Promise<string[]> => {
     const kept: string[] = [];
     for (const admin of admins) {
-      if (isActiveAdministrator(admin) && (await holdsHandle(admin.id))) kept.push(admin.id);
+      if (!isActiveAdministrator(admin) || !(await holdsHandle(admin.id))) continue;
+      if (await deps.quoteVisibility.seenBy(admin.id, rfq)) kept.push(admin.id);
     }
     return kept;
   };
@@ -139,11 +145,12 @@ export function createRecipientResolver(deps: RecipientResolverDeps): Notificati
           (await deps.adminUsers.findByIds(candidates, { activeOnly: true })).map((admin) => [admin.id, admin]),
         );
         const kept = await handlers(
+          rfq,
           candidates.map((id) => byId.get(id)).filter((admin): admin is AdminUserRecord => admin !== undefined),
         );
         if (kept.length > 0) return kept;
       }
-      return handlers(await deps.adminUsers.listAll({ activeOnly: true }));
+      return handlers(rfq, await deps.adminUsers.listAll({ activeOnly: true }));
     },
   };
 }

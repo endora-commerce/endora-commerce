@@ -1647,6 +1647,7 @@ export function registerModule(ctx: ModuleContext): void {
       createCategoryAddressSource({
         emFactory: () => cradle().emFactory(),
         channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        membership: lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
         permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
       }),
       'catalog',
@@ -1800,6 +1801,12 @@ export function registerModule(ctx: ModuleContext): void {
   });
   ctx.subscribe('sales_channels.membership_changed', (payload) => {
     const change = payload as { entityType?: unknown; entityId?: unknown; channelId?: unknown };
+    // Issue #2680 — which categories a channel shows follows its category assignments, and the
+    // storefront reads the tree per channel under `catalog:categories`: flushed as for a write.
+    if (change.entityType === 'category') {
+      void revalidateCategories(cradle().catalogCategoryRevalidator);
+      return;
+    }
     if (change.entityType === 'product' && typeof change.entityId === 'string') {
       const revalidation = cradle().catalogProductPageRevalidation;
       if (typeof change.channelId === 'string') revalidation.membershipChanged(change.entityId, change.channelId);

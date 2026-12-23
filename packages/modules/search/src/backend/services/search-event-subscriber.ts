@@ -42,7 +42,10 @@ import { describeSearchError } from './search-error-detail.js';
  *      product document under it, so a rename or a deactivation has to reach
  *      the index)
  *   - `category.deleted.v1` → mark the category subtree's products (issue
- *      #1971: the same projection drops a deleted category's slug)
+ *      #1971: the same projection drops a deleted category's slug), and on
+ *      each channel the category was assigned to compare the channel's
+ *      category scope as a category joining or leaving it does (issue #2680:
+ *      an assignment of a deleted category does not count)
  *   - `searchReindexPort.reindexProducts` (an organisation merge) → mark
  *   - `attribute.updated.v1` → refreshAttributeSettings (index settings, not
  *      per-product: unchanged)
@@ -102,7 +105,8 @@ export interface SearchEventSubscriberDeps {
    * a subscriber of its own over its own indexer — it is the inline mode over
    * `indexer`, the behaviour before R-22.
    */
-  indexSync?: Pick<SearchIndexSync, 'mark'> & Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty'>>;
+  indexSync?: Pick<SearchIndexSync, 'mark'> &
+    Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty' | 'categoryScope' | 'recordCategoryScope'>>;
   /**
    * Universal-getter for Settings — required when the LLM-toggle reactor
    * is enabled (feature 006). When undefined, the `settings.value_changed`
@@ -154,7 +158,8 @@ const booleanSchema = z.boolean();
 export const SEARCH_ATTRIBUTE_SETTINGS_WAIT_MS = 10_000;
 
 export class SearchEventSubscriber {
-  private readonly indexSync: Pick<SearchIndexSync, 'mark'> & Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty'>>;
+  private readonly indexSync: Pick<SearchIndexSync, 'mark'> &
+    Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty' | 'categoryScope' | 'recordCategoryScope'>>;
 
   constructor(private readonly deps: SearchEventSubscriberDeps) {
     this.indexSync =
@@ -208,8 +213,9 @@ export class SearchEventSubscriber {
    * The drain reconciles every channel index against the memberships it reads
    * — adding where the product is a member, removing where it is not — so an
    * `add` and a `remove` take the same mark. The channel is recorded with it,
-   * after the id, for `search.index.products_synced` (R-22 item 8). Every other
-   * member type (CMS pages, blog posts, …) is not in this index and is ignored.
+   * after the id, for `search.index.products_synced` (R-22 item 8). A category's
+   * change re-projects products (issue #2680, below); every other member type
+   * (CMS pages, blog posts, …) is not in this index and is ignored.
    */
   async onSalesChannelMembershipChanged(payload: {
     channelId: string;
@@ -217,8 +223,65 @@ export class SearchEventSubscriber {
     entityId: string;
     op: 'add' | 'remove';
   }): Promise<void> {
+    if (payload.entityType === 'category') {
+      await this.onCategoryChannelChanged(payload.entityId, payload.channelId);
+      return;
+    }
     if (payload.entityType !== 'product') return;
     await this.mark([payload.entityId], 'sales_channels.membership_changed', payload.channelId);
+  }
+
+  /**
+   * Issue #2680 — a document's categories are the ones its channel shows, so a category joining or
+   * leaving a channel re-projects products on it: the category's subtree, whose documents name it,
+   * or **every** product of the channel when its category scope changed — it went from no category
+   * assignment to some, or from some to none, which changes the rule for every category.
+   *
+   * The scope change is told from the state recorded for the channel's documents
+   * (`indexSync.categoryScope`), never from a count read now: several categories joining or leaving
+   * at once (`addManyToChannel`, an import) all read the final count, so no event of the batch
+   * would see the first or last one (#2878 review). A state not known, or a sync that keeps none,
+   * re-projects the whole channel. The new state is recorded only once the marks are stored, so a
+   * failed mark leaves the old one and the next change does the work again.
+   */
+  private async onCategoryChannelChanged(categoryId: string, channelId: string): Promise<void> {
+    await this.reprojectCategoryOnChannel(categoryId, channelId, 'sales_channels.membership_changed');
+  }
+
+  /**
+   * The per-channel step of {@link onCategoryChannelChanged}, shared with {@link onCategoryDeleted}:
+   * compare the channel's recorded category scope with the one now, re-project the whole channel
+   * when it flipped and the category's subtree when it did not, and record the new scope only once
+   * the marks are stored.
+   */
+  private async reprojectCategoryOnChannel(categoryId: string, channelId: string, eventName: string): Promise<void> {
+    let productIds: string[];
+    let restricted: boolean;
+    try {
+      restricted = await this.deps.indexer.channelHasCategoryAssignments(channelId);
+      const recorded = await this.indexSync.categoryScope?.(channelId);
+      productIds =
+        recorded === restricted
+          ? await this.deps.indexer.categorySubtreeProductIds(categoryId)
+          : await this.deps.indexer.channelProductIds(channelId);
+    } catch (err) {
+      this.log(err, eventName);
+      return;
+    }
+    if (productIds.length > 0) {
+      try {
+        await this.indexSync.mark(productIds, { channelId });
+      } catch (err) {
+        this.log(err, eventName, { searchIndexMarkFailed: true, productIds: [...productIds], channelId });
+        return;
+      }
+    }
+    try {
+      await this.indexSync.recordCategoryScope?.(channelId, restricted);
+    } catch (err) {
+      // The marks are stored; an unrecorded state only makes the next change re-project the channel.
+      this.log(err, eventName);
+    }
   }
 
   /**
@@ -266,16 +329,32 @@ export class SearchEventSubscriber {
    * re-projected. The structural subtree walk still finds them, and the
    * projection no longer includes a soft-deleted category. Marked like
    * `category.updated.v1` (spec 202, R-22).
+   *
+   * Issue #2680 (ruling on PR #2921) — an assignment of a deleted
+   * category does not count, so deleting a channel's last assigned category
+   * makes that channel show every category. The category's channel rows stay,
+   * so its channels are listed and each takes the same step as a category
+   * leaving it: the whole channel re-projected when its scope flipped.
    */
   async onCategoryDeleted(categoryId: string): Promise<void> {
+    const eventName = 'category.deleted.v1';
     let productIds: string[];
     try {
       productIds = await this.deps.indexer.categorySubtreeProductIds(categoryId);
     } catch (err) {
-      this.log(err, 'category.deleted.v1');
+      this.log(err, eventName);
       return;
     }
-    if (productIds.length > 0) await this.mark(productIds, 'category.deleted.v1');
+    if (productIds.length > 0) await this.mark(productIds, eventName);
+
+    let channelIds: string[];
+    try {
+      channelIds = await this.deps.indexer.categoryChannelIds(categoryId);
+    } catch (err) {
+      this.log(err, eventName);
+      return;
+    }
+    for (const channelId of channelIds) await this.reprojectCategoryOnChannel(categoryId, channelId, eventName);
   }
 
   /**

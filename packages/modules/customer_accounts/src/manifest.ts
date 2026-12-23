@@ -58,7 +58,10 @@ export const manifest = defineModuleManifest({
   // it?" resolver into (feature 075, D-87). The registry is ungated and its
   // owner is non-deactivatable, so the declaration buys install and migration
   // order rather than a flip-time refusal.
-  dependencies: ['audit_logs', 'auth', 'organizations'],
+  // `_i18n` owns `adminI18nService`, which names a consent's purpose in the customer's own list
+  // (`specs/215-product-reviews/contracts/communication-consents.md` §3). It cannot be switched off, and
+  // `organizations` depends on it already.
+  dependencies: ['_i18n', 'audit_logs', 'auth', 'organizations'],
   /**
    * D-96 — `mfaLoginPort`, the second factor on customer login.
    *
@@ -214,6 +217,12 @@ export const manifest = defineModuleManifest({
     { code: 'CUSTOMER_NOT_DELETED' },
     { code: 'CUSTOMER_NOT_FOUND' },
     { code: 'CUSTOMER_RESTORE_WINDOW_ELAPSED' },
+    // The communication-consent register (`specs/215-product-reviews/contracts/communication-consents.md`
+    // §3). `…_LINK_INVALID` is one answer for every link that cannot be used and says no more.
+    { code: 'COMMUNICATION_CONSENT_LINK_INVALID' },
+    { code: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED' },
+    { code: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE' },
+    { code: 'COMMUNICATION_CONSENT_TEXT_CHANGED' },
   ],
   // `specs/193-admin-form-extensions/` FR-110, FR-114 (D-300): the account's
   // creation, profile edit and custom-field edit, both phases. None of the

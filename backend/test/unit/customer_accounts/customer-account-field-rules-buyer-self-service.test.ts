@@ -97,6 +97,10 @@ class FakeEm {
     return this.rows.find((row) => Object.entries(where).every(([key, value]) => (row[key] ?? null) === value)) ?? null;
   }
   async flush(): Promise<void> {}
+  /** The scrub deletes the account's communication consents; this fixture has none. */
+  async nativeDelete(): Promise<number> {
+    return 0;
+  }
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
     return fn(this);
   }

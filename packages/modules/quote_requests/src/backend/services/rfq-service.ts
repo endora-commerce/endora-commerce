@@ -28,6 +28,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
+import { quoteVisibilityWhere, type QuoteVisibility } from './quote-visibility.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
@@ -42,6 +43,7 @@ import {
   type QuoteRequestBuyerLine,
 } from '../commands/quote-request-buyer-commands.js';
 import type { AssigneeEligibility } from './assignee-eligibility.js';
+import { readRowUnderLock } from './transition-lock.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
@@ -60,12 +62,15 @@ import { summarize } from './summarize.js';
 import { channelCurrency } from './line-currency.js';
 import type { PartyCandidatesService } from './party-candidates-service.js';
 import { contactEligibility } from './recipient-eligibility.js';
+import { readQuoteChainWith, relatedQuoteIdsOf, toRelatedQuote, withReadableRelatedIds, type QuoteReader } from './base-quote-chain.js';
 import {
   assertValidSuppliedReferences,
   referenceColumns,
   resolveReferencePrices,
   storedReferenceColumns,
+  type LineReference,
   type ReferenceColumns,
+  type ReferencePriceRequest,
 } from './reference-price.js';
 import { carriedProposal, pairLines } from './line-carry-over.js';
 import { consolidateSeedLines } from './conversion-consolidation.js';
@@ -82,11 +87,13 @@ import type { NegotiationPolicyService } from './negotiation-policy-service.js';
 import {
   CUSTOMER_EVENT_KEYS,
   CUSTOMER_ITEM_KEYS,
+  customerChainEvents,
   customerEventPayload,
   customerEventsOf,
   pickKeys,
 } from './customer-projection.js';
 import { assertDraftOpenForCustomer, submissionRecordProposals } from './draft-guard.js';
+import { assertNotSuperseded } from './superseded-guard.js';
 import {
   carriesPackagingReference,
   packagingMismatchError,
@@ -158,6 +165,11 @@ export interface RfqServiceDeps {
    */
   notificationKick?: NotificationKick;
   salesRepAssignment: SalesRepAssignmentPort;
+  /**
+   * `specs/222-quote-request-visibility/` — an administrator reads a customer's quotes through
+   * {@link RfqService.listForCustomer} too. Narrows nothing for a customer.
+   */
+  quoteVisibility: Pick<QuoteVisibility, 'current'>;
   /**
    * Narrows a quote's custom-field values to the ones a customer may read
    * (`custom_fields`' `projectForCustomer`). Absent — the port is not wired —
@@ -288,6 +300,8 @@ export interface RfqServiceDeps {
  * (`specs/199-quote-request-parties/` fix round item 5).
  */
 export function assertApprovedForBasket(rfq: Pick<QuoteRequest, 'status'>): void {
+  // `specs/219-quote-base-document/` (FR-054) — a replaced quote says so, before "not approved".
+  assertNotSuperseded(rfq);
   if (rfq.status !== 'Approved') {
     throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not approved.');
   }
@@ -546,9 +560,11 @@ export class RfqService {
     // `specs/192-quote-request-draft-share/` (FR-003) — an operator's quote
     // the customer has not been shared yet is no customer's to list, whoever
     // reads: own account, Organization Administrator or roll-up login.
+    const visible = quoteVisibilityWhere(await this.deps.quoteVisibility.current());
     const where = {
       ...(seesOrganization ? {} : { customerAccountId: ctx.customerAccountId }),
       sharedWithCustomer: true,
+      ...(visible !== null ? { $and: [visible] } : {}),
     };
     const rfqs = await em.find(QuoteRequest, where, { orderBy: customerListOrder() });
     if (rfqs.length === 0) return [];
@@ -589,7 +605,7 @@ export class RfqService {
     // The comparison block must diff against the revision the customer last
     // saw, which is the value as-of-this-read; bumping first would always
     // produce an empty diff.
-    const dto = await this.serializeFull(em, rfq, /* includeFullActorIdentity */ false);
+    const dto = await this.serializeFull(em, rfq, this.customerReader(ctx));
     // 199 FR-024 — the store the quote is ordered in, named as `409 RFQ_CHANNEL_MISMATCH` names
     // it, so the page can say which store a refused conversion needs (the URL carries only a code).
     dto.salesChannelName = rfq.salesChannelId ? await this.#customerChannelName(rfq.id, rfq.salesChannelId, options.language) : null;
@@ -720,6 +736,9 @@ export class RfqService {
           customer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
           salesChannelId,
           currency: lineCurrency,
+          // Only somebody the rule narrows: whoever sees every quote anyway leaves the request the
+          // customer's alone, so `crm` keeps giving its Opportunity to the Organization's owner.
+          createdByAdminUserId: (await this.deps.quoteVisibility.current())?.adminUserId ?? null,
           headerNote: input.headerNote ?? null,
           lines,
         },
@@ -727,7 +746,7 @@ export class RfqService {
     );
     this.kickNotificationDelivery();
 
-    return this.serializeFull(this.deps.emFactory(), rfq, false);
+    return this.serializeFull(this.deps.emFactory(), rfq, this.customerReader(ctx));
   }
 
   // -------------------------------------------------------------------------
@@ -749,6 +768,8 @@ export class RfqService {
   ): Promise<RfqDto> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx);
+    // `specs/219-quote-base-document/` (FR-054) — after visibility, before the status.
+    assertNotSuperseded(rfq);
     if (rfq.status !== 'Pending') {
       throw new HttpError(409, ERROR_CODES.RFQ_NOT_DRAFT, 'Quote Request is not editable.');
     }
@@ -965,7 +986,7 @@ export class RfqService {
     });
     void evt;
 
-    return this.serializeFull(after, edited, false);
+    return this.serializeFull(after, edited, this.customerReader(ctx));
   }
 
   // -------------------------------------------------------------------------
@@ -1074,7 +1095,7 @@ export class RfqService {
     );
     this.kickNotificationDelivery();
 
-    return this.serializeFull(this.deps.emFactory(), newRfq, false);
+    return this.serializeFull(this.deps.emFactory(), newRfq, this.customerReader(ctx));
   }
 
   /** What the buyer's two submission Commands write through (issue #1906). */
@@ -1119,6 +1140,8 @@ export class RfqService {
   ): Promise<RfqDto> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
+    // `specs/219-quote-base-document/` (FR-054) — after visibility, before the status.
+    assertNotSuperseded(rfq);
 
     if (rfq.status !== 'Pending' && rfq.status !== 'Created from admin') {
       throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not awaiting your decision.');
@@ -1206,7 +1229,7 @@ export class RfqService {
     }
 
     // A fresh EntityManager: `em` still holds the row as read.
-    return this.serializeFull(this.deps.emFactory(), answered, false);
+    return this.serializeFull(this.deps.emFactory(), answered, this.customerReader(ctx));
   }
 
   // -------------------------------------------------------------------------
@@ -1323,6 +1346,11 @@ export class RfqService {
     owner: { customerAccountId: string; organizationId: string; salesChannelId: string },
   ): Promise<{ cartId: string; itemCount: number; quoteLineCount: number; consolidateLines: boolean }> {
     assertApprovedForBasket(rfq);
+    // `specs/219-quote-base-document/` (FR-054) — asked again on the row as locked, `for share`, on
+    // the seeding Command's transaction: a share that closes this quote holds it `for update`, so a
+    // closure and a seed take turns, and a seed after the closure is refused for it.
+    const locked = await readRowUnderLock(em, rfq.id, 'share');
+    if (locked) assertApprovedForBasket(locked);
     // The seller's price commitment is *consumed* here, not at acceptance:
     // this is the call that seeds a cart at `agreedUnitPrice`, which `orders`
     // then copies onto the order line without recomputing. So the deadline
@@ -1474,33 +1502,79 @@ export class RfqService {
     // A malformed id names no request; PostgreSQL would answer it with a 500 (issue #753).
     if (!isUuidShape(rfqId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
     const rfq = await em.findOne(QuoteRequest, { id: rfqId });
-    if (!rfq) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
-    // `specs/192-quote-request-draft-share/` (FR-003, FR-004) — an unshared
-    // quote answers exactly as one that does not exist, for every customer
-    // read and action that resolves a quote here.
-    if (!rfq.sharedWithCustomer) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
-    if (rfq.organizationId !== ctx.organizationId) {
-      // The tenant filter already bounds the read to the caller's subtree; only the contact
-      // passes, and only while the one rule names them (`recipientEligibility`).
-      if (
-        options.contactAcrossSubtree === true &&
-        rfq.customerAccountId === ctx.customerAccountId &&
-        (await contactEligibility(
-          await this.deps.customerAccounts.findById(ctx.customerAccountId),
-          rfq.organizationId,
-          (id) => this.deps.partyCandidates.rootOf(id),
-        )) === 'eligible'
-      ) {
-        return rfq;
-      }
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
-    }
-    // A colleague's request exists for the caller only if it sees the whole
-    // Organization (R-30); otherwise it is 404, never 403 (Principle XI).
-    if (rfq.customerAccountId !== ctx.customerAccountId && !(await this.#seesOrganization(ctx))) {
+    if (!rfq || !(await this.#customerMayOpen(rfq, ctx, options, {}))) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
     }
     return rfq;
+  }
+
+  /**
+   * `specs/219-quote-base-document/` T010 (research R-05) — the batch form of
+   * {@link findVisibleForCustomer} in the detail page's variant (`contactAcrossSubtree`): the
+   * quotes among `ids` this customer may open, unshared ones never. One read of the rows; the
+   * rule's own lookups once per batch. The predicate is the single read's, so the two cannot drift.
+   */
+  async visibleForCustomer(em: EntityManager, ids: readonly string[], ctx: CustomerContext): Promise<QuoteRequest[]> {
+    const wanted = ids.filter((value) => isUuidShape(value));
+    if (wanted.length === 0) return [];
+    const rows = await em.find(QuoteRequest, { id: { $in: wanted } });
+    const memo: CustomerVisibilityMemo = {};
+    const visible: QuoteRequest[] = [];
+    for (const row of rows) {
+      if (await this.#customerMayOpen(row, ctx, { contactAcrossSubtree: true }, memo)) visible.push(row);
+    }
+    return visible;
+  }
+
+  /**
+   * `specs/219-quote-base-document/` T018 (FR-006, owner answer Q-C) — each line's reference price
+   * for the quote's owner on its channel, captured when an operator creates a quote based on
+   * another one, as a customer's own request captures it. A pricing failure answers no reference
+   * and never blocks the create (`resolveReferencePrices`).
+   */
+  referencePricesFor(request: ReferencePriceRequest): Promise<Array<LineReference | null>> {
+    return resolveReferencePrices(this.deps.buyerLinePrices, request);
+  }
+
+  /** `specs/219-quote-base-document/` — this customer as a reader of related quotes (`base-quote-chain.ts`). */
+  customerReader(ctx: CustomerContext): QuoteReader {
+    return { audience: 'customer', visibleAmong: (em, ids) => this.visibleForCustomer(em, ids, ctx) };
+  }
+
+  /**
+   * Whether this customer may open `rfq` — the one rule of the single and the batch read. `memo`
+   * holds, for one batch, what the rule looks up about the caller rather than about the quote.
+   */
+  async #customerMayOpen(
+    rfq: QuoteRequest,
+    ctx: CustomerContext,
+    options: { contactAcrossSubtree?: boolean },
+    memo: CustomerVisibilityMemo,
+  ): Promise<boolean> {
+    // `specs/192-quote-request-draft-share/` (FR-003, FR-004) — an unshared
+    // quote answers exactly as one that does not exist, for every customer
+    // read and action that resolves a quote here.
+    if (!rfq.sharedWithCustomer) return false;
+    if (rfq.organizationId !== ctx.organizationId) {
+      // The tenant filter already bounds the read to the caller's subtree; only the contact
+      // passes, and only while the one rule names them (`recipientEligibility`).
+      if (options.contactAcrossSubtree !== true || rfq.customerAccountId !== ctx.customerAccountId) return false;
+      memo.account ??= this.deps.customerAccounts.findById(ctx.customerAccountId);
+      const eligible = (memo.eligibleIn ??= new Map());
+      let answer = eligible.get(rfq.organizationId);
+      if (answer === undefined) {
+        answer = (async () =>
+          (await contactEligibility(await memo.account!, rfq.organizationId, (id) => this.deps.partyCandidates.rootOf(id))) ===
+          'eligible')();
+        eligible.set(rfq.organizationId, answer);
+      }
+      return answer;
+    }
+    // A colleague's request exists for the caller only if it sees the whole
+    // Organization (R-30); otherwise it is 404, never 403 (Principle XI).
+    if (rfq.customerAccountId === ctx.customerAccountId) return true;
+    memo.seesOrganization ??= this.#seesOrganization(ctx);
+    return memo.seesOrganization;
   }
 
   // -------------------------------------------------------------------------
@@ -1558,11 +1632,15 @@ export class RfqService {
     );
   }
 
-  async serializeFull(
-    em: EntityManager,
-    rfq: QuoteRequest,
-    includeFullActorIdentity: boolean,
-  ): Promise<RfqDto> {
+  /**
+   * `specs/219-quote-base-document/` (research R-05) — `reader` says for whom the reply is built:
+   * an administrator gets the admin keys, a customer the allow-listed ones, and each gets the
+   * related quotes of the chain, and the related-quote ids of the history payloads, only as far as
+   * that reader may open them (`base-quote-chain.ts`). A projection cannot be built without saying
+   * for whom.
+   */
+  async serializeFull(em: EntityManager, rfq: QuoteRequest, reader: QuoteReader): Promise<RfqDto> {
+    const includeFullActorIdentity = reader.audience === 'admin';
     // Feature 159 (FR-011) — the lines in display order; this read had no
     // order at all before (research R-1).
     const arranged = await loadArrangedQuoteLines(em, rfq.id);
@@ -1575,6 +1653,8 @@ export class RfqService {
       { orderBy: { createdAt: 'asc' } },
     );
     const forAdmin = includeFullActorIdentity;
+    // `specs/219-quote-base-document/` T011 — the chain and the quotes the payloads name, in one batch.
+    const chain = await readQuoteChainWith(em, reader, rfq, relatedQuoteIdsOf(events));
     const submittedProposals = forAdmin
       ? await submissionRecordProposals(em, items, events)
       : new Map<string, number | null>();
@@ -1685,22 +1765,26 @@ export class RfqService {
       }),
       // `specs/192-quote-request-draft-share/` (FR-012) — a customer's history
       // of a quote an operator shared starts at the share.
-      events: (forAdmin ? events : customerEventsOf(events, rfq.sharedAt ?? null)).map((e) => {
-        const event = {
-          id: e.id,
-          eventType: e.eventType,
-          actorCustomerAccountId: e.actorCustomerAccountId ?? null,
-          actorRoleLabel: e.actorRoleLabel ?? null,
-          payload: e.payload,
-          revisionId: e.revisionId ?? null,
-          createdAt: e.createdAt.toISOString(),
-        };
-        if (forAdmin) return { ...event, actorAdminUserId: e.actorAdminUserId ?? null };
-        return {
-          ...pickKeys(event, CUSTOMER_EVENT_KEYS),
-          payload: customerEventPayload(e.payload),
-        };
-      }),
+      events: forAdmin
+        ? events.map((e) => ({
+            ...eventReply(e),
+            // `specs/219-quote-base-document/` T011 — a related quote out of reach is named by no payload.
+            payload: withReadableRelatedIds(e.payload, chain.readable),
+            actorAdminUserId: e.actorAdminUserId ?? null,
+          }))
+        : // `specs/219-quote-base-document/` T013 — the chain as this customer may see it.
+          customerChainEvents(
+            customerEventsOf(events, rfq.sharedAt ?? null).map((e) => ({
+              reply: { ...pickKeys(eventReply(e), CUSTOMER_EVENT_KEYS), payload: customerEventPayload(e.payload, chain.readable) },
+              stored: e.payload,
+            })),
+            {
+              base: chain.baseQuote,
+              derived: chain.derivedRows.map((row) => ({ quote: toRelatedQuote(row), visibleAt: row.sharedAt ?? row.createdAt })),
+              readable: chain.readable,
+              firstVisibleAt: rfq.sharedAt ?? rfq.createdAt,
+            },
+          ),
       comparisonAgainstLastSeen: comparison,
       submittedAt: rfq.submittedAt?.toISOString() ?? null,
       approvedAt: rfq.approvedAt?.toISOString() ?? null,
@@ -1727,6 +1811,20 @@ export class RfqService {
       // Feature 153 (owner answer Q2) — the remembered PDF template, admin
       // replies only; the customer reply carries no key.
       ...(includeFullActorIdentity ? { documentTemplateId: rfq.documentTemplateId ?? null } : {}),
+      // `specs/219-quote-base-document/` (admin-api.md §5, customer-api.md §1) — the chain as this
+      // reader may see it; the flags, the choice and the closing moment are the administrator's.
+      baseQuote: chain.baseQuote,
+      derivedQuotes: chain.derivedQuotes,
+      ...(forAdmin
+        ? {
+            baseQuoteOutOfReach: chain.baseQuoteOutOfReach,
+            derivedQuotesOutOfReach: chain.derivedQuotesOutOfReach,
+            // The share would not close a base out of reach or of another Organization.
+            baseQuoteOnShare:
+              chain.baseQuote !== null && chain.baseOrganizationId === rfq.organizationId ? (rfq.baseQuoteOnShare ?? null) : null,
+            supersededAt: rfq.supersededAt?.toISOString() ?? null,
+          }
+        : {}),
       createdAt: rfq.createdAt.toISOString(),
       updatedAt: rfq.updatedAt.toISOString(),
       version: rfq.version,
@@ -1737,6 +1835,26 @@ export class RfqService {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** One stored event as both replies start from: the keys every reply carries (`specs/192-quote-request-draft-share/`). */
+function eventReply(e: QuoteRequestEvent) {
+  return {
+    id: e.id,
+    eventType: e.eventType,
+    actorCustomerAccountId: e.actorCustomerAccountId ?? null,
+    actorRoleLabel: e.actorRoleLabel ?? null,
+    payload: e.payload,
+    revisionId: e.revisionId ?? null,
+    createdAt: e.createdAt.toISOString(),
+  };
+}
+
+/** What `#customerMayOpen` looks up about the caller, once per batch (`specs/219-quote-base-document/`). */
+interface CustomerVisibilityMemo {
+  account?: ReturnType<RfqServiceDeps['customerAccounts']['findById']>;
+  eligibleIn?: Map<string, Promise<boolean>>;
+  seesOrganization?: Promise<boolean>;
+}
 
 /**
  * `specs/192-quote-request-draft-share/` (research R-20, OQ-6 answered by the

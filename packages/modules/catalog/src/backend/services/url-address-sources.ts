@@ -17,8 +17,9 @@ import {
   type TrackedAddress,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
-import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import type { SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { SYSTEM_PRODUCT_SCOPE, type CatalogAdminProductVisibility } from './admin-product-visibility.js';
+import { categoriesShownInChannel } from './category-channel-scope.js';
 import {
   classifyCategoryPaths,
   listCategoryStorefrontPaths,
@@ -280,21 +281,22 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
  * `category-storefront-paths.ts` (214 `contracts/ports-and-events.md` §4 and its adapter table):
  * `categoryStorefrontPaths`, `listCategoryStorefrontPaths`, `classifyCategoryPaths`.
  *
- * - An address on **every** sales channel where those functions answer the category (214 §7.2):
- *   there is no `sales_channel_categories` filter, because the storefront serves categories on every
- *   channel. Always `public` (categories have no audience); an unreachable category — inactive, under
- *   an inactive or deleted ancestor, deleted — has none.
+ * - An address on every sales channel that shows the category (T041c, issue #2680's rule,
+ *   `categoriesShownInChannel`): on a channel with live category assignments, a category assigned
+ *   there whose every ancestor is assigned there; on a channel with none, every category. Always
+ *   `public` (categories have no audience); an unreachable category — inactive, under an inactive or
+ *   deleted ancestor, deleted — has none.
  * - `classifyPaths`: `live` for every current key at (channel, language) — effective, Channel or
- *   Global — and never `former`: categories keep no former keys, and `formerAddresses` is empty.
+ *   Global — of a category the channel shows, and never `former`: categories keep no former keys, and `formerAddresses` is empty.
  * - Spec 214 chose spec 213's observed rules over reserved former keys (214 research R-5), so the
  *   source tracks moves (`tracksMoves: true`, 214 §7.6): `addressesOf` and `listAddresses` answer one
  *   `TrackedAddress` per (category, channel, language). `addressesOf` reads the **active** channels
  *   only, as the reconcile does, and walks the category tree once for all of them.
  * - `changeEvents`: a Global key change emits `category.updated.v1` and
  *   `category.url_keys.updated.v1`, a Channel or Channel × language key change only the second, and
- *   an activation or parent change the first (214 §5); creation and deletion complete the set. Every
- *   payload names its `categoryId`, which `changedIds` answers; the url_redirects drain adds the
- *   category's descendants (`addressesOf` with `includeDependents`), whose reachability follows it.
+ *   an activation or parent change the first (214 §5); creation and deletion complete the set, with a
+ *   category's `sales_channels.membership_changed` (T041c). `changedIds`: see
+ *   {@link changedCategoryIds}.
  * - An administrator sees a category here as on the admin category list (T159): every live
  *   category, with `catalog:read`. `visibleToAdmin`, `resolveKeys` and `labels` apply that rule;
  *   `labels` answers the category's name in the language asked for (`pickLocalized`), else its slug.
@@ -309,17 +311,46 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
 /** The permission the admin category list needs, and with it a category's name or key here (T159). */
 export const CATEGORY_ADMIN_READ_PERMISSION = 'catalog:read';
 
-/** Events after which a category's address may have changed (214 §5). */
-export const CATEGORY_ADDRESS_CHANGE_EVENTS = ['category.updated.v1', 'category.url_keys.updated.v1', 'category.created.v1', 'category.deleted.v1'] as const;
+/** The kernel's membership event: a category joining or leaving a channel changes what the channel shows (T041c). */
+const MEMBERSHIP_CHANGED_EVENT = 'sales_channels.membership_changed';
 
-const CATEGORY_EVENT_NAMES: ReadonlySet<string> = new Set(CATEGORY_ADDRESS_CHANGE_EVENTS);
+/** Events after which a category's address may have changed (214 §5; T041c). */
+export const CATEGORY_ADDRESS_CHANGE_EVENTS = [
+  'category.updated.v1',
+  'category.url_keys.updated.v1',
+  'category.created.v1',
+  'category.deleted.v1',
+  MEMBERSHIP_CHANGED_EVENT,
+] as const;
+
+/** The events whose payload names one category whose subtree may have moved. */
+const CATEGORY_SUBTREE_EVENTS: ReadonlySet<string> = new Set(['category.updated.v1', 'category.url_keys.updated.v1', 'category.created.v1']);
 
 /** How deep the walks of a category's ancestry or descendants go before they stop (a parent cycle). */
 const MAX_CATEGORY_DEPTH = 1_000;
 
-/** The categories a category change event may have moved (T089a): the one it names, else `'*'`. */
+/**
+ * The categories a change event may have moved (T089a, T041c).
+ *
+ * - `category.updated.v1`, `category.url_keys.updated.v1`, `category.created.v1`: the category the
+ *   payload names; the url_redirects drain adds its descendants (`addressesOf` with
+ *   `includeDependents`), whose reachability and shown state follow it. `'*'` for a payload that
+ *   names none.
+ * - A category's `sales_channels.membership_changed`, and `category.deleted.v1`: `'*'`. Besides the
+ *   category's subtree on that channel, the change can flip the channel's category scope — its
+ *   first live assignment restricts it, removing its last one (or deleting the category that held
+ *   it) shows every category again — and a flip moves every category of the channel. Telling a flip
+ *   apart needs the channel's previous scope and a database read; this answer is synchronous and
+ *   reads only the payload, and the contract has no "every id on this channel" answer, so the whole
+ *   type is re-read. One drain takes a burst of these together (the pending set keeps one `'*'`).
+ * - Another member type's `sales_channels.membership_changed`: `[]`, no category moved.
+ */
 export function changedCategoryIds(event: string, payload: unknown): readonly string[] | '*' {
-  if (!CATEGORY_EVENT_NAMES.has(event) || typeof payload !== 'object' || payload === null) return '*';
+  if (event === MEMBERSHIP_CHANGED_EVENT) {
+    const entityType = typeof payload === 'object' && payload !== null ? (payload as { readonly entityType?: unknown }).entityType : undefined;
+    return typeof entityType === 'string' && entityType !== 'category' ? [] : '*';
+  }
+  if (!CATEGORY_SUBTREE_EVENTS.has(event) || typeof payload !== 'object' || payload === null) return '*';
   const categoryId = (payload as { readonly categoryId?: unknown }).categoryId;
   return typeof categoryId === 'string' && categoryId !== '' ? [categoryId] : '*';
 }
@@ -327,6 +358,8 @@ export function changedCategoryIds(event: string, payload: unknown): readonly st
 export interface CategoryAddressSourceDeps {
   readonly emFactory: () => EntityManager;
   readonly channels: Pick<SalesChannelResolutionPort, 'getById' | 'listAll'>;
+  /** The kernel's channel-membership accessor, for the channel category rule (issue #2680). */
+  readonly membership: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>;
   /** `admin_roles`' `permissionService`, resolved per call. */
   readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
 }
@@ -354,12 +387,14 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
 
   /**
    * The one read of category addresses: per channel, per category, its path per language — for the
-   * named ids on the channels given, or for the next page of one channel's categories by id. Every
-   * method that answers an address goes through here, so a rule that narrows which categories a
-   * channel shows (issue #2680: a channel with category assignments shows only assigned categories
-   * whose parents are assigned) is applied to the (category, channel) pairs in this one place, with
-   * `classifyPaths` beside it. Reachability is the tree's rule and the same on every channel, so the
-   * named ids' walk runs once, whatever the number of channels; each channel then reads its keys.
+   * named ids on the channels given, or for the next page of one channel's categories by id — among
+   * the categories each channel shows (issue #2680, `categoriesShownInChannel`: on a channel with
+   * category assignments, the assigned categories whose every ancestor is assigned). Every method
+   * that answers an address goes through here, with `classifyPaths` beside it applying the same rule.
+   * Reachability is the tree's rule and the same on every channel, so the named ids' walk runs once,
+   * whatever the number of channels; each channel then keeps the reachable categories it shows and
+   * reads their keys. Every channel given names an existing channel: an id that names none would read
+   * as a channel with no assignment.
    */
   const addressesOn = async (
     em: EntityManager,
@@ -371,12 +406,28 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
     if ('ids' in scope) {
       if (scope.channels.length === 0 || scope.ids.length === 0) return { byChannel, next: null };
       const reachable = await reachableCategories(em, scope.ids);
-      for (const channel of scope.channels) byChannel.set(channel.id, await storefrontPathsOfReachable(em, reachable, channel));
+      for (const channel of scope.channels) {
+        const shown = await shownOn(em, channel.id, reachable.map((category) => category.id));
+        byChannel.set(channel.id, await storefrontPathsOfReachable(em, reachable.filter((category) => shown.has(category.id)), channel));
+      }
       return { byChannel, next: null };
     }
-    const page = await listCategoryStorefrontPaths(em, scope.channel, scope.cursor, scope.limit);
+    const page = await listCategoryStorefrontPaths(em, scope.channel, scope.cursor, scope.limit, {
+      scope: categoriesShownInChannel(deps.membership, scope.channel.id),
+    });
     byChannel.set(scope.channel.id, new Map(page.items.map((item) => [item.categoryId, item.paths])));
     return { byChannel, next: page.next };
+  };
+
+  /** Which of `ids` the channel shows (issue #2680); reachability is the caller's. */
+  const shownOn = async (em: EntityManager, channelId: string, ids: readonly string[]): Promise<Set<string>> => {
+    if (ids.length === 0) return new Set();
+    const shown = categoriesShownInChannel(deps.membership, channelId);
+    const rows = await em.execute<Array<{ id: string }>>(
+      `select c."id"::text as "id" from "categories" c where c."id" = any(?::uuid[]) and ${shown.sql('c')}`,
+      [uuidArrayLiteral([...ids]), ...shown.params],
+    );
+    return new Set(rows.map((row) => row.id));
   };
 
   /** The named categories' paths on one channel. */
@@ -445,7 +496,8 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
       const out = new Map<string, AddressClass>();
       const channel = await pathsChannel(channelId);
       if (channel === null || items.length === 0) return out;
-      for (const index of await classifyCategoryPaths(deps.emFactory(), channel, items)) {
+      const shown = categoriesShownInChannel(deps.membership, channel.id);
+      for (const index of await classifyCategoryPaths(deps.emFactory(), channel, items, { scope: shown })) {
         const item = items[index]!;
         out.set(addressClassKey(item.languageCode, item.logicalPath), 'live');
       }

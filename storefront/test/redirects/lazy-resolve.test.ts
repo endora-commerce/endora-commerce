@@ -373,6 +373,7 @@ describe('the routes that call it', () => {
     '(account)/paid-orders/[id]/page.tsx': 'account page, module gate',
     '(account)/paid-orders/page.tsx': 'account page, module gate',
     '(account)/account/notifications/page.tsx': 'account page, module gate',
+    '(account)/account/reviews/page.tsx': 'account page, module gate',
     'gone/page.tsx': 'the gone page itself, behind its internal header',
   };
 

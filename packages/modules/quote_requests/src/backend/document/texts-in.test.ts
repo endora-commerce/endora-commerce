@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ModuleDisabledError, registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { QUOTE_DOCUMENT_TEXTS } from '../../document/texts.js';
 import { quoteBooleanTextsIn, quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
+import en from '../../../i18n/en.json' with { type: 'json' };
+import pl from '../../../i18n/pl.json' with { type: 'json' };
 
 /**
  * Issue #2582 — the words the quote PDF prints on its own come from this
@@ -59,6 +61,13 @@ describe('the quote document texts, from the bundle (issue #2582)', () => {
       typeof value === 'string' ? [value] : Object.values(value as Record<string, unknown>).flatMap(leaves);
     expect(leaves(texts).every((text) => /^\[(documentBlocks|documentTexts)\.[A-Za-z.]+\]$/.test(text))).toBe(true);
     expect(leaves(texts)).toHaveLength(leaves(QUOTE_DOCUMENT_TEXTS['en-US']).length);
+  });
+
+  it('reads only keys this module ships in English and Polish, so each can be translated on the Translations screen', async () => {
+    const read: string[] = [];
+    await quoteDocumentTextsIn(async (key: string) => (read.push(key), `quote_requests.${key}`), 'de-DE');
+    expect(read.length).toBeGreaterThan(0);
+    for (const bundle of [en, pl] as Array<Record<string, string>>) expect(read.filter((key) => !(key in bundle))).toEqual([]);
   });
 
   it('asks in the document’s primary language, at the channel it is given', async () => {
