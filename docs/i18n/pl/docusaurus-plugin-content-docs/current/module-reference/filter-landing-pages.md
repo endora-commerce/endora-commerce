@@ -29,12 +29,14 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Moduł | Wiążąca | Co to oznacza |
 | --- | --- | --- |
+| `_i18n` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `admin_roles` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `assets_library` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `catalog` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `url_redirects` | nie | contributes-to `urlAddressSourceRegistry` |
-| `url_redirects` | nie | degrades-without `urlRedirectRuleReadPort` — nie ma ostrzeżenia, gdy adres strony docelowej jest źródłem reguły przekierowania URL. |
+| `url_redirects` | nie | degrades-without `urlRedirectRuleReadPort` — nie ma ostrzeżenia, gdy adres strony filtrów jest źródłem reguły przekierowania URL. |
 
 ## Uprawnienia
 

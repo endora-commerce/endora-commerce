@@ -60,7 +60,7 @@ export interface FilterLandingPageReadPort {
  *  `MODULE_DISABLED` (the centre withdraws the entity first). */
 export interface FilterLandingPageCommandPort {
   importRows(rows: readonly FilterLandingPageCsvRow[], options: AggregateCommandOptions & {
-    dryRun: boolean; fileName: string;
+    dryRun: boolean; fileName: string; language?: TranslationLanguage;
   }): Promise<FilterLandingPageImportReport>;
 }
 ```

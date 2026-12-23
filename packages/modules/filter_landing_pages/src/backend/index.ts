@@ -3,11 +3,16 @@ import { z } from 'zod';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
+  permissionsNotHeld,
+  type AdminI18nTranslatePort,
   type AssetReadPort,
   type AssetReferenceRegistryPort,
   type CatalogAttributeReadPort,
   type CatalogCategoryReadPort,
   type CatalogProductFilterPort,
+  type FilterLandingPageCommandPort,
+  type FilterLandingPageReadPort,
+  type PermissionReadPort,
   type UrlAddressSourceRegistryPort,
   type UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
@@ -36,6 +41,7 @@ import {
   type LandingIndexSubscriber,
 } from './services/landing-page-index.js';
 import { createLandingAddressSource } from './services/address-source.js';
+import { LandingPageImportService, readOncePerRun } from './services/landing-page-import.js';
 import { registerLandingPageAssetReferences } from './services/landing-page-asset-references.js';
 import {
   anyLandingPage,
@@ -70,9 +76,13 @@ export interface FilterLandingPagesCradle {
   readonly redisSubscriber: LandingIndexSubscriber;
   readonly filterLandingPageWriter: LandingPageWriter;
   readonly filterLandingPageAdminService: LandingPageAdminService;
+  readonly filterLandingPageImportService: LandingPageImportService;
   readonly filterLandingPageIndex: LandingPageIndex;
   readonly filterLandingPagesRevalidator: StorefrontRevalidator;
 }
+
+/** What an administrator needs for the import to look up a category or an attribute the file names. */
+const CATALOG_READ_PERMISSION = 'catalog:read';
 
 const SUBSCRIBER_SCOPE_REASON = 'filter_landing_pages: follow a landing page or category change';
 
@@ -138,6 +148,37 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
+    /** The import/export centre's file, behind the two ports below (research R-13). */
+    filterLandingPageImportService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, eventBus }: FilterLandingPagesCradle) =>
+          new LandingPageImportService({
+            emFactory,
+            commandBus,
+            emit: (event) => eventBus.emit(FILTER_LANDING_PAGES_CHANGED_EVENT as never, event as never),
+            channels: () => channelPort.listAll(),
+            mayReadCatalog: async (adminUserId) =>
+              adminUserId === null ||
+              permissionsNotHeld([CATALOG_READ_PERMISSION], await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(adminUserId)).length === 0,
+            categories: (ids) => (ids === undefined ? categoryPort.listAll({ liveOnly: true }) : categoryPort.findByIds(ids, { liveOnly: true })),
+            attributes: () => catalog.attributes(),
+            emptiness: () =>
+              createLandingEmptinessRead(
+                readOncePerRun({
+                  attributes: () => catalog.attributes(),
+                  productIdsInSubtree: (categoryId) => catalog.productIdsInSubtree(categoryId),
+                  productsInChannel: (channelId, ids) => channels.productsInChannel(channelId, ids),
+                  listSellable: (query) => productFilterPort.listSellable(query),
+                }),
+              ),
+            translate: async (key, language, params) => {
+              const sentence = await lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('filter_landing_pages', key, language, params);
+              return sentence === `filter_landing_pages.${key}` ? null : sentence;
+            },
+          }),
+      )
+      .singleton(),
+
     /**
      * The per-channel landing index both storefront routes read (research R-7, R-20). Its
      * emptiness read is the editor's count rule with `limit: 1`: the subtree ∩ the channel's
@@ -173,6 +214,26 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => new StorefrontRevalidator({ baseUrl: process.env['STOREFRONT_BASE_URL'], secret: process.env['REVALIDATE_SECRET'] }))
       .singleton(),
   });
+
+  /** The import/export centre's export. Gated: with this module off it answers `MODULE_DISABLED`. */
+  ctx.di.providePort<FilterLandingPageReadPort>(
+    'filterLandingPageReadPort',
+    ctx
+      .asFunction(({ filterLandingPageImportService }: FilterLandingPagesCradle): FilterLandingPageReadPort => ({
+        exportRows: (filter, cursor, limit) => filterLandingPageImportService.exportRows(filter, cursor, limit),
+      }))
+      .singleton(),
+  );
+
+  /** The import: one `filter_landing_page.import` Command per applied file; the caller is the permission gate. */
+  ctx.di.providePort<FilterLandingPageCommandPort>(
+    'filterLandingPageCommandPort',
+    ctx
+      .asFunction(({ filterLandingPageImportService }: FilterLandingPagesCradle): FilterLandingPageCommandPort => ({
+        importRows: (rows, options) => filterLandingPageImportService.importRows(rows, options),
+      }))
+      .singleton(),
+  );
 
   /**
    * `filter_landing_pages.changed.v1` — from every Command (`cause: 'write'`) and from the category

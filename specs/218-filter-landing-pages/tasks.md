@@ -294,7 +294,7 @@ lists them.
 
 ## Phase 6: Documentation, core (PR-8)
 
-- [ ] T051 [P] `FLP/docs/filter-landing-pages.md` (English): what a landing page is, address rules
+- [x] T051 [P] `FLP/docs/filter-landing-pages.md` (English): what a landing page is, address rules
   `[OQ-1]`, filters and the no-price rule `[OQ-4]`, redirect of the query form and the bare canonical
   `[OQ-5]`, landing pages are always indexable and other filtered states follow the SEO module's setting
   (named, not linked) `[OQ-2]`, pagination and follow-up #2698 `[OQ-3]`, content `[OQ-6]`, sitemap
@@ -303,8 +303,11 @@ lists them.
   cached a 308 from the category route keeps following it after a landing page is switched off **and
   after the module itself is switched off**, and that a temporary URL redirects rule is the remedy, the custom-storefront
   contract; no link to a sibling module page or the site tree
-  (`specs/conventions/module-documentation.md`).
-- [ ] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
+  (`specs/conventions/module-documentation.md`). *Done for what is built. The pull request that ships a
+  part writes its section, English and Polish: PR-5 the sitemap, PR-6 automatic redirects, PR-7 the file
+  and the Magento mapping, PR-9 the other filtered states. The cached-308 remedy is left out: the storefront
+  sends the redirect with `no-store` (`contracts/storefront-api.md` §5), so no browser keeps it.*
+- [x] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
   `check:docs-translations`.
 - [x] T053 Upgrade note in the open release's `docs/docs/upgrading-an-instance/<version>.md` + Polish:
   **Operators** (new module, on by default, no storefront change until a landing page is defined
@@ -312,7 +315,7 @@ lists them.
   canonical, cache tags; an unchanged custom storefront serves no landing pages and keeps today's
   behaviour); **Module authors** (`reachableStorefrontPaths`, the event, the zone). The filtered-listing
   robots section is PR-9's (T111), in the same file. *Done with PR-3b.*
-- [ ] T054 `check:module-docs`, `build:docs`; changesets completed; PR-8 verification.
+- [x] T054 `check:module-docs`, `build:docs`; changesets completed; PR-8 verification.
 
 ## Phase 7: Sitemap source (PR-5) — US4
 
@@ -402,19 +405,19 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
 
 ## Phase 9: Import and export (PR-7) — US7
 
-- [ ] T080 [P] [US7] Failing `FLP/src/backend/services/landing-page-import.test.ts`: `exportRows` (one row
+- [x] T080 [P] [US7] Failing `FLP/src/backend/services/landing-page-import.test.ts`: `exportRows` (one row
   per page × language, keyset) `[OQ-8]`; `importRows` dry run reports every reason and warning of
   `contracts/csv-format.md` §3; grouping and shared-column agreement; no delete by omission; one
   `filter_landing_page.import` Command per applied call; unchanged file ⇒ all `unchanged`.
-- [ ] T081 Implement the read and command ports (`ctx.di.providePort`, presence-gated); T080 green. If
-  PR-6 has merged, emit `shadows_redirect` warnings through `rulesAtSources`.
-- [ ] T082 [P] [US7] Failing `IE/src/backend/adapters/filter-landing-pages.test.ts`: header, gate per
+- [x] T081 Implement the read and command ports (`ctx.di.providePort`, presence-gated); T080 green. If
+  PR-6 has merged, emit `shadows_redirect` warnings through `rulesAtSources`. PR-6 had not merged: the warning is PR-6's.
+- [x] T082 [P] [US7] Failing `IE/src/backend/services/adapters/filter-landing-pages.adapter.test.ts`: header, gate per
   direction, `readCsvCell` round trip of `=`, `+`, `-`, `@` cells, 50 000-row cap, entity withdrawn while
   `filter_landing_pages` is off.
-- [ ] T083 Implement the adapter and the `degrades-without` edges in `IE/src/manifest.ts`; T082 green.
-- [ ] T084 SC-006 bench `BT/perf/filter_landing_pages/import-dry-run.bench.ts` (10 000 rows < 60 s,
+- [x] T083 Implement the adapter and the `degrades-without` edges in `IE/src/manifest.ts`; T082 green.
+- [x] T084 SC-006 bench `BT/perf/filter_landing_pages/import-dry-run.bench.ts` (10 000 rows < 60 s,
   zero missed planted defects).
-- [ ] T085 Docs fragment (file format, Magento mapping) in English **and** Polish (`docs/i18n/pl/`,
+- [x] T085 Docs fragment (file format, Magento mapping) in English **and** Polish (`docs/i18n/pl/`,
   `check:docs-translations`; review S4), changesets (`mod-import-export`: minor); PR-7
   verification.
 
