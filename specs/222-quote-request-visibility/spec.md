@@ -81,4 +81,7 @@ modelled on `projects.visibility`; the default keeps #957.
   holding the quote's number, the value (the quote's own when it is the only document) and carried
   custom fields. Opportunities have no visibility rule of their own yet; the owner left both to
   `TM-197`.
+- Impersonation: an administrator who impersonates a customer sees what that customer sees, so also
+  shared quotes `own` hides from them (FR-006). It has a permission of its own, and narrowing it would
+  break support work: whoever should see only their own quotes should not hold `customers:impersonate`.
 - `audit_logs`: a holder of `audit_logs:read` reads its entries, quotes included.

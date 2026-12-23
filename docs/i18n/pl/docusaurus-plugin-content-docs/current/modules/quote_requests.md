@@ -946,6 +946,10 @@ W przeciwnym razie zapytanie klienta z organizacji bez przypisanego administrato
 (i dostaną o nim powiadomienie) tylko administratorzy platformy. Administrator, który przypisze
 zapytanie komuś innemu, może przestać je widzieć.
 
+Administrator, który podszywa się pod klienta, widzi to, co ten klient, a więc także udostępnione
+zapytania, które ustawienie przed nim ukrywa. Nie nadawaj `customers:impersonate` roli, która ma
+widzieć tylko własne zapytania.
+
 ### Co widzą członkowie organizacji
 
 Członek, który ma w swojej organizacji rolę *Administrator*, widzi każde zapytanie ofertowe tej

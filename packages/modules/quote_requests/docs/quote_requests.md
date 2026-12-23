@@ -1012,6 +1012,10 @@ A request a customer sends from an organization no administrator is assigned to 
 and announced, only to platform administrators. An administrator who assigns a quote request to
 somebody else may no longer see it afterwards.
 
+An administrator who impersonates a customer sees what that customer sees, so also shared quote
+requests the setting hides from them. Do not give `customers:impersonate` to a role that should see
+only its own quote requests.
+
 ### What members of an organization see
 
 A member holding their organization's *Administrator* role sees every Quote

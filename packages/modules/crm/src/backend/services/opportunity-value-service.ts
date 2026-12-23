@@ -230,11 +230,14 @@ export class OpportunityValueService {
       this.deps.mayRead.orders(),
       this.deps.mayRead.quoteRequests(),
     ]);
+    // Asked once, and only when a quote is left out: with the setting off nothing more is read (FR-014).
+    const narrowed =
+      quoteRequests && excludedDocuments.some((document) => document.kind === 'quote_request') && (await this.deps.quotesNarrowed());
     const shown: OpportunityExcludedDocument[] = [];
     for (const document of excludedDocuments) {
       if (document.kind === 'order' ? !orders : !quoteRequests) continue;
       // Under the reader's own scope: a quote hidden from them is not named (`quote_requests.visibility`).
-      if (document.kind === 'quote_request' && !(await this.deps.quoteRequests.findRecord(document.id))) continue;
+      if (narrowed && document.kind === 'quote_request' && !(await this.deps.quoteRequests.findRecord(document.id))) continue;
       shown.push(document);
     }
     return { value, excludedDocuments: shown };

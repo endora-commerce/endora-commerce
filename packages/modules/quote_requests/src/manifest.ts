@@ -1,5 +1,6 @@
 import {
   QUOTE_REQUEST_HOOKABLE_ACTIONS,
+  QUOTE_REQUEST_VISIBILITY_SETTING_CODE,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
@@ -34,7 +35,7 @@ export const QUOTE_REQUESTS_SETTING_CODES = {
   CONSOLIDATE_LINES_ON_CONVERSION: 'quote_requests.consolidate_lines_on_conversion',
   LINE_ATTRIBUTE_COLUMNS: 'quote_requests.line_attribute_columns',
   KIND_ATTRIBUTE: 'quote_requests.kind_attribute',
-  VISIBILITY: 'quote_requests.visibility',
+  VISIBILITY: QUOTE_REQUEST_VISIBILITY_SETTING_CODE,
 } as const;
 
 export const DEFAULT_QUOTE_REQUESTS_EXPIRY_DAYS = 0;
