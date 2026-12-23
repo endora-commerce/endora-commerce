@@ -6,11 +6,17 @@
  */
 
 import { Migration20261222T144536ProductReviewsInit } from './20261222T144536_product_reviews_init.js';
+import { Migration20261222T235500ProductReviewsKeptOrder } from './20261222T235500_product_reviews_kept_order.js';
 import { Migration20261223T053101ProductReviewsReportAttributionCheck } from './20261223T053101_product_reviews_report_attribution_check.js';
 
 export const migrations = [
   Migration20261222T144536ProductReviewsInit,
+  Migration20261222T235500ProductReviewsKeptOrder,
   Migration20261223T053101ProductReviewsReportAttributionCheck,
 ];
 
-export { Migration20261222T144536ProductReviewsInit, Migration20261223T053101ProductReviewsReportAttributionCheck };
+export {
+  Migration20261222T144536ProductReviewsInit,
+  Migration20261222T235500ProductReviewsKeptOrder,
+  Migration20261223T053101ProductReviewsReportAttributionCheck,
+};

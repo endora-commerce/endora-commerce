@@ -46,14 +46,18 @@ import { RatingSummaryService } from './services/rating-summary.service.js';
 import { ReviewScope } from './services/review-scope.js';
 import { ReviewErasureService } from './services/review-erasure.service.js';
 import { ReviewRetentionService } from './services/review-retention.service.js';
+import { REVERIFY_EVENTS, ReverificationService, reverifyRequestOf } from './services/reverification.service.js';
 import { ProductReviewsRevalidation, SettingsFingerprintPass } from './services/storefront-revalidation.js';
 import {
   PRODUCT_REVIEWS_DRIFT_SCOPE_REASON,
   PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
   PRODUCT_REVIEWS_RETENTION_SCOPE_REASON,
+  PRODUCT_REVIEWS_REVERIFY_SCOPE_REASON,
   PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON,
+  createReverifyProducer,
   startProductReviewsMaintenance,
   type ProductReviewsMaintenanceJobDeps,
+  type ReverifyProducer,
 } from './workers/product-reviews-maintenance.js';
 
 /**
@@ -92,6 +96,8 @@ interface ProductReviewsCradle {
   readonly productReviewsRevalidation: ProductReviewsRevalidation;
   readonly productReviewsPendingNotifier: PendingNotifier;
   readonly productReviewsAdminService: AdminReviewService;
+  readonly productReviewsReverification: ReverificationService;
+  readonly productReviewsReverifyProducer: ReverifyProducer;
   readonly productReviewsRatingSummaryService: RatingSummaryService;
   readonly productReviewsErasureService: ReviewErasureService;
   readonly productReviewsRetentionService: ReviewRetentionService;
@@ -331,6 +337,36 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // --- end of Storefront revalidation --------------------------------------------------------------
 
+  // --- Re-check of purchases (FR-019, research R-5a) -----------------------------------------------
+  // A subscriber may run in a customer's request, so it only enqueues; the worker decides in its own
+  // system scope. A module that is off hears nothing, and the daily run catches up.
+  ctx.di.register({
+    productReviewsReverification: ctx
+      .asFunction(
+        ({ emFactory, commandBus, productReviewsPorts, productReviewsPurchaseVerification, productReviewsRatingSummaryService }: ProductReviewsCradle) =>
+          new ReverificationService({
+            emFactory,
+            commandBus,
+            verification: productReviewsPurchaseVerification,
+            customerAccounts: () => productReviewsPorts.customerAccounts,
+            orders: () => productReviewsPorts.orders,
+            summaries: productReviewsRatingSummaryService,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+    productReviewsReverifyProducer: ctx
+      .asFunction(({ moduleQueueRedis }: ProductReviewsCradle) => createReverifyProducer(moduleQueueRedis))
+      .singleton(),
+  });
+  for (const eventName of REVERIFY_EVENTS) {
+    ctx.subscribe(eventName, async (payload) => {
+      const request = reverifyRequestOf(eventName, payload);
+      if (request !== null) await ctx.cradle<ProductReviewsCradle>().productReviewsReverifyProducer.enqueue(request);
+    });
+  }
+  // --- end of Re-check of purchases ----------------------------------------------------------------
+
   // --- Erasure (FR-070) ----------------------------------------------------------------------------
   // Erased within the step that anonymised the account. A failure is the bus's to log and never fails
   // that step; `ctx.subscribe` stops the subscriber with the module. The maintenance run catches both.
@@ -352,6 +388,7 @@ export function registerModule(ctx: ModuleContext): void {
           productReviewsRevalidation,
           productReviewsScope,
           productReviewsPorts,
+          productReviewsReverification,
           redis,
         }: ProductReviewsCradle): ProductReviewsMaintenanceJobDeps => {
           const fingerprint = new SettingsFingerprintPass({
@@ -388,6 +425,12 @@ export function registerModule(ctx: ModuleContext): void {
               hasWork: (now) => productReviewsRetentionService.hasWork(now),
               run: (now) => productReviewsRetentionService.run(now),
             },
+            reverification: {
+              scopeReason: PRODUCT_REVIEWS_REVERIFY_SCOPE_REASON,
+              hasWork: (now) => productReviewsReverification.hasWork(now),
+              run: (now) => productReviewsReverification.recheck(now),
+              onOrderEvent: (request) => productReviewsReverification.onOrderEvent(request),
+            },
             settingsFingerprint: {
               scopeReason: PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON,
               hasWork: (now) => fingerprint.hasWork(now),
@@ -405,6 +448,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<ProductReviewsCradle>();
     cradle.productReviewsStorefrontRevalidator.setLogger(app.log);
+    app.addHook('onClose', () => cradle.productReviewsReverifyProducer.close());
     await startProductReviewsMaintenance({
       deps: cradle.productReviewsMaintenanceDeps,
       processRunsWorkers: cradle.processRunsWorkers,

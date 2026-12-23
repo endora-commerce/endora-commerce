@@ -122,7 +122,7 @@ before anything is validated or written, and nothing is written or counted (FR-0
 refused or not, counted after the session check and before validation, answered
 `429 RATE_LIMITED` with `Retry-After` past it. It is the platform's own limiter (`@fastify/rate-limit`,
 registered by the host; `config.rateLimit` on the route, the `quote_requests` draft-edit precedent),
-kept in each process's memory. It is separate from FR-016's `PRODUCT_REVIEW_RATE_LIMITED` cap (30
+kept in each process's memory, so the effective limit is 60 times the number of API processes. It is separate from FR-016's `PRODUCT_REVIEW_RATE_LIMITED` cap (30
 accepted writes per 24 hours, counted in the write's own transaction), which stays as it is: a
 refused write rolls its transaction back, so only a bound outside it can count a refusal.
 

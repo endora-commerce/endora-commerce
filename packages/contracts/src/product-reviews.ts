@@ -459,10 +459,11 @@ export const productReviewBulkModerateInputSchema = z
   .object({
     action: z.enum(['approve', 'reject']),
     ids: z
-      .array(z.string().uuid())
+      /** With the version read, so a review edited since is refused rather than decided unread. */
+      .array(z.object({ id: z.string().uuid(), expectedVersion: expectedVersionSchema }).strict())
       .min(1)
       .max(PRODUCT_REVIEW_BULK_MAX_IDS)
-      .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, { message: 'Name each review once.' }),
+      .refine((ids) => new Set(ids.map(({ id }) => id.toLowerCase())).size === ids.length, { message: 'Name each review once.' }),
     reason: productReviewRejectionReasonSchema.optional(),
     internalNote: internalNoteSchema.optional(),
   })

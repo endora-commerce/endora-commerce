@@ -78,6 +78,8 @@ describe('product_reviews — admin routes (admin-api.md)', () => {
   const dataOf = (res: { json(): unknown }) => (res.json() as { data: unknown }).data;
   const review = (overrides: Record<string, unknown> = {}, productId = SEED_PRODUCT_101_ID) =>
     insertReview(h, { productId, salesChannelId: channelA, author: author(), overrides: { status: 'pending', version: 1, ...overrides } });
+  /** One review of a bulk request, at the version the operator read. */
+  const read = (id: string, expectedVersion = 1) => ({ id, expectedVersion });
   const rowOf = async (id: string) => (await readRows(h, `select * from "product_reviews" where "id" = ?`, [id]))[0];
 
   describe('gates: asked before anything is validated', () => {
@@ -234,10 +236,25 @@ describe('product_reviews — admin routes (admin-api.md)', () => {
   });
 
   describe('bulk-moderate (FR-022)', () => {
+    it('does not publish a text the operator has not read: a review edited since is that id\'s VERSION_CONFLICT', async () => {
+      const edited = await review();
+      const unchanged = await review({}, SEED_PRODUCT_102_ID);
+      // What an author's edit leaves: another text, still waiting, one version on.
+      await readRows(h, `update "product_reviews" set "body" = 'Not what the operator read', "version" = "version" + 1 where "id" = ?`, [edited]);
+      for (const decision of [{ action: 'approve' }, { action: 'reject', reason: 'spam' }]) {
+        const res = await call('POST', '/bulk-moderate', moderator.cookies, { ...decision, ids: [read(edited)] });
+        expect(res.statusCode, res.body).toBe(200);
+        expect(dataOf(res)).toEqual({ succeeded: [], failed: [{ id: edited, code: 'VERSION_CONFLICT' }] });
+      }
+      const both = await call('POST', '/bulk-moderate', moderator.cookies, { action: 'approve', ids: [read(edited), read(unchanged)] });
+      expect(dataOf(both)).toEqual({ succeeded: [unchanged], failed: [{ id: edited, code: 'VERSION_CONFLICT' }] });
+      expect(await rowOf(edited)).toMatchObject({ status: 'pending' });
+    });
+
     it('runs one Command per id, and one failure leaves the others', async () => {
       const first = await review();
       const second = await review({}, SEED_PRODUCT_102_ID);
-      const res = await call('POST', '/bulk-moderate', moderator.cookies, { action: 'approve', ids: [first, NOTHING, second] });
+      const res = await call('POST', '/bulk-moderate', moderator.cookies, { action: 'approve', ids: [read(first), read(NOTHING), read(second)] });
       expect(res.statusCode, res.body).toBe(200);
       expect(productReviewBulkModerateResponseSchema.parse(dataOf(res))).toEqual({
         succeeded: [first, second],
@@ -248,8 +265,8 @@ describe('product_reviews — admin routes (admin-api.md)', () => {
 
     it('a bulk rejection needs a reason, and a note with `other`, before any id is run', async () => {
       const id = await review();
-      expect((await call('POST', '/bulk-moderate', moderator.cookies, { action: 'reject', ids: [id] })).statusCode).toBe(400);
-      const res = await call('POST', '/bulk-moderate', moderator.cookies, { action: 'reject', ids: [id], reason: 'other' });
+      expect((await call('POST', '/bulk-moderate', moderator.cookies, { action: 'reject', ids: [read(id)] })).statusCode).toBe(400);
+      const res = await call('POST', '/bulk-moderate', moderator.cookies, { action: 'reject', ids: [read(id)], reason: 'other' });
       expect(res.statusCode).toBe(422);
       expect(errorOf(res)).toBe('PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED');
       expect(await rowOf(id)).toMatchObject({ status: 'pending' });
@@ -257,7 +274,7 @@ describe('product_reviews — admin routes (admin-api.md)', () => {
 
     it('reports an invalid move per id', async () => {
       const rejected = await review({ status: 'rejected', rejection_reason: 'spam' });
-      const res = await call('POST', '/bulk-moderate', moderator.cookies, { action: 'reject', ids: [rejected], reason: 'spam' });
+      const res = await call('POST', '/bulk-moderate', moderator.cookies, { action: 'reject', ids: [read(rejected)], reason: 'spam' });
       expect(productReviewBulkModerateResponseSchema.parse(dataOf(res)).failed).toEqual([{ id: rejected, code: 'PRODUCT_REVIEW_INVALID_TRANSITION' }]);
     });
   });
@@ -376,7 +393,7 @@ describe('product_reviews — admin routes (admin-api.md)', () => {
           expect(errorOf(res)).toBe('PRODUCT_REVIEW_NOT_FOUND');
         }
       }
-      const bulk = await call('POST', '/bulk-moderate', repA.cookies, { action: 'reject', reason: 'spam', ids: [mine, theirs] });
+      const bulk = await call('POST', '/bulk-moderate', repA.cookies, { action: 'reject', reason: 'spam', ids: [read(mine), read(theirs)] });
       expect(productReviewBulkModerateResponseSchema.parse(dataOf(bulk))).toEqual({ succeeded: [mine], failed: [{ id: theirs, code: 'PRODUCT_REVIEW_NOT_FOUND' }] });
     });
 
