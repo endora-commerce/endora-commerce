@@ -31,7 +31,7 @@ sitemap, and what search engines are told about a sales channel's storefront as 
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Remove a category's or CMS page's override at a language (`?locale=`); a product answers `422 VALIDATION_FAILED` |
 | `GET /api/v1/admin/seo/meta-imports` | admin (`catalog:write`) | The 20 most recent imports of the SEO metadata sheet, newest first: when, the file's name, who, the counts and whether each can still be undone |
-| `POST /api/v1/admin/seo/meta-imports/:id/revert` | admin (`catalog:write`) | Undo one of them: every category's or CMS page's override goes back to its state before the import, except one changed since, which stays and is listed as a conflict. An import already undone, or no longer among the 20 most recent, answers `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
+| `POST /api/v1/admin/seo/meta-imports/:id/revert` | admin (`catalog:write`) | Undo one of them: every category's or CMS page's override goes back to its state before the import, except one changed since, or one whose page was deleted, which stay and are listed as conflicts. An import already undone, or no longer among the 20 most recent, answers `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
 ## Search engine robots
 

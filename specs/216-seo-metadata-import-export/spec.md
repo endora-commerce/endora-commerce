@@ -390,7 +390,9 @@ open the import/export centre and the import profile dialog.
   counts and whether each can still be undone.
 - **FR-031**: Undoing an import MUST restore every override it created, changed or removed, except
   overrides changed since — including a removed override's page and language taken by a new one —
-  which MUST be left as they are and listed as conflicts; it MUST be one audited operation. An undo
+  which MUST be left as they are and listed as conflicts; it MUST be one audited operation. An override
+  whose page was deleted since MUST be left too and listed as `missing`, not counted as restored: no
+  deletion of a category or a CMS page can be undone. An undo
   that restored nothing leaves the import undoable; one that restored anything is final.
 - **FR-032**: An import already undone, or no longer among the 20 most recent, MUST refuse undo with
   a translated sentence.

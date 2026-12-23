@@ -103,6 +103,9 @@ export function seoPageDirectivesAnnouncer(emit: (eventName: string, payload: Se
   };
 }
 
+/** A page whatever the language. */
+export const seoMetaPageKey = ({ entityType, entityId }: Omit<SeoMetaSheetAddress, 'locale'>): string => `${entityType}\n${entityId}`;
+
 export function seoMetaSheetAddressKey(address: SeoMetaSheetAddress): string {
   return `${address.entityType}\n${address.entityId}\n${address.locale}`;
 }
@@ -284,6 +287,8 @@ async function purgeOldImports(em: EntityManager): Promise<void> {
 export interface RevertSeoMetaImportInput {
   readonly importId: string;
   readonly announcers: readonly SeoMetaRowChangeAnnouncer[];
+  /** The import's pages that no longer exist, by {@link seoMetaPageKey}: their overrides stay, listed as `missing`. */
+  readonly deletedPages?: ReadonlySet<string>;
 }
 
 /** The undo as its Command answers it: a conflict's page by id only, its key being another module's. */
@@ -330,7 +335,7 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
       for (let from = 0; ; from += BATCH) {
         const items = await em.find(SeoMetaImportItem, { importId, ordinal: { $gte: from, $lt: from + BATCH } }, { orderBy: { ordinal: 'asc' } });
         if (items.length === 0) break;
-        const page = await undoItems(em, items);
+        const page = await undoItems(em, items, input.deletedPages ?? new Set());
         await flushOverrides(em);
         em.clear();
         reverted += page.reverted;
@@ -365,6 +370,7 @@ const addressOf = ({ entityType, entityId, locale }: SeoMetaSheetAddress): SeoMe
 async function undoItems(
   em: EntityManager,
   items: readonly SeoMetaImportItem[],
+  deletedPages: ReadonlySet<string>,
 ): Promise<{ reverted: number; conflicts: UndoResult['conflicts']; changes: SeoMetaRowChange[] }> {
   // The ORM reads an SQL null as `undefined` (`forceUndefined`).
   const itemOf = new Map(items.map((item) => [item.overrideId, { ...addressOf(item), before: item.before ?? null, after: item.after ?? null }]));
@@ -376,6 +382,8 @@ async function undoItems(
     readCurrent: async (_em, rec) => {
       const row = rowOf(rec);
       const item = itemOf.get(rec.recordId)!;
+      // No page can be restored once deleted, so its override serves nobody: nothing to undo there.
+      if (deletedPages.has(seoMetaPageKey(item))) return null;
       // Restoring it beside one that spells its language in another case would leave the page two
       // overrides of one language. Equal to neither state of the item, so a conflict.
       if (row === undefined && item.before !== null && spellings.has(seoMetaSheetAddressKey(item).toLowerCase())) return { exists: 'in another spelling' };

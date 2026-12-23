@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SEO_META_CHANGED_EVENT, SEO_PAGE_DIRECTIVES_CHANGED_EVENT, seoMetaImportRevertResponseSchema, type SeoMetaImportRevertResult } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -88,6 +89,58 @@ describe('seo_meta_override.import.revert', () => {
     expect(await revert(importId!)).toMatchObject({ reverted: 2, conflictCount: 0 });
     expect(await f.overridesOf(page)).toEqual(before);
     expect(announced()).toEqual([[page, namer]]);
+  });
+
+  it('keeps a directive the file does not name, restores one removed with its row, and leaves one set since (220)', async () => {
+    const [kept, removed, setSince] = (await f.categories(3)) as [string, string, string];
+    await f.override(kept, { title: 'T', robots: 'NOINDEX, FOLLOW' });
+    await f.override(removed, { robots: 'INDEX, NOFOLLOW' });
+    await f.override(setSince, { title: 'T' });
+    const before = await f.overridesOf(removed);
+
+    const { importId, outcomes } = await f.import([
+      f.row(kept, { title: inherit }),
+      f.row(removed, { robots: inherit }),
+      f.row(setSince, { title: set('New') }),
+    ]);
+    expect(outcomes).toEqual({ created: 0, updated: 2, removed: 1, unchanged: 0, refused: 0 });
+    expect(await f.overridesOf(kept)).toMatchObject([{ title: null, robots: 'NOINDEX, FOLLOW' }]);
+    expect(await f.overridesOf(removed)).toEqual([]);
+    await f.sql(`update seo_meta_overrides set robots = 'NOINDEX, NOFOLLOW' where entity_id = ?`, [setSince]);
+
+    expect(await revert(importId!)).toMatchObject({ reverted: 2, conflictCount: 1, conflicts: [{ entityId: setSince, reason: 'changed_since_operation' }] });
+    expect(await f.overridesOf(removed)).toEqual(before);
+    expect(await f.overridesOf(kept)).toMatchObject([{ title: 'T', robots: 'NOINDEX, FOLLOW' }]);
+    expect(await f.overridesOf(setSince)).toMatchObject([{ title: 'New', robots: 'NOINDEX, NOFOLLOW' }]);
+  });
+
+  it('reports a page deleted since as missing, counts it as not restored, and leaves its override', async () => {
+    const [deleted, kept] = (await f.categories(2)) as [string, string];
+    const page = randomUUID();
+    await f.sql(
+      `insert into cms_pages (id, title, slug, path, created_at, updated_at) values (?, '{"en-US":"P"}'::jsonb, ?, ?, now(), now())`,
+      [page, `revert-${page}`, `revert-${page}`],
+    );
+    const { importId } = await f.import([
+      f.row(deleted, { title: set('New') }),
+      { ...f.row(page, { title: set('New') }), entityType: 'cms_page' },
+      f.row(kept, { title: set('New') }),
+    ]);
+    // As the admin's delete leaves them: a CMS page's row is gone, a category's is marked. Neither can be restored.
+    await f.sql(`delete from cms_pages where id = ?`, [page]);
+    await f.sql(`update categories set deleted_at = now() where id = ?`, [deleted]);
+
+    const missing = { language: 'pl-PL', reason: 'missing', key: null };
+    const outcome = await revert(importId!);
+    expect(outcome).toMatchObject({ reverted: 1, conflictCount: 2, undoStatus: 'partially_reverted' });
+    expect(outcome.conflicts).toHaveLength(2);
+    expect(outcome.conflicts).toEqual(expect.arrayContaining([
+      { ...missing, entityType: 'category', entityId: deleted },
+      { ...missing, entityType: 'cms_page', entityId: page },
+    ]));
+    expect(await f.overridesOf(deleted)).toMatchObject([{ title: 'New' }]);
+    expect(await f.overridesOf(page)).toMatchObject([{ title: 'New' }]);
+    expect(await f.overridesOf(kept)).toEqual([]);
   });
 
   it('leaves an override changed since, whichever value changed, and restores the rest', async () => {

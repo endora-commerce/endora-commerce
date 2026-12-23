@@ -89,6 +89,10 @@ platform's `applyUndo` (feature 213's pattern):
 - `applyUndo` checks `matchesBefore` first: an override the import created that somebody has since
   deleted reads `{ exists: false }` = `before` and counts as **reverted** (already in its prior
   state), not as a conflict. Otherwise `current ≠ after` ⇒ conflict.
+  An override whose page was deleted since is a conflict `missing`, whatever it holds *(2026-12-23, first
+  run on a server)*. Deleting a CMS page removes its row and deleting a category marks it; neither has a
+  restore, and neither touches the page's overrides, which stay stored and unused. A blog post has no
+  override. While CMS is off its pages count as existing.
   An override that would have to be inserted beside one of the same page whose language differs in
   case only (`pl-PL` / `pl-pl`) is a conflict too, whatever that one holds: every later file would
   refuse the page as `ambiguous_language`. An undo that wrote nothing and stays open writes no audit
