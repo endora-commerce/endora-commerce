@@ -401,7 +401,7 @@ is in progress may not be noticed.
 | `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |
 | `VALIDATION_FAILED` | 400 | A key outside the grammar, or more entries than a request may carry |
 | `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | A categories file of more than 64 keys was importing, and the write, which changed a key, waited 30 seconds for it; nothing was written, so send it again once the import has finished |
-| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file waited 30 seconds: a file of 64 keys or fewer for a larger one, a file of more than 64 keys for another such file or for key changes being saved; the whole file was refused and nothing was imported |
+| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file waited 30 seconds: a file of 64 keys or fewer for a larger one, a file of more than 64 keys for another such file or for key changes being saved, or a file that sets parent categories for another such file or for a category being moved; the whole file was refused and nothing was imported |
 | `CATEGORY_URL_KEY_WRITE_CONTENDED` | 409 | The write waited 5 seconds for another save of the same category or of a key it writes; nothing was written, so send it again in a moment. A categories file refused this way imports nothing |
 
 Each entry of `details.conflicts` carries the key, its channel and language (`null` for a Global

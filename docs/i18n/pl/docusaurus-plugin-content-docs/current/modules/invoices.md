@@ -155,6 +155,16 @@ VAT nie wskazuje żadnej z nich. Podaje, że została rozliczona potrąceniem ze
 - **Odmowy.** Nota bez pozycji albo z pozycją bez kwoty jest odrzucana z `422 DEBIT_NOTE_EMPTY`
   (`details.returnCaseId`); sprzedawca bez danych firmy — tą samą odmową co faktura. Przed
   rozliczeniem każda z tych odmów zatrzymuje rozliczenie i nic nie jest wystawiane.
+- **Ponowne żądanie.** Zapytany ponownie o notę dla sprawy, moduł odpowiada notą już wystawioną,
+  jeśli jej kwoty są tymi, o które proszono: ta sama kwota na każdej pozycji zamówienia i ta sama
+  suma. Inne kwoty są odrzucane z `422 DEBIT_NOTE_AMOUNT_CHANGED` (zgłoszenie #2903), zarówno przed
+  rozliczeniem, jak i przy wystawieniu, i nic nie jest wystawiane. Komunikat podaje numer, sumę i
+  kwotę każdej pozycji wystawionej noty; `details` zawierają je jako `debitNoteId`, `number`,
+  `currency`, `total`, `lines` i `lineAmounts`, obok `requestedTotal` i `requestedLines`. Wystawiona
+  nota nigdy się nie zmienia. Rozliczenie, które nie zatrzymuje odszkodowania, pyta zamiast tego
+  `validateNoNoteForReturn`: sprawa bez noty nie dostaje żadnej odpowiedzi, a sprawa z wystawioną
+  notą jest odrzucana z tym samym kodem, `requestedTotal` `0.00` i bez `requestedLines`. Pierwsza
+  nota bez pozycji nadal daje `DEBIT_NOTE_EMPTY`.
 - **Odczyt.** **Faktury → Noty księgowe** wyświetla noty od najnowszych, ze sprawą, zamówieniem i
   kwotą, i pobiera PDF każdej z nich; paleta poleceń otwiera tę listę (*Noty księgowe*). Posiadacz
   `invoices:read` widzi noty zamówień w swoim zasięgu, tak jak faktury. Sprawa zwrotu wskazuje swoją

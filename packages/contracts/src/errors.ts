@@ -222,6 +222,11 @@ export const ERROR_CODES = {
   CATEGORY_HAS_CHILDREN: 'CATEGORY_HAS_CHILDREN',
   /** 409 — a category is moved beneath its own descendant (`details.categoryId`, `parentCategoryId`). */
   CATEGORY_MOVE_CYCLE: 'CATEGORY_MOVE_CYCLE',
+  /**
+   * 409 — a category move waited its 30 s for the category tree, which a categories file with parent
+   * categories, or another move, holds (issue #2811). Nothing was written; retryable. No details.
+   */
+  CATEGORY_TREE_BUSY: 'CATEGORY_TREE_BUSY',
   /** 409 — the child is already in the group (`details.parentProductId`, `childProductId`, `childSku`). */
   GROUPED_ITEM_ALREADY_EXISTS: 'GROUPED_ITEM_ALREADY_EXISTS',
   /**
@@ -616,6 +621,15 @@ export const ERROR_CODES = {
    * above 0, so nothing is issued (`details.returnCaseId`).
    */
   DEBIT_NOTE_EMPTY: 'DEBIT_NOTE_EMPTY',
+  /**
+   * 422 — issue #2903: a debit note is already issued for the return case with
+   * other amounts than asked for now — or a settlement of the case withholds
+   * no damages at all (`requestedTotal` `0.00`) — so nothing is issued. `details` name the
+   * issued note (`debitNoteId`, `number`, `currency`, `total`, `lines`, and
+   * `lineAmounts` for the sentence) beside what was asked (`requestedTotal`,
+   * `requestedLines`), with `returnCaseId`.
+   */
+  DEBIT_NOTE_AMOUNT_CHANGED: 'DEBIT_NOTE_AMOUNT_CHANGED',
   INVALID_TRANSITION: 'INVALID_TRANSITION',
 
   // Returns 155 — a `return`-kind case naming an order line recorded as not

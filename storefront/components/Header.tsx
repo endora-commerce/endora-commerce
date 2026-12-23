@@ -55,8 +55,14 @@ export function Header(props: {
    * entry while `customer_notifications` is present. No separate bell.
    */
   unreadNotificationCount?: number;
+  /**
+   * The language switcher, shown in the top strip and in the mobile menu. The layout passes the
+   * one that knows the page's address in every language (`PageLocaleSwitcher`, issue #2880).
+   */
+  languageSwitcher?: ReactNode;
 }): ReactNode {
   const t = tForLocale(props.locale);
+  const languageSwitcher = props.languageSwitcher ?? <LocaleSwitcher label={t('header.language')} />;
   const showNotifications = props.modules.isPresent('customer_notifications') && Boolean(props.user);
   const unread = showNotifications ? (props.unreadNotificationCount ?? 0) : 0;
   const unreadLabel = format(t('chrome.header.accountUnread'), { count: unread.toLocaleString(props.locale) });
@@ -123,7 +129,7 @@ export function Header(props: {
             </span>
             <CurrencySwitcher currency={props.currency} label={t('chrome.header.currency')} />
             {/* Feature 167 — the channel's languages decide; it hides itself for one. */}
-            <LocaleSwitcher label={t('header.language')} />
+            {languageSwitcher}
           </div>
         </div>
       </div>
@@ -227,7 +233,7 @@ export function Header(props: {
                       label={t('chrome.header.currency')}
                       id="b2b-currency-drawer"
                     />
-                    <LocaleSwitcher label={t('header.language')} />
+                    {languageSwitcher}
                   </>
                 }
               />
