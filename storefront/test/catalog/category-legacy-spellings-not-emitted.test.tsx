@@ -5,8 +5,9 @@ import type { CategoryKeyResolution, CategoryNode, ChannelUrlLanguage } from '@e
 /**
  * Feature 214 (T070; ruling OQ-5 condition 4) — a spelling the upgrade respelled is an address that
  * still answers (a 308 to the category's effective address), never one the storefront emits: not in
- * its sitemap, not in a category page's canonical, `hreflang` alternates or `x-default` — also when
- * the visitor arrived through the legacy 308 — and not in a link the page renders.
+ * a category page's canonical, `hreflang` alternates or `x-default` — also when
+ * the visitor arrived through the legacy 308 — and not in a link the page renders. The sitemap is the
+ * backend's since `specs/217-sitemap-index/`, and lists effective keys only.
  *
  * The fixture: `Akcesoria_Ogrod` was the category's slug before the upgrade; it is now `akcesoria-ogrod`
  * (Global key), `akcesoria-ogrodowe` in Polish and `garden-accessories` in English on this channel.
@@ -107,15 +108,6 @@ beforeEach(() => {
 const mentionsLegacy = (text: string): boolean => text.toLowerCase().includes(LEGACY.toLowerCase());
 
 describe('no recorded old spelling is emitted by the storefront', () => {
-  it('the sitemap lists each language\'s effective key, never the old spelling', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://shop.example.com');
-    const { default: sitemap } = await import('../../app/sitemap');
-    const urls = (await sitemap()).map((entry) => entry.url);
-    expect(urls).toContain('https://shop.example.com/pl/c/akcesoria-ogrodowe');
-    expect(urls).toContain('https://shop.example.com/en/c/garden-accessories');
-    expect(urls.filter(mentionsLegacy)).toEqual([]);
-  });
-
   it.each(['pl-PL', 'en-US'])('the page reached through the legacy 308 (%s) declares no old spelling', async (language) => {
     server.locale = language;
     // The old spelling answers the 308 and has no metadata of its own.
