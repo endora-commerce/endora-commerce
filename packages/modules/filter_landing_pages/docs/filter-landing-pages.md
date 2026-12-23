@@ -19,7 +19,7 @@ pages* and *New filter landing page*.
 | Field | Rules |
 | --- | --- |
 | Sales channel, category | Fixed once the page is created. |
-| Code | Unique in the sales channel. Lower-case letters, digits, hyphens and underscores, at most 64 characters. |
+| Code | Unique in the sales channel. Lower-case letters, digits, hyphens and underscores, starting with a letter or a digit, at most 64 characters. |
 | Position | Pages with lower numbers come first in *Popular selections*. |
 | Active | Shoppers who open an inactive page see "not found". |
 | Filters | One to eight values of at most four attributes. |
@@ -37,8 +37,9 @@ found" in that language and the category stays an ordinary listing.
 While you edit, the page is checked: the editor shows each version's address and about how many
 products match. It warns when no product matches, when every product of the category matches, so the
 page would repeat the category, and when a URL redirect rule already uses the address. A warning does
-not stop you from saving. **Open in shop** opens a version the shop serves now; it needs the
-storefront address of the sales channel to be set.
+not stop you from saving. **Open in shop** opens a version the shop serves now. It uses the sales
+channel's storefront address (`sales_channels.storefront_url`), or else the instance's
+`STOREFRONT_BASE_URL`; with neither set there is no link.
 
 One sales channel holds at most 20 000 landing pages.
 
@@ -56,7 +57,7 @@ records the size and a hash of the content, not the content itself.
 
 | State in the list | What it means |
 | --- | --- |
-| Served | Its address works in every language version the sales channel offers. |
+| Served | Its address works in each of its language versions whose language the sales channel offers. |
 | Inactive | It is switched off. |
 | Needs attention | A filter can no longer be used: the attribute was deleted, changed type or is no longer filterable, or the value is no longer offered. |
 | Category unavailable | The category is deleted, switched off or not reachable in this sales channel. |
@@ -137,9 +138,14 @@ public and answer for the request's sales channel:
 - Compare the visitor's filters with a page through `requestLandingSignature` from
   `@endora-commerce/contracts/filter-landing-page-signature`. Values are compared exactly, so upper
   and lower case differ.
-- `path` has no language prefix. Add it yourself.
-- When `resolve` fails for a reason other than `404`, answer a server error, not "not found", so that
-  a search engine keeps the page. When the category read fails, render the category without landing
-  pages.
+- `channel` is the code of the request's own sales channel. Another channel's code answers `400`.
+- `path` already carries the language prefix of the requested language, and so do `paths.canonical` and
+  `paths.alternates`. Use them as they are. Only `paths.xDefault` has no prefix.
+- `404`, `414` and `503` with the code `MODULE_DISABLED` from `resolve` mean there is no landing page:
+  answer "not found". For any other failure answer a server error, so that a search engine keeps the
+  page. When the category read fails, render the category without landing pages.
 - Tag what you cache with `filter-landing-pages`, `filter-landing-pages:category:<id>` and
-  `catalog:categories`. The module drops the first two after every change.
+  `catalog:categories`. After every change the module drops the first two: it sends
+  `POST <STOREFRONT_BASE_URL>/api/revalidate` with the body `{ "tags": [...] }` and `REVALIDATE_SECRET`
+  in the header `x-revalidate-secret`. Your storefront has to provide that endpoint; without it, what
+  you cached stays until it expires.

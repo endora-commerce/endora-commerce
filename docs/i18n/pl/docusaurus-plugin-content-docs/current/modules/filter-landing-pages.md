@@ -19,7 +19,7 @@ Ekran jest w menu **Katalog → Strony filtrów**, a w palecie poleceń pod nazw
 | Pole | Zasady |
 | --- | --- |
 | Kanał sprzedaży, kategoria | Nie można ich zmienić po utworzeniu strony. |
-| Kod | Niepowtarzalny w kanale sprzedaży. Małe litery, cyfry, myślniki i podkreślenia, najwyżej 64 znaki. |
+| Kod | Niepowtarzalny w kanale sprzedaży. Małe litery, cyfry, myślniki i podkreślenia, na początku litera albo cyfra, najwyżej 64 znaki. |
 | Pozycja | Strony z niższym numerem są wyżej na liście *Popularne wybory*. |
 | Aktywna | Klient, który otworzy nieaktywną stronę, zobaczy „nie znaleziono”. |
 | Filtry | Od jednej do ośmiu wartości, najwyżej czterech atrybutów. |
@@ -38,8 +38,9 @@ odpowiada „nie znaleziono”, a kategoria pozostaje zwykłą listą.
 Podczas edycji strona jest sprawdzana: edytor pokazuje adres każdej wersji i przybliżoną liczbę
 pasujących produktów. Ostrzega, gdy nie pasuje żaden produkt, gdy pasują wszystkie produkty kategorii,
 więc strona powtarzałaby kategorię, oraz gdy adresu używa już reguła przekierowania URL. Ostrzeżenie
-nie blokuje zapisu. **Otwórz w sklepie** otwiera wersję, którą sklep teraz podaje; wymaga ustawionego
-adresu sklepu dla kanału sprzedaży.
+nie blokuje zapisu. **Otwórz w sklepie** otwiera wersję, którą sklep teraz podaje. Używa adresu
+sklepu kanału sprzedaży (`sales_channels.storefront_url`), a bez niego adresu instancji
+`STOREFRONT_BASE_URL`; gdy nie ustawiono żadnego, linku nie ma.
 
 Jeden kanał sprzedaży mieści najwyżej 20 000 stron filtrów.
 
@@ -57,7 +58,7 @@ dziennika audytu, który zawiera rozmiar i skrót treści, a nie samą treść.
 
 | Stan na liście | Co oznacza |
 | --- | --- |
-| Wyświetlana | Adres działa w każdej wersji językowej, którą oferuje kanał sprzedaży. |
+| Wyświetlana | Adres działa w każdej z wersji językowych strony, której język oferuje kanał sprzedaży. |
 | Nieaktywna | Strona jest wyłączona. |
 | Wymaga uwagi | Filtra nie można już użyć: atrybut został usunięty, zmienił typ albo nie jest filtrowalny, albo wartość nie jest już oferowana. |
 | Kategoria niedostępna | Kategoria jest usunięta, wyłączona albo nieosiągalna w tym kanale sprzedaży. |
@@ -139,9 +140,14 @@ publiczne i dotyczą kanału sprzedaży żądania:
 - Filtry klienta porównuj ze stroną przez `requestLandingSignature` z
   `@endora-commerce/contracts/filter-landing-page-signature`. Wartości są porównywane dokładnie, więc
   wielkość liter ma znaczenie.
-- `path` nie zawiera prefiksu języka. Dodaj go samodzielnie.
-- Gdy `resolve` zawiedzie z innego powodu niż `404`, odpowiedz błędem serwera, a nie „nie znaleziono”,
-  żeby wyszukiwarka zachowała stronę. Gdy zawiedzie odczyt kategorii, pokaż kategorię bez stron
-  filtrów.
+- `channel` to kod kanału sprzedaży tego samego żądania. Kod innego kanału daje odpowiedź `400`.
+- `path` zawiera już prefiks żądanego języka, podobnie jak `paths.canonical` i `paths.alternates`.
+  Używaj ich bez zmian. Tylko `paths.xDefault` nie ma prefiksu.
+- `404`, `414` i `503` z kodem `MODULE_DISABLED` z `resolve` oznaczają, że strony filtrów nie ma:
+  odpowiedz „nie znaleziono”. Przy każdym innym niepowodzeniu odpowiedz błędem serwera, żeby
+  wyszukiwarka zachowała stronę. Gdy zawiedzie odczyt kategorii, pokaż kategorię bez stron filtrów.
 - Dane w pamięci podręcznej oznacz tagami `filter-landing-pages`, `filter-landing-pages:category:<id>`
-  i `catalog:categories`. Moduł unieważnia dwa pierwsze po każdej zmianie.
+  i `catalog:categories`. Po każdej zmianie moduł unieważnia dwa pierwsze: wysyła
+  `POST <STOREFRONT_BASE_URL>/api/revalidate` z treścią `{ "tags": [...] }` i wartością
+  `REVALIDATE_SECRET` w nagłówku `x-revalidate-secret`. Twój storefront musi udostępnić ten adres; bez
+  niego dane zostają w pamięci podręcznej do wygaśnięcia.
