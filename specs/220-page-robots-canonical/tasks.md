@@ -249,9 +249,8 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
   section per language, save sends `robots`/`canonical`, refusal reason shown, `noindex` warning shown,
   status list rendered (home flagged), read-only without `catalog:write`. Then implement; i18n
   `directives.screen.*` EN + PL (FR-004, FR-006, FR-007, FR-018).
-- [ ] T041 Designer review of the section (UX laws skill); changeset; verification.
-  Changeset (`.changeset/220-seo-screen-indexing.md`) and verification done in PR-3; the designer
-  review is still open (a self-check against the UX laws skill only).
+- [x] T041 Designer review of the section (UX laws skill); changeset; verification.
+  Changeset `.changeset/220-seo-screen-indexing.md`; the design review's findings are applied in PR-3.
 
 ## Phase 7: PR-4 — storefront: products, categories and CMS pages (US1, US2, US3, US6)
 
