@@ -248,11 +248,11 @@ checked in the dry run as when they are applied:
 | `canonical_protected_path` | The path is reserved by the system. |
 | `canonical_too_long` | Longer than 2 048 characters. |
 | `canonical_target_self` | The page names itself by its id; use `self`. |
-| `canonical_target_missing` | No such page exists. |
+| `canonical_target_missing` | No such page exists, or the product is archived. |
 
 A path is stored as written, and is never turned into the page it leads to; whether a canonical page
-applies is shown in the SEO editor, not in the report. An exported cell whose page was deleted since is
-refused with `canonical_target_missing` when the file is imported again. The stored value stays; write
+applies is shown in the SEO editor, not in the report. An exported cell whose page was deleted since, or
+whose product was archived, is refused with `canonical_target_missing` when the file is imported again. The stored value stays; write
 `INHERIT`, or another page, to replace it.
 
 ## The products import
