@@ -13,6 +13,7 @@
   "entity.stock": "Stany magazynowe",
   "error.import": "Import nie powiódł się.",
   "error.seoSwitchedOff": "Moduł SEO jest wyłączony, więc profil zezwalający na kolumny SEO nie może zaimportować tego pliku. Kolumny: {columns}. Usuń je albo użyj profilu, który nie zezwala na kolumny SEO.",
+  "error.notUtf8": "Plik nie jest w UTF-8 (wiersz {row}). Zapisz go w Excelu jako „CSV UTF-8 (rozdzielany przecinkami)” i wgraj ponownie.",
   "error.load": "Nie udało się wczytać dostępnych encji.",
   "errors.IMPORT_NOT_SUPPORTED": "Ten rodzaj danych można tylko eksportować. Import nie jest dla niego obsługiwany.",
   "errors.IMPORT_PROFILE_NAME_TAKEN": "Inny profil importu ma już tę nazwę. Wybierz inną nazwę.",

@@ -186,10 +186,10 @@ describe('url-redirects import language (213 T081a)', () => {
 /**
  * Spec 216 (FR-027, FR-045; T011) — every import body must be UTF-8. Fastify used to decode the
  * `text/csv` body as a string before the route, lossily, so a spreadsheet re-saved in a Windows code
- * page imported as mojibake. Over HTTP, through the module's own parser registration: a cp1250 body,
- * and a UTF-8 body carrying U+FFFD (what a lossy re-encoding leaves), are `400 VALIDATION_FAILED`
- * naming the first affected row in `details[{ path: 'body' }]`, for `products` and for another
- * entity; a UTF-8 body with a byte order mark imports as before.
+ * page imported as mojibake. Over HTTP, through the module's own parser registration: a cp1250 body
+ * is `400 VALIDATION_FAILED` naming the first affected CSV record in `details[{ path: 'body', code:
+ * 'not_utf8', row }]`, for `products` and for another entity; a valid UTF-8 body — U+FFFD in a cell
+ * included — and one with a byte order mark import as before, and so does a JSON string body.
  */
 describe('UTF-8 import bodies (216 T011)', () => {
   async function server() {
@@ -236,20 +236,67 @@ describe('UTF-8 import bodies (216 T011)', () => {
     const { app, seen } = await server();
     const res = await post(app, entity, cp1250);
     expect(res.statusCode, res.body).toBe(400);
-    const error = (res.json() as { error: { code: string; details: Array<{ path: string; issue: string }> } }).error;
+    const error = (res.json() as { error: { code: string; message: string; details: Array<{ path: string; issue: string }> } }).error;
     expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
-    expect(error.details).toEqual([{ path: 'body', issue: expect.stringMatching(/row 3/) }]);
+    // Coordinator ruling (2026-12-23): the sentence says what to do, and the issue carries a code and
+    // the row, so the import screen words it in the operator's language.
+    expect(error.message).toMatch(/"CSV UTF-8"/);
+    expect(error.details).toEqual([{ path: 'body', issue: expect.stringMatching(/row 3/), code: 'not_utf8', row: 3 }]);
     expect(seen).toEqual([]);
     await app.close();
   });
 
-  it.each(['products', 'categories'])('refuses a UTF-8 body carrying U+FFFD for %s', async (entity) => {
+  // Review of #2987: U+FFFD is a valid character. Earlier Windows-1250 imports left it in stored data,
+  // so an export of that data re-imported unchanged must not be refused; only bytes that fail a
+  // strict decode are.
+  it.each(['products', 'categories'])('imports a valid UTF-8 body carrying U+FFFD in a cell for %s', async (entity) => {
     const { app, seen } = await server();
     const res = await post(app, entity, Buffer.from('sku,name\nA-1,Wiertarka \uFFFD\n', 'utf8'));
+    expect(res.statusCode, res.body).toBe(200);
+    expect(seen).toEqual(['sku,name\nA-1,Wiertarka \uFFFD\n']);
+    await app.close();
+  });
+
+  // Review of #2987: the row is the CSV record a spreadsheet shows, not a line of the file — a quoted
+  // line break inside a cell does not move it.
+  it('names the CSV record, not the line, after a quoted multi-line cell', async () => {
+    const { app } = await server();
+    const body = Buffer.concat([Buffer.from('sku,name\nA-1,"line one\nline two\r\nline three"\nA-2,Wiertarka '), Buffer.from([0xb3]), Buffer.from('\n')]);
+    const res = await post(app, 'categories', body);
     expect(res.statusCode, res.body).toBe(400);
-    expect((res.json() as { error: { details: Array<{ path: string; issue: string }> } }).error.details).toEqual([
-      { path: 'body', issue: expect.stringMatching(/row 2/) },
+    expect((res.json() as { error: { details: unknown[] } }).error.details).toEqual([
+      { path: 'body', issue: 'row 3: not valid UTF-8', code: 'not_utf8', row: 3 },
     ]);
+    await app.close();
+  });
+
+  // Review of #2987: an API caller that sends the CSV as a JSON string keeps working, U+FFFD included;
+  // a JSON body that is not a string is a 400, not a 500.
+  it('imports a JSON string body as before', async () => {
+    const { app, seen } = await server();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/import/categories',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify('sku,name\nA-1,Wiertarka ł \uFFFD\n'),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(seen).toEqual(['sku,name\nA-1,Wiertarka ł \uFFFD\n']);
+    await app.close();
+  });
+
+  it.each([{ csv: 'sku,name' }, ['sku,name'], 42])('refuses a JSON body that is not a string (%j) with 400', async (payload) => {
+    const { app, seen } = await server();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/import/categories',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify(payload),
+    });
+    expect(res.statusCode, res.body).toBe(400);
+    const error = (res.json() as { error: { code: string; details: unknown[] } }).error;
+    expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    expect(error.details).toEqual([{ path: 'body', issue: expect.stringMatching(/text\/csv/) }]);
     expect(seen).toEqual([]);
     await app.close();
   });

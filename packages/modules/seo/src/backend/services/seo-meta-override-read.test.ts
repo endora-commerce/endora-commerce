@@ -99,7 +99,27 @@ describe('seoMetaOverrideReadPort.listProductOverrides (216 T040)', () => {
     expect(first.next).toEqual(expect.any(String));
     const second = await port.listProductOverrides(first.next, 1);
     expect(second).toEqual({ rows: [{ productId: P2, channelId: null, languageCode: null, values: { title: { own: 'y' } } }], next: null });
-    expect(statements[1]!.params.slice(0, 3)).toEqual([P1, '', '']);
+    expect(statements[1]!.params.slice(0, 4)).toEqual([P1, P1, '', '']);
+  });
+
+  it('pages by the (entity_type, entity_id) index: native entity_id order and a lower bound it can seek (216 review)', async () => {
+    // Ordering on `entity_id::text` had no index, so each page of 1 000 sorted every product row again —
+    // quadratic over an export (measured: 22.6 s for 300 000 rows). The order starts on the indexed
+    // column and the keyset carries a plain bound on it, so a page reads about one page of the index.
+    const keys = [
+      { id: 'a', entity_id: P1, channel: '', locale: '' },
+      { id: 'b', entity_id: P2, channel: '', locale: '' },
+    ];
+    const { em, statements } = stand([keys, keys.slice(1)], [row({ id: 'a', entityId: P1 }), row({ id: 'b', entityId: P2 })]);
+    const port = createSeoMetaOverrideReadPort(() => em);
+    const first = await port.listProductOverrides(null, 1);
+    expect(first.next).toEqual(expect.any(String));
+    await port.listProductOverrides(first.next, 1);
+    for (const { sql } of statements) {
+      // Qualified: a bare `entity_id` in `order by` would name the `::text` output column.
+      expect(sql).toMatch(/order by o\.entity_id, /);
+    }
+    expect(statements[1]!.sql).toMatch(/o\.entity_id >= \?::uuid/);
   });
 
   it('refuses a limit outside 1 – 1 000 and a cursor it did not write, before touching the database', async () => {

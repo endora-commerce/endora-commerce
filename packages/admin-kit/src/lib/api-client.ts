@@ -54,8 +54,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     headers.set('Accept', 'application/json');
     // A `FormData` body is sent as it is: the runtime writes the multipart
     // content type with its boundary, which a JSON content type would replace.
-    const multipart = body instanceof FormData;
-    if (body !== undefined && !multipart) {
+    // A `Blob` (a `File` is one) is sent as its bytes too, under the content
+    // type the caller names (spec 216: an import file reaches the server's
+    // strict UTF-8 decode byte for byte, instead of as a JSON string).
+    const raw = body instanceof FormData || body instanceof Blob;
+    if (body !== undefined && !raw) {
       headers.set('Content-Type', 'application/json');
     }
     if (apiKey) {
@@ -67,7 +70,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       method,
       headers,
       credentials: apiKey ? 'omit' : 'include',
-      ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
     });
 
     if (!response.ok) {

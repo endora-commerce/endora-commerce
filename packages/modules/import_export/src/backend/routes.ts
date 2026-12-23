@@ -60,36 +60,69 @@ export function registerCsvBodyParser(app: FastifyInstance): void {
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const LOSSY_UTF8 = new TextDecoder('utf-8');
 
-/** The 1-based line of the file a character offset sits on: the row a spreadsheet shows. */
-const rowAt = (text: string, offset: number): number => text.slice(0, offset).split('\n').length;
+/**
+ * The 1-based CSV record a character offset sits in — the row a spreadsheet shows, the header being
+ * row 1 — by the quoting rule of `parseCsv` (`@endora-commerce/contracts`, `,`-separated, as every
+ * import here is): a line break inside a quoted cell does not end the record. Quotes, commas and line
+ * breaks are ASCII, so the lossily decoded text holds them where the bytes do.
+ */
+function recordAt(text: string, offset: number): number {
+  let record = 1;
+  let inQuotes = false;
+  let fieldStart = true;
+  for (let i = 0; i < offset; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') i++;
+        else inQuotes = false;
+      }
+      continue;
+    }
+    if (c === '"' && fieldStart) inQuotes = true;
+    else if (c === '\n') record++;
+    fieldStart = c === ',' || c === '\n' || (c === '\r' && fieldStart) || (i === 0 && c === '\uFEFF');
+  }
+  return record;
+}
 
 /**
- * The body as text, or `400 VALIDATION_FAILED` naming the first row that is not UTF-8 — bytes that do
- * not decode, or U+FFFD, the character a lossy re-encoding leaves behind (FR-027). A leading byte
- * order mark is dropped by the decoder; `parseCsv` would drop it too.
+ * The body as text, or `400 VALIDATION_FAILED` (FR-027, FR-045):
+ *
+ * - bytes (`text/csv`, which the admin sends the file as) must pass a strict UTF-8 decode, or the
+ *   refusal names the first CSV record holding a byte that does not; a leading byte order mark is
+ *   dropped by the decoder. U+FFFD is a valid character and passes: earlier Windows-1250 imports left
+ *   it in stored data, which an export carries back (review of #2987).
+ * - a string — an API caller's JSON string, or a parser of a parent context — is taken as it is, as
+ *   before this feature.
+ * - anything else (a JSON object, array or number) is not a CSV file.
  */
 function decodeCsvBody(body: unknown): string {
-  let text: string;
-  if (typeof body === 'string') text = body;
-  else if (body === undefined || body === null) text = '';
-  else {
-    const bytes = body as Uint8Array;
-    try {
-      text = UTF8.decode(bytes);
-    } catch {
-      const lossy = LOSSY_UTF8.decode(bytes);
-      throw notUtf8(rowAt(lossy, lossy.indexOf('\uFFFD')));
-    }
+  if (typeof body === 'string') return body;
+  if (body === undefined || body === null) return '';
+  if (!(body instanceof Uint8Array)) {
+    const detail = { path: 'body', issue: 'expected the CSV file itself as a text/csv body' };
+    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'The import body must be the CSV file itself, sent as text/csv.', [detail]);
   }
-  const replaced = text.indexOf('\uFFFD');
-  if (replaced !== -1) throw notUtf8(rowAt(text, replaced));
-  return text;
+  try {
+    return UTF8.decode(body);
+  } catch {
+    const lossy = LOSSY_UTF8.decode(body);
+    throw notUtf8(recordAt(lossy, lossy.indexOf('\uFFFD')));
+  }
 }
 
 function notUtf8(row: number): HttpError {
-  return new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `The file is not UTF-8: row ${row} holds a character that is not valid UTF-8. Save the file as UTF-8 and import it again.`, [
-    { path: 'body', issue: `row ${row}: not valid UTF-8` },
-  ]);
+  // Coordinator ruling (2026-12-23): the sentence says what to do — a spreadsheet's plain "CSV" is a
+  // Windows code page on a Polish Windows — and the issue carries `code` and `row` (the CSV record),
+  // so the import screen words it in the operator's language (`error.notUtf8`).
+  const detail = { path: 'body', issue: `row ${row}: not valid UTF-8`, code: 'not_utf8', row };
+  return new HttpError(
+    400,
+    ERROR_CODES.VALIDATION_FAILED,
+    `The file is not UTF-8: row ${row} holds a character that is not valid UTF-8. Save the file as "CSV UTF-8" and upload it again.`,
+    [detail],
+  );
 }
 
 export async function registerImportExportRoutes(

@@ -412,7 +412,9 @@ open the import/export centre and the import profile dialog.
 **Encoding, access and side effects**
 
 - **FR-045**: Both files MUST be UTF-8, and imports MUST accept them with or without a UTF-8 byte
-  order mark. The SEO sheet's export MUST begin with one so a spreadsheet opens it in UTF-8. The
+  order mark. A body that fails a strict UTF-8 decode MUST be refused as a whole, naming its first
+  such CSV row (`code: 'not_utf8'`, `row`); U+FFFD inside a cell is valid UTF-8 and MUST be accepted
+  (rulings of 2026-12-23 on review of #2987). The SEO sheet's export MUST begin with one so a spreadsheet opens it in UTF-8. The
   products export MUST begin with one only when its SEO columns are asked for (`?columns=all` or
   `?columns=seo`); its default export carries none, so an existing caller gets today's bytes (ruling
   of 2026-12-23).
@@ -614,3 +616,22 @@ columns) and 216 does not change it: its default export stays as it is, with no 
 PR-4a lets the operator choose the columns in the admin export (T086, T087), so nobody has to know
 the parameter; until then the module documentation (English and Polish) names it. Amended with it:
 US2 scenario 1, FR-015, FR-018, FR-045 and `contracts/products-csv-seo.md` §6.
+
+**Coordinator rulings of 2026-12-23 (not owner rulings) — the not-UTF-8 refusal, on review of
+#2987.** The refusal stays, for every entity's import, and it is a change of behaviour for API callers
+as well as the admin, so the upgrade note says so outside the SEO section.
+
+- **It tells the operator what to do.** The detail carries `code: 'not_utf8'` and `row`; the English
+  message names "CSV UTF-8", and the admin import screens word the code themselves (English and
+  Polish): save the file in Excel as "CSV UTF-8" and upload it again.
+- **Only bytes that fail a strict UTF-8 decode are refused; U+FFFD is not.** U+FFFD is a valid
+  character, and earlier Windows-1250 imports left it in stored data, so an export re-imported
+  unchanged must not be refused. The U+FFFD scan existed only because the admin read the file with
+  `file.text()`; the admin screens now send the file as its bytes (`Content-Type: text/csv`, through
+  the admin kit's client, which sends a `Blob` as it is). A body sent as a JSON string is read as text,
+  as before; a JSON body that is not a string is `400 VALIDATION_FAILED`, not a `500`.
+- **`row` is the CSV row, not the file's line.** It is counted by the CSV quoting rule (the header is
+  row 1; a line break inside a quoted cell does not start a row), so it is the row a spreadsheet shows.
+
+Amended with them: FR-045, `contracts/admin-api.md`, `contracts/seo-meta-sheet.md` §1 and
+`data-model.md`.

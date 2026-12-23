@@ -15,7 +15,7 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { listProductProfiles } from '../components/import-profiles-api.js';
+import { issueMessage, listProductProfiles } from '../components/import-profiles-api.js';
 import { ImportProfilesSection, type ImportProfilesSectionHandle } from '../components/ImportProfilesSection.js';
 import { ImportWarningsList, RefusedCellsTable, RowErrorsTable, type RefusedCell } from '../components/ImportReportLists.js';
 import { importOutcome } from '../lib/import-report.js';
@@ -231,8 +231,9 @@ function EntityCard({
       setReport(null);
       setImportError(null);
       try {
-        const csv = await file.text();
-        const res = await apiClient.post<{ data: OneStepImportReport }>(`/api/v1/admin/import/${entity.name}`, csv, {
+        // The file itself, sent as its bytes (spec 216): the server's strict UTF-8 decode sees what the
+        // file holds, so a Windows-1250 file is refused with its row rather than read here lossily.
+        const res = await apiClient.post<{ data: OneStepImportReport }>(`/api/v1/admin/import/${entity.name}`, file, {
           headers: { 'Content-Type': 'text/csv' },
         });
         const data = res.data;
@@ -258,7 +259,8 @@ function EntityCard({
         }
         setReport(data);
       } catch (err) {
-        setImportError(err instanceof ApiError ? err.envelope.error.message : t('error.import'));
+        // Spec 216 — a refusal this module words itself (a file that is not UTF-8), else the server's sentence.
+        setImportError(issueMessage(err, t) ?? (err instanceof ApiError ? err.envelope.error.message : t('error.import')));
       } finally {
         setImporting(false);
       }

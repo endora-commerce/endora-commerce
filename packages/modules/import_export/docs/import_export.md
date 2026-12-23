@@ -221,10 +221,17 @@ channel code or a language the channel does not offer refuses the **whole file**
 (`400 VALIDATION_FAILED`, nothing imported). A file is also refused above 50 000 rows or
 500 columns. A price column is refused: prices are set in price books.
 
-A file that is not UTF-8 (for example one a spreadsheet saved as Windows-1250) is refused as a
-whole: `400 VALIDATION_FAILED`, naming the first row that is not valid UTF-8. Save the file as
-"CSV UTF-8" and import it again. A byte order mark at the start is accepted. This applies to every
-entity's import, not only products.
+A file that is not UTF-8 (for example one a spreadsheet saved as plain "CSV" in Windows-1250) is
+refused as a whole. This applies to every entity's import, not only products, and to API callers as
+well as the admin. The import screen says so in the operator's language, with the row: save the file
+in Excel as "CSV UTF-8 (Comma delimited)" and upload it again. Over the API the answer is
+`400 VALIDATION_FAILED` with one detail, `{ path: 'body', issue: 'row N: not valid UTF-8',
+code: 'not_utf8', row: N }`. `row` is the first CSV row holding a byte that is not valid UTF-8: the
+header is row 1, and a line break inside a quoted cell does not start a new row. A byte order mark at
+the start is accepted, and so is the character U+FFFD inside a cell, which is valid UTF-8 that an
+earlier import may have left in stored data. The check reads the file's bytes, sent as
+`Content-Type: text/csv`, which is how the admin sends it; a body sent as a JSON string is read as
+text, as before, and a JSON body that is not a string is `400 VALIDATION_FAILED`.
 
 **Upgrading from a file with per-language columns.** Before feature 174 the products file carried
 one column per language, such as `name_en` or `description_pl`. Those headers now refuse the
