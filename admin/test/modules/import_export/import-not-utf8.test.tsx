@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
-import { adminSession, renderWithSession } from '../../helpers/render-with-session';
+import { adminSession, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 
 /**
  * Spec 216 (FR-045; coordinator ruling and review of #2987, 2026-12-23) — every import refuses a file
@@ -109,6 +109,8 @@ function render(language: 'en' | 'pl'): void {
   renderWithSession(<ImportExportPage />, {
     session: adminSession({ permissions: ['catalog:write', 'catalog:read', 'inventory:write', 'inventory:read', 'url_redirects:write', 'url_redirects:read'] }),
     bundle: bundles(language),
+    // The screen reads module presence since PR-4a (the products export's SEO column choice).
+    presence: modulePresence({ present: ['import_export', 'catalog', 'inventory', 'url_redirects', 'seo'] }),
   });
 }
 

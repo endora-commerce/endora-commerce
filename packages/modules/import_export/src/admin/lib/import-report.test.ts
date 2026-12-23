@@ -129,6 +129,12 @@ describe('the products file SEO warnings (216)', () => {
     expect(label).toBe('report.warning.seoDisplayLength {"column":"seo:title","limit":60,"rows":3,"firstRows":"2, 7, 9"}');
   });
 
+  it('words seo_columns_ignored without the profile setting while seo is off (T084, FR-040)', () => {
+    const warning = loose({ kind: 'seo_columns_ignored', columns: ['seo:title'], cells: 4, profileSetting: 'allowSeoColumns' });
+    expect(warningLabel(warning, t, { seoPresent: false })).toBe('report.warning.seoColumnsIgnoredSeoOff {"columns":"seo:title","cells":4}');
+    expect(warningLabel(warning, t, { seoPresent: true })).toBe('report.warning.seoColumnsIgnored {"columns":"seo:title","cells":4}');
+  });
+
   it('labels the unsafe_url refusal', () => {
     expect(fieldErrorLabels.label(t, 'unsafe_url')).toBe('fieldError.unsafe_url');
   });

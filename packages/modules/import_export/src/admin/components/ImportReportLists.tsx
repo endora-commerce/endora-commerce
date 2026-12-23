@@ -11,6 +11,7 @@ import {
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { fieldErrorLabels, warningLabel } from '../lib/import-report.js';
 
 /**
@@ -125,6 +126,7 @@ export function RefusedCellsTable({ fieldErrors, as = 'h3' }: { fieldErrors: rea
 export function ImportWarningsList({ warnings, as = 'h3' }: { warnings: readonly BulkImportWarning[]; as?: HeadingLevel }): ReactNode {
   const Heading = as;
   const t = useTranslation('import_export');
+  const seoPresent = useModulePresence().isPresent('seo');
   const headingId = useId();
   if (warnings.length === 0) return null;
   return (
@@ -135,7 +137,7 @@ export function ImportWarningsList({ warnings, as = 'h3' }: { warnings: readonly
         </Heading>
         <ul aria-labelledby={headingId} className="list-disc space-y-1 pl-4">
           {warnings.slice(0, REPORT_LIST_LIMIT).map((warning, position) => (
-            <li key={position}>{warningLabel(warning, t)}</li>
+            <li key={position}>{warningLabel(warning, t, { seoPresent })}</li>
           ))}
         </ul>
         <MoreEntries total={warnings.length} />
