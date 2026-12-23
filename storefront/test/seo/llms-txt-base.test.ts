@@ -242,6 +242,26 @@ describe('the generated llms.txt base — a page this storefront does not serve 
   });
 });
 
+describe('the generated llms.txt base — the sitemap link (217)', () => {
+  it('links the sitemap the backend advertises for the channel', () => {
+    const base = renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [], sitemapUrl: 'https://shop.example.pl/sitemap.xml' });
+    expect(base.endsWith('## Sitemap\n\n- [Sitemap](https://shop.example.pl/sitemap.xml)\n')).toBe(true);
+  });
+
+  it('has no sitemap section when the channel advertises none', () => {
+    const base = renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [], sitemapUrl: null });
+    expect(base).not.toContain('Sitemap');
+    expect(base.endsWith('- [Blog](https://shop.example/blog)\n')).toBe(true);
+  });
+
+  it('links this deployment’s own sitemap when the backend does not say — as before', () => {
+    expect(renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [], sitemapUrl: undefined })).toBe(
+      renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [] }),
+    );
+    expect(renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [] })).toContain('- [Sitemap](https://shop.example/sitemap.xml)');
+  });
+});
+
 describe('the generated llms.txt base — a page served under another address (feature 171)', () => {
   it('links the blog where the operator put it, under its own title', () => {
     process.env['NEXT_PUBLIC_SITE_URL'] = 'https://shop.example';

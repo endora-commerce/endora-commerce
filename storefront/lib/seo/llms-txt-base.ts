@@ -104,6 +104,12 @@ export interface LlmsTxtBaseInput {
    * blog under the operator's prefix. Linked there, under the page's own title.
    */
   readonly servedAt?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The channel's sitemap as the backend advertises it (`specs/217-sitemap-index/`):
+   * linked when a string, no section when `null`, this deployment's own
+   * `/sitemap.xml` when `undefined` — a backend older than that member.
+   */
+  readonly sitemapUrl?: string | null | undefined;
 }
 
 /**
@@ -133,7 +139,8 @@ function headingText(shopName: string): string {
 }
 
 /** The generated part, ending in exactly one line break. */
-export function renderLlmsTxtBase({ shopName, unservedPaths, servedAt }: LlmsTxtBaseInput): string {
+export function renderLlmsTxtBase({ shopName, unservedPaths, servedAt, sitemapUrl }: LlmsTxtBaseInput): string {
+  const sitemap = sitemapUrl === undefined ? absoluteUrl('/sitemap.xml') : sitemapUrl;
   const pages = LLMS_TXT_PAGES.filter(
     (path) => !(Object.hasOwn(LLMS_TXT_CONDITIONAL_PAGES, path) && unservedPaths.includes(path)),
   );
@@ -144,10 +151,7 @@ export function renderLlmsTxtBase({ shopName, unservedPaths, servedAt }: LlmsTxt
     '',
     ...pages.map((path) => `- [${LLMS_TXT_PAGE_TITLES[path] ?? path}](${absoluteUrl(servedAt?.[path] ?? path)})`),
     '',
-    '## Sitemap',
-    '',
-    `- [Sitemap](${absoluteUrl('/sitemap.xml')})`,
-    '',
+    ...(sitemap === null ? [] : ['## Sitemap', '', `- [Sitemap](${sitemap})`, '']),
   ].join('\n');
 }
 

@@ -80,6 +80,24 @@ describe('the system-generated robots.txt rules', () => {
     expect(rendered.replace('https://shop.example.com', 'http://localhost:3000')).toBe(BEFORE);
   });
 
+  it('name the sitemap the backend advertises for the channel (217)', () => {
+    process.env['NEXT_PUBLIC_SITE_URL'] = 'http://localhost:3000';
+    const rendered = renderRobotsSystemRules('https://shop.example.pl/sitemap.xml');
+    expect(rendered).toBe(BEFORE.replace('http://localhost:3000/sitemap.xml', 'https://shop.example.pl/sitemap.xml'));
+  });
+
+  it('name no sitemap when the channel advertises none (217)', () => {
+    const rendered = renderRobotsSystemRules(null);
+    expect(rendered).not.toContain('Sitemap:');
+    expect(rendered).toBe(BEFORE.replace(/\nSitemap: [^\n]+\n$/u, ''));
+    expect(rendered.endsWith('Disallow: /offline\n')).toBe(true);
+  });
+
+  it('name this deployment’s own sitemap when the backend does not say — byte for byte as before (217)', () => {
+    process.env['NEXT_PUBLIC_SITE_URL'] = 'http://localhost:3000';
+    expect(renderRobotsSystemRules(undefined)).toBe(BEFORE);
+  });
+
   it('end with exactly one line break and leave one blank line before the sitemap', () => {
     const rendered = renderRobotsSystemRules();
     expect(rendered.endsWith('\n')).toBe(true);
