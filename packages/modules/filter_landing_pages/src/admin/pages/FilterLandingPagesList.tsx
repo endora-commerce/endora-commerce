@@ -6,17 +6,16 @@ import { ApiError, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib'
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Badge, Button, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import {
-  CategorySelect,
   ListPage,
   ListToolbar,
   ListToolbarSearch,
   ResponsiveTable,
   contentLanguageName,
-  useChannelLanguages,
   useCursorPagination,
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
+import { LandingCategorySelect } from '../components/LandingCategorySelect.js';
 import { listLandingPages } from '../lib/api.js';
 import { stateLabels, stateReasonLabels, stateTone } from '../lib/labels.js';
 import { LIST_PATH, NEW_PATH, landingNoticeFrom, pagePath } from '../lib/routes.js';
@@ -88,7 +87,7 @@ export function FilterLandingPagesList() {
   const [arrived] = useState(() => landingNoticeFrom(location.state));
   const arrivalSaid = useRef(false);
   const references = useLandingReferences(language);
-  const channelLanguages = useChannelLanguages();
+  const channelLanguages = [...new Set(references.channels.flatMap((channel) => channel.languages))].sort();
 
   const [rows, setRows] = useState<AdminFilterLandingPageListItem[]>([]);
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
@@ -252,7 +251,7 @@ export function FilterLandingPagesList() {
       moreFilters={
         <>
           <div className="min-w-56">
-            <CategorySelect value={filters.categoryId === '' ? null : filters.categoryId} onChange={(id) => setFilter('categoryId', id ?? '')} ariaLabel={t('list.filter.category')} placeholder={t('list.filter.category.any')} clearable />
+            <LandingCategorySelect references={references} value={filters.categoryId} onChange={(id) => setFilter('categoryId', id)} label={t('list.filter.category')} placeholder={t('list.filter.category.any')} />
           </div>
           <Select aria-label={t('list.filter.active')} value={filters.isActive} onChange={(e) => setFilter('isActive', e.target.value)}>
             <option value="">{t('list.filter.active.any')}</option>
@@ -261,7 +260,7 @@ export function FilterLandingPagesList() {
           </Select>
           <Select aria-label={t('list.filter.languageMissing')} value={filters.languageMissing} onChange={(e) => setFilter('languageMissing', e.target.value)}>
             <option value="">{t('list.filter.languageMissing.any')}</option>
-            {[...new Set([...channelLanguages.languages, ...(filters.languageMissing === '' ? [] : [filters.languageMissing])])].map((code) => (
+            {[...new Set([...channelLanguages, ...(filters.languageMissing === '' ? [] : [filters.languageMissing])])].map((code) => (
               <option key={code} value={code}>
                 {t('list.filter.languageMissing.option', { language: contentLanguageName(code, language) })}
               </option>

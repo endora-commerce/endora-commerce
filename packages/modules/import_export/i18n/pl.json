@@ -177,5 +177,10 @@
   "urlRedirects.outcome.refused": "Odrzucone",
   "urlRedirects.outcome.skipped_read_only": "Pominięte: przekierowanie platformy, tylko do odczytu",
   "urlRedirects.columnRefused": "Wartość w kolumnie „{column}” nie jest dozwolona w tym formacie pliku.",
-  "urlRedirects.truncated": "Wymienione wiersze: {shown}; pozostałe niewymienione: {count}."
+  "urlRedirects.truncated": "Wymienione wiersze: {shown}; pozostałe niewymienione: {count}.",
+  "entity.filter-landing-pages": "Strony filtrów",
+  "filterLandingPages.hint": "Jeden wiersz na stronę i język. Import niczego nie usuwa.",
+  "filterLandingPages.checked": "Sprawdzono: wiersze, które utworzą lub zmienią stronę filtrów: {count}; odrzucone: {refused}.",
+  "filterLandingPages.review.scope": "Jeszcze nic się nie zmieniło. Zastosowanie zapisze poniższe wiersze; odrzucone zostaną pominięte. Importu nie można cofnąć w całości: jeśli obecne strony mogą być potrzebne, najpierw je wyeksportuj.",
+  "filterLandingPages.applied": "Zastosowano: wiersze, które utworzyły lub zmieniły stronę filtrów: {count}; odrzucone: {refused}."
 }

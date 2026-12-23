@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
+  permissionsNotHeld,
+  type AdminI18nTranslatePort,
   type AssetReadPort,
   type AssetReferenceRegistryPort,
   type CatalogAttributeReadPort,
   type CatalogCategoryReadPort,
   type CatalogProductFilterPort,
+  type FilterLandingPageCommandPort,
+  type FilterLandingPageReadPort,
+  type PermissionReadPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -19,6 +25,7 @@ import {
   type RequireAdminFactory,
   type SalesChannelMembershipPort,
   type SalesChannelResolutionPort,
+  type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { FilterLandingPage } from './entities/filter-landing-page.entity.js';
 import { FilterLandingPageLanguage } from './entities/filter-landing-page-language.entity.js';
@@ -31,8 +38,10 @@ import {
   type LandingIndexPublisher,
   type LandingIndexSubscriber,
 } from './services/landing-page-index.js';
+import { LandingPageImportService, readOncePerRun } from './services/landing-page-import.js';
 import { registerLandingPageAssetReferences } from './services/landing-page-asset-references.js';
 import { anyLandingPage, createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
+import { configuredStorefrontOrigin } from './services/storefront-origin.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
 import { CategoryChangeBatch, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS, LANDING_CATEGORY_CHANGES_COLLECTED_EVENT } from './subscribers.js';
 
@@ -58,9 +67,13 @@ export interface FilterLandingPagesCradle {
   readonly redisSubscriber: LandingIndexSubscriber;
   readonly filterLandingPageWriter: LandingPageWriter;
   readonly filterLandingPageAdminService: LandingPageAdminService;
+  readonly filterLandingPageImportService: LandingPageImportService;
   readonly filterLandingPageIndex: LandingPageIndex;
   readonly filterLandingPagesRevalidator: StorefrontRevalidator;
 }
+
+/** What an administrator needs for the import to look up a category or an attribute the file names. */
+const CATALOG_READ_PERMISSION = 'catalog:read';
 
 const SUBSCRIBER_SCOPE_REASON = 'filter_landing_pages: follow a landing page or category change';
 
@@ -71,17 +84,22 @@ export function registerModule(ctx: ModuleContext): void {
   const channelPort = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
   const membershipPort = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
 
+  const settingsPort = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
   const assetPort = lazyPort<AssetReadPort>(ctx, 'assetReadPort');
 
   const catalog: LandingCatalog = {
     attributes: () => attributePort.listAll(),
     categories: (ids) => (ids.length === 0 ? Promise.resolve([]) : categoryPort.findByIds(ids)),
+    allCategories: () => categoryPort.listAll({ liveOnly: true }),
     reachablePaths: (ids, channelId) => categoryPort.reachableStorefrontPaths(ids, channelId),
     productIdsInSubtree: (categoryId) => categoryPort.listProductIdsInSubtree(categoryId),
     countSellable: (query) => productFilterPort.countSellable(query),
   };
 
   const channels: LandingChannels = {
+    listAll: () => channelPort.listAll(),
+    storefrontOrigin: (channelId) =>
+      configuredStorefrontOrigin(() => settingsPort.get('sales_channels.storefront_url', channelId, z.string()), process.env['STOREFRONT_BASE_URL']),
     getById: async (id) => (await channelPort.getById(id)) ?? null,
     productsInChannel: (channelId, productIds) => membershipPort.filterEntityIdsAvailableInChannel(channelId, 'product', [...productIds]),
   };
@@ -107,6 +125,37 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         ({ emFactory, commandBus, filterLandingPageWriter }: FilterLandingPagesCradle) =>
           new LandingPageAdminService({ emFactory, commandBus, writer: filterLandingPageWriter, catalog, channels }),
+      )
+      .singleton(),
+
+    /** The import/export centre's file, behind the two ports below (research R-13). */
+    filterLandingPageImportService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, eventBus }: FilterLandingPagesCradle) =>
+          new LandingPageImportService({
+            emFactory,
+            commandBus,
+            emit: (event) => eventBus.emit(FILTER_LANDING_PAGES_CHANGED_EVENT as never, event as never),
+            channels: () => channelPort.listAll(),
+            mayReadCatalog: async (adminUserId) =>
+              adminUserId === null ||
+              permissionsNotHeld([CATALOG_READ_PERMISSION], await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(adminUserId)).length === 0,
+            categories: (ids) => (ids === undefined ? categoryPort.listAll({ liveOnly: true }) : categoryPort.findByIds(ids, { liveOnly: true })),
+            attributes: () => catalog.attributes(),
+            emptiness: () =>
+              createLandingEmptinessRead(
+                readOncePerRun({
+                  attributes: () => catalog.attributes(),
+                  productIdsInSubtree: (categoryId) => catalog.productIdsInSubtree(categoryId),
+                  productsInChannel: (channelId, ids) => channels.productsInChannel(channelId, ids),
+                  listSellable: (query) => productFilterPort.listSellable(query),
+                }),
+              ),
+            translate: async (key, language, params) => {
+              const sentence = await lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('filter_landing_pages', key, language, params);
+              return sentence === `filter_landing_pages.${key}` ? null : sentence;
+            },
+          }),
       )
       .singleton(),
 
@@ -145,6 +194,26 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => new StorefrontRevalidator({ baseUrl: process.env['STOREFRONT_BASE_URL'], secret: process.env['REVALIDATE_SECRET'] }))
       .singleton(),
   });
+
+  /** The import/export centre's export. Gated: with this module off it answers `MODULE_DISABLED`. */
+  ctx.di.providePort<FilterLandingPageReadPort>(
+    'filterLandingPageReadPort',
+    ctx
+      .asFunction(({ filterLandingPageImportService }: FilterLandingPagesCradle): FilterLandingPageReadPort => ({
+        exportRows: (filter, cursor, limit) => filterLandingPageImportService.exportRows(filter, cursor, limit),
+      }))
+      .singleton(),
+  );
+
+  /** The import: one `filter_landing_page.import` Command per applied file; the caller is the permission gate. */
+  ctx.di.providePort<FilterLandingPageCommandPort>(
+    'filterLandingPageCommandPort',
+    ctx
+      .asFunction(({ filterLandingPageImportService }: FilterLandingPagesCradle): FilterLandingPageCommandPort => ({
+        importRows: (rows, options) => filterLandingPageImportService.importRows(rows, options),
+      }))
+      .singleton(),
+  );
 
   /**
    * `filter_landing_pages.changed.v1` — from every Command (`cause: 'write'`) and from the category

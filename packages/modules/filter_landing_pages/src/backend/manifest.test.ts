@@ -21,8 +21,8 @@ describe('filter_landing_pages manifest — identity and edges (ruling OQ-7)', (
     expect(manifest.docs).toEqual({ dir: 'docs' });
   });
 
-  it('binds only the non-deactivatable assets_library, auth, catalog and settings (research R-1)', () => {
-    expect([...manifest.dependencies].sort()).toEqual(['assets_library', 'auth', 'catalog', 'settings']);
+  it('binds only modules no operator can switch off (research R-1)', () => {
+    expect([...manifest.dependencies].sort()).toEqual(['_i18n', 'admin_roles', 'assets_library', 'auth', 'catalog', 'settings']);
   });
 });
 
@@ -74,10 +74,10 @@ describe('activation and settings (ruling OQ-10, research R-18)', () => {
 });
 
 describe('permissions and error codes (FR-040, contracts/admin-api.md §4)', () => {
-  it('declares read and write, each advising catalog:read for the pickers and sales_channels:read for the channel and its languages', () => {
+  it('declares read and write, advising no other permission: the screens read through this module\'s own routes', () => {
     expect(manifest.permissions).toEqual([
-      { code: 'filter_landing_pages:read', label: 'View filter landing pages', requires: ['catalog:read', 'sales_channels:read'] },
-      { code: 'filter_landing_pages:write', label: 'Manage filter landing pages', requires: ['catalog:read', 'sales_channels:read'] },
+      { code: 'filter_landing_pages:read', label: 'View filter landing pages' },
+      { code: 'filter_landing_pages:write', label: 'Manage filter landing pages' },
     ]);
   });
 

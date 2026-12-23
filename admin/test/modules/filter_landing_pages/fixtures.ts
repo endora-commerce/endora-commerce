@@ -15,15 +15,13 @@ export const PAGE_3 = '00000000-0000-4000-8000-0000000000a3';
 export const HOLDER = '00000000-0000-4000-8000-0000000000a9';
 
 export const CHANNELS = [
-  { id: RETAIL, code: 'retail', name: { en: 'Retail shop', pl: 'Sklep detaliczny' }, active: true, defaultLanguage: 'pl-PL' },
-  { id: WHOLESALE, code: 'wholesale', name: { en: 'Wholesale', pl: 'Hurt' }, active: true, defaultLanguage: 'en-US' },
+  { id: RETAIL, code: 'retail', name: { en: 'Retail shop', pl: 'Sklep detaliczny' }, languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', storefrontOrigin: 'https://shop.example' },
+  { id: WHOLESALE, code: 'wholesale', name: { en: 'Wholesale', pl: 'Hurt' }, languages: ['en-US'], defaultLanguage: 'en-US', storefrontOrigin: null },
 ];
-
-export const CHANNEL_LANGUAGES: Record<string, string[]> = { retail: ['pl-PL', 'en-US'], wholesale: ['en-US'] };
 
 export const CATEGORIES = [
   { id: DRILLS, name: { en: 'Drills', pl: 'Wiertarki' }, slug: 'drills', parentCategoryId: null },
-  { id: SAWS, name: { en: 'Saws', pl: 'Piły' }, slug: 'saws', parentCategoryId: null },
+  { id: SAWS, name: { en: 'Saws', pl: 'Piły' }, slug: 'saws', parentCategoryId: DRILLS },
 ];
 
 export const ATTRIBUTES = [

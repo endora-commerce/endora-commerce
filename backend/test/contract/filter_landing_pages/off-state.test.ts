@@ -78,6 +78,8 @@ describe('filter_landing_pages off-state (218 T017)', () => {
     await expectModuleAbsent(h, 'filter_landing_pages', {
       routes: [
         { url: BASE, cookies: admin },
+        { url: `${BASE}/sales-channels`, cookies: admin },
+        { url: `${BASE}/categories`, cookies: admin },
         { url: `${BASE}/${pageId}`, cookies: admin },
         { url: `${BASE}/filterable-attributes`, cookies: admin },
         { method: 'POST', url: `${BASE}/validate`, cookies: admin, payload: { junk: true } },

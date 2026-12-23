@@ -10,6 +10,8 @@ import {
   type CatalogSellableProductQuery,
   type CreateFilterLandingPageRequest,
   type FilterableLandingAttributesResponse,
+  type FilterLandingPageCategoriesResponse,
+  type FilterLandingPageChannelsResponse,
   type FilterLandingPageMatchingProducts,
   type FilterLandingPageState,
   type FilterLandingPageValidateRequest,
@@ -55,6 +57,8 @@ export interface LandingCatalog {
   attributes(): Promise<readonly CatalogAttributeView[]>;
   /** `catalogCategoryReadPort.findByIds`, soft-deleted included. */
   categories(ids: readonly string[]): Promise<readonly CatalogCategoryRecord[]>;
+  /** `catalogCategoryReadPort.listAll`, live ones only, in the tree's order. */
+  allCategories(): Promise<readonly CatalogCategoryRecord[]>;
   /** `catalogCategoryReadPort.reachableStorefrontPaths`: category id → language → logical path. */
   reachablePaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
   /** `catalogCategoryReadPort.listProductIdsInSubtree`. */
@@ -64,6 +68,10 @@ export interface LandingCatalog {
 }
 
 export interface LandingChannels {
+  /** `salesChannelResolutionPort.listAll`, inactive ones included, ordered by code. */
+  listAll(): Promise<readonly (LandingChannel & { readonly name: Readonly<Record<string, string>> })[]>;
+  /** The origin of the channel's configured storefront address, `null` where none is configured. */
+  storefrontOrigin(channelId: string): Promise<string | null>;
   /** `salesChannelResolutionPort.getById`. */
   getById(id: string): Promise<LandingChannel | null>;
   /** `salesChannelMembershipPort.filterEntityIdsAvailableInChannel(channelId, 'product', ids)`. */
@@ -195,6 +203,30 @@ export class LandingPageAdminService {
             ? landingAttributeValues(attribute).map((value) => ({ value, label: value }))
             : attribute.options.map((option) => ({ value: option.value, label: labelIn(option.label, option.labelDefault, language) })),
       }));
+  }
+
+  /**
+   * The channels a page may sit on, inactive ones included: a page stays on a channel that was
+   * switched off. This module's own read, so the screens need no permission of the channel screens.
+   */
+  async salesChannels(): Promise<FilterLandingPageChannelsResponse['data']> {
+    const channels = await this.deps.channels.listAll();
+    return Promise.all(
+      channels.map(async (channel) => ({
+        id: channel.id,
+        code: channel.code,
+        name: { ...channel.name },
+        languages: [...channel.languages],
+        defaultLanguage: channel.defaultLanguage,
+        storefrontOrigin: await this.deps.channels.storefrontOrigin(channel.id),
+      })),
+    );
+  }
+
+  /** The categories a page may be built on, inactive ones included; this module's own read, as above. */
+  async categories(): Promise<FilterLandingPageCategoriesResponse['data']> {
+    const categories = await this.deps.catalog.allCategories();
+    return categories.map((category) => ({ id: category.id, parentCategoryId: category.parentCategoryId, name: { ...category.name }, slug: category.slug }));
   }
 
   // -------------------------------------------------------------------------

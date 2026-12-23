@@ -78,14 +78,11 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
         for (const [prefix, held] of state.holdGet) if (url.startsWith(prefix)) await held.promise;
         if (state.failGet.some((prefix) => url.startsWith(prefix))) throw new Error('no answer');
         if (url.startsWith('/api/v1/admin/filter-landing-pages/filterable-attributes')) return { data: fixtures.ATTRIBUTES };
+        if (url === '/api/v1/admin/filter-landing-pages/sales-channels') return { data: fixtures.CHANNELS };
+        if (url === '/api/v1/admin/filter-landing-pages/categories') return { data: fixtures.CATEGORIES };
         if (url.startsWith(`/api/v1/admin/filter-landing-pages/${fixtures.PAGE_1}`)) return { data: state.stored };
-        if (url.startsWith('/api/v1/admin/sales-channels/')) {
-          const code = decodeURIComponent(url.split('/').pop()!.split('?')[0]!);
-          const channel = fixtures.CHANNELS.find((c) => c.code === code)!;
-          return { ...channel, languages: fixtures.CHANNEL_LANGUAGES[code] };
-        }
-        if (url.startsWith('/api/v1/admin/sales-channels')) return { items: fixtures.CHANNELS, page: 1, pageSize: 200, total: 2 };
-        if (url.startsWith('/api/v1/admin/catalog/categories')) return { data: fixtures.CATEGORIES };
+        // Any other module's read is refused, as it is for a role with these codes alone.
+        if (!url.startsWith('/api/v1/admin/filter-landing-pages')) throw new Error(`not this module's read: ${url}`);
         return { data: null };
       },
       post: async (url: string, body?: unknown) => {
@@ -117,8 +114,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 const { FilterLandingPageEditor } = await import('../../../../packages/modules/filter_landing_pages/src/admin/pages/FilterLandingPageEditor');
 
-const WRITE = ['filter_landing_pages:read', 'filter_landing_pages:write', 'catalog:read', 'sales_channels:read', 'cms.read'];
-const READ = ['filter_landing_pages:read', 'catalog:read', 'sales_channels:read', 'cms.read'];
+const WRITE = ['filter_landing_pages:read', 'filter_landing_pages:write', 'cms.read'];
+const READ = ['filter_landing_pages:read', 'cms.read'];
 
 /**
  * A stand-in for the CMS canvas: shows what it was seeded with and reports an edit. It renders a
@@ -228,7 +225,7 @@ async function openStored(stored: AdminFilterLandingPage = page(), options: Para
 
 async function pick(combobox: HTMLElement, option: string) {
   await userEvent.setup().click(combobox);
-  fireEvent.click(await screen.findByRole('option', { name: new RegExp(option) }));
+  fireEvent.click(await screen.findByRole('option', { name: new RegExp(`^${option}`) }));
 }
 
 describe('FilterLandingPageEditor (218 T031)', () => {
@@ -740,7 +737,7 @@ describe('FilterLandingPageEditor (218 T031)', () => {
 
   const ENGLISH = { bundle: { [MODULE]: en as Record<string, string>, core: {} } };
   const GONE = page({ salesChannelId: '00000000-0000-4000-8000-0000000000ff', categoryId: '00000000-0000-4000-8000-0000000000fe', filters: [{ attributeKey: 'brand', values: ['bosch', 'festool'] }] });
-  const READS = ['/api/v1/admin/sales-channels?', '/api/v1/admin/catalog/categories', '/api/v1/admin/filter-landing-pages/filterable-attributes'];
+  const READS = ['/api/v1/admin/filter-landing-pages/sales-channels', '/api/v1/admin/filter-landing-pages/categories', '/api/v1/admin/filter-landing-pages/filterable-attributes'];
 
   it('says nothing about a name while it loads, and calls it missing only once the read answered', async () => {
     const held = deferred();
@@ -764,14 +761,14 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     for (const text of [/Unknown channel/, /Category not found/, /no longer/]) expect(screen.queryByText(text)).toBeNull();
   });
 
-  it('keeps the channel when the languages of the chosen one cannot be read', async () => {
-    await openNewWithHeading();
-    state.failGet = ['/api/v1/admin/sales-channels/wholesale'];
-    fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
-    await waitFor(() => expect(descriptionOf(field('form.field.channel'))).toContain(k('form.channelChange.failed')));
-    expect(field('form.field.channel')).toHaveValue(RETAIL);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(field('form.field.heading')).toHaveValue('Wiertarki Bosch');
+  it('reads the channels again on request, after a failed read', async () => {
+    state.failGet = [READS[0]!];
+    await openStored(page(), ENGLISH);
+    expect(await screen.findByText(en['version.languagesUnread'])).toBeInTheDocument();
+    state.failGet = [];
+    fireEvent.click(screen.getByRole('button', { name: 'core.common.action.retry' }));
+    expect(await screen.findByText('Retail shop')).toBeInTheDocument();
+    expect(screen.queryByText(en['version.languagesUnread'])).toBeNull();
   });
 
   /** A new page on the retail channel with a heading in its default language. */
@@ -782,32 +779,41 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     fireEvent.change(await screen.findByLabelText(k('form.field.heading'), { exact: false }), { target: { value: 'Wiertarki Bosch' } });
   }
 
-  it('acts on the last of two channels chosen quickly, whichever answers first', async () => {
+  it('asks before a channel change that would drop a version with content, and drops one without', async () => {
     await openNewWithHeading();
-    const slow = deferred();
-    state.holdGet = [['/api/v1/admin/sales-channels/wholesale', slow]];
     fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
-    expect(field('form.field.channel')).toHaveValue(WHOLESALE);
-    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
-    await act(async () => slow.resolve());
-    await act(async () => new Promise((done) => setTimeout(done, 20)));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(await screen.findByRole('dialog')).getByText(k('form.channelChange.message'))).toBeInTheDocument();
     expect(field('form.field.channel')).toHaveValue(RETAIL);
-    expect(field('form.field.heading')).toHaveValue('Wiertarki Bosch');
   });
 
-  it('works out what a channel change would drop from the draft as it is when the languages arrive', async () => {
-    render('/filter-landing-pages/new');
-    await screen.findByRole('option', { name: 'Retail shop' });
-    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
-    await screen.findByLabelText(k('form.field.heading'), { exact: false });
-    const slow = deferred();
-    state.holdGet = [['/api/v1/admin/sales-channels/wholesale', slow]];
-    // Nothing is typed yet when the channel is chosen; the heading comes while its languages are read.
-    fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
-    fireEvent.change(field('form.field.heading'), { target: { value: 'Wiertarki Bosch' } });
-    await act(async () => slow.resolve());
-    expect(within(await screen.findByRole('dialog')).getByText(k('form.channelChange.message'))).toBeInTheDocument();
+  it('describes a subcategory by the categories above it', async () => {
+    render('/filter-landing-pages/new', ENGLISH);
+    const category = await screen.findByRole('combobox', { name: en['form.field.category'] });
+    fireEvent.click(category);
+    fireEvent.change(category, { target: { value: 'saw' } });
+    expect((await screen.findByRole('option', { name: /Saws/ })).textContent).toContain('Drills');
+  });
+
+  describe('"Open in shop"', () => {
+    const link = () => screen.queryByRole('link', { name: `${en['version.openInShop']} ${en['version.newTab']}` });
+
+    it('leads to the address served now, whatever URL key is being typed', async () => {
+      await openStored(page(), ENGLISH);
+      await waitFor(() => expect(link()).toHaveAttribute('href', 'https://shop.example/c/wiertarki/bosch'));
+      expect(link()).toHaveAttribute('target', '_blank');
+      expect(link()).toHaveAttribute('rel', 'noopener noreferrer');
+      fireEvent.change(screen.getByLabelText(en['form.field.slug'], { exact: false }), { target: { value: 'bosch-2' } });
+      expect(link()).toHaveAttribute('href', 'https://shop.example/c/wiertarki/bosch');
+    });
+
+    it.each([
+      ['a version that is not served', page({ languages: [version({ path: null, servable: false })] })],
+      ['a channel with no configured shop address', page({ salesChannelId: WHOLESALE, languages: [version({ languageCode: 'en-US' })] })],
+    ])('is absent for %s', async (_name, stored) => {
+      await openStored(stored, ENGLISH);
+      await screen.findByText(/Retail shop|Wholesale/);
+      expect(link()).toBeNull();
+    });
   });
 
   it('drops a save refusal once its field changes', async () => {
