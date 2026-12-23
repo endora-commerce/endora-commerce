@@ -66,7 +66,8 @@ interface PageProps {
  * (no filter, the default order, the default page size; any view) names itself canonical at
  * `<canonical>?page=N`; at another page size it names the bare listing (FR-020, FR-021). From page 2
  * there are no language alternates — another language may hold fewer products (FR-022) — and the
- * title, the description and the sharing card end in " – page N", after the SEO overrides (FR-023).
+ * title, the description if there is one and the sharing card end in " – page N", after the SEO
+ * overrides (FR-023).
  * Spec 220's `resolvePageHead` is not on this route yet, so this is page N's own head, with no robots
  * of its own: the channel's default robots is the middleware's, as on page 1 (FR-024). Whether page N
  * exists is never decided here — the page component reads it for the visitor (FR-003); a `page` that
@@ -95,11 +96,10 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!node) return missing;
   const languages = page === 1 ? categoryAlternateLanguages(resolution.paths) : undefined;
   const overrides = await getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules);
-  // Page 1 without an override shows the layout's description; page N shows the same one with its
-  // suffix, so no two pages of the series share a description (FR-023).
-  const ownHead = page >= 2 ? { title: node.name, description: t('chrome.layout.description') } : { title: node.name };
+  // A category has a description only when an override gives it one, on every page number: `null`
+  // keeps the layout's general sentence about the shop off a page about one category (issue #2955).
   const head = listingPageHeadFields(
-    withSeoMetaOverrides(ownHead, overrides, {
+    withSeoMetaOverrides({ title: node.name, description: null }, overrides, {
       title: node.name,
       url: listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical),
     }),
@@ -108,9 +108,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   );
   return {
     title: head.title,
-    // Only when an override holds one: a `description` key set to `undefined` would replace
-    // the layout's default with nothing (issue #2781).
-    ...(head.description !== undefined ? { description: head.description } : {}),
+    description: head.description,
     openGraph: head.openGraph,
     alternates: {
       canonical: listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical),

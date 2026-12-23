@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tForLocale } from '../../lib/i18n/messages';
+import { NO_DESCRIPTION, resolvedDescriptions } from './resolved-head';
 import {
   SEO_META_STOREFRONT_CACHE_TAGS,
   type CategoryNode,
@@ -135,20 +137,19 @@ afterEach(() => {
 });
 
 describe('category page head (#2688)', () => {
-  const today = { title: 'Zawory', alternates: { canonical: '/c/zawory' } };
+  const today = { title: 'Zawory', description: null, alternates: { canonical: '/c/zawory' } };
 
   it('is what it was without an override', async () => {
     expect(await categoryMetadata()).toEqual(today);
   });
 
-  // Issue #2781 — Next merges a page's metadata over the layout's key by key, and a key that is
-  // present with `undefined` replaces the layout's value with nothing. `toEqual` cannot see
-  // that, so the absence of the key is asserted on its own: with no description override the
-  // page leaves `description` to the layout's default, as it did before #2688.
-  it('leaves the description to the layout when no override holds one', async () => {
-    expect(Object.hasOwn(await categoryMetadata(), 'description')).toBe(false);
+  // Issue #2955 — a page about one category never says the layout's sentence about the shop.
+  it('has no description, on the sharing card either, when no override holds one', async () => {
+    expect(await resolvedDescriptions(await categoryMetadata(), 'pl-PL')).toEqual(NO_DESCRIPTION);
     state.overrides = { ogImageUrl: FULL.ogImageUrl };
-    expect(Object.hasOwn(await categoryMetadata(), 'description')).toBe(false);
+    expect(await resolvedDescriptions(await categoryMetadata(), 'pl-PL')).toEqual(NO_DESCRIPTION);
+    state.overrides = { description: FULL.description };
+    expect(await resolvedDescriptions(await categoryMetadata(), 'pl-PL')).toMatchObject({ description: FULL.description });
   });
 
   it('takes every field from the override in force', async () => {
@@ -279,19 +280,18 @@ describe('CMS page head (#2688)', () => {
     expect(await cmsMetadata()).toMatchObject({ title: 'O firmie', description: 'Kim jesteśmy' });
   });
 
-  // #2836 review — a page without a meta description used to answer `description: undefined`,
-  // and a key present with `undefined` replaces the layout's default with nothing. With no
-  // description of its own and none from an override, the key is absent and the layout's
-  // default stands — on the CMS route and at `/` alike.
-  it('leaves the description to the layout when neither the page nor an override holds one', async () => {
+  // Issue #2955 — a content page has its own description or none. Served as the home page it is the
+  // shop's own page, and the layout's sentence about the shop stands.
+  it('has no description when neither the page nor an override holds one, except as the home page', async () => {
     state.page = page({ meta: { title: 'O firmie', description: null, keywords: null } });
-    expect(Object.hasOwn(await cmsMetadata(), 'description')).toBe(false);
+    expect(await resolvedDescriptions(await cmsMetadata(), 'pl-PL')).toEqual(NO_DESCRIPTION);
     state.overrides = { ogImageUrl: FULL.ogImageUrl };
-    expect(Object.hasOwn(await cmsMetadata(), 'description')).toBe(false);
+    expect(await resolvedDescriptions(await cmsMetadata(), 'pl-PL')).toEqual(NO_DESCRIPTION);
 
     state.homeSlug = 'o-nas';
     state.overrides = null;
     expect(Object.hasOwn(await homeMetadata(), 'description')).toBe(false);
+    expect((await resolvedDescriptions(await homeMetadata(), 'pl-PL')).description).toBe(tForLocale('pl-PL')('chrome.layout.description'));
   });
 
   it('a CMS page served as the home page carries its overrides at /', async () => {
