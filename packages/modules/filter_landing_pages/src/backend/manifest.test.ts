@@ -25,9 +25,15 @@ describe('filter_landing_pages manifest — identity and edges (ruling OQ-7)', (
     expect([...manifest.dependencies].sort()).toEqual(['assets_library', 'auth', 'catalog', 'settings']);
   });
 
-  it('contributes its address source to URL redirects, without binding it (research R-9)', () => {
+  it('contributes its address source to URL redirects and reads its rules, without binding it (research R-9, R-10)', () => {
     expect(manifest.nonBindingDependencies).toEqual([
       expect.objectContaining({ moduleId: 'url_redirects', name: 'urlAddressSourceRegistry', kind: 'contributes-to' }),
+      expect.objectContaining({
+        moduleId: 'url_redirects',
+        name: 'urlRedirectRuleReadPort',
+        kind: 'degrades-without',
+        whenAbsent: 'No warning is given when a landing page address is a URL redirect rule source.',
+      }),
     ]);
   });
 });
