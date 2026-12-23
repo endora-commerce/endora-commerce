@@ -50,19 +50,16 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     apiClient: {
       get: async (url: string) => {
         state.calls.push({ method: 'GET', url });
-        if (/sales-channels\?|catalog\/categories|filterable-attributes/.test(url)) {
+        if (/sales-channels$|categories$|filterable-attributes/.test(url)) {
           if (state.holdReads !== null) await state.holdReads;
           if (state.failReads) throw new Error('no answer');
         }
         if (url.startsWith('/api/v1/admin/filter-landing-pages/filterable-attributes')) return { data: fixtures.ATTRIBUTES };
+        if (url === '/api/v1/admin/filter-landing-pages/sales-channels') return { data: fixtures.CHANNELS };
+        if (url === '/api/v1/admin/filter-landing-pages/categories') return { data: fixtures.CATEGORIES };
         if (url.startsWith('/api/v1/admin/filter-landing-pages')) return { data: state.rows, pagination: { cursor: null, hasMore: false, limit: 50 } };
-        if (url.startsWith('/api/v1/admin/sales-channels/')) {
-          const code = decodeURIComponent(url.split('/').pop()!.split('?')[0]!);
-          const channel = fixtures.CHANNELS.find((c) => c.code === code)!;
-          return { ...channel, languages: fixtures.CHANNEL_LANGUAGES[code] };
-        }
-        if (url.startsWith('/api/v1/admin/sales-channels')) return { items: fixtures.CHANNELS, page: 1, pageSize: 200, total: 2 };
-        if (url.startsWith('/api/v1/admin/catalog/categories')) return { data: fixtures.CATEGORIES };
+        // Any other module's read is refused, as it is for a role with these codes alone.
+        if (!url.startsWith('/api/v1/admin/filter-landing-pages')) throw new Error(`not this module's read: ${url}`);
         return { data: null };
       },
       post: vi.fn(),
@@ -75,8 +72,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 const { FilterLandingPagesList } = await import('../../../../packages/modules/filter_landing_pages/src/admin/pages/FilterLandingPagesList');
 
-const WRITE = ['filter_landing_pages:read', 'filter_landing_pages:write', 'catalog:read', 'sales_channels:read'];
-const READ = ['filter_landing_pages:read', 'catalog:read', 'sales_channels:read'];
+const WRITE = ['filter_landing_pages:read', 'filter_landing_pages:write'];
+const READ = ['filter_landing_pages:read'];
 
 function LocationProbe() {
   const location = useLocation();

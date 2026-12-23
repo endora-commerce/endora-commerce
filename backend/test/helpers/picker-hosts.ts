@@ -198,19 +198,6 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     pickers: ['OrganizationPicker'],
   },
   {
-    // The landing page editor's category (`specs/218-filter-landing-pages/` T033); fixed once
-    // created, but rendered on every page the editor opens.
-    file: 'packages/modules/filter_landing_pages/src/admin/pages/FilterLandingPageEditor.tsx',
-    codes: ['filter_landing_pages:read', 'filter_landing_pages:write'],
-    pickers: ['CategorySelect'],
-  },
-  {
-    // The landing page list's category filter (T032).
-    file: 'packages/modules/filter_landing_pages/src/admin/pages/FilterLandingPagesList.tsx',
-    codes: ['filter_landing_pages:read'],
-    pickers: ['CategorySelect'],
-  },
-  {
     // Permission gate: admin/test/modules/forms/{FormSettingsPanel,FormBuilderPage}.test.tsx.
     file: 'packages/modules/forms/src/admin/components/FormSettingsPanel.tsx',
     codes: ['forms:write'],

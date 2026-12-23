@@ -50,6 +50,16 @@ export async function registerFilterLandingPageAdminRoutes(app: FastifyInstance,
     return { data: await service.filterableAttributes(query.language) };
   });
 
+  // The screens' own lookups, on this module's read permission: an operator of landing pages chooses a
+  // channel and a category here without the permission to open the channel or the catalogue screens.
+  app.get(`${BASE}/sales-channels`, { preHandler: requireAdmin('filter_landing_pages:read') }, async () => {
+    return { data: await service.salesChannels() };
+  });
+
+  app.get(`${BASE}/categories`, { preHandler: requireAdmin('filter_landing_pages:read') }, async () => {
+    return { data: await service.categories() };
+  });
+
   // A read: the editor's live check writes nothing, so it needs only the read permission. The editor
   // leaves the Page Builder documents out of it, so the server's default body limit holds.
   app.post(`${BASE}/validate`, { preHandler: requireAdmin('filter_landing_pages:read') }, async (request) => {

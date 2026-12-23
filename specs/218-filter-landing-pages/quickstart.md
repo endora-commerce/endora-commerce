@@ -9,7 +9,7 @@ automated tests are listed in tasks.md.
 - A category *Wiertarki* (Global key `wiertarki`; with spec 214, English key `drills` on *Retail*).
 - A filterable `select` attribute `brand` with option `bosch`, and a few products in the category with
   `brand = bosch` on *Retail*.
-- An admin role with `filter_landing_pages:write` and `catalog:read`.
+- An admin role with `filter_landing_pages:read` and `filter_landing_pages:write`.
 
 ## 2. Create a landing page (US5)
 
