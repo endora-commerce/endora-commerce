@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { addressClassKey, matchRedirect, type CompiledRedirectMap, type TrackedAddress, type UrlAddressSource } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { confineReconcile } from './helpers.js';
 
 /**
  * `specs/213-url-redirects/` T041c — catalog's `category` address source follows issue #2680's
@@ -21,15 +22,17 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * `web` gains and loses assignments; `open` never has any; `holder` has every category of the file, so
  * none is ever left on no channel. Assignments go through the kernel's
  * membership port, so `sales_channels.membership_changed` is emitted as an operator's change emits
- * it. The reconcile is run as the worker would, restricted to `web`: the database is shared with
- * other files, and a pass over every channel would observe their categories too.
+ * it. The reconcile is run as the worker would, confined to this file's categories on `web`
+ * (`confineReconcile`): the database is shared with other files, and a pass over every channel would
+ * observe their categories too. The assertions read the source's own, unconfined methods.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
 
 describe('213 T041c — the category address source follows the channel category rule (#2680)', () => {
   let h: BackendServerHandle;
-  let source: UrlAddressSource;
+  /** The category source's reads as registered, taken before `confineReconcile` wraps the tracking ones. */
+  let source: Pick<UrlAddressSource, 'changeEvents' | 'changedIds' | 'compileAddresses' | 'visibleAddress' | 'classifyPaths' | 'addressesOf' | 'listAddresses'>;
   let membership: SalesChannelMembershipPort;
   let reconcile: { drain(entityType: string): Promise<unknown> };
   /** The reconcile queue's jobs; the test runs the drain itself. */
@@ -52,7 +55,7 @@ describe('213 T041c — the category address source follows the channel category
   const slug = (name: keyof typeof ids) => `t041c-${tag}-${name}`;
   const path = (name: keyof typeof ids) => `/c/${slug(name)}`;
   const mine = new Set<string>(Object.values(ids));
-  const nameOf = new Map(Object.entries(ids).map(([name, id]) => [id, name]));
+  const nameOf = new Map<string, string>(Object.entries(ids).map(([name, id]) => [id, name]));
 
   const sql = <T = unknown>(text: string, params: unknown[] = []) => h.em().fork().getConnection().execute(text, params) as Promise<T>;
 
@@ -143,14 +146,18 @@ describe('213 T041c — the category address source follows the channel category
     }
     const cradle = h.container.cradle as unknown as Record<string, unknown>;
     membership = cradle['salesChannelMembershipPort'] as SalesChannelMembershipPort;
-    source = h.container.resolve<{ lookup(type: string): { source: UrlAddressSource } | null }>('urlAddressSourceRegistry').lookup('category')!.source;
-    // The composed reconcile, over `web` alone (see the file note).
-    const composed = h.container.resolve<object>('urlRedirectReconcileService') as {
-      deps: { channels: () => Promise<ReadonlyArray<{ readonly id: string }>> };
-      constructor: new (deps: unknown) => { drain(entityType: string): Promise<unknown> };
+    const registered = h.container.resolve<{ lookup(type: string): { source: UrlAddressSource } | null }>('urlAddressSourceRegistry').lookup('category')!.source;
+    source = {
+      changeEvents: registered.changeEvents,
+      changedIds: registered.changedIds!.bind(registered),
+      compileAddresses: registered.compileAddresses.bind(registered),
+      visibleAddress: registered.visibleAddress.bind(registered),
+      classifyPaths: registered.classifyPaths.bind(registered),
+      addressesOf: registered.addressesOf!.bind(registered),
+      listAddresses: registered.listAddresses!.bind(registered),
     };
-    const deps = composed.deps;
-    reconcile = new composed.constructor({ ...deps, channels: async () => (await deps.channels()).filter((channel) => channel.id === web.id) });
+    confineReconcile(h, { channelIds: [web.id], ownIds: () => Object.values(ids) });
+    reconcile = h.container.resolve<{ drain(entityType: string): Promise<unknown> }>('urlRedirectReconcileService');
     // Every category observed on `web` once, before any assignment (and whatever baseline the boot asked for).
     await h.redis.sadd(`${prefix}reconcile-pending:category`, '*');
     await reconcile.drain('category');
@@ -183,7 +190,7 @@ describe('213 T041c — the category address source follows the channel category
 
   it('declares the membership event, and reads the whole type for a category membership change or deletion', () => {
     expect(source.changeEvents).toContain('sales_channels.membership_changed');
-    const changedIds = source.changedIds!.bind(source);
+    const changedIds = source.changedIds!;
     const membershipEvent = (entityType: string) => ({ eventId: randomUUID(), channelId: web.id, entityType, entityId: ids.parent, op: 'add' });
     // A category's membership can flip the channel's category scope, which moves every category there.
     expect(changedIds('sales_channels.membership_changed', membershipEvent('category'))).toBe('*');
