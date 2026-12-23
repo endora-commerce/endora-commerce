@@ -488,6 +488,22 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(screen.queryByRole('button', { name: tr('metaScope.useInherited') })).toBeNull();
   });
 
+  it('shows an empty effective value as a dash (#2951)', async () => {
+    serve({ 'en-US': null });
+    const answer = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation(async (url: string) => {
+      const res = await answer(url);
+      if (url.startsWith('/api/v1/admin/seo/meta/')) {
+        res.data.resolved = { ...res.data.resolved, description: '', openGraph: { title: TITLE, description: '', image: null } };
+      }
+      return res;
+    });
+    renderEditor();
+    await section();
+    const values = within(screen.getByRole('table')).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').at(-1)?.textContent);
+    expect(values).toEqual([TITLE, '—', TITLE, '—', '—']);
+  });
+
   it('names a channel by its code to an administrator who cannot list the channels, and asks for no list', async () => {
     permissions.channels = false;
     serve({ 'en-US': null }, statusOf({ state: 'none' }).map((element) => ({ ...element, channelCode: 'retail' })));
