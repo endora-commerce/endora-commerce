@@ -665,8 +665,13 @@ function AssetDetailDrawerBody({
             <ul className="space-y-1 text-xs">
               {detail.references.map((r, i) => (
                 <li key={`${r.kind}-${r.entityId}-${i}`}>
-                  <span className="text-muted-foreground">{assetReferenceKindLabels.label(t, r.kind)}</span>
-                  {' — '}
+                  {/* A kind this build does not know is left out: the label alone names the record. */}
+                  {assetReferenceKindLabels.has(r.kind) ? (
+                    <>
+                      <span className="text-muted-foreground">{assetReferenceKindLabels.label(t, r.kind)}</span>
+                      {' — '}
+                    </>
+                  ) : null}
                   {r.label}
                 </li>
               ))}

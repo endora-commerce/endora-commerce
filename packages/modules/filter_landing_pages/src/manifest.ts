@@ -18,7 +18,8 @@ export const manifest = defineModuleManifest({
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port the admin routes are gated by; `catalog` owns categories,
   // attributes and the product filter port; `settings` stores the activation setting;
-  // `assets_library` answers which files a document may embed. All are non-deactivatable, so the binding edges cost no operator a switch (research R-1).
+  // `assets_library` answers which files a document may embed and refuses deleting one in use. All
+  // are non-deactivatable, so the binding edges cost no operator a switch (research R-1).
   dependencies: ['assets_library', 'auth', 'catalog', 'settings'],
   settings: {
     moduleCode: 'filter_landing_pages',

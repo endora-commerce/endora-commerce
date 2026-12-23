@@ -4,7 +4,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 
 /**
  * `specs/218-filter-landing-pages/` (`contracts/admin-api.md` §2, *The two Page Builder documents*)
- * against the composed server: what a landing page's introduction and footer may hold.
+ * against the composed server: what a landing page's introduction and footer may hold, and that
+ * `assets_library` counts the files they embed as used.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -15,7 +16,9 @@ describe('filter_landing_pages Page Builder documents (218)', () => {
   const tag = randomUUID().slice(0, 8);
   const channelId = randomUUID();
   const brand = `flpa_brand_${tag}`;
-  const asset = randomUUID();
+  const introAsset = randomUUID();
+  const footerAsset = randomUUID();
+  const unusedAsset = randomUUID();
   let categoryId: string;
 
   const sql = (query: string, params: unknown[] = []) => h.em().fork().getConnection().execute(query, params);
@@ -43,11 +46,13 @@ describe('filter_landing_pages Page Builder documents (218)', () => {
        values (?, ?, '{"en-US":"T218A"}'::jsonb, 'pl-PL', '["pl-PL"]'::jsonb, '["PLN"]'::jsonb, 'PLN', false, true, now(), now())`,
       [channelId, `t218a-${tag}`],
     );
-    await sql(
-      `insert into "assets" ("id", "kind", "filename", "mime_type", "size_bytes", "storage_url", "created_at", "updated_at")
-       values (?, 'image', ?, 'image/png', 1024, ?, now(), now())`,
-      [asset, `${asset}.png`, `local:${asset}`],
-    );
+    for (const id of [introAsset, footerAsset, unusedAsset]) {
+      await sql(
+        `insert into "assets" ("id", "kind", "filename", "mime_type", "size_bytes", "storage_url", "created_at", "updated_at")
+         values (?, 'image', ?, 'image/png', 1024, ?, now(), now())`,
+        [id, `${id}.png`, `local:${id}`],
+      );
+    }
     const attribute = await h.app.inject({
       method: 'POST',
       url: '/api/v1/admin/catalog/attributes',
@@ -62,7 +67,7 @@ describe('filter_landing_pages Page Builder documents (218)', () => {
 
   afterAll(async () => {
     await sql(`delete from "filter_landing_pages" where "sales_channel_id" = ?`, [channelId]);
-    await sql(`delete from "assets" where "id" = ?`, [asset]);
+    await sql(`delete from "assets" where "id" in (?, ?, ?)`, [introAsset, footerAsset, unusedAsset]);
     await teardownBackendServer(h);
   });
 
@@ -76,8 +81,25 @@ describe('filter_landing_pages Page Builder documents (218)', () => {
     expect(await sql(`select 1 from "filter_landing_pages" where "sales_channel_id" = ?`, [channelId])).toHaveLength(0);
   });
 
-  it('stores a document that embeds a file the administrator may see', async () => {
-    const saved = await save('used', { introContent: image(asset), footerContent: image(asset) });
+  it('a file embedded in either document cannot be deleted; another one can', async () => {
+    const saved = await save('used', { introContent: image(introAsset), footerContent: image(footerAsset) });
     expect(saved.statusCode, saved.body).toBe(201);
+    const pageId = (saved.json() as { data: { id: string } }).data.id;
+
+    const { assetReferenceRegistry } = h.container.cradle as unknown as {
+      assetReferenceRegistry: { findReferencesMany(ids: string[]): Promise<Map<string, Array<{ kind: string; entityId: string; label: string }>>> };
+    };
+    const references = await assetReferenceRegistry.findReferencesMany([introAsset, footerAsset, unusedAsset]);
+    for (const id of [introAsset, footerAsset]) {
+      expect(references.get(id)).toMatchObject([{ kind: 'filter_landing_page_content', entityId: pageId, label: `Filter landing page "used-${tag}"` }]);
+    }
+    expect(references.get(unusedAsset)).toEqual([]);
+
+    const remove = (id: string) => h.app.inject({ method: 'DELETE', url: `/api/v1/admin/assets/${id}`, cookies: ADMIN });
+    const refused = await remove(introAsset);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(codeOf(refused.body)).toBe('ASSET_REFERENCED');
+    const allowed = await remove(unusedAsset);
+    expect(allowed.statusCode, allowed.body).toBeLessThan(300);
   });
 });
