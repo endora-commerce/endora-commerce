@@ -66,6 +66,49 @@ export function seoMetaOverrideAuditState(row: SeoMetaOverride): Record<string, 
   };
 }
 
+/** The address keys of {@link seoMetaOverrideAuditState}; every other key of a state is a value. */
+export const SEO_META_OVERRIDE_ADDRESS_KEYS = ['entityType', 'entityId', 'channelId', 'locale'] as const;
+
+const isAddressKey = (key: string): boolean => (SEO_META_OVERRIDE_ADDRESS_KEYS as readonly string[]).includes(key);
+
+/** Spec 216 — true when every value key is `null`: over the projection, not over a list of columns. */
+export function seoMetaOverrideHoldsNothing(state: SeoMetaOverrideState): boolean {
+  return Object.entries(state).every(([key, value]) => isAddressKey(key) || value === null || value === undefined);
+}
+
+/**
+ * Spec 216 — the value keys whose values differ, sorted. A state that is `null` (no row), or that
+ * lacks a key the other has, reads as `null` there: an import recorded before a column existed does
+ * not differ from a row holding nothing in it.
+ */
+export function changedSeoMetaKeys(before: SeoMetaOverrideState | null, after: SeoMetaOverrideState | null): string[] {
+  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+  return [...keys].filter((key) => !isAddressKey(key) && (before?.[key] ?? null) !== (after?.[key] ?? null)).sort();
+}
+
+/** How each value key of the projection is written back: the inverse of {@link seoMetaOverrideAuditState}. */
+const WRITE_VALUE: Readonly<Record<string, (row: SeoMetaOverride, value: string | null) => void>> = {
+  title: (row, value) => void (row.title = value),
+  description: (row, value) => void (row.description = value),
+  ogTitle: (row, value) => void (row.ogTitle = value),
+  ogDescription: (row, value) => void (row.ogDescription = value),
+  ogImageUrl: (row, value) => void (row.ogImageUrl = value),
+};
+
+/**
+ * Spec 216 — writes **every** value of `state` onto `row`; a key the state lacks is written `null`.
+ * The address is not written. Throws on a value this row cannot hold, which would otherwise be
+ * audited as written and stored nowhere.
+ */
+export function applySeoMetaOverrideState(row: SeoMetaOverride, state: SeoMetaOverrideState): void {
+  for (const [key, value] of Object.entries(state)) {
+    if (!isAddressKey(key) && value != null && (WRITE_VALUE[key] === undefined || typeof value !== 'string')) {
+      throw new Error(`applySeoMetaOverrideState: an SEO override cannot store "${key}". Add it to the projection and its inverse.`);
+    }
+  }
+  for (const [key, write] of Object.entries(WRITE_VALUE)) write(row, (state[key] as string | null | undefined) ?? null);
+}
+
 /** The `where` that finds exactly the addressed row — a `null` half matches only `null`. */
 export function seoMetaOverrideWhere(address: SeoMetaOverrideAddress): Record<string, unknown> {
   return {

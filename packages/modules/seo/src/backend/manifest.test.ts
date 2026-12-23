@@ -73,8 +73,8 @@ describe('seo manifest — custom robots.txt instructions', () => {
     expect(setting?.description?.length).toBeLessThanOrEqual(120);
   });
 
-  it('declares the refusal for a text over the limit', () => {
-    expect(manifest.errorCodes).toEqual([{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }]);
+  it('declares the refusals for a text over the limit and an import that cannot be undone', () => {
+    expect(manifest.errorCodes).toEqual([{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }, { code: 'SEO_META_IMPORT_NOT_REVERTIBLE' }]);
   });
 });
 
@@ -201,6 +201,7 @@ describe('seo bundles', () => {
     'settingLabels.seo.llms_txt_additional.name',
     'settingLabels.seo.llms_txt_additional.description',
     'errors.SEO_CRAWLER_TEXT_TOO_LARGE',
+    'errors.SEO_META_IMPORT_NOT_REVERTIBLE',
     ...(manifest.actions ?? []).flatMap((a) => (a.descriptionKey === undefined ? [a.labelKey] : [a.labelKey, a.descriptionKey])),
   ];
 

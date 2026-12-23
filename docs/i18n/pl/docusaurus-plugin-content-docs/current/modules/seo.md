@@ -25,6 +25,8 @@ dowiadują się o całym sklepie danego kanału sprzedaży.
 | `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Usunięcie nadpisania kategorii lub strony CMS w danym języku (`?locale=`); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
+| `GET /api/v1/admin/seo/meta-imports` | administrator (`catalog:write`) | 20 ostatnich importów arkusza metadanych SEO, od najnowszego: kiedy, nazwa pliku, kto, liczby i czy import można jeszcze cofnąć |
+| `POST /api/v1/admin/seo/meta-imports/:id/revert` | administrator (`catalog:write`) | Cofnięcie jednego z nich: każde nadpisanie kategorii lub strony CMS wraca do stanu sprzed importu, z wyjątkiem zmienionych później, które zostają i trafiają na listę konfliktów. Dla importu już cofniętego albo spoza 20 ostatnich odpowiedź to `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
 ## Roboty wyszukiwarek
 
@@ -680,6 +682,9 @@ klient.
 ogDescription?, ogImageUrl?). Wiersz produktu nie ma ani `salesChannelId`, ani `locale` (zakres
 globalny), ma `salesChannelId` (kanał) albo oba (kanał × język); wiersz kategorii lub strony CMS ma
 `locale`. W wierszu produktu pole `null` dziedziczy, a `''` jest celowo puste. `SitemapCache` (pojedynczy klucz, treść, urlCount, byteSize, generatedAt).
+`SeoMetaImport` to jeden zastosowany import arkusza metadanych SEO, a `SeoMetaImportItem` — jedno
+zmienione przez niego nadpisanie z pełnym stanem przed zmianą i po niej; te wiersze są przechowywane
+dla 20 ostatnich importów.
 `ogImageUrl` nadpisania to adres `http(s)` albo ścieżka zaczynająca się od pojedynczego `/`; każda
 inna wartość jest odrzucana z `400 VALIDATION_FAILED`.
 

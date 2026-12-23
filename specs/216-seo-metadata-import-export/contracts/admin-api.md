@@ -20,8 +20,8 @@ carries no product (spec FR-046).
 
 | Method & path | Permission | Command |
 | --- | --- | --- |
-| `GET /api/v1/admin/seo/meta-imports` | `catalog:write` | — the 20 most recent imports: `{ id, createdAt, fileName, counts, revertible, undoStatus, revertedAt }` |
-| `POST /api/v1/admin/seo/meta-imports/:id/revert` | `catalog:write` | `seo_meta_override.import.revert` → `{ reverted, conflicts: [{ entityType, entityId, language, reason }], undoStatus }`; `409 SEO_META_IMPORT_NOT_REVERTIBLE` once `reverted` / `partially_reverted` or beyond the 20 most recent; `404` for an unknown id |
+| `GET /api/v1/admin/seo/meta-imports` | `catalog:write` | — the 20 most recent imports: `{ id, createdAt, fileName, importedByAdminUserId, importedByName, counts, revertible, undoStatus, revertedAt }`; the name is `null` while `admin_users` is off or for a non-human actor *(2026-12-23, PR-3)* |
+| `POST /api/v1/admin/seo/meta-imports/:id/revert` | `catalog:write` | `seo_meta_override.import.revert` → `{ reverted, conflictCount, conflicts: [{ entityType, entityId, language, reason }], undoStatus }`, at most 1 000 conflicts listed, all counted *(2026-12-23, PR-3)*; `409 SEO_META_IMPORT_NOT_REVERTIBLE` once `reverted` / `partially_reverted` or beyond the 20 most recent; `404` for an unknown id |
 
 Schemas in `packages/contracts/src/seo.ts` (`seoMetaImportListResponseSchema`,
 `seoMetaImportRevertResponseSchema`). With `seo` off both answer `503 MODULE_DISABLED` (registration

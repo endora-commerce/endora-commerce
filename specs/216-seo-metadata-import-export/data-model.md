@@ -29,6 +29,7 @@ Migration (one, holding both tables of §2 and §3):
 | `id` | uuid PK | the import id; the Command's `objectId` |
 | `created_at` | timestamptz not null | |
 | `file_name` | varchar(255) null | as the upload named it; shown in Recent imports (not in the audit entry) |
+| `actor_admin_user_id` | uuid null | who imported (FR-030); `null` for a system or API-key actor. *(2026-12-23, PR-3)* |
 | `counts` | jsonb not null | `{ created, updated, removed, unchanged, refused }` |
 | `revertible` | boolean not null default true | false after an undo that restored anything, or after purge |
 | `undo_status` | varchar(24) not null default `'none'` | `none` \| `reverted` \| `partially_reverted` (`UndoStatus`) |
@@ -36,7 +37,7 @@ Migration (one, holding both tables of §2 and §3):
 
 No pre-state on this row: an import of 50 000 overrides would make it a ~25 MB jsonb value read and
 written whole. The pre-state lives in §3, one row per override (the operation row of
-`audit-state.md` §4, split by item). Index: `(created_at desc)`. Entity `SeoMetaImport`,
+`audit-state.md` §4, split by item). Index: `(created_at)`. Entity `SeoMetaImport`,
 `@GlobalEntity()`, registered in `seo`'s `entities` array; classified in the tenant classification
 ledger as platform-global configuration.
 
@@ -95,7 +96,8 @@ platform's `applyUndo` (feature 213's pattern):
 **State transitions**: `revertible, none` → (undo, all restored or already in prior state)
 `reverted` / (some restored, some conflicts) `partially_reverted` / (nothing restored, all
 conflicts) stays `none` **and revertible** — nothing was changed, so the operator may resolve the
-conflicts and try again. `reverted` and `partially_reverted` are final: a second undo is refused
+conflicts and try again. *(2026-12-23, PR-3)*: "nothing restored" means nothing **written**: with
+conflicts, overrides already in their prior state do not make the undo final. `reverted` and `partially_reverted` are final: a second undo is refused
 `409 SEO_META_IMPORT_NOT_REVERTIBLE`, as in 213. Any → (purge) `revertible = false`.
 
 ## 5. `import_profiles` (existing, `import_export`) — one column
@@ -114,15 +116,18 @@ schema follows (`partial`).
 
 ## 6. Contract records (no table)
 
-- `SeoMetaSheetRow` — `{ entityType: 'category' | 'cms_page'; id?: string; key?: string;
+- `SeoMetaSheetRow` — `{ entityType: string; id?: string; key?: string;
   language: string; cells: Readonly<Record<string, SeoSheetCellOp>> }`, `cells` keyed by the `field`
   of `SEO_META_SHEET_VALUE_COLUMNS`, where `SeoSheetCellOp` = `{ op: 'set'; value: string } | { op:
   'inherit' }` (the adapter refuses `NULL` and drops empty cells before the port). Position = array
-  index. *(2026-12-23, requirements from spec 220; was five optional members.)*
+  index. *(2026-12-23, requirements from spec 220; was five optional members.)* *(2026-12-23, PR-3)*: the identity is
+  the file's own text, so the port, not a schema, answers `invalid_entity_type`,
+  `product_in_products_file` and `invalid_language`; there is no `seoMetaSheetRowSchema`.
 - `SeoMetaImportReport` (port, 0-based) — `{ dryRun, outcomes: { created, updated, removed,
   unchanged, refused }, importId: string | null, errors: [{ index, code }], fieldErrors: [{ index,
   column, code }], warnings }`, warnings `seo_display_length { column, limit, rows, firstIndexes }`
-  | `language_not_offered { language, rows }` | `key_differs { index }`.
+  | `language_not_offered { language, rows }` | `key_differs { index }`. *(2026-12-23, PR-3)*: `truncated?: { errors,
+  fieldErrors }` with the whole counts when a list was cut at 1 000.
 - `ImportReport` (centre, `importExportImportReportSchema`, 1-based spreadsheet rows) — today's
   fields plus `outcomes?`, `importId?` and the warning union of `contracts/ports.md` §5, where
   `key_differs { rowNumber }`, `seo_display_length { …, firstRows }` and `seo_columns_ignored {
