@@ -1,4 +1,4 @@
-import { SITEMAP_STATIC_ROUTES } from '../../app/sitemap';
+import { SITEMAP_STATIC_ROUTES } from './sitemap-routes';
 import { absoluteUrl, siteUrl } from './site-url';
 
 /**
@@ -26,8 +26,9 @@ import { absoluteUrl, siteUrl } from './site-url';
  *
  * ## Which pages, and why exactly these
  *
- * **`SITEMAP_STATIC_ROUTES`, and nothing else.** That list is the storefront's
- * hand-written statement of its public, indexable, static addresses, and
+ * **`SITEMAP_STATIC_ROUTES`, then {@link LLMS_TXT_CONDITIONAL_PAGES}, and nothing
+ * else.** That list is the storefront's hand-written statement of its public,
+ * indexable, static addresses, and
  * `check:storefront-indexability` already reconciles it against the route
  * tree in both directions. Reading it means "only public and indexable
  * addresses" is inherited from an instrument rather than restated here, and
@@ -35,8 +36,10 @@ import { absoluteUrl, siteUrl } from './site-url';
  * `test/seo/llms-txt-base.test.ts` holds every address this file writes
  * against the rule list `robots-system-rules.ts` owns.
  *
- * **Less {@link LLMS_TXT_CONDITIONAL_PAGES} that are not served right now.** A
- * static route is not always a page: `/blog` answers "not found" while the
+ * **Less {@link LLMS_TXT_CONDITIONAL_PAGES} that are not served right now.** The
+ * blog index is not a static sitemap route since `specs/217-sitemap-index/`: the
+ * backend lists it under the channel's blog prefix. It is still a public page
+ * worth naming here, but not always one: `/blog` answers "not found" while the
  * `blog` module is switched off and while the sales channel has no blog. A
  * file that sends a reader to a missing page is worse than one that does not
  * mention it, so the caller says which of those are absent
@@ -58,16 +61,16 @@ import { absoluteUrl, siteUrl } from './site-url';
  * generated part: the file is read by software, and its operator's own words
  * follow it in whatever language they write.
  *
- * Keyed by the entries of `SITEMAP_STATIC_ROUTES`; the test holds the two sets
+ * Keyed by the entries of {@link LLMS_TXT_PAGES}; the test holds the two sets
  * equal, so a static route added to the sitemap is named here in the same
- * change. A route without a title would still be listed, under its path.
+ * change. A route without a title would still be listed, under its path. No
+ * search page: it is never indexed (owner ruling OQ-13).
  */
 export const LLMS_TXT_PAGE_TITLES: Readonly<Record<string, string>> = {
   '/': 'Home',
   '/catalog': 'Catalog',
-  '/search': 'Search',
-  '/blog': 'Blog',
   '/kontakt': 'Contact',
+  '/blog': 'Blog',
 };
 
 /**
@@ -80,6 +83,12 @@ export const LLMS_TXT_CONDITIONAL_PAGES = {
 } as const satisfies Readonly<Record<string, string>>;
 
 export type LlmsTxtConditionalPath = keyof typeof LLMS_TXT_CONDITIONAL_PAGES;
+
+/** Every page the file can list, in order: the static sitemap routes, then the conditional pages. */
+export const LLMS_TXT_PAGES: readonly string[] = [
+  ...SITEMAP_STATIC_ROUTES,
+  ...Object.keys(LLMS_TXT_CONDITIONAL_PAGES).filter((path) => !SITEMAP_STATIC_ROUTES.includes(path)),
+];
 
 export interface LlmsTxtBaseInput {
   /** The channel's configured shop name, or `''`. */
@@ -125,7 +134,7 @@ function headingText(shopName: string): string {
 
 /** The generated part, ending in exactly one line break. */
 export function renderLlmsTxtBase({ shopName, unservedPaths, servedAt }: LlmsTxtBaseInput): string {
-  const pages = SITEMAP_STATIC_ROUTES.filter(
+  const pages = LLMS_TXT_PAGES.filter(
     (path) => !(Object.hasOwn(LLMS_TXT_CONDITIONAL_PAGES, path) && unservedPaths.includes(path)),
   );
   return [

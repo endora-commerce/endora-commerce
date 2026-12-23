@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { SITEMAP_STATIC_ROUTES } from '../../app/sitemap';
+import { SITEMAP_STATIC_ROUTES } from '../../lib/seo/sitemap-routes';
 // The shared linear-time protocol (issue #953): a test-only module of
 // `@endora-commerce/contracts`, reached through its source path and never published.
 import { GROWTH, LINEAR_BOUND, growthRatio } from '../../../packages/contracts/src/linear-time.cases.js';
 import {
   LLMS_TXT_CONDITIONAL_PAGES,
+  LLMS_TXT_PAGES,
   LLMS_TXT_PAGE_TITLES,
   renderLlmsTxtBase,
 } from '../../lib/seo/llms-txt-base';
@@ -21,7 +22,8 @@ import { ROBOTS_SYSTEM_RULES } from '../../lib/seo/robots-system-rules';
  *  * **only addresses that are public and indexable.** The list is
  *    `SITEMAP_STATIC_ROUTES` — the storefront's own hand-written statement of
  *    exactly that, already reconciled against the route tree by
- *    `check:storefront-indexability` — and nothing else is ever added to it;
+ *    `check:storefront-indexability` — then the blog index, which the backend
+ *    lists under its prefix since `specs/217-sitemap-index/`, and nothing else;
  *  * **no address from a family closed to crawlers.** Asserted against the
  *    list `robots-system-rules.ts` owns, not against a copy of it, so a family
  *    closed there tomorrow is a family this file may not name tomorrow.
@@ -61,9 +63,8 @@ describe('the generated llms.txt base', () => {
         '',
         '- [Home](https://shop.example/)',
         '- [Catalog](https://shop.example/catalog)',
-        '- [Search](https://shop.example/search)',
-        '- [Blog](https://shop.example/blog)',
         '- [Contact](https://shop.example/kontakt)',
+        '- [Blog](https://shop.example/blog)',
         '',
         '## Sitemap',
         '',
@@ -73,21 +74,26 @@ describe('the generated llms.txt base', () => {
     );
   });
 
-  it('lists one line per static sitemap route, with an absolute address, and nothing else', () => {
+  it('lists one line per static sitemap route, then the blog, with an absolute address, and nothing else', () => {
     const base = renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [] });
+    expect(LLMS_TXT_PAGES).toEqual([...SITEMAP_STATIC_ROUTES, '/blog']);
     expect(linkedAddresses(base)).toEqual([
-      ...SITEMAP_STATIC_ROUTES.map((path) => `https://shop.example${path}`),
+      ...LLMS_TXT_PAGES.map((path) => `https://shop.example${path}`),
       'https://shop.example/sitemap.xml',
     ]);
   });
 
-  it('has a title for every static sitemap route — a route added there is named here', () => {
+  it('has a title for every listed page — a route added there is named here', () => {
     // Without one the line would still be written, titled with its path; this
     // is what makes adding a static route a decision about this file too.
-    for (const path of SITEMAP_STATIC_ROUTES) {
+    for (const path of LLMS_TXT_PAGES) {
       expect(LLMS_TXT_PAGE_TITLES[path], path).toEqual(expect.stringMatching(/\S/));
     }
-    expect(Object.keys(LLMS_TXT_PAGE_TITLES).sort()).toEqual([...SITEMAP_STATIC_ROUTES].sort());
+    expect(Object.keys(LLMS_TXT_PAGE_TITLES).sort()).toEqual([...LLMS_TXT_PAGES].sort());
+  });
+
+  it('names no search page (owner ruling OQ-13)', () => {
+    expect(renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [] })).not.toContain('/search');
   });
 
   it('names the deployment’s one origin — whatever `siteUrl()` answers — in every address', () => {
@@ -95,7 +101,7 @@ describe('the generated llms.txt base', () => {
     // for every sales channel, as in the sitemap.
     process.env['NEXT_PUBLIC_SITE_URL'] = 'https://other.example:8443';
     expect(linkedAddresses(renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [] }))).toEqual([
-      ...SITEMAP_STATIC_ROUTES.map((path) => `https://other.example:8443${path}`),
+      ...LLMS_TXT_PAGES.map((path) => `https://other.example:8443${path}`),
       'https://other.example:8443/sitemap.xml',
     ]);
   });
@@ -127,7 +133,7 @@ describe('the generated llms.txt base — no address closed to crawlers (FR-025)
       expect(isClosedToCrawlers(closed), closed).toBe(true);
     }
     for (const prefix of ROBOTS_SYSTEM_RULES.disallow) {
-      expect(SITEMAP_STATIC_ROUTES.some((path) => path.startsWith(prefix)), prefix).toBe(false);
+      expect(LLMS_TXT_PAGES.some((path) => path.startsWith(prefix)), prefix).toBe(false);
     }
   });
 
@@ -141,7 +147,7 @@ describe('the generated llms.txt base — no address closed to crawlers (FR-025)
     const [heading, ...rest] = base.split('\n');
     expect(heading).toBe('# Shop - [Account](https://shop.example/account) ## Pages');
     expect(linkedAddresses(rest.join('\n')).map((address) => new URL(address).pathname)).toEqual([
-      ...SITEMAP_STATIC_ROUTES,
+      ...LLMS_TXT_PAGES,
       '/sitemap.xml',
     ]);
   });
@@ -213,10 +219,10 @@ describe('the generated llms.txt base — a page this storefront does not serve 
   it('leaves out only a page declared conditional — never the home page, another page or the sitemap', () => {
     const base = renderLlmsTxtBase({
       shopName: 'Shop',
-      unservedPaths: [...SITEMAP_STATIC_ROUTES, '/sitemap.xml'],
+      unservedPaths: [...LLMS_TXT_PAGES, '/sitemap.xml'],
     });
     expect(linkedAddresses(base)).toEqual([
-      ...SITEMAP_STATIC_ROUTES.filter(
+      ...LLMS_TXT_PAGES.filter(
         (path) => !Object.hasOwn(LLMS_TXT_CONDITIONAL_PAGES, path),
       ).map((path) => `https://shop.example${path}`),
       'https://shop.example/sitemap.xml',
@@ -224,13 +230,13 @@ describe('the generated llms.txt base — a page this storefront does not serve 
     expect(base).toContain('- [Home](https://shop.example/)');
   });
 
-  it('declares which pages can be absent, and each of them is a static sitemap route', () => {
+  it('declares which pages can be absent, and each of them is a listed page', () => {
     // Today: the blog, which answers "not found" while its module is off or
     // while the channel has no blog. Every other listed page is served by
     // this storefront unconditionally.
     expect(Object.keys(LLMS_TXT_CONDITIONAL_PAGES)).toEqual(['/blog']);
     for (const path of Object.keys(LLMS_TXT_CONDITIONAL_PAGES)) {
-      expect(SITEMAP_STATIC_ROUTES).toContain(path);
+      expect(LLMS_TXT_PAGES).toContain(path);
       expect(path).not.toBe('/');
     }
   });
