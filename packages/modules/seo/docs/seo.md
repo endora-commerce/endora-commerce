@@ -112,6 +112,8 @@ and keeps its text, and the text is served again when the module is switched bac
 is kept, its setting turns read-only, and the file is served again when the module is switched
 back on.
 
+The directive on [filtered listings](#filtered-listings) is withdrawn as well.
+
 ### Two limits
 
 - **Files the backend serves are not covered.** Product images and other uploaded media are
@@ -158,6 +160,51 @@ is no policy — apply none. Any other failure, including a `500`, means the pol
 read: keep the last one you read. The endpoint answers `500` rather than "no restriction" when
 the stored value is not one of the four choices, which takes a row written around the settings
 API.
+
+## Filtered listings {#filtered-listings}
+
+A category page and `/catalog` answer at a new address for every combination of filters, each with a
+part of the same products. **Settings → SEO → Do not index filtered listings** keeps those
+combinations out of search:
+
+| Choice | A category or catalogue listing with two or more filters |
+| --- | --- |
+| *Two or more filters* (default) | asks search engines not to index it and to follow its links (`noindex, follow`), and carries no canonical link and no language alternates |
+| *Never* | names the listing without filters as its canonical, with its language alternates, as a listing with one filter does |
+
+**What counts as a filter:** every attribute value chosen, and a price range as one, whether it has
+one bound or two. The order, the page size, the view and the page do not count. A listing with one
+filter keeps the canonical link to the listing without filters.
+
+**Why no canonical.** `noindex` says "do not list this page"; a canonical says "list that one in its
+place, they are the same". A search engine given both has to choose, and may carry the `noindex` over
+to the listing itself. Language alternates belong to pages that are indexed, so they go too.
+
+**Filter landing pages are always indexable**, however many filter values they stand for: an operator
+made that page to be found. The setting does not change them.
+
+**The catalogue with a search phrase** (`/catalog?q=…`) is `noindex, follow` with no canonical and no
+alternates, always. It shows search results, so the storefront's route says so itself: there is no
+setting, and switching the module off changes nothing about it.
+
+The setting takes a value for all sales channels and a value per channel, and a change is on the
+storefront within a minute or two. **Switching `seo` off withdraws it**: listings with two or more
+filters then carry their canonical link and alternates again. A storefront that has just started and
+has not yet read the policy behaves in the same way until its first successful read.
+
+**For a custom storefront**, the rule is the optional member `listings` of
+`GET /api/v1/storefront/seo/robots-policy`:
+
+```json
+{ "data": { "index": true, "follow": true, "listings": { "noindexFromFilterCount": 2 } } }
+```
+
+`null` means never, and an answer without the member comes from an older backend and means no rule. A
+stored value the backend cannot read is answered as `null` and logged. `listingIsNoindex` in
+`@endora-commerce/contracts` decides one listing state from the policy, and
+`@endora-commerce/contracts/seo-listing-robots.vectors` holds the cases to test against. The reference
+storefront's middleware passes the number to the page in a request header that it writes or deletes on
+every request, so a visitor cannot set it.
 
 ## Custom `robots.txt` instructions
 

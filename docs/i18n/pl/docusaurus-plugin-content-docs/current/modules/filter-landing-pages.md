@@ -100,7 +100,9 @@ Zakres cen obok filtrów nigdy nie prowadzi na stronę filtrów.
 
 - Strona filtrów może być indeksowana niezależnie od liczby wartości filtrów, chyba że domyślne
   ustawienie kanału sprzedaży zabrania indeksowania. Jej adresem kanonicznym jest jej własny adres, bez
-  sortowania, rozmiaru strony i parametrów kampanii.
+  sortowania, rozmiaru strony i parametrów kampanii. Zwykła lista kategorii lub katalogu z co najmniej
+  dwoma filtrami działa inaczej: nie trafia do wyników wyszukiwania, chyba że ustawienie
+  modułu SEO *Nie indeksuj filtrowanych list* ma wartość *Nigdy* albo moduł SEO jest wyłączony.
 - Jej wersje językowe dla wyszukiwarek obejmują te, które można otworzyć i które zawierają produkty.
 - **Strona bez żadnego produktu** nadal się otwiera, z treścią i pustą listą, ale prosi o
   nieindeksowanie i nie podaje adresu kanonicznego ani wersji językowych.

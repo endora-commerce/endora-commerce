@@ -772,6 +772,14 @@ describe('isRobotsPolicyResponse agrees with the contract schema', () => {
     { data: { index: true, follow: false } },
     { data: { index: false, follow: false } },
     { data: { index: false, follow: false, maxSnippet: 0 }, meta: { a: 1 } },
+    { data: { index: true, follow: true, listings: { noindexFromFilterCount: 2 } } },
+    { data: { index: true, follow: true, listings: { noindexFromFilterCount: null, later: true } } },
+    { data: { index: true, follow: true, listings: { noindexFromFilterCount: 0 } } },
+    { data: { index: true, follow: true, listings: { noindexFromFilterCount: 1.5 } } },
+    { data: { index: true, follow: true, listings: { noindexFromFilterCount: '2' } } },
+    { data: { index: true, follow: true, listings: {} } },
+    { data: { index: true, follow: true, listings: null } },
+    { data: { index: true, follow: true, listings: [] } },
     { data: { index: false } },
     { data: { follow: false, somethingNewer: true } },
     { data: { index: 'false', follow: true } },
@@ -802,7 +810,7 @@ describe('isRobotsPolicyResponse agrees with the contract schema', () => {
 
   it('accepts some fixtures and refuses others — the comparison is not vacuous', () => {
     const verdicts = FIXTURES.map((fixture) => isRobotsPolicyResponse(fixture));
-    expect(verdicts.filter(Boolean)).toHaveLength(5);
+    expect(verdicts.filter(Boolean)).toHaveLength(7);
     expect(verdicts.filter((verdict) => !verdict).length).toBeGreaterThan(10);
   });
 });

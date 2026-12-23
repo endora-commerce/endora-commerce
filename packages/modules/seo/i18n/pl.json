@@ -9,6 +9,10 @@
   "settingLabels.seo.enabled.description": "Gdy wyłączone, sklep nie wysyła domyślnej dyrektywy robots ani llms.txt: kanał z noindex znów staje się indeksowalny.",
   "settingLabels.seo.default_robots.name": "Domyślne robots",
   "settingLabels.seo.default_robots.description": "Co wyszukiwarki wiedzą o każdej stronie sklepu. Tylko dodaje ograniczenia i działa w ciągu kilku minut.",
+  "settingLabels.seo.noindex_filtered_listings.name": "Nie indeksuj filtrowanych list",
+  "settingLabels.seo.noindex_filtered_listings.description": "Listy z co najmniej dwoma filtrami proszą wyszukiwarki, by ich nie indeksować. Działa w ciągu kilku minut.",
+  "settingLabels.seo.noindex_filtered_listings.options.never": "Nigdy",
+  "settingLabels.seo.noindex_filtered_listings.options.two_or_more_filters": "Co najmniej dwa filtry",
   "settingLabels.seo.robots_txt_custom.name": "Własne instrukcje robots.txt",
   "settingLabels.seo.robots_txt_custom.description": "Reguły dopisywane po generowanych regułach robots.txt. Aby ukryć strony w wynikach, użyj „Domyślne robots”.",
   "settingLabels.seo.llms_txt_additional.name": "Dodatkowa treść llms.txt",
@@ -185,5 +189,5 @@
   "entityType.category": "Kategoria",
   "entityType.cms_page": "Strona CMS",
   "module.name": "SEO",
-  "module.description": "Metadane SEO, generowana mapa witryny, ustawienia dla robotów wyszukiwarek i llms.txt. Wyłączenie usuwa domyślną dyrektywę dla robotów z każdej odpowiedzi sklepu, więc kanał sprzedaży ustawiony na noindex znów może być indeksowany; usuwa też mapę witryny każdego kanału i wiersz Sitemap: w robots.txt, przez co wyszukiwarki przestają odkrywać sklep dzięki mapie witryny; własne instrukcje robots.txt i llms.txt też przestają być serwowane."
+  "module.description": "Metadane SEO, generowana mapa witryny, ustawienia dla robotów wyszukiwarek i llms.txt. Wyłączenie usuwa domyślną dyrektywę dla robotów z każdej odpowiedzi sklepu, więc kanał sprzedaży ustawiony na noindex znów może być indeksowany, oraz dyrektywę „nie indeksuj” z filtrowanych list; usuwa też mapę witryny każdego kanału i wiersz Sitemap: w robots.txt, przez co wyszukiwarki przestają odkrywać sklep dzięki mapie witryny; własne instrukcje robots.txt i llms.txt też przestają być serwowane."
 }

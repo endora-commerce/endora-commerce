@@ -9,6 +9,10 @@
   "settingLabels.seo.enabled.description": "While off, the storefront sends no default robots directive or llms.txt: a channel on noindex becomes indexable again.",
   "settingLabels.seo.default_robots.name": "Default robots",
   "settingLabels.seo.default_robots.description": "What search engines are told about every storefront page. It only adds restrictions and applies within minutes.",
+  "settingLabels.seo.noindex_filtered_listings.name": "Do not index filtered listings",
+  "settingLabels.seo.noindex_filtered_listings.description": "Listings with two or more filters ask search engines not to index them. Applies within minutes.",
+  "settingLabels.seo.noindex_filtered_listings.options.never": "Never",
+  "settingLabels.seo.noindex_filtered_listings.options.two_or_more_filters": "Two or more filters",
   "settingLabels.seo.robots_txt_custom.name": "Custom robots.txt instructions",
   "settingLabels.seo.robots_txt_custom.description": "Rules added after the generated robots.txt rules. To keep pages out of search results, use Default robots.",
   "settingLabels.seo.llms_txt_additional.name": "Additional llms.txt content",
@@ -185,5 +189,5 @@
   "entityType.category": "Category",
   "entityType.cms_page": "CMS page",
   "module.name": "SEO",
-  "module.description": "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; it also withdraws every channel's sitemap and the Sitemap: line in robots.txt, so search engines lose the shop's sitemap-based discoverability; custom robots.txt instructions and llms.txt are withdrawn with it."
+  "module.description": "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again, and the \"do not index\" directive from filtered listings; it also withdraws every channel's sitemap and the Sitemap: line in robots.txt, so search engines lose the shop's sitemap-based discoverability; custom robots.txt instructions and llms.txt are withdrawn with it."
 }
