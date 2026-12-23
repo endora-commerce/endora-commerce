@@ -581,8 +581,10 @@ export type OrderPreviewTotalRequest = z.infer<typeof orderPreviewTotalRequestSc
  * a state whose prices bind (re-opened, cancelled, expired); `unavailable`: the quote desk is
  * switched off, so nothing can confirm the prices. Placement refuses with
  * `410 QUOTE_VALIDITY_ENDED` and this value in `details.code`.
+ * `superseded` (`specs/219-quote-base-document/`, FR-054, research R-07): the quote was replaced
+ * by a newer one, derived from it.
  */
-export const quoteCommitmentRefusalSchema = z.enum(['lapsed', 'withdrawn', 'unavailable']);
+export const quoteCommitmentRefusalSchema = z.enum(['lapsed', 'withdrawn', 'unavailable', 'superseded']);
 export type QuoteCommitmentRefusal = z.infer<typeof quoteCommitmentRefusalSchema>;
 
 export const orderPreviewTotalResponseSchema = z.object({
@@ -1837,6 +1839,16 @@ export interface OrderQuoteSourcePort {
     quoteRequestId: string;
     basketLines: readonly QuoteSourceBasketLine[];
   }): Promise<boolean>;
+  /**
+   * `specs/219-quote-base-document/` (FR-056, research R-06) — takes, on the caller's transaction,
+   * the lock placement takes before it relies on a quote, and answers whether an Order names the
+   * quote. Held until that transaction ends: no Order can be placed from the quote, or at its
+   * prices, meanwhile. Call it before locking any quote row.
+   *
+   * `tx` is the caller's entity manager, opaque here as in `RelatedPayerPolicyPort.assertUsable`.
+   * A call outside a transaction throws, since the lock would be released at once.
+   */
+  lockForSupersession(input: { quoteRequestId: string; tx: unknown }): Promise<{ orderExists: boolean }>;
 }
 
 export interface OrderStatusActor {

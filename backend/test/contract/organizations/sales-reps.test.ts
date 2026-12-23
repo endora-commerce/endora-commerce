@@ -7,7 +7,8 @@ import {
 } from '../../helpers/test-server.js';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import { seedAdHocOrganization, STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
-import { TEST_ADMIN_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 
 const SALES_REP_ASSIGNER_ID = '00000000-0000-4000-8000-0000000000d5';
 const RFQ_HANDLER_ID = '00000000-0000-4000-8000-0000000000d6';
@@ -90,6 +91,42 @@ describe('Sales-rep assignment routes (US7)', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json() as { data: Array<{ organizationId: string }> };
     expect(body.data.find((o) => o.organizationId === TEST_ORGANIZATION_ID)).toBeTruthy();
+  });
+
+  it('counts a Superseded quote as no longer open (spec 219, FR-050)', async () => {
+    await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/organizations/${TEST_ORGANIZATION_ID}/sales-reps`,
+      cookies: { b2b_session: 'stub-admin-session' },
+      payload: { adminUserId: TEST_ADMIN_ID },
+    });
+    const openCount = async () => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/sales-reps/${TEST_ADMIN_ID}/organizations`,
+        cookies: { b2b_session: 'stub-admin-session' },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: Array<{ organizationId: string; openRfqCount: number }> }).data.find(
+        (o) => o.organizationId === TEST_ORGANIZATION_ID,
+      )!.openRfqCount;
+    };
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: { b2b_session: 'stub-admin-session' },
+      payload: {
+        organizationId: TEST_ORGANIZATION_ID,
+        customerAccountId: TEST_CUSTOMER_ID,
+        items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 5 }],
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as { data: { id: string } }).data.id;
+    const open = await openCount();
+    expect(open).toBeGreaterThanOrEqual(1);
+    await h.em().getConnection().execute(`update "quote_requests" set "status" = 'Superseded', "superseded_at" = now() where "id" = ?`, [id]);
+    expect(await openCount()).toBe(open - 1);
   });
 
   it('unassigns and 404s on subsequent unassign', async () => {

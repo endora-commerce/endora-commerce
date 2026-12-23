@@ -69,6 +69,9 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `product_reviews.moderation_mode` | Publishing of new reviews | `string` |
 | `product_reviews.notify_pending` | Notify about reviews to moderate | `boolean` |
 | `product_reviews.page_size` | Reviews per page | `number` |
+| `product_reviews.request_delay_days` | Days before the request | `number` |
+| `product_reviews.request_trigger_status` | Order status that asks for a review | `string` |
+| `product_reviews.requests_enabled` | Ask for reviews by e-mail | `boolean` |
 | `product_reviews.submission_policy` | Who can write a review | `string` |
 | `product_reviews.verification_statement` | Review verification statement | `json` |
 

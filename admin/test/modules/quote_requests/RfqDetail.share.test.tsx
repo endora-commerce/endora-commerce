@@ -287,6 +287,19 @@ describe('RfqDetail — a quote not shared yet (specs/192-quote-request-draft-sh
     expect(document.querySelector('header p')?.textContent ?? '').toMatch(/shared /);
   });
 
+  it('after the share the action is gone: the focus moves to the page title, and the result is announced once', async () => {
+    const user = userEvent.setup();
+    serve(rfqPayload({ shareValidityDays: 30 }), rfqPayload({ sharedWithCustomer: true, sharedAt: '2026-11-25T09:00:00.000Z', version: 8 }));
+    postSpy.mockResolvedValue({ data: {} });
+    renderDetail();
+    await user.click(await shareButton());
+    await answerConfirm(true);
+    await waitFor(() => expect(screen.queryByRole('button', { name: quote('share.action') })).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement?.closest('h1')).not.toBeNull());
+    expect(screen.getAllByText(quote('share.success'))).toHaveLength(1);
+    expect(screen.getByText(quote('share.success')).closest('[role="status"]')).not.toBeNull();
+  });
+
   it('says in Modify that a save tells the customer nothing while unshared', async () => {
     const user = userEvent.setup();
     serve(rfqPayload({ shareValidityDays: 30 }));

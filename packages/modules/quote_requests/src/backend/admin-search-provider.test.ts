@@ -95,6 +95,8 @@ describe('quote_requests admin search provider — mapping', () => {
     ['Created from admin', true, 'list.sharing.shared'],
     ['Pending', true, 'adminSearch.status.pending'],
     ['Canceled', false, 'adminSearch.status.canceled'],
+    // Spec 219 (FR-050) — a Superseded quote is named by its own label.
+    ['Superseded', true, 'adminSearch.status.superseded'],
   ])('labels %s (shared: %s) with %s', async (status, sharedWithCustomer, label) => {
     const provider = createQuoteRequestAdminSearchProvider({
       search: async () => ({ rows: [{ ...row, status, sharedWithCustomer }], hasMore: false }),

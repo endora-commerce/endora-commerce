@@ -44,6 +44,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `taxes` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `carts` | gating only | resolves `cartWritePort`; withheld from `dependencies` because the install order cannot carry the edge |
+| `orders` | gating only | resolves `orderQuoteSourcePort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `orders` | gating only | resolves `orderReadPort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — Operators get no bell entry about quote requests; each delivery record closes as skipped (module off). |
 | `admin_search` | no | contributes-to `adminSearchProviderRegistry` |

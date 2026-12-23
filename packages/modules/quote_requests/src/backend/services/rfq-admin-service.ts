@@ -4,6 +4,7 @@ import {
   QUOTE_REQUEST_HISTORY_EVENT_WINDOW,
   type AdminChangeQuoteRequestParties,
   type AdminCreateQuoteRequest,
+  type AdminQuoteRequestDerivationDraft,
   type AdminQuoteRequestListSort,
   type AdminQuoteRequestWarning,
   type AdminPatchQuoteRequest,
@@ -29,6 +30,9 @@ import {
   type AdminQuoteRequestBranchSearchResponse,
   type AdminQuoteRequestPartyCandidatesQuery,
   type AdminQuoteRequestPartyCandidatesResponse,
+  type OrderQuoteSourcePort,
+  type RfqStatus,
+  type BaseQuoteOnShare,
 } from '@endora-commerce/contracts';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -54,6 +58,7 @@ import {
   type QuoteRequestOperator,
 } from '../commands/quote-request-admin-commands.js';
 import { QuoteRequest, type QuoteRequestStatus } from '../entities/quote-request.entity.js';
+import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { LINE_STORAGE_ORDER } from './line-order.js';
 import { QuoteRequestNotification } from '../entities/quote-request-notification.entity.js';
@@ -64,13 +69,18 @@ import { rfqAudience, type RfqEventBus, type RfqEvents } from './rfq-service.js'
 import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
 import type { RfqNotificationService } from './rfq-notification-service.js';
+import { readQuoteChainWith, relatedQuoteIdsOf, toRelatedQuote, type QuoteReader } from './base-quote-chain.js';
+import { buildDerivationDraft } from './derivation-draft.js';
+import { loadArrangedQuoteLines } from './line-order.js';
+import { loadQuoteSeparators, orderSeparators } from './quote-separators.js';
 import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
-import { quoteVisibilitySql, quoteVisibilityWhere, type QuoteVisibility } from './quote-visibility.js';
+import { quoteInScope, quoteVisibilitySql, quoteVisibilityWhere, type QuoteVisibility, type QuoteVisibilityScope } from './quote-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
 import type { QuoteLineVisibility } from './admin-product-visibility.js';
 import { normaliseShareValidityDays } from './operator-quote-sharing.js';
 import { makeShareQuoteRequestCommand } from '../commands/share-command.js';
+import { makeSetBaseQuoteChoiceCommand } from '../commands/base-quote-choice-command.js';
 import { makeChangeQuoteRequestPartiesCommand } from '../commands/party-commands.js';
 import { assertApprovedForBasket } from './rfq-service.js';
 import {
@@ -269,6 +279,11 @@ export interface RfqAdminServiceDeps {
    * contacts), read by the create, the share, the first response and the party-candidates route.
    */
   partyCandidates: PartyCandidatesService;
+  /**
+   * `specs/219-quote-base-document/` (research R-06) — `orders`' lock on a base quote, taken by a
+   * share that closes it. Composed always (`orders` is non-deactivatable); optional for unit fakes.
+   */
+  orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
 }
 
 export class RfqAdminService {
@@ -669,11 +684,34 @@ export class RfqAdminService {
 
     const deliveries = await this.#historyDeliveries(em, rfq.id, events.map((event) => event.id));
 
+    // `specs/219-quote-base-document/` T012 (FR-013, FR-014) — the chain as this administrator may
+    // see it: a related quote out of reach adds no entry and is named by no entry or payload.
+    const chain = await readQuoteChainWith(em, this.adminReader(ctx), rfq, relatedQuoteIdsOf(events));
+    // The role each derived quote's creator acted under, from its creation event (one read for all).
+    const derivedCreations =
+      chain.derivedRows.length === 0
+        ? []
+        : await em.find(
+            QuoteRequestEvent,
+            { quoteRequestId: { $in: chain.derivedRows.map((row) => row.id) }, eventType: 'created' },
+            { fields: ['quoteRequestId', 'actorRoleLabel'] },
+          );
+    const derivedRoles = new Map(derivedCreations.map((event) => [event.quoteRequestId, event.actorRoleLabel ?? null]));
+    const derived = chain.derivedRows.map((row) => ({
+      quote: toRelatedQuote(row),
+      createdAt: row.createdAt,
+      actorAdminUserId: row.createdByAdminUserId ?? null,
+      actorCustomerAccountId: row.createdByAdminUserId ? null : row.customerAccountId,
+      actorRoleLabel: derivedRoles.get(row.id) ?? null,
+    }));
+
     const adminIds = unique([
+      ...derived.map((entry) => entry.actorAdminUserId),
       ...events.map((event) => event.actorAdminUserId),
       ...deliveries.filter((d) => d.recipientKind === 'admin').map((d) => d.recipientId),
     ]);
     const customerIds = unique([
+      ...derived.map((entry) => entry.actorCustomerAccountId),
       ...events.filter((event) => !event.actorAdminUserId).map((event) => event.actorCustomerAccountId),
       ...deliveries.filter((d) => d.recipientKind === 'customer').map((d) => d.recipientId),
     ]);
@@ -725,6 +763,13 @@ export class RfqAdminService {
           parties: partyNames,
         },
         deliveriesByEvent(deliveries, { admins: adminDirectory, customers: customerDirectory }),
+        {
+          base: chain.baseQuote,
+          hasBase: chain.baseQuote !== null || chain.baseQuoteOutOfReach,
+          derived,
+          readable: chain.readable,
+          windowStart: truncated ? (events[0]?.createdAt ?? null) : null,
+        },
       ),
       truncated,
     };
@@ -809,7 +854,7 @@ export class RfqAdminService {
    * answers never come through here.
    */
   async #adminView(ctx: AdminContext, em: EntityManager, rfq: QuoteRequest): Promise<RfqDto> {
-    const dto = await this.deps.rfqService.serializeFull(em, rfq, /* includeFullActorIdentity */ true);
+    const dto = await this.deps.rfqService.serializeFull(em, rfq, this.adminReader(ctx));
     return this.#withNoFixedPrice(ctx, dto);
   }
 
@@ -990,11 +1035,21 @@ export class RfqAdminService {
    * The answer is the shared quote as the Command wrote it, built inside the
    * Command (issue #2390); the Command checked the operator's reach to it.
    */
-  async share(ctx: AdminContext, rfqId: string, expectedVersion: number | null): Promise<RfqDto> {
+  async share(
+    ctx: AdminContext,
+    rfqId: string,
+    expectedVersion: number | null,
+    options: { confirmedBaseQuoteStatus?: RfqStatus | undefined } = {},
+  ): Promise<RfqDto> {
     const { answer } = await this.runWrite(
       answeredInWrite(
         makeShareQuoteRequestCommand(
-          { quoteRequestId: rfqId, expectedVersion, roleLabel: ctx.roleLabel },
+          {
+            quoteRequestId: rfqId,
+            expectedVersion,
+            roleLabel: ctx.roleLabel,
+            ...(options.confirmedBaseQuoteStatus ? { confirmedBaseQuoteStatus: options.confirmedBaseQuoteStatus } : {}),
+          },
           {
             salesRepScope: this.deps.salesRepAssignment,
             quoteVisibility: this.deps.quoteVisibility,
@@ -1002,13 +1057,31 @@ export class RfqAdminService {
             notificationService: this.deps.notificationService,
             revisionService: this.deps.revisionService,
             partyCandidates: this.deps.partyCandidates,
+            ...(this.deps.orderQuoteSource ? { orderQuoteSource: this.deps.orderQuoteSource } : {}),
+            log: { warn: (context, message) => this.deps.log.warn(context, message) },
           },
         ),
-        (em, { quote }) => this.#answer(em, quote),
+        (em, { quote }) => this.#answer(ctx, em, quote),
       ),
       { notifies: true },
     );
     return this.#adminViewAfterWrite(ctx, answer, 'share');
+  }
+
+  /**
+   * `specs/219-quote-base-document/` T030 (contracts/admin-api.md §3) — what sharing this derived
+   * draft does to its base quote: `quote_request.set_base_quote_choice`. Notifies nobody.
+   */
+  async setBaseQuoteChoice(ctx: AdminContext, rfqId: string, expectedVersion: number | null, onShare: BaseQuoteOnShare): Promise<RfqDto> {
+    return this.#writeAnswered(
+      ctx,
+      'setBaseQuoteChoice',
+      makeSetBaseQuoteChoiceCommand(
+        { quoteRequestId: rfqId, onShare, expectedVersion, adminUserId: RfqAdminService.operatorOf(ctx).adminUserId },
+        { salesRepAssignment: this.deps.salesRepAssignment, quoteVisibility: this.deps.quoteVisibility },
+      ),
+      { notifies: false },
+    );
   }
 
   /**
@@ -1122,7 +1195,7 @@ export class RfqAdminService {
     const { answer } = await this.runWrite(
       answeredInWrite(
         makeCreateOnBehalfCommand(this.deps, { operator: RfqAdminService.operatorOf(ctx), body }),
-        async (em, rfq) => ({ quote: await this.#answer(em, rfq), warnings: await this.onBehalfWarnings(body) }),
+        async (em, rfq) => ({ quote: await this.#answer(ctx, em, rfq), warnings: await this.onBehalfWarnings(body) }),
       ),
       { notifies: false },
     );
@@ -1147,15 +1220,15 @@ export class RfqAdminService {
     options: { notifies: boolean },
   ): Promise<RfqDto> {
     const { answer } = await this.runWrite(
-      answeredInWrite(command, (em, rfq) => this.#answer(em, rfq)),
+      answeredInWrite(command, (em, rfq) => this.#answer(ctx, em, rfq)),
       options,
     );
     return this.#adminViewAfterWrite(ctx, answer, operation);
   }
 
   /** The admin answer to an operator's write: the full view of the quote it wrote. */
-  #answer(em: EntityManager, rfq: QuoteRequest): Promise<RfqDto> {
-    return this.deps.rfqService.serializeFull(em, rfq, /* includeFullActorIdentity */ true);
+  #answer(ctx: AdminContext, em: EntityManager, rfq: QuoteRequest): Promise<RfqDto> {
+    return this.deps.rfqService.serializeFull(em, rfq, this.adminReader(ctx));
   }
 
   /** After a commit that recorded deliveries, never before it. */
@@ -1174,17 +1247,121 @@ export class RfqAdminService {
     const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
     if (!isUuidShape(rfqId)) throw notFound();
     const rfq = await em.findOne(QuoteRequest, { id: rfqId });
-    if (!rfq) throw notFound();
-    if (!(await adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, rfq.organizationId))) {
-      throw notFound();
-    }
-    if (!(await this.deps.quoteVisibility.sees(rfq))) throw notFound();
+    if (!rfq || !(await this.#adminMayOpen(rfq, ctx, new Map(), await this.deps.quoteVisibility.current()))) throw notFound();
     return rfq;
+  }
+
+  /**
+   * `specs/219-quote-base-document/` T010 (research R-05) — the batch form of
+   * `findVisibleForAdmin`: the quotes among `ids` this administrator may open. One read of the
+   * rows; the reach asked once per Organization. The predicate is the single read's.
+   */
+  async visibleForAdmin(em: EntityManager, ctx: AdminContext, ids: readonly string[]): Promise<QuoteRequest[]> {
+    const wanted = ids.filter((value) => isUuidShape(value));
+    if (wanted.length === 0) return [];
+    const rows = await em.find(QuoteRequest, { id: { $in: wanted } });
+    const reach = new Map<string, Promise<boolean>>();
+    // `quote_requests.visibility`, read once for the batch: a quote it hides reads as one out of reach.
+    const scope = await this.deps.quoteVisibility.current();
+    const visible: QuoteRequest[] = [];
+    for (const row of rows) {
+      if (await this.#adminMayOpen(row, ctx, reach, scope)) visible.push(row);
+    }
+    return visible;
+  }
+
+  /**
+   * `GET /api/v1/admin/quote-requests/:id/derivation-draft` (`specs/219-quote-base-document/` T016,
+   * contracts/admin-api.md §1) — the prefill of a quote based on `rfqId`. Reads only. An unknown,
+   * malformed or out-of-reach id answers the one `404` of `findVisibleForAdmin`. A line whose
+   * product is gone, or outside the operator's visibility category, is left out and named; an
+   * archived one stays and is refused at save as today.
+   */
+  async derivationDraft(ctx: AdminContext, rfqId: string): Promise<AdminQuoteRequestDerivationDraft> {
+    const em = this.deps.emFactory();
+    const base = await this.findVisibleForAdmin(em, ctx, rfqId);
+    const arranged = await loadArrangedQuoteLines(em, base.id);
+    const separators = orderSeparators(await loadQuoteSeparators(em, base.id), arranged.groups);
+    const lines = arranged.lines;
+    const [products, visible, channels, parties] = await Promise.all([
+      lines.length > 0 ? this.deps.catalogProducts.findByIds(unique(lines.map((line) => line.productId))) : [],
+      this.deps.productVisibility.visibleLines(
+        RfqAdminService.operatorOf(ctx),
+        lines.map((line) => ({ productId: line.productId, variantId: line.variantId ?? null })),
+      ),
+      this.deps.channelMembership.listChannelsForEntity('organization', base.organizationId),
+      this.partyCandidates(ctx, {
+        organizationId: base.organizationId,
+        ...(base.salesChannelId ? { salesChannelId: base.salesChannelId } : {}),
+      }),
+    ]);
+    const existing = new Set(products.map((product) => product.id));
+    return buildDerivationDraft({
+      base: {
+        ...toRelatedQuote(base),
+        organizationId: base.organizationId,
+        customerAccountId: base.customerAccountId,
+        payerOrganizationId: base.payerOrganizationId ?? null,
+        salesChannelId: base.salesChannelId ?? null,
+        currency: base.currency,
+        headerNote: base.headerNote ?? null,
+      },
+      groups: arranged.groups.map((group) => ({ id: group.id, name: group.name })),
+      lines: lines.map((line) => ({
+        id: line.id,
+        productId: line.productId,
+        productName: line.productName,
+        variantId: line.variantId ?? null,
+        variantLabel: line.variantLabel ?? null,
+        packagingUnitName: line.packagingUnitName ?? null,
+        packagingUnitBaseQuantity: line.packagingUnitBaseQuantity != null ? Number(line.packagingUnitBaseQuantity) : null,
+        quantity: line.quantity,
+        agreedUnitPrice: line.agreedUnitPrice != null ? Number(line.agreedUnitPrice) : null,
+        lineNote: line.lineNote ?? null,
+        lineDescription: line.lineDescription ?? null,
+        groupId: line.groupId ?? null,
+      })),
+      separators: separators.map((separator) => ({ title: separator.title, groupId: separator.groupId ?? null, lineIndex: separator.lineIndex })),
+      usable: lines.map((line, index) => existing.has(line.productId) && visible[index] === true),
+      contactEligible: parties.contacts.some(
+        (contact) => contact.customerAccountId === base.customerAccountId && contact.eligibility === 'eligible',
+      ),
+      payerIsCandidate:
+        base.payerOrganizationId != null && parties.candidates.some((candidate) => candidate.organizationId === base.payerOrganizationId),
+      channelActive: base.salesChannelId != null && channels.some((channel) => channel.id === base.salesChannelId && channel.active),
+      customFieldValues: base.customFieldValues ?? {},
+    });
+  }
+
+  /** `specs/219-quote-base-document/` — this administrator as a reader of related quotes (`base-quote-chain.ts`). */
+  adminReader(ctx: AdminContext): QuoteReader {
+    return { audience: 'admin', visibleAmong: (em, ids) => this.visibleForAdmin(em, ctx, ids) };
+  }
+
+  /**
+   * Whether this administrator may open `rfq`: the one rule of the single and the batch read — the
+   * Organization reach, and `quote_requests.visibility` (`specs/222-quote-request-visibility/`) as
+   * `scope`. Every related-quote read of the chain (`specs/219-quote-base-document/`) goes through
+   * here, so a quote the setting hides reads exactly as one out of reach.
+   */
+  async #adminMayOpen(
+    rfq: QuoteRequest,
+    ctx: AdminContext,
+    reach: Map<string, Promise<boolean>>,
+    scope: QuoteVisibilityScope,
+  ): Promise<boolean> {
+    if (!quoteInScope(scope, rfq)) return false;
+    let answer = reach.get(rfq.organizationId);
+    if (answer === undefined) {
+      answer = adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, rfq.organizationId);
+      reach.set(rfq.organizationId, answer);
+    }
+    return answer;
   }
 }
 
 /** The operator's writes whose answer carries the "no fixed price" marker. */
-type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties';
+type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties' | 'setBaseQuoteChoice';
 
 /** What an operator's write answers once committed, beside what it wrote. */
 interface AnsweredWrite<R, A> {

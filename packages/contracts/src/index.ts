@@ -414,3 +414,6 @@ export * from './url-redirect-tester.js';
 // Product reviews (`specs/215-product-reviews/`): the vocabularies, setting codes and events of the
 // module `product_reviews`.
 export * from './product-reviews.js';
+// The register of consents to e-mails that need one, owned by `customer_accounts`
+// (`specs/215-product-reviews/contracts/communication-consents.md`).
+export * from './communication-consents.js';

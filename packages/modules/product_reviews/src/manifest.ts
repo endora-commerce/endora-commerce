@@ -119,6 +119,31 @@ const settings = defineModuleSettingsManifest({
       valueType: 'boolean',
       defaultValue: true,
     },
+    // Review requests (FR-060): the switch is per channel, the status and the delay are platform-wide.
+    {
+      code: 'product_reviews.requests_enabled',
+      name: 'Ask for reviews by e-mail',
+      description: 'Whether customers who agreed to it get an e-mail asking them to review the products of an order.',
+      groupCode: 'product_reviews',
+      valueType: 'boolean',
+      defaultValue: false,
+    },
+    {
+      code: 'product_reviews.request_trigger_status',
+      name: 'Order status that asks for a review',
+      description: 'The code of the order status after which the request is scheduled, e.g. completed.',
+      groupCode: 'product_reviews',
+      valueType: 'string',
+      defaultValue: 'completed',
+    },
+    {
+      code: 'product_reviews.request_delay_days',
+      name: 'Days before the request',
+      description: 'How many days after that status the e-mail is sent, from 0 to 90.',
+      groupCode: 'product_reviews',
+      valueType: 'number',
+      defaultValue: 7,
+    },
   ],
 });
 
@@ -126,7 +151,7 @@ export const manifest = defineModuleManifest({
   id: 'product_reviews',
   name: 'Product reviews',
   description:
-    'Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API, and lets administrators moderate, answer and redact them in the admin panel; it has no storefront page yet.',
+    'Customer reviews of products: ratings and texts written by signed-in customers. Verified against the shop\'s orders, shown on product pages and product lists, moderated, answered and redacted by administrators, and asked for by e-mail from customers who agreed to it.',
   version: '1.0.0',
   // Research R-2 — every owner this module binds is non-deactivatable, so none of these edges costs
   // an operator a switch:
@@ -225,6 +250,28 @@ export const manifest = defineModuleManifest({
       weight: 401,
     },
   ],
+  // The e-mail an operator can reword per channel and language; its defaults are `email-templates/`.
+  transactionalEmails: [
+    {
+      code: 'product_review_request',
+      name: 'Review request',
+      group: 'product_reviews',
+      variables: [
+        { key: 'customer.firstName', label: 'Customer first name', sampleValue: 'Anna' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        {
+          key: 'products',
+          label: 'The products to review (list)',
+          sampleValue: '[{"name":"Widget A","url":"https://shop.example/p/widget-a#reviews"},{"name":"Widget B","url":"https://shop.example/p/widget-b#reviews"}]',
+        },
+        {
+          key: 'withdrawalUrl',
+          label: 'Link that withdraws the consent',
+          sampleValue: 'https://shop.example/consent/withdraw/link?token=example',
+        },
+      ],
+    },
+  ],
   settings,
   // Constitution XVII — the operator's activation control. Off by default (FR-002): an instance that
   // upgrades shows no review anywhere until an operator decides to collect them.
@@ -248,14 +295,15 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_REVIEW_OWN_REVIEW' },
     { code: 'PRODUCT_REVIEW_INVALID_TRANSITION' },
     { code: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED' },
+    { code: 'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED' },
   ],
   i18n: { bundlesDir: 'i18n' },
   // `docs/product-reviews/` at the package root: users' and developers' pages.
   docs: { dir: 'docs' },
   /**
-   * `specs/192-organization-merge/` — in an Organization merge the reviews and the reports attributed
-   * to the loser move to the survivor. `organizationId` is the author's and the reporter's
-   * organisation; the public answer holds neither, so nothing a shopper sees changes.
+   * `specs/192-organization-merge/` — in an Organization merge the reviews, the reports and the review
+   * requests attributed to the loser move to the survivor. `organizationId` is the author's, the reporter's
+   * and the buyer's organisation; the public answer holds neither, so nothing a shopper sees changes.
    */
   merge: {
     participates: [
@@ -263,9 +311,12 @@ export const manifest = defineModuleManifest({
         host: 'organization',
         key: 'product-reviews',
         phase: 'records',
+        // `product_review_request.schedule` writes by SQL and asks before it does.
+        freeze: 'guarded',
         references: [
           { entity: 'ProductReview', property: 'organizationId', disposition: 're_point' },
           { entity: 'ProductReviewReport', property: 'organizationId', disposition: 're_point' },
+          { entity: 'ProductReviewRequest', property: 'organizationId', disposition: 're_point' },
         ],
       },
     ],

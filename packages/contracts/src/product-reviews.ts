@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isoDateTimeSchema } from './common.js';
+import { isoDateTimeSchema, uuidSchema } from './common.js';
+import { communicationConsentSourceSchema, communicationConsentTextHashSchema } from './communication-consents.js';
 
 /**
  * Product reviews (`specs/215-product-reviews/`): the vocabularies, the setting codes and the
@@ -35,6 +36,12 @@ export const PRODUCT_REVIEWS_SETTING_CODES = {
   BLOCKED_TERMS: 'product_reviews.blocked_terms',
   /** Platform-wide: whether operators are told of a review waiting for moderation (FR-025). */
   NOTIFY_PENDING: 'product_reviews.notify_pending',
+  /** Per channel: whether customers who agreed are asked by e-mail to review an order (FR-060). Off by default. */
+  REQUESTS_ENABLED: 'product_reviews.requests_enabled',
+  /** Platform-wide: the order status that schedules the request. */
+  REQUEST_TRIGGER_STATUS: 'product_reviews.request_trigger_status',
+  /** Platform-wide: days from that status to the e-mail, 0–90. */
+  REQUEST_DELAY_DAYS: 'product_reviews.request_delay_days',
 } as const;
 
 export const PRODUCT_REVIEW_SUBMISSION_POLICIES = ['signed_in', 'verified_buyers'] as const;
@@ -587,3 +594,46 @@ export const PRODUCT_REVIEW_EVENT_SCHEMAS = {
   [PRODUCT_REVIEW_EVENTS.VERIFICATION_CHANGED]: ProductReviewVerificationChangedEventV1Schema,
   [PRODUCT_REVIEW_EVENTS.REDACTED]: ProductReviewRedactedEventV1Schema,
 } as const;
+
+// --- Review requests (`data-model.md` §4) ----------------------------------------------------------
+
+/** The consent purpose a review request is sent under, in the communication-consent register. */
+export const PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE = 'product_reviews.review_requests';
+
+export const PRODUCT_REVIEW_REQUEST_STATUSES = ['scheduled', 'sent', 'skipped', 'cancelled'] as const;
+export type ProductReviewRequestStatus = (typeof PRODUCT_REVIEW_REQUEST_STATUSES)[number];
+
+/** Why a request was closed without an e-mail. */
+export const PRODUCT_REVIEW_REQUEST_SKIP_REASONS = [
+  'no_consent',
+  'order_cancelled',
+  'late',
+  'nothing_to_review',
+  'disabled',
+  'no_recipient',
+  'logged',
+] as const;
+export type ProductReviewRequestSkipReason = (typeof PRODUCT_REVIEW_REQUEST_SKIP_REASONS)[number];
+
+/** `GET`, `POST` and `DELETE /api/v1/me/product-reviews/request-consent`. */
+export const productReviewRequestConsentStateSchema = z
+  .object({
+    /** Whether the request's sales channel sends review requests. */
+    offered: z.boolean(),
+    active: z.boolean(),
+    grantedAt: isoDateTimeSchema.nullable(),
+    source: communicationConsentSourceSchema.nullable(),
+    /** The consent text in the request's language, exactly as a client shows it. */
+    text: z.string(),
+    /** Of `text`; a grant sends it back. */
+    textHash: communicationConsentTextHashSchema,
+  })
+  .strict();
+export type ProductReviewRequestConsentState = z.infer<typeof productReviewRequestConsentStateSchema>;
+
+/** `orderId` names the order a consent was given with, and only the checkout has one. */
+export const productReviewRequestConsentGrantSchema = z.discriminatedUnion('source', [
+  z.object({ source: z.literal('checkout'), orderId: uuidSchema.optional(), textHash: communicationConsentTextHashSchema }).strict(),
+  z.object({ source: z.literal('account'), textHash: communicationConsentTextHashSchema }).strict(),
+]);
+export type ProductReviewRequestConsentGrant = z.infer<typeof productReviewRequestConsentGrantSchema>;

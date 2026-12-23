@@ -90,6 +90,7 @@ import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packa
 import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
 import type { CustomerAddress as CustomerAddressRow } from '../../../packages/modules/customers/src/backend/entities/customer-address.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
+import type { CustomerCommunicationConsent as CustomerCommunicationConsentRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
 import type { PasswordResetToken as PasswordResetTokenRow } from '../../../packages/modules/customer_accounts/src/backend/entities/password-reset-token.entity.js';
 import type { AvailabilityNotification as AvailabilityNotificationRow } from '../../../packages/modules/inventory/src/backend/entities/availability-notification.entity.js';
@@ -170,6 +171,7 @@ import type { FormEntryNote as FormEntryNoteRow } from '../../../packages/module
 import type { ProductReview as ProductReviewRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review.entity.js';
 import type { ProductReviewReport as ProductReviewReportRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-report.entity.js';
 import type { ProductReviewRatingSummary as ProductReviewRatingSummaryRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-rating-summary.entity.js';
+import type { ProductReviewRequest as ProductReviewRequestRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-request.entity.js';
 import type { ProductReviewAuthorWrite as ProductReviewAuthorWriteRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-author-write.entity.js';
 import type { Task as TaskRow } from '../../../packages/modules/tasks/src/backend/entities/task.entity.js';
 import type { TaskAssignee as TaskAssigneeRow } from '../../../packages/modules/tasks/src/backend/entities/task-assignee.entity.js';
@@ -828,6 +830,11 @@ export const CustomerAccount = classNamed<CustomerAccountRow>(
   'customer_accounts',
   'CustomerAccount',
 );
+export const CustomerCommunicationConsent = classNamed<CustomerCommunicationConsentRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerCommunicationConsent',
+);
 export const CustomerGroup = classNamed<CustomerGroupRow>(
   installedModuleEntities,
   'customer_accounts',
@@ -1169,6 +1176,7 @@ export const FormEntryNote = classNamed<FormEntryNoteRow>(installedModuleEntitie
 export const ProductReview = classNamed<ProductReviewRow>(installedModuleEntities, 'product_reviews', 'ProductReview');
 export const ProductReviewReport = classNamed<ProductReviewReportRow>(installedModuleEntities, 'product_reviews', 'ProductReviewReport');
 export const ProductReviewRatingSummary = classNamed<ProductReviewRatingSummaryRow>(installedModuleEntities, 'product_reviews', 'ProductReviewRatingSummary');
+export const ProductReviewRequest = classNamed<ProductReviewRequestRow>(installedModuleEntities, 'product_reviews', 'ProductReviewRequest');
 export const ProductReviewAuthorWrite = classNamed<ProductReviewAuthorWriteRow>(installedModuleEntities, 'product_reviews', 'ProductReviewAuthorWrite');
 export const Task = classNamed<TaskRow>(installedModuleEntities, 'tasks', 'Task');
 export const TaskAssignee = classNamed<TaskAssigneeRow>(installedModuleEntities, 'tasks', 'TaskAssignee');
@@ -1211,6 +1219,7 @@ export type FormEntryNote = FormEntryNoteRow;
 export type ProductReview = ProductReviewRow;
 export type ProductReviewReport = ProductReviewReportRow;
 export type ProductReviewRatingSummary = ProductReviewRatingSummaryRow;
+export type ProductReviewRequest = ProductReviewRequestRow;
 export type ProductReviewAuthorWrite = ProductReviewAuthorWriteRow;
 export type Task = TaskRow;
 export type TaskAssignee = TaskAssigneeRow;

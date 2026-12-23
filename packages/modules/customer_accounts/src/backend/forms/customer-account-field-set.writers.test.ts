@@ -94,6 +94,8 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'customer_account.promote_organization_admin': 'writes organizationRoleId',
   'customer_account.remove_member': 'soft-deletes the membership (deletedAt)',
   'customer_account.organization.change': 'writes organizationId and organizationRoleId (the membership move)',
+  'communication_consent.grant': 'writes a communication consent, not the account (specs/215-product-reviews)',
+  'communication_consent.withdraw': 'ends a communication consent, not the account (specs/215-product-reviews)',
   'customer_account.password_reset_requested': 'writes a password-reset token, not the account (issue #2474)',
   'customer_account.change_password': 'writes passwordHash and passwordSetAt, and retires reset tokens (issue #2474)',
   'customer_account.password_reset': 'writes passwordHash and passwordSetAt, and consumes reset tokens (issue #2474)',

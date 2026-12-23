@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { EntityManager } from '@mikro-orm/postgresql';
+import { LockMode, type EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   RFQ_ASSIGNED_EVENT,
@@ -34,6 +34,8 @@ import type { PartyCandidatesService } from '../services/party-candidates-servic
 import { createPayer, payerFreezeRefusal, payerFreezes } from '../services/party-rules.js';
 import { pairLines } from '../services/line-carry-over.js';
 import { storedLineDescription } from '../services/line-description.js';
+import { storedBaseQuoteOnShare } from '../services/base-quote-choice.js';
+import { referenceColumns } from '../services/reference-price.js';
 import { loadQuoteSeparators, writeSeparators } from '../services/quote-separators.js';
 import { planSeparators, type SeparatorPlan } from '../services/separator-placement.js';
 import { groupingShape, planLineGrouping, type GroupingShapeEntry, type LineGroupingPlan } from '../services/line-grouping.js';
@@ -51,6 +53,7 @@ import type { RfqNotificationService } from '../services/rfq-notification-servic
 import type { RfqRevisionService } from '../services/rfq-revision-service.js';
 import type { RfqService } from '../services/rfq-service.js';
 import { lockUnchangedRow } from '../services/transition-lock.js';
+import { assertNotSuperseded } from '../services/superseded-guard.js';
 import { normaliseShareValidityDays, operatorQuoteStartsUnshared } from '../services/operator-quote-sharing.js';
 import type { QuoteLineVisibility } from '../services/admin-product-visibility.js';
 
@@ -118,7 +121,7 @@ export interface QuoteRequestAdminCommandDeps {
   readonly salesRepAssignment: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
   /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
   readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
-  readonly rfqService: Pick<RfqService, 'generateBusinessId' | 'lineNames'>;
+  readonly rfqService: Pick<RfqService, 'generateBusinessId' | 'lineNames' | 'referencePricesFor'>;
   readonly eventService: Pick<RfqEventService, 'append'>;
   readonly revisionService: Pick<RfqRevisionService, 'record' | 'byNumber' | 'diffRevisions'>;
   readonly notificationService: Pick<RfqNotificationService, 'record'>;
@@ -302,13 +305,15 @@ export function makeApproveQuoteRequestCommand(
     run: async ({ em }) => {
       const { operator } = input;
       const rfq = await findVisible(em, deps, operator, input.quoteRequestId);
+      // `specs/219-quote-base-document/` (FR-054) — after visibility, before the status.
+      assertNotSuperseded(rfq);
       if (rfq.status !== 'Pending') {
         throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not pending approval.');
       }
       assertVersion(rfq, input.expectedVersion);
       const lines = await em.find(QuoteRequestItem, { quoteRequestId: rfq.id }, { orderBy: LINE_STORAGE_ORDER });
       if (hasUnpricedLine(lines)) throw quoteIncompleteError();
-      await lockUnchangedRow(em, rfq);
+      await lockUnchangedRow(em, rfq, { refuseSuperseded: true });
       await freezePayerOnFirstResponse(deps, rfq, new Date());
 
       rfq.status = 'Approved';
@@ -365,11 +370,12 @@ export function makeCancelQuoteRequestCommand(
     run: async ({ em }) => {
       const { operator } = input;
       const rfq = await findVisible(em, deps, operator, input.quoteRequestId);
+      assertNotSuperseded(rfq);
       if (rfq.status !== 'Pending' && rfq.status !== 'Created from admin') {
         throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request cannot be canceled in its current state.');
       }
       assertVersion(rfq, input.expectedVersion);
-      await lockUnchangedRow(em, rfq);
+      await lockUnchangedRow(em, rfq, { refuseSuperseded: true });
 
       rfq.status = 'Canceled';
       rfq.canceledAt = new Date();
@@ -539,11 +545,12 @@ export function makeModifyQuoteRequestCommand(
     run: async ({ em }) => {
       const { operator } = input;
       const rfq = await findVisible(em, deps, operator, input.quoteRequestId);
+      assertNotSuperseded(rfq);
       if (rfq.status !== 'Pending' && rfq.status !== 'Created from admin') {
         throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not editable.');
       }
       assertVersion(rfq, input.expectedVersion);
-      await lockUnchangedRow(em, rfq);
+      await lockUnchangedRow(em, rfq, { refuseSuperseded: true });
       await freezePayerOnFirstResponse(deps, rfq, new Date());
 
       // Research R7 — a validity change is recorded on the event, since no
@@ -871,6 +878,8 @@ export function makeCreateOnBehalfCommand(
         adminUserId: operator.adminUserId,
         // Handed on as it came: this module validates its shape and reads nothing in it.
         origin: body.origin ?? null,
+        // `specs/219-quote-base-document/` FR-042 — the base, as stored; absent without one.
+        ...(rfq.baseQuoteRequestId ? { baseQuoteRequestId: rfq.baseQuoteRequestId } : {}),
       } satisfies RfqCreatedByAdminEventPayload),
     run: async ({ em }) => {
       // Visibility on the target organization: only a sales representative is
@@ -882,6 +891,11 @@ export function makeCreateOnBehalfCommand(
         deps.isPlatformAdmin ?? isPlatformWideScope,
       );
       if (!reach) throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Not authorized for this organization.');
+
+      // `specs/219-quote-base-document/` T018 (FR-003, FR-009, research R-08) — a quote based on
+      // another: the base read under `for share`, so a branch change of it waits for this write
+      // and sees the link; every check before anything is written.
+      const derivation = body.baseQuoteRequestId === undefined ? null : await readDerivationBase(em, deps, operator, body);
 
       // `specs/199-quote-request-parties/` FR-004 (contracts/admin-api.md §1, research R-07) —
       // the contact is a live account of the branch, or of the root of its tree: one without
@@ -955,7 +969,11 @@ export function makeCreateOnBehalfCommand(
       const productIds = body.items.map((line) => line.productId);
       await deps.productVisibility.assertLinesInCategory(
         operator,
-        body.items.map((line, index) => ({ productId: line.productId, variantId: line.variantId ?? null, path: `items.${index}` })),
+        body.items.map((line, index) => ({
+          productId: line.productId,
+          variantId: line.variantId ?? derivation?.lines[index]?.variantId ?? null,
+          path: `items.${index}`,
+        })),
       );
       const productById = operatorLineProducts(await deps.catalogProducts.findByIds(productIds), productIds);
 
@@ -987,9 +1005,20 @@ export function makeCreateOnBehalfCommand(
       // the quote's document currency (`specs/199-quote-request-parties/`
       // FR-020) and every line's.
       const businessId = await deps.rfqService.generateBusinessId(em);
-      const lineCurrency = await channelCurrency(em, channelId);
+      // `specs/219-quote-base-document/` (research R-08) — a quote based on another keeps its
+      // currency while it stays on the base's channel; on another channel it takes that one's.
+      const lineCurrency =
+        derivation !== null && derivation.base.salesChannelId === channelId
+          ? derivation.base.currency
+          : await channelCurrency(em, channelId);
       const rfq = em.create(QuoteRequest, {
         id: quoteRequestId,
+        ...(derivation
+          ? {
+              baseQuoteRequestId: derivation.base.id,
+              baseQuoteOnShare: storedBaseQuoteOnShare(derivation.base.status, body.baseQuoteOnShare),
+            }
+          : {}),
         ...(businessId ? { businessId } : {}),
         organizationId: body.organizationId,
         customerAccountId: body.customerAccountId,
@@ -1041,15 +1070,44 @@ export function makeCreateOnBehalfCommand(
       // Feature 163 (FR-017 d, N2) — an operator's lines are named at the
       // request channel's default language.
       const lineNames = await deps.rfqService.lineNames([...productById.values()], rfq.salesChannelId ?? null, null);
+      // `specs/219-quote-base-document/` (FR-006, Q-C) — a quote based on another captures its
+      // lines' reference prices, as a customer's request does; the agreed price is the screen's.
+      const references = derivation
+        ? await deps.rfqService.referencePricesFor({
+            owner: { customerAccountId: body.customerAccountId, organizationId: body.organizationId },
+            salesChannelId: channelId,
+            // Review round 4 — in the lines' currency: on the base's channel that is the base's,
+            // which the channel's default may no longer be.
+            currencyCode: lineCurrency,
+            lines: body.items.map((line, index) => ({
+              productId: line.productId,
+              variantId: line.variantId ?? derivation.lines[index]?.variantId ?? null,
+              quantity: line.quantity,
+              packagingUnitId: derivation.lines[index]?.packagingUnitId ?? null,
+            })),
+          })
+        : null;
+      const capturedAt = new Date();
       for (const [index, lineInput] of body.items.entries()) {
         const product = productById.get(lineInput.productId)!;
+        // The base line it was carried from, whose variant, label and packaging the screen never sends.
+        const carried = derivation?.lines[index] ?? null;
         items.push(
           em.create(QuoteRequestItem, {
             quoteRequestId: rfq.id,
             productId: product.id,
-            productName: lineNames.get(product.id) || product.name,
+            productName: carried?.productName ?? (lineNames.get(product.id) || product.name),
             productSlug: product.slug,
-            variantId: lineInput.variantId ?? null,
+            variantId: lineInput.variantId ?? carried?.variantId ?? null,
+            ...(carried
+              ? {
+                  variantLabel: carried.variantLabel ?? null,
+                  packagingUnitId: carried.packagingUnitId ?? null,
+                  packagingUnitName: carried.packagingUnitName ?? null,
+                  packagingUnitBaseQuantity: carried.packagingUnitBaseQuantity ?? null,
+                }
+              : {}),
+            ...(references ? referenceColumns(references[index] ?? null, capturedAt) : {}),
             quantity: lineInput.quantity,
             // FR-013 — a line the operator has not priced yet stays unpriced.
             agreedUnitPrice: lineInput.agreedUnitPrice == null ? null : unitPriceText(lineInput.agreedUnitPrice),
@@ -1079,7 +1137,13 @@ export function makeCreateOnBehalfCommand(
         em,
       );
       await deps.eventService.append(
-        { quoteRequestId: rfq.id, eventType: 'created', actor, payload: { type: 'created' }, revisionId: revision.id },
+        {
+          quoteRequestId: rfq.id,
+          eventType: 'created',
+          actor,
+          payload: derivation ? { type: 'created', baseRfqId: derivation.base.id } : { type: 'created' },
+          revisionId: revision.id,
+        },
         em,
       );
       await deps.eventService.append(
@@ -1111,6 +1175,10 @@ export function makeCreateOnBehalfCommand(
           // value: a quote that has one names it, never the number (#470, owner ruling).
           sharedWithCustomer: rfq.sharedWithCustomer,
           ...((rfq.shareValidityDays ?? null) !== null ? { changedFields: ['shareValidityDays'] } : {}),
+          // `specs/219-quote-base-document/` (FR-040) — ids and codes only.
+          ...(rfq.baseQuoteRequestId
+            ? { baseQuoteRequestId: rfq.baseQuoteRequestId, baseQuoteOnShare: rfq.baseQuoteOnShare ?? null }
+            : {}),
           // Feature 175 (FR-021) — the keys stored, never their values
           // (`specs/conventions/audit-state.md`, D-288).
           ...(Object.keys(rfq.customFieldValues ?? {}).length > 0
@@ -1155,4 +1223,74 @@ async function writeLineGroups(
   }
   await em.flush();
   return (group) => (group === null ? null : group.kind === 'existing' ? group.id : (createdByKey.get(group.key) ?? null));
+}
+
+/**
+ * `specs/219-quote-base-document/` T018 (FR-009, research R-08, contracts/admin-api.md §2) — the base
+ * of a quote being created, read under `for share` on this transaction, and the base line each body
+ * line was carried from. Answers, before anything is written:
+ *
+ *  - `404 NOT_FOUND` for a base that does not exist or that the administrator may not read — the
+ *    answer to an unknown quote. `quoteRequestCommandPort` as the system checks no reader;
+ *  - `422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH` for a base of another Organization: a link never
+ *    crosses Organizations;
+ *  - `400 VALIDATION_FAILED`, one sentence for all, for a base line that is not a line of that base,
+ *    is of another product, is named twice, or whose variant the body contradicts.
+ */
+async function readDerivationBase(
+  em: EntityManager,
+  deps: QuoteRequestAdminCommandDeps,
+  operator: QuoteRequestOperator,
+  body: AdminCreateQuoteRequest,
+): Promise<{ base: QuoteRequest; lines: Array<QuoteRequestItem | null> }> {
+  const base = await em.findOne(QuoteRequest, { id: body.baseQuoteRequestId! }, { lockMode: LockMode.PESSIMISTIC_READ });
+  // A base out of the administrator's reach, or hidden from them by `quote_requests.visibility`
+  // (`specs/222-quote-request-visibility/`), is the unknown id's `404` — asked before the
+  // Organization check below, whose `422` would tell that the id names a quote.
+  if (
+    !base ||
+    (operator.kind === 'admin' &&
+      (!(await adminCanSeeOrganization(
+        deps.salesRepAssignment,
+        operator.adminUserId,
+        base.organizationId,
+        deps.isPlatformAdmin ?? isPlatformWideScope,
+      )) ||
+        !(await deps.quoteVisibility.sees(base))))
+  ) {
+    throw notFound();
+  }
+  if (base.organizationId !== body.organizationId) {
+    // The system operator (an API key, a worker) is gated by nobody's reach, so for it "a base of
+    // another Organization" would tell that the id names a quote at all. It gets the unknown id's
+    // `404`; only an administrator who may open the base is told why it cannot be used.
+    if (operator.kind === 'system') throw notFound();
+    throw new HttpError(
+      422,
+      ERROR_CODES.RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH,
+      'The buyer of a quote based on another one cannot be changed. Start a new quote instead.',
+    );
+  }
+  const rows = new Map((await em.find(QuoteRequestItem, { quoteRequestId: base.id })).map((row) => [row.id, row]));
+  const used = new Set<string>();
+  const lines = body.items.map((line, index) => {
+    if (line.baseLineId === undefined) return null;
+    const row = rows.get(line.baseLineId);
+    if (
+      !row ||
+      row.productId !== line.productId ||
+      used.has(line.baseLineId) ||
+      (line.variantId !== undefined && line.variantId !== (row.variantId ?? null))
+    ) {
+      throw new HttpError(
+        400,
+        ERROR_CODES.VALIDATION_FAILED,
+        'A base line must be a line of the base quote, of the same product, named once.',
+        [{ path: `items.${index}.baseLineId` }],
+      );
+    }
+    used.add(line.baseLineId);
+    return row;
+  });
+  return { base, lines };
 }

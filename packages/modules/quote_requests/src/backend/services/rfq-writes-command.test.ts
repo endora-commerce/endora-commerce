@@ -98,7 +98,11 @@ function memoryEm(rfq: QuoteRequest, lines: QuoteRequestItem[] = []) {
     find: async (entity: unknown) => (entity === QuoteRequestItem ? lines : []),
     count: async () => 0,
     execute: async (sql: string) =>
-      sql.includes('"version"') ? [{ version: rfq.version }] : [{ awaiting: rfq.awaitingCustomerRevisionAcceptance }],
+      sql.includes('"version"')
+        ? [{ version: rfq.version, status: rfq.status }]
+        : sql.includes('"status"')
+          ? [{ status: rfq.status }]
+          : [{ awaiting: rfq.awaitingCustomerRevisionAcceptance }],
     flush: async () => undefined,
     persist() {
       return this;

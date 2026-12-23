@@ -101,6 +101,7 @@
   "detail.rfqs.status.approved": "Approved",
   "detail.rfqs.status.completed": "Completed",
   "detail.rfqs.status.expired": "Expired",
+  "detail.rfqs.status.superseded": "Superseded",
   "detail.carts.title": "Carts",
   "detail.carts.items": "items",
   "detail.carts.noCurrent": "No active cart.",
