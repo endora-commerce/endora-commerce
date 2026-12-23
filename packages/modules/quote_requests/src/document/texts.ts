@@ -1,3 +1,5 @@
+import type { RfqStatus } from '@endora-commerce/contracts';
+
 /**
  * Every text the quote PDF prints on its own — the line field catalogue's
  * names, the totals' names, the statuses, the built-in layout, the blocks'
@@ -31,7 +33,8 @@ export interface QuoteDocumentTexts {
   readonly fields: Readonly<Record<string, string>>;
   readonly groups: Readonly<Record<'line' | 'pricing' | 'product', string>>;
   readonly totals: Readonly<Record<string, string>>;
-  readonly status: Readonly<Record<string, string>>;
+  /** Every status of the closed set, so a new one cannot print as its code (spec 219, FR-050). */
+  readonly status: Readonly<Record<RfqStatus, string>> & Readonly<Record<string, string>>;
   readonly header: {
     readonly title: string;
     readonly number: string;
@@ -110,6 +113,7 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
       Canceled: 'Canceled',
       Completed: 'Completed',
       Expired: 'Expired',
+      Superseded: 'Superseded',
     },
     header: {
       title: 'Quote',
@@ -178,6 +182,7 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
       Canceled: 'Anulowane',
       Completed: 'Zrealizowane',
       Expired: 'Wygasłe',
+      Superseded: 'Zastąpione',
     },
     header: {
       title: 'Oferta',
@@ -273,6 +278,7 @@ const STATUS_KEYS: Readonly<Record<string, string>> = {
   Canceled: 'canceled',
   Completed: 'completed',
   Expired: 'expired',
+  Superseded: 'superseded',
 };
 
 /**

@@ -38,10 +38,12 @@ export interface ReferencePriceRequest {
   /** Index-aligned with `lines`; a non-`null` entry is used as is and not resolved. */
   supplied?: ReadonlyArray<LineReference | null>;
   /**
-   * Feature 160 — the currency the request is priced in. A quote request carries
-   * no currency of its own today (issue #303's quote-line half), so callers
-   * omit it and the reference is in the channel's default currency, which is the
-   * request's currency.
+   * Feature 160 — the currency the request's lines are priced in. Omitted, the
+   * reference is in the channel's default currency, which is a new request's
+   * currency. A caller whose lines carry another currency passes it: a quote
+   * based on another one keeps the base's currency on the base's channel
+   * (`specs/219-quote-base-document/`, research R-08), even after that channel's
+   * default has changed.
    */
   currencyCode?: string;
 }

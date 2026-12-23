@@ -11,6 +11,8 @@ import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
+import { assertNotSuperseded } from '../services/superseded-guard.js';
+import type { QuoteVisibility } from '../services/quote-visibility.js';
 
 /**
  * Feature 153 — the two audited writes of the quote PDF
@@ -32,6 +34,8 @@ export const QUOTE_REQUEST_PDF_EMAIL_CODE = 'quote_request_pdf';
 
 export interface DocumentCommandDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
+  readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   /** The quote templates a document of this channel may use (`documentRenderPort.listChoices`). */
   readonly listChoices: (salesChannelId: string | null) => Promise<DocumentTemplateChoices>;
   /** `transactional_emails`' sender, read per send; `undefined` = no sender composed. */
@@ -58,7 +62,7 @@ async function findVisible(
     quote.organizationId,
     deps.isPlatformAdmin ?? isPlatformWideScope,
   );
-  if (!reach) throw notFound();
+  if (!reach || !(await deps.quoteVisibility.sees(quote))) throw notFound();
   return quote;
 }
 
@@ -145,6 +149,20 @@ export interface SendDocumentInput {
 const UNAVAILABLE = new Set(['deactivated', 'no_transport', 'no_definition']);
 
 /**
+ * `specs/219-quote-base-document/` (FR-054) — the status as stored now, read **without** a lock right
+ * before the first e-mail leaves. A lock held here would last through every recipient's mail server
+ * and make a share closing this quote, an accept or a reject wait on it. A mail that leaves in the
+ * same moment as the closure is accepted (research, block C notes).
+ */
+async function assertNotSupersededNow(em: Parameters<Command['run']>[0]['em'], quoteRequestId: string): Promise<void> {
+  const [row] = await em.execute<Array<{ status: QuoteRequest['status'] }>>(
+    `select "status" from "quote_requests" where "id" = ?`,
+    [quoteRequestId],
+  );
+  if (row) assertNotSuperseded(row);
+}
+
+/**
  * `specs/192-quote-request-draft-share/` (FR-007, research R-13) — a quote its
  * customer cannot see yet is not sent to them. Preview and download stay open.
  */
@@ -181,6 +199,8 @@ export function makeSendDocumentCommand(
     ...(input.source !== undefined ? { callerSource: input.source } : {}),
     run: async ({ em, actor }) => {
       const quote = await findVisible(em, actor, deps, input.quoteRequestId);
+      // `specs/219-quote-base-document/` (FR-054) — a replaced quote is not sent to its customer.
+      assertNotSuperseded(quote);
       assertSharedForSend(quote);
       const sender = deps.sender();
       const unavailable = (code: string): HttpError =>
@@ -191,6 +211,9 @@ export function makeSendDocumentCommand(
           { code },
         );
       if (!sender) throw unavailable('no_transport');
+      // Asked again just before sending, on the row as it is now: the read above may be old by the
+      // time the PDF is attached.
+      await assertNotSupersededNow(em, quote.id);
 
       const sent: string[] = [];
       const failed: string[] = [];
