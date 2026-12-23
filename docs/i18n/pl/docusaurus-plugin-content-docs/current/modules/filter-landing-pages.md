@@ -105,6 +105,19 @@ Zakres cen obok filtrów nigdy nie prowadzi na stronę filtrów.
 - **Strona bez żadnego produktu** nadal się otwiera, z treścią i pustą listą, ale prosi o
   nieindeksowanie i nie podaje adresu kanonicznego ani wersji językowych.
 
+## Mapa witryny {#sitemap}
+
+[Mapa witryny](./seo.md) kanału sprzedaży podaje jego strony filtrów w osobnych plikach:
+`sitemap-landing-1.xml` i kolejnych. Zawiera każdą wersję, którą można otworzyć i która ma co najmniej
+jeden produkt, z czasem ostatniej zmiany strony. W kanale z przypisanymi kategoriami są w niej więc
+tylko strony kategorii przypisanych razem ze wszystkimi kategoriami nadrzędnymi.
+
+Zmiana strony filtrów, jej kategorii albo kategorii przypisanych do kanału trafia do mapy sama, krótko
+po zapisaniu. Zmiana produktów albo atrybutów, przez którą strona staje się pusta, przestaje być pusta
+albo jest niedostępna, jest uwzględniana w ciągu sześciu godzin.
+
+Na karcie **Mapa witryny** ekranu SEO te pliki mają typ `landing`.
+
 ## Numery stron {#pages}
 
 W domyślnej kolejności strona filtrów jest numerowana tak jak jej kategoria: strona 1 to sam adres, a

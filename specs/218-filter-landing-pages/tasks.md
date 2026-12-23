@@ -88,8 +88,8 @@ lists them.
   port with no registered container name, and `check:admin-zones` refuses a zone nothing renders.
 - [x] T007 [P] Failing `CAT/src/backend/services/category-storefront-paths.test.ts` (or the read-port
   test beside it): `reachableStorefrontPaths` answers effective paths per channel language for reachable
-  categories only, omits inactive / under-inactive-parent / deleted ids, and with `memberOnly` omits
-  non-members (spec 217 ruling OQ-6).
+  categories only, omits inactive / under-inactive-parent / deleted ids. *Changed in PR-5:* it always follows the
+  channel's category rule (issue #2680); the option `memberOnly` is gone.
 - [x] T008 Add `reachableStorefrontPaths` to `CatalogCategoryReadPort` (`CON/catalog.ts`) and implement it
   in `CAT/` over `categoryStorefrontPaths` (create `category-storefront-paths.ts` with 214's signatures if
   neither spec 214 nor spec 213 has landed it yet) and the sanctioned membership accessor; T007 green.
@@ -323,33 +323,33 @@ Against `specs/217-sitemap-index/contracts/sitemap-sources.md` §1 (`SitemapSour
 `createSitemapChangeRelay()`) and research R-8. No file of `seo`, of `CON/seo-sitemap.ts` or of the
 storefront's sitemap is edited; 217's structural test T007a must stay green.
 
-- [ ] T060 [P] [US4] Failing `FLP/src/backend/services/sitemap-source.test.ts` `[OQ-7]`: `type` `'landing'`,
+- [x] T060 [P] [US4] Failing `FLP/src/backend/services/sitemap-source.test.ts` `[OQ-7]`: `type` `'landing'`,
   `contributorModuleId` `'filter_landing_pages'`; `list` keyset over active, valid pages of the channel
   (`after < key < before`, at most `limit`, `next` set while more remain, key = id text, strictly
   increasing); entries only for servable languages in `channel.languages` whose category
-  `reachableStorefrontPaths(…, { memberOnly: true })` answers; `path` prefixed and `logicalPath`
+  `reachableStorefrontPaths` answers; `path` prefixed and `logicalPath`
   unprefixed; alternates and `xDefaultPath` equal to the resolve endpoint's `paths` for the same page;
   `lastModified = contentChangedAt`, never "now"; no `images`; every `path`, `logicalPath` and
   `xDefaultPath` is bare — no `?`, no `#` (217 FR-018); a page with no listable entry is not an
   entity; a version the emptiness record marks empty is not an entry and no other entry names it as an
   alternate (FR-023, research R-20); `list` applies no redirect filter, channel gate or de-duplication (a stub port that would
   redirect an address is never called).
-- [ ] T060a [P] [US4] Failing `FLP/src/backend/sitemap-relay.test.ts`: with a registry stub that records
+- [x] T060a [P] [US4] Failing `FLP/src/backend/sitemap-relay.test.ts`: with a registry stub that records
   `connect`, `filter_landing_pages.changed.v1` ⇒ `notify({ salesChannelIds, entityIds: landingPageIds })`
   (both causes, `write` and `category`); `sales_channels.membership_changed` with `entityType: 'category'`
-  ⇒ `notify({ salesChannelIds: [channelId], entityIds })` with that category's landing ids on that
-  channel, nothing when it has none, nothing for another `entityType`; a `notify` before `connect` is
+  ⇒ `notify({ salesChannelIds: [channelId], entityIds: null })`, and `category.deleted.v1` ⇒ the same for
+  every channel (issue #2680), nothing for another `entityType`; a `notify` before `connect` is
   a no-op and throws nothing; the subscribers are registered through `ctx.subscribe` in
   `FLP/src/backend/index.ts` (presence-gated); the boot hook registers the source **unconditionally**
   — no presence probe, no condition — with exactly one source of type `landing` (217 at `0da348f93c`:
   an effectively present contributor without a registered source fails the channel's build); a
   malformed or duplicate source is refused by the stub, as 217's registry does; nothing in the module
   reads its own presence for the sitemap (off/absent are `seo`'s classification).
-- [ ] T061 Implement `FLP/src/backend/services/sitemap-source.ts` around `createSitemapChangeRelay()`, the
+- [x] T061 Implement `FLP/src/backend/services/sitemap-source.ts` around `createSitemapChangeRelay()`, the
   contribution-only boot hook pushing it into `seoSitemapSourceRegistry`, the two subscribers calling
   `notify`, and the `contributes-to` edge in `FLP/src/manifest.ts`; T060, T060a green;
   `check:subscribe-seam`, `check:port-dependencies`, `check:entry-presence`.
-- [ ] T063 [P] [US4] [US8] Failing then green `BT/integration/filter_landing_pages/sitemap.test.ts`: the
+- [x] T063 [P] [US4] [US8] Failing then green `BT/integration/filter_landing_pages/sitemap.test.ts`: the
   channel index names `sitemap-landing-1.xml`, between the `cms` and `products` files (alphabetical by
   type code); a landing page with products in English and none in Polish lists the English address
   only, with no Polish alternate (FR-023); a public "always" redirect rule over one landing address removes it while a lazy rule's
@@ -361,7 +361,12 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
   `filter_landing_pages` and their `content_changed_at` unchanged; back **on** ⇒ only `landing` is
   marked and the files are served again; module **absent** from the composition ⇒ the landing rows are
   dropped by the next generation; no active page ⇒ no file.
-- [ ] T064 Docs fragment (EN + PL) in `FLP/docs/filter-landing-pages.md` (sitemap section: what is listed,
+  *As built:* the parts `seo` does alike for every contributor (one part rendered again, an off
+  module's rows carried forward, an absent one's dropped, redirects, an import's marks) stay with 217's
+  `sitemap-freshness`, `sitemap-contributor-off` and `sitemap-redirects` tests. This test holds the
+  channel's category rule instead, on the sitemap and on the address itself, and takes over 221 T042's
+  assertion that no listed address carries `page`.
+- [x] T064 Docs fragment (EN + PL) in `FLP/docs/filter-landing-pages.md` (sitemap section: what is listed,
   freshness, the unlabelled type on the SEO admin card until `seo` adds a label — 217 FR-082),
   changeset (`mod-filter-landing-pages`: minor); PR-5 verification incl. 217's
   `BT/unit/seo/sitemap-no-type-list.test.ts`.

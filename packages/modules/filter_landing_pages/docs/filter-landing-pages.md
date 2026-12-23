@@ -104,6 +104,19 @@ A price range beside the filters never leads to a landing page.
 - **A page that lists no product** still opens, with its content and an empty list, but asks not to be
   indexed and names no canonical address and no alternates.
 
+## Sitemap {#sitemap}
+
+The sales channel's [sitemap](./seo.md) lists its landing pages in files of their own,
+`sitemap-landing-1.xml` and so on. It lists every version that can be opened and lists at least one
+product, with the time the page was last changed. On a channel with assigned categories it therefore
+lists only the pages of categories that are assigned together with all their parent categories.
+
+A change to a landing page, its category or the channel's assigned categories reaches the sitemap by
+itself, shortly after you save it. A change to products or attributes that empties a page, fills it or
+makes it unavailable is picked up within six hours.
+
+On the **Sitemap** card of the SEO screen these files have the type `landing`.
+
 ## Page numbers {#pages}
 
 In the default order a landing page is numbered like its category: page 1 is the bare address, page N
