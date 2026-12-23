@@ -845,8 +845,11 @@ as it is chosen (**Load** reads it again). Leaving a language with unsaved chang
 **The storefront serves them.** A category page and a CMS page take their title, description and
 Open Graph title, description and image from these overrides at the language the page is served
 in, field by field; a field without an override keeps the page's own value — the category's name
-as the title, the CMS page's own meta title, description and sharing image. A CMS page selected as
-the home page carries its overrides at `/`. Saving or removing an override drops the storefront's
+as the title, the CMS page's own meta title, description and sharing image. A category without a
+description override, and a CMS page with neither an override nor a meta description, has no
+description: the shop's general sentence is never shown as theirs. A CMS page selected as
+the home page carries its overrides at `/`, and there the general sentence fills a missing
+description. Saving or removing an override drops the storefront's
 cached copy of that category's or page's overrides, so the change is on the next request once the
 storefront's revalidation is configured (`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`), and within
 five minutes otherwise. While `seo` is switched off both pages show their own metadata, and every

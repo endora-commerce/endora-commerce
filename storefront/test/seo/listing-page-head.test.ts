@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NO_DESCRIPTION, resolvedDescriptions } from './resolved-head';
 import type { Metadata } from 'next';
 import type { CategoryKeyResolution, CategoryNode, StorefrontSeoMeta } from '@endora-commerce/contracts';
 import type { UrlLanguageState } from '../../lib/i18n/locale-path';
@@ -151,10 +152,23 @@ describe('category — page N\'s own head (S)', () => {
     expect(head.alternates).toEqual({ canonical: '/pl/c/wiertarki?page=3' });
   });
 
-  it('no description of its own: page N carries page 1\'s — the layout\'s — with its suffix', async () => {
-    expect(await categoryHead({})).not.toHaveProperty('description');
-    const head = await categoryHead({ page: '3' });
-    expect(head.description).toBe('Platforma handlowa B2B obsługująca zapytania ofertowe i bezpośrednie zakupy klientów biznesowych. – strona 3');
+  // Issue #2955 — never the layout's sentence about the shop, with or without the suffix.
+  it.each(['pl-PL', 'en-US'])('no description override: no description on page 1 or 2, on the sharing card either (%s)', async (locale) => {
+    server.locale = locale;
+    for (const search of [{}, { page: '2' }]) {
+      expect(await resolvedDescriptions(await categoryHead(search), locale)).toEqual(NO_DESCRIPTION);
+    }
+    seo.overrides = { title: null, description: null, ogTitle: 'Karta', ogDescription: null, ogImageUrl: null } as StorefrontSeoMeta;
+    for (const search of [{}, { page: '2' }]) {
+      expect(await resolvedDescriptions(await categoryHead(search), locale)).toEqual(NO_DESCRIPTION);
+    }
+  });
+
+  it.each([['pl-PL', 'strona'], ['en-US', 'page']])('a description override is served on page 1, and with its suffix on page 2 (%s)', async (locale, word) => {
+    server.locale = locale;
+    seo.overrides = { title: null, description: 'Opis', ogTitle: null, ogDescription: null, ogImageUrl: null } as StorefrontSeoMeta;
+    expect((await resolvedDescriptions(await categoryHead({}), locale)).description).toBe('Opis');
+    expect((await resolvedDescriptions(await categoryHead({ page: '2' }), locale)).description).toBe(`Opis – ${word} 2`);
   });
 
   it('in English the suffix is " – page N"', async () => {
