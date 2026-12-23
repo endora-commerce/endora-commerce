@@ -227,7 +227,8 @@ export function makeImportSeoMetaOverridesCommand(input: ImportSeoMetaOverridesI
       em.persist(
         em.create(SeoMetaImport, {
           id: input.importId,
-          fileName: input.fileName === null ? null : input.fileName.slice(0, 255),
+          // By code point, as the column and the request schema count: a UTF-16 cut can split a pair.
+          fileName: input.fileName === null ? null : [...input.fileName].slice(0, 255).join(''),
           actorAdminUserId: actor.actorAdminUserId,
           counts: outcomes,
           createdAt: await databaseTime(em),

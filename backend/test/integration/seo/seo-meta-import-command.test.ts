@@ -152,4 +152,12 @@ describe('seo_meta_override.import', () => {
     expect(rows[0]).toMatchObject({ revertible: false, items: 0 });
     expect(rows.slice(1).every((r) => r.revertible && r.items === 1)).toBe(true);
   });
+
+  it('keeps 255 characters of a file name, as the request counts them, and never half a character', async () => {
+    const [first, second] = (await f.categories(2)) as [string, string];
+    await f.import([f.row(first, { title: set('New') })], { fileName: '😀'.repeat(255) });
+    await f.import([f.row(second, { title: set('New') })], { fileName: 'a'.repeat(254) + '😀b' });
+    const names = await f.sql<{ file_name: string }>(`select file_name from seo_meta_imports order by created_at`);
+    expect(names.map((row) => row.file_name)).toEqual(['😀'.repeat(255), 'a'.repeat(254) + '😀']);
+  });
 });
