@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { GROWTH, LINEAR_BOUND, growthRatio } from './linear-time.cases.js';
 import {
   CRAWLER_TEXT_MAX_BYTES,
@@ -13,7 +13,16 @@ import {
   storefrontCrawlerFilesSchema,
   storefrontRobotsPolicyResponseSchema,
   storefrontRobotsPolicySchema,
+  SEO_DESCRIPTION_DISPLAY_LENGTH,
+  SEO_PRODUCT_FILE_COLUMNS,
+  SEO_TITLE_DISPLAY_LENGTH,
+  type SeoCellCheckAnswer,
+  type SeoColumnFamily,
+  type SeoFileColumn,
+  type SeoProductCellCheck,
+  type SeoProductMetaWritePort,
 } from './seo.js';
+import { PRODUCT_FIELD_SCOPE_SETS, type FieldScopeSpec } from './product-scope-model.js';
 
 /**
  * `specs/144-seo-search-engine-robots/contracts/crawler-policy.md` §1 — what
@@ -627,5 +636,67 @@ describe('chunkSeoMetaChangedTargets', () => {
   it('drops a repeated target, and answers no chunk for none', () => {
     expect(chunkSeoMetaChangedTargets([target(1), { ...target(1) }, target(2)])).toEqual([[target(1), target(2)]]);
     expect(chunkSeoMetaChangedTargets([])).toEqual([]);
+  });
+});
+
+/**
+ * Spec 216 (FR-060; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.1, §11.3,
+ * `contracts/products-csv-seo.md` §1a) — the products file's SEO columns are one table of data, and
+ * the per-cell check of `seo`'s write port is a method of its own.
+ */
+describe('SEO_PRODUCT_FILE_COLUMNS (spec 216, FR-060)', () => {
+  it('holds exactly the five columns of products-csv-seo.md §1a, by position', () => {
+    expect(SEO_PRODUCT_FILE_COLUMNS).toEqual([
+      { field: 'title', column: 'seo:title', position: 1, nullCell: 'empty_value', displayLength: SEO_TITLE_DISPLAY_LENGTH },
+      { field: 'description', column: 'seo:description', position: 2, nullCell: 'empty_value', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
+      { field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' },
+      { field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' },
+      { field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' },
+    ]);
+    expect(SEO_TITLE_DISPLAY_LENGTH).toBe(60);
+    expect(SEO_DESCRIPTION_DISPLAY_LENGTH).toBe(160);
+  });
+
+  it('spells each column as its family, seo:<field>', () => {
+    for (const row of SEO_PRODUCT_FILE_COLUMNS) expect(row.column).toBe(`seo:${row.field}`);
+  });
+
+  it('accepts NULL exactly where the field scope set of the family takes an empty override', () => {
+    const sets: Record<string, FieldScopeSpec> = PRODUCT_FIELD_SCOPE_SETS;
+    for (const row of SEO_PRODUCT_FILE_COLUMNS) {
+      expect(sets[row.column], row.column).toBeDefined();
+      expect(row.nullCell === 'empty_value', row.column).toBe(sets[row.column]!.emptyable);
+    }
+  });
+
+  it('is typed as rows, not as a literal tuple, so a row added later changes no type', () => {
+    expectTypeOf(SEO_PRODUCT_FILE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
+    expectTypeOf<(typeof SEO_PRODUCT_FILE_COLUMNS)[number]['field']>().toEqualTypeOf<string>();
+    const later: SeoFileColumn = { field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' };
+    expect([...SEO_PRODUCT_FILE_COLUMNS, later]).toHaveLength(6);
+  });
+
+  it('SeoColumnFamily is open: any seo:<x> is one, a bare field is not', () => {
+    const family: SeoColumnFamily = 'seo:anything';
+    expect(family).toBe('seo:anything');
+    // @ts-expect-error — a family carries the seo: prefix.
+    const bare: SeoColumnFamily = 'title';
+    expect(bare).toBe('title');
+  });
+});
+
+describe('SeoProductMetaWritePort.checkCells (spec 216, ports.md §11.3)', () => {
+  it('takes product cells and answers one outcome per cell, its refusal code a plain string', async () => {
+    const cell: SeoProductCellCheck = { productId: 'p', scope: { level: 'global' }, field: 'robots', op: { op: 'set', value: 'x' } };
+    const answers: SeoCellCheckAnswer[] = [{ ok: true, op: { op: 'set', value: 'x' } }, { ok: false, code: 'a_code_spec_220_adds' }];
+    const port = {
+      readWithin: async () => ({}),
+      applyWithin: async () => ({ before: {}, after: {} }),
+      checkCells: async (input: { cells: readonly SeoProductCellCheck[] }) => answers.slice(0, input.cells.length),
+    } satisfies SeoProductMetaWritePort;
+    expectTypeOf<Parameters<SeoProductMetaWritePort['checkCells']>[0]>().toEqualTypeOf<{ cells: readonly SeoProductCellCheck[] }>();
+    expectTypeOf<ReturnType<SeoProductMetaWritePort['checkCells']>>().toEqualTypeOf<Promise<SeoCellCheckAnswer[]>>();
+    expectTypeOf<Extract<SeoCellCheckAnswer, { ok: false }>['code']>().toEqualTypeOf<string>();
+    expect(await port.checkCells({ cells: [cell, cell] })).toEqual(answers);
   });
 });

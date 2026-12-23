@@ -1,6 +1,6 @@
 # Research: Bulk import and export of SEO metadata
 
-Measured against `origin/master` `f3825832ea`; revised after review of PR #2685 against `fab0206ecc`. Sibling specs read from `origin/feat/213-url-redirects`,
+Measured against `origin/master` `f3825832ea`; revised after review of PR #2685 against `fab0206ecc`; amended 2026-12-23 (R-14 – R-17, requirements from spec 220) against `c3a2e4081c` and `origin/integration/220-page-robots-canonical` `18558baceb`. Sibling specs read from `origin/feat/213-url-redirects`,
 `origin/feat/214-category-url-keys` (PR #2679) and `origin/feat/215-product-reviews` (PR #2677).
 Each decision is stated as decision → rationale → alternatives rejected.
 
@@ -25,6 +25,17 @@ nullable value columns — `title` (160), `description` (400), `og_title` (160),
 
 **Decision**: "SEO metadata" in this feature is the five columns. Robots and canonical are out of
 scope (ruling OQ-3).
+
+*(2026-12-23, requirements from spec 220)* — the finding is true of `c3a2e4081c`, 216's base, and
+stops being true when spec 220's PR-1 reaches `master`: its migration `seo_page_directives`
+(`packages/modules/seo/src/migrations/20261222T185627_seo_page_directives.ts` on
+`integration/220-page-robots-canonical`) adds `robots`, `canonical_kind`, `canonical_entity_type`,
+`canonical_entity_id` and `canonical_path` to **the same** `seo_meta_overrides` row, and widens
+`seoMetaOverrideAuditState` with `robots` and `canonical` (the canonical as its one-string cell). So
+the premise of the nine requirements holds — the directives are on the row 216 imports — but only
+once 220's PR-1 is merged, which may come before or after 216's PRs. 216 is therefore designed
+against seo's **own** whole-row functions rather than against a list of columns (R-16), and its
+tests prove the whole-row rules on 216's base with a reduced column table (R-14).
 
 ## R-2 — Two latent gaps found while reading (ruling OQ-1)
 
@@ -240,6 +251,12 @@ safety gain (the override is inert until activation).
   case-insensitively (several ⇒ `ambiguous_language`), else a new override spelt as the first
   channel offering the language spells it. Duplicates are detected on the resolved override.
 - No robots values and no canonical guard: neither is stored (R-1, ruling OQ-3; feature issue #2689).
+  *(2026-12-23, requirements from spec 220)*: 216 defines none; spec 220's PR-6 supplies both as
+  checks of its two columns through the seam of R-15.
+- *(2026-12-23, requirements from spec 220)* Refusal codes name the reason in both files: the
+  products file reports `too_long` / `unsafe_url` / `inherit_at_global` as `seo`'s write port already
+  calls them (`validateMeta` in `packages/modules/seo/src/backend/services/product-meta-write.ts`),
+  instead of the generic `invalid` the first draft took from the save's schema (R-15).
 
 **Alternatives rejected**: *refuse > 60 / > 160* — the issue says warn, and the editor stores up to
 160 / 400; *refuse control characters* — the editor accepts them; the two doors must agree; *the
@@ -341,9 +358,15 @@ an operator deliberately asked to write.
   lifecycle pub/sub pattern). The sheet's import and revert Commands use the **same** signal for
   every changed (`entityType`, `entityId`) pair, once per Command, in batches of ≤ 1 000 — designed
   and tested in PR-3, after the gate has made #2688's mechanism known. No new mechanism.
-- **Sitemap / search**: the sheet has no effect on either (the sitemap lists addresses, not meta;
-  search indexes no SEO field). Product SEO events are skipped by search (R-6) and already ignored by
-  `seo`'s sitemap subscriber (`marksSitemapStale`).
+- **Search**: the sheet has no effect on search (search indexes no SEO field). Product SEO events are
+  skipped by search (R-6).
+- **Sitemap** *(2026-12-23, requirements from spec 220; the first draft's "no sitemap effect" is
+  withdrawn)*: a sheet row that changes a robots directive or canonical override changes what the
+  sitemap lists, so it is announced with `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`, whose subscriber marks
+  the parts (R-17). Rows that change only the five values have no sitemap effect. Products: OQ-7
+  (spec.md § *Rulings*) is ruled B (2026-12-23) — product events name `seo:<field>` beside `seo`, so
+  spec 220's directive handler can narrow to `seo:robots` / `seo:canonical`; `seo`'s
+  `marksSitemapStale` ignores both.
 - **Settings**: none. Limits and the undo depth are constants in contracts; no secret.
 - **Permissions**: none new. Products file: `catalog:read` / `catalog:write` as today; a narrowed
   administrator (spec 202, `refusedToNarrowedProductScopes`) keeps getting `403` on it. SEO sheet:
@@ -370,3 +393,160 @@ an operator deliberately asked to write.
 | Undo | whole import, conflicts | — | none | sheet: whole import, conflicts, items table; products: none |
 | Off | entity withdrawn | — | entity withdrawn | sheet withdrawn; SEO columns ignored without opt-in, refused with it, not exported |
 | Docs | Magento-free | — | Magento 2 mapping | Magento 2 mapping (category by `id` or `store_id = 0` `url_key`) |
+
+## R-14 — One column table per file; return types open to later columns *(2026-12-23, requirements from spec 220)*
+
+**Decision**:
+- Each file's SEO value columns are **data**, one table per file, published in
+  `packages/contracts/src/seo.ts`: `SEO_PRODUCT_FILE_COLUMNS` (products file) and
+  `SEO_META_SHEET_VALUE_COLUMNS` (the sheet), both typed `readonly SeoFileColumn[]` — never `as const`,
+  so a row added later changes a value and no published type. A row holds the column's `field` (the
+  key of the value in `seoMetaOverrideAuditState`), its spelling in the file, its position, its `NULL`
+  rule and its display-length warning (`contracts/ports.md` §11). The functions of a column — its
+  **reader** and its **check** — are `seo`'s, in a binding keyed by the same `field`
+  (`packages/modules/seo/src/backend/services/seo-file-columns.ts`, new). The full tables, with 216's
+  rows filled in and spec 220's rows marked as PR-6's, are in `contracts/products-csv-seo.md` §1a and
+  `contracts/seo-meta-sheet.md` §2a.
+- Every consumer derives from the table instead of naming the five fields: the products grammar's
+  `seo:` families, the cell counts, the warnings, the opt-in drop and the off-state refusal
+  (`import_export`); the SEO branch of `catalog`'s import planner and the export's SEO columns
+  (`catalog`); the sheet's header, adapter and import service (`import_export`, `seo`). Spec 220's
+  PR-6 therefore adds two rows to each table and two bindings to `seo`, and touches no consumer —
+  but it **must** widen `seo`'s own product write port (`readWithin` / `applyWithin` in
+  `product-meta-write.ts`, and `SEO_PRODUCT_ROW_VALUE_PROPERTIES`) to store the two values: since the
+  review of #2959 both throw on a field outside the five, so a binding added without that fails the
+  import call loudly rather than being reported and audited as written with nothing stored.
+- The new published types are open to later columns:
+  - `SeoProductOverrideRow.values: Readonly<Record<string, SeoProductMetaOwnValue>>` (was
+    `Partial<Record<SeoProductMetaField, …>>`), keyed by `field`;
+  - `SeoMetaExportRow.values: Readonly<Record<string, string | null>>` (was five named members);
+  - `SeoMetaSheetRow.cells: Readonly<Record<string, SeoSheetCellOp>>` (was five optional members);
+  - `ScopedValuesExport.globalColumns?: Array<{ field: SeoColumnFamily }>` (was `FieldPath`), with
+    `SeoColumnFamily` = `` `seo:${string}` ``;
+  - **`ScopedValuesExport.seoScopedColumns?`** — new optional member holding **every** Channel and
+    Channel × language SEO column (216's five and 220's two), same element shape as `columns` but with
+    `field: SeoColumnFamily`. SEO columns never enter `columns`, whose `field: FieldPath` stays as it is;
+  - `ProductImportCell.field: FieldPath | SeoColumnFamily` — a parameter type (write direction), so
+    widening it is compatible; without it PR-6's `seo:robots` cells could not reach `importProducts`.
+
+**Rationale**: `FieldPath` is read in the answers of `catalogBulkImportPort.exportScopedValues` and
+`catalogProductCommandPort.applyScopedValues`, so adding `seo:robots` to it widens a published return
+(`check:release-intent`, `contract-changed-without-deprecation`; the reason spec 220's PR-1 left it
+alone — see the doc block of `FieldPath` on `integration/220-page-robots-canonical`). A type 216 ships
+closed to five fields would put PR-6 in the same position. A template-literal family is not a closed
+set under D-302 (`specs/conventions/contract-surface.md` § *Closed sets*), and a `Record<string, …>`
+gains keys without a type change. Keeping the functions in `seo` keeps the checks with the owner of
+the values (Principle I) while the data a consumer needs is a contract (Principle II).
+**Alternatives rejected**: *widen `FieldPath`* — refused by the instrument (requirement 3);
+*SEO scoped columns in `columns` and only PR-6's two in a new member* — two code paths for one family,
+and PR-6 would have to route its columns; *a column table owned only by `seo` and served through a
+port method* — `import_export` validates headers before any port call and with `seo` off, so it needs
+the table without a running `seo`; *mark the tables' element union `@extensible`* — there is no closed
+set to mark when the types are open from the first release; *one table for both files* — the files
+differ in spelling, `NULL` rule and scopes, and the requirement asks for one per file.
+
+## R-15 — Per-cell checks before the save, stored-data lookups in batches *(2026-12-23, requirements from spec 220)*
+
+**Decision**:
+- One check function per column, `SeoColumnCheck` (`contracts/ports.md` §11.2): `needs(cell)` names
+  the pages whose existence the cell's check needs (pure; 216's five columns need none), and
+  `check(cell, facts)` judges one cell, pure over the batch's facts, and answers
+  `{ ok: true, op }` (the op normalised — what is written and what the unchanged compare uses) or
+  `{ ok: false, code }`. It never throws for a bad value.
+- One runner, `checkSeoCells(bindings, cells, lookup)`: collects every cell's `needs`, groups them by
+  page type, calls `SeoPageExistenceLookup(entityType, ids)` **once per page type**, then runs one check
+  per cell. The lookup is wired in `seo`'s composition over the owners' read ports' `findByIds`
+  (`catalogProductReadPort`, `catalogCategoryReadPort`, `cmsPageReadPort`).
+- **Sheet**: `seo`'s import service runs the runner per batch of 1 000 rows (the batch it already
+  resolves keys in).
+- **Products file**: `seoProductMetaWritePort` gains `checkCells(input)` (additive method). `catalog`'s
+  `importProducts` calls it **once per call** for every SEO cell of the call's rows, before any row's
+  Command and on the dry run alike; a refused cell becomes a field error with the check's code and is
+  left out of the row's cells, and the accepted cells carry the normalised op. The products adapter
+  hands rows to `importProducts` in calls of at most 1 000 rows instead of one row per call — each row
+  keeps its own Command and transaction (the port's doc block already says so), so per-product
+  atomicity is unchanged; only the batching of reads changes.
+- The SEO cells' refusals travel in `catalog`'s internal import result, not in
+  `ProductScopedWriteResult.refused`, whose `code` is the closed set `ProductScopedWriteRefusalCode`
+  read by `applyScopedValues` callers; `BulkImportReport.fieldErrors[].code` is already `string`.
+- `applyWithin` keeps its own checks as the defence: a value that passes the check but fails at the
+  write (a canonical target deleted in between) refuses that product's Command — a row error, as any
+  other write-time refusal (FR-061).
+
+**Rationale**: the save validates a whole body and refuses it on the first bad value (220's
+`applyWithin` throws `422` for the call); an import must refuse cells, not rows. A pure check over
+pre-fetched facts makes "one lookup per page type per batch" structural rather than a discipline, and
+lets the dry run and the run share the same answers. Batching `importProducts` calls is what gives
+`catalog` a batch to look up for; per-row calls would make the requirement unmeetable without a cache.
+**Alternatives rejected**: *call `applyWithin` per cell* — one Command write per cell and still one
+lookup per cell; *check in the products adapter through a `seo` port* — a second `seo` edge on
+`import_export`, and `catalog`'s writer would still need the same check as its defence; *a per-row
+`checkCells` call* — 30 000 rows × 3 page types = 90 000 lookups for SC-001; *a cache of existence
+answers in `seo`* — stale across a long import and unbounded; *throwing from `check`* — would make one
+bad cell abort the batch.
+
+## R-16 — The whole override row: removal, audit, undo, round trip *(2026-12-23, requirements from spec 220)*
+
+**Decision**: every whole-row rule of 216 goes through three functions owned by `seo` beside
+`seoMetaOverrideAuditState` in `packages/modules/seo/src/backend/commands/seo-meta-override.commands.ts`
+(`data-model.md` §8):
+- `seoMetaOverrideHoldsNothing(state)` — every key of the state other than the four address keys is
+  `null`. It is written over the projection, not over a list of columns, so spec 220's widening of
+  `seoMetaOverrideAuditState` (`robots`, `canonical`) is covered the moment it merges, in either order.
+- `changedSeoMetaKeys(before, after)` — the value keys whose values differ; an absent key reads as
+  `null`, so an item recorded before a column existed does not differ from a row that holds nothing in
+  it.
+- `applySeoMetaOverrideState(row, state)` — the inverse of the projection: writes every value key of a
+  state onto an entity row (spec 220's PR-1 owns the `canonical` key's mapping onto its four columns,
+  `applyCanonical`). Used by the sheet import to write a row and by the undo to restore one.
+
+The sheet import loads whole entity rows, computes `after` = `before` with the checked cells applied,
+and decides by the states: `after` equal to `before` ⇒ `unchanged` (never removed, even if it holds
+nothing); changed and `seoMetaOverrideHoldsNothing(after)` ⇒ `removed`; otherwise created or updated,
+writing only through `applySeoMetaOverrideState`, so a column the row did not name keeps its value. The
+items' `before` / `after` are the projection as returned, address included (FR-065). The products file
+needs no new rule: `seo`'s write port decides product-row removal over the whole row
+(`planSeoProductRowWrite`), and its exports list every stored row (FR-064).
+
+A guard test enumerates the value properties of `SeoMetaOverride` from the ORM metadata and fails when
+one is not represented in both the projection and its inverse — so whichever of 216 and 220 merges
+second cannot silently drop a directive on import or undo.
+
+**Rationale**: the requirement's premise is "a row can hold only robots or canonical". On 216's base no
+such column exists, and 220's PR-1 is not yet on `master`; a rule written over the five fields would be
+wrong the day 220 lands. Deriving from the projection that 220 already widened makes 216 correct in
+both merge orders; the guard test turns the one remaining manual step (the inverse) into a red test.
+**Alternatives rejected**: *a list of value columns in 216* — goes stale on 220's merge; *wait for 220's
+PR-1 before PR-3* — couples a release-gated PR to a second feature for no gain; *store only the five
+fields in the items and let undo leave the rest* — an undo would then leave a directive the import
+removed together with its row; *treat a key missing from an old item as "leave the column alone"* — a
+column set after the import would be kept by an undo that restores a row the import created, which
+`applyUndo`'s conflict check already reports as changed since; reading absence as `null` is the
+consistent rule.
+
+**Testing on 216's base**: with no directive column to hold, the whole-row tests inject a **reduced
+column table** (the sheet without `ogImageUrl`, the products table likewise), so a stored `ogImageUrl`
+plays the part of "a value the file has no column for". The same code paths then carry robots and
+canonical once 220 is on the base; the real-column cases are a conditional task of PR-3 (T124) or,
+if 220 lands later, part of spec 220's T070.
+
+## R-17 — Which rows changed directives: the change list and its announcers *(2026-12-23, requirements from spec 220)*
+
+**Decision**: the sheet's import Command and its revert Command collect, for every override they
+create, update, remove or restore, a `SeoMetaRowChange` — the override id, its address, the whole
+`before` and `after` states and `changedKeys` (R-16). After their writes, inside `run`, they hand the
+list to every **announcer** composed into them (`SeoMetaRowChangeAnnouncer[]`, `contracts/ports.md`
+§7). An announcer emits on the event bus, which buffers in the Command's scope and dispatches on commit
+only, as spec 220's `AnnounceSeoPageDirectives` already does. 216 composes one announcer: the pages
+changed, through `SEO_META_CHANGED_EVENT` (the editor's signal, issue #2688), in events of at most
+`SEO_META_CHANGED_MAX_TARGETS`. Spec 220's PR-6 appends a second one, in `seo`'s composition: the
+changes whose `changedKeys` include `robots` or `canonical`, the pages naming them found in one
+reverse-lookup query per page type per batch, announced with `SEO_PAGE_DIRECTIVES_CHANGED_EVENT` in
+events of at most `SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS`.
+**Rationale**: "which pages changed" cannot say whether a directive moved; the Commands already hold
+both states, so the list costs nothing and lets each signal pick its rows. A list of announcers keeps
+220's event out of 216's code while 216 is built on a base where it does not exist.
+**Alternatives rejected**: *announce every changed page as a directive change* — the sitemap work of
+OQ-7 for the sheet; *a `directives_changed` column on the items* — derivable from the states, and
+undo needs the states anyway; *one announcer hard-wired in the Command* — PR-6 would edit 216's
+Command; *the Command's single `event`* — one event per Command cannot carry more than one batch.

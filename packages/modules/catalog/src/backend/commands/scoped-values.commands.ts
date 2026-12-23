@@ -20,7 +20,6 @@ import {
   type ProductScopedValuesHookScope,
   type ScopedWriteOp,
   type SeoProductMetaField,
-  type SeoProductMetaOwnValue,
   type SeoProductMetaWritePort,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
@@ -33,9 +32,7 @@ import { toChannelRecord, toLanguageRecord } from '../services/product-scopes.se
 import type { ScopeCompletenessGate } from '../services/scope-completeness.js';
 import {
   auditStates,
-  boundedAuditCell,
   bumpScopeVersion,
-  SCOPE_KEY,
   isRemovalOnly,
   opValue,
   ownValues,
@@ -46,6 +43,7 @@ import {
   type WriteProbe,
 } from '../services/scoped-values-save.service.js';
 import { cellChanges } from '../services/scoped-values-import.js';
+import { addSeoAudit, seoChangedFields } from '../services/product-seo-cells.js';
 import { productOutbox, scopedValuesHookScope } from './product-hook-data.js';
 import { assertGlobalOnlyFields, useTargetAttributeSet } from '../services/scoped-values-global-only.js';
 import type { LinkableAssetReader } from '../services/linkable-asset.js';
@@ -193,8 +191,22 @@ export function scopedValuesSaveCommand(
           : [];
 
       const audit = auditStates(plan, before);
-      const changedFields = seoFields.length > 0 ? [...new Set([...plan.changedFields, 'seo'])] : plan.changedFields;
-      if (seoFields.length > 0) addSeoAudit(audit, scope, seoBefore, seoChanges, changedFields);
+      // Spec 216 (OQ-7, ruled B on 2026-12-23) — `seo` and `seo:<field>` for each SEO field saved.
+      const changedFields = seoFields.length > 0 ? [...new Set([...plan.changedFields, ...seoChangedFields(seoFields)])] : plan.changedFields;
+      if (seoFields.length > 0) {
+        // Step 9 — the SEO cells, keyed `seo:<field>@<scope>`, and the re-applicable `changes.seo` body.
+        addSeoAudit(
+          { before: audit.before['cells'] as Record<string, unknown>, after: audit.after['cells'] as Record<string, unknown> },
+          scope,
+          seoBefore,
+          seoChanges,
+          {
+            before: ((audit.before['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>,
+            after: ((audit.after['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>,
+          },
+        );
+        audit.after['changedFields'] = changedFields;
+      }
       if (urlKeySideEffects) {
         audit.before['urlKey'] = urlKeySideEffects.before;
         audit.after['urlKey'] = urlKeySideEffects.after;
@@ -238,33 +250,6 @@ function seoPort(deps: ScopedValuesCommandDeps): Pick<SeoProductMetaWritePort<En
     throw new HttpError(503, ERROR_CODES.MODULE_DISABLED, 'SEO is not available, so SEO fields cannot be saved.');
   }
   return deps.seoWrite();
-}
-
-/** Step 9 — the SEO cells in the audit entry, keyed `seo:<field>@<scope>`, and in the re-applicable body. */
-function addSeoAudit(
-  audit: { before: Record<string, unknown>; after: Record<string, unknown> },
-  scope: ScopeRef,
-  before: Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>>,
-  changes: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>>,
-  changedFields: string[],
-): void {
-  const key = SCOPE_KEY(scope);
-  const beforeCells = audit.before['cells'] as Record<string, unknown>;
-  const afterCells = audit.after['cells'] as Record<string, unknown>;
-  const beforeBody = ((audit.before['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>;
-  const afterBody = ((audit.after['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>;
-  for (const [field, op] of Object.entries(changes) as Array<[SeoProductMetaField, ScopedWriteOp<string>]>) {
-    const was = before[field];
-    const wasBody = !was || 'inherited' in was ? { inherit: true } : typeof was.own === 'string' ? was.own : null;
-    const nowBody = op.op === 'set' ? op.value : op.op === 'empty' ? null : { inherit: true };
-    const display = (value: unknown) =>
-      value === null ? { empty: true } : typeof value === 'object' ? { inherited: true } : boundedAuditCell(value);
-    beforeCells[`seo:${field}@${key}`] = display(wasBody);
-    afterCells[`seo:${field}@${key}`] = display(nowBody);
-    beforeBody[field] = boundedAuditCell(wasBody);
-    afterBody[field] = boundedAuditCell(nowBody);
-  }
-  audit.after['changedFields'] = changedFields;
 }
 
 /** Step 3a (R21) — every organisation id an audience cell names exists; else `invalid`, nothing written. */

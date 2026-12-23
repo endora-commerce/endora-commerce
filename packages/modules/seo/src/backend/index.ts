@@ -40,6 +40,8 @@ import { SitemapCache } from './entities/sitemap-cache.entity.js';
 import { marksSitemapStale } from './services/sitemap-staleness.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
+import type { SeoPageExistenceLookup } from './services/seo-file-columns.js';
+import { seoPageExistenceLookup } from './services/seo-page-existence.js';
 import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
 
 /**
@@ -210,7 +212,15 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<SeoProductMetaWritePort<EntityManager>>(
     'seoProductMetaWritePort',
-    ctx.asFunction((): SeoProductMetaWritePort<EntityManager> => createSeoProductMetaWritePort()).singleton(),
+    ctx
+      .asFunction(
+        (): SeoProductMetaWritePort<EntityManager> =>
+          // Spec 216 (FR-062, `contracts/ports.md` §11.2) — `checkCells`' stored-data lookup: which
+          // pages exist, one owner read per page type per batch. None of 216's columns asks it; a
+          // later column's check (spec 220's canonical target) does, through its binding's `needs`.
+          createSeoProductMetaWritePort({ lookup: pageExistenceLookup(ctx) }),
+      )
+      .singleton(),
   );
 
   /**
@@ -303,6 +313,21 @@ export function registerModule(ctx: ModuleContext): void {
       'settingWriteValidatorRegistry',
     );
     validators.register(createCrawlerTextValidator());
+  });
+}
+
+/**
+ * Spec 216 (FR-062) — the SEO import files' page-existence lookup over the owners' read ports, each
+ * resolved per call. A switched-off owner is probed first and answers "none exists" rather than
+ * reaching its port's 503, and every read names at most 1 000 ids (`seo-page-existence.ts`). Live
+ * rows only: a deleted product or category is not a page an override may name.
+ */
+function pageExistenceLookup(ctx: ModuleContext): SeoPageExistenceLookup {
+  return seoPageExistenceLookup({
+    isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+    products: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+    categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+    pages: lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
   });
 }
 

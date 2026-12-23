@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, ogImageUrlSchema } from '@endora-commerce/contracts';
+import { ERROR_CODES } from '@endora-commerce/contracts';
 import type {
   ScopeRef,
   ScopedWriteOp,
@@ -9,6 +9,13 @@ import type {
   SeoProductMetaWritePort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { seoMetaValueRefusal } from './seo-meta-value-rules.js';
+import {
+  SEO_COLUMN_BINDINGS,
+  checkSeoCells,
+  type SeoColumnBinding,
+  type SeoPageExistenceLookup,
+} from './seo-file-columns.js';
 
 /**
  * `seoProductMetaWritePort` (feature 174, FR-091; `specs/174-product-editor-scope-switcher/contracts/seo-ports.md`
@@ -31,6 +38,14 @@ import { HttpError } from '@endora-commerce/platform/http';
 
 const FIELDS: readonly SeoProductMetaField[] = ['title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl'];
 
+/**
+ * Spec 216 (FR-063) — the value properties of a `SeoMetaOverride` row this write rule reads: a row
+ * whose every one of them is `NULL` holds nothing and is deleted. `product-meta-write.test.ts` holds
+ * the list to the entity, so a value property added to the row (spec 220's) cannot be left out of
+ * the decision and deleted with a row that still holds it.
+ */
+export const SEO_PRODUCT_ROW_VALUE_PROPERTIES: readonly string[] = FIELDS;
+
 const COLUMN: Readonly<Record<SeoProductMetaField, string>> = {
   title: 'title',
   description: 'description',
@@ -39,24 +54,24 @@ const COLUMN: Readonly<Record<SeoProductMetaField, string>> = {
   ogImageUrl: 'og_image_url',
 };
 
-const MAX_LENGTH: Readonly<Record<SeoProductMetaField, number>> = {
-  title: 160,
-  description: 400,
-  ogTitle: 160,
-  ogDescription: 400,
-  ogImageUrl: 2048,
-};
+type Row = Record<string, string | null> & { id: string };
 
 /**
- * An `og:image` URL: `http(s)` with no credentials, or a site-relative path (R21). Checked at write
- * time only — by this port and by the legacy PUT (`ogImageUrlSchema`) — so no unsafe value is ever
- * stored; the render path does not re-check it.
+ * Throws on a field outside the five this port stores (review of #2959). It is a programming error,
+ * never a cell refusal: a column bound in `SEO_COLUMN_BINDINGS` without widening this port would
+ * otherwise read as inherited and be dropped on write — reported and audited as written, with
+ * nothing stored.
  */
-export function isSafeOgImageUrl(value: string): boolean {
-  return ogImageUrlSchema.safeParse(value).success && !/^https?:\/\/[^/?#]*@/i.test(value);
+function assertKnownFields(method: 'readWithin' | 'applyWithin', fields: Iterable<string>): void {
+  for (const field of fields) {
+    if (!(FIELDS as readonly string[]).includes(field)) {
+      throw new Error(
+        `seoProductMetaWritePort.${method}: unknown SEO field "${field}"; this port stores ${FIELDS.join(', ')}. ` +
+          'Widen readWithin / applyWithin (and SEO_PRODUCT_ROW_VALUE_PROPERTIES) before binding a column to it.',
+      );
+    }
+  }
 }
-
-type Row = Record<string, string | null> & { id: string };
 
 function refuse(field: SeoProductMetaField, reason: string): HttpError {
   return new HttpError(422, ERROR_CODES.SCOPED_VALUE_INVALID, `The SEO value of "${field}" is not valid: ${reason}.`, {
@@ -89,19 +104,47 @@ function ownOf(value: string | null | undefined): SeoProductMetaOwnValue {
 }
 
 function validate(field: SeoProductMetaField, op: ScopedWriteOp<string>, scope: ScopeRef): void {
-  if (op.op === 'inherit') {
-    if (scope.level === 'global') throw refuse(field, 'inherit_at_global');
-    return;
-  }
-  if (op.op === 'empty') return;
-  if (typeof op.value !== 'string' || op.value === '') throw refuse(field, 'invalid');
-  if (op.value.length > MAX_LENGTH[field]) throw refuse(field, 'too_long');
-  if (field === 'ogImageUrl' && !isSafeOgImageUrl(op.value)) throw refuse(field, 'unsafe_url');
+  const reason = seoMetaValueRefusal(field, op, scope.level !== 'global');
+  if (reason !== null) throw refuse(field, reason);
 }
 
-export function createSeoProductMetaWritePort(): SeoProductMetaWritePort<EntityManager> {
+/**
+ * `checkCells`' collaborators (spec 216, `contracts/ports.md` §11.2 – §11.3): the column bindings and
+ * the batched page-existence lookup, both injected so tests pass a reduced table or a test-only
+ * binding. Without a lookup, a cell whose check needs stored data fails the call (none of 216's does).
+ */
+export interface SeoProductMetaWritePortDeps {
+  bindings?: ReadonlyMap<string, SeoColumnBinding>;
+  lookup?: SeoPageExistenceLookup;
+}
+
+const NO_LOOKUP: SeoPageExistenceLookup = async (entityType) => {
+  throw new Error(`seoProductMetaWritePort: no page-existence lookup composed (asked for ${entityType})`);
+};
+
+export function createSeoProductMetaWritePort(deps: SeoProductMetaWritePortDeps = {}): SeoProductMetaWritePort<EntityManager> {
+  const bindings = deps.bindings ?? SEO_COLUMN_BINDINGS;
+  const lookup = deps.lookup ?? NO_LOOKUP;
   return {
+    /**
+     * Spec 216 — each cell through the column's check, the product as the page and the cell's
+     * product scope as the scope. No EntityManager: nothing is written, flushed or held open.
+     */
+    async checkCells({ cells }) {
+      return checkSeoCells(
+        bindings,
+        cells.map((cell) => ({
+          field: cell.field,
+          page: { entityType: 'product', entityId: cell.productId },
+          scope: { kind: 'product', ref: cell.scope },
+          op: cell.op,
+        })),
+        lookup,
+      );
+    },
+
     async readWithin(em, { productId, scope, fields }) {
+      assertKnownFields('readWithin', fields);
       const row = await rowAt(em, productId, scope);
       const out: Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>> = {};
       for (const field of fields) out[field] = ownOf(row?.[COLUMN[field]]);
@@ -109,6 +152,10 @@ export function createSeoProductMetaWritePort(): SeoProductMetaWritePort<EntityM
     },
 
     async applyWithin(em, { productId, scope, changes }) {
+      assertKnownFields(
+        'applyWithin',
+        Object.keys(changes).filter((field) => changes[field as SeoProductMetaField] !== undefined),
+      );
       const named = FIELDS.filter((field) => changes[field] !== undefined);
       for (const field of named) validate(field, changes[field]!, scope);
       const row = await rowAt(em, productId, scope);
@@ -119,6 +166,7 @@ export function createSeoProductMetaWritePort(): SeoProductMetaWritePort<EntityM
       for (const field of named) {
         const op = changes[field]!;
         before[field] = ownOf(next[field]);
+        // `validate` refused every op but these three, so `null` here is `inherit` and nothing else.
         next[field] = op.op === 'set' ? op.value : op.op === 'empty' ? '' : null;
         after[field] = ownOf(next[field]);
       }

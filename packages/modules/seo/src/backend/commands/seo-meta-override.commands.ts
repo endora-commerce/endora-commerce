@@ -44,6 +44,13 @@ export interface SeoMetaOverrideFields {
   readonly ogImageUrl?: string | null;
 }
 
+/**
+ * Spec 216 (`specs/216-seo-metadata-import-export/data-model.md` §8) — a row's whole state, as
+ * {@link seoMetaOverrideAuditState} projects it: the address keys and every value key. Typed open,
+ * so a value the projection gains later (spec 220's) is part of the state with no type change.
+ */
+export type SeoMetaOverrideState = Readonly<Record<string, unknown>>;
+
 /** The audit projection of a row: its address and its five fields. */
 export function seoMetaOverrideAuditState(row: SeoMetaOverride): Record<string, unknown> {
   return {

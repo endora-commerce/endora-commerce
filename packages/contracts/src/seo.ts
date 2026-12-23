@@ -582,6 +582,71 @@ export interface SeoProductMetaPort {
   ): Promise<Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[] }>>;
 }
 
+/**
+ * Spec 216 — the displayed length above which a title (60) or a description (160) is likely cut in a
+ * search result. A file import warns above it (`seo_display_length`) and never refuses.
+ */
+export const SEO_TITLE_DISPLAY_LENGTH = 60;
+export const SEO_DESCRIPTION_DISPLAY_LENGTH = 160;
+
+/**
+ * Spec 216 (FR-060; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.1) — one SEO value
+ * column of an import/export file. Data only: how the column's stored value is read and how an
+ * import cell is checked belong to `seo`, in its binding of the same `field`.
+ */
+export interface SeoFileColumn {
+  /** The value's key in `seo`'s audit projection of an override and in the read port's `values` maps. */
+  readonly field: string;
+  /** As the file spells it: the products file's family (`seo:title`), or the sheet's header (`title`). */
+  readonly column: string;
+  /** 1-based order among the file's SEO value columns; exports write them in this order. */
+  readonly position: number;
+  /** `NULL` in the file: the deliberately empty value, or refused `not_emptyable`. */
+  readonly nullCell: 'empty_value' | 'not_emptyable';
+  /** Above this many characters the import report warns (`seo_display_length`); never a refusal. */
+  readonly displayLength?: number;
+}
+
+/**
+ * Spec 216 (FR-060; `contracts/products-csv-seo.md` §1a) — the products file's SEO columns. Each
+ * exists at Global, Channel and Channel × language and as source-locale columns (the scope suffixes
+ * are the products grammar's). Every rule about "the SEO columns" of the products file — the header
+ * grammar, the text and formula guard, the counts, the warnings, the profile opt-in, the off state,
+ * `catalog`'s import branch and the export order — reads this table, so a column added here needs
+ * no other change. Typed as rows, never `as const`: a row added later changes a value, not a type.
+ */
+export const SEO_PRODUCT_FILE_COLUMNS: readonly SeoFileColumn[] = Object.freeze([
+  Object.freeze({ field: 'title', column: 'seo:title', position: 1, nullCell: 'empty_value', displayLength: SEO_TITLE_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'description', column: 'seo:description', position: 2, nullCell: 'empty_value', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' }),
+] satisfies SeoFileColumn[]);
+
+/**
+ * Spec 216 — a products-file SEO column family: `seo:<field>` for any row of
+ * {@link SEO_PRODUCT_FILE_COLUMNS}. Open, not a closed set: a later row is a family with no type change.
+ */
+export type SeoColumnFamily = `seo:${string}`;
+
+/** Spec 216 (`contracts/ports.md` §11.3) — one product SEO cell for {@link SeoProductMetaWritePort.checkCells}. */
+export interface SeoProductCellCheck {
+  readonly productId: string;
+  readonly scope: ScopeRef;
+  /** A `field` of {@link SEO_PRODUCT_FILE_COLUMNS} (`title`, …). */
+  readonly field: string;
+  readonly op: ScopedWriteOp<string>;
+}
+
+/**
+ * The answer for one checked cell: accepted with the op to write and compare (normalised), or refused
+ * with its reason — a code reported as text (`too_long`, `unsafe_url`, `inherit_at_global`,
+ * `not_supported`, and whatever code a later column's check answers).
+ */
+export type SeoCellCheckAnswer =
+  | { readonly ok: true; readonly op: ScopedWriteOp<string> }
+  | { readonly ok: false; readonly code: string };
+
 /** A field's own value at a scope for an audit before-state: a text, an empty override, or none. */
 export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inherited: true };
 
@@ -610,12 +675,19 @@ export interface SeoProductMetaWritePort<EM = unknown> {
    * The current own values of the named fields at `scope`, for the caller's audit before-state:
    * one entry per named field — `{ own: text }`, `{ own: { empty: true } }` for an empty override,
    * `{ inherited: true }` for no own value there; `own` is never `null`
-   * (`contracts/seo-ports.md` §2).
+   * (`contracts/seo-ports.md` §2). A field this port does not store throws a plain `Error` (a
+   * programming error, never a refusal), rather than answering `{ inherited: true }` (spec 216).
    */
   readWithin(
     em: EM,
     input: { productId: string; scope: ScopeRef; fields: SeoProductMetaField[] },
   ): Promise<Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>>>;
+  /**
+   * Applies `changes` at `scope` inside the caller's transaction and answers the own values before
+   * and after. A value it refuses throws `SCOPED_VALUE_INVALID` (422) naming `seo.<field>` and the
+   * reason; an op other than `set`, `empty` or `inherit` is `invalid`. A change to a field this port
+   * does not store throws a plain `Error` (a programming error) rather than being dropped (spec 216).
+   */
   applyWithin(
     em: EM,
     input: {
@@ -624,4 +696,18 @@ export interface SeoProductMetaWritePort<EM = unknown> {
       changes: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>>;
     },
   ): Promise<{ before: Record<string, unknown>; after: Record<string, unknown> }>;
+  /**
+   * Spec 216 (FR-061, FR-062; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.3) —
+   * checks product SEO cells before any write, each on its own: one refusal never refuses another
+   * cell. Reads only and writes nothing, on no transaction of the caller's. Stored data a check needs
+   * is looked up once per page type per call, at most 1 000 ids per read; a page whose owner module
+   * is off does not exist for a check. Answers in input order; a field it does not know is
+   * `not_supported`. {@link applyWithin} keeps its own checks as the defence.
+   *
+   * **If it throws** (a read failing, a binding's bug), the caller's whole call fails before
+   * anything is written: `catalog`'s `importProducts` calls it once, before any row's plan or
+   * Command, so no row of that call is imported, on the dry run as on the import. A refusal of one
+   * cell is an answer, never a throw.
+   */
+  checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>;
 }

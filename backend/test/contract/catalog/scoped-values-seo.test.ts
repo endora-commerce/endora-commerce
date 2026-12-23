@@ -62,7 +62,8 @@ describe('174 US10 — SEO in the scoped save (T122, T123)', () => {
     expect(rows[0]!.after_state).toMatchObject({
       cells: { [`seo:title@${key}`]: 'Wiertarka SEO', [`seo:description@${key}`]: { empty: true } },
       changes: { name: 'Wiertarka', seo: { title: 'Wiertarka SEO', description: null } },
-      changedFields: expect.arrayContaining(['name', 'seo']),
+      // Spec 216, OQ-7 ruled B (2026-12-23): `seo` for every existing reader, `seo:<field>` per SEO field saved.
+      changedFields: expect.arrayContaining(['name', 'seo', 'seo:title', 'seo:description']),
     });
   });
 
