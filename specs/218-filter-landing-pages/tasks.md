@@ -231,8 +231,14 @@ lists them.
   `specs/conventions/module-i18n.md`; `i18n:hardcoded` clean.
 - [x] T037 [P] [US8] Failing then green: admin off-state test — no nav entry, no palette action, no
   settings group, routes absent while off; restored when on.
-- [ ] T038 Designer review of list and editor (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`);
-  fold findings.
+- [x] T038 Designer review of list and editor (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`);
+  fold findings. *Done (PR-3):* both blocking findings (the category and filter values linked to their
+  errors — `CategorySelect` forwards `invalid`, `ariaDescribedBy` and `ariaRequired`; no canvas for an
+  operator without `:write`, one sentence instead), Enter saving through an empty associated form
+  outside the canvases, and the should-fix and optional findings except those below. *Deferred:* saved
+  views (T032 note); category as a primary list filter (review O5); linking the holder's code in the
+  `SLUG_TAKEN` and `DUPLICATE_FILTERS` messages (O7); a read-only canvas through the zone contract,
+  which the category content page lacks too.
 - [ ] T039 PR-3 verification incl. `pnpm --filter admin run test` and the `cms` package tests.
 
 ## Phase 5: Reference storefront (PR-4) — US1, US2, US3, US8
