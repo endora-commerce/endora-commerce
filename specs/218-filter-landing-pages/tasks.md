@@ -405,6 +405,8 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
 - [ ] T075 Docs fragment in English **and** Polish (`docs/i18n/pl/` cache entry + materialised file,
   `check:docs-translations`; review S4), changeset; PR-6 verification.
 
+- [ ] T075a [US6] **With the merge of `master` that brings issue #2680** (coordinator ruling, 2026-12-23; until then the 15-minute reconcile covers it): add `sales_channels.membership_changed` to the address source's `changeEvents`, with `changedIds` answering `'*'` when the payload's entity type is `category` (a channel's category assignments can change every landing page's address there) and `[]` otherwise. It waits for #2680's `url_redirects` change (spec 213 T041c, #2983), after which an event a source names compiles only the channel it names; on this branch it compiles every channel and reds `url_redirects/compile.test.ts` (reverted in PR-6, `a6860dfa0b`). Failing test first in `address-source.test.ts` and `redirects.test.ts`: a category's assignment change on one channel moves its landing pages' addresses there and creates no automatic rule. In the same merge, flip the `it.skip` in `BT/integration/filter_landing_pages/channel-categories.test.ts` once 218 PR-5's read follows the channel rule.
+
 ## Phase 9: Import and export (PR-7) — US7
 
 - [x] T080 [P] [US7] Failing `FLP/src/backend/services/landing-page-import.test.ts`: `exportRows` (one row
