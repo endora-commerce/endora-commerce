@@ -709,7 +709,9 @@ export function buildRuleMeta(
   }
   if (entityType === 'category' && source.category) {
     const name = pickLocale(source.category.name, locale);
-    const description = `Browse ${trim(name, 80)}.`;
+    // Issue #2951 — a category has no text of its own to describe it, and a sentence made up here
+    // would be in one language. Empty is also what the storefront read answers for it (`null`).
+    const description = '';
     return {
       title: trim(name, TITLE_MAX),
       description,
