@@ -20,6 +20,7 @@ import {
   FileDown,
   FileText,
   FileUp,
+  Flag,
   FolderPlus,
   Image as ImageIcon,
   Inbox,
@@ -51,6 +52,7 @@ import {
   ShoppingCart,
   Smartphone,
   Sparkles,
+  Star,
   Store,
   Tag,
   TrendingDown,
@@ -183,6 +185,10 @@ const ICON_MAP: Record<KnownIconName, LucideIcon> = {
   // `specs/212-staff-announcements/` — `staff_announcements`' sidebar entries and
   // palette actions. No glyph on the list says "announcement".
   Megaphone,
+  // `specs/215-product-reviews/` — the same, for `product_reviews`' sidebar entries and palette
+  // actions: the moderation queue and the reported reviews.
+  Star,
+  Flag,
 };
 
 export function resolveIcon(name: string): LucideIcon {
