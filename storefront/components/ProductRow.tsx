@@ -6,6 +6,8 @@ import { formatCount } from '../lib/orderMinimum';
 import { formatMoney, grossUnitPriceFromNet } from '../lib/i18n/money';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import type { ModuleActionPresence } from '../lib/module-action-presence';
+import type { ProductRatings } from '../lib/reviews/product-reviews-read';
+import { ProductRating } from './reviews/RatingSummary';
 
 /**
  * List-view row for the catalog. Same data surface as `<ProductCard>`,
@@ -26,6 +28,8 @@ export function ProductRow(props: {
   vatRate?: number | null;
   /** Which action modules are present (issue #672): an unpriced row invites a quote only while `quote_requests` is. */
   presence: ModuleActionPresence;
+  /** The product's average rating, as a link to its reviews; nothing is shown without one. */
+  rating?: ProductRatings[string] | undefined;
 }): ReactNode {
   const { product, locale, presence } = props;
   // Issue #852 — the product's own rate for this buyer, as the catalogue read
@@ -69,6 +73,7 @@ export function ProductRow(props: {
             {product.name}
           </LocalizedLink>
         </h3>
+        {props.rating ? <ProductRating rating={props.rating} href={`/p/${product.slug}#reviews`} locale={locale} t={t} /> : null}
       </div>
       <div className="max-[920px]:col-start-2">{renderStock(product, t, locale)}</div>
       <div className="text-right max-[920px]:col-start-2 max-[920px]:text-left">

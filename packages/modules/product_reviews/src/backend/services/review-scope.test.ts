@@ -21,6 +21,7 @@ const DEFAULTS: Record<string, unknown> = {
   [CODES.LANGUAGE_DISPLAY]: 'all',
   [CODES.PAGE_SIZE]: 10,
   [CODES.LISTING_STARS]: true,
+  [CODES.VERIFICATION_STATEMENT]: {},
   [CODES.BLOCKED_TERMS]: [],
 };
 
@@ -52,7 +53,23 @@ describe('ReviewScope', () => {
       languageDisplay: 'all',
       pageSize: 10,
       listingStars: true,
+      verificationStatement: {},
     });
+  });
+
+  it('reads the operator’s statement per channel, and a stored invalid one as none (FR-090, research R-27)', async () => {
+    const warn = vi.fn();
+    const scope = new ReviewScope({
+      settings: fakeSettings({
+        [A]: { [CODES.VERIFICATION_STATEMENT]: { 'pl-PL': 'Sprawdzamy.' } },
+        [B]: { [CODES.VERIFICATION_STATEMENT]: { 'pl-PL': 7 } },
+      }),
+      channels: channels(A, B),
+      log: { warn },
+    });
+    expect((await scope.channelSettings(A)).verificationStatement).toEqual({ 'pl-PL': 'Sprawdzamy.' });
+    expect((await scope.channelSettings(B)).verificationStatement).toEqual({});
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('answers a channel that offers no reviews as not offered (FR-003)', async () => {

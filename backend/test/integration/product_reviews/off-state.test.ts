@@ -34,6 +34,7 @@ const PROBES = [
   { method: 'GET' as const, url: '/api/v1/me/product-reviews', headers: ON_RETAIL, cookies: CUSTOMER },
   { method: 'PATCH' as const, url: `/api/v1/me/product-reviews/${NOTHING}`, headers: ON_RETAIL, cookies: CUSTOMER, payload: {} },
   { method: 'DELETE' as const, url: `/api/v1/me/product-reviews/${NOTHING}`, headers: ON_RETAIL, cookies: CUSTOMER },
+  { method: 'POST' as const, url: `/api/v1/product-reviews/${NOTHING}/reports`, headers: ON_RETAIL, cookies: CUSTOMER, payload: {} },
   // contracts/admin-api.md — every admin route, as an administrator holding every code.
   { method: 'GET' as const, url: '/api/v1/admin/product-reviews', cookies: ADMIN },
   { method: 'GET' as const, url: `/api/v1/admin/product-reviews/summaries?productId=${PRODUCT}`, cookies: ADMIN },

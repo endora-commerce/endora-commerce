@@ -183,6 +183,8 @@ afterEach(() => {
 
 const ACCOUNT_LINKS = [
   { moduleId: 'returns', href: '/returns' },
+  // `specs/215-product-reviews/` — the customer's own reviews.
+  { moduleId: 'product_reviews', href: '/account/reviews' },
   { moduleId: 'quote_requests', href: '/quote-requests' },
   { moduleId: 'shopping_lists', href: '/shopping-lists' },
   { moduleId: 'quick_order', href: '/quick-order' },
@@ -299,6 +301,7 @@ describe('account navigation — the organization area (feature 170)', () => {
 describe('module pages — not found while their module is off (issue #666)', () => {
   const GATED_SEGMENTS = [
     { moduleId: 'returns', layout: () => import('../../app/(account)/returns/layout') },
+    { moduleId: 'product_reviews', layout: () => import('../../app/(account)/account/reviews/layout') },
     { moduleId: 'quote_requests', layout: () => import('../../app/(account)/quote-requests/layout') },
     { moduleId: 'shopping_lists', layout: () => import('../../app/(account)/shopping-lists/layout') },
     { moduleId: 'quick_order', layout: () => import('../../app/(account)/quick-order/layout') },
