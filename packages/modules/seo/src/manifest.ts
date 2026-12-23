@@ -42,6 +42,17 @@ export const manifest = defineModuleManifest({
         'which is right, because nothing redirects. Not `dependencies`: the two modules are ' +
         'independent switches (ruling OQ-1).',
     },
+    {
+      moduleId: 'admin_users',
+      name: 'adminUserReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The list of SEO metadata imports shows no administrator name.',
+      reason:
+        'Spec 216 (FR-030). The list of imports says who imported. The name is read by id through ' +
+        'adminUserReadPort.findByIds, once per list, deleted administrators included. Presence is ' +
+        'asked before the port is resolved (services/admin-names.ts); absent, the name is null and ' +
+        'the id stays. A call made while it is present is never caught.',
+    },
   ],
   settings: {
     moduleCode: 'seo',
@@ -120,10 +131,10 @@ export const manifest = defineModuleManifest({
   // sidebar entry's `labelKey` is module-relative (R8) and resolves in this
   // module's own namespace. Its screen's copy stays in `_i18n`'s `core`
   // scope, which is batch 4's shape and not a new one.
-  // The one refusal this module raises: a crawler text over the size limit.
-  // Its sentence is `errors.SEO_CRAWLER_TEXT_TOO_LARGE` in `i18n/{en,pl}.json`
-  // and names the limit from the raise's own `details`.
-  errorCodes: [{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }],
+  // The refusals this module raises, their sentences `errors.<code>` in `i18n/{en,pl}.json`: a
+  // crawler text over the size limit, which names the limit from the raise's own `details`, and
+  // the undo of an SEO sheet import that is already undone or too old (spec 216, FR-032).
+  errorCodes: [{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }, { code: 'SEO_META_IMPORT_NOT_REVERTIBLE' }],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   activation: { settingCode: 'seo.enabled', default: true },

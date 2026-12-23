@@ -60,6 +60,7 @@
   "crawlerPreview.llms.notice.notServedNoindex": "No llms.txt is served for this sales channel while its \"Default robots\" asks search engines not to index it. Your content is kept, and is served once indexing is allowed again.",
   "crawlerPreview.llms.notice.notServed": "The storefront serves no llms.txt for this sales channel at the moment. If \"Default robots\" was changed a moment ago, check again in a minute or two.",
   "errors.SEO_CRAWLER_TEXT_TOO_LARGE": "The text is {actualBytes} bytes long. At most {maxBytes} bytes (64 KiB) can be saved.",
+  "errors.SEO_META_IMPORT_NOT_REVERTIBLE": "This import was already undone, or it is no longer among the 20 most recent.",
   "metaScope.language": "Language",
   "metaScope.effectiveHeading": "Effective values",
   "metaScope.column.field": "Field",

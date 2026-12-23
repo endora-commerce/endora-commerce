@@ -108,6 +108,8 @@ export interface SeoMetaImportReport {
     | { kind: 'language_not_offered'; language: string; rows: number }
     | { kind: 'key_differs'; index: number }
   >;
+  /** The whole counts, when a list was cut at 1 000. */
+  truncated?: { errors: number; fieldErrors: number };
 }
 ```
 
@@ -273,6 +275,7 @@ display lengths are also each table row's `displayLength`, which reads the two c
 | `import_export` | `seoMetaOverrideCommandPort` | `degrades-without` | "The import/export centre stops offering the SEO metadata import, and refuses a products file with SEO columns when its profile allows them; every other entity is unaffected." |
 | `catalog` | `seoMetaOverrideReadPort` | `degrades-without` | "The products export carries no SEO columns." |
 | `catalog` | `seoProductMetaWritePort` (existing, `refuses-without`) | — | sentence rewritten to name the import (the manifest caps `whenAbsent` at 200 characters): "while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected" (PR-1 step A) |
+| `seo` *(2026-12-23, PR-3)* | `adminUserReadPort` | `degrades-without` (`admin_users`) | "The list of SEO metadata imports shows no administrator name." |
 
 The products file's SEO columns reach the centre through `catalog`'s export, not through
 `seoMetaOverrideReadPort`, which is why the first row names only the sheet. `seo`'s own

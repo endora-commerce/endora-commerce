@@ -112,6 +112,8 @@ describe('seo off-state (Constitution XVII)', () => {
           cookies: admin,
           payload: {},
         },
+        // The SEO metadata sheet's recent imports, and the undo of one (spec 216).
+        { url: '/api/v1/admin/seo/meta-imports', cookies: admin },
         // The storefront sitemap answers `application/xml` on every path it
         // takes, its own no-channel 503 included, so it is declared non-JSON
         // (issue #102): while on it is held to answering XML rather than any
