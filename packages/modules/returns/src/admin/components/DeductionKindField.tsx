@@ -114,11 +114,14 @@ function reasonLabelKey(kind: DeductionKind | undefined, refusedOnly: boolean): 
 
 /**
  * What the operator declared of a line, with its one allowed kind chosen
- * already: there is nothing to decide when only one kind is allowed.
+ * already: there is nothing to decide when only one kind is allowed. A kind
+ * the line no longer allows — a fee picked before the parcel was marked
+ * refused — is not kept.
  */
 export function declaredWithOnlyKind(said: DeclaredDeduction, allowed: readonly DeductionKind[]): DeclaredDeduction {
-  const only = allowed.length === 1 ? allowed[0] : undefined;
-  return said.kind || only === undefined ? said : { ...said, kind: only };
+  const { kind: saidKind, ...rest } = said;
+  const kind = saidKind !== undefined && allowed.includes(saidKind) ? saidKind : allowed.length === 1 ? allowed[0] : undefined;
+  return kind === undefined ? rest : { ...rest, kind };
 }
 
 /**

@@ -392,14 +392,27 @@ export function ReturnDetail(): ReactNode {
     setRc(detail);
     await rereadCorrectionRule();
   };
-  // Issues #2787, #2819 — whether the settlement may opt out of the correction, re-read.
+  // Issues #2787, #2819 — whether the settlement may opt out of the correction,
+  // and which deduction kinds each line allows (damages alone on a refused
+  // parcel), re-read.
   const rereadCorrectionRule = async (): Promise<void> => {
     if (!prefill) return;
     const pf = await returnsClient.settlementPrefill(id).catch(() => null);
     if (!pf) return;
+    const allowedById = new Map(pf.items.map((it) => [it.returnCaseItemId, it.allowedDeductionKinds]));
     setPrefill((current) =>
       current
-        ? { ...current, correctiveInvoiceRequired: pf.correctiveInvoiceRequired, correctiveInvoiceBasis: pf.correctiveInvoiceBasis }
+        ? {
+            ...current,
+            correctiveInvoiceRequired: pf.correctiveInvoiceRequired,
+            correctiveInvoiceBasis: pf.correctiveInvoiceBasis,
+            items: current.items.map((it) => {
+              if (!allowedById.has(it.returnCaseItemId)) return it;
+              const { allowedDeductionKinds: _previous, ...rest } = it;
+              const allowed = allowedById.get(it.returnCaseItemId);
+              return allowed === undefined ? rest : { ...rest, allowedDeductionKinds: allowed };
+            }),
+          }
         : current,
     );
     if (pf.correctiveInvoiceRequired === true) setCreateCorrectiveInvoice(true);

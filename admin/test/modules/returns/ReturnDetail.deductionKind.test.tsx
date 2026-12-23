@@ -298,6 +298,48 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     expect(screen.queryByText(KIND_REQUIRED)).not.toBeInTheDocument();
   });
 
+  it('offers only damages, chosen, once the parcel is marked refused on the open page after a fee was picked', async () => {
+    let prefill: Record<string, unknown> = PREFILL;
+    api.get.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/returns/r1') return Promise.resolve({ data: RECEIVED });
+      if (path === '/api/v1/admin/returns/r1/settlement') return Promise.resolve({ data: prefill });
+      if (path === '/api/v1/admin/returns/statuses') {
+        return Promise.resolve({ data: { statuses: [{ code: 'received', isTerminal: false, name: {}, defaultName: 'S' }], transitions: [] } });
+      }
+      return Promise.resolve({ data: [] });
+    });
+    api.put.mockImplementation(() => {
+      prefill = REFUSED_PREFILL;
+      return Promise.resolve({ data: { ...RECEIVED, deliveryRefused: true } });
+    });
+    api.post.mockResolvedValue({ data: { totalRefundAmount: 10 } });
+    const bundle = {
+      ...BUNDLE,
+      returns: { ...BUNDLE['returns'], ...passthroughBundle('returns', ['detail.deliveryRefused.label'])['returns'] },
+    };
+    render(undefined, { bundle });
+    await reduceTo('10');
+    await userEvent.click(await screen.findByRole('radio', { name: FEE }));
+    await userEvent.type(screen.getByRole('textbox', { name: REASON_FEE }), 'Not collected');
+
+    await userEvent.click(screen.getByRole('switch', { name: 'detail.deliveryRefused.label' }));
+    expect(await screen.findByText(REFUSED_ONLY)).toBeInTheDocument();
+    const group = screen.getByRole('radiogroup', { name: LEGEND });
+    expect(within(group).getAllByRole('radio')).toHaveLength(1);
+    expect(within(group).getByRole('radio', { name: DAMAGES })).toBeChecked();
+
+    await userEvent.click(settleButton());
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith(
+        '/api/v1/admin/returns/r1/settlement',
+        expect.objectContaining({
+          lines: [{ returnCaseItemId: 'i1', approvedRefundAmount: 10, deductionKind: 'damages', deductionReason: 'Not collected' }],
+        }),
+      ),
+    );
+    expect(screen.queryByText(KIND_REQUIRED)).not.toBeInTheDocument();
+  });
+
   it('marks the line a refused parcel’s refusal names, in words that fit its one kind', async () => {
     stub({ ...RECEIVED, deliveryRefused: true }, REFUSED_PREFILL);
     api.post.mockRejectedValue(
