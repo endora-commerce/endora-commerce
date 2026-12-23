@@ -9,7 +9,7 @@
 | `POST /api/v1/admin/import/seo_meta?dryRun=true\|false` | `catalog:write` | new **static** route, `text/csv`, body ≤ 10 MiB (the products route's limit); answers `importExportImportReportSchema` mapped as `contracts/seo-meta-sheet.md` §6 |
 | `POST /api/v1/admin/import/:entity` (all, products included) | unchanged | a `text/csv` body that fails a strict UTF-8 decode ⇒ `400 VALIDATION_FAILED`, `details[{ path: 'body', issue, code: 'not_utf8', row }]` naming the first such CSV row (header = row 1); U+FFFD in a cell is valid and accepted; a JSON string body is read as text as before, a JSON body that is not a string ⇒ `400 VALIDATION_FAILED`; the module's `text/csv` parser moves from `parseAs: 'string'` to `'buffer'` so the bytes reach the fatal decoder, and the admin screens send the file as its bytes (rulings of 2026-12-23) |
 | `POST /api/v1/admin/import/products?profileId=&dryRun=` | `catalog:write` | report may carry `seo_columns_ignored` / `seo_display_length` warnings; `400` when the profile allows SEO columns, `seo` is off and the header names them; `403` for a narrowed administrator, as today |
-| `GET /api/v1/admin/export/products.csv?columns=all\|catalog\|seo` | `catalog:read` | `columns` new (default `all`); SEO columns while `seo` is present; `422 IMPORT_EXPORT_TOO_MANY_COLUMNS { columns, limit: 500 }` only when SEO columns take `all` past 500 (or `seo` is above 500) — `catalog` never; other entities ignore `columns`; UTF-8 with a byte order mark; `403` for a narrowed administrator, as today |
+| `GET /api/v1/admin/export/products.csv?columns=all\|catalog\|seo` | `catalog:read` | `columns` new (default `catalog`, byte for byte today's export, coordinator ruling 2026-12-23); `all` and `seo` add the SEO columns while `seo` is present; `422 IMPORT_EXPORT_TOO_MANY_COLUMNS { columns, limit: 500 }` only when SEO columns take `all` past 500 (or `seo` is above 500) — `catalog` never; other entities ignore `columns`; UTF-8, with a byte order mark for `all` and `seo` only; `403` for a narrowed administrator, as today |
 | `POST`/`PATCH /api/v1/admin/import-export/profiles[/:id]` | `catalog:write` | body accepts `allowSeoColumns: boolean`; `import_profile.create` / `.update` audit it |
 | `GET /api/v1/admin/import-export/profiles[/:id]` | `catalog:write` | answers `allowSeoColumns` |
 
@@ -34,8 +34,9 @@ seam).
   titles, descriptions and Open Graph values. Leave it off for recurring synchronisations so
   hand-written SEO texts are never overwritten."*; hidden while `seo` is not present; the profiles
   list shows a small "SEO" badge on opted-in profiles.
-- **Products export**: a choice of *All columns*, *Catalog only*, *SEO only* (the `columns` option);
-  the `422` sentence offers the other two.
+- **Products export**: a choice of *Catalog only* (preselected, no `columns`), *Catalog and SEO*
+  (`columns=all`) and *SEO only* (`columns=seo`), shown only while `seo` is present; the `422`
+  sentence offers the partial exports (*SEO only* refused offers *Catalog only* alone).
 - **Products import report** (`ProductsImport.tsx`): renders `seo_columns_ignored` (naming the
   profile setting that would allow them) and `seo_display_length` (column, rows, first row numbers).
 - **Generic import** of `seo_meta` (`ImportExportPage.tsx`): dry run first, then **Apply**, as the

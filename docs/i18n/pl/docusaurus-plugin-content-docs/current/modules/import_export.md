@@ -171,6 +171,13 @@ z uprawnieniem `catalog:write`. Sekcja jest domyślnie zwinięta. Link **Zarząd
 imporcie produktów ją rozwija, a gdy nie ma jeszcze żadnego profilu, **Utwórz profil** od razu
 otwiera okno tworzenia.
 
+Okno profilu ma pole wyboru **Zezwalaj na kolumny metadanych SEO**, wyłączone w nowym profilu.
+Zaznacz je tylko w profilu, który ma zapisywać teksty SEO produktów, na przykład przy jednorazowej
+migracji SEO. W profilu używanym do cyklicznej synchronizacji zostaw je wyłączone, aby ręcznie
+napisane teksty SEO nigdy nie zostały nadpisane. Profile, które zezwalają na kolumny SEO, mają na
+liście plakietkę **SEO**. Gdy moduł SEO jest wyłączony, ani pole wyboru, ani plakietka nie są
+widoczne, a zapisanie profilu zachowuje jego ustawienie bez zmian.
+
 ### Najpierw import próbny
 
 `&dryRun=true` analizuje, mapuje i waliduje cały plik, łącznie z kontrolami katalogu, i niczego nie
@@ -337,6 +344,12 @@ Ostrzeżenia, które może zawierać raport pliku produktów:
 | `seo_columns_ignored` | `columns`, `cells`, `profileSetting` | Profil nie zezwala na kolumny SEO, więc zostały pominięte (`cells` wypełnionych komórek). |
 | `seo_display_length` | `column`, `limit`, `rows`, `firstRows` | `rows` wartości kolumny jest dłuższych niż `limit` znaków; `firstRows` to numery wierszy arkusza. |
 
+Ekran w panelu pokazuje każde ostrzeżenie jako zdanie: przy `seo_columns_ignored` kolumny, liczbę
+pominiętych wypełnionych komórek i ustawienie profilu, które pozwoliłoby je zaimportować (gdy moduł
+SEO jest wyłączony, mówi, że metadane SEO nie są importowane, dopóki moduł jest wyłączony); przy
+`seo_display_length` kolumnę, liczbę dłuższych wartości i pierwsze wiersze. Każda odrzucona komórka
+SEO jest wymieniona z wierszem, kolumną i zdaniem opisującym jej kod.
+
 Raport wymienia najwyżej 1 000 błędów wierszy i 1 000 odrzuconych komórek. Gdy jest ich więcej,
 zawiera też `"truncated": { "errors": <wszystkie błędy wierszy>, "fieldErrors": <wszystkie odrzucone komórki> }`;
 popraw wymienione i sprawdź plik ponownie.
@@ -350,9 +363,8 @@ wartość to `NULL`, a tekst równy tokenowi jest poprzedzany znakiem ucieczki. 
 pliku z eksportu nie zapisuje niczego nowego.
 
 Kolumny SEO trzeba zamówić parametrem `?columns=` (poniżej): eksport bez niego to plik katalogu,
-bajt w bajt taki jak przed pojawieniem się kolumn SEO. Dopóki eksport w panelu nie oferuje tego
-wyboru, dopisz parametr do adresu samodzielnie. Przy `all` lub `seo`, gdy moduł SEO jest włączony,
-eksport zapisuje kolumny SEO wszędzie tam, gdzie którykolwiek produkt ma własną wartość SEO: kolumny globalne (`seo:title`, …) zaraz po kolumnach stałych, a
+bajt w bajt taki jak przed pojawieniem się kolumn SEO. Przy `all` lub `seo`, gdy moduł SEO jest
+włączony, eksport zapisuje kolumny SEO wszędzie tam, gdzie którykolwiek produkt ma własną wartość SEO: kolumny globalne (`seo:title`, …) zaraz po kolumnach stałych, a
 kolumny kanału oraz kanału i języka po kolumnach katalogu. Produkt bez globalnej wartości SEO dostaje
 **pustą** komórkę w globalnej kolumnie SEO (poziom globalny nie ma skąd dziedziczyć), a `INHERIT`
 w kolumnie zakresu. Wartość w kanale, w którym produkt nie jest już sprzedawany, albo w języku,
@@ -370,6 +382,14 @@ Plik może mieć najwyżej 500 kolumn. Gdy kolumny SEO przekroczyłyby ten limit
 eksport jest odrzucany z kodem `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` (`details: { columns, limit }`);
 wyeksportuj wtedy `columns=catalog` i `columns=seo` jako dwa pliki. Eksport `catalog` nigdy nie jest
 odrzucany z powodu szerokości.
+
+W panelu karta produktów na ekranie Import / eksport oferuje ten wybór pod nagłówkiem **Kolumny do
+eksportu**: **Tylko katalog** (zaznaczone domyślnie, bez `columns`), **Katalog i SEO** (`columns=all`)
+i **Tylko SEO** (`columns=seo`), a następnie **Eksportuj CSV**. Gdy eksport byłby za szeroki, ekran
+podaje, ile kolumn miałby plik, i oferuje przyciski **Eksportuj tylko katalog** i **Eksportuj tylko
+SEO**. Oba pliki z kolumnami SEO mają nazwy `products-catalog-seo-<data>.csv`
+i `products-seo-<data>.csv`, z datą komputera, który je pobiera; plik katalogu zachowuje nazwę nadaną
+przez serwer. Gdy moduł SEO jest wyłączony, nie ma wyboru: **Eksportuj CSV** pobiera plik katalogu.
 
 Przy `all` lub `seo` plik zaczyna się znacznikiem kolejności bajtów UTF-8 (BOM), dzięki czemu arkusz
 kalkulacyjny otwiera go jako UTF-8; domyślny plik `catalog` go nie ma, tak jak dotąd. Import akceptuje

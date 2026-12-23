@@ -22,7 +22,16 @@ export { warningRowNumber };
  * field the screen does not know is ignored. Every field is optional, so a known kind missing one
  * of the fields its sentence needs falls back the same way.
  */
-export function warningLabel(warning: BulkImportWarning, t: Translate): string {
+export function warningLabel(
+  warning: BulkImportWarning,
+  t: Translate,
+  /**
+   * Spec 216 (FR-040) — whether `seo` is present. Absent counts as present. While it is off the
+   * profile dialog hides *Allow SEO metadata columns*, so `seo_columns_ignored` says why the columns
+   * were ignored instead of sending the operator to a setting they cannot see.
+   */
+  options: { seoPresent?: boolean } = {},
+): string {
   const row = warningRowNumber(warning);
   const column = typeof warning.column === 'string' ? warning.column : undefined;
   if (warning.kind === 'unmapped_locale' && typeof warning.locale === 'string') {
@@ -47,7 +56,8 @@ export function warningLabel(warning: BulkImportWarning, t: Translate): string {
   const numbers = (value: unknown): number[] | undefined =>
     Array.isArray(value) && value.every((entry) => typeof entry === 'number') ? (value as number[]) : undefined;
   if (String(warning.kind) === 'seo_columns_ignored' && Array.isArray(fields['columns']) && typeof fields['cells'] === 'number') {
-    return t('report.warning.seoColumnsIgnored', { columns: (fields['columns'] as unknown[]).map(String).join(', '), cells: fields['cells'] });
+    const key = options.seoPresent === false ? 'report.warning.seoColumnsIgnoredSeoOff' : 'report.warning.seoColumnsIgnored';
+    return t(key, { columns: (fields['columns'] as unknown[]).map(String).join(', '), cells: fields['cells'] });
   }
   const firstRows = numbers(fields['firstRows']);
   if (
