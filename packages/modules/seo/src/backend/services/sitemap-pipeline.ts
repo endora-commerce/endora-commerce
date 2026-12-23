@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { SitemapEntity, SitemapEntry } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapRedirectFilter } from './sitemap-redirect-filter.js';
@@ -61,6 +62,17 @@ export class ListedAddresses {
   }
 }
 
+/**
+ * The items, letting everything else in the process run after every so many: a file is ten thousand
+ * addresses, and the process that builds it may be the one that answers requests.
+ */
+export async function* inTurns<T>(items: readonly T[], size = 500): AsyncGenerator<T> {
+  for (let from = 0; from < items.length; from += size) {
+    if (from > 0) await nextTurn();
+    yield* items.slice(from, from + size);
+  }
+}
+
 export interface SitemapPipelineDeps {
   readonly redirectFilter: SitemapRedirectFilter;
   readonly indexability: SitemapIndexability;
@@ -90,7 +102,7 @@ export class SitemapPipeline {
     const live = (await this.deps.redirectFilter(input.salesChannelId, candidates)).map(({ entry }) => entry);
     const indexable = await this.deps.indexability(input.salesChannelId, live);
     const kept = new Set(live.filter((_entry, index) => indexable[index] === true));
-    this.dropDuplicates(input, entities, kept);
+    await this.dropDuplicates(input, entities, kept);
     return entities.flatMap((entity) => {
       const entries = entity.entries.filter((entry) => kept.has(entry));
       if (entries.length === 0) return [];
@@ -99,9 +111,9 @@ export class SitemapPipeline {
     });
   }
 
-  private dropDuplicates(input: SitemapPipelineInput, entities: readonly SitemapEntity[], kept: Set<SitemapEntry>): void {
+  private async dropDuplicates(input: SitemapPipelineInput, entities: readonly SitemapEntity[], kept: Set<SitemapEntry>): Promise<void> {
     const duplicates = new Map<string, { count: number; loc: string }>();
-    for (const entry of entities.flatMap((entity) => entity.entries)) {
+    for await (const entry of inTurns(entities.flatMap((entity) => entity.entries))) {
       if (!kept.has(entry)) continue;
       const loc = sitemapLoc(input.origin, entry.path);
       const alsoIn = input.listed.add(loc, input.type);

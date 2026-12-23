@@ -92,6 +92,16 @@ const settings = defineModuleSettingsManifest({
       defaultValue: true,
     },
     {
+      // Checked when written by the validator `index.ts` contributes (research R-27).
+      code: 'product_reviews.verification_statement',
+      name: 'Review verification statement',
+      description:
+        'How the shop checks that reviews come from customers, as a JSON object of language code → text of up to 1,000 characters (e.g. {"pl-PL": "…"}). A language not named shows the built-in statement.',
+      groupCode: 'product_reviews',
+      valueType: 'json',
+      defaultValue: {},
+    },
+    {
       // Read platform-wide, whatever a channel holds.
       code: 'product_reviews.blocked_terms',
       name: 'Words that hold a review',
@@ -235,6 +245,7 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_REVIEW_RATE_LIMITED' },
     { code: 'PRODUCT_REVIEWS_NOT_OFFERED' },
     { code: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED' },
+    { code: 'PRODUCT_REVIEW_OWN_REVIEW' },
     { code: 'PRODUCT_REVIEW_INVALID_TRANSITION' },
     { code: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED' },
   ],

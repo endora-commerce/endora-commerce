@@ -2613,6 +2613,42 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'whose sales channel has no storefront to check out on. The noun is the quote request\'s ' +
       'channel, and the one raise site is its conversion.',
   },
+  RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-009) for a quote request created on a base quote ' +
+      'of another Organization. The noun is the base-document link, `quote_requests`\' own column, and ' +
+      'the one raise site is its create Command.',
+  },
+  RFQ_BASE_QUOTE_ORGANIZATION_FIXED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-009, Q-B) for a change of the buyer Organization ' +
+      'of a quote request with a base quote or with derived quotes. The noun is the base-document link, ' +
+      '`quote_requests`\' own column, and the one raise site is its change-parties Command.',
+  },
+  RFQ_SUPERSEDED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-054) for an action on a quote request that a newer ' +
+      'quote replaced: accept, reject, edit, modify, share, approve, cancel, a party change, the PDF send ' +
+      'and both baskets. The noun is the quote request\'s own `Superseded` status; every raise site is ' +
+      '`quote_requests`\' one guard.',
+  },
+  RFQ_BASE_QUOTE_ACCEPTED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-055) for the share of a derived quote that would ' +
+      'close a base quote the customer accepted after the share confirmation was shown. The noun is the ' +
+      'base-document link, `quote_requests`\' own column, and the one raise site is its share Command.',
+  },
+  RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-053) for a change of a derived draft\'s choice for ' +
+      'its base quote when there is nothing to choose: no base, or a closed one. The noun is the ' +
+      'base-document link, `quote_requests`\' own column, and the one raise site is its choice Command.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:
@@ -3339,6 +3375,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'before the channel’s first build. The noun is a channel’s sitemap, `seo` rows; both raise ' +
       'sites are `seo` routes.',
   },
+  SITEMAP_NOT_ADVERTISED: {
+    to: 'seo',
+    reason:
+      'Minted by feature 217 (`contracts/admin-api.md` §3) for a rebuild asked of a channel that ' +
+      'lists no sitemap, which would build nothing. The noun is a channel’s sitemap, `seo` rows; ' +
+      'the one raise site is the `seo` rebuild route.',
+  },
   // `specs/214-category-url-keys/` — category URL keys per channel and language.
   CATEGORY_URL_KEY_TAKEN: {
     to: 'catalog',
@@ -3369,8 +3412,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'catalog',
     reason:
       'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
-      'held by a categories file with parent categories or by another move. The noun is the category ' +
-      'tree, a `catalog` lock; the one raise site is `category.update`.',
+      'held by a categories file with parent categories or by another move; issue #2949 widens it to ' +
+      'any category write that waited its 30 s for a row another transaction holds. The noun is the ' +
+      'category tree, a `catalog` aggregate; the raise site is the one refusal in ' +
+      '`services/category-write-wait.ts`, which every category Command goes through.',
   },
   CATEGORY_URL_KEY_WRITE_CONTENDED: {
     to: 'catalog',
@@ -3470,6 +3515,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
       '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
+  },
+  PRODUCT_REVIEW_OWN_REVIEW: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§2, PR C), which did not exist when the prefix chain was deleted: the author of a review reporting it as abusive (User Story 5).',
   },
   PRODUCT_REVIEW_INVALID_TRANSITION: {
     to: 'product_reviews',

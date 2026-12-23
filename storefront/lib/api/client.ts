@@ -20,6 +20,7 @@
 
 import { backendBaseUrl } from '../env.mjs';
 import { activeChannelHeaders } from './channel-headers';
+import { withReadTimeout } from './read-timeout';
 
 /**
  * The backend's origin, read per call.
@@ -180,6 +181,8 @@ export function withoutViewer(ctx: RequestContext): RequestContext {
  * when the caller passed none (`activeChannelHeaders`). A read that names no
  * channel is answered on the system default — a different store, with its own
  * access rule and prices (`specs/154-sales-channel-access/`).
+ *
+ * For the same reason it is where a read stops waiting (`withReadTimeout`, issue #2916).
  */
 async function send<T>(
   path: string,
@@ -189,23 +192,25 @@ async function send<T>(
   },
   ctx: RequestContext,
 ): Promise<T> {
-  const response = await fetch(`${backendBaseUrl()}${path}`, {
-    ...init,
-    headers: { ...init.headers, ...(await activeChannelHeaders(ctx)) },
-  });
-  if (!response.ok) {
-    const envelope = (await response.json().catch(() => null)) as
-      | { error: { code: string; message: string; requestId?: string } }
-      | null;
-    if (envelope?.error) {
-      throw new StorefrontApiError(
-        response.status,
-        envelope.error.code,
-        envelope.error.message,
-        envelope.error.requestId,
-      );
+  return await withReadTimeout(path, async () => {
+    const response = await fetch(`${backendBaseUrl()}${path}`, {
+      ...init,
+      headers: { ...init.headers, ...(await activeChannelHeaders(ctx)) },
+    });
+    if (!response.ok) {
+      const envelope = (await response.json().catch(() => null)) as
+        | { error: { code: string; message: string; requestId?: string } }
+        | null;
+      if (envelope?.error) {
+        throw new StorefrontApiError(
+          response.status,
+          envelope.error.code,
+          envelope.error.message,
+          envelope.error.requestId,
+        );
+      }
+      throw new StorefrontApiError(response.status, 'INTERNAL', `HTTP ${response.status}`);
     }
-    throw new StorefrontApiError(response.status, 'INTERNAL', `HTTP ${response.status}`);
-  }
-  return (await response.json()) as T;
+    return (await response.json()) as T;
+  });
 }

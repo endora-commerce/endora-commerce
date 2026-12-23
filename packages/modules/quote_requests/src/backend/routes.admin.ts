@@ -13,8 +13,10 @@ import {
   adminQuoteRequestPartyCandidatesQuerySchema,
   adminQuoteRequestPartyCandidatesResponseSchema,
   adminQuoteRequestCreateDefaultsSchema,
+  adminQuoteRequestDerivationDraftSchema,
   adminQuoteRequestListQuerySchema,
   adminShareQuoteRequestSchema,
+  adminSetBaseQuoteChoiceSchema,
   createQuoteRequestSavedViewRequestSchema,
   customFieldFiltersQueryParamSchema,
   ERROR_CODES,
@@ -214,6 +216,17 @@ export async function registerQuoteRequestsAdminRoutes(
     },
   );
 
+  // `specs/219-quote-base-document/` T016 (contracts/admin-api.md §1) — the prefill of a quote
+  // based on `:id`. Reads only; an unknown or out-of-reach id is the detail's `404`.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/quote-requests/:id/derivation-draft',
+    { preHandler: guard },
+    async (request) => {
+      const ctx = await resolveAdminContext(request);
+      return { data: adminQuoteRequestDerivationDraftSchema.parse(await adminService.derivationDraft(ctx, request.params.id)) };
+    },
+  );
+
   // `specs/208-quote-line-editing/` T042 (R-7; contracts/quote-line-api.md §3; S2, S10) — the
   // identification data of a saved quote's lines. Only quote reach is needed (`rfqs:handle`): the
   // quote is loaded through the same scoped read as `GET :id` before any catalogue read, so a quote
@@ -286,8 +299,8 @@ export async function registerQuoteRequestsAdminRoutes(
       const ctx = await resolveAdminContext(request);
       // No body, or an empty object; parsed here because an absent body
       // reaches the handler as `null`.
-      adminShareQuoteRequestSchema.parse(request.body ?? {});
-      const rfq = await adminService.share(ctx, request.params.id, parseIfMatch(request));
+      const body = adminShareQuoteRequestSchema.parse(request.body ?? {});
+      const rfq = await adminService.share(ctx, request.params.id, parseIfMatch(request), body);
       setEtag(reply, rfq.version);
       return { data: rfq };
     },
@@ -302,6 +315,20 @@ export async function registerQuoteRequestsAdminRoutes(
       const ctx = await resolveAdminContext(request);
       const body = adminChangeQuoteRequestPartiesSchema.parse(request.body);
       const rfq = await adminService.changeParties(ctx, request.params.id, parseIfMatch(request), body);
+      setEtag(reply, rfq.version);
+      return { data: rfq };
+    },
+  );
+
+  // `specs/219-quote-base-document/` T030 (contracts/admin-api.md §3) — what sharing this derived
+  // draft does to its base quote. `If-Match` as on `PATCH /:id`; creates no revision.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/quote-requests/:id/base-quote-choice',
+    { preHandler: guard, schema: { body: adminSetBaseQuoteChoiceSchema } },
+    async (request, reply) => {
+      const ctx = await resolveAdminContext(request);
+      const body = adminSetBaseQuoteChoiceSchema.parse(request.body);
+      const rfq = await adminService.setBaseQuoteChoice(ctx, request.params.id, parseIfMatch(request), body.onShare);
       setEtag(reply, rfq.version);
       return { data: rfq };
     },

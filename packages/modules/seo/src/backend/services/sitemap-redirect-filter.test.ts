@@ -7,8 +7,9 @@ import {
   type SitemapCandidate,
   type UrlRedirectMapPort,
 } from '@endora-commerce/contracts';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { manifest } from '../../manifest.js';
-import { createSitemapRedirectFilter } from './sitemap-redirect-filter.js';
+import { SitemapRedirectsUnreadableError, createSitemapRedirectFilter } from './sitemap-redirect-filter.js';
 
 /**
  * `specs/213-url-redirects/` T058 — the backend sitemap omits every address a **public** redirect
@@ -175,7 +176,7 @@ describe('the sitemap redirect filter (213 T058)', () => {
 
   it('asks presence first, then the port — and lets the port\'s refusal through untouched', async () => {
     const order: string[] = [];
-    const refusal = Object.assign(new Error('URL redirects is switched off'), { code: 'MODULE_DISABLED', statusCode: 503 });
+    const refusal = new ModuleDisabledError('url_redirects');
     const filter = createSitemapRedirectFilter({
       isPresent: () => {
         order.push('isPresent');
@@ -190,6 +191,15 @@ describe('the sitemap redirect filter (213 T058)', () => {
     });
     await expect(filter(CHANNEL_ID, [entry('en-US', '/x', '/x')])).rejects.toBe(refusal);
     expect(order).toEqual(['isPresent', 'port.redirectSources']);
+  });
+
+  it('says that the rules could not be read when the port fails, with the cause', async () => {
+    const cause = new Error('connection refused');
+    const filter = createSitemapRedirectFilter({ isPresent: () => true, redirects: { redirectSources: async () => Promise.reject(cause) } });
+    const failure = await filter(CHANNEL_ID, [entry('en-US', '/x', '/x')]).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SitemapRedirectsUnreadableError);
+    expect((failure as Error).cause).toBe(cause);
+    expect((failure as Error).message).not.toContain('refused');
   });
 
   it('asks nothing for an empty sitemap', async () => {

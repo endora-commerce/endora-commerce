@@ -269,6 +269,17 @@ export const ERROR_CODES = {
   RFQ_SHARE_CUSTOMER_UNAVAILABLE: 'RFQ_SHARE_CUSTOMER_UNAVAILABLE',
   /** 409 — the quote is not shared with its customer yet, so it cannot be sent to them. */
   RFQ_NOT_SHARED: 'RFQ_NOT_SHARED',
+  // The base-document chain (`specs/219-quote-base-document/`, contracts/admin-api.md §2).
+  /** 422 — a quote based on another must be of that quote's Organization. */
+  RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH',
+  /** 409 — the buyer Organization of a quote with a base quote, or with derived quotes, cannot change. */
+  RFQ_BASE_QUOTE_ORGANIZATION_FIXED: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED',
+  /** 409 — the quote was replaced by a newer one (`Superseded`): it can no longer be changed, answered or ordered. */
+  RFQ_SUPERSEDED: 'RFQ_SUPERSEDED',
+  /** 409 — the base quote was accepted after the share confirmation was shown; confirm again or keep it open. */
+  RFQ_BASE_QUOTE_ACCEPTED: 'RFQ_BASE_QUOTE_ACCEPTED',
+  /** 409 — no choice for the base quote exists: the quote has no base, or the base is closed. */
+  RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE',
   // Issue #1906 — 422: a command hook on the buyer's `quote_request.create`
   // named an assignee who is not an active administrator holding `rfqs:handle`
   // and reaching the request's Organization.
@@ -1760,6 +1771,8 @@ export const ERROR_CODES = {
   SEO_CRAWLER_TEXT_TOO_LARGE: 'SEO_CRAWLER_TEXT_TOO_LARGE',
   /** The sales channel's sitemap was never built; a build has been asked for (spec 217). */
   SITEMAP_NOT_BUILT: 'SITEMAP_NOT_BUILT',
+  /** The sales channel lists no sitemap (`details.advertised` says why), so a rebuild would build nothing (spec 217). */
+  SITEMAP_NOT_ADVERTISED: 'SITEMAP_NOT_ADVERTISED',
 
   // Document templates (`specs/152-compare-pdf-template/`,
   // `contracts/document-templates-api.md` § Errors). Declared by the
@@ -1921,8 +1934,10 @@ export const ERROR_CODES = {
   PRODUCT_REVIEW_RATE_LIMITED: 'PRODUCT_REVIEW_RATE_LIMITED',
   /** The request's sales channel does not collect reviews. */
   PRODUCT_REVIEWS_NOT_OFFERED: 'PRODUCT_REVIEWS_NOT_OFFERED',
-  /** 403 — a review written, edited or deleted from a session an administrator opened on the customer's behalf. */
+  /** 403 — a review written, edited, deleted or reported from a session an administrator opened on the customer's behalf. */
   PRODUCT_REVIEW_ON_BEHALF_REFUSED: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED',
+  /** 422 — the author reported their own review. */
+  PRODUCT_REVIEW_OWN_REVIEW: 'PRODUCT_REVIEW_OWN_REVIEW',
   /** 422 — the operator's decision is not a move the review's status allows (contracts/admin-api.md). */
   PRODUCT_REVIEW_INVALID_TRANSITION: 'PRODUCT_REVIEW_INVALID_TRANSITION',
   /** 422 — a rejection for the reason `other` names no internal note (FR-021). */

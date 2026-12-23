@@ -103,6 +103,7 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   },
   // Numbers.
   page: { kind: 'number', why: 'a page number' },
+  reviewsPage: { kind: 'number', why: 'a page number of a product’s reviews' },
   attempt: { kind: 'number', why: 'a payment-status poll attempt, parsed as a number' },
   min: {
     kind: 'number',

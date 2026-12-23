@@ -6,6 +6,7 @@ import {
   type AdminChangeQuoteRequestParties,
   type RfqPartiesChangedEvent,
 } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -13,6 +14,7 @@ import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
 import { partyChangeEvent, partyChangeRefusal, type PartyChangeFacts, type PartyRow } from '../services/party-rules.js';
 import { lockUnchangedRow } from '../services/transition-lock.js';
+import { assertNotSuperseded } from '../services/superseded-guard.js';
 import { assertAssigneeEligible } from '../services/assignee-eligibility.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import type { QuoteRequestAdminCommandDeps, QuoteRequestWriteOptions } from './quote-request-admin-commands.js';
@@ -43,6 +45,7 @@ import type { QuoteRequestAdminCommandDeps, QuoteRequestWriteOptions } from './q
 export type ChangePartiesDeps = Pick<
   QuoteRequestAdminCommandDeps,
   | 'salesRepAssignment'
+  | 'quoteVisibility'
   | 'isPlatformAdmin'
   | 'eventService'
   | 'notificationService'
@@ -140,7 +143,10 @@ export function makeChangeQuoteRequestPartiesCommand(
         );
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
-      if (!quote || !(await reaches(quote.organizationId))) throw notFound();
+      if (!quote || !(await reaches(quote.organizationId)) || !(await deps.quoteVisibility.sees(quote))) throw notFound();
+      // `specs/219-quote-base-document/` (FR-054) — after visibility, before the version; asked
+      // again under the row lock below.
+      assertNotSuperseded(quote);
       if (input.expectedVersion !== null && quote.version !== input.expectedVersion) {
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
       }
@@ -187,7 +193,19 @@ export function makeChangeQuoteRequestPartiesCommand(
         await assertAssigneeEligible(deps.assigneeEligibility, quote.assignedAdminUserId, branchId);
       }
 
-      await lockUnchangedRow(em, quote);
+      await lockUnchangedRow(em, quote, { refuseSuperseded: true });
+      // `specs/219-quote-base-document/` T020 (FR-009, Q-B) — a quote with a base, or with derived
+      // quotes whatever their status, keeps its buyer Organization: a link never crosses
+      // Organizations. Read after the row lock, in a statement of its own: creating a quote based
+      // on this one holds `for share` on this row, so its insert has committed, and is seen, by now.
+      // After the visibility check, so a quote the caller cannot see stays the `404` above.
+      if (branchChanges && (await hasChainLink(em, quote))) {
+        throw new HttpError(
+          409,
+          ERROR_CODES.RFQ_BASE_QUOTE_ORGANIZATION_FIXED,
+          'The buyer of a quote based on another one cannot be changed. Start a new quote instead.',
+        );
+      }
       const before = auditState(row, quote.version);
       const payload: Record<string, unknown> = { type: eventType };
       if (contactId !== row.customerAccountId) {
@@ -248,9 +266,11 @@ export type FillPartiesDeps = Pick<QuoteRequestAdminCommandDeps, 'eventService' 
 
 /**
  * Why a fill leaves a quote's payer as it is (checkpoint A review): a payer some other write set
- * meanwhile, a branch that no longer exists, or several payer links (no preset; the operator picks).
+ * meanwhile, a branch that no longer exists, several payer links (no preset; the operator picks),
+ * or a quote replaced by a newer one (`specs/219-quote-base-document/` FR-057: final, nothing more
+ * is written on it).
  */
-export type FillPartiesSkip = 'payer_set' | 'branch_not_found' | 'several_payer_links';
+export type FillPartiesSkip = 'payer_set' | 'branch_not_found' | 'several_payer_links' | 'superseded';
 
 /** What one fill did: the payer it set, or `null` and why it set none. */
 export interface FillPartiesResult {
@@ -287,6 +307,7 @@ export function makeFillQuoteRequestPartiesCommand(
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
       if (!quote) throw notFound();
+      if (quote.status === 'Superseded') return { result: nothing('superseded'), skipAudit: true };
       if ((quote.payerOrganizationId ?? null) !== null) return { result: nothing('payer_set'), skipAudit: true };
       const resolved = await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null);
       if (resolved === null) return { result: nothing('branch_not_found'), skipAudit: true };
@@ -318,4 +339,21 @@ export function makeFillQuoteRequestPartiesCommand(
       };
     },
   };
+}
+
+/**
+ * `specs/219-quote-base-document/` — whether `quote` has a base quote or is the base of another.
+ * The derived side is read by `quote_requests_base_idx`, past the caller's tenant filter: a link to
+ * a quote the caller cannot see still fixes the branch, and nothing about it is answered.
+ */
+async function hasChainLink(em: EntityManager, quote: QuoteRequest): Promise<boolean> {
+  const rows = (await em
+    .getConnection()
+    .execute(
+      `select "base_quote_request_id" as "base",
+              exists (select 1 from "quote_requests" d where d."base_quote_request_id" = q."id") as "derived"
+         from "quote_requests" q where q."id" = ?`,
+      [quote.id],
+    )) as Array<{ base: string | null; derived: boolean }>;
+  return rows[0] !== undefined && (rows[0].base !== null || rows[0].derived);
 }

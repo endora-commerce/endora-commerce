@@ -11,6 +11,7 @@ import {
   type ProductReviewSubmissionPolicy,
 } from '@endora-commerce/contracts';
 import { primaryLanguage } from './rating-summary.service.js';
+import { readVerificationStatement, type VerificationStatement } from './verification-statement.js';
 
 /**
  * How one sales channel offers reviews, and which channels' reviews a read on it shows
@@ -37,6 +38,8 @@ export interface ChannelReviewSettings {
   /** Clamped to 1–50 at read. */
   readonly pageSize: number;
   readonly listingStars: boolean;
+  /** The operator's statement by language; empty when none is set or the stored one is invalid (FR-090). */
+  readonly verificationStatement: VerificationStatement;
 }
 
 export interface ReviewScopeDeps {
@@ -44,6 +47,8 @@ export interface ReviewScopeDeps {
   readonly settings: { get<T>(code: string, salesChannelId: string | null, schema: z.ZodType<T>): Promise<T> };
   /** `salesChannelResolutionPort.listAll`, resolved per call: the channels a shared pool is looked for in. */
   readonly channels: { listAll(): Promise<ReadonlyArray<{ readonly id: string }>> };
+  /** Where a stored value that cannot be read is reported. */
+  readonly log?: { warn(context: Record<string, unknown>, message: string): void };
 }
 
 /** A channel id that names a channel, or a refusal before any read (Principle XII). */
@@ -68,7 +73,7 @@ export class ReviewScope {
   async channelSettings(channelId: string): Promise<ChannelReviewSettings> {
     assertChannel(channelId);
     const get = <T>(code: string, schema: z.ZodType<T>): Promise<T> => this.deps.settings.get(code, channelId, schema);
-    const [offered, submissionPolicy, moderationMode, pool, languageDisplay, pageSize, listingStars] = await Promise.all([
+    const [offered, submissionPolicy, moderationMode, pool, languageDisplay, pageSize, listingStars, statement] = await Promise.all([
       get(CODES.CHANNEL_ENABLED, z.boolean()),
       get(CODES.SUBMISSION_POLICY, productReviewSubmissionPolicySchema),
       get(CODES.MODERATION_MODE, productReviewModerationModeSchema),
@@ -76,7 +81,10 @@ export class ReviewScope {
       get(CODES.LANGUAGE_DISPLAY, productReviewLanguageDisplaySchema),
       get(CODES.PAGE_SIZE, z.number()),
       get(CODES.LISTING_STARS, z.boolean()),
+      // Read as anything and checked here: an invalid stored value shows the built-in statement.
+      get(CODES.VERIFICATION_STATEMENT, z.unknown()),
     ]);
+    const log = this.deps.log;
     return {
       offered,
       submissionPolicy,
@@ -85,6 +93,7 @@ export class ReviewScope {
       languageDisplay,
       pageSize: clampPageSize(pageSize),
       listingStars,
+      verificationStatement: readVerificationStatement(statement, log && { warn: (context, message) => log.warn(context, message), channelId }),
     };
   }
 

@@ -471,6 +471,9 @@ W storefroncie:
 - Link kanoniczny to adres w wyświetlanym języku; każdy język jest alternatywą
   `hreflang`, a mapa witryny podaje adres każdego języka z pozostałymi jako
   alternatywami. Reguła zastrzeżonych segmentów sprawdza slug każdego języka.
+- Gdy moduł CMS jest wyłączony, moduł SEO pozostaje włączony, a mapa witryny
+  jest nadal serwowana, tylko bez stron CMS. Ich pliki pozostają zapisane
+  i wracają do mapy po ponownym włączeniu CMS.
 
 Opis to wewnętrzna notatka strony i nie jest pokazywany w storefroncie.
 Wyszukiwarka na liście stron znajduje stronę po nazwie lub slugu w dowolnym

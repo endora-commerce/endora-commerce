@@ -112,6 +112,11 @@ describe('seo off-state (Constitution XVII)', () => {
           cookies: admin,
           payload: {},
         },
+        // The sitemap card's other reads (`specs/217-sitemap-index/` T065).
+        { url: '/api/v1/admin/seo/sitemap/default/status', cookies: admin },
+        { url: '/api/v1/admin/seo/sitemap/default/files', cookies: admin },
+        { url: '/api/v1/admin/seo/sitemap/default/xml', cookies: admin },
+        { url: '/api/v1/admin/seo/sitemap/default/xml?file=sitemap-products-1.xml', cookies: admin },
         // The channel's sitemap. Its files and `GET /api/v1/catalog/sitemap.xml`
         // answer `404` on a channel with no storefront address, as here; the case
         // at the end of this file holds them on a channel that has one.

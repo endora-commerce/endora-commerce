@@ -16,7 +16,7 @@ UX rules: `.claude/skills/ux-laws/SKILL.md` (read before building). Primitives f
   - on `open` → fetch capability once **per open** (no module-level cache — the assistant probe's
     lesson, `AppShell.tsx` `promptCapabilityCache` comment); any failure or empty `entityTypes` ⇒
     `available: false` for this open;
-  - `query.trim().length < minimumQueryLength` ⇒ `idle`, no request;
+  - `query.trim().length < minimumQueryLength`, unless it is `#` with a number ⇒ `idle`, no request;
   - otherwise debounce **250 ms**, abort the previous `AbortController`, request with
     `limit = resultsPerEntity`; ignore a response whose `data.query` is not the current trimmed
     query (FR-007 belt-and-braces);

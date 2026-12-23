@@ -121,7 +121,8 @@ time.
 A file with a `parent_slug` column, whatever its size, waits in the same way for another such file or
 for a category being moved, and is refused with the same code after 30 seconds. While it imports, a
 category cannot be moved: a move waits for up to 30 seconds and is then refused with
-`409 CATEGORY_TREE_BUSY`, and nothing is changed.
+`409 CATEGORY_TREE_BUSY`, and nothing is changed. Any other save of a category that the file changes
+waits as long and is refused with the same code.
 
 A file that changes the keys of a category while another save of that category or of the same key is
 in progress waits for it for up to 5 seconds. A file still waiting is refused as a whole with
