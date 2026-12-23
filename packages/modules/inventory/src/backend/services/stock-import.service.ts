@@ -10,6 +10,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
+import { lockStockLevels } from './stock-level-locks.js';
 
 /**
  * Bulk import of stock levels (feature 075, D-74).
@@ -90,7 +91,8 @@ export class InventoryStockImportService implements InventoryStockImportPort {
             ),
           ),
         ];
-        const levels = await em.find(StockLevel, {
+        // Locked in the shared order before the flush below updates them in whatever order it does.
+        const levels = await lockStockLevels(em, {
           productId: { $in: productIds },
           warehouseId: { $in: warehouseIds },
         });
