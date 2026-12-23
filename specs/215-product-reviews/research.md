@@ -290,7 +290,7 @@ stored `order` verification when something happens to the verifying order:
   (the stored attribution) and the "current customer context" ruling of the same day.* A module has
   no sanctioned way to run under a customer's `TenantContext` outside that customer's request
   (`runWithTenantContext` is withheld from modules, D-285), and exporting it was refused. So the
-  subscribers only enqueue a job on the module's maintenance queue with a review id, and the worker
+  subscribers only enqueue a job on the module's maintenance queue with the order's id, and the worker
   decides under **one** named system scope:
   1. the author's account, `customerAccountReadPort.findById`. Missing, deleted, blocked, anonymised,
      or without an organisation → the purchase is not confirmed;
@@ -299,7 +299,8 @@ stored `order` verification when something happens to the verifying order:
      customer's own request. Only this step grants or moves a badge;
   3. nothing found, and the stored `verified_order_id` belongs to **another** organisation: that one
      order is read (`orderReadPort.findById`, `listItems`) with the terms of R-5. It may keep the
-     badge or drop it; it never grants one and never picks another order.
+     badge, drop it, or give it back to a review that had earned it with this very order; it never
+     grants a badge that rests on nothing stored and never picks another order.
 
   The badge says *this person bought the product and has not returned it*, not *this person may open
   the order today*. Accepted consequences: a badge resting on another organisation's order stays after

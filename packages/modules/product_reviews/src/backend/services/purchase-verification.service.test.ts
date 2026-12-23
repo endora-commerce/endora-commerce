@@ -37,7 +37,7 @@ function fakes(input: {
   };
   const returns = vi.fn(() => returnsPort);
   const service = new PurchaseVerificationService({
-    orders: () => orders,
+    orders: () => orders as never,
     returnsPresent: () => input.returnsPresent ?? true,
     returns,
   });
