@@ -17,25 +17,27 @@ const PRODUCT = 'c0000000-0000-4000-8000-000000000001';
 const CUT_OFF = new Date('2026-12-20T12:00:00.000Z');
 const day = (n: number) => new Date(CUT_OFF.getTime() - n * 86_400_000);
 
-function purchase(orderId: string, placedAt: Date, lines: Array<[orderItemId: string, quantity: number]>): OrderProductPurchase {
-  return { orderId, placedAt, lines: lines.map(([orderItemId, quantity]) => ({ orderItemId, quantity })) };
+function purchase(orderId: string, placedAt: Date, lines: Array<[orderItemId: string, quantity: number]>, refunded = false): OrderProductPurchase {
+  return { orderId, placedAt, refunded, lines: lines.map(([orderItemId, quantity]) => ({ orderItemId, quantity })) };
 }
 
 function fakes(input: {
   purchases: OrderProductPurchase[];
   returned?: Record<string, OrderReturnedQuantity[]>;
+  /** The lines with complaint money, by order. */
+  complaints?: Record<string, string[]>;
   returnsPresent?: boolean;
 }) {
   const orders = { listPurchasesOfProductForCustomer: vi.fn(async () => input.purchases) };
   const returnsPort = {
     listReturnedQuantities: vi.fn(async (orderId: string) => input.returned?.[orderId] ?? []),
-    listPriceReductions: vi.fn(async () => {
-      throw new Error('a complaint settled with money is not read (ruling OQ-7)');
-    }),
+    listPriceReductions: vi.fn(async (orderId: string) =>
+      (input.complaints?.[orderId] ?? []).map((orderItemId) => ({ orderItemId, gross: '10.00' })),
+    ),
   };
   const returns = vi.fn(() => returnsPort);
   const service = new PurchaseVerificationService({
-    orders: () => orders,
+    orders: () => orders as never,
     returnsPresent: () => input.returnsPresent ?? true,
     returns,
   });
@@ -90,6 +92,36 @@ describe('PurchaseVerificationService.verify', () => {
     expect(orders.listPurchasesOfProductForCustomer).toHaveBeenCalledWith(AUTHOR, PRODUCT, {
       placedAtOrBefore: CUT_OFF,
       limit: 20,
+      includeRefunded: true,
+    });
+  });
+
+  describe('an order refunded as a whole', () => {
+    const refunded = purchase('o1', day(3), [['i1', 2], ['i2', 1]], true);
+
+    it('counts for a line with complaint money and a unit not returned', async () => {
+      const { service } = fakes({ purchases: [refunded], returned: { o1: [returned('i1', 1)] }, complaints: { o1: ['i1'] } });
+      expect(await service.verify(AUTHOR, PRODUCT, CUT_OFF)).toEqual({ verified: true, verifiedOrderId: 'o1', returnsChecked: true });
+    });
+
+    it('does not count when the line with complaint money came back, though another line did not', async () => {
+      const { service } = fakes({ purchases: [refunded], returned: { o1: [returned('i1', 2)] }, complaints: { o1: ['i1'] } });
+      expect((await service.verify(AUTHOR, PRODUCT, CUT_OFF)).verified).toBe(false);
+    });
+
+    it('does not count for complaint money on a line of another product', async () => {
+      const { service } = fakes({ purchases: [refunded], complaints: { o1: ['other'] } });
+      expect((await service.verify(AUTHOR, PRODUCT, CUT_OFF)).verified).toBe(false);
+    });
+
+    it('does not count while `returns` is absent, and an older paid order still does', async () => {
+      const { service, returns } = fakes({
+        purchases: [refunded, purchase('old', day(9), [['i3', 1]])],
+        complaints: { o1: ['i1'] },
+        returnsPresent: false,
+      });
+      expect(await service.verify(AUTHOR, PRODUCT, CUT_OFF)).toEqual({ verified: true, verifiedOrderId: 'old', returnsChecked: false });
+      expect(returns).not.toHaveBeenCalled();
     });
   });
 
@@ -121,7 +153,7 @@ describe('PurchaseVerificationService.verify', () => {
  * `OrderReadPort.listPurchasesOfProductForCustomer` promises in its contract — not cancelled, `paid`
  * or `deferred`, the buyer's own or, with `orders.view_organization`, a colleague's, placed by the
  * cut-off — so each term below is exercised through the same two answers the service composes in
- * production. `orders`' own tests hold that the real port keeps that promise (T035).
+ * production. An order refunded as a whole is answered marked. `orders`' own tests hold that the real port keeps that promise (T035).
  */
 interface WorldOrder {
   readonly id: string;
@@ -130,7 +162,7 @@ interface WorldOrder {
   readonly placedBy: 'self' | 'colleague';
   readonly units: number;
   readonly returnedUnits: number;
-  /** A complaint settled with money while the goods were kept (`listPriceReductions`). */
+  /** A complaint settled with money, in part or in full (`listPriceReductions`). */
   readonly priceReduction?: boolean;
 }
 
@@ -160,11 +192,14 @@ function world(scenario: Scenario) {
   const visible = scenario.orders.filter(
     (order) =>
       order.status !== 'cancelled' &&
-      (order.paymentStatus === 'paid' || order.paymentStatus === 'deferred') &&
+      ['paid', 'deferred', 'refunded'].includes(order.paymentStatus) &&
       (order.placedBy === 'self' || scenario.viewOrganization),
   );
   return fakes({
-    purchases: visible.map((order) => purchase(order.id, day(2), [[`${order.id}-line`, order.units]])),
+    purchases: visible.map((order) => purchase(order.id, day(2), [[`${order.id}-line`, order.units]], order.paymentStatus === 'refunded')),
+    complaints: Object.fromEntries(
+      scenario.orders.filter((order) => order.priceReduction).map((order) => [order.id, [`${order.id}-line`]]),
+    ),
     returned: Object.fromEntries(
       scenario.orders
         .filter((order) => order.returnedUnits > 0)

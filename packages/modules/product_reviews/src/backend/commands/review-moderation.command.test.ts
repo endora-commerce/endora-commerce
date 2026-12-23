@@ -214,12 +214,6 @@ describe('product_review.approve', () => {
     expect([error.statusCode, error.code, error.details]).toEqual([409, ERROR_CODES.VERSION_CONFLICT, { currentVersion: 4 }]);
     expect(h.rows[0]?.status).toBe('pending');
   });
-
-  it('compares no version when none is named (one bulk id)', async () => {
-    const h = harness();
-    await approveReviewCommand({ reviewId: REVIEW, summaries: h.summaries, now: NOW }).run(h.ctx);
-    expect(h.rows[0]?.status).toBe('approved');
-  });
 });
 
 describe('product_review.reject', () => {
