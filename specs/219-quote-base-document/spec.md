@@ -2,8 +2,9 @@
 
 **Feature Branch**: `feat/219-quote-base-document`
 **Created**: 2026-12-15
-**Status**: Draft, clarified 2026-12-16 (*Clarifications*). No question is open;
-Q1 – Q11 and Q-A – Q-C are answered and DR-1 – DR-11 accepted; DR-12 is a default told to the owner.
+**Status**: Implemented and accepted by the product owner on 2026-12-22, after the owner's acceptance
+walk and fix round 3. Clarified 2026-12-16 (*Clarifications*). No question is open; Q1 – Q11 and
+Q-A – Q-C are answered and DR-1 – DR-11 accepted; DR-12 is a default told to the owner.
 **Input**: A business that does not rework quotes: every material change of terms is a **new**
 Quote Request linked to the previous one through a *base document* reference, and both the sales
 representative and the customer must be able to follow that chain. User story: as a sales

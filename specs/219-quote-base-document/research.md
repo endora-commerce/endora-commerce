@@ -652,7 +652,7 @@ T050's (block C).
   let them open.
 - **Module absent**: the quote pages are gated at `app/(account)/quote-requests/layout.tsx`, already covered by
   `test/account/module-presence-nav.test.tsx`; nothing new renders with the module off, so no case was added.
-- **Open — contrast (needs a design decision, not taken):** ui.md §3 assumed `industria-status--draft`
+- **Contrast — a known limit, left to a separate change** (see *Known limits and follow-ups*): ui.md §3 assumed `industria-status--draft`
   (`bg-surface-alt text-muted`) passes AA. It does in industria light and dark and nordic dark, but in **nordic light**
   it measures **4.41:1** (`#71717a` on `#f1f5f9`) for 11 px text, below 4.5:1. Canceled and Expired already use the
   class, so it predates this feature. Options: a different tone class for the badge (for example the `fg-soft` tone
