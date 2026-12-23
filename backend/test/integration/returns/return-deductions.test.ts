@@ -519,7 +519,7 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     const { orderId, widget, gadget } = await seedOrder();
     await withSystemScope('test: a partly paid order', async () => {
       const em = h.em().fork();
-      await em.nativeUpdate(Order, { id: orderId }, { paymentStatus: 'partially_paid' });
+      await em.nativeUpdate(Order, { id: orderId }, { paymentStatus: 'awaiting_payment' });
       em.create(Payment, { orderId, paymentMethodId: randomUUID(), status: 'paid', amount: '40.00', currency: 'PLN', paidAt: new Date() } as never);
       await em.flush();
     });
