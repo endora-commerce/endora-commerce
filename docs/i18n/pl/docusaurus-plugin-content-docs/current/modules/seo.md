@@ -21,7 +21,7 @@ dowiadują się o całym sklepie danego kanału sprzedaży.
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | sklep | Nadpisania kategorii lub strony CMS obowiązujące w danym języku kanału sprzedaży żądania (`?language=`, a bez niego nagłówek `Accept-Language` żądania, każde dopasowane do języków kanału), pole po polu; `null` tam, gdzie nadpisania nie ma. Opisywana jest tylko strona, którą klient może otworzyć w tym kanale: dla kategorii nieaktywnej lub leżącej pod nieaktywną kategorią, strony CMS, która nie jest opublikowana i aktywna albo której kanał nie udostępnia, języka, którego kanał nie obsługuje, oraz dla produktu odpowiedź to `404` |
 | `GET /api/v1/admin/seo/crawler-files/preview` | administrator (`settings:read`) | Podgląd pliku `robots.txt` albo `llms.txt` kanału sprzedaży — domyślnego kanału systemowego, gdy żaden nie został wskazany: część generowana przez jego sklep, pobrana z tego sklepu, obok zapisanego tekstu |
 | `GET /api/v1/admin/seo/sitemap` | administrator (`catalog:write`) | Jeden wiersz na kanał sprzedaży: adres sklepu, czy mapa jest udostępniana i dlaczego nie, stan jej budowania, ostatni błąd, host zgłoszony przez żądania mapy oraz liczba plików, adresów i rozmiar |
-| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | administrator (`catalog:write`) | Żądanie pełnego przebudowania mapy tego kanału: `202`, gdy trafiło do kolejki, `200`, gdy mapa powstała w trakcie żądania |
+| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | administrator (`catalog:write`) | Żądanie pełnego przebudowania mapy tego kanału: `202`, gdy trafiło do kolejki, `200` ze stanem, w jakim się zakończyło, gdy mapa powstawała w trakcie żądania; dla kanału, który nie udostępnia mapy witryny, `409 SITEMAP_NOT_ADVERTISED` (przyczynę podaje `details.advertised`) i nic nie jest zlecane |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | administrator (`catalog:write`) | Ten sam wiersz dla jednego kanału |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/files` | administrator (`catalog:write`) | Pliki mapy witryny tego kanału, każdy z typem, modułem, liczbą adresów, rozmiarem i datą ostatniej zmiany; plik wyłączonego modułu ma oznaczenie `withheld` |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Indeks map witryny tego kanału albo jeden z jego plików (`?file=`), do podglądu lub pobrania (`?download=1`); przed pierwszym zbudowaniem `409 SITEMAP_NOT_BUILT` |
@@ -727,8 +727,13 @@ rozmiarem i datą ostatniej zmiany; każdy można podejrzeć lub pobrać, a sam 
 pobierzesz z menu akcji wiersza. Plik wyłączonego modułu jest wyszarzony i oznaczony jako
 *wstrzymany*: pozostaje zapisany, ale nie jest udostępniany. *Wygeneruj ponownie* zleca nowe
 wygenerowanie mapy i od razu wraca; wiersz pokazuje postęp, dopóki generowanie się nie skończy, a ekran
-informuje, jak się zakończyło. Gdy generowanie czeka w kolejce, *Wygeneruj ponownie* jest niedostępne;
-zlecone w trakcie generowania zostanie wykonane po nim.
+informuje, jak się zakończyło: mapa została wygenerowana (z liczbą adresów i rozmiarem), wystąpił błąd
+albo generowanie skończyło się bez nowej mapy, a wiersz wyjaśnia dlaczego. Jeśli trzy razy z rzędu nie
+uda się odczytać stanu wiersza, ekran przestaje go śledzić i informuje o tym w wierszu. Gdy generowanie
+czeka w kolejce, *Wygeneruj ponownie* jest niedostępne; zlecone w trakcie generowania zostanie wykonane
+po nim. Dla kanału, który nie udostępnia mapy witryny, *Wygeneruj ponownie* także jest niedostępne,
+a komunikat w wierszu podaje przyczynę. Na wąskim ekranie liczba plików i rozmiar są widoczne po
+rozwinięciu wiersza, a akcje wiersza pozostają przy prawej krawędzi tabeli, gdy przewija się ją w bok.
 
 Problem jest widoczny w samym wierszu, jako plakietka i komunikat, który mówi, co zrobić:
 
@@ -738,10 +743,13 @@ Problem jest widoczny w samym wierszu, jako plakietka i komunikat, który mówi,
 | *Nagłówek Host się nie zgadza* | Żądanie mapy witryny zgłosiło inny host niż host kanału. Jeśli to adres Twojego sklepu, serwer proxy przed nim musi przekazywać oryginalny nagłówek `Host`. Host jest podawany przez nadawcę żądania i nie jest weryfikowany; komunikat znika 24 godziny po ostatnim takim żądaniu |
 | *Nie udało się wygenerować mapy witryny* lub *Generowanie mapy witryny zostało przerwane* | Komunikat podaje przyczynę — treści modułu bez źródła mapy witryny, zatrzymany proces roboczy, błąd — oraz wiek mapy, która jest nadal udostępniana |
 
-*Host nie został sprawdzony* oznacza, że w ciągu ostatnich 24 godzin żadne żądanie mapy witryny nie
-zgłosiło swojego hosta; sklep, który nie wysyła nagłówka `x-sitemap-request-host`, nigdy nie jest
-sprawdzany. Dwa kanały na tym samym hoście sklepu dostają ostrzeżenie, że na tym hoście można
-udostępnić tylko jedną mapę witryny.
+*Host nie został sprawdzony* to dyskretna informacja w rozwiniętym wierszu, a nie problem: w ciągu
+ostatnich 24 godzin żadne żądanie mapy witryny nie podało adresu, pod który trafiło, więc ekran nie
+może potwierdzić adresu sklepu. To normalne, jeśli nikt nie pobierał mapy — otwórz adres mapy witryny
+i sprawdź ponownie. Sklep podaje ten adres, wysyłając nagłówek `x-sitemap-request-host` z żądaniami
+mapy witryny; sklep, który go nie wysyła, nigdy nie jest sprawdzany i informacja nie znika. Dwa
+kanały na tym samym hoście sklepu dostają ostrzeżenie, że na tym hoście można udostępnić tylko jedną
+mapę witryny.
 
 ## Encje
 

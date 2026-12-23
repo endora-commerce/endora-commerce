@@ -21,7 +21,7 @@ a sales channel's storefront as a whole.
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | storefront | A category's or CMS page's overrides in force at a language of the request's sales channel (`?language=`, else the request's `Accept-Language`, each matched against the channel's languages), field by field; `null` where none is. Only a page a shopper can open on that channel is described: a category that is not active or sits under an inactive category, a CMS page that is not published and active or that the channel does not serve, a language the channel does not serve, and a product answer `404` |
 | `GET /api/v1/admin/seo/crawler-files/preview` | admin (`settings:read`) | The preview of a sales channel's `robots.txt` or `llms.txt` — the system default channel when none is named: the part its storefront generates, asked of that storefront, beside the saved text |
 | `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, whether a sitemap is advertised and why not, the state of its build, the last failure, the host its sitemap requests reported, and its number of files, addresses and size |
-| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Ask for a complete rebuild of that channel: `202` once it is queued, `200` when it was built during the request |
+| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Ask for a complete rebuild of that channel: `202` once it is queued, `200` with the state it ended in when it was built during the request; `409 SITEMAP_NOT_ADVERTISED` (`details.advertised` says why) for a channel that lists no sitemap, and nothing is asked for |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | admin (`catalog:write`) | The same row for one channel |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/files` | admin (`catalog:write`) | The files of that channel's sitemap, each with its type, module, addresses, size and last change; a file of a module that is off is marked `withheld` |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, or one of its files (`?file=`), inline or as a download (`?download=1`); `409 SITEMAP_NOT_BUILT` before the first build |
@@ -709,7 +709,12 @@ lists the files with their type, addresses, size and last change; each can be pr
 downloaded; the index itself is previewed or downloaded from the row's action menu. A file of a
 module that is off is shown greyed as *withheld*: it is kept, not served. *Rebuild* asks for a new
 build and answers at once; the row follows the build until it is done, and the screen says how it
-ended. While a build is queued, *Rebuild* is unavailable; one asked for during a build runs after it.
+ended — rebuilt with its figures, failed, or ended without a new sitemap, which the row explains. If
+the row's state cannot be read three times in a row, the screen stops following it and says so on
+the row. While a build is queued, *Rebuild* is unavailable; one asked for during a build runs after
+it. On a channel that lists no sitemap *Rebuild* is unavailable too, and the row's message says why.
+On a narrow screen the number of files and the size are shown in the opened row, and a row's actions
+stay at the right edge of the table while it scrolls sideways.
 
 A problem is shown on the row itself, as a badge and a message that names the fix:
 
@@ -719,9 +724,12 @@ A problem is shown on the row itself, as a badge and a message that names the fi
 | *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must forward the original `Host` header. The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
 | *Sitemap rebuild failed* or *was interrupted* | The message names the reason — a module's content with no sitemap source, a worker that stopped, an error — and how old the sitemap still served is |
 
-*Host not checked* means that no sitemap request reported its host in the last 24 hours; a storefront
-that does not send `x-sitemap-request-host` is never checked. Two channels on the same storefront host
-are both warned that only one sitemap can be advertised there.
+*Host not checked*, a quiet line in the opened row and not a problem, means that no sitemap request
+in the last 24 hours reported the address it came in on, so the screen cannot confirm the storefront
+address. That is normal when nobody has asked for the sitemap: open the sitemap's address and look
+again. A storefront reports the address by sending the `x-sitemap-request-host` header with its
+sitemap requests; one that does not send it is never checked, and the line stays. Two channels on the
+same storefront host are both warned that only one sitemap can be advertised there.
 
 ## Entities
 
