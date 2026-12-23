@@ -124,6 +124,8 @@
   "sitemap.problem.sourceMissing.body": "The {type} content of module {module} did not register a sitemap source. Check the module's boot log, then rebuild.",
   "sitemap.problem.interrupted.title": "Sitemap rebuild was interrupted",
   "sitemap.problem.interrupted.body": "The worker stopped during the rebuild; it is retried automatically.",
+  "sitemap.problem.redirectsUnreadable.title": "Redirect rules could not be read",
+  "sitemap.problem.redirectsUnreadable.body": "The sitemap was not rebuilt, because it could have listed addresses that redirect. The rebuild is retried automatically within minutes; if this message stays, check the server log for seo.sitemap.build_failed.",
   "sitemap.problem.buildFailed.title": "Sitemap rebuild failed",
   "sitemap.problem.buildFailed.body": "Server message: “{lastError}” Rebuild, or check the server log for seo.sitemap.build_failed.",
   "sitemap.problem.unknown.body": "See the server log.",

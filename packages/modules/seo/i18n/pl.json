@@ -124,6 +124,8 @@
   "sitemap.problem.sourceMissing.body": "Treści typu {type} z modułu {module} nie mają zarejestrowanego źródła mapy witryny. Sprawdź dziennik uruchomienia modułu, a potem wygeneruj mapę ponownie.",
   "sitemap.problem.interrupted.title": "Generowanie mapy witryny zostało przerwane",
   "sitemap.problem.interrupted.body": "Proces w tle zatrzymał się w trakcie generowania; zostanie ono automatycznie ponowione.",
+  "sitemap.problem.redirectsUnreadable.title": "Nie udało się odczytać reguł przekierowań",
+  "sitemap.problem.redirectsUnreadable.body": "Mapa witryny nie została wygenerowana ponownie, bo mogłaby zawierać adresy, które przekierowują. Próba zostanie automatycznie powtórzona w ciągu kilku minut; jeśli komunikat nie zniknie, poszukaj zdarzenia seo.sitemap.build_failed w dzienniku serwera.",
   "sitemap.problem.buildFailed.title": "Nie udało się wygenerować mapy witryny",
   "sitemap.problem.buildFailed.body": "Komunikat serwera: „{lastError}” Wygeneruj mapę ponownie albo poszukaj zdarzenia seo.sitemap.build_failed w dzienniku serwera.",
   "sitemap.problem.unknown.body": "Szczegóły znajdziesz w dzienniku serwera.",

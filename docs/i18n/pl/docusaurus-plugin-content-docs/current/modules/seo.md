@@ -676,7 +676,8 @@ Tylko to, co może otworzyć anonimowy odwiedzający:
 
 Adres, który publiczna reguła przekierowania obowiązująca w kanale by przekierowała, jest w tym
 języku pomijany. Gdy *Przekierowania URL* są wyłączone, żaden adres nie jest pomijany z tego powodu.
-Adres wspólny dla dwóch stron pojawia się raz. Gdy pominięta jest wersja w języku domyślnym,
+Gdy są włączone, a ich reguł nie da się odczytać, nic nie jest generowane: ostatnia mapa witryny
+pozostaje, a próba powtarza się sama. Adres wspólny dla dwóch stron pojawia się raz. Gdy pominięta jest wersja w języku domyślnym,
 pozostałe nie wskazują `x-default`.
 
 Przekierowania, które produkty, kategorie i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
@@ -695,7 +696,7 @@ pliki zawierające zmienioną stronę, a zapisywane są tylko te, których treś
 | --- | --- |
 | Produkt, kategoria, strona CMS, wpis lub kategoria bloga, przypisanie kategorii lub produktu do kanału, strona wybrana jako główna, import zbiorczy | 2 minutach |
 | Otwarcie lub zamknięcie okna publikacji produktu | 7 minutach |
-| Reguła przekierowania albo włączenie lub wyłączenie *URL redirects* | 2 minutach i jednym odświeżeniu kanału |
+| Reguła przekierowania albo włączenie lub wyłączenie *Przekierowań URL* | 2 minutach i jednym odświeżeniu kanału |
 | Zmiana, która dotyka więcej niż dziesięciu plików jednego typu, na przykład duży import | 2 minutach i jednym odświeżeniu każdego kanału, którego dotyczy, po jednym kanale naraz |
 | Adres sklepu, języki lub ich prefiksy | 2 minutach i jednym pełnym budowaniu |
 
@@ -736,6 +737,7 @@ Problem jest widoczny w samym wierszu, jako plakietka i komunikat, który mówi,
 | --- | --- |
 | *Nie ustawiono adresu sklepu* | Wpisz *adres sklepu* kanału w *Ustawienia → Kanały sprzedaży* albo poproś o ustawienie domyślnego adresu sklepu dla wdrożenia (`STOREFRONT_BASE_URL`) |
 | *Nagłówek Host się nie zgadza* | Żądanie mapy witryny zgłosiło inny host niż host kanału. Jeśli to adres Twojego sklepu, serwer proxy przed nim musi przekazywać oryginalny nagłówek `Host`. Host jest podawany przez nadawcę żądania i nie jest weryfikowany; komunikat znika 24 godziny po ostatnim takim żądaniu |
+| *Nie udało się odczytać reguł przekierowań* | Mapa witryny nie została wygenerowana ponownie, bo mogłaby zawierać adresy, które przekierowują. Próba powtarza się sama w ciągu kilku minut; jeśli komunikat nie zniknie, poszukaj zdarzenia `seo.sitemap.build_failed` w dzienniku serwera |
 | *Nie udało się wygenerować mapy witryny* lub *Generowanie mapy witryny zostało przerwane* | Komunikat podaje przyczynę — treści modułu bez źródła mapy witryny, zatrzymany proces roboczy, błąd — oraz wiek mapy, która jest nadal udostępniana |
 
 *Host nie został sprawdzony* oznacza, że w ciągu ostatnich 24 godzin żadne żądanie mapy witryny nie

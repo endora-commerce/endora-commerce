@@ -38,7 +38,9 @@ export const sitemapManifestSchema = z.object({
    * @extensible unknown values: treat as "mismatch".
    */
   hostCheck: sitemapHostCheckSchema,   // z.enum(['ok', 'mismatch', 'unchecked']); alias SitemapHostCheck carries the marker
-  /** Rendered URL count of `sitemap-pages.xml` for the `path`s sent; `0` ⇒ the index omits the file. */
+  /** Rendered URL count of `sitemap-pages.xml` for the `path`s sent; `0` ⇒ the index omits the file.
+   *  While the redirect rules cannot be read the count is not known: the number of `path`s, so the index
+   *  still names the file, which the storefront answers with `503` until they can be. */
   pagesUrlCount: z.number().int().min(0),
   /** Absolute origin the URLs are stamped with, no trailing slash. */
   origin: z.string().url(),

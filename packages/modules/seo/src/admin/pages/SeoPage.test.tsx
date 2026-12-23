@@ -395,6 +395,7 @@ describe('the problem states of the sitemap card (217 T063b)', () => {
 
   it.each([
     ['interrupted', 'sitemap.problem.interrupted.title', 'sitemap.problem.interrupted.body'],
+    ['redirects_unreadable', 'sitemap.problem.redirectsUnreadable.title', 'sitemap.problem.redirectsUnreadable.body'],
     ['error', 'sitemap.problem.buildFailed.title', null],
     ['quota_exceeded', null, 'sitemap.problem.unknown.body'],
   ] as const)('renders the %s failure with its title and fix', async (code, title, body) => {

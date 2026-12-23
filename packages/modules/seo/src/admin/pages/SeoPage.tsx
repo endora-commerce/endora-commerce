@@ -670,6 +670,9 @@ function sitemapNotices(
     } else if (failure === 'interrupted') {
       title = t('sitemap.problem.interrupted.title');
       body = t('sitemap.problem.interrupted.body');
+    } else if (failure === 'redirects_unreadable') {
+      title = t('sitemap.problem.redirectsUnreadable.title');
+      body = t('sitemap.problem.redirectsUnreadable.body');
     } else if (failure === 'render_error' || failure === 'error') {
       title = t('sitemap.problem.buildFailed.title');
       body = t('sitemap.problem.buildFailed.body', { lastError: sentence(row.lastError ?? '') });

@@ -13,6 +13,7 @@ import type { SitemapChannelContext } from './sitemap-channels.js';
 import { SITEMAP_WHOLE_TYPE } from './sitemap-dirty.js';
 import { SitemapLeaseLostError, fencedStateUpdate, fencedWrite, type SitemapHolder } from './sitemap-fence.js';
 import { ListedAddresses, inTurns, type SitemapPipeline } from './sitemap-pipeline.js';
+import { SitemapRedirectsUnreadableError } from './sitemap-redirect-filter.js';
 import { SitemapFileBuilder, SitemapRenderError, sitemapEntityBytes, type RenderedSitemapFile } from './sitemap-renderer.js';
 import { SITEMAP_PAGES_TYPE, type SitemapSourceRegistry } from './sitemap-source-registry.js';
 
@@ -50,6 +51,12 @@ export class SitemapSourceMissingError extends Error {
   ) {
     super(`The "${type}" content of module "${contributorModuleId}" has no sitemap source.`);
   }
+}
+
+function failureCodeOf(error: unknown): SitemapFailureCode {
+  if (error instanceof SitemapSourceMissingError) return 'source_missing';
+  if (error instanceof SitemapRedirectsUnreadableError) return 'redirects_unreadable';
+  return error instanceof SitemapRenderError ? 'render_error' : 'error';
 }
 
 export interface SitemapBuildDeps {
@@ -256,7 +263,7 @@ export class SitemapBuildService {
   async fail(holder: SitemapHolder, error: unknown): Promise<boolean> {
     if (error instanceof SitemapLeaseLostError) return false;
     const missing = error instanceof SitemapSourceMissingError ? error : null;
-    const code: SitemapFailureCode = missing !== null ? 'source_missing' : error instanceof SitemapRenderError ? 'render_error' : 'error';
+    const code = failureCodeOf(error);
     // An unexpected error can carry a statement and its values; the operator gets the log's address instead.
     const message =
       code === 'error' ? 'The build stopped on an unexpected error; the server log says which.' : (error as Error).message.slice(0, 2_000);

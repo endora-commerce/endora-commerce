@@ -80,8 +80,9 @@ function isProductPagePath(path: string): boolean {
 /**
  * The page's `hreflang` links: one per language the product is available in to
  * anonymous visitors, each the path the backend built (FR-074), plus `x-default` —
- * the unprefixed URL (feature 167, url-shape §8) when the backend sends one — or `undefined` when there is none. The canonical is `paths.canonical`, written into the metadata
- * literal by the page itself so the indexability check can read it.
+ * the unprefixed URL (feature 167, url-shape §8), when the backend sends one — or
+ * `undefined` when there is none. The canonical is `paths.canonical`, written into the
+ * metadata literal by the page itself so the indexability check can read it.
  */
 export function alternateLanguages(paths: ProductPagePaths): Record<string, string> | undefined {
   if (paths.alternates.length === 0) return undefined;
