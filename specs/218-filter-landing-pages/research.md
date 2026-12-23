@@ -39,7 +39,7 @@ tag for traceability.
 | Spec 214 leaves `/c/<key>/…` unclaimed for this feature | `specs/214-category-url-keys/research.md` R-2, R-17; spec.md Edge Cases |
 | Spec 213's address-source registry is open to landing pages | `specs/213-url-redirects/research.md` R-8, R-19; spec FR-026 |
 | Spec 217's declared registry `seoSitemapSourceRegistry`: a source is `{ contributorModuleId, type, list, connect }`, built around `createSitemapChangeRelay()`; the contributor reports its own changes; no list of types or change events exists; the index orders files by type code; `landing` named as 218's type | `specs/217-sitemap-index/contracts/sitemap-sources.md` §1, §2a; `spec.md` FR-080 – FR-082; `research.md` R-2, R-4 (branch `origin/feat/217-sitemap-index`) |
-| Spec 213's address source names `changeEvents`; the ids an event names are read by `entityIdsFrom(eventName, payload)` (agreed in the #2682 amendment); the 15-minute reconcile is the bound | `specs/213-url-redirects/contracts/events-and-ports.md` §3; issue #2682 |
+| Spec 213's address source names `changeEvents`; the ids an event names are read by `changedIds(event, payload)` (spec 213 T089a, in place of the `entityIdsFrom` the #2682 amendment proposed); the 15-minute reconcile is the bound | `specs/213-url-redirects/contracts/events-and-ports.md` §3; issue #2682 |
 
 ## R-1 — A new module, `filter_landing_pages` (OQ-7)
 
@@ -449,15 +449,15 @@ only, `contributes-to` edge), `entityType: 'filter_landing_page'`, `tracksMoves:
 | Member | Answer |
 | --- | --- |
 | `changeEvents` | `['filter_landing_pages.changed.v1']` |
-| `entityIdsFrom(eventName, payload)` | for `filter_landing_pages.changed.v1`: the payload's `landingPageIds` (parsed with the event schema); a payload that does not parse ⇒ `null` (spec 213 then leaves the entities to its reconcile) — the member agreed in the #2682 amendment |
+| `changedIds(eventName, payload)` | for `filter_landing_pages.changed.v1`: the payload's `landingPageIds` (parsed with the event schema; `[]` when it names none); a payload that does not parse ⇒ `'*'`, every landing page (the contract's answer where the source cannot say; cms answers the same); another event name ⇒ `[]`. The member of spec 213's `UrlAddressSource` contract (`packages/contracts/src/url-redirects.ts`, T089a) that replaced the `entityIdsFrom` proposed in the #2682 amendment |
 | `compileAddresses(channelId, ids)` | per servable id, `visibility: 'public'` and its logical path per language; unservable ids absent |
 | `visibleAddress(req, id, L)` | the path at L when servable, else `null` |
 | `classifyPaths(channelId, items)` | `live` only for the current address of a version that is **servable** at (channel, L) — the data-model §3 predicate `compileAddresses` already applies (active, filters valid, category reachable, language offered, channel active); otherwise not `live`, so 213 does not compile away a rule whose source answers 404 (review S3, spec FR-032). Never `former` |
-| `resolveKeys(keys, viewer)` | `<channel code>/<page code>` or the id |
-| `visibleToAdmin(ids)` | every existing id (landing pages carry no visibility rule) |
+| `resolveKeys(keys, viewer)` | `<channel code>/<page code>` or the id — only for a viewer who holds `filter_landing_pages:read`, or the system; nothing for anyone else |
+| `visibleToAdmin(ids, viewer)` / `labels(ids, viewer, L)` | for a viewer who holds `filter_landing_pages:read`, or the system (`adminUserId` `null`): every existing id; for anyone else none, as the contract's "under the owner's own admin read rule" asks and as `cms` (`cms.read`) and catalog do with theirs. The permission is read through `admin_roles`' `permissionService`, a binding dependency since the import (#2989). The label is the version's heading at L, else the page code (PR #3003 review: the first version answered every id to every viewer) |
 | `missing(ids)` | deleted ids |
 | `formerAddresses` | empty — former addresses are 213's automatic rules |
-| `addressesOf(ids)` / `listAddresses(channelId, …)` | current addresses per (page, language) |
+| `addressesOf(ids, { includeDependents })` / `listAddresses(channelId, …)` | current addresses per servable (page, language), on the page's own channel; no dependents; `listAddresses` pages whole pages in id order |
 
 **Change event** `filter_landing_pages.changed.v1` — `{ eventId, occurredAt, landingPageIds,
 salesChannelIds, categoryIds, cause: 'write' | 'category' }` — emitted after commit by every landing
@@ -482,7 +482,7 @@ event, `search`'s re-index among them, before it dispatches the next. This is ho
 
 **Rationale**: FR-026 of 213 — automatic redirects by registration; categories already work this way.
 Re-emitting with our own ids keeps 213's "the event names the source's entities" assumption true, and
-`entityIdsFrom` (#2682) is how 213 reads them, so SC-005 holds within seconds. Durability is 213's
+`changedIds` (213's contract, T089a) is how 213 reads them, so SC-005 holds within seconds. Durability is 213's
 15-minute reconcile, which needs no event and stays the safety net.
 
 **Alternatives rejected**: listing the category events in `changeEvents` (213 would add **category**
@@ -619,7 +619,7 @@ cheaper to reason about and the operator sees the state).
   registry (R-9); `/c/` sources are allowed by 213 FR-013; automatic rules for landing moves are exact,
   language-scoped, "only when not found" 308s, compiled out while the address is live
   (`classifyPaths`). How the fast path reads a source's ids from a `changeEvents` payload is settled by
-  the #2682 amendment: `UrlAddressSource.entityIdsFrom(eventName, payload)`, which this source
+  the #2682 amendment: `UrlAddressSource.changedIds(event, payload)`, which this source
   implements over `landingPageIds`; the 15-minute reconcile stays the safety net. `rulesAtSources`
   (same amendment) is consumed as `degrades-without` (R-10).
 - **214 (category URL keys)**: `/c/<key>/<slug>` uses the space 214 left free; landing addresses use

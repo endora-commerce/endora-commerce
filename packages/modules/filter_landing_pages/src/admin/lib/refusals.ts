@@ -1,5 +1,5 @@
 import { ApiError } from '@endora-commerce/admin-kit/lib';
-import type { FilterLandingPageRefusal } from '@endora-commerce/contracts';
+import { filterLandingPageRedirectConfirmationDetailsSchema, type FilterLandingPageRedirectConfirmationDetails, type FilterLandingPageRefusal } from '@endora-commerce/contracts';
 import { requestFilters, type LandingDraft } from './draft.js';
 
 /**
@@ -117,6 +117,23 @@ export function failureMessage(t: Translate, sentence: string, code: string | un
 /** The server's error code, when the failure carries one. */
 export function errorCodeOf(error: unknown): string | undefined {
   return error instanceof ApiError ? error.envelope.error.code : undefined;
+}
+
+/** One address of a `428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED`: where a URL redirects rule starts. */
+export type RedirectShadow = FilterLandingPageRedirectConfirmationDetails['shadows'][number];
+
+/**
+ * T073 (FR-031) — the addresses of a `428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED`, each
+ * with the rule that starts there and whether it applies always or only when no page is found.
+ * `null` for any other answer, and for details that are not the documented shape (the editor then
+ * says the server's message), as catalog's `redirectShadowsOf` does for a category key.
+ */
+export function redirectShadowsOf(error: unknown): RedirectShadow[] | null {
+  if (!(error instanceof ApiError) || error.status !== 428) return null;
+  const body = error.envelope.error as { code: string; details?: unknown };
+  if (body.code !== 'FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED') return null;
+  const parsed = filterLandingPageRedirectConfirmationDetailsSchema.safeParse(body.details);
+  return parsed.success && parsed.data.shadows.length > 0 ? parsed.data.shadows : null;
 }
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;

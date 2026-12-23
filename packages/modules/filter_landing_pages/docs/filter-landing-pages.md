@@ -36,8 +36,9 @@ found" in that language and the category stays an ordinary listing.
 
 While you edit, the page is checked: the editor shows each version's address and about how many
 products match. It warns when no product matches, when every product of the category matches, so the
-page would repeat the category, and when a URL redirect rule already uses the address. A warning does
-not stop you from saving. **Open in shop** opens a version the shop serves now. It uses the sales
+page would repeat the category, and when a URL redirect rule already uses the address. The first two do
+not stop you from saving; for the third the editor asks you to confirm first (see
+[Automatic redirects](#redirects)). **Open in shop** opens a version the shop serves now. It uses the sales
 channel's storefront address (`sales_channels.storefront_url`), or else the instance's
 `STOREFRONT_BASE_URL`; with neither set there is no link.
 
@@ -71,7 +72,8 @@ served again once the reason is gone. A page is never shown with fewer filters t
 A landing page is at the category's address followed by its URL key: `/c/drills/bosch`, or
 `/pl/c/wiertarki/bosch` in a language with a prefix. The URL key is lower-case words joined by
 hyphens, at most 160 characters, and unique in the category, sales channel and language. When the
-category's URL key changes, the addresses of its landing pages change with it.
+category's URL key changes, the addresses of its landing pages change with it, and the old addresses
+redirect to the new ones (see [Automatic redirects](#redirects)).
 
 | Request | Answer |
 | --- | --- |
@@ -80,8 +82,40 @@ category's URL key changes, the addresses of its landing pages change with it.
 | An older URL key of the category that still leads to it | One redirect straight to the landing page. |
 | A further filter or a price range on the landing page's address | One temporary redirect to the category with all the filters, or to the landing page of exactly that combination. |
 
-A changed or removed address answers "not found". Where links to it exist, add a rule for it in the
-URL redirects module.
+A removed address — of a deleted page or a removed language version — answers "not found". Where links
+to it exist, add a rule for it in the URL redirects module. A changed address is redirected, as the next
+section describes.
+
+## Automatic redirects {#redirects}
+
+While the URL redirects module is on and its *Automatic redirects* setting is on for the sales
+channel, a changed landing page address leaves a redirect behind:
+
+- **What makes one.** A change of the page's URL key, or of its category's URL key — then for every
+  landing page of that category.
+- **What it does.** One permanent redirect (`308`) per sales channel and language, from the old address
+  straight to the page's current one, in one hop, also after several changes. It applies only while
+  the old address is not in use, so a page that later takes that address is served there.
+- **When it appears.** Usually within a minute of the save; at the latest on URL redirects' pass every
+  15 minutes.
+- **A change saved while URL redirects is off** makes no redirect, not even once it is switched back
+  on.
+- **A page that is not served** — inactive, needing attention, or with its category or channel
+  unavailable — keeps the redirects from its former addresses. They lead to it again once it is served.
+  Its current address is not treated as in use, so a rule set up for it, for example to send
+  visitors to the category, applies meanwhile.
+- In URL redirects these rules show as **Automatic (page moved)**.
+
+**Saving at an address where a rule starts.** When a save would give a page an address where a URL
+redirects rule starts — automatic or added by hand — the editor names each such address and says what
+the rule does there: a rule that always redirects keeps visitors from the page, and a rule that
+redirects only when no page is found gives way to it. The page is saved only once you confirm; an
+integrator's save is refused with `428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED` until the
+rule ids come back in `acceptedRedirectWarnings`. An address the page already had is not asked about
+again. The check of an import warns of the same with `shadows_redirect`.
+
+A redirect rule may also target a landing page: in a rule file, `target_type` `filter_landing_page`
+and `target` `<sales channel code>/<landing page code>`.
 
 ## Links and redirects from the category {#category}
 
@@ -156,9 +190,10 @@ shares refuses every row of that page; a fault in one language refuses that row.
 - Naming a category and changing the filters take `catalog:read` beside `filter_landing_pages:write`.
   Without it such a row is refused for that reason; other edits work.
 
-Two warnings do not stop a row: no product matches the page's filters now (a new page, or changed
-filters; the check looks for this, the import itself does not), and the sales channel no longer offers
-the language (an existing version).
+Three warnings do not stop a row: no product matches the page's filters now (a new page, or changed
+filters), a URL redirects rule starts at the address the row gives the page (`shadows_redirect`, with
+the rule; only while URL redirects is on), and the sales channel no longer offers the language (an
+existing version). The check looks for the first two; the import itself does not.
 
 An applied import is one entry in the audit log, `filter_landing_page.import`, with the file's name,
 the counts and the pages it changed. **It cannot be undone as a whole.** Export the pages first if you
@@ -186,7 +221,9 @@ Magento layered-navigation extensions usually export one row per landing page an
 | Meta title, meta description | `title`, `metaDescription` |
 | Page title | `heading` |
 
-The old Magento addresses are not in this file. Import them as URL redirects to the new pages.
+The old Magento addresses are not in this file, and no automatic redirect covers them: automatic
+redirects start from addresses this platform served. Import them as URL redirects with `target_type`
+`filter_landing_page` and `target` `<sales channel code>/<landing page code>`.
 
 ## Switching the module off {#off}
 
@@ -194,8 +231,10 @@ Use **Platform → Modules**. While the module is off, every landing page addres
 categories neither redirect nor link to landing pages, and the admin screens are gone. Nothing is
 deleted; switched back on, the module serves the same pages again.
 
-To retire landing pages for good, first import redirect rules for their addresses into the URL
-redirects module, then switch this module off. The shop tells browsers not to store the redirect from
+To retire landing pages for good, first import redirect rules for their current addresses into the URL
+redirects module, then switch this module off. No automatic rule covers a current address, and while
+the module is off the automatic rules from former addresses have no page to lead to, so they redirect
+nowhere. The shop tells browsers not to store the redirect from
 a category to a landing page, so none of them keeps leading there.
 
 ## Custom storefronts {#custom-storefronts}

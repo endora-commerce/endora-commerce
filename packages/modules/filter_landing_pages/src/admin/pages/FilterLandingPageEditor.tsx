@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import type { AdminFilterLandingPage, AdminZoneProps, FilterLandingPageValidateResponse } from '@endora-commerce/contracts';
@@ -38,7 +38,20 @@ import {
   type VersionDocuments,
   type VersionDraft,
 } from '../lib/draft.js';
-import { errorCodeOf, failureMessage, placeCheckRefusals, placeSaveError, placeStands, refusalMessage, type PageField, type PlacedRefusal, type RefusalNames, type RefusalPlace, type VersionField } from '../lib/refusals.js';
+import {
+  errorCodeOf,
+  failureMessage,
+  placeCheckRefusals,
+  placeSaveError,
+  placeStands,
+  redirectShadowsOf,
+  refusalMessage,
+  type PageField, type PlacedRefusal,
+  type RedirectShadow,
+  type RefusalNames,
+  type RefusalPlace,
+  type VersionField,
+} from '../lib/refusals.js';
 import { stateLabels, stateReasonLabels, stateTone } from '../lib/labels.js';
 import { LIST_PATH, type LandingNoticeState } from '../lib/routes.js';
 import { useLandingReferences } from '../lib/use-references.js';
@@ -59,10 +72,12 @@ import { useLandingReferences } from '../lib/use-references.js';
  * an operator who may not write (a read-only canvas would need the zone contract to carry it, as
  * the category content page would too).
  *
- * Not in this release (tasks.md T031): the confirmation of an address a redirect rule answers (the
- * server's `428`) and the automatic redirect of a changed or deleted address arrive with PR-6, so
- * this screen says what is true today — the old address returns "not found" — and promises
- * nothing more. There is no undo for landing pages.
+ * A changed address is redirected by URL redirects while that module is on (PR-6, research R-9):
+ * the module's address source gives the former address an automatic permanent redirect, and the
+ * version panel says so; a deleted page's addresses answer "not found". A save that would give
+ * the page an address where a URL redirects rule starts is answered `428` naming the rules
+ * (T072/T073); the editor lists them, says what each does there, and sends the same save again with
+ * their ids once the operator confirms. There is no undo for landing pages.
  */
 
 const DEFAULT_CHECK_DELAY_MS = 400;
@@ -364,6 +379,34 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     setActiveLanguage((currentLanguage) => (currentLanguage !== null && kept.has(currentLanguage) ? currentLanguage : ([...kept][0] ?? null)));
   };
 
+  /**
+   * T073 (FR-031) — sends a save; a `428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED` asks the
+   * operator first, in the kit's confirmation, naming each address and whether its URL redirects
+   * rule applies always or only when no page is found, as catalog asks for a category key.
+   * Confirmed, the same save goes again with those rule ids in `acceptedRedirectWarnings`;
+   * cancelled, nothing is written and this answers `null`. Any other refusal is thrown as it came.
+   */
+  const sendConfirmingShadows = async (send: (accepted: readonly string[]) => Promise<AdminFilterLandingPage>): Promise<AdminFilterLandingPage | null> => {
+    let accepted: string[] = [];
+    for (;;) {
+      try {
+        return await send(accepted);
+      } catch (error: unknown) {
+        const shadows = redirectShadowsOf(error);
+        // A refusal naming only rules already accepted is not asked twice.
+        if (shadows === null || shadows.every((shadow) => accepted.includes(shadow.ruleId))) throw error;
+        const yes = await confirm({
+          title: t('form.redirectShadows.title'),
+          message: <RedirectShadowList shadows={shadows} />,
+          confirmLabel: t('form.redirectShadows.confirm'),
+          cancelLabel: t('form.redirectShadows.cancel'),
+        });
+        if (!yes) return null;
+        accepted = [...new Set([...accepted, ...shadows.map((shadow) => shadow.ruleId)])];
+      }
+    }
+  };
+
   const save = async (): Promise<void> => {
     if (!canWrite || saving) return;
     setRefusedSave(null);
@@ -380,10 +423,15 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     const sent = { languages: draft.versions.map((version) => version.languageCode), rowKeys: sentRowKeys(draft.filters) };
     setSaving(true);
     try {
-      const saved =
+      const saved = await sendConfirmingShadows((accepted) =>
         editing && stored !== null
-          ? await updateLandingPage(stored.id, updateBody(draft, documents.current, stored.version))
-          : await createLandingPage(createBody(draft, documents.current));
+          ? updateLandingPage(stored.id, updateBody(draft, documents.current, stored.version, accepted))
+          : createLandingPage(createBody(draft, documents.current, accepted)),
+      );
+      if (saved === null) {
+        setSaveFailed(t('form.redirectShadows.cancelled'));
+        return;
+      }
       setChangedDocuments(new Set());
       setBaseline(draft);
       backToList({ filterLandingPageNotice: { kind: 'saved', code: saved.code } });
@@ -834,5 +882,30 @@ function CheckStatusLine({ phase, answer }: { phase: CheckPhase; answer: CheckAn
         </>
       ) : null}
     </p>
+  );
+}
+
+/**
+ * T073 — the addresses of a `428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED`, one line each
+ * with what the landing page does to its URL redirects rule there. An address with two rules of the
+ * same effect (one per language and one for all) is listed once. As for a category key, an "always"
+ * rule gives way on a closed channel or when its target is not public, which the backend cannot see
+ * for the target, so that exception is stated once whenever an "always" line is listed.
+ */
+function RedirectShadowList({ shadows }: { shadows: readonly RedirectShadow[] }): ReactNode {
+  const t = useTranslation('filter_landing_pages');
+  const lineKey = (shadow: RedirectShadow): string => `${shadow.applies} ${shadow.path}`;
+  const lines = [...new Map(shadows.map((shadow) => [lineKey(shadow), shadow])).values()];
+  return (
+    <div className="space-y-2">
+      <p>{t('form.redirectShadows.body')}</p>
+      <ul className="list-disc space-y-1 pl-5">
+        {lines.map((shadow) => (
+          <li key={lineKey(shadow)}>{t(shadow.applies === 'always' ? 'form.redirectShadows.always' : 'form.redirectShadows.if_not_found', { path: shadow.path })}</li>
+        ))}
+      </ul>
+      {lines.some((shadow) => shadow.applies === 'always') && <p>{t('form.redirectShadows.alwaysException')}</p>}
+      <p className="text-muted-foreground">{t('form.redirectShadows.hint')}</p>
+    </div>
   );
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CatalogSellableProductQuery, FilterLandingPageValidateRequest } from '@endora-commerce/contracts';
 import { LandingPageAdminService, type LandingCatalog, type LandingChannel, type LandingChannels } from './landing-page-admin.service.js';
 import type { LandingPageWriter } from './landing-page-writer.js';
+import type { LandingRedirectShadowSource } from './landing-redirect-shadows.js';
 
 /**
  * `specs/218-filter-landing-pages/` research R-11, `contracts/admin-api.md` §2 — what one
@@ -30,7 +31,9 @@ interface Reads {
   counts: Array<{ language: string | null | undefined; all: boolean }>;
 }
 
-function service(options: { paths?: Map<string, string> | null; filtered?: number; all?: number } = {}): { service: LandingPageAdminService; reads: Reads } {
+function service(
+  options: { paths?: Map<string, string> | null; filtered?: number; all?: number; redirectShadows?: LandingRedirectShadowSource } = {},
+): { service: LandingPageAdminService; reads: Reads } {
   const reads: Reads = { subtree: 0, membership: 0, counts: [] };
   const paths = options.paths === undefined ? new Map([['pl-PL', '/c/wiertarki'], ['en-US', '/c/drills'], ['de-DE', '/c/bohrer']]) : options.paths;
   const catalog: LandingCatalog = {
@@ -68,6 +71,7 @@ function service(options: { paths?: Map<string, string> | null; filtered?: numbe
       writer,
       catalog,
       channels,
+      ...(options.redirectShadows === undefined ? {} : { redirectShadows: options.redirectShadows }),
     }),
   };
 }
@@ -143,5 +147,28 @@ describe('LandingPageAdminService.validate — reads per request (research R-11)
     expect((await same.service.validate(request([version('en-US', 'bosch')]))).warnings).toEqual([
       { code: 'LANDING_DUPLICATES_CATEGORY', languageCode: 'en-US' },
     ]);
+  });
+});
+
+describe('LandingPageAdminService.validate — redirect rules at the new addresses (T072, FR-031)', () => {
+  const RULE = '33333333-3333-4333-8333-333333333333';
+  const shadows = (present: boolean): LandingRedirectShadowSource => ({
+    isPresent: () => present,
+    port: () => ({
+      rulesAtSources: async (_channelId, items) =>
+        items.map((item) => (item.languageCode === 'pl-PL' && item.logicalPath === '/c/wiertarki/bosch' ? [{ ruleId: RULE, applies: 'always' as const }] : [])),
+    }),
+  });
+
+  it('warns LANDING_ADDRESS_SHADOWS_REDIRECT per rule at an address the save gives the page', async () => {
+    const { service: s } = service({ filtered: 2, all: 3, redirectShadows: shadows(true) });
+    expect((await s.validate(request([version('pl-PL', 'bosch'), version('en-US', 'bosch')]))).warnings).toEqual([
+      { code: 'LANDING_ADDRESS_SHADOWS_REDIRECT', languageCode: 'pl-PL', ruleId: RULE, applies: 'always' },
+    ]);
+  });
+
+  it('warns nothing of redirects while URL redirects is absent', async () => {
+    const { service: s } = service({ filtered: 2, all: 3, redirectShadows: shadows(false) });
+    expect((await s.validate(request([version('pl-PL', 'bosch')]))).warnings).toEqual([]);
   });
 });

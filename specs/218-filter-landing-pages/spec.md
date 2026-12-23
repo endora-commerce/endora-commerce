@@ -16,7 +16,7 @@ read port, amended by issue #2682 with `rulesAtSources`), #2670 → `specs/214-c
 (the sitemap source registry; PR #2696), #2673 → `specs/216-seo-metadata-import-export/`, #2689
 (per-page robots `noindex`, future), #2698 (stable numbered pagination with self-canonical pages,
 follow-up of ruling OQ-3), #2682 (spec 213 amendment: `rulesAtSources` and
-`UrlAddressSource.entityIdsFrom`).
+`UrlAddressSource.changedIds`).
 
 ## Context
 
@@ -502,7 +502,7 @@ first reports, row by row, what would be created or updated and what is refused.
   that a slug change or a category address change leaves a permanent redirect from each former
   address to the landing page's current address, in one hop, while URL redirects is on — and so that
   a redirect rule may target a landing page *(ruling OQ-7)*. The registration MUST tell URL redirects
-  which landing pages each of its change announcements names (spec 213's `entityIdsFrom`, agreed in
+  which landing pages each of its change announcements names (spec 213's `changedIds`, T089a, which replaced the member proposed in
   the #2682 amendment), so a move is redirected within seconds; spec 213's periodic reconcile remains
   the bound when an announcement is lost.
 - **FR-031**: Saving a version whose address is the source of a URL redirect rule MUST ask for

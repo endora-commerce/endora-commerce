@@ -26,8 +26,10 @@ import { DRILLS, HOLDER, PAGE_1, RETAIL, WHOLESALE, page, version } from './fixt
  *   a Page Builder refusal by its language and content area;
  * - the two content areas as the `filter_landing_page.content.editor` zone, mounted per language
  *   and area, and the editor's own sentence when nothing fills it;
- * - the true sentences about a changed address and a deletion: the old addresses answer "not
- *   found" (automatic redirects for landing pages arrive with PR-6, tasks.md T031);
+ * - the true sentences about a changed address and a deletion: a changed address is redirected by
+ *   URL redirects while that module is on, a deleted page's addresses answer "not found" (PR-6);
+ * - the confirmation of a save at an address where a URL redirects rule starts (T072/T073): the
+ *   `428` names the rules, the operator confirms, and the same save goes again with them accepted;
  * - read-only for an operator without `:write`.
  */
 
@@ -438,15 +440,55 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     expect(state.calls.filter((c) => c.method === 'PUT')[1]!.body).toMatchObject({ expectedVersion: 4 });
   });
 
-  it('says a changed address leaves the old one answering "not found", and promises no redirect', async () => {
+  it('says what becomes of the old address once the URL key changes', async () => {
     await openStored();
     expect(screen.queryByText(k('version.slugChanged'))).toBeNull();
     fireEvent.change(field('form.field.slug'), { target: { value: 'bosch-pro' } });
     expect(await screen.findByText(k('version.slugChanged'))).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/redirect/i);
   });
 
-  it('confirms a deletion saying its addresses will answer "not found", then goes back to the list', async () => {
+  const SHADOW_RULE = '77777777-7777-4777-8777-777777777777';
+  const shadowRefusal = (applies: 'always' | 'if_not_found') => ({
+    status: 428,
+    code: 'FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED',
+    details: { shadows: [{ languageCode: 'pl-PL', path: '/c/wiertarki/bosch-pro', ruleId: SHADOW_RULE, applies }] },
+  });
+
+  it('asks before saving at an address where a redirect rule starts, then saves again with the rule accepted (T073)', async () => {
+    await openStored();
+    fireEvent.change(field('form.field.slug'), { target: { value: 'bosch-pro' } });
+    state.refuseSave = shadowRefusal('always');
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(k('form.redirectShadows.title'))).toBeInTheDocument();
+    expect(within(dialog).getByText(k('form.redirectShadows.body'))).toBeInTheDocument();
+    expect(within(dialog).getByText(k('form.redirectShadows.always'))).toBeInTheDocument();
+    expect(within(dialog).getByText(k('form.redirectShadows.alwaysException'))).toBeInTheDocument();
+    const puts = () => state.calls.filter((c) => c.method === 'PUT');
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0]!.body).toMatchObject({ acceptedRedirectWarnings: [] });
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: k('form.redirectShadows.confirm') }));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]!.body).toMatchObject({ acceptedRedirectWarnings: [SHADOW_RULE], expectedVersion: 3 });
+    await waitFor(() => expect(screen.getByTestId('list').textContent).toContain('"kind":"saved"'));
+  });
+
+  it('saves nothing when the operator does not confirm the redirect rules, and says so', async () => {
+    await openStored();
+    fireEvent.change(field('form.field.slug'), { target: { value: 'bosch-pro' } });
+    state.refuseSave = shadowRefusal('if_not_found');
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(k('form.redirectShadows.if_not_found'))).toBeInTheDocument();
+    expect(within(dialog).queryByText(k('form.redirectShadows.alwaysException'))).toBeNull();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: k('form.redirectShadows.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(state.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+    expect(await screen.findByText(k('form.redirectShadows.cancelled'))).toBeInTheDocument();
+    expect(field('form.field.slug')).toHaveValue('bosch-pro');
+  });
+
+  it('confirms a deletion saying its addresses will answer "not found" with no redirect made, then goes back to the list', async () => {
     await openStored();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /common\.action\.more/ }));
@@ -455,7 +497,6 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     expect(within(dialog).getByText(k('form.delete.confirm'))).toBeInTheDocument();
     expect(within(dialog).getByText(k('form.delete.addresses'))).toBeInTheDocument();
     expect(within(dialog).getByText('/c/wiertarki/bosch')).toBeInTheDocument();
-    expect(within(dialog).queryByText(/redirect/i)).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: k('form.delete.action') }));
     await waitFor(() => expect(screen.getByTestId('list').textContent).toContain('"kind":"deleted"'));
     expect(state.calls.some((c) => c.method === 'DELETE' && c.url.endsWith(PAGE_1))).toBe(true);

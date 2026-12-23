@@ -122,6 +122,12 @@ export interface PlannedRow {
   readonly warnings: FilterLandingPageImportWarning[];
   /** The listing the row makes or changes, for the empty-listing warning; `null` when neither. */
   readonly listing: { channelId: string; categoryId: string; filters: CanonicalLandingFilter[]; signature: string; languageCode: string } | null;
+  /**
+   * The address an accepted row gives its page that the page did not have — a new version, or a
+   * changed URL key — as settled after the whole file; `null` for a refused row and one whose URL key
+   * stays. The `shadows_redirect` warning asks URL redirects about it.
+   */
+  readonly address: (SlugAddress & { readonly pageId: string | null }) | null;
 }
 
 export interface LandingImportPlan {
@@ -448,7 +454,7 @@ export async function planLandingImport(
 
   // --- What is written -------------------------------------------------------------------------------
   const pages: PlannedPage[] = [];
-  const outcomes = new Map<Row, { outcome: PlannedRow['outcome']; listing: PlannedRow['listing'] }>();
+  const outcomes = new Map<Row, { outcome: PlannedRow['outcome']; listing: PlannedRow['listing']; address: PlannedRow['address'] }>();
   for (const group of groups.values()) {
     if (group.live === 0) continue;
     const { stored } = group;
@@ -485,6 +491,10 @@ export async function planLandingImport(
           before === null || signatureChanged
             ? { channelId: group.channel.id, categoryId: group.categoryId, filters: group.filters, signature: group.signature, languageCode: row.languageCode }
             : null,
+        address:
+          before === null || slugChanged
+            ? { channelId: group.channel.id, categoryId: group.categoryId, languageCode: row.languageCode, slug: row.slug, pageId: stored?.id ?? null }
+            : null,
       });
     }
     if (stored !== null && !sharedChanged && versions.length === 0) continue;
@@ -507,7 +517,7 @@ export async function planLandingImport(
   return {
     pages,
     rows: rows.map((row): PlannedRow => {
-      if (row.refusal !== null) return { line: row.line, outcome: 'refused', ...row.refusal, warnings: [], listing: null };
+      if (row.refusal !== null) return { line: row.line, outcome: 'refused', ...row.refusal, warnings: [], listing: null, address: null };
       return { line: row.line, ...outcomes.get(row)!, warnings: row.offered ? [] : ['language_not_offered_any_more'] };
     }),
   };

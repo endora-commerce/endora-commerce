@@ -29,6 +29,8 @@ import {
   type PlannedRow,
 } from './landing-page-import-plan.js';
 import { createLandingImportStore, readExportedVersions } from './landing-page-import-store.js';
+import { landingLogicalPath, sameLanguage } from './landing-page-addresses.js';
+import { importRedirectShadows, type ImportRowAddress, type LandingRedirectShadowSource } from './landing-redirect-shadows.js';
 
 /** One sentence of this module's bundle, or `null` when the bundle lacks it. */
 export type ImportTranslate = (key: string, language: TranslationLanguage, params?: Record<string, string | number>) => Promise<string | null>;
@@ -47,6 +49,10 @@ export interface LandingPageImportDeps {
   /** A reader for one run, which may keep what it read of a category. */
   readonly emptiness: () => (query: LandingEmptinessQuery) => Promise<boolean>;
   readonly translate?: ImportTranslate;
+  /** Category id → language → path on the channel, for the categories the channel shows. */
+  readonly categoryPaths?: (categoryIds: readonly string[], channelId: string) => Promise<ReadonlyMap<string, ReadonlyMap<string, string>>>;
+  /** `url_redirects`' rules at an address, for `shadows_redirect`; absent or off, no such warning. */
+  readonly redirectShadows?: LandingRedirectShadowSource;
 }
 
 /**
@@ -83,12 +89,29 @@ const ATTEMPTS = 3;
 /** Emptiness reads in flight at once. */
 const EMPTINESS_READS = 4;
 
-/** The warnings a plan does not know: rows whose listing shows no product, by their line. */
-type EmptyLines = ReadonlySet<number>;
-const NOT_ASKED: EmptyLines = new Set();
+/** A row's `shadows_redirect`: the address it gives the page and the rules that start there. */
+interface RowShadow {
+  readonly path: string;
+  readonly rules: ReadonlyArray<{ readonly ruleId: string; readonly applies: 'always' | 'if_not_found' }>;
+}
 
-function warningsOf(row: PlannedRow, empty: EmptyLines): FilterLandingPageImportWarning[] {
-  return row.outcome !== 'refused' && empty.has(row.line) ? [...row.warnings, 'no_matching_products'] : row.warnings;
+/**
+ * The warnings a plan does not know, asked on a dry run only: rows whose listing shows no product,
+ * and rows whose new address has a URL redirects rule, by their line.
+ */
+interface DryRunFindings {
+  readonly empty: ReadonlySet<number>;
+  readonly shadows: ReadonlyMap<number, RowShadow>;
+}
+const NOT_ASKED: DryRunFindings = { empty: new Set(), shadows: new Map() };
+
+function warningsOf(row: PlannedRow, found: DryRunFindings): FilterLandingPageImportWarning[] {
+  if (row.outcome === 'refused') return row.warnings;
+  return [
+    ...row.warnings,
+    ...(found.empty.has(row.line) ? (['no_matching_products'] as const) : []),
+    ...(found.shadows.has(row.line) ? (['shadows_redirect'] as const) : []),
+  ];
 }
 
 function encodeCursor(channel: string, code: string, language: string): string {
@@ -114,7 +137,10 @@ export class LandingPageImportService {
     const references = await this.references(rows);
     const planned = await planLandingImport(rows, references, createLandingImportStore(this.deps.emFactory(), { lock: false }));
     // Only the check asks which listings are empty: it is the slow part, and the operator has read it by now.
-    if (options.dryRun) return this.report(planned, await this.emptyListings(planned), options);
+    if (options.dryRun) {
+      const [empty, shadows] = await Promise.all([this.emptyListings(planned), this.redirectShadows(planned)]);
+      return this.report(planned, { empty, shadows }, options);
+    }
     if (planned.pages.length === 0) return this.report(planned, NOT_ASKED, options);
 
     const importId = randomUUID();
@@ -219,8 +245,46 @@ export class LandingPageImportService {
     return out;
   }
 
+  /**
+   * `shadows_redirect` (`contracts/csv-format.md` §3): the accepted rows whose new address — as the
+   * plan settled it after the whole file — has a URL redirects rule. One read for the file
+   * ({@link importRedirectShadows}); with URL redirects absent nothing is read. A row whose category
+   * has no address on the channel gives its page none either, and is not asked about.
+   */
+  private async redirectShadows(plan: LandingImportPlan): Promise<Map<number, RowShadow>> {
+    const out = new Map<number, RowShadow>();
+    const source = this.deps.redirectShadows;
+    if (source === undefined || this.deps.categoryPaths === undefined || !source.isPresent()) return out;
+    const wanted = new Map<string, Set<string>>();
+    for (const row of plan.rows) {
+      if (row.address === null) continue;
+      wanted.set(row.address.channelId, (wanted.get(row.address.channelId) ?? new Set()).add(row.address.categoryId));
+    }
+    const pathsByChannel = new Map<string, ReadonlyMap<string, ReadonlyMap<string, string>>>();
+    for (const [channelId, categoryIds] of wanted) pathsByChannel.set(channelId, await this.deps.categoryPaths([...categoryIds], channelId));
+    const addresses: ImportRowAddress[] = [];
+    for (const row of plan.rows) {
+      if (row.address === null) continue;
+      const paths = pathsByChannel.get(row.address.channelId)?.get(row.address.categoryId);
+      const categoryPath = paths === undefined ? undefined : [...paths].find(([language]) => sameLanguage(language, row.address!.languageCode))?.[1];
+      if (categoryPath === undefined) continue;
+      addresses.push({
+        line: row.line,
+        channelId: row.address.channelId,
+        pageId: row.address.pageId,
+        languageCode: row.address.languageCode,
+        logicalPath: landingLogicalPath(categoryPath, row.address.slug),
+      });
+    }
+    const pathOf = new Map(addresses.map((address) => [address.line, address.logicalPath]));
+    for (const [line, rules] of await importRedirectShadows(source, addresses)) {
+      out.set(line, { path: pathOf.get(line)!, rules: rules.map(({ ruleId, applies }) => ({ ruleId, applies })) });
+    }
+    return out;
+  }
+
   /** The rows whose new or changed listing shows no product; each listing is asked about once. */
-  private async emptyListings(plan: LandingImportPlan): Promise<EmptyLines> {
+  private async emptyListings(plan: LandingImportPlan): Promise<ReadonlySet<number>> {
     const listings = new Map<string, { query: LandingEmptinessQuery; lines: number[] }>();
     for (const row of plan.rows) {
       if (row.listing === null) continue;
@@ -242,9 +306,9 @@ export class LandingPageImportService {
     return empty;
   }
 
-  private async report(plan: LandingImportPlan, empty: EmptyLines, options: FilterLandingPageImportOptions): Promise<FilterLandingPageImportReport> {
+  private async report(plan: LandingImportPlan, found: DryRunFindings, options: FilterLandingPageImportOptions): Promise<FilterLandingPageImportReport> {
     const language = options.language ?? LANGUAGE_FALLBACK;
-    const rank = (row: PlannedRow): number => (row.outcome === 'refused' ? 0 : warningsOf(row, empty).length > 0 ? 1 : row.outcome === 'unchanged' ? 3 : 2);
+    const rank = (row: PlannedRow): number => (row.outcome === 'refused' ? 0 : warningsOf(row, found).length > 0 ? 1 : row.outcome === 'unchanged' ? 3 : 2);
     const listed = [...plan.rows].sort((a, b) => rank(a) - rank(b) || a.line - b.line).slice(0, FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX);
     const rows = await Promise.all(
       listed
@@ -255,7 +319,13 @@ export class LandingPageImportService {
             return { line, outcome, code, details, message: await this.sentence('refusal', code, language, details) };
           }
           const warnings = await Promise.all(
-            warningsOf(row, empty).map(async (code) => ({ code, message: await this.sentence('warning', code, language, {}) })),
+            warningsOf(row, found).map(async (code) => {
+              const shadow = code === 'shadows_redirect' ? found.shadows.get(row.line) : undefined;
+              if (shadow === undefined) return { code, message: await this.sentence('warning', code, language, {}) };
+              const details = { path: shadow.path, rules: shadow.rules };
+              const params = { path: shadow.path, ruleIds: shadow.rules.map((rule) => rule.ruleId).join(', ') };
+              return { code, message: await this.sentence('warning', code, language, params), details };
+            }),
           );
           return { line: row.line, outcome: row.outcome, ...(warnings.length > 0 ? { warnings } : {}) };
         }),
@@ -263,7 +333,7 @@ export class LandingPageImportService {
     const left = plan.rows.length - rows.length;
     return {
       ...countOutcomes(plan),
-      warned: plan.rows.filter((row) => warningsOf(row, empty).length > 0).length,
+      warned: plan.rows.filter((row) => warningsOf(row, found).length > 0).length,
       rows,
       ...(left > 0 ? { truncated: left } : {}),
     };

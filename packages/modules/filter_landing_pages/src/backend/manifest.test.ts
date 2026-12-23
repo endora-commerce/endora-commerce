@@ -24,6 +24,18 @@ describe('filter_landing_pages manifest — identity and edges (ruling OQ-7)', (
   it('binds only modules no operator can switch off (research R-1)', () => {
     expect([...manifest.dependencies].sort()).toEqual(['_i18n', 'admin_roles', 'assets_library', 'auth', 'catalog', 'settings']);
   });
+
+  it('contributes its address source to URL redirects and reads its rules, without binding it (research R-9, R-10)', () => {
+    expect(manifest.nonBindingDependencies).toEqual([
+      expect.objectContaining({ moduleId: 'url_redirects', name: 'urlAddressSourceRegistry', kind: 'contributes-to' }),
+      expect.objectContaining({
+        moduleId: 'url_redirects',
+        name: 'urlRedirectRuleReadPort',
+        kind: 'degrades-without',
+        whenAbsent: 'No warning is given when a landing page address is a URL redirect rule source.',
+      }),
+    ]);
+  });
 });
 
 describe('the description beside the switch (ruling OQ-9, FR-052)', () => {

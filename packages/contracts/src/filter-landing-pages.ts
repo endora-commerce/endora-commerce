@@ -42,6 +42,7 @@ export const FILTER_LANDING_PAGE_ERROR_CODES = [
   'FILTER_LANDING_PAGE_CATEGORY_UNKNOWN',
   'FILTER_LANDING_PAGE_LIMIT_REACHED',
   'FILTER_LANDING_PAGE_VERSION_CONFLICT',
+  'FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED',
 ] as const;
 export type FilterLandingPageErrorCode = (typeof FILTER_LANDING_PAGE_ERROR_CODES)[number];
 
@@ -212,6 +213,24 @@ export const filterLandingPageWarningSchema = z.discriminatedUnion('code', [
   z.object({ code: z.literal('LANDING_DUPLICATES_CATEGORY'), languageCode: z.string() }),
 ]);
 export type FilterLandingPageWarning = z.infer<typeof filterLandingPageWarningSchema>;
+
+/**
+ * `428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED` details (FR-031, research R-10): each
+ * address the save would give the page where a URL redirects rule starts — `path` as the storefront
+ * shows it, under the language's prefix — with the rule and when it applies. The save goes through
+ * once every `ruleId` is in `acceptedRedirectWarnings`.
+ */
+export const filterLandingPageRedirectConfirmationDetailsSchema = z.object({
+  shadows: z.array(
+    z.object({
+      languageCode: z.string(),
+      path: z.string(),
+      ruleId: uuidSchema,
+      applies: z.enum(['always', 'if_not_found']),
+    }),
+  ),
+});
+export type FilterLandingPageRedirectConfirmationDetails = z.infer<typeof filterLandingPageRedirectConfirmationDetailsSchema>;
 
 /** The matching-product count of one language, beside the bare category's — always approximate (research R-11). */
 export const filterLandingPageMatchingProductsSchema = z.object({
@@ -450,7 +469,7 @@ export const FILTER_LANDING_PAGE_IMPORT_REFUSALS = [
 export type FilterLandingPageImportRefusal = (typeof FILTER_LANDING_PAGE_IMPORT_REFUSALS)[number];
 
 /** What a written or unchanged row is warned of; a warning never refuses it. */
-export const FILTER_LANDING_PAGE_IMPORT_WARNINGS = ['language_not_offered_any_more', 'no_matching_products'] as const;
+export const FILTER_LANDING_PAGE_IMPORT_WARNINGS = ['language_not_offered_any_more', 'no_matching_products', 'shadows_redirect'] as const;
 export type FilterLandingPageImportWarning = (typeof FILTER_LANDING_PAGE_IMPORT_WARNINGS)[number];
 
 export interface FilterLandingPageImportReportRow {
@@ -462,7 +481,11 @@ export interface FilterLandingPageImportReportRow {
   readonly details?: Readonly<Record<string, unknown>>;
   /** The refusal in the language of {@link FilterLandingPageImportOptions.language}. */
   readonly message?: string;
-  readonly warnings?: ReadonlyArray<{ readonly code: FilterLandingPageImportWarning; readonly message: string }>;
+  /**
+   * `shadows_redirect` carries `details` `{ path, rules: [{ ruleId, applies }] }`: the address the row
+   * gives the page (its logical path) and the URL redirects rules that start there.
+   */
+  readonly warnings?: ReadonlyArray<{ readonly code: FilterLandingPageImportWarning; readonly message: string; readonly details?: Readonly<Record<string, unknown>> }>;
 }
 
 export interface FilterLandingPageImportReport {
@@ -471,7 +494,7 @@ export interface FilterLandingPageImportReport {
   readonly updated: number;
   readonly unchanged: number;
   readonly refused: number;
-  /** Rows with at least one warning. `no_matching_products` is asked on a dry run only, so an applied file is not warned of it. */
+  /** Rows with at least one warning. `no_matching_products` and `shadows_redirect` are asked on a dry run only, so an applied file is not warned of them. */
   readonly warned: number;
   /** In file order; when not all fit, refused rows are kept first, then warned, then changed ones. */
   readonly rows: readonly FilterLandingPageImportReportRow[];
