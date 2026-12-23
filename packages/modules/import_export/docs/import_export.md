@@ -168,6 +168,13 @@ deletes profiles; it is shown only to operators holding `catalog:write`. The sec
 collapsed. The products import's **Manage profiles** link opens it, and with no profile yet,
 **Create a profile** opens the create dialog directly.
 
+The profile dialog has an **Allow SEO metadata columns** checkbox, off for a new profile. Tick it
+only on a profile meant to write product SEO texts, such as a one-off SEO migration. Leave it off on
+a profile used for a recurring synchronisation, so the SEO texts written by hand are never
+overwritten. Profiles that allow SEO columns carry an **SEO** badge in the list. While the SEO
+module is switched off, neither the checkbox nor the badge is shown, and saving a profile keeps its
+setting as it was.
+
 ### Dry run first
 
 `&dryRun=true` parses, maps and validates the whole file, including the catalog's own checks,
@@ -329,6 +336,12 @@ The warnings the products file can carry:
 | `seo_columns_ignored` | `columns`, `cells`, `profileSetting` | The profile does not allow SEO columns, so these were ignored (`cells` filled cells). |
 | `seo_display_length` | `column`, `limit`, `rows`, `firstRows` | `rows` values of the column are longer than `limit` characters; `firstRows` are spreadsheet row numbers. |
 
+The admin screen shows each warning as a sentence: for `seo_columns_ignored` the columns and how
+many filled cells were ignored, and the profile setting that would import them (while the SEO module
+is switched off, it says that SEO metadata is not imported while the module is off); for
+`seo_display_length` the column, how many values are longer and the first rows. Each refused SEO cell
+is listed with its row, its column and a sentence for its code.
+
 The report lists at most 1 000 row errors and 1 000 refused cells. When there are more, it also
 carries `"truncated": { "errors": <all row errors>, "fieldErrors": <all refused cells> }`; fix the
 listed ones and check the file again.
@@ -341,8 +354,7 @@ value. A product that inherits there gets `INHERIT`, a deliberately empty value 
 text equal to a token is escaped. Importing the exported file unchanged writes nothing new.
 
 The SEO columns are asked for with `?columns=` (below): the export without it is the catalog file,
-byte for byte as before SEO columns existed. Until the admin export offers the choice, add the
-parameter to the address yourself. With `all` or `seo`, while the SEO module is on, the export writes
+byte for byte as before SEO columns existed. With `all` or `seo`, while the SEO module is on, the export writes
 the SEO columns wherever any product holds its own SEO value: the Global ones (`seo:title`, …) right after the fixed columns, the Channel and
 Channel × language ones after the catalog columns. A product without a Global SEO value gets an
 **empty** cell in a Global SEO column (Global has nothing to inherit from), and `INHERIT` in a
@@ -360,6 +372,14 @@ longer offers, is not exported.
 A file is limited to 500 columns. When the SEO columns would take `all` past 500, the export is
 refused with `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` (`details: { columns, limit }`); export
 `columns=catalog` and `columns=seo` as two files instead. `catalog` is never refused for its width.
+
+In the admin, the products card of the Import / Export screen offers the choice under **Columns to
+export**: **Catalog only** (preselected, no `columns`), **Catalog and SEO** (`columns=all`) and
+**SEO only** (`columns=seo`), then **Export CSV**. When the export is too wide, the screen says how
+many columns it would have and offers **Export catalog only** and **Export SEO only** as buttons. The
+two files with SEO columns are named `products-catalog-seo-<date>.csv` and `products-seo-<date>.csv`,
+with the date of the computer that downloads them; the catalog file keeps the server's name. While
+the SEO module is switched off there is no choice: **Export CSV** downloads the catalog file.
 
 With `all` or `seo` the file starts with a UTF-8 byte order mark, so a spreadsheet opens it as UTF-8;
 the default `catalog` file has none, as before. The import accepts a file with or without one. A file larger than the 10 MiB import limit is re-imported in slices of rows, each keeping the

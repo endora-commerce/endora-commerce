@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Download, Upload } from 'lucide-react';
 import type { BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
-import { ApiError, apiBaseUrl, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -19,6 +19,7 @@ import { issueMessage, listProductProfiles } from '../components/import-profiles
 import { ImportProfilesSection, type ImportProfilesSectionHandle } from '../components/ImportProfilesSection.js';
 import { ImportWarningsList, RefusedCellsTable, RowErrorsTable, type RefusedCell } from '../components/ImportReportLists.js';
 import { importOutcome } from '../lib/import-report.js';
+import { ProductsExport } from '../components/ProductsExport.js';
 import { ProductsImport, type ProductsImportProps } from '../components/ProductsImport.js';
 import { UrlRedirectsImport } from '../components/UrlRedirectsImport.js';
 
@@ -208,6 +209,8 @@ function EntityCard({
   profileLinks: ProfileLinks | undefined;
 }): ReactNode {
   const t = useTranslation('import_export');
+  // Spec 216 (FR-040) — the products export's column choice exists only while `seo` is present.
+  const seoPresent = useModulePresence().isPresent('seo');
   const [importing, setImporting] = useState(false);
   // A whole-file success is the result of the action: it goes beside the trigger (DEC-12 a). A
   // rolled-back file is a refusal and stays a warning banner, with its row errors. Every outcome is
@@ -279,7 +282,9 @@ function EntityCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          {entity.canExport ? (
+          {entity.canExport && entity.name === 'products' && seoPresent ? (
+            <ProductsExport path={`/api/v1/admin/export/${entity.name}.csv`} />
+          ) : entity.canExport ? (
             <Button asChild variant="outline" size="sm">
               <a href={exportHref} download>
                 <Download />
