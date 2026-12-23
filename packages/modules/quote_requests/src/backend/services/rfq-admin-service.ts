@@ -55,6 +55,7 @@ import {
 } from '../commands/quote-request-admin-commands.js';
 import { QuoteRequest, type QuoteRequestStatus } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
+import { LINE_STORAGE_ORDER } from './line-order.js';
 import { QuoteRequestNotification } from '../entities/quote-request-notification.entity.js';
 import type { AssigneeEligibility } from './assignee-eligibility.js';
 import type { NotificationKick } from './notifications/kick.js';
@@ -759,6 +760,25 @@ export class RfqAdminService {
     const result = await this.deps.commandBus.run(command);
     if (notifies) this.kickNotificationDelivery();
     return result;
+  }
+
+  /**
+   * `specs/208-quote-line-editing/` T042 (R-7, S10) — what `GET :id/line-catalog` reads the
+   * catalogue for: the quote's lines (product and variant, in storage order) and its sales channel,
+   * after the same scoped load as `GET :id`, so a quote outside the administrator's reach answers
+   * 404 exactly as an unknown id does, before anything else is read.
+   */
+  async linesForCatalog(
+    ctx: AdminContext,
+    rfqId: string,
+  ): Promise<{ lines: Array<{ productId: string; variantId: string | null }>; salesChannelId: string | null }> {
+    const em = this.deps.emFactory();
+    const rfq = await this.findVisibleForAdmin(em, ctx, rfqId);
+    const items = await em.find(QuoteRequestItem, { quoteRequestId: rfq.id }, { orderBy: LINE_STORAGE_ORDER });
+    return {
+      lines: items.map((item) => ({ productId: item.productId, variantId: item.variantId ?? null })),
+      salesChannelId: rfq.salesChannelId ?? null,
+    };
   }
 
   /** The admin request's administrator, as the history names the writer. */

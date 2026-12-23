@@ -79,16 +79,16 @@ import type { KnownViolation } from './assertions';
  * are the same three sites under the pattern that now serves them. The page
  * count is unmoved at eight: the tree declared nine route types and excused one
  * for having no subject, and it now declares eight and excuses none.
+ *
+ * ## Those three chrome sites were repaired, not re-keyed (issue #2781)
+ *
+ * The header search input is now a combobox that names its listbox and its
+ * active option, the header tagline is painted `text-muted`, and the footer's
+ * legal line is painted `#a1a1aa` on its `#18181b` surface. Their 24 entries,
+ * one per site per route, are gone. `text-subtle` itself is unchanged, so the
+ * facet, price-caption and result-count sites stay ledgered.
  */
 export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
-  {
-    route: '/',
-    rule: 'aria-allowed-attr',
-    target: 'input[type="search"]',
-    impact: 'critical',
-    reason: 'the header search input: it carries `aria-autocomplete` and `aria-expanded` while its implicit role is `searchbox`, where `aria-expanded` is not allowed — so the state of the suggestions popup is announced to nobody',
-    repairedBy: 'SearchAutocomplete giving the input `role="combobox"` and an `aria-controls` naming its listbox, which is the role those two attributes belong to',
-  },
   {
     route: '/',
     rule: 'color-contrast',
@@ -124,22 +124,6 @@ export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
   {
     route: '/',
     rule: 'color-contrast',
-    target: 'small',
-    impact: 'serious',
-    reason: 'the brand tagline in the header (`<small>B2B · …</small>`) — `text-subtle` renders #a1a1aa, which is 2.56:1 on white at 10px against a 4.5:1 floor',
-    repairedBy: 'the `--color-subtle` token being darkened, or this line moving off it',
-  },
-  {
-    route: '/',
-    rule: 'color-contrast',
-    target: 'span',
-    impact: 'serious',
-    reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
-    repairedBy: 'the footer muted token being lightened against its dark surface',
-  },
-  {
-    route: '/',
-    rule: 'color-contrast',
     target: 'span.b2b-pricing-block__suffix',
     impact: 'serious',
     reason: 'a product card\'s net/gross price suffix — `text-subtle` on white, 2.56:1 at 10px',
@@ -168,30 +152,6 @@ export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
     impact: 'serious',
     reason: 'a product card\'s net/gross price suffix — `text-subtle` on white, 2.56:1 at 10px',
     repairedBy: 'the `--color-subtle` token being darkened',
-  },
-  {
-    route: '/catalog',
-    rule: 'aria-allowed-attr',
-    target: 'input[type="search"]',
-    impact: 'critical',
-    reason: 'the header search input: it carries `aria-autocomplete` and `aria-expanded` while its implicit role is `searchbox`, where `aria-expanded` is not allowed — so the state of the suggestions popup is announced to nobody',
-    repairedBy: 'SearchAutocomplete giving the input `role="combobox"` and an `aria-controls` naming its listbox, which is the role those two attributes belong to',
-  },
-  {
-    route: '/catalog',
-    rule: 'color-contrast',
-    target: 'small',
-    impact: 'serious',
-    reason: 'the brand tagline in the header (`<small>B2B · …</small>`) — `text-subtle` renders #a1a1aa, which is 2.56:1 on white at 10px against a 4.5:1 floor',
-    repairedBy: 'the `--color-subtle` token being darkened, or this line moving off it',
-  },
-  {
-    route: '/catalog',
-    rule: 'color-contrast',
-    target: 'span',
-    impact: 'serious',
-    reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
-    repairedBy: 'the footer muted token being lightened against its dark surface',
   },
   {
     route: '/catalog',
@@ -280,30 +240,6 @@ export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
     impact: 'serious',
     reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
     repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'aria-allowed-attr',
-    target: 'input[type="search"]',
-    impact: 'critical',
-    reason: 'the header search input: it carries `aria-autocomplete` and `aria-expanded` while its implicit role is `searchbox`, where `aria-expanded` is not allowed — so the state of the suggestions popup is announced to nobody',
-    repairedBy: 'SearchAutocomplete giving the input `role="combobox"` and an `aria-controls` naming its listbox, which is the role those two attributes belong to',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'small',
-    impact: 'serious',
-    reason: 'the brand tagline in the header (`<small>B2B · …</small>`) — `text-subtle` renders #a1a1aa, which is 2.56:1 on white at 10px against a 4.5:1 floor',
-    repairedBy: 'the `--color-subtle` token being darkened, or this line moving off it',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'color-contrast',
-    target: 'span',
-    impact: 'serious',
-    reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
-    repairedBy: 'the footer muted token being lightened against its dark surface',
   },
   {
     route: '/c/[slug]',
@@ -403,59 +339,11 @@ export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
   },
   {
     route: '/p/[slug]',
-    rule: 'aria-allowed-attr',
-    target: 'input[type="search"]',
-    impact: 'critical',
-    reason: 'the header search input: it carries `aria-autocomplete` and `aria-expanded` while its implicit role is `searchbox`, where `aria-expanded` is not allowed — so the state of the suggestions popup is announced to nobody',
-    repairedBy: 'SearchAutocomplete giving the input `role="combobox"` and an `aria-controls` naming its listbox, which is the role those two attributes belong to',
-  },
-  {
-    route: '/p/[slug]',
-    rule: 'color-contrast',
-    target: 'small',
-    impact: 'serious',
-    reason: 'the brand tagline in the header (`<small>B2B · …</small>`) — `text-subtle` renders #a1a1aa, which is 2.56:1 on white at 10px against a 4.5:1 floor',
-    repairedBy: 'the `--color-subtle` token being darkened, or this line moving off it',
-  },
-  {
-    route: '/p/[slug]',
-    rule: 'color-contrast',
-    target: 'span',
-    impact: 'serious',
-    reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
-    repairedBy: 'the footer muted token being lightened against its dark surface',
-  },
-  {
-    route: '/p/[slug]',
     rule: 'color-contrast',
     target: 'span.font-normal.text-[12px].text-subtle',
     impact: 'serious',
     reason: 'the result count beside a listing heading — `text-subtle` on white, 2.56:1 at 12px',
     repairedBy: 'the `--color-subtle` token being darkened',
-  },
-  {
-    route: '/search',
-    rule: 'aria-allowed-attr',
-    target: 'input[type="search"]',
-    impact: 'critical',
-    reason: 'the header search input: it carries `aria-autocomplete` and `aria-expanded` while its implicit role is `searchbox`, where `aria-expanded` is not allowed — so the state of the suggestions popup is announced to nobody',
-    repairedBy: 'SearchAutocomplete giving the input `role="combobox"` and an `aria-controls` naming its listbox, which is the role those two attributes belong to',
-  },
-  {
-    route: '/search',
-    rule: 'color-contrast',
-    target: 'small',
-    impact: 'serious',
-    reason: 'the brand tagline in the header (`<small>B2B · …</small>`) — `text-subtle` renders #a1a1aa, which is 2.56:1 on white at 10px against a 4.5:1 floor',
-    repairedBy: 'the `--color-subtle` token being darkened, or this line moving off it',
-  },
-  {
-    route: '/search',
-    rule: 'color-contrast',
-    target: 'span',
-    impact: 'serious',
-    reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
-    repairedBy: 'the footer muted token being lightened against its dark surface',
   },
   {
     route: '/search',
@@ -544,77 +432,5 @@ export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
     impact: 'serious',
     reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
     repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/kontakt',
-    rule: 'aria-allowed-attr',
-    target: 'input[type="search"]',
-    impact: 'critical',
-    reason: 'the header search input: it carries `aria-autocomplete` and `aria-expanded` while its implicit role is `searchbox`, where `aria-expanded` is not allowed — so the state of the suggestions popup is announced to nobody',
-    repairedBy: 'SearchAutocomplete giving the input `role="combobox"` and an `aria-controls` naming its listbox, which is the role those two attributes belong to',
-  },
-  {
-    route: '/kontakt',
-    rule: 'color-contrast',
-    target: 'small',
-    impact: 'serious',
-    reason: 'the brand tagline in the header (`<small>B2B · …</small>`) — `text-subtle` renders #a1a1aa, which is 2.56:1 on white at 10px against a 4.5:1 floor',
-    repairedBy: 'the `--color-subtle` token being darkened, or this line moving off it',
-  },
-  {
-    route: '/kontakt',
-    rule: 'color-contrast',
-    target: 'span',
-    impact: 'serious',
-    reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
-    repairedBy: 'the footer muted token being lightened against its dark surface',
-  },
-  {
-    route: '/blog/[[...slug]]',
-    rule: 'aria-allowed-attr',
-    target: 'input[type="search"]',
-    impact: 'critical',
-    reason: 'the header search input: it carries `aria-autocomplete` and `aria-expanded` while its implicit role is `searchbox`, where `aria-expanded` is not allowed — so the state of the suggestions popup is announced to nobody',
-    repairedBy: 'SearchAutocomplete giving the input `role="combobox"` and an `aria-controls` naming its listbox, which is the role those two attributes belong to',
-  },
-  {
-    route: '/blog/[[...slug]]',
-    rule: 'color-contrast',
-    target: 'small',
-    impact: 'serious',
-    reason: 'the brand tagline in the header (`<small>B2B · …</small>`) — `text-subtle` renders #a1a1aa, which is 2.56:1 on white at 10px against a 4.5:1 floor',
-    repairedBy: 'the `--color-subtle` token being darkened, or this line moving off it',
-  },
-  {
-    route: '/blog/[[...slug]]',
-    rule: 'color-contrast',
-    target: 'span',
-    impact: 'serious',
-    reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
-    repairedBy: 'the footer muted token being lightened against its dark surface',
-  },
-  {
-    route: '/[...slug]',
-    rule: 'aria-allowed-attr',
-    target: 'input[type="search"]',
-    impact: 'critical',
-    reason: 'the header search input: it carries `aria-autocomplete` and `aria-expanded` while its implicit role is `searchbox`, where `aria-expanded` is not allowed — so the state of the suggestions popup is announced to nobody',
-    repairedBy: 'SearchAutocomplete giving the input `role="combobox"` and an `aria-controls` naming its listbox, which is the role those two attributes belong to',
-  },
-  {
-    route: '/[...slug]',
-    rule: 'color-contrast',
-    target: 'small',
-    impact: 'serious',
-    reason: 'the brand tagline in the header (`<small>B2B · …</small>`) — `text-subtle` renders #a1a1aa, which is 2.56:1 on white at 10px against a 4.5:1 floor',
-    repairedBy: 'the `--color-subtle` token being darkened, or this line moving off it',
-  },
-  {
-    route: '/[...slug]',
-    rule: 'color-contrast',
-    target: 'span',
-    impact: 'serious',
-    reason: 'the footer legal line (`© … NIP … KRS …`) — #71717a on the #18181b footer surface is 3.66:1 against 4.5:1',
-    repairedBy: 'the footer muted token being lightened against its dark surface',
   },
 ];
