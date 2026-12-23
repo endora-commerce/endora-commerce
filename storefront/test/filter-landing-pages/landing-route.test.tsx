@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LANDING_REDIRECT_COMPOSITION_VECTORS } from '@endora-commerce/contracts/filter-landing-pages.vectors';
 import { StorefrontApiError } from '../../lib/api/client';
 import { tForLocale } from '../../lib/i18n/messages';
+import { NO_DESCRIPTION, resolvedDescriptions } from '../seo/resolved-head';
 import { BOSCH, DRILLS_ID, hrefs, html, indexEntry, landing, resetShop, shop, status } from './harness';
 
 /**
@@ -154,10 +155,10 @@ describe('the head', () => {
     shop.resolveLandingPage.mockResolvedValue(only);
     const metadata = await head();
     expect(metadata.alternates?.languages).toEqual({ 'en-US': '/en/c/drills/x' });
-    expect(metadata).not.toHaveProperty('description');
+    expect(await resolvedDescriptions(metadata, 'pl-PL')).toEqual(NO_DESCRIPTION);
   });
 
-  const PARAMETERS: Search = { sort: 'name', limit: '48', view: 'list', cursor: 'abc', utm_source: 'x', gclid: 'y', whatever: 'z', page: '2', 'filter[attr.brand]': 'bosch' };
+  const PARAMETERS: Search = { sort: 'name', limit: '48', view: 'list', cursor: 'abc', utm_source: 'x', gclid: 'y', whatever: 'z', 'filter[attr.brand]': 'bosch' };
   it.each([...Object.entries(PARAMETERS).map(([name, value]) => [name, { [name]: value }] as const), ['all of them', PARAMETERS] as const])(
     'keeps the bare canonical with %s (FR-018)',
     async (_name, search) => {
@@ -197,7 +198,7 @@ describe('the head', () => {
 
 describe('what it renders', () => {
   it('lists the category narrowed by its own filters, whatever the query repeats of them', async () => {
-    await open({ 'filter[attr.brand]': 'bosch', minPrice: 'x', page: '3', sort: 'name', limit: '48', cursor: 'abc' });
+    await open({ 'filter[attr.brand]': 'bosch', minPrice: 'x', sort: 'name', limit: '48', cursor: 'abc' });
     expect(shop.listProducts.mock.calls.map(([query]) => query)).toEqual([
       { categorySlug: 'drills', attributeFilters: { brand: ['bosch'] }, sort: 'name', limit: 48, cursor: 'abc' },
     ]);

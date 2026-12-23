@@ -443,7 +443,11 @@ first reports, row by row, what would be created or updated and what is refused.
   state, *ruling OQ-3*; see FR-018), language alternates for every language in which the page is served, `x-default`
   when the channel's default language is one of them, social-preview title and description equal to
   the title and meta description, and the robots directive "index, follow" subject to the channel's
-  default robots.
+  default robots. *(Amended for page N ≥ 2 of a canonical state by
+  `specs/221-numbered-pagination/` FR-026: `?page=N` is its own canonical, has no language alternates, and its title and
+  description end in " – page N".)* A version without a meta description has none, on the sharing card
+  either: the shop's general sentence MUST NOT stand in for it *(coordinator ruling of 2026-12-23,
+  issue #2955; spec 221 FR-023)*.
 - **FR-013**: Letter-case and trailing-slash variants of a landing address MUST answer one permanent
   redirect to the address; a slug of another language of the same page MUST answer one temporary
   redirect to the address in the requested language; a current but not effective category key MUST
@@ -466,7 +470,8 @@ first reports, row by row, what would be created or updated and what is refused.
 - **FR-018**: A landing page's canonical MUST be its bare address — the language prefix, `/c/`, the
   category's effective key and the slug, with **no query parameter** — whatever parameters the request
   carries, including the sort, page-size, view, cursor and tracking parameters the FR-014 redirect
-  carried over *(ruling OQ-5)*.
+  carried over *(ruling OQ-5)*. *(Amended for page N ≥ 2 of a canonical state by
+  `specs/221-numbered-pagination/` FR-026.)*
 - **FR-019**: A landing page MUST be indexable ("index, follow", subject only to the channel's
   default robots) whatever the number of its filter values, except when its listing is empty
   (FR-023); the filtered-listing rule of FR-070 never applies to a landing address.
@@ -742,7 +747,8 @@ Each ruling keeps the alternatives that were considered. Tasks that implement a 
   217's check); make `/catalog?q=…` settings-driven (the same results would be indexable at one address
   and not the other); redirect `/catalog?q=…` to `/search?q=…` (changes navigation, out of this
   ruling's scope).
-- **OQ-3 — Pagination canonical.** **Ruling: keep today's rule** (as recommended) — page 2+ of a
+- **OQ-3 — Pagination canonical.** *(Amended for page N ≥ 2 of a canonical state by
+  `specs/221-numbered-pagination/` FR-026.)* **Ruling: keep today's rule** (as recommended) — page 2+ of a
   category or landing page canonicalises to the first page, indexable and followed (unless the state
   carries the filtered-listing `noindex`, then without a canonical, per OQ-2 (a)). The storefront
   paginates by an opaque cursor that changes when the catalogue changes, so "page 2" has no stable
