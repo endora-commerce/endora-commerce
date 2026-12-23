@@ -692,7 +692,7 @@ changed page are rendered again, and only those whose content changed are writte
 | What changed | In the sitemap within |
 | --- | --- |
 | A product, a category or a CMS page, a category's or product's place in a channel, the page chosen as home, a bulk import | 2 minutes |
-| A page's robots directive or canonical page, for that page and every page that names it as its canonical page | 2 minutes |
+| A page's robots directive or canonical page, for that page and every page where it was chosen as the canonical page | 2 minutes |
 | A product's publication window opens or closes | 7 minutes |
 | A redirect rule, or *URL redirects* switched on or off | 2 minutes and one refresh of the channel |
 | A change that touches more than ten files of a type, such as a large import | 2 minutes and one refresh of each channel it touches, one channel at a time |
@@ -704,8 +704,9 @@ is tried again after five minutes.
 
 When the page chosen as a canonical page changes its address or stops being available — its URL key
 changes, it leaves the channel, it is unpublished — only that page is updated in the sitemap within
-2 minutes. The pages that name it follow at the next full build or the 6-hour refresh. On the
-storefront itself, a page that names it by a typed path follows within five minutes.
+2 minutes. The pages that name it follow at the next full build or the 6-hour refresh. A page that
+names it by a typed path also follows only then when its robots directive or canonical page changes.
+On the storefront itself, a page that names it by a typed path follows within five minutes.
 
 Without a queue, as in a single-process development setup, the request that finds the sitemap
 missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds it.

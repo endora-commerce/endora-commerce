@@ -709,7 +709,7 @@ pliki zawierające zmienioną stronę, a zapisywane są tylko te, których treś
 | Co się zmieniło | W mapie najpóźniej po |
 | --- | --- |
 | Produkt, kategoria lub strona CMS, przypisanie kategorii lub produktu do kanału, strona wybrana jako główna, import zbiorczy | 2 minutach |
-| Dyrektywa dla robotów lub strona kanoniczna strony — dla tej strony i każdej strony, która wskazuje ją jako swoją stronę kanoniczną | 2 minutach |
+| Dyrektywa dla robotów lub strona kanoniczna strony — dla tej strony i każdej strony, w której wybrano ją jako stronę kanoniczną | 2 minutach |
 | Otwarcie lub zamknięcie okna publikacji produktu | 7 minutach |
 | Reguła przekierowania albo włączenie lub wyłączenie *URL redirects* | 2 minutach i jednym odświeżeniu kanału |
 | Zmiana, która dotyka więcej niż dziesięciu plików jednego typu, na przykład duży import | 2 minutach i jednym odświeżeniu każdego kanału, którego dotyczy, po jednym kanale naraz |
@@ -722,7 +722,9 @@ a kolejna próba następuje po pięciu minutach.
 Gdy strona wybrana jako strona kanoniczna zmieni adres lub przestanie być dostępna — zmieni się jej
 klucz URL, opuści kanał, zostanie wycofana z publikacji — w ciągu 2 minut w mapie zmienia się tylko
 ona. Strony, które ją wskazują, nadążają przy następnym pełnym budowaniu albo przy odświeżeniu co
-6 godzin. W samym sklepie strona, która wskazuje ją wpisaną ścieżką, nadąża w ciągu pięciu minut.
+6 godzin. Strona, która wskazuje ją wpisaną ścieżką, dopiero wtedy nadąża także za zmianą jej
+dyrektywy dla robotów lub strony kanonicznej. W samym sklepie strona, która wskazuje ją wpisaną
+ścieżką, nadąża w ciągu pięciu minut.
 
 Bez kolejki, jak w jednoprocesowym środowisku deweloperskim, mapę buduje żądanie, które zastanie jej
 brak albo mapę starszą niż `sitemapOptions.staleAfterMs` (domyślnie 6 godzin).
