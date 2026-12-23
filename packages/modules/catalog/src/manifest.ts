@@ -429,7 +429,7 @@ export const manifest = defineModuleManifest({
         'A push, from this module’s contribution-only boot hook, of the `product` and `category` ' +
         'address sources that URL redirects resolves entity targets through and, for categories, ' +
         'records automatic redirects from, built over its own URL keys, availability, former product ' +
-        'keys and category paths. Nothing is read back: the registry enumerates only sources ' +
+        'keys and category paths. Nothing is read back: the registry lists only sources ' +
         'whose module is effectively present. Not `dependencies`: this module is ' +
         'non-deactivatable, so that would make `url_redirects.enabled` a dead switch.',
     },

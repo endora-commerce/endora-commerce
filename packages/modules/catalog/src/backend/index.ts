@@ -1593,7 +1593,7 @@ export function registerModule(ctx: ModuleContext): void {
    * `specs/213-url-redirects/` T041 and T041b — the `product` and `category` address sources for
    * `url_redirects`' entity targets and, for categories, its automatic redirects. A **contribution**
    * hook: it pushes inert sources into the ungated registry and does nothing else, so it carries no
-   * presence probe; the registry enumerates only sources whose contributor is present.
+   * presence probe; the registry lists only sources whose contributor is present.
    */
   ctx.onBoot(() => {
     const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
