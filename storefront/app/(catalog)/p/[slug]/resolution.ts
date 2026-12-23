@@ -26,6 +26,7 @@ import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
  * product's `410 PRODUCT_ARCHIVED` (T155 finding B4): rethrown, it rendered the
  * error page as an HTTP 500; the shopper is shown the ordinary not-found page,
  * with a 404 status — the App Router page has no way to answer 410 itself.
+ * So does the router's `414` for a key over its parameter limit (issue #2686).
  * Anything else (a backend failure) is the error page.
  *
  * `permanentRedirect` and `notFoundOrRedirect` throw: neither may be called inside a
@@ -38,7 +39,11 @@ export async function productIdForKey(key: string, ctx: RequestContext): Promise
   try {
     resolution = await resolveProductKey(key, ctx);
   } catch (err) {
-    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410)) return await notFoundOrRedirect();
+    // A 414 is the router refusing a decoded key over its parameter limit (issue #2686): no
+    // product can hold such a key, so it is a key of no product like any other.
+    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410 || err.status === 414)) {
+      return await notFoundOrRedirect();
+    }
     throw err;
   }
   if (resolution.kind === 'redirect') {

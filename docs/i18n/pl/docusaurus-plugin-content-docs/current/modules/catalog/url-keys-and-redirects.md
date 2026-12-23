@@ -250,8 +250,11 @@ sprawia, że dawna pisownia przestaje prowadzić do kategorii, jako polecenie
 cofa to: dawna pisownia znów prowadzi do kategorii, jako polecenie
 `category.former_spelling.disable.undo` zapisywane w dzienniku audytu. Zwraca 200 z
 `{ "data": { "undoStatus": "reverted", "reverted": 1, "conflicts": [] } }`, w kształcie pozostałych
-tras cofania w panelu administracyjnym. W odczycie `legacyRedirectUndoable` oznacza wyłączoną dawną
-pisownię, której wyłączenie można cofnąć, a `legacyRedirectDisabledAt` mówi, kiedy ją wyłączono.
+tras cofania w panelu administracyjnym; `404 NOT_FOUND`, gdy nie ma czego cofać (dawnej pisowni nie
+wyłączono, wyłączenie już cofnięto albo zapis należy do innej kategorii); oraz `409 VERSION_CONFLICT`,
+gdy zapis zmienił się po wyłączeniu — wtedy nic nie jest zapisywane. W odczycie
+`legacyRedirectUndoable` oznacza wyłączoną dawną pisownię, której wyłączenie można cofnąć, a
+`legacyRedirectDisabledAt` mówi, kiedy ją wyłączono.
 
 Każdy zapis kluczy to jedno polecenie zapisywane w dzienniku audytu — `category.create`,
 `category.update` albo `category.url_keys.set` dla integracji — a zmiana dowolnego klucza ogłasza
@@ -358,12 +361,12 @@ zapisywania, po potwierdzeniu: stary zapis odpowiada wtedy „nie znaleziono” 
 Przekierowań URL, jeśli taka istnieje). Zmiana jest zapisywana jako `category.former_spelling.disable`.
 
 Wyłączony dawny zapis zostaje na liście, oznaczony jako **Przekierowanie wyłączone** z datą
-wyłączenia, a przycisk **Cofnij** sprawia, że znów odpowiada 308 — od razu, bez zapisywania. Fokus
+wyłączenia, a przycisk **Cofnij** sprawia, że znów odpowiada 308 — od razu, bez zapisywania; fokus
 przechodzi wtedy na przycisk **Wyłącz** tego wiersza. Cofnięcie jest zapisywane jako
-`category.former_spelling.disable.undo`. Cofnięcie jest odrzucane, gdy nie ma już czego cofać — na
-przykład zostało już cofnięte w innej karcie — albo gdy zapis zmienił się po wyłączeniu; edytor mówi,
-który to przypadek, i pokazuje listę w obecnym stanie. Dawny zapis, któremu przekierowania nie dała
-już sama aktualizacja, nie ma czego cofać i nie jest wymieniany.
+`category.former_spelling.disable.undo`. Jeśli nie ma już czego cofać — na przykład cofnięto je już w
+innej karcie — edytor o tym informuje; jeśli zapis zmienił się po wyłączeniu, edytor mówi, że nie
+można go tu przywrócić. W obu przypadkach pokazuje listę w obecnym stanie. Dawny zapis, któremu
+przekierowania nie dała już sama aktualizacja, nie ma czego cofać i nie jest wymieniany.
 
 ### Gdy zmienia się klucz kategorii {#when-a-category-key-changes}
 
@@ -383,7 +386,11 @@ przykład `/en/c/cordless`, gdy nadajesz kategorii angielski klucz `cordless`. G
 Bierze pod uwagę adresy, które zapis dodaje kategorii, w każdym kanale i języku: nowy klucz w jego
 zakresie i nowy klucz globalny w każdym kanale, w którym obowiązuje. Klucz, który się nie zmienia,
 nie jest sprawdzany. Liczą się włączone reguły dokładnego adresu w tym kanale lub we wszystkich
-kanałach, w tym języku lub bez języka; nie liczą się reguła, która już prowadzi do tej kategorii,
+kanałach, w tym języku lub bez języka. Reguła jest porównywana tak, jak dopasowuje ją sklep: reguła
+w tym języku z adresem bez prefiksu języka (`/c/cordless`), a reguła bez języka tylko z adresem
+widocznym w przeglądarce — z prefiksem (`/en/c/cordless`), gdy język jest serwowany pod prefiksem,
+więc reguła bez języka pod `/c/cordless` się tam nie liczy. Nie liczą się reguła, która już prowadzi
+do tej kategorii,
 reguła związana z parametrami zapytania ani reguły prefiksu i wzorca. Wyjątkiem dla reguły, która
 prowadzi do kategorii, jest plik kategorii: sprawdza cały plik naraz, więc zgłasza też taką regułę,
 choć klucz jedynie czyni ją nieosiągalną. To, co kategoria robi z regułą, zależy od reguły:

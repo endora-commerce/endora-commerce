@@ -147,6 +147,18 @@ package's manifest, an added `## <version>` CHANGELOG section, or both. A branch
 changeset files and produced neither is refused, and an added changeset, empty or not,
 reclassifies nothing.
 
+**Before publishing, six gates are green on the release commit**: `pack-gate`, `boot-gate`,
+`build:docs`, `acceptance:instance`, `acceptance:package-schema` and
+`acceptance:storefront-scaffold`. `pack-gate` runs on every push to `master`. The other five
+run only on a push that touches their paths, so look at the release commit's checks and start
+by hand each one that is missing, while `master` still points at that commit:
+
+```bash
+gh workflow run boot-gate.yml --ref master   # build-docs.yml, acceptance-instance.yml,
+                                             # acceptance-package-schema.yml,
+                                             # acceptance-storefront-scaffold.yml
+```
+
 **Publishing is a CI workflow, not a script here.** `publish:packages`
 (`.github/workflows/publish.yml`, `workflow_dispatch` only, in the `npm-publish` environment,
 which carries the credentials and the required reviewer) runs `changeset publish` against the

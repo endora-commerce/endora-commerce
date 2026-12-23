@@ -1,7 +1,7 @@
-import { compareDecimals } from '@endora-commerce/contracts';
-import type { CorrectionIncludedComplaint, CorrectiveInvoiceInput } from '@endora-commerce/contracts';
+import { compareDecimals, moneySum } from '@endora-commerce/contracts';
+import type { CorrectionIncludedComplaint, CorrectiveInvoiceInput, DeductionKind } from '@endora-commerce/contracts';
 import { calendarDay } from '../domain/withdrawal-period.js';
-import { approvedAmount } from '../domain/refund-math.js';
+import { returnLineCredit } from '../domain/deduction-split.js';
 
 /** The case a correction is asked for. */
 export interface CorrectionInputCase {
@@ -24,10 +24,19 @@ export interface CorrectionInputLine {
   /** The order-level discount the line carries back, as `returnedLineDiscount` gives it. Ignored for a complaint. */
   discount: string;
   /**
-   * Issue #2787 — what the operator withheld on the line, gross (`withheldAmount`):
-   * a fee named on the line, never credited. Ignored for a complaint; absent or 0: none.
+   * Issue #2787 — what the operator withheld on the line, gross (`withheldAmount`).
+   * Ignored for a complaint; absent or 0: none.
    */
   withheld?: string;
+  /**
+   * Issue #2787 (PR 3) — what `withheld` is. A fee is named on the line and
+   * never credited; damages are outside VAT, so the line credits them too and
+   * the correction's total grows by them. Absent: a fee (a line settled
+   * before 0.117.0).
+   */
+  deductionKind?: DeductionKind;
+  /** The operator's reason for a fee, named on the line; absent: the generic wording. */
+  deductionReason?: string | null;
   /** Issue #2787 (Q-B) — the complaints a line returned in full folds in; `amount` already holds their money. */
   includedComplaints?: readonly CorrectionIncludedComplaint[];
 }
@@ -50,8 +59,10 @@ export interface CorrectionInputLine {
  *
  * Issue #2787 — a return's correction names the case and the day it was
  * settled (`returnedOn`, the same calendar day as a complaint's), the fee
- * withheld on a line and the complaints a line returned in full folds in. They
- * name the line; none of them changes what is credited.
+ * withheld on a line, with the operator's reason, and the complaints a line
+ * returned in full folds in. They name the line; none of them changes what is
+ * credited. Damages withheld on a line are outside VAT (PR 3): the line is
+ * credited in full, and `total` — what the caller refunded — grows by them.
  *
  * One correction per return case, however often it is asked for: the case id
  * is the idempotency key (D-91). Not per order: a second partial return
@@ -70,25 +81,33 @@ export function buildCorrectionInput(input: {
   const priceReduction = input.rc.kind === 'complaint';
   const delivery = compareDecimals(input.deliveryRefund, 0) > 0;
   const surcharge = compareDecimals(input.surchargeRefund, 0) > 0;
+  const damages: string[] = [];
+  const lines = input.lines.map((l) => {
+    // The order item is what ties this credit to the invoice line it
+    // corrects, so the correction can mirror that line's VAT rate.
+    const line = { orderItemId: l.orderItemId, productName: l.productName, quantity: l.quantity, amount: l.amount };
+    if (priceReduction) return { ...line, basis: 'price_reduction' as const };
+    const credit = returnLineCredit({
+      approved: String(l.amount),
+      deduction: { kind: l.deductionKind ?? 'fee', amount: l.withheld ?? '0' },
+    });
+    if (credit.damages) damages.push(credit.damages);
+    return {
+      ...line,
+      amount: Number(credit.creditAmount),
+      basis: 'returned_goods' as const,
+      // The order-level discount the returned goods carry back (issue #417).
+      ...(compareDecimals(l.discount, 0) > 0 ? { discount: Number(l.discount) } : {}),
+      ...(l.includedComplaints && l.includedComplaints.length > 0 ? { includedComplaints: [...l.includedComplaints] } : {}),
+      // Issue #2787 — the fee stays on the invoice; the line names it, with
+      // the operator's reason when there is one.
+      ...(credit.fee ? { fee: { amount: Number(credit.fee), ...(l.deductionReason ? { reason: l.deductionReason } : {}) } } : {}),
+    };
+  });
   return {
     orderId: input.rc.orderId,
-    lines: input.lines.map((l) => {
-      // The order item is what ties this credit to the invoice line it
-      // corrects, so the correction can mirror that line's VAT rate.
-      const line = { orderItemId: l.orderItemId, productName: l.productName, quantity: l.quantity, amount: l.amount };
-      if (priceReduction) return { ...line, basis: 'price_reduction' as const };
-      const withheld = approvedAmount(l.withheld ?? '0');
-      return {
-        ...line,
-        basis: 'returned_goods' as const,
-        // The order-level discount the returned goods carry back (issue #417).
-        ...(compareDecimals(l.discount, 0) > 0 ? { discount: Number(l.discount) } : {}),
-        ...(l.includedComplaints && l.includedComplaints.length > 0 ? { includedComplaints: [...l.includedComplaints] } : {}),
-        // Issue #2787 — the fee stays on the invoice; the line names it.
-        ...(compareDecimals(withheld, 0) > 0 ? { fee: { amount: Number(withheld) } } : {}),
-      };
-    }),
-    total: input.total,
+    lines,
+    total: damages.length > 0 ? Number(moneySum([String(input.total), ...damages])) : input.total,
     currency: input.rc.currency,
     idempotencyKey: input.rc.id,
     // The case a line names (issues #885, #2754, #2787), and the date: the day

@@ -239,11 +239,14 @@ every channel and language, and `upgradeRenames`: what the upgrade changed on th
 stops a former spelling from leading to the category, as the audited Command
 `category.former_spelling.disable`, and answers 204.
 `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable/undo` (`catalog:write`)
-undoes that: the former spelling leads to the category again, as the audited Command
+undoes it: the former spelling leads to the category again, as the audited Command
 `category.former_spelling.disable.undo`. It answers 200 with
 `{ "data": { "undoStatus": "reverted", "reverted": 1, "conflicts": [] } }`, the shape of the other
-admin undo routes. In the read, `legacyRedirectUndoable` marks a disabled former spelling that can
-be undone, and `legacyRedirectDisabledAt` says when it was disabled.
+admin undo routes; `404 NOT_FOUND` when there is nothing to undo (the spelling was never disabled,
+the disable was already undone, or the record is another category's); and `409 VERSION_CONFLICT`
+when the record changed after it was disabled, in which case nothing is written. In the read,
+`legacyRedirectUndoable` marks a disabled former spelling that can be undone, and
+`legacyRedirectDisabledAt` says when it was disabled.
 
 Every key write is one audited Command — `category.create`, `category.update`, or
 `category.url_keys.set` for an integration — and a change to any key announces
@@ -349,11 +352,12 @@ confirmation: the old spelling then answers not found (or a URL redirects rule, 
 change is recorded as `category.former_spelling.disable`.
 
 A disabled former spelling stays in the list, marked **Redirect off** with the date it was disabled,
-and **Undo** makes it answer the 308 again, at once and without Save. Focus then moves to the row's
-**Disable**. The undo is recorded as `category.former_spelling.disable.undo`. An undo is refused
-when there is nothing left to undo — it was already undone, for instance in another tab — or when
-the record changed after it was disabled; the editor says which and shows the list as it is now. A
-former spelling the upgrade itself left without a redirect has nothing to undo and is not listed.
+and **Undo** makes it answer the 308 again, at once and without Save; focus then moves to the row's
+**Disable**. The undo is recorded as `category.former_spelling.disable.undo`. If there is nothing
+left to undo — it was already undone, for instance in another tab — the editor says so; if the
+record changed after it was disabled, the editor says it cannot be restored there. In both cases it
+shows the list as it is now. A former spelling the upgrade itself left without a redirect has
+nothing to undo and is not listed.
 
 ### When a category key changes {#when-a-category-key-changes}
 
@@ -371,8 +375,11 @@ A URL redirects rule may already start at an address a key change gives the cate
 module is on, every category key write checks for that before it saves. It looks at the addresses
 the write adds to the category, on each channel and language: a new key at its scope, and a new
 Global key on every channel where it applies. A key that does not change is not checked. It
-counts enabled exact-address rules on that channel or on all channels, in that language or in none;
-a rule that already leads to this category, a rule bound to a query string, and prefix and pattern
+counts enabled exact-address rules on that channel or on all channels, in that language or in none.
+A rule is compared as the storefront matches it: a rule in that language at the address without its
+language prefix (`/c/cordless`), and a rule with no language only at the address the browser shows —
+the prefixed one (`/en/c/cordless`) when the language is served under a prefix, so a rule with no
+language at `/c/cordless` does not count there. A rule that already leads to this category, a rule bound to a query string, and prefix and pattern
 rules are not counted. The categories file is the exception for a rule that leads to the category:
 it checks the whole file at once, so such a rule is reported there too, though the key only makes
 it unreachable. What the category does to the rule depends on the rule:
