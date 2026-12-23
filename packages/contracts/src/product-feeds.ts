@@ -412,19 +412,21 @@ export function isValidCronExpression(expression: string): boolean {
   const fields = expression.trim().split(/\s+/);
   if (fields.length !== FIELD_RANGES.length) return false;
   if (!fields.every((field, index) => fieldInRange(field, FIELD_RANGES[index]!))) return false;
-  return dateExists(fields[2]!, fields[3]!);
+  return dateExists(fields[2]!, fields[3]!, fields[4]!);
 }
 
 /**
- * Whether a chosen month is long enough for the earliest chosen day: `30 2`
- * (30 February) names no date. The day of week is not considered, because the
- * scheduler refuses such a date with one as well.
+ * Whether the date fields can ever match. A day that no chosen month has, such
+ * as 30 February, never comes. With a day of week it is only an alternative:
+ * `31 4,6 1` runs on the Mondays of April and June. The scheduler refuses even
+ * that when a single month is chosen (`30 2 1`), so it is refused here too.
  */
-function dateExists(dayField: string, monthField: string): boolean {
+function dateExists(dayField: string, monthField: string, weekdayField: string): boolean {
   const earliestDay = Math.min(...fieldValues(dayField, FIELD_RANGES[2]!));
-  return fieldValues(monthField, FIELD_RANGES[3]!).some(
-    (month) => earliestDay <= MONTH_LENGTHS[month - 1]!,
-  );
+  // Not deduplicated: the scheduler counts `2,2` as two months as well.
+  const months = fieldValues(monthField, FIELD_RANGES[3]!);
+  if (months.some((month) => earliestDay <= MONTH_LENGTHS[month - 1]!)) return true;
+  return weekdayField !== '*' && months.length > 1;
 }
 
 /** The values a field already checked by `fieldInRange` selects. */
