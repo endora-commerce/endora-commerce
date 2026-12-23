@@ -1758,6 +1758,10 @@ export const ERROR_CODES = {
    * saved is larger than `CRAWLER_TEXT_MAX_BYTES`; `details.maxBytes` names the limit.
    */
   SEO_CRAWLER_TEXT_TOO_LARGE: 'SEO_CRAWLER_TEXT_TOO_LARGE',
+  /** The sales channel's sitemap was never built; a build has been asked for (spec 217). */
+  SITEMAP_NOT_BUILT: 'SITEMAP_NOT_BUILT',
+  /** The sales channel lists no sitemap (`details.advertised` says why), so a rebuild would build nothing (spec 217). */
+  SITEMAP_NOT_ADVERTISED: 'SITEMAP_NOT_ADVERTISED',
 
   // Document templates (`specs/152-compare-pdf-template/`,
   // `contracts/document-templates-api.md` § Errors). Declared by the

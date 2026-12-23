@@ -252,6 +252,8 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
        * collects them and posts the tag once (`withDeferredCategoryRevalidation`).
        */
       categoryRevalidator?: CategoryRevalidator;
+      /** Spec 217 — called once after a file that wrote is committed. */
+      onImported?: () => void;
     },
     /**
      * Feature 172 (FR-041) — the attribute read that says which keys are Page
@@ -313,6 +315,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       if (error instanceof CategoryImportRefusal) return error.report;
       throw error;
     }
+    if (report.imported > 0) this.scoped?.onImported?.();
     const warnings = shadowWarnings(report, candidates, rules);
     return warnings.length === 0 ? report : { ...report, warnings: [...(report.warnings ?? []), ...warnings] };
   }
@@ -713,7 +716,10 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         );
       }
     }
-    if (!options.dryRun && imported > 0) await this.scoped?.requestTableMaintenance?.();
+    if (!options.dryRun && imported > 0) {
+      this.scoped?.onImported?.();
+      await this.scoped?.requestTableMaintenance?.();
+    }
     return { imported, errors, ...(fieldErrors.length > 0 ? { fieldErrors } : {}) };
   }
 

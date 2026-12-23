@@ -22,6 +22,7 @@ import {
 } from '../../helpers/order-minimum-fixture.js';
 import { checkOutBasket, whenOrderCreatedSettled } from '../../helpers/quote-conversion.js';
 import { Category } from '../../helpers/package-entities.js';
+import { readSitemap } from '../../helpers/sitemap.js';
 import { clearProductScopes, errorBodyOf, setChannelStatus } from '../../helpers/product-scope-fixture.js';
 
 /**
@@ -370,18 +371,10 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
       row: '9',
       seam: 'sitemap',
       check: async () => {
-        const regen = await h.app.inject({
-          method: 'POST',
-          url: `/api/v1/admin/seo/sitemap/${RETAIL}/regenerate`,
-          cookies: ADMIN,
-          headers: CHANNEL,
-        });
-        expect(regen.statusCode, regen.body).toBe(200);
-        const res = await h.app.inject({ method: 'GET', url: '/api/v1/catalog/sitemap.xml', headers: CHANNEL });
-        expect(res.statusCode).toBe(200);
-        expect(res.body).toContain(`/p/${slug(on)}`);
-        expect(res.body).not.toContain(`/p/${slug(off)}`);
-        expect(res.body).not.toContain(`/p/${slug(archived)}`);
+        const sitemap = await readSitemap(h.app, RETAIL, { rebuild: true });
+        expect(sitemap).toContain(`/p/${slug(on)}`);
+        expect(sitemap).not.toContain(`/p/${slug(off)}`);
+        expect(sitemap).not.toContain(`/p/${slug(archived)}`);
       },
     },
     {
