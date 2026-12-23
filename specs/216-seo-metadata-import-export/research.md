@@ -199,7 +199,9 @@ existing slug is snake_case).
   `entity_type`**; else (`entity_type`, `key`).
 - **Category key**: the Global URL key, compared after spec 214's normalisation (NFC, lower case),
   so a key re-typed in a spreadsheet or exported from a system that writes decomposed characters
-  still matches. Categories come from one `catalogCategoryReadPort.listAll({ liveOnly: false })`.
+  still matches. Categories come from one `catalogCategoryReadPort.listAll({ liveOnly: true })` *(2026-12-23, PR-3;
+  was `false`)*: `liveOnly` means "not deleted", so inactive categories are included and deleted ones
+  are not.
 - **CMS key**: the page's **slug** — `CmsPageRecord.path` is `@deprecated Use slug`, and spec 213
   keys a CMS page by slug (`specs/213-url-redirects/contracts/csv-format.md`, column `target`). A
   slug is not unique across parents, and `findByPath` is a `findOne` that could never report an

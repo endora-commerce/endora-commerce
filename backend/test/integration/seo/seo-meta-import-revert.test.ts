@@ -1,0 +1,142 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SEO_META_CHANGED_EVENT, seoMetaImportRevertResponseSchema, type SeoMetaImportRevertResult } from '@endora-commerce/contracts';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { SeoMetaSheetFixture, inherit, set } from '../../helpers/seo-meta-sheet-fixture.js';
+
+/**
+ * Spec 216 (FR-031, FR-032, FR-065; `data-model.md` §4) — undoing an import of the SEO metadata
+ * sheet: every override goes back to its whole state before the import, one changed since stays as
+ * it is and is listed.
+ */
+describe('seo_meta_override.import.revert', () => {
+  let h: BackendServerHandle;
+  let f: SeoMetaSheetFixture;
+  const admin = { cookies: { b2b_session: 'stub-admin-session' } };
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    f = new SeoMetaSheetFixture(h);
+  });
+  beforeEach(async () => f.reset());
+  afterEach(() => vi.restoreAllMocks());
+  afterAll(async () => {
+    await f?.cleanup();
+    await teardownBackendServer(h);
+  });
+
+  const post = (importId: string) => h.app.inject({ method: 'POST', url: `/api/v1/admin/seo/meta-imports/${importId}/revert`, ...admin });
+
+  async function revert(importId: string): Promise<SeoMetaImportRevertResult> {
+    const res = await post(importId);
+    expect(res.statusCode, res.body).toBe(200);
+    return seoMetaImportRevertResponseSchema.parse(res.json()).data;
+  }
+
+  async function expectRefused(importId: string): Promise<void> {
+    const res = await post(importId);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ error: { code: 'SEO_META_IMPORT_NOT_REVERTIBLE', details: { importId } } });
+  }
+
+  it('restores a created, an updated and a removed override, the removed one whole and with its id', async () => {
+    const [created, updated, removed] = (await f.categories(3)) as [string, string, string];
+    await f.override(updated, { title: 'Old', og_image_url: '/a.png' });
+    await f.override(removed, { title: 'Old', description: 'Old text' });
+    const before = [await f.overridesOf(updated), await f.overridesOf(removed)];
+    const { importId } = await f.import([
+      f.row(created, { title: set('New') }),
+      f.row(updated, { title: set('New') }),
+      f.row(removed, { title: inherit, description: inherit }),
+    ]);
+    const spy = vi.spyOn(h.container.cradle['eventBus'] as { emit: (name: string, payload: unknown) => void }, 'emit');
+
+    expect(await revert(importId!)).toEqual({ reverted: 3, conflictCount: 0, conflicts: [], undoStatus: 'reverted' });
+    expect(await f.overridesOf(created)).toEqual([]);
+    expect([await f.overridesOf(updated), await f.overridesOf(removed)]).toEqual(before);
+    expect(await f.audit('seo_meta_override.import.revert')).toEqual([
+      { object_id: importId, state_before: { importId, undoStatus: 'none' }, state_after: { importId, undoStatus: 'reverted', reverted: 3, conflicts: 0 } },
+    ]);
+    const announced = spy.mock.calls.filter(([name]) => name === SEO_META_CHANGED_EVENT);
+    expect(announced).toHaveLength(1);
+    expect((announced[0]![1] as { targets: Array<{ entityId: string }> }).targets.map((t) => t.entityId)).toEqual([created, updated, removed]);
+    await expectRefused(importId!);
+  });
+
+  it('leaves an override changed since, whichever value changed, and restores the rest', async () => {
+    const [changed, other] = (await f.categories(2)) as [string, string];
+    await f.override(changed, { title: 'Old' });
+    const { importId } = await f.import([f.row(changed, { title: set('New') }), f.row(other, { title: set('New') })]);
+    // A value the import did not touch.
+    await f.sql(`update seo_meta_overrides set og_image_url = '/later.png' where entity_id = ?`, [changed]);
+
+    expect(await revert(importId!)).toEqual({
+      reverted: 1,
+      conflictCount: 1,
+      conflicts: [{ entityType: 'category', entityId: changed, language: 'pl-PL', reason: 'changed_since_operation' }],
+      undoStatus: 'partially_reverted',
+    });
+    expect(await f.overridesOf(changed)).toMatchObject([{ title: 'New', og_image_url: '/later.png' }]);
+    expect(await f.overridesOf(other)).toEqual([]);
+    await expectRefused(importId!);
+  });
+
+  it('an override the import created and somebody removed since is already undone', async () => {
+    const [id] = (await f.categories(1)) as [string];
+    const { importId } = await f.import([f.row(id, { title: set('New') })]);
+    await f.sql(`delete from seo_meta_overrides where entity_id = ?`, [id]);
+    expect(await revert(importId!)).toMatchObject({ reverted: 1, conflictCount: 0, undoStatus: 'reverted' });
+  });
+
+  it('an override the import removed and somebody created again is a conflict; with nothing restored the undo stays open', async () => {
+    const [id] = (await f.categories(1)) as [string];
+    await f.override(id, { title: 'Old' });
+    const { importId } = await f.import([f.row(id, { title: inherit })]);
+    const again = await f.override(id, { title: 'Again' });
+
+    expect(await revert(importId!)).toMatchObject({ reverted: 0, conflictCount: 1, undoStatus: 'none' });
+    expect(await f.overridesOf(id)).toMatchObject([{ id: again, title: 'Again' }]);
+    expect(await f.sql(`select revertible, undo_status, reverted_at from seo_meta_imports`)).toEqual([{ revertible: true, undo_status: 'none', reverted_at: null }]);
+
+    await f.sql(`delete from seo_meta_overrides where id = ?`, [again]);
+    expect(await revert(importId!)).toMatchObject({ reverted: 1, conflictCount: 0, undoStatus: 'reverted' });
+    expect(await f.overridesOf(id)).toMatchObject([{ title: 'Old' }]);
+  });
+
+  it('stays open when the only override not in conflict was already back in its state', async () => {
+    const [back, edited] = (await f.categories(2)) as [string, string];
+    await f.override(back, { title: 'X' });
+    await f.override(edited, { title: 'P' });
+    const { importId } = await f.import([f.row(back, { title: set('Y') }), f.row(edited, { title: set('Q') })]);
+    await f.sql(`update seo_meta_overrides set title = 'X' where entity_id = ?`, [back]);
+    await f.sql(`update seo_meta_overrides set title = 'R' where entity_id = ?`, [edited]);
+    expect(await revert(importId!)).toMatchObject({ reverted: 1, conflictCount: 1, undoStatus: 'none' });
+
+    await f.sql(`update seo_meta_overrides set title = 'Q' where entity_id = ?`, [edited]);
+    expect(await revert(importId!)).toMatchObject({ reverted: 2, conflictCount: 0, undoStatus: 'reverted' });
+    expect(await f.overridesOf(edited)).toMatchObject([{ title: 'P' }]);
+  });
+
+  it('reads a value an older import did not record as none', async () => {
+    const [id] = (await f.categories(1)) as [string];
+    await f.override(id, { title: 'Old' });
+    const { importId } = await f.import([f.row(id, { title: set('New') })]);
+    await f.sql(`update seo_meta_import_items set "before" = "before" - 'ogImageUrl', "after" = "after" - 'ogImageUrl' where import_id = ?`, [importId]);
+    expect(await revert(importId!)).toMatchObject({ reverted: 1, undoStatus: 'reverted' });
+    expect(await f.overridesOf(id)).toMatchObject([{ title: 'Old', og_image_url: null }]);
+  });
+
+  it('undoes 2 500 overrides', async () => {
+    const ids = await f.categories(2_500);
+    const { importId } = await f.import(ids.map((id) => f.row(id, { title: set('New') })));
+    expect(await revert(importId!)).toMatchObject({ reverted: 2_500, undoStatus: 'reverted' });
+    expect(await f.sql(`select id from seo_meta_overrides where entity_type = 'category'`)).toEqual([]);
+  });
+
+  it('refuses an import that is no longer among the most recent', async () => {
+    const [id] = (await f.categories(1)) as [string];
+    const { importId } = await f.import([f.row(id, { title: set('New') })]);
+    await f.sql(`update seo_meta_imports set revertible = false`);
+    await expectRefused(importId!);
+    expect(await f.overridesOf(id)).toMatchObject([{ title: 'New' }]);
+  });
+});

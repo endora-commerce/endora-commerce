@@ -1742,6 +1742,8 @@ export const ERROR_CODES = {
    * saved is larger than `CRAWLER_TEXT_MAX_BYTES`; `details.maxBytes` names the limit.
    */
   SEO_CRAWLER_TEXT_TOO_LARGE: 'SEO_CRAWLER_TEXT_TOO_LARGE',
+  /** 409 — the SEO sheet import was already undone, or is no longer among the 20 most recent (spec 216, FR-032). */
+  SEO_META_IMPORT_NOT_REVERTIBLE: 'SEO_META_IMPORT_NOT_REVERTIBLE',
 
   // Document templates (`specs/152-compare-pdf-template/`,
   // `contracts/document-templates-api.md` § Errors). Declared by the

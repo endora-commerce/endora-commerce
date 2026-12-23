@@ -8841,6 +8841,24 @@
         }
       }
     },
+    "/api/v1/admin/seo/meta-imports": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/seo/meta-imports/{id}/revert": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/seo/meta/product/{entityId}": {
       "get": {
         "responses": {

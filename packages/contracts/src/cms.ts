@@ -1081,6 +1081,12 @@ export interface CmsPageReadPort {
    * refuse an address a page already holds.
    */
   firstSegmentsInChannel(salesChannelId: string): Promise<string[]>;
+  /**
+   * Spec 216 — every existing page, whatever its status, whose **own** slug is one of these (exact
+   * match after NFC). Two pages under different parents may hold one slug, so a slug can answer
+   * more than one page. A per-language slug translation is not matched. At most 1 000 slugs a call.
+   */
+  listBySlugs(slugs: readonly string[]): Promise<CmsPageRecord[]>;
 }
 
 /**

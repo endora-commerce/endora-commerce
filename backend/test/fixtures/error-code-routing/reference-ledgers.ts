@@ -1324,6 +1324,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'contributes to the settings store; `SETTING_VALUE_SHAPE_MISMATCH` is not reused, because ' +
       'the value has the right type and the sentence has to name the limit.',
   },
+  SEO_META_IMPORT_NOT_REVERTIBLE: {
+    to: 'seo',
+    reason:
+      'Minted for the undo of an SEO metadata sheet import ' +
+      '(`specs/216-seo-metadata-import-export/`, FR-032), which did not exist when the prefix chain ' +
+      'was deleted: the import was already undone, or is no longer among the 20 most recent.',
+  },
   RFQ_PRICE_PROPOSAL_NOT_ALLOWED: {
     to: 'quote_requests',
     reason:
