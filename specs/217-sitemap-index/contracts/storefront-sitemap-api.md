@@ -121,8 +121,9 @@ an unconfigured origin. Absent from an older backend.
 | `/sitemap-<type>-<n>.xml` | rewrite → same route | stream of §2, forwarding `ETag`/`If-None-Match`/`304`, `Last-Modified`, `Cache-Control`; §2 `404` ⇒ `404`; same origin rule. |
 
 **Origin check** (review S2; owner ruling OQ-11): every route above calls §1 first with the request
-header `x-sitemap-request-host: <request.nextUrl.host>` (the `Host` / forwarded host the deployment's
-proxy sets). The **backend** compares it with `origin`'s host, records a mismatch on the channel's
+header `x-sitemap-request-host: <host>`, the host the deployment's proxy sets: the first
+`X-Forwarded-Host`, else `Host`. (Not `request.nextUrl.host`: on the standalone server a route
+handler's URL carries the address the server listens on.) The **backend** compares it with `origin`'s host, records a mismatch on the channel's
 state for the admin and logs `seo.sitemap.host_mismatch` (warn), and answers `hostCheck`; on
 `mismatch` the route answers `503` `Retry-After: 300` and logs `sitemapOriginMismatch`. The header is
 only compared — the channel is still the request's resolved channel. It is a check, never a source of

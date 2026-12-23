@@ -50,7 +50,7 @@ export const SITEMAP_PAGES_FILE = 'sitemap-pages.xml';
 export const SITEMAP_PENDING_RETRY_AFTER_SECONDS = 120;
 /** `Retry-After` when the backend cannot be asked, or the host is not the origin's. */
 export const SITEMAP_UNAVAILABLE_RETRY_AFTER_SECONDS = 300;
-/** How long one backend call may take. */
+/** How long the backend may take to answer: with the manifest, or with a file's headers. */
 export const SITEMAP_READ_TIMEOUT_MS = 10_000;
 /** How often one origin mismatch is logged per channel and host. */
 const MISMATCH_LOG_EVERY_MS = 60_000;
@@ -67,6 +67,8 @@ export interface SitemapProxyDeps {
   readonly log: (event: string, fields: Record<string, unknown>) => void;
   /** Absent: nothing is stored. */
   readonly cache?: SitemapFileCache;
+  /** {@link SITEMAP_READ_TIMEOUT_MS} when absent. */
+  readonly readTimeoutMs?: number;
 }
 
 interface ManifestFile {
@@ -191,7 +193,7 @@ async function readManifest(
     response = await deps.fetch(`${deps.baseUrl()}${SITEMAP_MANIFEST_PATH}${suffix}`, {
       headers: { ...backendHeaders(channelCode, 'application/json'), [SITEMAP_REQUEST_HOST_HEADER]: requestHost(request) },
       cache: 'no-store',
-      signal: AbortSignal.timeout(SITEMAP_READ_TIMEOUT_MS),
+      signal: AbortSignal.timeout(deps.readTimeoutMs ?? SITEMAP_READ_TIMEOUT_MS),
     });
   } catch {
     return { kind: 'unavailable' };
@@ -393,7 +395,11 @@ export async function sitemapFileResponse(request: Request, name: string, deps: 
   const stored = cache?.get(key);
   const clientTags = entityTags(request.headers.get('if-none-match'));
 
+  // The limit ends with the answer's headers: a signal that fires later would cut off a file a slow
+  // client is still reading.
   const ask = async (ifNoneMatch: readonly string[]): Promise<Response | null> => {
+    const waiting = new AbortController();
+    const timer = setTimeout(() => waiting.abort(), deps.readTimeoutMs ?? SITEMAP_READ_TIMEOUT_MS);
     try {
       return await deps.fetch(address, {
         headers: {
@@ -401,10 +407,12 @@ export async function sitemapFileResponse(request: Request, name: string, deps: 
           ...(ifNoneMatch.length > 0 ? { 'if-none-match': ifNoneMatch.join(', ') } : {}),
         },
         cache: 'no-store',
-        signal: AbortSignal.timeout(SITEMAP_READ_TIMEOUT_MS),
+        signal: waiting.signal,
       });
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   };
 

@@ -325,3 +325,41 @@ describe('app/seo-sitemaps/[file]/route.ts', () => {
     expect(source).toContain('sitemapFileResponse(');
   });
 });
+
+describe('the time limit of a backend call', () => {
+  /** A backend whose file takes `bodyMs` to arrive and is cut off when the call is aborted, as `fetch` does. */
+  function slowBody(signal: AbortSignal, bodyMs: number): Response {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const timer = setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode(XML));
+          controller.close();
+        }, bodyMs);
+        signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          controller.error(signal.reason);
+        });
+      },
+    });
+    return new Response(body, { status: 200, headers: { etag: '"a"' } });
+  }
+
+  function served(answer: (signal: AbortSignal) => Promise<Response> | Response): Promise<Response> {
+    const { deps } = harness(() => xml(XML, '"a"'));
+    return sitemapFileResponse(request('sitemap-products-1.xml'), 'sitemap-products-1.xml', {
+      ...deps,
+      readTimeoutMs: 40,
+      fetch: async (input, init) => (input.includes('/files/') ? answer(init!.signal!) : deps.fetch(input, init)),
+    });
+  }
+
+  it('covers the wait for the answer, not the time a file takes to pass through to a slow client', async () => {
+    const response = await served((signal) => slowBody(signal, 150));
+    expect(await response.text()).toBe(XML);
+  });
+
+  it('answers 503 when the backend does not answer in time', async () => {
+    const response = await served((signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))));
+    expect(response.status).toBe(503);
+  });
+});
