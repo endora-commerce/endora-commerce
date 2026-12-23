@@ -12,6 +12,7 @@ import { tForLocale } from '../../lib/i18n/messages';
 import { canonicalPath } from '../../lib/seo/route-seo';
 import {
   assertAbsentPage,
+  assertLanguageRedirect,
   assertServedPage,
   classifyAxeRuns,
   classifyKeyboardTraversal,
@@ -28,7 +29,9 @@ import { KNOWN_ACCESSIBILITY_VIOLATIONS } from './known-violations';
 import {
   buildConformancePlan,
   planRefusal,
-  type AbsentProbe,
+  servedAt,
+  servingLanguage,
+  type ServingLanguage,
   type FixtureManifest,
   type PlannedPage,
   type RouteDeclaration,
@@ -198,15 +201,53 @@ function currencyAffix(currency: string, locale: string): string {
     .trim();
 }
 
-async function fetchPage(page: PlannedPage, currency: string, locale: string) {
-  const url = `${STOREFRONT_URL}${page.url}`;
+/**
+ * The channel's URL languages, from the public channel read
+ * (`specs/167-storefront-locale-path/` FR-004 — it exists so that no consumer re-derives them).
+ */
+async function readUrlLanguages(channelCode: string): Promise<ServingLanguage[] | string> {
+  try {
+    const response = await fetch(`${BACKEND_URL}/api/v1/storefront/sales-channel`, {
+      headers: { 'x-sales-channel': channelCode },
+    });
+    if (response.status !== 200) return `the public channel read answered HTTP ${response.status}`;
+    const body = (await response.json()) as { data?: { urlLanguages?: ServingLanguage[] } };
+    return body.data?.urlLanguages ?? 'the public channel read carries no `urlLanguages`';
+  } catch (error) {
+    return `the public channel read could not be fetched: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+/** The path of a `Location` header, origin dropped. */
+function locationPathOf(response: Response): string | null {
+  const location = response.headers.get('location');
+  if (location === null) return null;
+  const url = new URL(location, STOREFRONT_URL);
+  return `${url.pathname}${url.search}`;
+}
+
+async function fetchPage(
+  page: PlannedPage,
+  currency: string,
+  locale: string,
+  language: ServingLanguage,
+) {
+  // Issue #2781 — the page is asked for where the channel serves it, `url(p, L)`. With the
+  // default language prefixed, the unprefixed address is a 307 (spec 167 FR-011) and the
+  // absent probes below assert that half.
+  const served = servedAt(page.url, language);
+  const url = `${STOREFRONT_URL}${served}`;
   const quotePhrase = tForLocale(locale)('product.requestQuote');
   let status = 0;
   let html = '';
   try {
     // A plain `fetch` executes no JavaScript, so what comes back is what a
     // crawler receives (FR-030). No browser establishes this and none may.
-    const response = await fetch(url, { headers: { 'accept-language': locale } });
+    //
+    // `redirect: 'manual'`: a followed redirect reports wherever it landed, so a page that
+    // answered 307 was measured as the page it was sent to (issue #2781). A redirect here
+    // is a `non-200`, not a page.
+    const response = await fetch(url, { headers: { 'accept-language': locale }, redirect: 'manual' });
     status = response.status;
     html = await response.text();
   } catch (error) {
@@ -216,11 +257,12 @@ async function fetchPage(page: PlannedPage, currency: string, locale: string) {
   const kind = page.subject?.kind;
   return {
     route: page.route,
-    url: page.url,
+    url: served,
     status,
     html,
     declaredJsonLd: page.jsonLd,
-    expectedCanonical: canonicalPath(page.route, { slug: page.subject?.segments }),
+    // url-shape §8: `canonical = url(p, L)`, the prefix included when the language has one.
+    expectedCanonical: servedAt(canonicalPath(page.route, { slug: page.subject?.segments }), language),
     domainContent:
       kind === 'product'
         ? {
@@ -228,7 +270,11 @@ async function fetchPage(page: PlannedPage, currency: string, locale: string) {
             priceOrQuote: { currencyAffix: currencyAffix(currency, locale), quotePhrase },
           }
         : kind === 'category'
-          ? { heading: page.subject?.name ?? '', linksProducts: true }
+          ? {
+              heading: page.subject?.name ?? '',
+              linksProducts: true,
+              productPath: servedAt('/p/', language),
+            }
           : null,
   };
 }
@@ -243,15 +289,18 @@ async function fetchPage(page: PlannedPage, currency: string, locale: string) {
  * different defects. The body is not read at all — the assertion is the line
  * above it.
  */
-async function fetchAbsent(probe: AbsentProbe, locale: string): Promise<number> {
+async function fetchAbsent(
+  path: string,
+  locale: string,
+): Promise<{ status: number; location: string | null }> {
   try {
-    const response = await fetch(`${STOREFRONT_URL}${probe.url}`, {
+    const response = await fetch(`${STOREFRONT_URL}${path}`, {
       headers: { 'accept-language': locale },
       redirect: 'manual',
     });
-    return response.status;
+    return { status: response.status, location: locationPathOf(response) };
   } catch {
-    return 0;
+    return { status: 0, location: null };
   }
 }
 
@@ -306,11 +355,12 @@ async function inspectInBrowser(
   browser: Browser,
   page: PlannedPage,
   locale: string,
+  language: ServingLanguage,
 ): Promise<{ axe: AxeRun; motion: ReducedMotionObservation }> {
   const context = await browser.newContext({ reducedMotion: 'reduce', locale });
   const tab = await context.newPage();
   try {
-    await tab.goto(`${STOREFRONT_URL}${page.url}`, { waitUntil: 'domcontentloaded' });
+    await tab.goto(`${STOREFRONT_URL}${servedAt(page.url, language)}`, { waitUntil: 'domcontentloaded' });
     await settle(tab);
     // `.claude/skills/ux-laws/SKILL.md` § 4's rules and no second statement of
     // them: the tags are the WCAG 2.2 AA scope, and which rules that is stays
@@ -477,6 +527,7 @@ async function focused(page: Page, ask: () => Promise<boolean>): Promise<boolean
 async function traversePrimaryPath(
   browser: Browser,
   locale: string,
+  language: ServingLanguage,
   categoryUrl: string,
   productUrl: string,
 ): Promise<{
@@ -488,7 +539,12 @@ async function traversePrimaryPath(
   const steps: KeyboardStep[] = [];
   const t = tForLocale(locale);
   try {
-    await land(page, `${STOREFRONT_URL}/`);
+    // Every address and every link matcher here is where the channel serves it (issue #2781):
+    // spec 167 FR-020 prefixes every internal link, so the matchers stay exact.
+    const home = servedAt('/', language);
+    const catalog = servedAt('/catalog', language);
+    const productPath = servedAt('/p/', language);
+    await land(page, `${STOREFRONT_URL}${home}`);
     const present = (await page.locator('a[href^="#"]').count()) > 0;
     await page.keyboard.press('Tab');
     const focusable = await page.evaluate(() => {
@@ -497,16 +553,18 @@ async function traversePrimaryPath(
     });
 
     // Browse: the catalogue is reachable from the home page by keyboard.
-    await land(page, `${STOREFRONT_URL}/`);
+    await land(page, `${STOREFRONT_URL}${home}`);
     steps.push(
-      await hop(page, '/', '/catalog', 'a[href="/catalog"]', (url) => url.includes('/catalog')),
+      await hop(page, home, catalog, `a[href="${catalog}"]`, (url) => url.includes(catalog)),
     );
 
     // Browse → PDP, from a real category page: a product link, activated with
     // the keyboard, lands on the product.
     await land(page, `${STOREFRONT_URL}${categoryUrl}`);
     steps.push(
-      await hop(page, categoryUrl, '/p/[slug]', 'a[href^="/p/"]', (url) => url.includes('/p/')),
+      await hop(page, categoryUrl, `${productPath}[slug]`, `a[href^="${productPath}"]`, (url) =>
+        url.includes(productPath),
+      ),
     );
 
     // PDP → cart, on the **seeded** product rather than on whichever one the
@@ -557,9 +615,10 @@ async function traversePrimaryPath(
     // `/login?next=/checkout` because checkout needs a session. The step's
     // subject is that the keyboard reaches the checkout path; whether a guest
     // may complete it is a different question and the storefront's own.
-    await land(page, `${STOREFRONT_URL}/cart`);
+    const cart = servedAt('/cart', language);
+    await land(page, `${STOREFRONT_URL}${cart}`);
     steps.push(
-      await hop(page, '/cart', '/checkout', 'a[href*="/checkout"]', (url) =>
+      await hop(page, cart, '/checkout', 'a[href*="/checkout"]', (url) =>
         url.includes('/checkout'),
       ),
     );
@@ -670,6 +729,12 @@ test('the storefront serves what it declares, and meets the accessibility floor'
   const locale = fixtures.channel.language;
   const currency = fixtures.channel.currency;
 
+  const urlLanguages = await readUrlLanguages(fixtures.channel.code);
+  if (typeof urlLanguages === 'string') refuse('no-channel-languages', urlLanguages);
+  const serving = servingLanguage(urlLanguages, locale);
+  if ('refusal' in serving) refuse('channel-language-mismatch', serving.refusal);
+  const language = serving.language;
+
   const findings: ConformanceFinding[] = [];
   const axeRuns: AxeRun[] = [];
   const motion: ReducedMotionObservation[] = [];
@@ -678,7 +743,7 @@ test('the storefront serves what it declares, and meets the accessibility floor'
   let ok = 0;
 
   for (const page of plan.pages) {
-    const served = await fetchPage(page, currency, locale);
+    const served = await fetchPage(page, currency, locale, language);
     fetched += 1;
     if (served.status === 200) ok += 1;
     findings.push(...assertServedPage(served));
@@ -686,7 +751,7 @@ test('the storefront serves what it declares, and meets the accessibility floor'
     // the browser half is skipped for it — and `short-fetch` / `no-axe-rules`
     // are computed over the pages that were actually inspected.
     if (served.status !== 200) continue;
-    const inspected = await inspectInBrowser(browser, page, locale);
+    const inspected = await inspectInBrowser(browser, page, locale, language);
     axeRuns.push(inspected.axe);
     motion.push(inspected.motion);
   }
@@ -697,9 +762,19 @@ test('the storefront serves what it declares, and meets the accessibility floor'
   // subject, no canonical and no accessibility question — see `assertAbsentPage`.
   let absentIssued = 0;
   for (const probe of plan.absent) {
-    const status = await fetchAbsent(probe, locale);
+    // Issue #2781 — with the default language prefixed, two steps, and the suite keeps both:
+    // the unprefixed address is a 307 to the prefixed one (spec 167 FR-011), and the prefixed
+    // one is the 404 (url-shape §7). With it off, the unprefixed address is the page's own.
+    const target = servedAt(probe.url, language);
+    if (target !== probe.url) {
+      const unprefixed = await fetchAbsent(probe.url, locale);
+      findings.push(
+        ...assertLanguageRedirect({ route: probe.route, url: probe.url, expected: target, ...unprefixed }),
+      );
+    }
+    const { status } = await fetchAbsent(target, locale);
     absentIssued += 1;
-    findings.push(...assertAbsentPage({ route: probe.route, url: probe.url, status }));
+    findings.push(...assertAbsentPage({ route: probe.route, url: target, status }));
   }
 
   const runtime = runRefusal({
@@ -722,8 +797,9 @@ test('the storefront serves what it declares, and meets the accessibility floor'
   const traversal = await traversePrimaryPath(
     browser,
     locale,
-    categoryPage?.url ?? '/catalog',
-    productPage?.url ?? '/catalog',
+    language,
+    servedAt(categoryPage?.url ?? '/catalog', language),
+    servedAt(productPage?.url ?? '/catalog', language),
   );
   findings.push(...classifyKeyboardTraversal(traversal.steps, traversal.skipLink));
 
@@ -733,6 +809,7 @@ test('the storefront serves what it declares, and meets the accessibility floor'
   console.log(
     `${PREFIX} read: pages=${plan.pages.length}/${plan.declarationCount} ` +
       `channel=${fixtures.channel.code} language=${locale} ` +
+      `url-prefix=${language.prefixed ? `/${language.prefix}` : 'none'} ` +
       `modules=${modules === null ? 'unknown' : `${modules.present}/${modules.total}`} ` +
       `assertions=${plan.pages.length} axe-rules=${axeRuns[0]?.rulesRun ?? 0} ` +
       // `response-status.md` §4.5. A green run that probed four absences and one

@@ -4,7 +4,6 @@ import {
   channelLanguageNamed,
   channelUrlLanguages,
   formatSeoCanonicalOverride,
-  parseSeoCanonicalOverride,
   requestScopeLanguage,
   resolveScoped,
   toScopeChannel,
@@ -48,6 +47,7 @@ import {
   type SeoMetaOverrideAddress,
   type SeoMetaOverrideFields,
 } from '../commands/seo-meta-override.commands.js';
+import { readCanonicalCell } from './canonical-cell.js';
 import type { DirectiveChannel, PageDirectiveResolver } from './page-directive-resolver.service.js';
 
 /**
@@ -430,14 +430,17 @@ export class MetaTagResolverService implements SeoProductMetaPort {
    */
   async #checkCanonical(page: Pick<SeoMetaScopeRequest, 'entityType' | 'entityId'>, cell: string | null): Promise<SeoCanonicalOverride | null> {
     if (cell === null) return null;
-    const parsed = parseSeoCanonicalOverride(cell);
-    if (!parsed.ok) throw canonicalInvalid(parsed.problem, 'The canonical override is not a valid storefront path or page.');
-    const value = parsed.value;
-    if (value.kind !== 'entity') return value;
-    if (value.entityType === page.entityType && value.entityId === page.entityId.toLowerCase()) {
-      throw canonicalInvalid('target_self', 'A page cannot name itself as its canonical page; choose "this page".');
+    const read = readCanonicalCell(page, cell);
+    if (!read.ok) {
+      throw canonicalInvalid(
+        read.reason,
+        read.reason === 'target_self'
+          ? 'A page cannot name itself as its canonical page; choose "this page".'
+          : 'The canonical override is not a valid storefront path or page.',
+      );
     }
-    if (!(await this.canonicalTargetExists(value))) throw canonicalInvalid('target_missing', 'The canonical page does not exist.');
+    const value = read.value;
+    if (value.kind === 'entity' && !(await this.canonicalTargetExists(value))) throw canonicalInvalid('target_missing', 'The canonical page does not exist.');
     return value;
   }
 

@@ -55,6 +55,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Akcja | Otwiera | Uprawnienie |
 | --- | --- | --- |
+| `open-debit-notes` | `/invoices/debit-notes` | `invoices:read` |
 | `open-invoices` | `/invoices` | `invoices:read` |
 
 ## Ustawienia
@@ -67,6 +68,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `invoices.email.send_on_issue` | Email invoice on issue | `boolean` |
 | `invoices.enabled` | Invoices enabled | `boolean` |
 | `invoices.numbering.correction.pattern` | Correction numbering pattern | `string` |
+| `invoices.numbering.debit_note.pattern` | Debit note numbering pattern | `string` |
 | `invoices.numbering.invoice.pattern` | Invoice numbering pattern | `string` |
 | `invoices.numbering.proforma.pattern` | Proforma numbering pattern | `string` |
 | `invoices.seller.company_data` | Seller company data | `json` |

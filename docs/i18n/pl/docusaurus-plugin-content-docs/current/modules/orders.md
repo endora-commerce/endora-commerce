@@ -472,7 +472,7 @@ zatwierdzeniu, odizolowane).
 „Zmień…” na stronie zamówienia, przez `POST /api/v1/admin/orders/:id/payment-status` albo
 `orderCommandPort.applyPaymentStatus` — gdy zmiana zostanie zatwierdzona. Niesie `orderId`,
 `organizationId`, `salesChannelId`, status płatności `from` i `to` oraz `actor`: `admin` albo
-`system` dla zmiany wykonanej przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
+`system` dla każdej innej: wykonanej kluczem API albo przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
 odrzucona zmiana nie ogłaszają niczego. Płatność zarejestrowana przez bramkę płatności nie jest tu
 ogłaszana: mówią o niej własne zdarzenia modułu płatności. Tak jak `order.cancelled.v1`, pozostaje
 wewnątrz szyny zdarzeń.
@@ -1293,7 +1293,8 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
   przez ten port. `listPurchasesOfProductForCustomer` zwraca zamówienia jednego produktu, które
   klient może odczytać — nieanulowane, ze statusem płatności `paid` lub `deferred`, złożone nie później
   niż w podanym momencie, od najnowszych, najwyżej 20 — każde z jego pozycjami tego produktu, łącznie
-  z pozycjami wariantów.
+  z pozycjami wariantów. Z opcją `includeRefunded` zwraca też zamówienia zrefundowane w całości,
+  oznaczone jako `refunded`.
 - **Panele na ekranie zamówienia** — strefa panelu administracyjnego `order.detail.after` jest
   osadzona raz, na końcu ekranu zamówienia, pod jego zakładkami, i przekazuje wkładowi
   `{ orderId }`. Moduł dodaje panel, deklarując `zoneComponent('order.detail.after', …)` we

@@ -49,9 +49,11 @@ const PURCHASES_LIMIT_MAX = 20;
 /**
  * The payment statuses a purchase counts with (`specs/215-product-reviews/` ruling S2): paid, or
  * placed on deferred payment terms. `awaiting_payment`, `failed` and `refunded` (the whole order,
- * terminal) do not.
+ * terminal) do not, unless the caller asks for the refunded ones, marked as such.
  */
 const PURCHASE_PAYMENT_STATUSES: ReadonlyArray<Order['paymentStatus']> = ['paid', 'deferred'];
+/** The one more a caller may ask for: money given back says nothing about who kept the goods. */
+const REFUNDED: Order['paymentStatus'] = 'refunded';
 
 export class OrderReadService implements OrderReadPort {
   readonly #access: OrderAccessService;
@@ -135,7 +137,7 @@ export class OrderReadService implements OrderReadPort {
   async listPurchasesOfProductForCustomer(
     customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
     productId: string,
-    options: { placedAtOrBefore: Date; limit: number },
+    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
   ): Promise<OrderProductPurchase[]> {
     const { placedAtOrBefore, limit } = options;
     if (!Number.isInteger(limit) || limit < 1 || limit > PURCHASES_LIMIT_MAX) {
@@ -144,7 +146,7 @@ export class OrderReadService implements OrderReadPort {
     if (!(placedAtOrBefore instanceof Date) || Number.isNaN(placedAtOrBefore.getTime())) {
       throw new RangeError('listPurchasesOfProductForCustomer: placedAtOrBefore must be a valid Date.');
     }
-    if (!isUuidShape(productId)) return [];
+    if (!isUuidShape(productId) || (options.orderId !== undefined && !isUuidShape(options.orderId))) return [];
 
     const ambient = getTenantContext();
     const ownScope = ambient?.actor.kind === 'customer' && ambient.customerAccountId === customer.customerAccountId;
@@ -152,12 +154,15 @@ export class OrderReadService implements OrderReadPort {
       ...(ownScope ? {} : { organizationId: customer.organizationId }),
       placedAt: { $lte: placedAtOrBefore },
       status: { $ne: ORDER_STATUS_CANCELLED },
-      paymentStatus: { $in: [...PURCHASE_PAYMENT_STATUSES] },
-      id: { $in: raw('(select "order_id" from "order_items" where "product_id" = ?)', [productId]) },
+      paymentStatus: { $in: [...PURCHASE_PAYMENT_STATUSES, ...(options.includeRefunded ? [REFUNDED] : [])] },
+      id: {
+        $in: raw('(select "order_id" from "order_items" where "product_id" = ?)', [productId]),
+        ...(options.orderId === undefined ? {} : { $eq: options.orderId }),
+      },
     });
     const em = this.emFactory();
     const orders = await em.find(Order, where as FilterQuery<Order>, {
-      fields: ['id', 'placedAt'],
+      fields: ['id', 'placedAt', 'paymentStatus'],
       orderBy: { placedAt: 'desc', id: 'desc' },
       limit,
     });
@@ -177,7 +182,7 @@ export class OrderReadService implements OrderReadPort {
     }
     return orders.flatMap((order) => {
       const lines = linesByOrder.get(order.id);
-      return lines ? [{ orderId: order.id, placedAt: order.placedAt, lines }] : [];
+      return lines ? [{ orderId: order.id, placedAt: order.placedAt, refunded: order.paymentStatus === REFUNDED, lines }] : [];
     });
   }
 

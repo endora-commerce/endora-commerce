@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
-import { seoEntityTypeSchema, type SeoEntityType } from './seo.js';
+import { seoEntityTypeSchema, type SeoEntityType, seoPageRobotsTokenSchema, type SeoPageRobotsToken } from './seo.js';
 import { httpsTargetHost, isProtectedPath, normalizeRequestPath } from './url-redirect-matcher.js';
 
 /**
@@ -20,6 +20,15 @@ import { httpsTargetHost, isProtectedPath, normalizeRequestPath } from './url-re
 // The robots tokens live in `seo.ts`, beside the upsert request that carries them, so that file
 // does not import this one (which imports `seoEntityTypeSchema` from it); they are re-exported here.
 export { SEO_PAGE_ROBOTS_TOKENS, seoPageRobotsTokenSchema, type SeoPageRobotsToken } from './seo.js';
+
+/**
+ * The robots directive a file's cell names, in any letter case; `null` for anything else. Nothing is
+ * trimmed, as in {@link parseSeoCanonicalOverride}. A file is written with the token itself.
+ */
+export function readSeoPageRobotsCell(cell: string): SeoPageRobotsToken | null {
+  const parsed = seoPageRobotsTokenSchema.safeParse(cell.toUpperCase());
+  return parsed.success ? parsed.data : null;
+}
 
 /** The longest canonical override path, as written. */
 export const SEO_CANONICAL_OVERRIDE_MAX_LENGTH = 2048;

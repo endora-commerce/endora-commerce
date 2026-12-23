@@ -51,9 +51,9 @@ describe('directive target changes (220 PR-1p)', () => {
     expect(h.revalidated).toEqual([[SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('product', NAMER)]]);
   });
 
-  it("a product's own SEO change is announced for it and every page naming it (directives-api.md §5)", async () => {
+  it("a product's own directive change is announced for it and every page naming it (directives-api.md §5)", async () => {
     const h = harness();
-    await h.handle('product.updated.v1')({ ...envelope, productId: P1, changedFields: ['seo', 'urlKeys'] });
+    await h.handle('product.updated.v1')({ ...envelope, productId: P1, changedFields: ['seo', 'seo:canonical', 'urlKeys'] });
     expect(h.announced).toHaveLength(1);
     expect(h.announced[0]).toMatchObject({
       targets: [
@@ -66,10 +66,16 @@ describe('directive target changes (220 PR-1p)', () => {
     expect(h.revalidated).toEqual([]);
   });
 
-  it("a product's own SEO change is announced when no page names it", async () => {
+  it("a product's own directive change is announced when no page names it", async () => {
     const h = harness([]);
-    await h.handle('product.updated.v1')({ ...envelope, productId: P1, changedFields: ['seo'] });
+    await h.handle('product.updated.v1')({ ...envelope, productId: P1, changedFields: ['seo', 'seo:robots'] });
     expect(h.announced[0]?.targets).toEqual([{ entityType: 'product', entityId: P1 }]);
+  });
+
+  it('a change of its other SEO fields announces no directive change', async () => {
+    const h = harness();
+    await h.handle('product.updated.v1')({ ...envelope, productId: P1, changedFields: ['seo', 'seo:title'] });
+    expect(h.announced).toEqual([]);
   });
 
   it('a category key change and a category deletion name the category', async () => {

@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MetadataStorage, type EntityMetadata } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, scopedValueInvalidDetailsSchema, type ScopeRef } from '@endora-commerce/contracts';
+import { ERROR_CODES, scopedValueInvalidDetailsSchema, type ScopeRef, type SeoEntityType } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { createSeoProductMetaWritePort, planSeoProductRowWrite, type SeoProductRowValues } from './product-meta-write.js';
+import { SeoMetaOverride } from '../entities/seo-meta-override.entity.js';
+import { SEO_PRODUCT_ROW_VALUE_PROPERTIES, createSeoProductMetaWritePort, planSeoProductRowWrite, type SeoProductRowValues } from './product-meta-write.js';
+import { seoMetaValueRefusal } from './seo-meta-value-rules.js';
 
 /**
  * `specs/220-page-robots-canonical/` T032 (FR-001, FR-003, FR-004, FR-005; `contracts/directives-api.md`
@@ -99,7 +102,7 @@ describe('220 — planSeoProductRowWrite', () => {
 });
 
 describe('220 — the write port and the page directives', () => {
-  const port = (targetExists = vi.fn(async () => true)) => ({ port: createSeoProductMetaWritePort({ targetExists }), targetExists });
+  const port = (lookup = vi.fn(async (_type: SeoEntityType, ids: readonly string[]) => new Set(ids))) => ({ port: createSeoProductMetaWritePort({ lookup }), lookup });
 
   it.each([G, C, CL])('writes a robots token and a canonical cell at %o', async (scope) => {
     const { em, writes } = fakeEm();
@@ -169,23 +172,23 @@ describe('220 — the write port and the page directives', () => {
     ['the product itself in upper case', `product:${PRODUCT.toUpperCase()}`, 'target_self'],
   ])('refuses %s as invalid, naming the reason, writing nothing', async (_name, cell, specific) => {
     const { em, writes } = fakeEm();
-    const { port: p, targetExists } = port();
+    const { port: p, lookup } = port();
     const error = await refusal(p.applyWithin(em, { productId: PRODUCT, scope: C, changes: { canonical: { op: 'set', value: cell } } }));
     expect(error.code).toBe(ERROR_CODES.SCOPED_VALUE_INVALID);
     expect(scopedValueInvalidDetailsSchema.parse(error.details).fields).toEqual([{ field: 'seo:canonical', scope: C, reason: 'invalid' }]);
     expect(error.message).toContain(specific);
     expect(error.details).toMatchObject({ code: `canonical_${specific}` });
-    expect(targetExists).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
     expect(writes()).toHaveLength(0);
   });
 
   it('refuses a missing identity target as invalid, naming target_missing, through the owners’ read ports', async () => {
     const { em, writes } = fakeEm();
-    const { port: p, targetExists } = port(vi.fn(async () => false));
+    const { port: p, lookup } = port(vi.fn(async () => new Set<string>()));
     const error = await refusal(
       p.applyWithin(em, { productId: PRODUCT, scope: CL, changes: { canonical: { op: 'set', value: `cms_page:${OTHER}` } } }),
     );
-    expect(targetExists).toHaveBeenCalledWith({ entityType: 'cms_page', entityId: OTHER });
+    expect(lookup).toHaveBeenCalledWith('cms_page', [OTHER]);
     expect(scopedValueInvalidDetailsSchema.parse(error.details).fields).toEqual([{ field: 'seo:canonical', scope: CL, reason: 'invalid' }]);
     expect(error.message).toContain('target_missing');
     expect(error.details).toMatchObject({ code: 'canonical_target_missing' });
@@ -194,10 +197,10 @@ describe('220 — the write port and the page directives', () => {
 
   it('checks an identity target only for an identity cell', async () => {
     const { em } = fakeEm();
-    const { port: p, targetExists } = port();
+    const { port: p, lookup } = port();
     await p.applyWithin(em, { productId: PRODUCT, scope: C, changes: { canonical: { op: 'set', value: 'self' } } });
     await p.applyWithin(em, { productId: PRODUCT, scope: C, changes: { canonical: { op: 'set', value: `category:${OTHER}` } } });
-    expect(targetExists).toHaveBeenCalledTimes(1);
+    expect(lookup).toHaveBeenCalledTimes(1);
   });
 
   it('a refused directive leaves the metadata of the same call unwritten', async () => {
@@ -211,5 +214,83 @@ describe('220 — the write port and the page directives', () => {
       }),
     );
     expect(writes()).toHaveLength(0);
+  });
+});
+
+/**
+ * Spec 216 (FR-063; coordinator ruling 3 of 2026-12-23) — the product write rule deletes a product
+ * override row only when it holds nothing. `applyWithin` decides that over
+ * {@link SEO_PRODUCT_ROW_VALUE_PROPERTIES}; a value property of `SeoMetaOverride` missing there would
+ * be dropped silently: a row whose five 216 fields are inherited but which still holds that value
+ * (spec 220's robots directive, its canonical override) would be deleted.
+ * This guard holds the list to the entity.
+ */
+function decoratedMetadataOf(cls: object): EntityMetadata {
+  return (cls as Record<symbol, EntityMetadata>)[MetadataStorage.META_SYMBOL]!;
+}
+
+/** Identity, address and bookkeeping: everything else on the row is a value. */
+const NOT_VALUES = new Set(['id', 'entityType', 'entityId', 'locale', 'salesChannelId', 'createdAt', 'updatedAt']);
+
+describe('the product write rule decides removal over every value of the row (FR-063 guard)', () => {
+  it('reads every value property of SeoMetaOverride', () => {
+    const values = Object.keys(decoratedMetadataOf(SeoMetaOverride).properties).filter((name) => !NOT_VALUES.has(name));
+    expect(values.length).toBeGreaterThan(0);
+    expect([...SEO_PRODUCT_ROW_VALUE_PROPERTIES].sort()).toEqual(values.sort());
+  });
+});
+
+/**
+ * Review of #2959, fixes 3 and 4 — the port never reports a write it did not make. A field the port
+ * does not store is a programming error (a column bound without widening the port), so `readWithin` and
+ * `applyWithin` throw on it rather than answering `{ inherited: true }` or dropping it; an op other
+ * than `set`, `empty` or `inherit` is refused `invalid` rather than clearing the stored value. Both
+ * are decided before the port touches the database: the stand-in below throws if it is touched.
+ */
+describe('the product write port refuses what it cannot write (review fixes 3, 4)', () => {
+  const untouched = new Proxy(
+    {},
+    {
+      get(_target, property) {
+        throw new Error(`the EntityManager was touched (${String(property)})`);
+      },
+    },
+  ) as never;
+  const port = createSeoProductMetaWritePort();
+  const productId = '00000000-0000-4000-8000-000000000001';
+  const scope = { level: 'global' } as const;
+
+  it('readWithin throws on a field it does not store', async () => {
+    await expect(port.readWithin(untouched, { productId, scope, fields: ['title', 'keywords' as never] })).rejects.toThrow(
+      /unknown SEO field "keywords"/,
+    );
+  });
+
+  it('applyWithin throws on a change it does not store', async () => {
+    await expect(
+      port.applyWithin(untouched, { productId, scope, changes: { keywords: { op: 'set', value: 'x' } } as never }),
+    ).rejects.toThrow(/unknown SEO field "keywords"/);
+  });
+
+  it('the error is a programming error, not a cell refusal', async () => {
+    const error = await port.readWithin(untouched, { productId, scope, fields: ['keywords' as never] }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(HttpError);
+  });
+
+  it('seoMetaValueRefusal refuses an op other than set, empty or inherit as invalid', () => {
+    expect(seoMetaValueRefusal('title', { op: 'clear', value: 'x' } as never, true)).toBe('invalid');
+    expect(seoMetaValueRefusal('title', { op: 'clear' } as never, true)).toBe('invalid');
+    expect(seoMetaValueRefusal('title', { op: 'set', value: 'x' }, true)).toBeNull();
+    expect(seoMetaValueRefusal('title', { op: 'empty' }, true)).toBeNull();
+    expect(seoMetaValueRefusal('title', { op: 'inherit' }, true)).toBeNull();
+  });
+
+  it('applyWithin refuses an unknown op as invalid instead of clearing the stored value', async () => {
+    const error = await port
+      .applyWithin(untouched, { productId, scope, changes: { title: { op: 'clear', value: 'x' } as never } })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).details).toMatchObject({ field: 'seo.title', reason: 'invalid' });
   });
 });

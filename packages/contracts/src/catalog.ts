@@ -27,6 +27,7 @@ import {
   type CategoryUrlKeyWriteOutcome,
 } from './category-url-keys.js';
 import type { FieldPath, ScopeLevel } from './product-scope-model.js';
+import type { SeoColumnFamily } from './seo.js';
 import type { ProductScopeStatus, ProductScopedWriteCell, ProductScopedWriteInput, ProductScopedWriteResult } from './product-scopes.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
@@ -3375,8 +3376,16 @@ export interface ProductImportRow {
   cells?: ProductImportCell[];
 }
 
-/** One cell of a {@link ProductImportRow}: a scoped write and the file column it came from. */
-export interface ProductImportCell extends ProductScopedWriteCell {
+/**
+ * One cell of a {@link ProductImportRow}: a scoped write and the file column it came from.
+ *
+ * Spec 216 (research R-14) — `field` also takes any SEO column family (`seo:<field>`, a row of
+ * `SEO_PRODUCT_FILE_COLUMNS`), so a column added to that table later reaches `importProducts` with
+ * no type change. A parameter type only (write direction): `FieldPath`, which published answers
+ * carry, is not widened.
+ */
+export interface ProductImportCell extends Omit<ProductScopedWriteCell, 'field'> {
+  field: FieldPath | SeoColumnFamily;
   /** Echoed in `BulkImportReport.fieldErrors[].column`; absent → `<field>@<scope>`. */
   column?: string;
 }

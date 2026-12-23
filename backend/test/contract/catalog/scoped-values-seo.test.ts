@@ -62,7 +62,8 @@ describe('174 US10 — SEO in the scoped save (T122, T123)', () => {
     expect(rows[0]!.after_state).toMatchObject({
       cells: { [`seo:title@${key}`]: 'Wiertarka SEO', [`seo:description@${key}`]: { empty: true } },
       changes: { name: 'Wiertarka', seo: { title: 'Wiertarka SEO', description: null } },
-      changedFields: expect.arrayContaining(['name', 'seo']),
+      // Spec 216, OQ-7 ruled B (2026-12-23): `seo` for every existing reader, `seo:<field>` per SEO field saved.
+      changedFields: expect.arrayContaining(['name', 'seo', 'seo:title', 'seo:description']),
     });
   });
 
@@ -146,8 +147,12 @@ describe('174 US10 — SEO in the scoped save (T122, T123)', () => {
       } finally {
         off();
       }
-      // One event per save; a directive is named exactly as a metadata field is: `seo`.
-      expect(seen).toEqual([['seo'], ['seo'], ['seo']]);
+      // One event per save; a directive is named exactly as a metadata field is.
+      expect(seen).toEqual([
+        ['seo', 'seo:robots'],
+        ['seo', 'seo:canonical'],
+        ['seo', 'seo:title'],
+      ]);
     });
 
     it('a canonical naming the product itself refuses the whole save: nothing written, no audit', async () => {

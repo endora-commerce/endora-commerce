@@ -236,8 +236,8 @@ category's own Channel and Channel × language keys (`applies: false` marks one 
 channel no longer offers — it still reserves its key), the effective key, its source and its path at
 every channel and language, and `upgradeRenames`: what the upgrade changed on this category.
 `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` (`catalog:write`)
-stops a former spelling from leading to the category; the audited Command
-`category.former_spelling.disable` can be undone.
+stops a former spelling from leading to the category, as the audited Command
+`category.former_spelling.disable`. No route or control undoes it yet.
 
 Every key write is one audited Command — `category.create`, `category.update`, or
 `category.url_keys.set` for an integration — and a change to any key announces
@@ -340,7 +340,7 @@ sales channel and in every language, because the slug was served everywhere befo
 The editor lists them under **Former spellings (upgrade)**, each with the address it leads to on
 every channel. With `catalog:write`, **Disable** switches one off at once, without Save, after a
 confirmation: the old spelling then answers not found (or a URL redirects rule, if one exists). The
-change is recorded as `category.former_spelling.disable` and can be undone.
+change is recorded as `category.former_spelling.disable`; the editor offers no way to undo it yet.
 
 ### When a category key changes {#when-a-category-key-changes}
 
@@ -358,8 +358,11 @@ A URL redirects rule may already start at an address a key change gives the cate
 module is on, every category key write checks for that before it saves. It looks at the addresses
 the write adds to the category, on each channel and language: a new key at its scope, and a new
 Global key on every channel where it applies. A key that does not change is not checked. It
-counts enabled exact-address rules on that channel or on all channels, in that language or in none;
-a rule that already leads to this category, a rule bound to a query string, and prefix and pattern
+counts enabled exact-address rules on that channel or on all channels, in that language or in none.
+A rule is compared as the storefront matches it: a rule in that language at the address without its
+language prefix (`/c/cordless`), and a rule with no language only at the address the browser shows —
+the prefixed one (`/en/c/cordless`) when the language is served under a prefix, so a rule with no
+language at `/c/cordless` does not count there. A rule that already leads to this category, a rule bound to a query string, and prefix and pattern
 rules are not counted. The categories file is the exception for a rule that leads to the category:
 it checks the whole file at once, so such a rule is reported there too, though the key only makes
 it unreachable. What the category does to the rule depends on the rule:

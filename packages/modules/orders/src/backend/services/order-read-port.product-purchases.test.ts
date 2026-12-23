@@ -31,8 +31,8 @@ function harness() {
       reads.push({ entity: entity.name, where, options });
       if (entity.name === 'Order') {
         return [
-          { id: O2, placedAt: new Date('2026-12-19T10:00:00.000Z') },
-          { id: O1, placedAt: new Date('2026-12-18T10:00:00.000Z') },
+          { id: O2, placedAt: new Date('2026-12-19T10:00:00.000Z'), paymentStatus: 'refunded' },
+          { id: O1, placedAt: new Date('2026-12-18T10:00:00.000Z'), paymentStatus: 'paid' },
         ];
       }
       if (entity.name === 'OrderItem') {
@@ -80,13 +80,35 @@ describe('OrderReadService.listPurchasesOfProductForCustomer — the reads (215 
       {
         orderId: O2,
         placedAt: new Date('2026-12-19T10:00:00.000Z'),
+        refunded: true,
         lines: [
           { orderItemId: 'i-2', quantity: 1 },
           { orderItemId: 'i-3', quantity: 4 },
         ],
       },
-      { orderId: O1, placedAt: new Date('2026-12-18T10:00:00.000Z'), lines: [{ orderItemId: 'i-1', quantity: 2 }] },
+      { orderId: O1, placedAt: new Date('2026-12-18T10:00:00.000Z'), refunded: false, lines: [{ orderItemId: 'i-1', quantity: 2 }] },
     ]);
+  });
+
+  it('asks for orders refunded as a whole only when the caller does', async () => {
+    const { port, reads } = harness();
+    await withSystemScope('test', () =>
+      port.listPurchasesOfProductForCustomer({ customerAccountId: MEMBER, organizationId: ORG }, PRODUCT, {
+        ...options,
+        includeRefunded: true,
+      }),
+    );
+    expect(reads[0]!.where).toMatchObject({ paymentStatus: { $in: ['paid', 'deferred', 'refunded'] } });
+  });
+
+  it('answers one named order by the same terms, and nothing for a name that is no id', async () => {
+    const { port, reads } = harness();
+    const customer = { customerAccountId: MEMBER, organizationId: ORG };
+    await withSystemScope('test', () => port.listPurchasesOfProductForCustomer(customer, PRODUCT, { ...options, orderId: O1 }));
+    expect(reads[0]!.where).toMatchObject({ organizationId: ORG, placedByCustomerAccountId: MEMBER, id: { $eq: O1, $in: expect.anything() } });
+    const before = reads.length;
+    expect(await withSystemScope('test', () => port.listPurchasesOfProductForCustomer(customer, PRODUCT, { ...options, orderId: 'nobody' }))).toEqual([]);
+    expect(reads).toHaveLength(before);
   });
 
   it('pins a member without orders.view_organization to the orders they placed', async () => {

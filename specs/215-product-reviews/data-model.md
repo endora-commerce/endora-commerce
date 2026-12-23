@@ -39,7 +39,7 @@ The review-request consents are **not** this module's (owner ruling S4): they li
 | `internal_note` | text | yes | Operator-only, `≤ 1000`. Cleared by the maintenance run 365 days after a rejection (research R-30, review N8); the reason code stays. An imported `rejected` row gets the system note *"Rejected in the source system; imported."* (review N6). |
 | `verified` | boolean | no | default `false`; computed (research R-5) or from the import column `verified_at_source`. `check (verified = (verification_basis is not null))` |
 | `verification_basis` | varchar(16) | yes | `check (verification_basis in ('order','source'))`; `check (verification_basis <> 'source' or source = 'import')`; `check (verification_basis <> 'order' or source = 'storefront')` |
-| `verified_order_id` | uuid | yes | The order that qualified (R-5); by value, no FK. Set only with basis `order`; cleared on erasure (then the basis stays `order` and the review is no longer re-evaluated). `check (verified_order_id is null or verification_basis = 'order')` |
+| `verified_order_id` | uuid | yes | The order that qualified (R-5); by value, no FK. Set with basis `order`, and kept when re-verification removes the badge, so that a settlement can restore it for that order only (PR B3b); never shown. Cleared on erasure (then the basis stays as it was and the review is no longer re-evaluated). `check (verified_order_id is null or source = 'storefront')`, replacing the check of the first migration in a new one |
 | `verified_checked_at` | timestamptz | yes | Last evaluation (R-5a); null for imported reviews. |
 | `verified_returns_checked` | boolean | no | default `true`; `false` when the last evaluation could not read `returns` (absent) — the maintenance run re-checks those. |
 | `authored_at` | timestamptz | no | The author's last write (submit or edit); the cut-off of FR-012 (a). For imports, `created_at`. |
@@ -242,7 +242,7 @@ the storefront tag `product_reviews:all` (`settings.value_changed`, research R-1
 | withdrawal `token` | a `cursorSeal` token, base64url, bounded length (the register's route, `contracts/communication-consents.md` §3) |
 | `reply` | 1–2 000 after trim |
 | report `reason` | closed set (§2) |
-| bulk `ids` | 1–200 uuids, distinct |
+| bulk `ids` | 1–200 of `{ id, expectedVersion }`, each id once |
 | summaries `productIds` | 1–60 uuids |
 | page | integer ≥ 1; size from the channel setting |
 

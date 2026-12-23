@@ -1,4 +1,4 @@
-import { LockMode } from '@mikro-orm/core';
+import { LockMode, QueryOrder } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
@@ -150,22 +150,62 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     // this is its lifecycle side effect, and mirrors `credit_limits`'
     // reserve/release pair.
     if (input.items.length === 0) return { released: 0 };
-    const allocations = await em.find(StockAllocation, {
-      orderItemId: { $in: input.items.map((i) => i.orderItemId) },
-      releasedAt: null,
-    });
+    // Requires an open transaction: both reads below lock (`specs/219-erp-stock-sync/`),
+    // and MikroORM refuses a pessimistic lock outside one.
+    //
+    // 1. The allocations, `for update` and ascending by id. A stock
+    //    synchronisation's completion releases the allocations an ERP already
+    //    holds and locks them the same way first; waiting on that lock re-reads
+    //    `released_at`, so an allocation the completion released is not released
+    //    — nor its `reserved` taken off — a second time here.
+    const allocations = await em.find(
+      StockAllocation,
+      {
+        orderItemId: { $in: input.items.map((i) => i.orderItemId) },
+        releasedAt: null,
+      },
+      { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: QueryOrder.ASC } },
+    );
     if (allocations.length === 0) return { released: 0 };
 
     const lineByOrderItemId = new Map(input.items.map((i) => [i.orderItemId, i]));
-    const now = new Date();
-    for (const allocation of allocations) {
+    const affected = allocations.flatMap((allocation) => {
       const line = lineByOrderItemId.get(allocation.orderItemId);
-      if (!line) continue;
-      const row = await em.findOne(StockLevel, {
-        productId: line.productId,
-        variantId: line.variantId,
-        warehouseId: allocation.warehouseId,
-      });
+      return line ? [{ allocation, line }] : [];
+    });
+
+    // 2. The stock rows they decrement, `for update`, ascending by (product,
+    //    variant, warehouse) — the order an order placement and a
+    //    synchronisation's completion take `stock_levels` rows in, so none of the
+    //    three waits for a row another holds while holding one that other needs.
+    //    Read under the lock, and `refresh`ed: the decrement is from the value
+    //    the row holds now, never from an earlier read a concurrent placement or
+    //    completion has since moved.
+    const levels =
+      affected.length === 0
+        ? []
+        : await em.find(
+            StockLevel,
+            {
+              $or: affected.map(({ allocation, line }) => ({
+                productId: line.productId,
+                variantId: line.variantId,
+                warehouseId: allocation.warehouseId,
+              })),
+            },
+            {
+              lockMode: LockMode.PESSIMISTIC_WRITE,
+              orderBy: { productId: QueryOrder.ASC, variantId: QueryOrder.ASC_NULLS_FIRST, warehouseId: QueryOrder.ASC },
+              refresh: true,
+            },
+          );
+    const levelKey = (productId: string, variantId: string | null | undefined, warehouseId: string): string =>
+      `${productId}|${variantId ?? ''}|${warehouseId}`;
+    const levelByKey = new Map(levels.map((level) => [levelKey(level.productId, level.variantId, level.warehouseId), level]));
+
+    const now = new Date();
+    for (const { allocation, line } of affected) {
+      const row = levelByKey.get(levelKey(line.productId, line.variantId, allocation.warehouseId));
       // `Math.max(0, …)` rather than a bare subtraction: a counter that has
       // already been corrected by hand must not be driven negative by a release
       // it no longer accounts for.

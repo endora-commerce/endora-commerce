@@ -3,9 +3,12 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   PRODUCT_SCOPED_WRITE_CELLS_MAX,
+  SEO_PRODUCT_FILE_COLUMNS,
   integrationWritableField,
   scopedValueChangesSchema,
   type CatalogAttributeView,
+  type FieldPath,
+  type ProductImportCell,
   type ProductScopedValuesHookData,
   type ProductScopedValuesHookScope,
   type ProductScopedWriteCell,
@@ -15,6 +18,11 @@ import {
   type ScopeRef,
   type ScopedValueChanges,
   type ScopedWriteOp,
+  type SeoCellCheckAnswer,
+  type SeoFileColumn,
+  type SeoProductMetaField,
+  type SeoProductMetaOwnValue,
+  type SeoProductMetaWritePort,
   type UrlKeyWriteOutcome,
 } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
@@ -35,6 +43,7 @@ import { bumpScopeVersion, loadScopedState, pendingScopeOptions, resolveRequestS
 import type { UrlKeyService, UrlKeyWrite } from './url-key.service.js';
 import { withProductStatusHookData } from '../commands/product-status-hook-data.js';
 import type { GovernedChannelsSource } from './governed-pending.js';
+import { addSeoAudit, seoChangedFields, writesStoredSeoValue, type SeoOwnValues } from './product-seo-cells.js';
 
 /**
  * Feature 174, US4 (T083, T084; `contracts/pim-locale-mapping.md` §4, R13a, R21) — the integration
@@ -61,6 +70,69 @@ export interface ScopedImportDeps {
    */
   governedChannels?: GovernedChannelsSource;
   urlKeys: () => Pick<UrlKeyService, 'lockAndCheck'>;
+  /**
+   * Spec 216 (FR-005, FR-061; `contracts/products-csv-seo.md` §2a, §5) — `seo`'s write port for the
+   * products import's SEO cells, behind the presence probe that decides whether it is asked at all.
+   * `catalog` declares `seoProductMetaWritePort` `refuses-without`: absent (`isPresent()` false) the
+   * SEO cells are refused `not_supported` and the row's other cells apply. Absent from the deps (the
+   * connector's composition) = no SEO cell is ever written.
+   */
+  seo?: { isPresent(): boolean; port(): ScopedImportSeoPort };
+}
+
+/** What the import asks of `seoProductMetaWritePort`: the check before the write, and the write on the Command's `em`. */
+export type ScopedImportSeoPort = Pick<SeoProductMetaWritePort<EntityManager>, 'checkCells' | 'readWithin' | 'applyWithin'>;
+
+/** The check step's answers for one product's cells, by the cell's index in the row (spec 216, T112). */
+export type SeoImportAnswers = ReadonlyMap<number, SeoCellCheckAnswer>;
+
+/**
+ * Spec 216 — what lets the import planner accept SEO cells (the run's `writeSeo`, with `seo` present
+ * when the cells were checked): the check step's answers, as data, and the products file's column
+ * table (injectable; default `SEO_PRODUCT_FILE_COLUMNS`). Absent, every SEO cell is `not_supported`.
+ */
+export interface SeoImportInput {
+  answers: SeoImportAnswers;
+  columns?: readonly SeoFileColumn[];
+}
+
+/** The SEO cells the planner accepted at one scope: the op to write per field, and each field's cell index. */
+export interface PlannedSeoScope {
+  scope: ScopeRef;
+  changes: Record<string, ScopedWriteOp<string>>;
+  indexes: Record<string, number>;
+}
+
+/** The SEO writes left at a scope once those equal to what it holds are dropped, with what it held. */
+export interface SeoScopeWrite {
+  scope: ScopeRef;
+  changes: Record<string, ScopedWriteOp<string>>;
+  before: Record<string, SeoProductMetaOwnValue>;
+}
+
+/**
+ * The column table's `field` of a products-file SEO family (`seo:title` → `title`), or `null` when the
+ * path is not `seo:<x>` or the table holds no such column.
+ */
+export function seoColumnField(path: string, columns: readonly SeoFileColumn[] = SEO_PRODUCT_FILE_COLUMNS): string | null {
+  if (!path.startsWith('seo:')) return null;
+  return columns.find((column) => column.column === path)?.field ?? null;
+}
+
+/**
+ * Spec 216 (FR-006) — the writes of a planned SEO scope that change something, given what the scope
+ * holds (`readWithin`); `null` when none does. Pure: the run and the dry run both use it.
+ */
+export function seoWritesOf(planned: PlannedSeoScope, stored: SeoOwnValues): SeoScopeWrite | null {
+  const changes: Record<string, ScopedWriteOp<string>> = {};
+  const before: Record<string, SeoProductMetaOwnValue> = {};
+  for (const [field, op] of Object.entries(planned.changes)) {
+    const own = stored[field];
+    if (writesStoredSeoValue(op, own)) continue;
+    changes[field] = op;
+    before[field] = own ?? { inherited: true };
+  }
+  return Object.keys(changes).length === 0 ? null : { scope: planned.scope, changes, before };
 }
 
 /** What one product's integration write applies beside its cells (the products file's Global columns). */
@@ -69,7 +141,15 @@ export interface ScopedImportExtras {
   visibility?: ProductVisibility;
 }
 
-export type ScopedImportResult = ProductScopedWriteResult & { changedFields: string[] };
+export type ScopedImportResult = ProductScopedWriteResult & {
+  changedFields: string[];
+  /**
+   * Spec 216 — the SEO cells the check step refused, with its code as text (`too_long`, …). Internal:
+   * never part of `ProductScopedWriteResult.refused`, whose codes are a closed set, and never answered
+   * by `catalogProductCommandPort` (the connector writes no SEO cell).
+   */
+  seoRefused?: Array<{ index: number; code: string }>;
+};
 
 const scopeKey = (scope: ScopeRef): string =>
   scope.level === 'global'
@@ -119,7 +199,7 @@ function isWriteOp(op: unknown): op is ScopedWriteOp<unknown> {
 }
 
 /** The index of the first cell whose (field, scope) an earlier cell already named, else `null`. */
-export function firstDuplicateCell(cells: readonly ProductScopedWriteCell[]): number | null {
+export function firstDuplicateCell(cells: readonly ProductImportCell[]): number | null {
   const seen = new Set<string>();
   for (const [index, cell] of cells.entries()) {
     const key = `${cell.field}@${scopeKey(cell.scope)}`;
@@ -205,16 +285,27 @@ export interface PlannedIntegration {
   refused: ProductScopedWriteResult['refused'];
   /** Accepted cells that are not URL keys. */
   accepted: number;
+  /** Spec 216 — the accepted SEO cells per scope, in the order the scopes first appear. */
+  seo: PlannedSeoScope[];
+  /** Spec 216 — the SEO cells the check step refused, with its code. */
+  seoRefused: Array<{ index: number; code: string }>;
 }
 
 /**
  * Pure over the product's state: each cell checked alone (allowlist, scope, the save's planner),
  * the accepted ones planned per scope. `trustedChanges` (the products file's Global columns)
  * are added to the Global plan without the allowlist.
+ *
+ * Spec 216 (T020, T021) — `seo` lets the import path accept `seo:<field>` cells, for the families of
+ * the column table only. The planner judges no SEO value: the check step before it did, and its answer
+ * for the cell (by index) is taken as data — a refusal goes to `seoRefused` with its code, an
+ * acceptance is collected per scope with the op the check normalised. Scope membership stays the
+ * planner's (`SCOPE_INVALID`). SEO cells bypass `scopedValueChangesSchema` and the save's planner:
+ * they are `seo`'s values, written through its port.
  */
 export function planIntegrationCells(
   state: ScopedProductState,
-  cells: readonly ProductScopedWriteCell[],
+  cells: readonly ProductImportCell[],
   trustedGlobal?: ScopedValueChanges,
   /**
    * `connector` — the PIM port's allowlist (R13a); `import` — the products file, which also writes
@@ -222,8 +313,11 @@ export function planIntegrationCells(
    * every scoped product value; the connector exclusions apply to the PIM port only).
    */
   path: 'connector' | 'import' = 'connector',
+  seo?: SeoImportInput,
 ): PlannedIntegration {
   const refused: ProductScopedWriteResult['refused'] = [];
+  const seoRefused: PlannedIntegration['seoRefused'] = [];
+  const seoByScope = new Map<string, PlannedSeoScope>();
   const byScope = new Map<string, { scope: ScopeRef; changes: Record<string, unknown> }>();
   const urlKeyCells: PlannedIntegration['urlKeyCells'] = [];
   let accepted = 0;
@@ -239,7 +333,34 @@ export function planIntegrationCells(
   if (trustedGlobal && Object.keys(trustedGlobal).length > 0) mergeChanges(bodyAt({ level: 'global' }).changes, trustedGlobal);
 
   for (const [index, cell] of cells.entries()) {
-    const refuse = (code: ProductScopedWriteRefusalCode) => refused.push({ index, scope: cell.scope, field: cell.field, code });
+    // An SEO family outside FieldPath (a later column) is refused before anything reads it as one.
+    const refuse = (code: ProductScopedWriteRefusalCode) => refused.push({ index, scope: cell.scope, field: cell.field as FieldPath, code });
+    if (cell.field.startsWith('seo:')) {
+      const field = path === 'import' && seo !== undefined ? seoColumnField(cell.field, seo.columns) : null;
+      const answer = field === null ? undefined : seo!.answers.get(index);
+      if (field === null || answer === undefined) {
+        refuse('not_supported');
+        continue;
+      }
+      let scope: ScopeRef;
+      try {
+        scope = resolveCellScope(state, cell.scope);
+      } catch (error) {
+        refuse(refusalOf(error));
+        continue;
+      }
+      if (!answer.ok) {
+        seoRefused.push({ index, code: answer.code });
+        continue;
+      }
+      const key = scopeKey(scope);
+      let entry = seoByScope.get(key);
+      if (!entry) seoByScope.set(key, (entry = { scope, changes: {}, indexes: {} }));
+      entry.changes[field] = answer.op;
+      entry.indexes[field] = index;
+      accepted += 1;
+      continue;
+    }
     const writable =
       integrationWritableField(cell.field) || (path === 'import' && (cell.field === 'minOrderQuantity' || cell.field === 'returnable'));
     const changes = writable ? cellChanges(cell.field, cell.op) : null;
@@ -249,15 +370,7 @@ export function planIntegrationCells(
     }
     let scope: ScopeRef;
     try {
-      scope = resolveRequestScope(
-        state.members,
-        cell.scope.level === 'global'
-          ? {}
-          : cell.scope.level === 'channel'
-            ? { channelId: cell.scope.channelId }
-            : { channelId: cell.scope.channelId, languageCode: cell.scope.languageCode },
-        pendingScopeOptions(state),
-      );
+      scope = resolveCellScope(state, cell.scope);
     } catch (error) {
       refuse(refusalOf(error));
       continue;
@@ -289,7 +402,20 @@ export function planIntegrationCells(
   const plans = [...byScope.values()]
     .map(({ scope, changes }) => planScopedSave(state, scope, scopedValueChangesSchema.parse(changes)))
     .filter((plan) => plan.cells.length > 0);
-  return { plans, urlKeyCells, refused, accepted };
+  return { plans, urlKeyCells, refused, accepted, seo: [...seoByScope.values()], seoRefused };
+}
+
+/** A cell's scope resolved against the product's channels (membership, offered languages, as spelled there). */
+function resolveCellScope(state: ScopedProductState, scope: ScopeRef): ScopeRef {
+  return resolveRequestScope(
+    state.members,
+    scope.level === 'global'
+      ? {}
+      : scope.level === 'channel'
+        ? { channelId: scope.channelId }
+        : { channelId: scope.channelId, languageCode: scope.languageCode },
+    pendingScopeOptions(state),
+  );
 }
 
 /** The Command of an integration write (`PRODUCT_HOOKABLE_ACTIONS.scopedValuesImport`). */
@@ -297,8 +423,11 @@ const SCOPED_IMPORT_ACTION = 'product.scoped_values.import';
 
 /** {@link PlannedIntegration} with its unchanged cells dropped, and the hook data it leads to. */
 export interface PlannedImport extends PlannedIntegration {
-  /** The hook data's scopes, given what the URL-key service answered for {@link PlannedIntegration.urlKeyCells}. */
-  hookScopes(urlKeyOutcomes: readonly UrlKeyWriteOutcome[]): ProductScopedValuesHookScope[];
+  /**
+   * The hook data's scopes, given what the URL-key service answered for {@link PlannedIntegration.urlKeyCells}
+   * and the SEO writes left once those equal to what each scope holds were dropped ({@link seoWritesOf}).
+   */
+  hookScopes(urlKeyOutcomes: readonly UrlKeyWriteOutcome[], seoWrites?: readonly SeoScopeWrite[]): ProductScopedValuesHookScope[];
 }
 
 /**
@@ -311,17 +440,56 @@ export interface PlannedImport extends PlannedIntegration {
  */
 export function planImport(
   state: ScopedProductState,
-  cells: readonly ProductScopedWriteCell[],
+  cells: readonly ProductImportCell[],
   extras: ScopedImportExtras | undefined,
   path: 'connector' | 'import',
+  seo?: SeoImportInput,
 ): PlannedImport {
-  const planned = planIntegrationCells(state, cells, trustedChangesOf(state, extras), path);
+  const planned = planIntegrationCells(state, cells, trustedChangesOf(state, extras), path, seo);
   const plans = planned.plans.map((plan) => withoutUnchangedCells(state, plan)).filter((plan) => plan.cells.length > 0);
   return {
     ...planned,
     plans,
-    hookScopes: (urlKeyOutcomes) => importHookScopes(plans, planned.urlKeyCells, urlKeyOutcomes),
+    hookScopes: (urlKeyOutcomes, seoWrites = []) => importHookScopes(plans, planned.urlKeyCells, urlKeyOutcomes, seoWrites),
   };
+}
+
+/**
+ * Spec 216 (FR-005, FR-006, FR-013; `contracts/products-csv-seo.md` §5) — the SEO half of an import's
+ * plan, on the Command's `em` (the run) or the read `em` (the dry run): with `seo` effectively present,
+ * each planned scope's stored own values through `readWithin`, and the writes that change something
+ * ({@link seoWritesOf}). With `seo` gone since the cells were checked, every planned SEO cell is
+ * refused `not_supported` (added to `planned.refused`) and nothing of it is written; the row's other
+ * cells apply.
+ */
+async function seoWritesWithin(
+  em: EntityManager,
+  deps: Pick<ScopedImportDeps, 'seo'>,
+  productId: string,
+  cells: readonly ProductImportCell[],
+  planned: PlannedImport,
+): Promise<{ writes: SeoScopeWrite[]; port?: ScopedImportSeoPort; withdrawn: number }> {
+  if (planned.seo.length === 0) return { writes: [], withdrawn: 0 };
+  if (!deps.seo?.isPresent()) {
+    let withdrawn = 0;
+    for (const entry of planned.seo) {
+      for (const index of Object.values(entry.indexes)) {
+        planned.refused.push({ index, scope: cells[index]!.scope, field: cells[index]!.field as FieldPath, code: 'not_supported' });
+        withdrawn += 1;
+      }
+    }
+    planned.refused.sort((a, b) => a.index - b.index);
+    return { writes: [], withdrawn };
+  }
+  const port = deps.seo.port();
+  const writes: SeoScopeWrite[] = [];
+  for (const entry of planned.seo) {
+    // The port's field type names `seo`'s columns; the table's fields are those columns.
+    const fields = Object.keys(entry.changes) as SeoProductMetaField[];
+    const write = seoWritesOf(entry, await port.readWithin(em, { productId, scope: entry.scope, fields }));
+    if (write) writes.push(write);
+  }
+  return { writes, port, withdrawn: 0 };
 }
 
 /** Thrown inside the Command when nothing applies, so the version bump rolls back with it. */
@@ -341,7 +509,7 @@ export async function runScopedImport(
   commandBus: { run<T>(command: Command<T>): Promise<T> },
   deps: ScopedImportDeps,
   productId: string,
-  cells: readonly ProductScopedWriteCell[],
+  cells: readonly ProductImportCell[],
   options: {
     /**
      * The integration's code, in both states of the entry and as its `callerSource`; `null` for
@@ -352,6 +520,8 @@ export async function runScopedImport(
     path?: 'connector' | 'import';
     /** The aggregate port caller's extension input (spec 176); the bus refuses a key no hook claims. */
     extensions?: Readonly<Record<string, unknown>>;
+    /** Spec 216 — the products import's SEO answers (`writeSeo`, cells checked); absent = SEO cells refused. */
+    seo?: SeoImportInput;
   },
 ): Promise<ScopedImportResult> {
   // `specs/193-admin-form-extensions/` FR-112 — one entry per scope the import wrote, for the hook data.
@@ -367,7 +537,7 @@ export async function runScopedImport(
     run: async ({ em }) => {
       await bumpScopeVersion(em, productId);
       const state = await loadScopedState(em, productId, deps);
-      const planned = planImport(state, cells, options.extras, options.path ?? 'connector');
+      const planned = planImport(state, cells, options.extras, options.path ?? 'connector', options.seo);
       const audit: { before: Record<string, unknown>; after: Record<string, unknown> } = { before: {}, after: {} };
       for (const plan of planned.plans) {
         const states = auditStates(plan, ownValues(state, plan));
@@ -375,6 +545,14 @@ export async function runScopedImport(
         Object.assign(audit.after, states.after['cells'] as object);
         await writeScopedSave(em, state, plan);
       }
+
+      // Spec 216 — the SEO cells, on this `em`: a refusal of `seo`'s write rolls the row back with it.
+      const seo = await seoWritesWithin(em, deps, productId, cells, planned);
+      for (const write of seo.writes) {
+        await seo.port!.applyWithin(em, { productId, scope: write.scope, changes: write.changes as Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>> });
+        addSeoAudit(audit, write.scope, write.before, write.changes);
+      }
+      const seoFields = seo.writes.flatMap((write) => Object.keys(write.changes));
 
       const urlKeys: UrlKeyWriteOutcome[] = [];
       let urlKeysWritten = 0;
@@ -394,16 +572,25 @@ export async function runScopedImport(
         if (effects.changed) urlKeyEffects = { before: effects.before, after: effects.after };
       }
 
-      const changedFields = [...new Set([...planned.plans.flatMap((plan) => plan.changedFields), ...(urlKeysWritten > 0 ? ['urlKeys'] : [])])];
-      hookScopes = planned.hookScopes(urlKeysWritten > 0 ? urlKeys : []);
+      const changedFields = [
+        ...new Set([
+          ...planned.plans.flatMap((plan) => plan.changedFields),
+          ...(urlKeysWritten > 0 ? ['urlKeys'] : []),
+          // Spec 216 (OQ-7, ruled B on 2026-12-23) — `seo` and `seo:<field>` per SEO field written.
+          ...seoChangedFields(seoFields),
+        ]),
+      ];
+      hookScopes = planned.hookScopes(urlKeysWritten > 0 ? urlKeys : [], seo.writes);
       const result: ScopedImportResult = {
-        applied: planned.accepted + urlKeysWritten,
+        applied: planned.accepted - seo.withdrawn + urlKeysWritten,
         refused: planned.refused,
         urlKeys,
         changedFields,
+        ...(planned.seoRefused.length > 0 ? { seoRefused: planned.seoRefused } : {}),
       };
       // Nothing written (every cell refused, or each already what the scope holds): roll back.
-      if (planned.plans.length === 0 && urlKeysWritten === 0) throw new NothingApplied(result);
+      if (planned.plans.length === 0 && urlKeysWritten === 0 && seo.writes.length === 0) throw new NothingApplied(result);
+      const refusedCount = planned.refused.length + planned.seoRefused.length;
       return {
         result,
         before: { source: options.source, cells: audit.before, ...(urlKeyEffects ? { urlKey: urlKeyEffects.before } : {}) },
@@ -411,7 +598,7 @@ export async function runScopedImport(
           source: options.source,
           cells: audit.after,
           changedFields,
-          ...(planned.refused.length > 0 ? { refused: planned.refused.length } : {}),
+          ...(refusedCount > 0 ? { refused: refusedCount } : {}),
           ...(urlKeyEffects ? { urlKey: urlKeyEffects.after } : {}),
         },
       };
@@ -445,6 +632,7 @@ function importHookScopes(
   plans: readonly ScopedSavePlan[],
   urlKeyCells: PlannedIntegration['urlKeyCells'],
   outcomes: readonly UrlKeyWriteOutcome[],
+  seoWrites: readonly SeoScopeWrite[],
 ): ProductScopedValuesHookScope[] {
   const byScope = new Map<string, { scope: ScopeRef; after: Record<string, unknown>; changedFields: string[] }>();
   for (const plan of plans) {
@@ -459,6 +647,15 @@ function importHookScopes(
     if (!entry.changedFields.includes('urlKeys')) entry.changedFields.push('urlKeys');
     byScope.set(key, entry);
   });
+  // Spec 216 (FR-005) — the SEO cells as the save's hook data carries them: `seo:<field>` in the
+  // scope's `after`, `seo` and `seo:<field>` among its changed fields (OQ-7 B).
+  for (const write of seoWrites) {
+    const key = scopeKey(write.scope);
+    const entry = byScope.get(key) ?? { scope: write.scope, after: {}, changedFields: [] };
+    for (const [field, op] of Object.entries(write.changes)) entry.after[`seo:${field}`] = opValue(op as ScopedWriteOp<unknown>);
+    for (const name of seoChangedFields(Object.keys(write.changes))) if (!entry.changedFields.includes(name)) entry.changedFields.push(name);
+    byScope.set(key, entry);
+  }
   return [...byScope.values()];
 }
 
@@ -479,23 +676,27 @@ function importHookScopes(
 export async function planScopedImport(
   commandBus: Pick<CommandBus, 'checkFieldRules'>,
   em: EntityManager,
-  deps: Pick<ScopedImportDeps, 'membership' | 'listAttributes' | 'governedChannels'>,
+  deps: Pick<ScopedImportDeps, 'membership' | 'listAttributes' | 'governedChannels' | 'seo'>,
   productId: string,
-  cells: readonly ProductScopedWriteCell[],
+  cells: readonly ProductImportCell[],
   extras?: ScopedImportExtras,
-): Promise<ProductScopedWriteResult> {
+  /** Spec 216 — the same SEO answers the run is given; the same `readWithin` unchanged check, on this read `em`. */
+  seo?: SeoImportInput,
+): Promise<Omit<ScopedImportResult, 'changedFields'>> {
   const state = await loadScopedState(em, productId, deps);
-  const planned = planImport(state, cells, extras, 'import');
+  const planned = planImport(state, cells, extras, 'import', seo);
+  const seoWrites = await seoWritesWithin(em, deps, productId, cells, planned);
   const urlKeyOutcomes = dryRunUrlKeyOutcomes(state, planned.urlKeyCells);
-  if (planned.plans.length > 0 || urlKeyOutcomes.length > 0) {
-    const data: ProductScopedValuesHookData = { productId, scopes: planned.hookScopes(urlKeyOutcomes) };
+  if (planned.plans.length > 0 || urlKeyOutcomes.length > 0 || seoWrites.writes.length > 0) {
+    const data: ProductScopedValuesHookData = { productId, scopes: planned.hookScopes(urlKeyOutcomes, seoWrites.writes) };
     await commandBus.checkFieldRules({ action: SCOPED_IMPORT_ACTION, objectType: 'product', objectId: productId, data });
   }
   return {
-    applied: planned.accepted + planned.urlKeyCells.length,
+    applied: planned.accepted - seoWrites.withdrawn + planned.urlKeyCells.length,
     refused: planned.refused,
     // URL-key availability is the real run's to check: the dry run reports every key as written.
     urlKeys: planned.urlKeyCells.map(() => ({ written: true })),
+    ...(planned.seoRefused.length > 0 ? { seoRefused: planned.seoRefused } : {}),
   };
 }
 
