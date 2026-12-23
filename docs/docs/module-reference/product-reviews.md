@@ -66,6 +66,7 @@ _None._
 | `product_reviews.notify_pending` | Notify about reviews to moderate | `boolean` |
 | `product_reviews.page_size` | Reviews per page | `number` |
 | `product_reviews.submission_policy` | Who can write a review | `string` |
+| `product_reviews.verification_statement` | Review verification statement | `json` |
 
 ## Translations
 

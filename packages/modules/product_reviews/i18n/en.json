@@ -27,6 +27,8 @@
   "settingLabels.product_reviews.page_size.description": "How many reviews one page of a product shows, from 1 to 50.",
   "settingLabels.product_reviews.listing_stars.name": "Average on product lists",
   "settingLabels.product_reviews.listing_stars.description": "Whether product lists can show each product’s average and number of reviews.",
+  "settingLabels.product_reviews.verification_statement.name": "Review verification statement",
+  "settingLabels.product_reviews.verification_statement.description": "How the shop checks that reviews come from customers, per language. Unset languages show the built-in text.",
   "settingLabels.product_reviews.blocked_terms.name": "Words that hold a review",
   "settingLabels.product_reviews.blocked_terms.description": "A review containing one of these words or phrases waits for the shop instead of being published.",
   "errors.PRODUCT_REVIEW_NOT_FOUND": "This review does not exist or has been deleted.",

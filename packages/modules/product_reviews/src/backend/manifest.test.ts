@@ -72,6 +72,7 @@ describe('the product_reviews manifest', () => {
       { code: 'product_reviews.language_display', valueType: 'string', defaultValue: 'all', enumOptions: ['all', 'page_language'] },
       { code: 'product_reviews.page_size', valueType: 'number', defaultValue: 10, enumOptions: undefined },
       { code: 'product_reviews.listing_stars', valueType: 'boolean', defaultValue: true, enumOptions: undefined },
+      { code: 'product_reviews.verification_statement', valueType: 'json', defaultValue: {}, enumOptions: undefined },
       { code: 'product_reviews.blocked_terms', valueType: 'string_list', defaultValue: [], enumOptions: undefined },
       { code: 'product_reviews.notify_pending', valueType: 'boolean', defaultValue: true, enumOptions: undefined },
     ]);
