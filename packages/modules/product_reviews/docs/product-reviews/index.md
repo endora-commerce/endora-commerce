@@ -11,12 +11,8 @@ channel and the language it was written in.
 
 :::note
 
-This version of the module has the storefront API, the admin API and the admin screens: signed-in
-customers can write, edit, delete and report reviews through the API, anyone can read the published ones, and
-administrators approve, reject, answer and redact reviews in the admin panel
-([Moderating in the admin panel](#moderating-in-the-admin)) or through the [admin API](#admin-api).
-In the storefront a customer finds, edits and deletes their own reviews in their account
-([My reviews](#my-reviews)); the product page does not show reviews or a form for a new one yet.
+This version of the storefront shows average ratings in the catalogue and in search results, but not
+yet on category pages.
 
 :::
 
@@ -71,6 +67,14 @@ lists the customer's reviews from every sales channel, newest first, each with:
 If the review changed while the customer was editing it, the save is refused and what they typed stays
 in the form. In a session an administrator opened on the customer's behalf the list has no **Edit** and
 no **Delete**.
+
+### On the product page {#writing-on-the-product-page}
+
+The reviews section of a product page has the form for a new review. In its place a visitor sees a link
+to sign in, which leads back to the product; a customer who has already written a review of it sees a
+link to **My reviews**; and on a channel for verified buyers only, a customer without a qualifying order
+sees why there is no form. In a session an administrator opened on the customer's behalf there is no
+form.
 
 ## Verified purchase {#verified-purchase}
 
@@ -291,6 +295,21 @@ order, and the name on the customer's account only to one who also has **View cu
 
 ## What shoppers see {#what-shoppers-see}
 
+While the module is on, a product page has a **Customer reviews** section, and the stars and the count
+beside the product's code lead to it. The section shows the average, how many reviews gave each rating,
+how the shop checks reviews ([Verification statement](#verification-statement)) and a page of reviews
+with links to the others. A product without reviews has the section too, with the statement. Lists of
+products show the average and the count of each product that has reviews, unless **Average on product
+lists** is off; they lead to the product's reviews as well.
+
+A review in another language than the page says which. A signed-in customer can **Report** a review that
+is not their own ([Abuse reports](#abuse-reports)).
+
+Reviews never delay a product page. The page is sent at once and its reviews follow in the same
+answer; if they cannot be read within three seconds, the page is shown without them. A product list
+waits for its averages for at most half a second. In a browser without JavaScript the reviews are in
+the page's source but are not displayed.
+
 The storefront shows a product's **approved** reviews, newest first, with the count of reviews, the
 average rating and how many gave each rating. The counts cover exactly the reviews that can be
 listed. A product a shopper may not see has no reviews for them either.
@@ -326,6 +345,32 @@ product's reviews carries that statement for the page's language:
   therefore keeps the *any signed-in customer* statement while its older unverified reviews are shown.
 
 The shop is responsible for what its own statement says. Write only what the shop really does.
+
+The built-in statement is put together from the rules the module works by: which orders verify a
+purchase, how reviews are published on the channel, and the reasons a review can be rejected for.
+Changing **Publishing of new reviews** therefore changes the statement too.
+
+### Structured data {#structured-data}
+
+Search engines read a product page's rating from its structured data (JSON-LD). When the page shows
+reviews, its `Product` object carries `aggregateRating` with the average and the counts shown, and
+`review` with the reviews listed on that page. A review without a public name is counted but not listed,
+because a listed one needs an author.
+
+Google shows ratings only for reviews a visitor can see on the page, and not for reviews of a shop about
+itself. So a product without reviews carries no rating, and neither does the shop's own
+`Organization` object. Whether stars appear in search results is Google's decision.
+
+### Your own storefront {#custom-storefront}
+
+A storefront of your own reads the same answers from the [Storefront API](#storefront-api). It has to:
+
+- show the verification statement beside the reviews, and lead to it from every rating it shows
+  elsewhere;
+- show the marker of each review;
+- add the rating to the `Product` structured data the catalogue returns, only on a page that shows the
+  reviews;
+- show texts as plain text.
 
 ## Settings {#settings}
 

@@ -11,13 +11,8 @@ język, w którym powstała.
 
 :::note
 
-Ta wersja modułu ma API sklepu, API administracyjne i ekrany panelu administracyjnego: zalogowani
-klienci mogą pisać, zmieniać, usuwać i zgłaszać opinie przez API, każdy może czytać opublikowane, a
-administratorzy zatwierdzają, odrzucają, odpowiadają na opinie i je redagują w panelu
-([Moderacja w panelu administracyjnym](#moderating-in-the-admin)) albo przez
-[API administracyjne](#admin-api). W sklepie klient znajduje, zmienia i usuwa swoje opinie na
-koncie ([Moje opinie](#my-reviews)); strona produktu nie pokazuje jeszcze opinii ani formularza nowej
-opinii.
+W tej wersji sklep pokazuje średnie oceny w katalogu i w wynikach wyszukiwania, ale jeszcze nie na
+stronach kategorii.
 
 :::
 
@@ -70,6 +65,14 @@ lista opinii klienta ze wszystkich kanałów sprzedaży, od najnowszej. Przy ka�
 Jeśli opinia zmieniła się w trakcie edycji, zapis zostaje odrzucony, a wpisany tekst zostaje
 w formularzu. W sesji otwartej przez administratora w imieniu klienta lista nie ma przycisków
 **Edytuj** i **Usuń**.
+
+### Na stronie produktu {#writing-on-the-product-page}
+
+W sekcji opinii na stronie produktu jest formularz nowej opinii. Zamiast niego niezalogowana osoba widzi
+link do logowania, po którym wraca do produktu; klient, który napisał już opinię o tym produkcie, widzi
+link do **Moich opinii**; a w kanale tylko dla zweryfikowanych kupujących klient bez kwalifikującego się
+zamówienia widzi, dlaczego formularza nie ma. W sesji otwartej przez administratora w imieniu klienta
+formularza nie ma.
 
 ## Zweryfikowany zakup {#verified-purchase}
 
@@ -296,6 +299,21 @@ klientów**.
 
 ## Co widzą kupujący {#what-shoppers-see}
 
+Gdy moduł jest włączony, strona produktu ma sekcję **Opinie klientów**, a gwiazdki i liczba opinii obok
+kodu produktu prowadzą do niej. Sekcja pokazuje średnią, liczbę opinii dla każdej oceny, sposób
+sprawdzania opinii ([Informacja o weryfikacji opinii](#verification-statement)) i stronę opinii
+z linkami do pozostałych. Produkt bez opinii też ma tę sekcję, z informacją o weryfikacji. Listy
+produktów pokazują średnią i liczbę opinii przy każdym produkcie, który je ma, chyba że ustawienie
+**Średnia na listach produktów** jest wyłączone; one również prowadzą do opinii o produkcie.
+
+Przy opinii w innym języku niż język strony jest podany jej język. Zalogowany klient może użyć przycisku
+**Zgłoś** przy opinii, która nie jest jego ([Zgłoszenia nadużyć](#abuse-reports)).
+
+Opinie nigdy nie opóźniają strony produktu. Strona jest wysyłana od razu, a opinie dochodzą w tej samej
+odpowiedzi; jeśli nie uda się ich odczytać w trzy sekundy, strona jest pokazywana bez nich. Lista
+produktów czeka na średnie najwyżej pół sekundy. W przeglądarce bez JavaScriptu opinie są w źródle
+strony, ale się nie wyświetlają.
+
 Sklep pokazuje **zatwierdzone** opinie o produkcie, od najnowszych, z liczbą opinii, średnią oceną
 i liczbą opinii dla każdej oceny. Liczby obejmują dokładnie te opinie, które można wyświetlić. Produkt,
 którego kupujący nie może zobaczyć, nie ma też dla niego opinii.
@@ -332,6 +350,32 @@ Odpowiedź z opiniami o produkcie zawiera tę informację w języku strony:
   informację dla *każdego zalogowanego klienta*, dopóki pokazuje starsze niezweryfikowane opinie.
 
 Za treść własnej informacji odpowiada sklep. Wpisz tylko to, co sklep naprawdę robi.
+
+Wbudowana informacja składa się z reguł, według których działa moduł: które zamówienia potwierdzają
+zakup, jak są publikowane opinie w kanale i z jakich powodów można odrzucić opinię. Zmiana sposobu
+publikowania nowych opinii zmienia więc także tę informację.
+
+### Dane strukturalne {#structured-data}
+
+Wyszukiwarki odczytują ocenę ze strony produktu z jej danych strukturalnych (JSON-LD). Gdy strona
+pokazuje opinie, jej obiekt `Product` zawiera `aggregateRating` z pokazaną średnią i liczbami oraz
+`review` z opiniami z tej strony listy. Opinia bez publicznej nazwy jest liczona, ale nie jest tam
+wymieniona, bo wymieniona opinia musi mieć autora.
+
+Google pokazuje oceny tylko na podstawie opinii, które odwiedzający widzi na stronie, i nie pokazuje ich
+dla opinii sklepu o sobie samym. Dlatego produkt bez opinii nie ma oceny, podobnie jak obiekt
+`Organization` sklepu. O tym, czy gwiazdki pojawią się w wynikach wyszukiwania, decyduje Google.
+
+### Własny sklep internetowy {#custom-storefront}
+
+Własny sklep internetowy odczytuje te same odpowiedzi z [API sklepu](#storefront-api). Musi:
+
+- pokazywać informację o weryfikacji obok opinii i prowadzić do niej z każdej oceny pokazanej gdzie
+  indziej;
+- pokazywać oznaczenie każdej opinii;
+- dodawać ocenę do danych strukturalnych `Product` zwracanych przez katalog tylko na stronie, która
+  pokazuje opinie;
+- pokazywać teksty jako zwykły tekst.
 
 ## Ustawienia {#settings}
 
