@@ -151,7 +151,7 @@ export const manifest = defineModuleManifest({
   id: 'product_reviews',
   name: 'Product reviews',
   description:
-    'Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API, and lets administrators moderate, answer and redact them in the admin panel; it has no storefront page yet.',
+    'Customer reviews of products: ratings and texts written by signed-in customers. Verified against the shop\'s orders, shown on product pages and product lists, moderated, answered and redacted by administrators, and asked for by e-mail from customers who agreed to it.',
   version: '1.0.0',
   // Research R-2 — every owner this module binds is non-deactivatable, so none of these edges costs
   // an operator a switch:

@@ -1,6 +1,6 @@
 {
   "module.name": "Opinie o produktach",
-  "module.description": "Opinie klientów o produktach: oceny i teksty pisane przez zalogowanych klientów. Ta wersja zbiera je, weryfikuje i liczy przez API sklepu, a administratorzy mogą je moderować, odpowiadać na nie i redagować w panelu administracyjnym; nie ma jeszcze strony w sklepie.",
+  "module.description": "Opinie klientów o produktach: oceny i teksty pisane przez zalogowanych klientów. Są sprawdzane w zamówieniach sklepu i pokazywane na stronach i listach produktów, administratorzy je moderują, redagują i odpowiadają na nie, a klienci, którzy się na to zgodzili, dostają prośby o opinię e-mailem.",
   "settingGroups.product_reviews.name": "Opinie o produktach",
   "settingLabels.product_reviews.enabled.name": "Opinie o produktach włączone",
   "settingLabels.product_reviews.enabled.description": "Włącza lub wyłącza opinie o produktach. Wyłączenie niczego nie usuwa.",
@@ -246,6 +246,7 @@
   "summary.distributionLabel": "Oceny od 1 do 5: {counts}",
   "tab.productHeading": "Opinie o tym produkcie",
   "tab.customerHeading": "Opinie tego klienta",
+  "transactionalEmails.product_review_request.name": "Prośba o opinię",
   "settingLabels.product_reviews.requests_enabled.name": "Prośby o opinię e-mailem",
   "settingLabels.product_reviews.requests_enabled.description": "Czy klienci, którzy wyrazili zgodę, dostają e-mail z prośbą o opinię o produktach z zamówienia.",
   "settingLabels.product_reviews.request_trigger_status.name": "Status zamówienia uruchamiający prośbę",

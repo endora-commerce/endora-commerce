@@ -1,6 +1,6 @@
 {
   "module.name": "Product reviews",
-  "module.description": "Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API, and lets administrators moderate, answer and redact them in the admin panel; it has no storefront page yet.",
+  "module.description": "Customer reviews of products: ratings and texts written by signed-in customers. Verified against the shop's orders, shown on product pages and product lists, moderated, answered and redacted by administrators, and asked for by e-mail from customers who agreed to it.",
   "settingGroups.product_reviews.name": "Product reviews",
   "settingLabels.product_reviews.enabled.name": "Product reviews enabled",
   "settingLabels.product_reviews.enabled.description": "Switches product reviews on or off. Reviews are kept while they are off.",
@@ -246,6 +246,7 @@
   "summary.distributionLabel": "Ratings 1 to 5: {counts}",
   "tab.productHeading": "Reviews of this product",
   "tab.customerHeading": "Reviews by this customer",
+  "transactionalEmails.product_review_request.name": "Review request",
   "settingLabels.product_reviews.requests_enabled.name": "Ask for reviews by e-mail",
   "settingLabels.product_reviews.requests_enabled.description": "Whether customers who agreed to it get an e-mail asking them to review the products of an order.",
   "settingLabels.product_reviews.request_trigger_status.name": "Order status that asks for a review",

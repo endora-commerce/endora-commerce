@@ -376,8 +376,7 @@ najbliższe przejście anonimizacji.
 Niektóre e-maile wolno wysyłać tylko klientowi, który się na nie zgodził. Ten moduł prowadzi jeden rejestr
 takich zgód dla wszystkich modułów, które wysyłają takie wiadomości. Rejestr jest tutaj, bo tego modułu nie
 można wyłączyć: klient zawsze może wycofać zgodę, niezależnie od tego, czy moduł wysyłający wiadomości jest
-włączony. W tej wersji żaden moduł jeszcze o taką zgodę nie prosi, więc rejestr jest pusty, dopóki któryś nie
-zacznie. Zgody na newsletter nie trafiają tutaj; prowadzi je moduł `newsletter`.
+włączony. W tej wersji o taką zgodę prosi jeden moduł, `product_reviews`, na potrzeby próśb o opinię. Zgody na newsletter nie trafiają tutaj; prowadzi je moduł `newsletter`.
 
 **Co jest zapisywane.** Jeden wiersz na zgodę, jako dowód jej udzielenia: kiedy, gdzie (przy składaniu
 zamówienia czy na koncie), w którym kanale sprzedaży, w jakim języku, treść dokładnie taka, jaką klient

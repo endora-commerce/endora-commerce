@@ -384,7 +384,8 @@ one is finished by the next sweep.
 Some e-mails may be sent only to a customer who has agreed to them. This module keeps one register of
 those consents, for every module that sends such an e-mail. The register is here because this module
 cannot be switched off: a customer can always withdraw, whether or not the module that sends the e-mail
-is on. No module of this version asks for such a consent yet, so the register is empty until one does.
+is on. The one
+module of this version that asks for such a consent is `product_reviews`, for its review requests.
 Newsletter consents are not kept here; the `newsletter` module has its own.
 
 **What is stored.** One row per consent, as the proof that it was given: when, where (at checkout or in
