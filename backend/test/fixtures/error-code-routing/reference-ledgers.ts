@@ -241,6 +241,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'on a return are documented by a note, and one that documents nothing is refused before ' +
       'any money moves. New with the debit notes; no earlier answer.',
   },
+  DEBIT_NOTE_AMOUNT_CHANGED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for a debit note asked again for a return case with other amounts than ' +
+      'the note already issued for it states: a settlement retried after a failed commit with other ' +
+      'damages is refused before any document is issued or money moves, and the sentence names the ' +
+      'issued note. Before it, the issued note was answered and disagreed with the stored damages.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:

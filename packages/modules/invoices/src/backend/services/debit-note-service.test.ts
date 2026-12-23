@@ -225,7 +225,7 @@ describe('DebitNoteService (#2787, PR 3)', () => {
     expect(tables.get(DebitNote)).toHaveLength(0);
   });
 
-  it('validates nothing for a case whose note is already issued', async () => {
+  it('validates nothing more for a case whose note is already issued with the same amounts', async () => {
     let sellerReads = 0;
     const { service } = harness({
       seller: async () => {
@@ -235,8 +235,117 @@ describe('DebitNoteService (#2787, PR 3)', () => {
     });
     await service.issueForReturn(input());
     const before = sellerReads;
-    await service.validateForReturn(input({ lines: [] }));
+    await service.validateForReturn(input());
     expect(sellerReads).toBe(before);
+  });
+
+  // Issue #2903 — a settlement retried after a failed commit, with other
+  // damages, would get back the note of the first attempt. The amounts are
+  // compared: the same answer the note already issued, another is refused
+  // under its own code, naming what the note states.
+  describe('a note already issued for the case (#2903)', () => {
+    const [bolt, washer] = input().lines as [DebitNoteInput['lines'][number], DebitNoteInput['lines'][number]];
+
+    it('accepts the same amounts, in any line order and written either way, and answers the same note', async () => {
+      const { service, tables, next } = harness();
+      const first = await service.issueForReturn(input());
+      const same = input({ lines: [{ ...washer, amount: '2.5' }, { ...bolt, reason: 'Another wording' }] });
+      await expect(service.validateForReturn(same)).resolves.toBeUndefined();
+      expect(await service.issueForReturn(same)).toEqual(first);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(tables.get(DebitNote)).toHaveLength(1);
+    });
+
+    const named = 'Bolt: 20.00 PLN; Washer: 2.50 PLN';
+    for (const [label, lines, lineAmounts] of [
+      ['a different amount on a line', [{ ...bolt, amount: '15.00' }, washer], named],
+      // A line the input no longer has is named by the text the note states.
+      ['a line fewer', [bolt], 'Bolt: 20.00 PLN; Damages (Dented), return RMA-7: Washer: 2.50 PLN'],
+      ['a line more', [bolt, washer, { ...washer, orderItemId: '11111111-0000-4000-8000-0000000000c1', productName: 'Nut' }], named],
+      ['the same total over other lines', [{ ...bolt, amount: '21.00' }, { ...washer, amount: '1.50' }], named],
+    ] as const) {
+      it(`refuses ${label} with DEBIT_NOTE_AMOUNT_CHANGED, naming the note's number, total and line amounts, and issues nothing`, async () => {
+        const { service, tables, next } = harness();
+        const first = await service.issueForReturn(input());
+        const changed = input({ lines: [...lines] });
+        const requestedTotal = lines.reduce((sum, l) => sum + Number(l.amount), 0).toFixed(2);
+        for (const call of [() => service.validateForReturn(changed), () => service.issueForReturn(changed)]) {
+          const error = await call().catch((e: unknown) => e);
+          expect(error).toBeInstanceOf(HttpError);
+          expect(error).toMatchObject({
+            statusCode: 422,
+            code: 'DEBIT_NOTE_AMOUNT_CHANGED',
+            details: {
+              returnCaseId: CASE_ID,
+              debitNoteId: first.id,
+              number: 'NK 1/DEFAULT/2026',
+              currency: 'PLN',
+              total: '22.50',
+              lineAmounts,
+              lines: [
+                { orderItemId: bolt.orderItemId, amount: '20.00' },
+                { orderItemId: washer.orderItemId, amount: '2.50' },
+              ],
+              requestedTotal,
+              requestedLines: lines.map((l) => ({ orderItemId: l.orderItemId, amount: Number(l.amount).toFixed(2) })),
+            },
+          });
+        }
+        expect(next).toHaveBeenCalledTimes(1);
+        expect(tables.get(DebitNote)).toHaveLength(1);
+        expect(tables.get(DebitNoteLine)!.map((l) => l.amount)).toEqual(['20.00', '2.50']);
+      });
+    }
+  });
+
+  // Review of #2932 — a settlement withholding no damages asks whether the
+  // case has a note: one issued by an earlier attempt refuses it.
+  describe('a settlement withholding no damages (#2903)', () => {
+    it('answers nothing for a case with no note, reading nothing else', async () => {
+      let sellerReads = 0;
+      const { service, tables } = harness({
+        seller: async () => {
+          sellerReads += 1;
+          return SELLER;
+        },
+      });
+      await expect(service.validateNoNoteForReturn(CASE_ID)).resolves.toBeUndefined();
+      expect(sellerReads).toBe(0);
+      expect(tables.get(DebitNote)).toHaveLength(0);
+    });
+
+    it('refuses a case whose note is issued with DEBIT_NOTE_AMOUNT_CHANGED, asking for 0.00 on no line', async () => {
+      const { service, tables, next } = harness();
+      const first = await service.issueForReturn(input());
+      const error = await service.validateNoNoteForReturn(CASE_ID).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(HttpError);
+      expect(error).toMatchObject({
+        statusCode: 422,
+        code: 'DEBIT_NOTE_AMOUNT_CHANGED',
+        details: {
+          returnCaseId: CASE_ID,
+          debitNoteId: first.id,
+          number: 'NK 1/DEFAULT/2026',
+          currency: 'PLN',
+          total: '22.50',
+          // No input names the products: each line by the text the note states.
+          lineAmounts: 'Damages (Scratched housing), return RMA-7: Bolt: 20.00 PLN; Damages (Dented), return RMA-7: Washer: 2.50 PLN',
+          lines: [
+            { orderItemId: input().lines[0]!.orderItemId, amount: '20.00' },
+            { orderItemId: input().lines[1]!.orderItemId, amount: '2.50' },
+          ],
+          requestedTotal: '0.00',
+          requestedLines: [],
+        },
+      });
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(tables.get(DebitNote)).toHaveLength(1);
+    });
+
+    it('leaves a first issue with no line refused as DEBIT_NOTE_EMPTY', async () => {
+      const { service } = harness();
+      await expect(service.validateForReturn(input({ lines: [] }))).rejects.toMatchObject({ code: 'DEBIT_NOTE_EMPTY' });
+    });
   });
 
   it('records `debit_note.issued` with the number and ids only, and emits no event', async () => {
