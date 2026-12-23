@@ -386,6 +386,10 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'category.delete': 'a category, another entity; its product links go with it, not a product write',
   'category.content.update': 'a category’s content, another entity',
   'category.inventory_thresholds.set': 'a category’s stock thresholds, another entity',
+  // Feature 214.
+  'category.url_keys.set': 'a category’s URL keys, another entity',
+  'category.former_spelling.disable': 'a category’s upgrade record row, another entity',
+  'category.former_spelling.disable.undo': 'a category’s upgrade record row, another entity',
   'catalog.categories.import': 'imports categories, another entity',
   'catalog.attribute.create': 'an attribute definition, not a product value',
   'catalog.attribute.update': 'an attribute definition, not a product value',

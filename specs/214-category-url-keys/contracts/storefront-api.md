@@ -3,7 +3,7 @@
 ## 1. The URL seam (`packages/contracts/src/category-url-keys.ts`)
 
 ```ts
-/** The unprefixed category path — what tree links carry and what the storefront localises. */
+/** The unprefixed category path — what a consumer builds from a read's `urlKey`; the storefront localises it. */
 export function categoryLogicalPath(key: string): string;        // `/c/${encodeURIComponent(key)}`
 
 /** The category path under the language's prefix — canonical, alternates, redirects, sitemaps. */
@@ -20,14 +20,20 @@ links are named in the guard as Global keys (review N5).
 
 ## 2. `GET /api/v1/catalog/categories/resolve/:key?channel=<code>&language=<code>` (storefront scope)
 
-Context: the request's resolved sales channel and language (as `…/products/resolve/:key`); an
-unresolved channel answers 404. `channel` and `language` are cache discriminators (review S5): the
+Context: the request's resolved sales channel and language (as `…/products/resolve/:key`); a
+request whose sales channel does not resolve is answered `400 UNKNOWN_SALES_CHANNEL` by the
+platform before the route runs. The route is the named parameter `:key`: issue #2741 raised the
+router's `maxParamLength` to 320 UTF-16 code units, so a 160-character key in any script reaches it
+(it was the wildcard `…/resolve/*` until then — plan.md § *Release gate*, part 4); a decoded segment
+longer than 320 code units is refused `414 FST_ERR_MAX_PARAM_LENGTH` by the router before the route.
+`channel` and `language` are cache discriminators (review S5): the
 storefront's Data Cache keys a `fetch` by its URL, so the reference storefront always sends both.
 `channel` must equal the resolved channel's code (case-insensitive), else `400 VALIDATION_FAILED`.
 `language` is the requested tag: L = `resolveScopeLanguage(channel, language ?? Accept-Language)` —
 `en` on an `en-US` channel is `en-US`, a tag the channel does not offer is the channel default; never
 a 400 (re-review N-A). `:key` is decoded once (a
-malformed escape ⇒ 404); over 160 code points ⇒ 404 without a read.
+malformed escape is refused `400 FST_ERR_BAD_URL` by the router, before the route); over 160 code
+points ⇒ 404 without a read.
 
 ```ts
 categoryPagePathsSchema = z.object({
@@ -62,13 +68,13 @@ Independent of `seo` and `url_redirects`. Response is shared-cacheable per chann
 | --- | --- | --- |
 | `CategoryNode` (`GET /api/v1/catalog/categories`) | `slug` | **unchanged**: the Global key |
 | | `urlKey` (new, required in the schema, produced by every producer in the same PR) | effective key at the request's (C, L) |
-| | `path` (new) | `categoryLogicalPath(urlKey)` — unprefixed |
 | `productDetail.categories[]` | `slug` | unchanged: Global key |
-| | `urlKey`, `path` (new) | as above |
+| | `urlKey` (new, required) | as above |
 | `ProductSummary.categorySlugs` | — | unchanged: Global keys (identifiers) |
 
-A consumer built before 214 keeps working: `slug` is still a valid address (it resolves, with one
-308 where a narrower key overrides it).
+No path travels on the wire (owner ruling, 2026-12-18): a consumer builds a category's link with
+`categoryLogicalPath(urlKey)` (§1). A consumer built before 214 keeps working: `slug` is still a
+valid address (it resolves, with one 308 where a narrower key overrides it).
 
 ## 4. The reference storefront
 
@@ -82,7 +88,7 @@ A consumer built before 214 keeps working: `slug` is still a valid address (it r
   globalKey })`; `basePath` and pagination use `paths.canonical`'s logical form.
 - Links: home tiles (`app/page.tsx`), not-found tiles (`app/not-found.tsx`), product breadcrumbs
   (`app/(catalog)/p/[slug]/page.tsx`), sitemap (`app/sitemap.ts`, the request language's path),
-  `CategoryList`/`CategoryGrid` (`packages/cms-components`) use `path`.
+  `CategoryList`/`CategoryGrid` (`packages/cms-components`) use `categoryLogicalPath(urlKey)`.
 - `resolveCategoryKey(key, ctx)` in `storefront/lib/api/catalog.ts` builds
   `/api/v1/catalog/categories/resolve/<encoded key>?channel=<ctx.salesChannelCode>&language=<ctx.locale>`
   (`revalidate: 300`, tag `catalog:categories`) and passes the segment as received — it does not

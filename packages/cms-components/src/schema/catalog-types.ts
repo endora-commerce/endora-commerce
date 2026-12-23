@@ -19,7 +19,13 @@ export interface CmsProductSummary {
 export interface CmsCategoryNode {
   id: string;
   name: string;
+  /** The Global key — what a block's stored selection names. */
   slug: string;
+  /**
+   * The category's effective URL key at the request's channel and language (feature 214); its link
+   * is `categoryLogicalPath(urlKey)`. Absent from an older backend.
+   */
+  urlKey?: string | undefined;
   sortOrder: number;
   productCount: number;
   children: CmsCategoryNode[];

@@ -1327,7 +1327,13 @@ export async function registerCatalogAdminRoutes(
       },
       async (request, reply) => {
         const body = createCategoryRequestSchema.parse(request.body);
-        const cat = await categoryService.create(body);
+        // Feature 214 — a refusal of a taken key names the holder in the response language.
+        // Ruling OQ-4a — a key at a URL redirects rule's source is asked about first (409), and
+        // saved once the request confirms it in `confirmRedirectShadows`.
+        const cat = await categoryService.create(body, {}, {
+          language: await request.responseLanguage(),
+          redirectShadows: { confirmed: body.confirmRedirectShadows ?? [] },
+        });
         reply.status(201);
         return { data: serializeAdminCategory(cat) };
       },
@@ -1355,8 +1361,35 @@ export async function registerCatalogAdminRoutes(
           ...(body.customFieldValues !== undefined
             ? { customFieldValues: body.customFieldValues }
             : {}),
+          // Feature 214 — the Channel and Channel × language keys, through the one key writer.
+          ...(body.channelUrlKeys !== undefined ? { channelUrlKeys: body.channelUrlKeys } : {}),
+          ...(body.confirmRedirectShadows !== undefined ? { confirmRedirectShadows: body.confirmRedirectShadows } : {}),
+        }, {}, {
+          language: await request.responseLanguage(),
+          // Ruling OQ-4a — the interactive redirect-shadow check, with the keys the request confirms.
+          redirectShadows: { confirmed: body.confirmRedirectShadows ?? [] },
         });
         return { data: serializeAdminCategory(cat) };
+      },
+    );
+
+    // Feature 214 (`contracts/admin-api.md` §2) — the category's URL keys: the Global key, its own
+    // Channel and Channel × language keys, the effective key at every sales channel × language
+    // with its source and storefront path, and what the upgrade renamed.
+    app.get<{ Params: { id: string } }>(
+      '/api/v1/admin/catalog/categories/:id/url-keys',
+      { preHandler: requireAdmin('catalog:read') },
+      async (request) => ({ data: await categoryService.readUrlKeys(request.params.id) }),
+    );
+
+    // Feature 214 (ruling OQ-5, `contracts/admin-api.md` §3a) — switch off the 308 an upgrade-renamed
+    // category's old spelling answers. The record row is kept; no route creates or edits one.
+    app.post<{ Params: { id: string; renameId: string } }>(
+      '/api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable',
+      { preHandler: requireAdmin('catalog:write') },
+      async (request, reply) => {
+        await categoryService.disableFormerSpelling(request.params.id, request.params.renameId);
+        return reply.status(204).send();
       },
     );
 

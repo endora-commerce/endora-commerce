@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 import {
   isRedirectSource,
   type CompiledRedirectMap,
@@ -143,9 +144,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       localized.push({ url: inLanguage(path, languageCode), lastModified: now, priority: 0.8 });
     }
   }
-  const categories = await categoryPaths(ctx);
   for (const languageCode of languages) {
-    for (const path of categories) localized.push({ url: inLanguage(path, languageCode), lastModified: now, priority: 0.6 });
+    // Feature 214 — a category's key is per channel language too: the tree is asked in each language.
+    const inThatLanguage = languageCode === undefined ? ctx : { ...ctx, locale: languageCode };
+    for (const path of await categoryPaths(inThatLanguage)) {
+      localized.push({ url: inLanguage(path, languageCode), lastModified: now, priority: 0.6 });
+    }
     for (const path of blog.paths) localized.push({ url: inLanguage(path, languageCode), lastModified: now, priority: 0.5 });
   }
   for (const entry of await cmsPageEntries(ctx)) {
@@ -272,11 +276,12 @@ async function categoryPaths(ctx: Ctx): Promise<string[]> {
   try {
     const tree = await getCategoryTree(ctx);
     const urls: string[] = [];
-    const walk = (nodes: readonly { slug: string; children?: unknown }[]): void => {
+    // Each node's `urlKey` is its effective key at the channel and the asked language (feature 214).
+    const walk = (nodes: readonly { urlKey: string; children?: unknown }[]): void => {
       for (const node of nodes) {
-        urls.push(`/c/${node.slug}`);
+        urls.push(categoryLogicalPath(node.urlKey));
         const children = node.children;
-        if (Array.isArray(children)) walk(children as { slug: string; children?: unknown }[]);
+        if (Array.isArray(children)) walk(children as { urlKey: string; children?: unknown }[]);
       }
     };
     walk(tree);

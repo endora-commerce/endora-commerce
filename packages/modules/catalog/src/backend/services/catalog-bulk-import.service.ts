@@ -1,22 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  CATEGORY_URL_KEYS_PER_RUN_MAX,
   ERROR_CODES,
+  categoryUrlKeySchema,
   isSystemAttributeKey,
+  isUuidShape,
+  normaliseCategoryUrlKey,
+  sameLanguage,
   scopedColumn,
   toScopeChannel,
   type BulkImportReport,
   type BulkImportRowError,
   type BulkImportRowErrorDetail,
+  type BulkImportWarning,
   type CatalogAttributeReadPort,
   type CatalogBulkImportPort,
   type CategoryImportRow,
+  type CategoryImportUrlKey,
+  type CategoryUrlKeyExportRow,
+  type CategoryUrlKeyWrite,
+  type CategoryUrlKeyWriteOutcome,
   type FieldPath,
   type ProductImportCell,
   type ProductImportRow,
   type ScopedExportValue,
   type ScopedValuesExport,
-  sameLanguage,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -25,11 +34,29 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
 import { closesCategoryCycle, lockCategoryTree } from '../commands/category.commands.js';
 import { Category } from '../entities/category.entity.js';
+import { CategoryUrlKey } from '../entities/category-url-key.entity.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
 import { ProductChannelLanguageScope } from '../entities/product-channel-language-scope.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
+import {
+  CATEGORY_URL_KEY_LOCKS_MAX,
+  CategoryUrlKeyService,
+  categoriesImportInProgress,
+  planOrNull,
+  type CategoryInit,
+} from './category-url-key.service.js';
+import {
+  newlyLiveCategoryAddresses,
+  rulesAtCategoryAddresses,
+  writeCovers,
+  type NewlyLiveCategoryAddress,
+  type RedirectShadowSource,
+} from './category-redirect-shadows.js';
+import type { KeyRowLike } from './url-key.service.js';
+import { uuidArrayLiteral } from './sql-id-arrays.js';
+import { withDeferredCategoryRevalidation, type CategoryRevalidator } from './category-revalidation-batch.js';
 import { firstDuplicateCell, planScopedImport, runScopedImport, type ScopedImportDeps } from './scoped-values-import.js';
 
 /**
@@ -72,6 +99,123 @@ interface CategoryImportOutcome {
   createdIds: string[];
 }
 
+/**
+ * Feature 214 — a categories file refused while it was being applied (a taken Global key on a new
+ * category, found under the writer's locks): thrown out of the Command so the bus rolls back
+ * everything the run wrote, and answered as the report it carries. An `HttpError`, so the
+ * Command's observed outcome names the refusal rather than an internal error.
+ */
+class CategoryImportRefusal extends HttpError {
+  constructor(readonly report: BulkImportReport) {
+    super(422, ERROR_CODES.VALIDATION_FAILED, 'The categories file was not applied.');
+  }
+}
+
+/** A category's key state as the import compares a row against it: the Global key and the own key rows. */
+interface CategoryKeySnapshot {
+  slug: string;
+  rows: Array<{ salesChannelId: string; languageCode: string | null; key: string }>;
+}
+
+/** A key write of a row and the file column it came from: the Global key (`slug`) or a scoped one. */
+type RowKeyWrite = CategoryUrlKeyWrite & { column?: string };
+
+/** The key writes of a row that change something — a write equal to the stored key is not sent. */
+/**
+ * Review of PR #2797 — an upper bound of the key locks the categories file would take one by one in
+ * its transaction: each new category's Global key, and per row that may write keys (a rename or key
+ * cells) both Global keys, its cells and the stored keys of its category. Rows whose writes turn out
+ * to change nothing count too; the bound only decides between per-key locks and the namespace.
+ */
+async function categoryKeyLockBound(
+  em: EntityManager,
+  plans: ReadonlyArray<{ row: CategoryImportRow; slug: string; target: Category | null; createdId: string | null }>,
+): Promise<number> {
+  let bound = new Set(plans.flatMap((plan) => (plan.createdId !== null ? [plan.slug] : []))).size;
+  const targets = new Set<string>();
+  for (const plan of plans) {
+    const cells = plan.row.urlKeys?.length ?? 0;
+    const renames = plan.target !== null && plan.slug !== plan.target.slug;
+    if (cells === 0 && !renames) continue;
+    bound += 2 + cells;
+    if (plan.target) targets.add(plan.target.id);
+  }
+  if (bound > CATEGORY_URL_KEY_LOCKS_MAX || targets.size === 0) return bound;
+  const stored = await em.execute<Array<{ n: number }>>(
+    `select count(*)::int as "n" from "category_url_keys" where "category_id" = any(?::uuid[])`,
+    [uuidArrayLiteral([...targets])],
+  );
+  return bound + (stored[0]?.n ?? 0);
+}
+
+function changedKeyWrites(state: CategoryKeySnapshot, slug: string, urlKeys: readonly CategoryImportUrlKey[]): RowKeyWrite[] {
+  const out: RowKeyWrite[] = [];
+  if (slug !== state.slug) out.push({ channelId: null, languageCode: null, key: slug, column: 'slug' });
+  for (const write of urlKeys) {
+    const own = state.rows.find(
+      (row) =>
+        row.salesChannelId === write.channelId &&
+        (write.languageCode === null ? row.languageCode === null : row.languageCode !== null && sameLanguage(row.languageCode, write.languageCode)),
+    );
+    const key = write.key === null ? null : normaliseCategoryUrlKey(write.key);
+    if (key === null ? own === undefined : own?.key === key) continue;
+    out.push(write);
+  }
+  return out;
+}
+
+/** The file column of a key write: the caller's, else `urlKey@<channel id>[/<language>]` (or `slug`). */
+function keyColumnOf(write: RowKeyWrite): string {
+  if (write.column) return write.column;
+  if (write.channelId === null) return 'slug';
+  return write.languageCode === null ? `urlKey@${write.channelId}` : `urlKey@${write.channelId}/${write.languageCode}`;
+}
+
+/** How narrow a key write's scope is: Channel × language, then Channel, then the Global key. */
+function specificity(write: CategoryUrlKeyWrite): number {
+  if (write.channelId === null) return 0;
+  return write.languageCode === null ? 1 : 2;
+}
+
+/** The field-error code of a key the writer did not write. */
+function keyRefusalCode(outcome: Extract<CategoryUrlKeyWriteOutcome, { written: false }>): string {
+  if (outcome.issue.kind === 'limit_reached') return 'limit_reached';
+  return outcome.channelId === null ? ERROR_CODES.CATEGORY_SLUG_TAKEN : ERROR_CODES.CATEGORY_URL_KEY_TAKEN;
+}
+
+/** A key a row of the categories file makes live at an address, and the cell that wrote it. */
+interface FileShadowCandidate {
+  index: number;
+  column: string;
+  address: NewlyLiveCategoryAddress;
+}
+
+/**
+ * Ruling OQ-4a (`contracts/csv-format.md` § *Warnings*) — the report's `url_key_shadows_redirect`
+ * warnings: each candidate a rule sits at, unless its cell was not written (a `fieldErrors` entry)
+ * or the file was refused. One warning per (row, column, key), naming every rule.
+ */
+function shadowWarnings(
+  report: BulkImportReport,
+  candidates: readonly FileShadowCandidate[],
+  rules: ReadonlyArray<ReadonlyArray<{ ruleId: string }>>,
+): BulkImportWarning[] {
+  if (report.imported === 0) return [];
+  const refused = new Set((report.fieldErrors ?? []).map((error) => `${error.index}\u0000${error.column}`));
+  const byCell = new Map<string, { index: number; column: string; key: string; ruleIds: Set<string> }>();
+  candidates.forEach((candidate, position) => {
+    const found = rules[position] ?? [];
+    if (found.length === 0 || refused.has(`${candidate.index}\u0000${candidate.column}`)) return;
+    const id = `${candidate.index}\u0000${candidate.column}\u0000${candidate.address.key}`;
+    const entry = byCell.get(id) ?? { index: candidate.index, column: candidate.column, key: candidate.address.key, ruleIds: new Set<string>() };
+    for (const rule of found) entry.ruleIds.add(rule.ruleId);
+    byCell.set(id, entry);
+  });
+  return [...byCell.values()]
+    .sort((a, b) => a.index - b.index || a.column.localeCompare(b.column) || a.key.localeCompare(b.key))
+    .map((entry) => ({ kind: 'url_key_shadows_redirect', index: entry.index, column: entry.column, key: entry.key, ruleIds: [...entry.ruleIds].sort() }));
+}
+
 export class CatalogBulkImportService implements CatalogBulkImportPort {
   constructor(
     private readonly commandBus: CommandBus,
@@ -102,6 +246,12 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
        * Never throws; absent in a composition with no queue.
        */
       requestTableMaintenance?: () => Promise<unknown>;
+      /**
+       * Feature 214 — a categories import announces one `category.url_keys.updated.v1` per category
+       * whose keys it changed; catalog's subscriber of each posts `catalog:categories`, so the run
+       * collects them and posts the tag once (`withDeferredCategoryRevalidation`).
+       */
+      categoryRevalidator?: CategoryRevalidator;
     },
     /**
      * Feature 172 (FR-041) — the attribute read that says which keys are Page
@@ -109,6 +259,13 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
      * products file.
      */
     private readonly attributes?: Pick<CatalogAttributeReadPort, 'listAll'>,
+    /** Feature 214 — the one category URL-key writer (T047). */
+    private readonly categoryUrlKeys: CategoryUrlKeyService = new CategoryUrlKeyService(),
+    /**
+     * Feature 214, ruling OQ-4a — `url_redirects`' rule read: a categories file warns about a key
+     * written at a rule's source. Asked only while that module is present; absent, nothing warns.
+     */
+    private readonly redirectShadows?: RedirectShadowSource,
   ) {}
 
   /**
@@ -128,9 +285,107 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       .sort();
   }
 
+  /**
+   * The categories file (feature 075, D-74; feature 214, `contracts/csv-format.md`): one Command,
+   * all-or-nothing for row errors. A row with `id` is matched by id (ruling OQ-3), any other by its
+   * slug after the URL-key normalisation. Every key — a new category's Global key, a rename, the
+   * scoped keys — goes through {@link CategoryUrlKeyService} in **integration** mode: a taken scoped
+   * key, a taken Global key on a rename and a new key beyond the file's
+   * {@link CATEGORY_URL_KEYS_PER_RUN_MAX}th are field errors and the rest applies; a taken Global key
+   * on a new category refuses the file. A key write equal to the stored key is not sent, so a file
+   * exported and imported unchanged writes no key and announces nothing.
+   */
   async importCategories(rows: readonly CategoryImportRow[]): Promise<BulkImportReport> {
     if (rows.length === 0) return { imported: 0, errors: [] };
+    // Ruling OQ-4a — before the Command: the rules at the addresses the file makes live, one
+    // `rulesAtSources` call per channel for the whole file (nothing asked with url_redirects absent).
+    const candidates = await this.#redirectShadowCandidates(rows);
+    const rules =
+      candidates.length === 0 || this.redirectShadows === undefined
+        ? []
+        : await rulesAtCategoryAddresses(this.redirectShadows, null, candidates.map((candidate) => candidate.address));
+    const revalidator = this.scoped?.categoryRevalidator;
+    const apply = () => this.#importCategories(rows);
+    let report: BulkImportReport;
+    try {
+      report = revalidator ? await withDeferredCategoryRevalidation(revalidator, apply) : await apply();
+    } catch (error) {
+      if (error instanceof CategoryImportRefusal) return error.report;
+      throw error;
+    }
+    const warnings = shadowWarnings(report, candidates, rules);
+    return warnings.length === 0 ? report : { ...report, warnings: [...(report.warnings ?? []), ...warnings] };
+  }
 
+  /**
+   * Ruling OQ-4a (research R-19) — the redirect-shadow pre-flight of a categories file, read with no
+   * lock before its Command: each row's category as the import matches it (by id, else by its
+   * normalised slug, else one the file creates), its keys before and after the row, and the
+   * addresses that become live with the cell that wrote each. A row the import would refuse is
+   * skipped — the file then applies nothing, and warns about nothing. `[]` with `url_redirects`
+   * absent: nothing is read.
+   */
+  async #redirectShadowCandidates(rows: readonly CategoryImportRow[]): Promise<FileShadowCandidate[]> {
+    if (this.redirectShadows === undefined || !this.redirectShadows.isPresent() || !this.scoped) return [];
+    const em = this.scoped.emFactory();
+    const live = await em.execute<Array<{ id: string; slug: string }>>(
+      `select "id"::text as "id", "slug" from "categories" where "deleted_at" is null`,
+    );
+    const slugById = new Map(live.map((category) => [category.id, category.slug]));
+    const idBySlug = new Map(live.map((category) => [category.slug, category.id]));
+    const channels = await this.categoryUrlKeys.channelList(em);
+    const channelMap = new Map(channels.map((channel) => [channel.id, channel]));
+
+    // The stored key rows of the existing categories the file names, read once.
+    const named = new Set<string>();
+    for (const row of rows) {
+      const id = row.id !== undefined ? (slugById.has(row.id) ? row.id : undefined) : idBySlug.get(normaliseCategoryUrlKey(row.slug));
+      if (id !== undefined) named.add(id);
+    }
+    const stored = new Map<string, KeyRowLike[]>();
+    if (named.size > 0) {
+      const keyRows = await em.execute<Array<{ category_id: string; sales_channel_id: string; language_code: string | null; key: string }>>(
+        `select "category_id"::text, "sales_channel_id"::text, "language_code", "key" from "category_url_keys" where "category_id" = any(?::uuid[])`,
+        [uuidArrayLiteral([...named])],
+      );
+      for (const row of keyRows) {
+        stored.set(row.category_id, [...(stored.get(row.category_id) ?? []), { salesChannelId: row.sales_channel_id, languageCode: row.language_code, key: row.key }]);
+      }
+    }
+
+    const state = new Map<string, { slug: string; rows: KeyRowLike[] }>();
+    const out: FileShadowCandidate[] = [];
+    for (const [index, row] of rows.entries()) {
+      if (row.id !== undefined && !slugById.has(row.id)) continue;
+      const slug = normaliseCategoryUrlKey(row.slug);
+      const ident = row.id ?? idBySlug.get(slug) ?? `new:${slug}`;
+      const existing = !ident.startsWith('new:');
+      const before = state.get(ident) ?? (existing ? { slug: slugById.get(ident)!, rows: stored.get(ident) ?? [] } : null);
+      // A new category's Global key is the row's slug; a row matched by id renames it.
+      const base = before ?? { slug, rows: [] };
+      const writes: Array<CategoryUrlKeyWrite & { column: string }> = [
+        ...(existing && row.id !== undefined && slug !== base.slug ? [{ channelId: null, languageCode: null, key: slug, column: 'slug' }] : []),
+        ...(row.urlKeys ?? []).map((write) => ({ channelId: write.channelId, languageCode: write.languageCode, key: write.key, column: keyColumnOf(write) })),
+      ];
+      if (!categoryUrlKeySchema.safeParse(slug).success) continue;
+      const plan = planOrNull(base, writes, channelMap);
+      if (plan === null) continue;
+      const after = { slug: plan.slug, rows: plan.rows };
+      for (const address of newlyLiveCategoryAddresses(before, after, channels)) {
+        // The cell that put the key there: the most specific write of it covering the address, else
+        // the Global key's own column (a new category, a rename).
+        const covering = plan.writes
+          .map((write, position) => ({ write, column: writes[position]!.column }))
+          .filter(({ write }) => writeCovers(write, address))
+          .sort((a, b) => specificity(b.write) - specificity(a.write));
+        out.push({ index, column: covering[0]?.column ?? 'slug', address });
+      }
+      state.set(ident, after);
+    }
+    return out;
+  }
+
+  async #importCategories(rows: readonly CategoryImportRow[]): Promise<BulkImportReport> {
     const outcome = await this.commandBus.run<CategoryImportOutcome>({
       action: 'catalog.categories.import',
       objectType: 'category',
@@ -141,8 +396,12 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // so the import takes the tree lock a move takes before it reads the
         // tree, and waits for a move in flight to commit.
         if (rows.some((row) => row.parentSlug !== undefined)) await lockCategoryTree(em);
-        const existing = await em.find(Category, {});
+        // Live categories only: a soft-deleted one keeps its slug, which a live category may reuse.
+        const existing = await em.find(Category, { deletedAt: null });
         const bySlug = new Map(existing.map((category) => [category.slug, category]));
+        const byId = new Map(existing.map((category) => [category.id, category]));
+        // Stored slugs are in the key grammar (the 214 upgrade); a row's is compared normalised.
+        const slugOf = (raw: string) => normaliseCategoryUrlKey(raw);
 
         // Pass one — validate every row against the index, adding each row's own
         // slug as it goes, so a parent introduced earlier in the same file
@@ -150,10 +409,20 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         const errors: BulkImportRowError[] = [];
         const known = new Set(bySlug.keys());
         for (const [index, row] of rows.entries()) {
-          if (row.parentSlug != null && row.parentSlug !== '' && !known.has(row.parentSlug)) {
+          if (row.id !== undefined && !(isUuidShape(row.id) && byId.has(row.id))) {
+            errors.push({ index, reason: `unknown id: ${row.id}` });
+          }
+          if (!categoryUrlKeySchema.safeParse(slugOf(row.slug)).success) {
+            errors.push({
+              index,
+              reason: `${ERROR_CODES.VALIDATION_FAILED}: slug "${row.slug}" is not a URL key — lower-case words joined by hyphens, at most 160 characters`,
+              code: ERROR_CODES.VALIDATION_FAILED,
+            });
+          }
+          if (row.parentSlug != null && row.parentSlug !== '' && !known.has(slugOf(row.parentSlug))) {
             errors.push({ index, reason: `unknown parent_slug: ${row.parentSlug}` });
           }
-          known.add(row.slug);
+          known.add(slugOf(row.slug));
         }
         // Issue #2657 — the parent links the file leaves, applied over the tree
         // read under the lock, must form no cycle: each row whose link closes
@@ -172,36 +441,146 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           return { result: { report: { imported: 0, errors }, createdIds: [] }, skipAudit: true };
         }
 
-        // Pass two — apply. Ids are allocated here rather than by the entity
-        // default so a child row can name its parent before anything is flushed.
-        const createdIds: string[] = [];
-        for (const row of rows) {
-          const parentId =
-            row.parentSlug == null || row.parentSlug === ''
-              ? null
-              : (bySlug.get(row.parentSlug)?.id ?? null);
-
-          const target = bySlug.get(row.slug);
+        // Pass two — plan. Each row's category: by id, else by slug — an existing one, or one an
+        // earlier row of the file creates (a second row naming it updates it). The slug index the
+        // parents resolve through carries the file's renames and its new categories, so a child may
+        // name its parent by the slug the file gives it.
+        type Planned = { index: number; row: CategoryImportRow; slug: string; target: Category | null; createdId: string | null };
+        const plans: Planned[] = [];
+        const createdBySlug = new Map<string, string>();
+        const parentIdBySlug = new Map([...bySlug].map(([slug, category]) => [slug, category.id]));
+        for (const [index, row] of rows.entries()) {
+          const slug = slugOf(row.slug);
+          const target = row.id !== undefined ? byId.get(row.id)! : (bySlug.get(slug) ?? null);
           if (target) {
-            if (row.parentSlug !== undefined) target.parentCategoryId = parentId;
-            if (row.sortOrder !== undefined) target.sortOrder = row.sortOrder;
-            if (row.name !== undefined) target.name = { ...target.name, ...row.name };
-            if (row.isActive !== undefined) target.isActive = row.isActive;
+            parentIdBySlug.set(slug, target.id);
+            plans.push({ index, row, slug, target, createdId: null });
             continue;
           }
-
-          const id = randomUUID();
-          const created = em.create(Category, {
-            id,
-            ...(parentId !== null ? { parentCategoryId: parentId } : {}),
-            slug: row.slug,
-            sortOrder: row.sortOrder ?? 0,
-            name: row.name ?? {},
-            ...(row.isActive !== undefined ? { isActive: row.isActive } : {}),
-          });
-          bySlug.set(row.slug, created);
-          createdIds.push(id);
+          const createdId = createdBySlug.get(slug) ?? randomUUID();
+          createdBySlug.set(slug, createdId);
+          parentIdBySlug.set(slug, createdId);
+          plans.push({ index, row, slug, target: null, createdId });
         }
+        const parentIdOf = (row: CategoryImportRow): string | null =>
+          row.parentSlug == null || row.parentSlug === '' ? null : (parentIdBySlug.get(slugOf(row.parentSlug)) ?? null);
+
+        // A refusal found only now (under the writer's locks) refuses the file: thrown, so the bus
+        // rolls back what the run wrote.
+        const refuse = (index: number, reason: string, code?: string): never => {
+          throw new CategoryImportRefusal({ imported: 0, errors: [{ index, reason, ...(code !== undefined ? { code } : {}) }] });
+        };
+
+        // Review of PR #2797 — the file's key locks are bounded. Past CATEGORY_URL_KEY_LOCKS_MAX
+        // (an upper bound, before any category key lock), the file takes the category key namespace
+        // exclusively, first, so it never upgrades a shared hold, and the writer locks no key one by
+        // one; otherwise the writer takes the namespace shared and each key, as any single write does.
+        const namespace =
+          (await categoryKeyLockBound(em, plans)) > CATEGORY_URL_KEY_LOCKS_MAX ? await this.categoryUrlKeys.lockNamespace(em) : undefined;
+
+        // Pass three — the new categories with their Global keys, in one writer call (one lock pass,
+        // one read, one flush): a taken key is the row error of the first row naming it.
+        const firstCreate = new Map<string, Planned>();
+        for (const plan of plans) if (plan.createdId !== null && !firstCreate.has(plan.slug)) firstCreate.set(plan.slug, plan);
+        const created = new Map<string, Category>();
+        try {
+          const categories = await this.categoryUrlKeys.createCategories(
+            em,
+            [...firstCreate.values()].map(({ row, slug, createdId }) => {
+              const parentId = parentIdOf(row);
+              const init: CategoryInit = {
+                id: createdId!,
+                ...(parentId !== null ? { parentCategoryId: parentId } : {}),
+                sortOrder: row.sortOrder ?? 0,
+                name: row.name ?? {},
+                ...(row.isActive !== undefined ? { isActive: row.isActive } : {}),
+              };
+              return { init, slug };
+            }),
+            { ...(namespace ? { namespace } : {}) },
+          );
+          for (const category of categories) created.set(category.id, category);
+        } catch (error) {
+          // A switched-off owner is the run's answer, never this row's (`check:port-catches`).
+          rethrowIfModuleDisabled(error);
+          if (!(error instanceof HttpError)) throw error;
+          rethrowIfFileWide(error);
+          const details = error.details as { conflicts?: Array<{ key: string }> } | undefined;
+          const at = [...firstCreate.values()].find((plan) => details?.conflicts?.some((conflict) => conflict.key === plan.slug));
+          refuse(at?.index ?? [...firstCreate.values()][0]!.index, `${error.code}: ${error.message}`, error.code);
+        }
+
+        // The stored key rows of the categories whose rows carry scoped keys, to send only the writes
+        // that change something.
+        const keyed = plans.flatMap((plan) => (plan.target && plan.row.urlKeys && plan.row.urlKeys.length > 0 ? [plan.target.id] : []));
+        const ownKeys = new Map<string, CategoryKeySnapshot['rows']>();
+        for (const own of keyed.length === 0 ? [] : await em.find(CategoryUrlKey, { categoryId: { $in: [...new Set(keyed)] } })) {
+          ownKeys.set(own.categoryId, [
+            ...(ownKeys.get(own.categoryId) ?? []),
+            { salesChannelId: own.salesChannelId, languageCode: own.languageCode ?? null, key: own.key },
+          ]);
+        }
+
+        // Pass four — in file order, each row's key writes through the writer (integration mode),
+        // then its other fields.
+        const fieldErrors: NonNullable<BulkImportReport['fieldErrors']> = [];
+        /** Keys written and skipped, and how many of the written ones were new (the file's limit counts these). */
+        const keyCounts = { written: 0, skipped: 0, fresh: 0 };
+        /** Category id → whether its Global key changed, for every category whose keys changed. */
+        const touched = new Map<string, boolean>();
+        const keyOptions = () => ({
+          mode: 'integration' as const,
+          limit: Math.max(0, CATEGORY_URL_KEYS_PER_RUN_MAX - keyCounts.fresh),
+          ...(namespace ? { namespace } : {}),
+        });
+        const record = (index: number, writes: readonly RowKeyWrite[], outcomes: readonly CategoryUrlKeyWriteOutcome[]) => {
+          outcomes.forEach((outcome, position) => {
+            if (outcome.written) {
+              keyCounts.written += 1;
+              if (outcome.key !== null) keyCounts.fresh += 1;
+              return;
+            }
+            keyCounts.skipped += 1;
+            fieldErrors.push({ index, column: keyColumnOf(writes[position]!), code: keyRefusalCode(outcome) });
+          });
+        };
+
+        for (const plan of plans) {
+          const { index, row, slug } = plan;
+          const category = plan.target ?? created.get(plan.createdId!)!;
+          const state: CategoryKeySnapshot = { slug: category.slug, rows: ownKeys.get(category.id) ?? [] };
+          // A created category already holds its slug; a second row naming it by slug cannot rename it.
+          const writes = changedKeyWrites(state, plan.target ? slug : category.slug, row.urlKeys ?? []);
+          if (writes.length > 0) {
+            // Keys first: the writer re-reads the category under its lock, so the row's other fields
+            // are assigned after it.
+            let effects;
+            try {
+              effects = await this.categoryUrlKeys.lockAndCheck(em, category.id, writes, keyOptions());
+            } catch (error) {
+              rethrowIfModuleDisabled(error);
+              if (!(error instanceof HttpError)) throw error;
+              rethrowIfFileWide(error);
+              return refuse(index, `${error.code}: ${error.message}`, error.code);
+            }
+            record(index, writes, effects.outcomes);
+            if (effects.changed) touched.set(category.id, (touched.get(category.id) ?? false) || effects.slugChanged);
+            // A later row naming the category reads its keys as this row left them.
+            ownKeys.set(
+              category.id,
+              effects.after.urlKeys.map((own) => ({ salesChannelId: own.channelId, languageCode: own.languageCode, key: own.key })),
+            );
+          }
+          // The row that created the category set its fields; any other row updates them.
+          if (plan.target || plan !== firstCreate.get(slug)) {
+            if (row.parentSlug !== undefined) category.parentCategoryId = parentIdOf(row);
+            if (row.sortOrder !== undefined) category.sortOrder = row.sortOrder;
+            if (row.name !== undefined) category.name = { ...category.name, ...row.name };
+            if (row.isActive !== undefined) category.isActive = row.isActive;
+          }
+        }
+        const rowIds = plans.map((plan) => plan.target?.id ?? plan.createdId!);
+        const createdIds = [...created.keys()];
         await em.flush();
 
         // Issue #2428 — bound on this `em`, inside the run, as `category.create`
@@ -211,8 +590,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // is in no channel (a category an earlier, post-commit bind missed);
         // `bindToDefaultIfEmpty` leaves one that has a channel as it is.
         if (this.salesChannelMembership) {
-          const touched = [...new Set(rows.map((row) => bySlug.get(row.slug)?.id).filter((id): id is string => !!id))];
-          for (const id of touched) {
+          for (const id of [...new Set(rowIds)]) {
             await this.salesChannelMembership.bindToDefaultIfEmpty('category', id, {
               em,
               actorAdminUserId: actor.actorAdminUserId,
@@ -220,14 +598,41 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           }
         }
 
+        // Feature 214 (`contracts/ports-and-events.md` §5) — once per category whose keys changed,
+        // buffered by the bus to the commit; `category.updated.v1` too beside a Global key change.
+        for (const [categoryId, slugChanged] of touched) {
+          const payload = () => ({ eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId });
+          this.scoped?.eventBus?.emit('category.url_keys.updated.v1', payload());
+          if (slugChanged) this.scoped?.eventBus?.emit('category.updated.v1', payload());
+        }
+
         return {
-          result: { report: { imported: rows.length, errors: [] }, createdIds },
-          after: { rows: rows.length, created: createdIds.length, updated: rows.length - createdIds.length },
+          result: { report: { imported: rows.length, errors: [], ...(fieldErrors.length > 0 ? { fieldErrors } : {}) }, createdIds },
+          after: {
+            rows: rows.length,
+            created: createdIds.length,
+            updated: rows.length - createdIds.length,
+            ...(keyCounts.written + keyCounts.skipped > 0 ? { urlKeys: { written: keyCounts.written, skipped: keyCounts.skipped } } : {}),
+          },
         };
       },
     });
 
     return outcome.report;
+  }
+
+  /** Feature 214 — every live category's own Channel and Channel × language keys (the categories export). */
+  async exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]> {
+    if (!this.scoped) throw new Error('CatalogBulkImportService: the categories export needs an entity manager.');
+    const rows = await this.scoped.emFactory().execute<
+      Array<{ category_id: string; sales_channel_id: string; language_code: string | null; key: string }>
+    >(
+      `select k."category_id"::text, k."sales_channel_id"::text, k."language_code", k."key"
+         from "category_url_keys" k join "categories" c on c."id" = k."category_id"
+        where c."deleted_at" is null
+        order by k."category_id", k."sales_channel_id", k."language_code" nulls first`,
+    );
+    return rows.map((row) => ({ categoryId: row.category_id, channelId: row.sales_channel_id, languageCode: row.language_code, key: row.key }));
   }
 
   /**
@@ -451,6 +856,18 @@ async function rowsClosingACycle(existing: readonly Category[], rows: readonly C
  * or several cells map (one field at two scopes), the column is left out rather than guessed. Not a
  * field error: the rule discarded the row's whole Command, so nothing of the row applied.
  */
+/**
+ * The writer's lock waits that refuse a categories file as a whole, never one row's error (coordinator
+ * ruling after PR #2809): a smaller file that waited out the namespace, which a single write answers
+ * `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, is refused `CATEGORIES_IMPORT_IN_PROGRESS` like a large
+ * file; a row or key lock that ran out, `CATEGORY_URL_KEY_WRITE_CONTENDED`, is thrown as it is. The
+ * thrown error rolls back what the run wrote, and the import answers no report.
+ */
+function rethrowIfFileWide(error: HttpError): void {
+  if (error.code === ERROR_CODES.CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS) throw categoriesImportInProgress();
+  if (error.code === ERROR_CODES.CATEGORY_URL_KEY_WRITE_CONTENDED) throw error;
+}
+
 function ruleRefusalOf(index: number, error: HttpError, cells: readonly ProductImportCell[]): BulkImportRowError {
   const entries = Array.isArray(error.details) ? (error.details as unknown[]) : [];
   const details: BulkImportRowErrorDetail[] = [];

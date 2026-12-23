@@ -3,11 +3,16 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { withCallerOptions, type CommandContext } from '@endora-commerce/platform/commands';
 import { Category } from '../entities/category.entity.js';
+import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import { CatalogCategoryCommandService } from '../services/catalog-category-command-port.js';
 import type { CategoryAdminService } from '../services/category-admin.service.js';
+import type { CategoryUrlKeyEffects, CategoryUrlKeyService } from '../services/category-url-key.service.js';
 import {
   makeCreateCategoryCommand,
   makeDeleteCategoryCommand,
+  makeDisableFormerSpellingCommand,
+  makeUndoDisableFormerSpellingCommand,
+  makeSetCategoryUrlKeysCommand,
   makeSetCategoryInventoryThresholdsCommand,
   makeUpdateCategoryCommand,
 } from './category.commands.js';
@@ -22,6 +27,40 @@ import {
  */
 
 const ID = '00000000-0000-4000-8000-0000000c0001';
+const WEB = '00000000-0000-4000-8000-0000000000c1';
+const HOLDER = '00000000-0000-4000-8000-0000000c0009';
+
+/**
+ * Feature 214 — a stand-in for the one key writer (`CategoryUrlKeyService`, proved against the
+ * database in `backend/test/integration/catalog/category-url-key-writer.test.ts`): it answers the
+ * effects it is given and records its calls.
+ */
+function fakeWriter(
+  options: { effects?: Partial<CategoryUrlKeyEffects>; refuse?: Error; onCreate?: () => void; released?: CategoryUrlKeyEffects['before']['urlKeys'] } = {},
+) {
+  const effects = (slug: string): CategoryUrlKeyEffects => ({
+    changed: false,
+    slugChanged: false,
+    keysChanged: false,
+    before: { slug, urlKeys: [] },
+    after: { slug, urlKeys: [] },
+    outcomes: [],
+    ...options.effects,
+  });
+  return {
+    createCategory: vi.fn(async (_em: EntityManager, init: Partial<Category>, slug: string) => {
+      if (options.refuse) throw options.refuse;
+      options.onCreate?.();
+      const e = effects(slug);
+      return { category: Object.assign(new Category(), init, { slug }), effects: { after: e.after, outcomes: e.outcomes } };
+    }),
+    lockAndCheck: vi.fn(async () => {
+      if (options.refuse) throw options.refuse;
+      return effects('bolts');
+    }),
+    releaseAll: vi.fn(async () => options.released ?? []),
+  } satisfies Pick<CategoryUrlKeyService, 'createCategory' | 'lockAndCheck' | 'releaseAll'>;
+}
 
 function categoryRow(overrides: Partial<Category> = {}): Category {
   return Object.assign(new Category(), {
@@ -141,17 +180,14 @@ describe('category.update — the custom-field merge', () => {
 describe('category.create — the default-channel bind and the event (issues #1970, #1971)', () => {
   function createContext(): { ctx: CommandContext; calls: string[] } {
     const calls: string[] = [];
-    const em = {
-      create: vi.fn((_entity: unknown, data: Partial<Category>) => Object.assign(new Category(), data)),
-      flush: vi.fn(async () => {
-        calls.push('flush');
-      }),
-    } as unknown as EntityManager;
+    const em = {} as unknown as EntityManager;
     return {
       ctx: { em, actor: { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' } },
       calls,
     };
   }
+  /** Feature 214 — the key writer creates the row; a fake that records the write as the flush did. */
+  const writerFor = (calls: string[]) => fakeWriter({ onCreate: () => calls.push('flush') });
 
   it('binds the new category to the default channel on the Command’s own manager, after the row is written', async () => {
     const { ctx, calls } = createContext();
@@ -160,7 +196,7 @@ describe('category.create — the default-channel bind and the event (issues #19
       return { changed: true };
     });
     const command = makeCreateCategoryCommand(
-      { mergeCustomFields: async (current) => current, salesChannelMembership: { bindToDefaultIfEmpty } },
+      { mergeCustomFields: async (current) => current, salesChannelMembership: { bindToDefaultIfEmpty }, urlKeys: writerFor(calls) },
       { name: { en: 'Bolts' }, slug: 'bolts' },
     );
     const outcome = await command.run(ctx);
@@ -172,10 +208,11 @@ describe('category.create — the default-channel bind and the event (issues #19
   });
 
   it('fails the create when the bind fails, so the transaction rolls back', async () => {
-    const { ctx } = createContext();
+    const { ctx, calls } = createContext();
     const command = makeCreateCategoryCommand(
       {
         mergeCustomFields: async (current) => current,
+        urlKeys: writerFor(calls),
         salesChannelMembership: {
           bindToDefaultIfEmpty: async () => {
             throw new Error('bind refused');
@@ -189,7 +226,7 @@ describe('category.create — the default-channel bind and the event (issues #19
 
   it('announces category.created.v1 for the navigation flush', () => {
     const command = makeCreateCategoryCommand(
-      { mergeCustomFields: async (current) => current },
+      { mergeCustomFields: async (current) => current, urlKeys: fakeWriter() },
       { name: { en: 'Bolts' }, slug: 'bolts' },
     );
     expect(command.event?.(categoryRow())).toMatchObject({
@@ -209,6 +246,327 @@ describe('category.delete — the event (issue #1971)', () => {
   });
 });
 
+describe('214 T017 — the Commands write keys through the one writer', () => {
+  const actor = { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' } as const;
+  const keysAfter = [{ channelId: WEB, languageCode: 'en-US', key: 'bolts-en' }];
+  const taken = Object.assign(new Error('taken'), { statusCode: 409, code: ERROR_CODES.CATEGORY_URL_KEY_TAKEN });
+
+  function updateContext(row: Category): CommandContext {
+    const em = {
+      findOne: vi.fn(async () => row),
+      count: vi.fn(async () => 0),
+      flush: vi.fn(async () => undefined),
+      execute: vi.fn(async () => []),
+    } as unknown as EntityManager;
+    return { em, actor };
+  }
+
+  it('category.create sends slug and channelUrlKeys to the writer in interactive mode, records after.urlKeys and announces the keys', async () => {
+    const writer = fakeWriter({ effects: { after: { slug: 'bolts', urlKeys: keysAfter } } });
+    const emit = vi.fn();
+    const command = makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current, urlKeys: writer, emit },
+      {
+        name: { en: 'Bolts' },
+        slug: 'bolts',
+        channelUrlKeys: [
+          { channelId: WEB, languageCode: 'en-US', key: 'bolts-en' },
+          { channelId: WEB, key: { inherit: true } },
+        ],
+      },
+      { language: 'pl' },
+    );
+    const outcome = await command.run({ em: {} as EntityManager, actor });
+    expect(writer.createCategory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: command.objectId, name: { en: 'Bolts' } }),
+      'bolts',
+      [
+        { channelId: WEB, languageCode: 'en-US', key: 'bolts-en' },
+        { channelId: WEB, languageCode: null, key: null },
+      ],
+      { mode: 'interactive', language: 'pl' },
+    );
+    expect(outcome.after).toMatchObject({ slug: 'bolts', urlKeys: keysAfter });
+    expect(command.event?.(outcome.result)).toMatchObject({ eventName: 'category.created.v1' });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ eventName: 'category.url_keys.updated.v1', payload: expect.objectContaining({ categoryId: command.objectId }) }));
+  });
+
+  it('category.create without channelUrlKeys records no urlKeys and announces no key change', async () => {
+    const emit = vi.fn();
+    const command = makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current, urlKeys: fakeWriter(), emit },
+      { name: { en: 'Bolts' }, slug: 'bolts' },
+    );
+    const outcome = await command.run({ em: {} as EntityManager, actor });
+    expect(outcome.after).not.toHaveProperty('urlKeys');
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('category.create refused by the writer binds nothing', async () => {
+    const bindToDefaultIfEmpty = vi.fn(async () => ({ changed: true }));
+    const command = makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current, urlKeys: fakeWriter({ refuse: taken }), salesChannelMembership: { bindToDefaultIfEmpty } },
+      { name: { en: 'Bolts' }, slug: 'bolts', channelUrlKeys: [{ channelId: WEB, key: 'x' }] },
+    );
+    await expect(command.run({ em: {} as EntityManager, actor })).rejects.toBe(taken);
+    expect(bindToDefaultIfEmpty).not.toHaveBeenCalled();
+  });
+
+  it('category.update with channelUrlKeys only: slug and urlKeys before/after, changedFields, the key event and no category.updated.v1', async () => {
+    const row = categoryRow();
+    const writer = fakeWriter({
+      effects: { changed: true, keysChanged: true, before: { slug: 'bolts', urlKeys: [] }, after: { slug: 'bolts', urlKeys: keysAfter } },
+    });
+    const emit = vi.fn();
+    const command = makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never, urlKeys: writer, emit },
+      { categoryId: ID, patch: { channelUrlKeys: [{ channelId: WEB, languageCode: 'en-US', key: 'bolts-en' }] } },
+    );
+    const outcome = await command.run(updateContext(row));
+    expect(writer.lockAndCheck).toHaveBeenCalledWith(
+      expect.anything(),
+      ID,
+      [{ channelId: WEB, languageCode: 'en-US', key: 'bolts-en' }],
+      { mode: 'interactive' },
+    );
+    expect(outcome.skipAudit).toBeUndefined();
+    expect(outcome.before).toMatchObject({ slug: 'bolts', urlKeys: [] });
+    expect(outcome.after).toMatchObject({ slug: 'bolts', urlKeys: keysAfter, changedFields: ['urlKeys'] });
+    expect(command.event?.(row)).toMatchObject({ eventName: 'category.url_keys.updated.v1', payload: { categoryId: ID } });
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('category.update with a Global key change sends it as the Global write and announces both events', async () => {
+    const row = categoryRow();
+    const writer = fakeWriter({
+      effects: { changed: true, slugChanged: true, before: { slug: 'bolts', urlKeys: [] }, after: { slug: 'screws', urlKeys: [] } },
+    });
+    writer.lockAndCheck.mockImplementation(async () => {
+      row.slug = 'screws';
+      return {
+        changed: true,
+        slugChanged: true,
+        keysChanged: false,
+        before: { slug: 'bolts', urlKeys: [] },
+        after: { slug: 'screws', urlKeys: [] },
+        outcomes: [],
+      };
+    });
+    const emit = vi.fn();
+    const command = makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never, urlKeys: writer, emit },
+      { categoryId: ID, patch: { slug: 'screws', sortOrder: 3 } },
+      { language: 'pl' },
+    );
+    const outcome = await command.run(updateContext(row));
+    expect(writer.lockAndCheck).toHaveBeenCalledWith(expect.anything(), ID, [{ channelId: null, languageCode: null, key: 'screws' }], {
+      mode: 'interactive',
+      language: 'pl',
+    });
+    expect(outcome.after).toMatchObject({ slug: 'screws', sortOrder: 3, changedFields: ['slug', 'sortOrder', 'urlKeys'] });
+    expect(command.event?.(row)).toMatchObject({ eventName: 'category.updated.v1' });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ eventName: 'category.url_keys.updated.v1', payload: expect.objectContaining({ categoryId: ID }) }));
+  });
+
+  it('a category.update whose keys change nothing and which carries nothing else records and announces nothing', async () => {
+    const row = categoryRow();
+    const flush = vi.fn(async () => undefined);
+    const ctx = { ...updateContext(row), em: { findOne: vi.fn(async () => row), flush } as unknown as EntityManager };
+    const command = makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never, urlKeys: fakeWriter(), emit: vi.fn() },
+      { categoryId: ID, patch: { slug: 'bolts', channelUrlKeys: [{ channelId: WEB, key: { inherit: true } }] } },
+    );
+    const outcome = await command.run(ctx);
+    expect(outcome.skipAudit).toBe(true);
+    expect(command.event?.(row)).toBeUndefined();
+  });
+
+  it('a category.update without key fields does not call the writer, as before', async () => {
+    const writer = fakeWriter();
+    const command = makeUpdateCategoryCommand({ linkableAssets: () => ({}) as never, urlKeys: writer }, { categoryId: ID, patch: { sortOrder: 2 } });
+    const outcome = await command.run(updateContext(categoryRow()));
+    expect(writer.lockAndCheck).not.toHaveBeenCalled();
+    expect(outcome.after).not.toHaveProperty('urlKeys');
+    expect(outcome.after).not.toHaveProperty('changedFields');
+  });
+
+  it('category.delete releases the key rows and lists them in before.urlKeys', async () => {
+    const released = [{ channelId: WEB, languageCode: null, key: 'bolts-web' }];
+    const writer = fakeWriter({ released });
+    const outcome = await makeDeleteCategoryCommand({ categoryId: ID }, { urlKeys: writer }).run(updateContext(categoryRow()));
+    expect(writer.releaseAll).toHaveBeenCalledWith(expect.anything(), ID);
+    expect(outcome.before).toEqual({ name: { en: 'Bolts' }, slug: 'bolts', urlKeys: released });
+    const none = await makeDeleteCategoryCommand({ categoryId: ID }, { urlKeys: fakeWriter() }).run(updateContext(categoryRow()));
+    expect(none.before).toEqual({ name: { en: 'Bolts' }, slug: 'bolts' });
+  });
+
+  it('category.url_keys.set writes in integration mode, answers the outcomes and records { slug, urlKeys } with the issues', async () => {
+    const outcomes = [
+      { channelId: WEB, languageCode: 'en-US', key: 'bolts-en', written: true as const },
+      { channelId: WEB, languageCode: null, key: 'taken', written: false as const, issue: { kind: 'current' as const, heldByCategoryId: HOLDER } },
+    ];
+    const writer = fakeWriter({
+      effects: { changed: true, keysChanged: true, before: { slug: 'bolts', urlKeys: [] }, after: { slug: 'bolts', urlKeys: keysAfter }, outcomes },
+    });
+    const emit = vi.fn();
+    const command = makeSetCategoryUrlKeysCommand(
+      { urlKeys: writer, emit },
+      {
+        categoryId: ID,
+        writes: [
+          { channelId: WEB, languageCode: 'en-US', key: 'bolts-en' },
+          { channelId: WEB, languageCode: null, key: 'taken' },
+        ],
+      },
+    );
+    expect(command.action).toBe('category.url_keys.set');
+    const outcome = await command.run(updateContext(categoryRow()));
+    expect(writer.lockAndCheck).toHaveBeenCalledWith(expect.anything(), ID, expect.any(Array), { mode: 'integration' });
+    expect(outcome.result).toEqual({ outcomes });
+    expect(outcome.before).toEqual({ slug: 'bolts', urlKeys: [] });
+    expect(outcome.after).toEqual({ slug: 'bolts', urlKeys: keysAfter, issues: [{ channelId: WEB, languageCode: null, key: 'taken', issue: outcomes[1]!.issue }] });
+    expect(command.event?.(outcome.result)).toMatchObject({ eventName: 'category.url_keys.updated.v1', payload: { categoryId: ID } });
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('category.url_keys.set that changes nothing records and announces nothing; a Global change also announces category.updated.v1', async () => {
+    const unchanged = makeSetCategoryUrlKeysCommand({ urlKeys: fakeWriter(), emit: vi.fn() }, { categoryId: ID, writes: [] });
+    const outcome = await unchanged.run(updateContext(categoryRow()));
+    expect(outcome.skipAudit).toBe(true);
+    expect(unchanged.event?.(outcome.result)).toBeUndefined();
+
+    const emit = vi.fn();
+    const global = makeSetCategoryUrlKeysCommand(
+      { urlKeys: fakeWriter({ effects: { changed: true, slugChanged: true, after: { slug: 'screws', urlKeys: [] } } }), emit },
+      { categoryId: ID, writes: [{ channelId: null, languageCode: null, key: 'screws' }] },
+    );
+    const done = await global.run(updateContext(categoryRow()));
+    expect(global.event?.(done.result)).toMatchObject({ eventName: 'category.url_keys.updated.v1' });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ eventName: 'category.updated.v1', payload: expect.objectContaining({ categoryId: ID }) }));
+  });
+
+  it('category.url_keys.set refuses an unknown category 404 NOT_FOUND before the writer', async () => {
+    const writer = fakeWriter();
+    const ctx = { em: { findOne: vi.fn(async () => null) } as unknown as EntityManager, actor };
+    await expect(makeSetCategoryUrlKeysCommand({ urlKeys: writer }, { categoryId: ID, writes: [] }).run(ctx)).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.NOT_FOUND,
+    });
+    expect(writer.lockAndCheck).not.toHaveBeenCalled();
+  });
+});
+
+describe('214 T071 — category.former_spelling.disable and its undo', () => {
+  const actor = { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' } as const;
+  const RENAME = '00000000-0000-4000-8000-0000000c0071';
+
+  function renameRow(overrides: Partial<CategoryUpgradeSlugRename> = {}): CategoryUpgradeSlugRename {
+    return Object.assign(new CategoryUpgradeSlugRename(), {
+      id: RENAME,
+      categoryId: ID,
+      oldSlug: 'Wiertarki_Pro',
+      newSlug: 'wiertarki-pro',
+      reason: 'grammar',
+      tie: false,
+      legacyRedirect: true,
+      legacyRedirectDisabledAt: null,
+      legacyRedirectRevert: null,
+      renamedAt: new Date('2026-12-17T00:00:00Z'),
+      ...overrides,
+    });
+  }
+
+  function contextWith(category: Category | null, rename: CategoryUpgradeSlugRename | null) {
+    const flush = vi.fn(async () => undefined);
+    const em = {
+      findOne: vi.fn(async (entity: unknown) => (entity === Category ? category : rename)),
+      flush,
+    } as unknown as EntityManager;
+    return { ctx: { em, actor } as CommandContext, flush };
+  }
+
+  it('switches the row off, never deletes it, records the flag before and after, and announces the key event', async () => {
+    const row = renameRow();
+    const { ctx, flush } = contextWith(categoryRow(), row);
+    const command = makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME });
+    expect(command.action).toBe('category.former_spelling.disable');
+    const outcome = await command.run(ctx);
+    expect(row.legacyRedirect).toBe(false);
+    expect(row.legacyRedirectDisabledAt).toBeInstanceOf(Date);
+    expect(flush).toHaveBeenCalled();
+    expect(outcome.before).toEqual({ renameId: RENAME, categoryId: ID, oldSlug: 'Wiertarki_Pro', legacyRedirect: true });
+    expect(outcome.after).toEqual({
+      renameId: RENAME,
+      categoryId: ID,
+      oldSlug: 'Wiertarki_Pro',
+      legacyRedirect: false,
+      disabledAt: row.legacyRedirectDisabledAt!.toISOString(),
+    });
+    expect(outcome.result.revert).toEqual({
+      recordId: RENAME,
+      before: { legacyRedirect: true, legacyRedirectDisabledAt: null },
+      after: { legacyRedirect: false, legacyRedirectDisabledAt: row.legacyRedirectDisabledAt!.toISOString() },
+    });
+    // Review of PR #2719, item 3 — the pre-state is kept in the record row itself (audit-state §4).
+    expect(row.legacyRedirectRevert).toEqual(outcome.result.revert);
+    expect(command.event?.(outcome.result)).toMatchObject({ eventName: 'category.url_keys.updated.v1', payload: { categoryId: ID } });
+  });
+
+  it('refuses an unknown category 404 CATEGORY_NOT_FOUND, and an unknown, foreign or already-disabled row 404 NOT_FOUND', async () => {
+    await expect(makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(null, renameRow()).ctx)).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.CATEGORY_NOT_FOUND,
+    });
+    for (const rename of [null, renameRow({ legacyRedirect: false, legacyRedirectDisabledAt: new Date() })]) {
+      await expect(makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), rename).ctx)).rejects.toMatchObject({
+        statusCode: 404,
+        code: ERROR_CODES.NOT_FOUND,
+      });
+    }
+    await expect(makeDisableFormerSpellingCommand({ categoryId: ID, renameId: 'nope' }).run(contextWith(categoryRow(), renameRow()).ctx)).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.NOT_FOUND,
+    });
+  });
+
+  it('undo restores the flag and clears the timestamp from the revert record the row keeps, and announces the key event', async () => {
+    const row = renameRow();
+    await makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), row).ctx);
+    const undo = makeUndoDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME });
+    const outcome = await undo.run(contextWith(categoryRow(), row).ctx);
+    expect(row.legacyRedirect).toBe(true);
+    expect(row.legacyRedirectDisabledAt).toBeNull();
+    // Spent: a second undo finds nothing to undo.
+    expect(row.legacyRedirectRevert).toBeNull();
+    expect(outcome.result.reverted).toEqual([RENAME]);
+    expect(undo.event?.(outcome.result)).toMatchObject({ eventName: 'category.url_keys.updated.v1', payload: { categoryId: ID } });
+  });
+
+  it('undo refuses a row changed since, and writes nothing', async () => {
+    const row = renameRow();
+    await makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), row).ctx);
+    row.legacyRedirectDisabledAt = new Date('2030-01-01T00:00:00Z');
+    const undo = makeUndoDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME });
+    const outcome = await undo.run(contextWith(categoryRow(), row).ctx);
+    expect(outcome.result.conflicts).toEqual([{ recordId: RENAME, reason: 'changed_since_operation' }]);
+    expect(row.legacyRedirect).toBe(false);
+    expect(outcome.skipAudit).toBe(true);
+    expect(undo.event?.(outcome.result)).toBeUndefined();
+  });
+
+  it('undo of a row with no kept revert record (never disabled, or already undone) refuses 404 NOT_FOUND and writes nothing', async () => {
+    for (const rename of [null, renameRow(), renameRow({ legacyRedirect: false, legacyRedirectDisabledAt: new Date(), legacyRedirectRevert: null })]) {
+      const { ctx, flush } = contextWith(categoryRow(), rename);
+      await expect(makeUndoDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(ctx)).rejects.toMatchObject({
+        statusCode: 404,
+        code: ERROR_CODES.NOT_FOUND,
+      });
+      expect(flush).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('catalogCategoryCommandPort — call-level refusals', () => {
   const service = {
     create: vi.fn(),
@@ -216,8 +574,22 @@ describe('catalogCategoryCommandPort — call-level refusals', () => {
     softDelete: vi.fn(),
     setCustomFieldValues: vi.fn(),
     setInventoryThresholds: vi.fn(),
+    setUrlKeys: vi.fn(),
   };
   const port = new CatalogCategoryCommandService(() => service as unknown as CategoryAdminService);
+
+  it('214 — setUrlKeys refuses a malformed source or write 422 before the runner, and hands the writes over otherwise', async () => {
+    await expect(port.setUrlKeys(ID, [], { source: 'Not A Code' })).rejects.toMatchObject({ statusCode: 422 });
+    for (const writes of [[{ channelId: 'nope', languageCode: null, key: 'x' }], [{ channelId: null, key: 'x' }], 'x']) {
+      await expect(port.setUrlKeys(ID, writes as never)).rejects.toMatchObject({ statusCode: 422, code: ERROR_CODES.VALIDATION_FAILED });
+    }
+    expect(service.setUrlKeys).not.toHaveBeenCalled();
+    const outcomes = [{ channelId: WEB, languageCode: null, key: 'bolts-web', written: true }];
+    service.setUrlKeys.mockResolvedValue({ outcomes });
+    const writes = [{ channelId: WEB, languageCode: null, key: 'bolts-web' }];
+    await expect(port.setUrlKeys(ID, writes, { source: 'pim' })).resolves.toEqual({ outcomes });
+    expect(service.setUrlKeys).toHaveBeenLastCalledWith(ID, writes, { source: 'pim', extensions: undefined });
+  });
 
   it('refuses a malformed source 422 before the runner is reached', async () => {
     await expect(port.delete(ID, { source: 'Not A Code' })).rejects.toMatchObject({

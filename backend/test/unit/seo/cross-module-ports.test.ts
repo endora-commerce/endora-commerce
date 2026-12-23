@@ -315,6 +315,13 @@ describe('seo — the sitemap reads memberships through the sanctioned bridge ac
             : categoryRecord(id, { slug: 'live-category' }),
         );
       },
+      // Feature 214 — no Channel or Channel × language key: the Global key is the address.
+      effectiveUrlKeys: async () => new Map(),
+      // Feature 214 — the live tree the reachable set is walked over: both are roots.
+      listAll: async (opts?: Record<string, boolean>) => {
+        expect(opts).toEqual({ liveOnly: true });
+        return [categoryRecord('c-live', { slug: 'live-category' }), categoryRecord('c-off', { isActive: false })];
+      },
     } as unknown as CatalogCategoryReadPort;
 
     const cmsPages = {

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 import {
   type AddToCartResult,
   nextAddToCartToken,
@@ -298,7 +299,8 @@ export default async function ProductPage({
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },
           ...(primaryCategory
-            ? [{ href: `/c/${primaryCategory.slug}`, label: primaryCategory.name }]
+            ? // Feature 214 — the category's address at this channel and language.
+              [{ href: categoryLogicalPath(primaryCategory.urlKey), label: primaryCategory.name }]
             : []),
           // Feature 163 — the page's own URL as the backend built it (`productPath()`).
           { href: product.paths.canonical, label: product.name },

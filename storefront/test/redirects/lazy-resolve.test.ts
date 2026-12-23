@@ -384,9 +384,9 @@ describe('the routes that call it', () => {
 
   it('call notFoundOrRedirect, and plain notFound() nowhere', () => {
     for (const route of LAZY_ROUTES) {
-      // The product page answers its 404s from `resolution.ts`, beside it.
-      const sources = route.startsWith('(catalog)/p/')
-        ? [join(APP, route), join(APP, '(catalog)/p/[slug]/resolution.ts')]
+      // The product and category pages answer their 404s from `resolution.ts`, beside them.
+      const sources = route.startsWith('(catalog)/p/') || route.startsWith('(catalog)/c/')
+        ? [join(APP, route), join(APP, route.replace('page.tsx', 'resolution.ts'))]
         : [join(APP, route)];
       const text = sources.map(code).join('\n');
       expect(text, route).toMatch(/\bnotFoundOrRedirect\(/);
