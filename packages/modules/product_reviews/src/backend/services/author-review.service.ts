@@ -160,7 +160,7 @@ export class AuthorReviewService {
         rating: input.rating,
         title: input.title || null,
         body: input.body || null,
-        displayName: input.displayName ?? displayName,
+        displayName: input.displayName === undefined ? displayName : input.displayName || null,
         policy: await this.policyOf(request.channel.id),
         verify: (cutOff) => this.deps.verification.verify(author, input.productId, cutOff),
         summaries: this.deps.summaries,
