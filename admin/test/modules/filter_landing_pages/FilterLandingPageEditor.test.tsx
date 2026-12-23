@@ -617,8 +617,8 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     fireEvent.change(await screen.findByLabelText(k('form.field.channel'), { exact: false }), { target: { value: RETAIL } });
     await screen.findByRole('option', { name: 'Retail shop' });
     fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
-    await screen.findAllByRole('tab', { name: 'pl-PL' });
-    fireEvent.change(field('form.field.heading'), { target: { value: 'Wiertarki Bosch' } });
+    // The tab comes with the channel's languages, the default language's version just after it.
+    fireEvent.change(await screen.findByLabelText(k('form.field.heading'), { exact: false }), { target: { value: 'Wiertarki Bosch' } });
     fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
     fireEvent.click(screen.getByRole('button', { name: k('version.add') }));
     fireEvent.change(field('form.field.heading'), { target: { value: 'Bosch drills' } });
