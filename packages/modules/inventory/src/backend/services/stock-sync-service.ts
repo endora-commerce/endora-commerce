@@ -21,7 +21,7 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { StockSync } from '../entities/stock-sync.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
-import { adjustedEvent, INVENTORY_ADJUSTED_EVENT } from '../commands/stock-level.commands.js';
+import { adjustedEvent, INVENTORY_ADJUSTED_EVENT, type StockLevelChange } from '../commands/stock-level.commands.js';
 import {
   duplicateSkus,
   makeCompleteStockSyncCommand,
@@ -34,6 +34,47 @@ import {
 
 const MINUTE_MS = 60_000;
 
+/**
+ * How many `inventory.adjusted.v1` dispatches a completion keeps in flight
+ * (`specs/219-erp-stock-sync/` FR-022). Each dispatch runs the event's handlers
+ * one after another, and both of today's (back-in-stock, low-stock) query the
+ * database; a full synchronisation can change tens of thousands of levels, and
+ * starting a dispatch for every one at once queued every request of the
+ * instance behind them for the duration.
+ */
+export const STOCK_SYNC_EVENT_DISPATCH_CONCURRENCY = 4;
+
+/**
+ * One `inventory.adjusted.v1` per changed level, at most `concurrency`
+ * dispatches in flight (FR-022). Each goes through `run`, whose promise settles
+ * when that dispatch's handlers have, which is what bounds it — a bare `emit`
+ * outside a scope starts the dispatch and returns at once. The bus isolates a
+ * handler that throws, and a dispatch that rejects is logged here, so one
+ * failure neither stops the rest nor reaches the completion, which has
+ * committed. Resolves once every event has been dispatched.
+ */
+export async function dispatchAdjustedEvents(
+  bus: Pick<EventBus, 'emit' | 'run'>,
+  changes: readonly StockLevelChange[],
+  concurrency: number = STOCK_SYNC_EVENT_DISPATCH_CONCURRENCY,
+): Promise<void> {
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    while (next < changes.length) {
+      const change = changes[next]!;
+      next += 1;
+      try {
+        await bus.run(async () => bus.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change) as never));
+      } catch (err) {
+        console.warn(
+          JSON.stringify({ level: 'warn', msg: 'stock synchronisation event dispatch failed', error: String(err) }),
+        );
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, concurrency), changes.length) }, () => lane()));
+}
+
 export interface StockSyncServiceDeps {
   emFactory: () => EntityManager;
   commandBus: Pick<CommandBus, 'run'>;
@@ -42,7 +83,7 @@ export interface StockSyncServiceDeps {
   /** `orders`' external references, for FR-016. Resolved per use. */
   orderReferences: OrderExternalReferencePort;
   /** `inventory.adjusted.v1`, once per changed level, after the completion committed (FR-022). */
-  eventBus?: Pick<EventBus, 'emit'>;
+  eventBus?: Pick<EventBus, 'emit' | 'run'>;
   now?: () => Date;
 }
 
@@ -147,13 +188,11 @@ export class StockSyncService {
       }),
     );
     if (outcome.refused !== undefined) throw notOpen(outcome);
-    // The summary is read before the events go out: their handlers (back-in-stock,
-    // low-stock) query per level, and a few thousand of them would queue the read
-    // behind themselves.
     const summary = await this.summaryOf(id);
-    for (const change of outcome.changes) {
-      this.deps.eventBus?.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change) as never);
-    }
+    // After the commit, and not awaited: the answer says the stock is applied,
+    // which it is; what the events trigger (back-in-stock e-mails, low-stock
+    // alerts) follows, as it does after any stock change.
+    if (this.deps.eventBus) void dispatchAdjustedEvents(this.deps.eventBus, outcome.changes);
     return summary;
   }
 
