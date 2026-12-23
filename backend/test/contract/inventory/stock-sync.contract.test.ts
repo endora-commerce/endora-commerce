@@ -697,4 +697,133 @@ describe('ERP stock synchronisation (spec 219)', () => {
       expect((res.json() as { data: StockSyncSummary }).data).toEqual(summary);
     });
   });
+
+  describe('the order of snapshots holds under concurrency (FR-008)', () => {
+    /** An open transaction on its own connection holding `sql` until `release()`. */
+    async function gate(statement: string, params: unknown[]): Promise<{ release: () => Promise<void> }> {
+      let taken!: () => void;
+      const lockTaken = new Promise<void>((resolve) => (taken = resolve));
+      let free!: () => void;
+      const freed = new Promise<void>((resolve) => (free = resolve));
+      const holder = h
+        .em()
+        .fork()
+        .transactional(async (tem) => {
+          await tem.execute(statement, params);
+          taken();
+          await freed;
+        });
+      holder.catch(() => undefined);
+      await lockTaken;
+      return {
+        release: async () => {
+          free();
+          await holder;
+        },
+      };
+    }
+
+    const lockWaiters = async (): Promise<number> =>
+      Number(
+        (
+          await sql<{ n: number }>(
+            `select count(*)::int as "n" from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`,
+          )
+        )[0]!.n,
+      );
+
+    /** Polls `pg_stat_activity` until `n` backends wait on a lock — an observed state, never a sleep. */
+    async function untilWaiting(n: number, what: string): Promise<void> {
+      const deadline = Date.now() + 10_000;
+      while ((await lockWaiters()) < n) {
+        if (Date.now() > deadline) throw new Error(`never reached: ${what}`);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+
+    it('refuses a start that waited on a completion with a newer snapshot', async () => {
+      const warehouse = await createWarehouse();
+      const [a] = (await createProducts(1)) as [{ sku: string; id: string }];
+      await setLevel(a.id, warehouse.id, 3);
+      const older = nextSnapshot();
+      const newer = nextSnapshot();
+      const running = await call('POST', BASE, { snapshotAt: newer, warehouseCode: warehouse.code });
+      const syncId = (running.json() as { data: { syncId: string } }).data.syncId;
+      await batch(syncId, 1, [{ sku: a.sku, quantity: 9 }]);
+
+      // The completion locks its session, then waits here on the stock row.
+      const held = await gate(
+        `select 1 from "stock_levels" where "warehouse_id" = ? and "product_id" = ? for update`,
+        [warehouse.id, a.id],
+      );
+      const completing = complete(syncId, 1);
+      await untilWaiting(1, 'the completion waits on the stock row');
+      // The start passes the snapshot check against what has completed so far
+      // (nothing) and waits on the open session the completion holds.
+      const starting = call('POST', BASE, { snapshotAt: older, warehouseCode: warehouse.code });
+      await untilWaiting(2, 'the start waits on the session');
+      await held.release();
+
+      expect((await completing).statusCode).toBe(200);
+      const started = await starting;
+      expect(started.statusCode, started.body).toBe(422);
+      expect(errorOf(started)).toMatchObject({
+        code: ERROR_CODES.STOCK_SYNC_SNAPSHOT_INVALID,
+        details: { lastSnapshotAt: new Date(newer).toISOString() },
+      });
+      expect(await sql(`select 1 from "stock_syncs" where "warehouse_id" = ? and "status" = 'open'`, [warehouse.id])).toHaveLength(0);
+      expect(await level(a.id, warehouse.id)).toMatchObject({ on_hand: 9 });
+    });
+
+    it('refuses to complete a session whose snapshot a completed run has overtaken', async () => {
+      const warehouse = await createWarehouse();
+      const [a] = (await createProducts(1)) as [{ sku: string; id: string }];
+      await setLevel(a.id, warehouse.id, 3);
+      const syncId = await start({ warehouseCode: warehouse.code });
+      await batch(syncId, 1, [{ sku: a.sku, quantity: 9 }]);
+      // A state no start lets through any more, written directly: a completed
+      // run of the same warehouse read later than this session.
+      await sql(
+        `insert into "stock_syncs" ("id", "warehouse_id", "status", "snapshot_at", "started_at", "expires_at", "finished_at", "completed_at")
+         values (gen_random_uuid(), ?, 'completed', ?, now(), now(), now(), now())`,
+        [warehouse.id, new Date(nextSnapshot())],
+      );
+      const res = await complete(syncId, 1);
+      expect(res.statusCode, res.body).toBe(409);
+      expect(errorOf(res)).toMatchObject({ code: ERROR_CODES.STOCK_SYNC_NOT_OPEN, details: { status: 'superseded' } });
+      expect(await sql(`select "status" from "stock_syncs" where "id" = ?`, [syncId])).toEqual([{ status: 'superseded' }]);
+      expect(await level(a.id, warehouse.id)).toMatchObject({ on_hand: 3 });
+    });
+
+    it('keeps the newest completed run of a warehouse past retention (FR-025)', async () => {
+      const warehouse = await createWarehouse();
+      const [a] = (await createProducts(1)) as [{ sku: string; id: string }];
+      const syncId = await start({ warehouseCode: warehouse.code });
+      await batch(syncId, 1, [{ sku: a.sku, quantity: 2 }]);
+      await completed(syncId, 1);
+      const longAgo = new Date(Date.now() - 40 * 86_400_000);
+      await sql(
+        `update "stock_syncs" set "snapshot_at" = ?, "started_at" = ?, "completed_at" = ?, "finished_at" = ? where "id" = ?`,
+        [longAgo, longAgo, longAgo, longAgo, syncId],
+      );
+      // Only this run is completed anywhere, so the admin "latest" is answerable.
+      await sql(`delete from "stock_syncs" where "id" <> ?`, [syncId]);
+
+      // A start sweeps retention: the run stays, being the newest completed one.
+      const fresh = await start({ warehouseCode: warehouse.code });
+      expect(await sql(`select "id" from "stock_syncs" where "id" = ?`, [syncId])).toHaveLength(1);
+      const latest = await h.app.inject({ method: 'GET', url: '/api/v1/admin/inventory/stock-syncs/latest', cookies: ADMIN });
+      expect((latest.json() as { data: StockSyncSummary }).data.syncId).toBe(syncId);
+
+      // And it still anchors the order of snapshots.
+      await sql(`update "stock_syncs" set "status" = 'superseded', "finished_at" = now() where "id" = ?`, [fresh]);
+      const stale = await call('POST', BASE, {
+        warehouseCode: warehouse.code,
+        snapshotAt: new Date(longAgo.getTime() - 60_000).toISOString(),
+      });
+      expect(stale.statusCode).toBe(422);
+      expect(errorOf(stale).code).toBe(ERROR_CODES.STOCK_SYNC_SNAPSHOT_INVALID);
+    });
+  });
 });

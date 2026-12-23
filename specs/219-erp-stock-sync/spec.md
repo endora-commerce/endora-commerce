@@ -49,7 +49,10 @@ unknown SKU); polling the ERP (the ERP initiates).
 - **FR-007** A synchronisation not completed within 60 minutes of its start expires. An expired
   one changes nothing, ever.
 - **FR-008** Starting a synchronisation supersedes an open one of the same warehouse. A late batch
-  or completion of the old one is refused.
+  or completion of the old one is refused. A start and a completion of one warehouse serialise, so a
+  start that waited on a completion is held to that completion's snapshot; and a completion whose
+  snapshot a completed run of the warehouse has reached or overtaken is refused, its session
+  superseded — an older snapshot never overwrites newer stock.
 - **FR-009** Completion that recognised no product is refused: an empty or wrongly keyed run must
   not zero the whole warehouse.
 - **FR-010** One SKU in two batches, or twice in one batch, is refused with the SKU named: silently
@@ -82,12 +85,15 @@ unknown SKU); polling the ERP (the ERP initiates).
 - **FR-020** New API key scope `inventory:write`, for unbound keys only. The issuer must hold it.
 - **FR-021** Completion is one Command with one audit entry carrying counts, not rows. A
   completion that changed no level records no audit entry; the session row is its record.
-- **FR-022** `inventory.adjusted.v1` is emitted after the commit, once per level that changed.
+- **FR-022** `inventory.adjusted.v1` is emitted after the commit, once per level that changed, with
+  a bounded number of dispatches in flight. The completion's answer does not wait for them, and a
+  handler that fails neither fails the completion nor stops the other events.
 - **FR-023** The Inventory screen shows the last completed synchronisation: time, counts, unknown
   SKUs. No storefront response carries it.
 - **FR-024** With `inventory` or `api_keys` off the routes answer 503 `MODULE_DISABLED`.
-- **FR-025** Finished sessions older than 30 days are deleted when a new one starts; staged items
-  are deleted as soon as their session ends.
+- **FR-025** Finished sessions older than 30 days are deleted when a new one starts, except the
+  newest completed run of each warehouse, which FR-008's check and FR-023 read; staged items are
+  deleted as soon as their session ends.
 
 ## Out of scope
 

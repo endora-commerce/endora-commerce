@@ -80,7 +80,8 @@ Refusals:
 - `404 STOCK_SYNC_NOT_FOUND`;
 - `409 STOCK_SYNC_INCOMPLETE` — `details: { batchCount, missingBatches: number[], unexpectedBatches:
   number[] }` (unexpected = staged and above `batchCount`). Nothing changes; the session stays open;
-- `409 STOCK_SYNC_NOT_OPEN` — `details.status` is `superseded` or `expired`;
+- `409 STOCK_SYNC_NOT_OPEN` — `details.status` is `superseded` or `expired` (`superseded` also when
+  a completed run of the warehouse already holds this snapshot or a later one — see Concurrency);
 - `422 STOCK_SYNC_EMPTY` — no staged SKU is recognised (FR-009); `details.received` is the number
   staged. Nothing changes; the session stays open.
 
@@ -115,9 +116,18 @@ Refusal: `404 STOCK_SYNC_NOT_FOUND`.
 
 - Batch, completion and supersession lock the session row, so a batch cannot land in a session being
   completed.
-- Completion locks the warehouse's unreleased allocations (when `sourceSystem` is set) and then its
-  product-level `stock_levels` in `id` order before writing, so it serialises with order placement and
-  with cancellation's release. The new `on_hand` never touches `reserved` except through FR-016, and
+- Start and completion lock the warehouse row (`for no key update`) before the session row, so they
+  serialise per warehouse in one order: a start that waited on a completion reads its snapshot, and
+  is refused `422 STOCK_SYNC_SNAPSHOT_INVALID` if it is not later. A completion whose snapshot a
+  completed run of the warehouse has reached is refused `409 STOCK_SYNC_NOT_OPEN` with
+  `details.status: "superseded"`, and its session is superseded.
+- Completion then locks the warehouse's unreleased allocations (when `sourceSystem` is set), by id,
+  and its product-level `stock_levels` by `product_id` before writing. Order placement and
+  cancellation's release take `stock_levels` rows in the same ascending (product, variant,
+  warehouse) order, and release takes allocations by id, so the three serialise without waiting on
+  each other crosswise. The new `on_hand` never touches `reserved` except through FR-016, and
   FR-016's decrement is relative to the locked row.
+- `inventory.adjusted.v1` goes out after the commit, at most four dispatches in flight; the
+  completion's answer does not wait for them.
 - A deadlock (`409 TRANSACTION_CONFLICT`) or a 5xx leaves the session as it was; the caller repeats
   the request.

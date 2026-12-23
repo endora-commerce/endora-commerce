@@ -1,5 +1,4 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { LockMode } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   STOCK_SYNC_RETENTION_DAYS,
@@ -78,21 +77,41 @@ async function lockSession(em: EntityManager, syncId: string): Promise<SessionRo
   return row;
 }
 
+/** What a completion adds to the session row it closes. */
+interface CompletionCounts {
+  batchCount: number;
+  changed: number;
+  zeroed: number;
+  releasedAllocations: number;
+}
+
 /**
- * Takes a session out of `open`: writes what it received onto its row, then
- * deletes its staged items (FR-025). The counts a completion adds are written
- * by the completion itself.
+ * Takes a session out of `open`: writes what it received — and, for a
+ * completion, what it changed — onto its row, then deletes its staged items
+ * (FR-025).
+ *
+ * **One statement on the session row, never two.** A start that waits on the
+ * session's row lock while its holder updates that row a second time in the
+ * same transaction deadlocks with it in PostgreSQL (`while locking tuple` —
+ * reproduced by the concurrency cases of the contract suite when a completion
+ * wrote its counts in a statement of their own).
  */
 async function closeSession(
   em: EntityManager,
   syncId: string,
   status: Exclude<StockSyncStatus, 'open'>,
   now: Date,
+  completion: CompletionCounts | null = null,
 ): Promise<void> {
   await em.execute(
     `update "stock_syncs" s
         set "status" = ?,
             "finished_at" = ?,
+            "completed_at" = ?,
+            "batch_count" = ?,
+            "changed_count" = ?,
+            "zeroed_count" = ?,
+            "released_allocations_count" = ?,
             "received_batches" = coalesce(agg."batches", '[]'::jsonb),
             "received_count" = coalesce(agg."received", 0),
             "recognised_count" = coalesce(agg."recognised", 0),
@@ -108,9 +127,48 @@ async function closeSession(
                       where "sync_id" = ? and "product_id" is null
                       order by "sku" limit ${STOCK_SYNC_UNKNOWN_SKUS_LISTED_MAX}) u) unk
       where s."id" = ?`,
-    [status, now, syncId, syncId, syncId],
+    [
+      status,
+      now,
+      completion ? now : null,
+      completion?.batchCount ?? null,
+      completion?.changed ?? 0,
+      completion?.zeroed ?? 0,
+      completion?.releasedAllocations ?? 0,
+      syncId,
+      syncId,
+      syncId,
+    ],
   );
   await em.execute(`delete from "stock_sync_items" where "sync_id" = ?`, [syncId]);
+}
+
+/**
+ * The warehouse row, `for no key update` — the lock a start and a completion
+ * of one warehouse serialise on (FR-008). `no key update` rather than `update`:
+ * it conflicts with itself and with a write of the row, but not with the
+ * `key share` a new `stock_levels` row takes on its warehouse, so an order
+ * placement opening a level is never queued behind a synchronisation for it.
+ */
+async function lockWarehouse(
+  em: EntityManager,
+  where: { id: string } | { code: string },
+): Promise<{ id: string; code: string } | null> {
+  const rows = (await em.execute(
+    `select "id", "code" from "warehouses" where ${'id' in where ? '"id"' : '"code"'} = ? for no key update`,
+    ['id' in where ? where.id : where.code],
+  )) as Array<{ id: string; code: string }>;
+  return rows[0] ?? null;
+}
+
+/** The latest snapshot a completed run of the warehouse holds, or `null`. */
+async function lastCompletedSnapshot(em: EntityManager, warehouseId: string): Promise<Date | null> {
+  const rows = (await em.execute(
+    `select max("snapshot_at") as "snapshot_at" from "stock_syncs"
+      where "warehouse_id" = ? and "status" = 'completed'`,
+    [warehouseId],
+  )) as Array<{ snapshot_at: Date | null }>;
+  return rows[0]?.snapshot_at ? new Date(rows[0].snapshot_at) : null;
 }
 
 /** Expires a session found open past its deadline; `true` when it did (FR-007). */
@@ -141,12 +199,19 @@ export interface StockSyncStartResult {
 /**
  * `stock_sync.start` — opens a session on one warehouse.
  *
- * In order: the warehouse is locked, which serialises two starts of the same
- * warehouse; `snapshotAt` is held to the last completed run of it; finished
- * sessions past retention are deleted (FR-025); every open session past its
- * deadline, of any warehouse, is expired; the open session of this warehouse
- * is superseded (FR-008) — locked first, so a batch in flight lands before the
- * supersession or is refused after it; and the new session is inserted.
+ * In order: the warehouse is locked, which serialises this with another start
+ * and with a completion of the same warehouse — a completion takes the same
+ * lock first, so the check that follows reads what a completion that held it
+ * committed; `snapshotAt` is held to the last completed run of it; finished
+ * sessions past retention are deleted, except the newest completed run of
+ * each warehouse, which anchors that check (FR-025); every open session past
+ * its deadline, of any warehouse, is expired; the open session of this
+ * warehouse is superseded (FR-008) — locked first, so a batch in flight lands
+ * before the supersession or is refused after it; and the new session is
+ * inserted.
+ *
+ * Lock order, shared with the completion: warehouse, then session. A batch
+ * and a status read take the session alone.
  */
 export function makeStartStockSyncCommand(values: StockSyncStartValues): Command<StockSyncStartResult> {
   return {
@@ -154,19 +219,13 @@ export function makeStartStockSyncCommand(values: StockSyncStartValues): Command
     objectType: 'stock_sync',
     objectId: values.syncId,
     run: async ({ em }) => {
-      const warehouse = await em.findOne(
-        Warehouse,
+      const warehouse = await lockWarehouse(
+        em,
         values.warehouseCode === null ? { id: DEFAULT_WAREHOUSE_ID } : { code: values.warehouseCode },
-        { lockMode: LockMode.PESSIMISTIC_WRITE },
       );
       if (!warehouse) throw new HttpError(404, ERROR_CODES.WAREHOUSE_NOT_FOUND, 'Warehouse not found.');
 
-      const last = (await em.execute(
-        `select max("snapshot_at") as "snapshot_at" from "stock_syncs"
-          where "warehouse_id" = ? and "status" = 'completed'`,
-        [warehouse.id],
-      )) as Array<{ snapshot_at: Date | null }>;
-      const lastSnapshotAt = last[0]?.snapshot_at ? new Date(last[0].snapshot_at) : null;
+      const lastSnapshotAt = await lastCompletedSnapshot(em, warehouse.id);
       if (lastSnapshotAt !== null && values.snapshotAt.getTime() <= lastSnapshotAt.getTime()) {
         throw new HttpError(
           422,
@@ -176,8 +235,15 @@ export function makeStartStockSyncCommand(values: StockSyncStartValues): Command
         );
       }
 
+      // FR-025 — the newest completed run of each warehouse stays whatever its
+      // age: it is what the check above, and the operator's "last
+      // synchronisation", read.
       await em.execute(
-        `delete from "stock_syncs" where "status" <> 'open' and "finished_at" < ?`,
+        `delete from "stock_syncs"
+          where "status" <> 'open' and "finished_at" < ?
+            and "id" not in (select distinct on ("warehouse_id") "id" from "stock_syncs"
+                              where "status" = 'completed'
+                              order by "warehouse_id", "snapshot_at" desc)`,
         [new Date(values.now.getTime() - STOCK_SYNC_RETENTION_DAYS * DAY_MS)],
       );
 
@@ -310,16 +376,20 @@ export type StockSyncCompleteResult =
  * `stock_sync.complete` — applies the staged stock to the warehouse in this
  * one transaction (FR-005, SC-002).
  *
- * 1. The session is locked and held to being open and complete (FR-004) and to
- *    having recognised a product (FR-009). A completed session answers as it
- *    did, and writes nothing (FR-006).
+ * 1. The session's warehouse is locked, then the session — the order a start
+ *    takes them in — and the session is held to being open, to not having been
+ *    overtaken by a completed run with a later snapshot (FR-008), to being
+ *    complete (FR-004) and to having recognised a product (FR-009). A
+ *    completed session answers as it did, and writes nothing (FR-006).
  * 2. With a source system, the warehouse's unreleased allocations are locked —
  *    before the stock levels, which is the order an order cancellation takes
  *    them in — and `orders` is asked which of their lines the ERP already
  *    holds (FR-016).
- * 3. The warehouse's product-level stock rows are locked in `id` order, which
- *    serialises this with order placement (`lockAvailabilityForPlacement`
- *    takes the same rows `for update`).
+ * 3. The warehouse's product-level stock rows are locked in `product_id`
+ *    order, which serialises this with order placement and with a
+ *    cancellation's release. All three take `stock_levels` rows ascending by
+ *    (product, variant, warehouse), so none waits for a row another holds
+ *    while holding one that other needs.
  * 4. A row is opened for each named product that has none and a quantity
  *    above 0; every product-level row gets its quantity, or 0 when the
  *    synchronisation left it out (FR-005a). Only `on_hand` is written.
@@ -335,6 +405,13 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
     objectType: 'stock_sync',
     objectId: values.syncId,
     run: async ({ em }) => {
+      // The warehouse first, as a start takes it: read without a lock, it can
+      // only be the session's own — a session never changes warehouse.
+      const located = (await em.execute(`select "warehouse_id" from "stock_syncs" where "id" = ?`, [
+        values.syncId,
+      ])) as Array<{ warehouse_id: string }>;
+      if (!located[0]) throw notFound();
+      await lockWarehouse(em, { id: located[0].warehouse_id });
       const row = await lockSession(em, values.syncId);
       if (row.status === 'completed') {
         return { result: { alreadyCompleted: true, changes: [] }, skipAudit: true };
@@ -343,6 +420,16 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
         return { result: { refused: 'not_open', status: 'expired' }, skipAudit: true };
       }
       if (row.status !== 'open') return { result: { refused: 'not_open', status: row.status }, skipAudit: true };
+
+      // FR-008, the completion's own guard: a run with an older snapshot than a
+      // completed one would overwrite newer stock. A start refuses such a run
+      // under the same warehouse lock, so this answers a state nothing writes
+      // today — and closes the session as superseded rather than apply it.
+      const overtaking = await lastCompletedSnapshot(em, row.warehouse_id);
+      if (overtaking !== null && overtaking.getTime() >= new Date(row.snapshot_at).getTime()) {
+        await closeSession(em, row.id, 'superseded', values.now);
+        return { result: { refused: 'not_open', status: 'superseded' }, skipAudit: true };
+      }
 
       const received = (await em.execute(
         `select distinct "batch_number" from "stock_sync_items" where "sync_id" = ? order by "batch_number"`,
@@ -403,11 +490,11 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
         }
       }
 
-      // 3. Serialise with placement.
+      // 3. Serialise with placement and release, in their order (see above).
       await em.execute(
         `select "id" from "stock_levels"
           where "warehouse_id" = ? and "variant_id" is null
-          order by "id" for update`,
+          order by "product_id" for update`,
         [warehouseId],
       );
 
@@ -488,14 +575,12 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
       // 6. Close with the counts.
       const changedCount = changed.filter((c) => c.named).length;
       const zeroedCount = changed.length - changedCount;
-      await closeSession(em, values.syncId, 'completed', values.now);
-      await em.execute(
-        `update "stock_syncs"
-            set "completed_at" = ?, "batch_count" = ?, "changed_count" = ?, "zeroed_count" = ?,
-                "released_allocations_count" = ?
-          where "id" = ?`,
-        [values.now, values.batchCount, changedCount, zeroedCount, releasedAllocations, values.syncId],
-      );
+      await closeSession(em, values.syncId, 'completed', values.now, {
+        batchCount: values.batchCount,
+        changed: changedCount,
+        zeroed: zeroedCount,
+        releasedAllocations,
+      });
 
       const changes: StockLevelChange[] = changed.map((c) => ({
         productId: c.product_id,
