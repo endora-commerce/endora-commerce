@@ -1303,15 +1303,24 @@ export interface InvoiceDetailZoneProps {
  * A zone mounted once at the end of the category editor's form, before its save
  * row (feature 180, FR-052).
  *
- * The entity's own id and nothing else, which is what the one contribution
- * reads: `DisplayModeOverrideRow` takes a scope and a target id, and the scope
- * is the contributor's constant — `catalog`'s editor is always editing a
- * category.
+ * The category's id, the editor's Save, and a way to open another category in
+ * the editor. `price_lists`' `DisplayModeOverrideRow` takes a scope and a target
+ * id, and the scope is the contributor's constant — `catalog`'s editor is always
+ * editing a category; `sales_channels`' channel membership also links to other
+ * categories (issue #2680).
  */
 export interface CategoryEditorZoneProps {
   readonly categoryId: string;
   /** Feature 180 — the category editor's Save (FR-002, FR-050). */
   readonly saveSession: EditorSaveSessionHandle;
+  /**
+   * Issue #2680 — opens that category in the editor, through the editor's unsaved-changes
+   * guard. A link a contributor renders to another category calls this instead of navigating,
+   * and carries `data-own-unsaved-guard` so the operator is asked once, by the editor. Optional:
+   * a host that cannot open a category in place leaves it out, and the contributor links to the
+   * category tree instead.
+   */
+  readonly openCategory?: (categoryId: string) => void;
 }
 
 /**

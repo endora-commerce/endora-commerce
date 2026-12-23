@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import type {
@@ -23,8 +23,17 @@ import { EntityChannelMembership } from '../components/EntityChannelMembership.j
  *
  * The notes and the question come from `catalog`'s
  * `GET /api/v1/admin/catalog/categories/:id/channel-visibility`, read only with `catalog:read`
- * and again after every change. Without the code, or when the read fails, the list renders as the
- * product editor's does: no notes and no question, and no error for the missing extra.
+ * and again after every change. Without the code, or when the read fails, the list renders
+ * without notes and without an error for the missing extra — but an add then asks anyway, since
+ * whether the channel already has a category assigned is unknown, and asking costs a click where
+ * not asking can empty a storefront (review of PR #2905). An add made while a read is on its way
+ * (the first one, or the one after a remove) waits for that read before it decides. The question
+ * opens with focus on *Cancel*, as every question before a write that hides content does.
+ *
+ * A parent named in a note opens in the category editor through the editor's `openCategory`,
+ * which asks about unsaved edits itself; the link therefore carries `data-own-unsaved-guard`, so
+ * the generic link guard does not ask a second time. Without `openCategory` it is a plain link to
+ * the category tree.
  *
  * Writes are immediate, as on the product editor, so the editor's `saveSession` is not joined.
  */
@@ -42,7 +51,7 @@ function categoryHref(categoryId: string): string {
   return `/catalog/categories?focus=${encodeURIComponent(categoryId)}`;
 }
 
-export function CategoryChannelMembership({ categoryId }: CategoryChannelMembershipProps): ReactNode {
+export function CategoryChannelMembership({ categoryId, openCategory }: CategoryChannelMembershipProps): ReactNode {
   const { hasPermission } = useAuth();
   const t = useTranslation('sales_channels');
   const { tPlural } = useTranslationContext();
@@ -54,22 +63,31 @@ export function CategoryChannelMembership({ categoryId }: CategoryChannelMembers
   const canReadCatalog = hasPermission('catalog:read');
   const [visibility, setVisibility] = useState<readonly CategoryChannelVisibilityEntry[]>([]);
   const latest = useRef(0);
+  /**
+   * The newest read, settled with its entries (`[]` when it failed or was not made). `confirmAdd`
+   * awaits it, so an add never decides on an answer that is still on its way or already stale.
+   */
+  const pending = useRef<Promise<readonly CategoryChannelVisibilityEntry[]>>(Promise.resolve([]));
 
-  const loadVisibility = useCallback(async (): Promise<void> => {
+  const loadVisibility = useCallback((): Promise<readonly CategoryChannelVisibilityEntry[]> => {
     const request = ++latest.current;
-    if (!canReadCatalog) {
-      setVisibility([]);
-      return;
-    }
-    try {
-      const response = await apiClient.get<CategoryChannelVisibilityResponse>(
-        `/api/v1/admin/catalog/categories/${encodeURIComponent(categoryId)}/channel-visibility`,
-      );
-      if (request === latest.current) setVisibility(response.data.channels);
-    } catch {
-      // The notes are an extra over the list: without them it renders as it does for a product.
-      if (request === latest.current) setVisibility([]);
-    }
+    const read = (async (): Promise<readonly CategoryChannelVisibilityEntry[]> => {
+      if (!canReadCatalog) return [];
+      try {
+        const response = await apiClient.get<CategoryChannelVisibilityResponse>(
+          `/api/v1/admin/catalog/categories/${encodeURIComponent(categoryId)}/channel-visibility`,
+        );
+        return response.data.channels;
+      } catch {
+        // The notes are an extra over the list: without them it renders as it does for a product.
+        return [];
+      }
+    })().then((entries) => {
+      if (request === latest.current) setVisibility(entries);
+      return entries;
+    });
+    pending.current = read;
+    return read;
   }, [categoryId, canReadCatalog]);
 
   useEffect(() => {
@@ -79,6 +97,17 @@ export function CategoryChannelMembership({ categoryId }: CategoryChannelMembers
   const byChannel = useMemo(
     () => new Map(visibility.map((entry) => [entry.channelId, entry])),
     [visibility],
+  );
+
+  /** A plain primary click opens the parent in the editor; a modified one keeps the link's own behaviour. */
+  const openInEditor = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, parentId: string): void => {
+      if (!openCategory) return;
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openCategory(parentId);
+    },
+    [openCategory],
   );
 
   const rowNote = useCallback(
@@ -95,7 +124,12 @@ export function CategoryChannelMembership({ categoryId }: CategoryChannelMembers
             {named.map((parent, index) => (
               <span key={parent.id}>
                 {index > 0 ? ', ' : null}
-                <Link to={categoryHref(parent.id)} className="underline underline-offset-2">
+                <Link
+                  to={categoryHref(parent.id)}
+                  className="underline underline-offset-2"
+                  data-own-unsaved-guard={openCategory ? '' : undefined}
+                  onClick={openCategory ? (event) => openInEditor(event, parent.id) : undefined}
+                >
                   {adminName(parent.name, parent.id)}
                 </Link>
               </span>
@@ -105,20 +139,29 @@ export function CategoryChannelMembership({ categoryId }: CategoryChannelMembers
         </p>
       );
     },
-    [byChannel, adminName, t, tPlural],
+    [byChannel, adminName, t, tPlural, openCategory, openInEditor],
   );
 
   const confirmAdd = useCallback(
     async (channel: SalesChannelSummary): Promise<boolean> => {
-      const entry = byChannel.get(channel.id);
-      if (!entry || entry.channelHasCategoryAssignments) return true;
+      // The newest read, awaited until no newer one started while it ran.
+      let read = pending.current;
+      let entries = await read;
+      while (read !== pending.current) {
+        read = pending.current;
+        entries = await read;
+      }
+      const entry = entries.find((candidate) => candidate.channelId === channel.id);
+      // Unknown (no read, or it failed) asks, as a channel with no category assigned does.
+      if (entry?.channelHasCategoryAssignments) return true;
       return confirm({
         title: t('categoryChannels.firstAssignment.title', { channel: channel.code }),
         message: t('categoryChannels.firstAssignment.body', { channel: channel.code }),
         confirmLabel: t('categoryChannels.firstAssignment.confirm'),
+        destructive: true,
       });
     },
-    [byChannel, confirm, t],
+    [confirm, t],
   );
 
   return (
@@ -128,6 +171,7 @@ export function CategoryChannelMembership({ categoryId }: CategoryChannelMembers
         entityId={categoryId}
         readOnly={!canWrite}
         description={t('categoryChannels.description')}
+        emptyText={t('categoryChannels.empty')}
         rowNote={rowNote}
         confirmAdd={confirmAdd}
         onChanged={() => void loadVisibility()}

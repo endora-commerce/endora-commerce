@@ -250,6 +250,31 @@ describe('sales_channels contributes the product editor channels zone', () => {
       expect(add.className.split(/\s+/)).toContain('border-input');
       expect(container.textContent).toContain('saveSession.immediateBadge');
     });
+
+    it('puts the immediate badge beside the heading, not inside it (review of PR #2905)', async () => {
+      getSpy.mockImplementation(TWO_CHANNELS);
+      const container = renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      await waitFor(() => expect(container.textContent).toContain('b2b'));
+      const heading = container.querySelector('section[data-slot="editor-section"] h2')!;
+      expect(heading.textContent).toBe('membership.title');
+      expect(heading.parentElement!.textContent).toContain('saveSession.immediateBadge');
+    });
+
+    it('lays the picker and Add out in a row that shrinks the picker, not the button, at 768 px', async () => {
+      getSpy.mockImplementation(TWO_CHANNELS);
+      const container = renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      const select = await waitFor(() => {
+        const found = container.querySelector('select');
+        expect(found).not.toBeNull();
+        return found as HTMLSelectElement;
+      });
+      const row = select.parentElement!.className.split(/\s+/);
+      expect(row).toContain('flex');
+      expect(row.some((name) => name.startsWith('grid'))).toBe(false);
+      expect(select.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex-1', 'min-w-0']));
+      const add = [...container.querySelectorAll('button')].at(-1)!;
+      expect(add.className.split(/\s+/)).toContain('shrink-0');
+    });
   });
 
   it('has no off state to drive, and says so from its own manifest', () => {
