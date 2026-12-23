@@ -310,4 +310,20 @@ describe('createChannelCategoriesHandler — which categories a channel shows ma
     expect(h.revalidate).not.toHaveBeenCalled();
     expect(h.reportSitemap).not.toHaveBeenCalled();
   });
+
+  it('a bulk assignment asks the storefront once more at most while a call is in flight, and never misses the last change', async () => {
+    const h = setup();
+    let release!: () => void;
+    h.revalidate.mockImplementationOnce(() => new Promise<undefined>((resolve) => (release = () => resolve(undefined))));
+    const change = (n: number) => h.handle('sales_channels.membership_changed', { entityType: 'category', entityId: id(5000 + n), channelId: CHANNEL_A, action: 'added' });
+    const first = change(0);
+    await vi.waitFor(() => expect(h.revalidate).toHaveBeenCalledTimes(1));
+    const burst = Array.from({ length: 200 }, (_, n) => change(n + 1));
+    // The indexes do not wait for the storefront.
+    await vi.waitFor(() => expect(h.publishDrop).toHaveBeenCalledTimes(201));
+    expect(h.revalidate).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([first, ...burst]);
+    expect(h.revalidate).toHaveBeenCalledTimes(2);
+  });
 });

@@ -303,17 +303,13 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe(FILTER_LANDING_PAGES_CHANGED_EVENT, (payload) => reportLandingChange(ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesSitemapSource, payload));
 
   /** Which categories a channel shows may have changed: every landing page there with it. */
+  const channelCategoriesChanged = createChannelCategoriesHandler({
+    index: { publishDrop: (channelIds, categoryIds) => ctx.cradle<FilterLandingPagesCradle>().filterLandingPageIndex.publishDrop(channelIds, categoryIds) },
+    revalidate: (tags) => ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesRevalidator.revalidate(tags),
+    reportSitemap: (change) => ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesSitemapSource.notify(change),
+  });
   for (const eventName of ['sales_channels.membership_changed', 'category.deleted.v1'] as const) {
-    ctx.subscribe(eventName, (payload) =>
-      enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
-        const { filterLandingPageIndex, filterLandingPagesRevalidator, filterLandingPagesSitemapSource } = ctx.cradle<FilterLandingPagesCradle>();
-        return createChannelCategoriesHandler({
-          index: filterLandingPageIndex,
-          revalidate: (tags) => filterLandingPagesRevalidator.revalidate(tags),
-          reportSitemap: (change) => filterLandingPagesSitemapSource.notify(change),
-        })(eventName, payload);
-      }),
-    );
+    ctx.subscribe(eventName, (payload) => enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => channelCategoriesChanged(eventName, payload)));
   }
 
   /** Other processes' drops arrive on the changed channel. */

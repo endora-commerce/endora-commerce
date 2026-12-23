@@ -205,8 +205,24 @@ export interface ChannelCategoriesHandlerDeps extends LandingChangedHandlerDeps 
  * every channel, since a deleted category is no assignment. The indexes and the storefront's copies
  * are dropped and the sitemap told to render the type again there; the emptiness records stay, as no
  * product changed.
+ *
+ * A bulk assignment announces every category by itself. The storefront is one HTTP call away and is
+ * told the same thing each time, so the changes that arrive while a call is in flight share the next
+ * one. **One handler per composed module.**
  */
 export function createChannelCategoriesHandler(deps: ChannelCategoriesHandlerDeps): (eventName: 'sales_channels.membership_changed' | 'category.deleted.v1', payload: unknown) => Promise<void> {
+  let last: Promise<void> = Promise.resolve();
+  let next: Promise<void> | null = null;
+  const revalidateOnce = (): Promise<void> => {
+    if (next === null) {
+      next = last.then(() => {
+        next = null;
+        return deps.revalidate([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
+      });
+      last = next.catch(() => undefined);
+    }
+    return next;
+  };
   return async (eventName, payload) => {
     let salesChannelIds: string[] | null = null;
     if (eventName === 'sales_channels.membership_changed') {
@@ -215,7 +231,7 @@ export function createChannelCategoriesHandler(deps: ChannelCategoriesHandlerDep
       salesChannelIds = [channelId];
     }
     await deps.index.publishDrop(salesChannelIds, []);
-    await deps.revalidate([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
     deps.reportSitemap({ salesChannelIds, entityIds: null });
+    await revalidateOnce();
   };
 }
