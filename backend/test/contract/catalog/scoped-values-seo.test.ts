@@ -147,8 +147,12 @@ describe('174 US10 — SEO in the scoped save (T122, T123)', () => {
       } finally {
         off();
       }
-      // One event per save; a directive is named exactly as a metadata field is: `seo`.
-      expect(seen).toEqual([['seo'], ['seo'], ['seo']]);
+      // One event per save; a directive is named exactly as a metadata field is.
+      expect(seen).toEqual([
+        ['seo', 'seo:robots'],
+        ['seo', 'seo:canonical'],
+        ['seo', 'seo:title'],
+      ]);
     });
 
     it('a canonical naming the product itself refuses the whole save: nothing written, no audit', async () => {
