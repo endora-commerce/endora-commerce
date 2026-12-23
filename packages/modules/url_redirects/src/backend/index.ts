@@ -540,7 +540,7 @@ export function registerModule(ctx: ModuleContext): void {
         exportRows: (filter, cursor, limit) => urlRedirectImportService.exportRows(filter, cursor, limit),
         rulesAtSources: (salesChannelId, items, exceptTarget) =>
           readRulesAtSources(
-            { emFactory, caseSensitivity: (channelIds) => urlRedirectRuleValidator.caseSensitivity(channelIds) },
+            { emFactory, caseSensitivity: (channelIds) => urlRedirectRuleValidator.caseSensitivity(channelIds), channels },
             salesChannelId,
             items,
             exceptTarget,
