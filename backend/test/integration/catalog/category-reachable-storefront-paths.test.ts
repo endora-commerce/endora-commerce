@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { SalesChannelRecord } from '@endora-commerce/platform/kernel';
 import { CatalogCategoryReadService } from '../../../../packages/modules/catalog/src/backend/services/catalog-category-read.service.js';
 import { CategoryUrlKeyService } from '../../../../packages/modules/catalog/src/backend/services/category-url-key.service.js';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
@@ -46,7 +45,7 @@ describe('218 T007 — catalogCategoryReadPort.reachableStorefrontPaths', () => 
           params: [channelId],
         }),
       },
-      { getById: async (id) => (id === web.id ? (web as unknown as SalesChannelRecord) : null) },
+      { getById: async (id) => (id === web.id ? (web as never) : null) },
     );
   });
   afterEach(async () => db.rollbackTx());

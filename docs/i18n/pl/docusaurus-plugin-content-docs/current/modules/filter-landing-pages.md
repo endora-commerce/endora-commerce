@@ -107,7 +107,7 @@ Zakres cen obok filtrów nigdy nie prowadzi na stronę filtrów.
 
 ## Mapa witryny {#sitemap}
 
-[Mapa witryny](./seo.md) kanału sprzedaży podaje jego strony filtrów w osobnych plikach:
+Mapa witryny kanału sprzedaży podaje jego strony filtrów w osobnych plikach:
 `sitemap-landing-1.xml` i kolejnych. Zawiera każdą wersję, którą można otworzyć i która ma co najmniej
 jeden produkt, z czasem ostatniej zmiany strony. W kanale z przypisanymi kategoriami są w niej więc
 tylko strony kategorii przypisanych razem ze wszystkimi kategoriami nadrzędnymi.

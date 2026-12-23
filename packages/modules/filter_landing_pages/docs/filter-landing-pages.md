@@ -106,7 +106,7 @@ A price range beside the filters never leads to a landing page.
 
 ## Sitemap {#sitemap}
 
-The sales channel's [sitemap](./seo.md) lists its landing pages in files of their own,
+The sales channel's sitemap lists its landing pages in files of their own,
 `sitemap-landing-1.xml` and so on. It lists every version that can be opened and lists at least one
 product, with the time the page was last changed. On a channel with assigned categories it therefore
 lists only the pages of categories that are assigned together with all their parent categories.
