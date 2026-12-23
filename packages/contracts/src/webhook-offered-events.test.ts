@@ -105,6 +105,8 @@ const INTERNAL_EVENT_TYPES = [
   contracts.URL_REDIRECTS_MAP_COMPILED_EVENT,
   // `specs/220-page-robots-canonical/contracts/directives-api.md` §5 — `seo` emits and answers it itself.
   contracts.SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
+  // `specs/217-sitemap-index/contracts/sitemap-sources.md` §3 — the blog's own sitemap source reads it.
+  contracts.BLOG_CONTENT_CHANGED_EVENT,
 ] as const;
 
 describe('internal events, offered to no webhook', () => {

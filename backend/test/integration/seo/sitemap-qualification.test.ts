@@ -81,7 +81,8 @@ describe('what a sitemap lists (217 T028)', () => {
     const draft = await page('draft', { status: 'draft' });
     const off = await page('off', { active: false });
 
-    const base = [`/en/p/${s('english')}`, ...both(`/c/${s('open')}`), ...both(`/${s('about')}`)];
+    // The blog index stands on every channel with blog routing (T045).
+    const base = [`/en/p/${s('english')}`, ...both(`/c/${s('open')}`), ...both(`/${s('about')}`), ...both('/blog')];
     expect(await listed()).toEqual([...base].sort());
 
     const returns: Array<[string, () => Promise<unknown>, string[]]> = [
@@ -108,7 +109,9 @@ describe('what a sitemap lists (217 T028)', () => {
       const language = prefix === 'en' ? 'en-US' : 'pl-PL';
       const [kind, key] = rest.length === 2 ? rest : ['page', rest[0]];
       const url =
-        kind === 'p'
+        kind === 'page' && key === 'blog'
+          ? `/api/v1/blog/by-channel?language=${language}`
+          : kind === 'p'
           ? `/api/v1/catalog/products/resolve/${key}`
           : kind === 'c'
             ? `/api/v1/catalog/categories/resolve/${key}?language=${language}`
