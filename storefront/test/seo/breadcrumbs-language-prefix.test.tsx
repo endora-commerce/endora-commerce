@@ -85,4 +85,13 @@ describe('Breadcrumbs JSON-LD under a language prefix (issue #2879)', () => {
     );
     expect(jsonLdItems(html)).toEqual([`${ORIGIN}/en`, undefined, `${ORIGIN}/en/leaf`]);
   });
+
+  it('leaves a crumb that already carries a prefix as it is, as blog crumbs do', () => {
+    const html = renderToString(
+      <LocalePathProvider value={{ languages: plEnPrefixed, aliases: [], current: 'en-US' }}>
+        <Breadcrumbs locale="en-US" crumbs={[{ href: '/en/blog', label: 'Blog' }, { href: '/en/blog/tools', label: 'Tools' }]} />
+      </LocalePathProvider>,
+    );
+    expect(jsonLdItems(html)).toEqual([`${ORIGIN}/en/blog`, `${ORIGIN}/en/blog/tools`]);
+  });
 });
