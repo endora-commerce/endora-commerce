@@ -404,7 +404,8 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
 - **SC-004**: After a target's URL key change, 100 % of identity overrides name the new address within
   the storefront cache window.
 - **SC-005**: A head render of a page with an active canonical override adds no more than 15 ms at p95
-  to the same render without one (cached).
+  to the same render without one (cached): the p95 of the paired differences, with the storefront's
+  Data Cache warm. The backend's cost on a cache miss is reported, not limited.
 - **SC-006**: With `seo` off, the answers to a fixed list of 100 addresses equal those of an instance
   with no override stored; switching it on restores them with no data loss.
 
