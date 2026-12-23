@@ -234,6 +234,21 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'nothing: the invoices boundary refuses it, whoever asks, so no empty corrective invoice ' +
       'is issued. Before it, such a correction was issued empty. New with the code; no earlier answer.',
   },
+  DEBIT_NOTE_EMPTY: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2787 (PR 3) for a debit note with no line or no amount: damages withheld ' +
+      'on a return are documented by a note, and one that documents nothing is refused before ' +
+      'any money moves. New with the debit notes; no earlier answer.',
+  },
+  DEBIT_NOTE_AMOUNT_CHANGED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for a debit note asked again for a return case with other amounts than ' +
+      'the note already issued for it states: a settlement retried after a failed commit with other ' +
+      'damages is refused before any document is issued or money moves, and the sentence names the ' +
+      'issued note. Before it, the issued note was answered and disagreed with the stored damages.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:
@@ -1378,6 +1393,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #631 (#86) for a feed slug another feed holds, on create, update and ' +
       'duplicate. It was `VALIDATION_FAILED`: the request is well formed, and the sentence has ' +
       'to tell the operator to choose another slug.',
+  },
+  PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted for a value of `product_feeds.taxonomy_fetch_cron` that is not a five-field cron ' +
+      'expression. `VALIDATION_FAILED` is not reused, because the sentence has to say what a ' +
+      'valid value looks like.',
   },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
@@ -3350,6 +3372,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'URL key namespace, a `catalog` lock; the raise sites are the category key writer and the ' +
       'categories import.',
   },
+  CATEGORY_TREE_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
+      'held by a categories file with parent categories or by another move. The noun is the category ' +
+      'tree, a `catalog` lock; the one raise site is `category.update`.',
+  },
   CATEGORY_URL_KEY_WRITE_CONTENDED: {
     to: 'catalog',
     reason:
@@ -3371,6 +3400,95 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'gives the category an address where an enabled URL redirects rule starts, not confirmed in ' +
       '`confirmRedirectShadows`. The noun is a category URL key, a `catalog` row; the one raise site ' +
       'is the category admin service.',
+  },
+  // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
+  STOCK_SYNC_NOT_FOUND: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a stock synchronisation id no session holds (404). ' +
+      'The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_NOT_OPEN: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a batch or a completion sent to a session that is ' +
+      'completed, superseded or expired (409, `details.status`). The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_INCOMPLETE: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a completion whose staged batches are not exactly ' +
+      '`1..batchCount` (409); the session stays open. The noun is the stock synchronisation, which ' +
+      '`inventory` owns and raises.',
+  },
+  STOCK_SYNC_EMPTY: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a completion that recognised no product, which ' +
+      'would set the whole warehouse to 0 (422); the session stays open. The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_DUPLICATE_SKU: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a SKU sent twice in one synchronisation (422, ' +
+      '`details.skus`). The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_SNAPSHOT_INVALID: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a `snapshotAt` in the future or not later than the ' +
+      'last completed synchronisation of the warehouse (422). The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  PRODUCT_REVIEW_NOT_FOUND: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: no review of the caller\'s with this id; another customer\'s review answers the same.',
+  },
+  PRODUCT_REVIEW_ALREADY_EXISTS: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: the caller has already reviewed the product, on any channel (FR-014).',
+  },
+  PRODUCT_REVIEW_PURCHASE_REQUIRED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a channel that collects reviews from verified buyers only, and no qualifying order (FR-012).',
+  },
+  PRODUCT_REVIEW_RATE_LIMITED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: the 31st author write of an account within 24 hours (FR-016).',
+  },
+  PRODUCT_REVIEWS_NOT_OFFERED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a write on a sales channel that does not collect reviews (FR-003).',
+  },
+  PRODUCT_REVIEW_ON_BEHALF_REFUSED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
+  },
+  PRODUCT_REVIEW_INVALID_TRANSITION: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/admin-api.md, ' +
+      'PR B3a), which did not exist when the prefix chain was deleted: an operator rejecting a review that is already rejected.',
+  },
+  PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/admin-api.md, ' +
+      'PR B3a), which did not exist when the prefix chain was deleted: a rejection for the reason `other` without an internal note (FR-021).',
   },
 };
 

@@ -276,8 +276,8 @@ export class InvoiceService {
     // correction follows, so the #435 composition — the quantity, the discount
     // and the charges those cases carried back — applies to them, and to them
     // alone. Nothing withheld on them is charged: with no supply there is no
-    // fee with VAT, and `returns` refuses to withhold on a refused parcel
-    // until a deduction can be declared as damages (PR 3).
+    // fee with VAT, and `returns` lets a refused parcel withhold damages only,
+    // which a debit note documents (PR 3).
     const fullValue = kind === 'invoice';
     const allReturned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
     const returned = fullValue ? allReturned.filter((r) => r.deliveryRefused === true) : allReturned;

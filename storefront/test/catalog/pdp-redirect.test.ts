@@ -153,6 +153,19 @@ describe('productIdForKey', () => {
     expect(navigation.notFound).toHaveBeenCalledTimes(1);
   });
 
+  // Issue #2686 — a decoded key longer than the router's parameter limit (320 UTF-16 code units)
+  // never reaches the resolve: the router answers 414 `FST_ERR_MAX_PARAM_LENGTH`. No product can
+  // hold such a key, so the page answers what any key of no product answers — the redirect set
+  // first, then not-found — instead of the error page.
+  it('answers not-found for a key too long for the router (414), never the error page', async () => {
+    catalogApi.resolveProductKey.mockRejectedValue(
+      new StorefrontApiError(414, 'FST_ERR_MAX_PARAM_LENGTH', 'URI Too Long.'),
+    );
+
+    await expect(productIdForKey('x'.repeat(321), ctx)).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(navigation.notFound).toHaveBeenCalledTimes(1);
+  });
+
   it('lets any other failure through to the error page', async () => {
     const failure = new StorefrontApiError(500, 'INTERNAL', 'Something went wrong.');
     catalogApi.resolveProductKey.mockRejectedValue(failure);

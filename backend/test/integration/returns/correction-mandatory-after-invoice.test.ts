@@ -115,7 +115,7 @@ describe('returns — the correction is mandatory after a VAT invoice the platfo
   function settle(
     id: string,
     itemId: string,
-    payload: { resolutionType?: string; amount?: number; createCorrectiveInvoice?: boolean } = {},
+    payload: { resolutionType?: string; amount?: number; createCorrectiveInvoice?: boolean; deductionReason?: string } = {},
   ) {
     const resolutionType = payload.resolutionType ?? 'refund';
     return h.app.inject({
@@ -124,7 +124,13 @@ describe('returns — the correction is mandatory after a VAT invoice the platfo
       cookies: ADMIN_COOKIE,
       payload: {
         resolutionType,
-        lines: [{ returnCaseItemId: itemId, approvedRefundAmount: payload.amount ?? 100 }],
+        lines: [
+          {
+            returnCaseItemId: itemId,
+            approvedRefundAmount: payload.amount ?? 100,
+            ...(payload.deductionReason === undefined ? {} : { deductionReason: payload.deductionReason }),
+          },
+        ],
         ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
         ...(payload.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: payload.createCorrectiveInvoice }),
       },
@@ -179,10 +185,13 @@ describe('returns — the correction is mandatory after a VAT invoice the platfo
   it('a partial refund after the invoice is corrected when the opt-out is omitted', async () => {
     const { id, itemId, orderId } = await receivedCase('return');
     await issueInvoice(orderId);
-    const settled = await settle(id, itemId, { amount: 40 });
+    // Issue #2787 (PR 3) — a reduced line says what was withheld; the
+    // operator's words name the fee on the line, never the correction's reason.
+    const settled = await settle(id, itemId, { amount: 40, deductionReason: 'Box torn open' });
     expect(settled.statusCode, settled.body).toBe(200);
     const after = await stateOf(id, orderId);
     expect(after.corrections.map((c) => c.total)).toEqual(['40.00']);
+    expect(after.corrections[0]!.correctionReason).not.toContain('Box torn open');
   });
 
   it('a complaint settled by replacement after the invoice moves no money and corrects nothing, opt-out or not', async () => {

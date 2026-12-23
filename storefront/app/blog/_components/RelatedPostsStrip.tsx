@@ -8,7 +8,7 @@ export function RelatedPostsStrip({ posts, locale }: { posts: BlogPostCard[]; lo
   const t = tForLocale(locale);
   return (
     <section className="mt-12">
-      <h2 className="mb-4 text-2xl font-semibold text-[--ink-700]">{t('content.blog.relatedPosts')}</h2>
+      <h2 className="mb-4 text-2xl font-semibold text-fg">{t('content.blog.relatedPosts')}</h2>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {posts.map((post) => (
           <PostCard key={post.id} post={post} locale={locale} />

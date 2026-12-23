@@ -42,7 +42,11 @@
  *     an `OWNER`/`MEMBER`/`COLLABORATOR` association or a triage-or-higher
  *     permission, and either one suffices.
  *   * The pull-request notice is informational and blocks nothing; a
- *     maintainer's or a bot's pull request gets none.
+ *     maintainer's or a bot's pull request gets none. A daily sweep over the
+ *     open pull requests posts it, since GitHub blocks `pull_request_target`
+ *     on this repository and a `pull_request` run from a fork cannot comment.
+ *     Each pull request gets it once: {@link PR_NOTICE_MARKER} in the bot's
+ *     own comment says it was posted.
  *
  * ## Exit codes
  *
@@ -377,6 +381,21 @@ export function decidePrNotice(input: PrNoticeInput): LinkedIssue[] {
     .map((issue) => ({ number: issue.number, assignees: [...issue.assignees] }));
 }
 
+export const PR_NOTICE_MARKER = '<!-- issue-self-assign:pr-notice -->';
+
+/** The subset of a REST issue comment this script reads. */
+export interface PostedComment {
+  readonly user?: Actor | null;
+  readonly body?: string | null;
+}
+
+/** Whether the notice is already there. Anybody can write the marker; only a bot's counts. */
+export function hasPrNotice(comments: readonly PostedComment[]): boolean {
+  return comments.some(
+    ({ user, body }) => user != null && isBot(user) && (body ?? '').includes(PR_NOTICE_MARKER),
+  );
+}
+
 export function prNoticeMessage(author: string, issues: readonly LinkedIssue[]): string {
   const lines = issues.map(
     (issue) =>
@@ -387,7 +406,8 @@ export function prNoticeMessage(author: string, issues: readonly LinkedIssue[]):
     `${lines.join('\n')}\n\n` +
     'This does not block anything. It may be worth a word in the issue thread so nobody ' +
     'duplicates effort — and next time, comment `/take` on an issue before starting so it is ' +
-    'recorded as yours (see CONTRIBUTING.md § Claiming an issue).'
+    'recorded as yours (see CONTRIBUTING.md § Claiming an issue).\n\n' +
+    PR_NOTICE_MARKER
   );
 }
 
@@ -484,12 +504,13 @@ interface EventPayload {
   readonly repository?: { readonly default_branch?: string };
   readonly issue?: { readonly number?: number };
   readonly comment?: { readonly body?: string | null; readonly user?: Actor };
-  readonly pull_request?: {
-    readonly number: number;
-    readonly body?: string | null;
-    readonly user: Actor;
-    readonly author_association?: string;
-  };
+}
+
+interface RestPullRequest {
+  readonly number: number;
+  readonly body?: string | null;
+  readonly user: Actor | null;
+  readonly author_association?: string;
 }
 
 interface ClosingReferencesResponse {
@@ -653,14 +674,22 @@ async function closingReferences(context: Context, number: number): Promise<numb
 }
 
 async function runPrNotice(context: Context): Promise<void> {
-  const event = readEvent();
-  const pr = event.pull_request;
-  if (!pr) return;
-  const author = pr.user;
-  if (isBot(author) || isMaintainerAssociation(pr.author_association)) {
-    console.log('issue-self-assign: pull request by a maintainer or a bot, nothing to do');
-    return;
+  const pulls = await paginate<RestPullRequest>(
+    context,
+    `/repos/${context.repository}/pulls?state=open`,
+  );
+  let posted = 0;
+  for (const pr of pulls) {
+    if (await noticePullRequest(context, pr)) posted += 1;
   }
+  console.log(`issue-self-assign: pr-notice read=${pulls.length} posted=${posted}`);
+}
+
+/** Posts the notice on one open pull request when it is due; answers whether it did. */
+async function noticePullRequest(context: Context, pr: RestPullRequest): Promise<boolean> {
+  const author = pr.user;
+  // A deleted account's pull request has no author left to tell.
+  if (author === null || isBot(author) || isMaintainerAssociation(pr.author_association)) return false;
   const numbers = new Set<number>(closingIssueNumbers(pr.body, context.repository));
   for (const number of await closingReferences(context, pr.number)) numbers.add(number);
   const issues: LinkedIssue[] = [];
@@ -678,9 +707,14 @@ async function runPrNotice(context: Context): Promise<void> {
     `issue-self-assign: PR #${pr.number} closes ${[...numbers].join(',') || 'nothing'}; ` +
       `held by others: ${conflicts.map((issue) => issue.number).join(',') || 'none'}`,
   );
-  if (conflicts.length > 0) {
-    await comment(context, pr.number, prNoticeMessage(author.login, conflicts));
-  }
+  if (conflicts.length === 0) return false;
+  const comments = await paginate<PostedComment>(
+    context,
+    `/repos/${context.repository}/issues/${pr.number}/comments`,
+  );
+  if (hasPrNotice(comments)) return false;
+  await comment(context, pr.number, prNoticeMessage(author.login, conflicts));
+  return true;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {

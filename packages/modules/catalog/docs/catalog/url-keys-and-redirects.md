@@ -236,8 +236,8 @@ category's own Channel and Channel × language keys (`applies: false` marks one 
 channel no longer offers — it still reserves its key), the effective key, its source and its path at
 every channel and language, and `upgradeRenames`: what the upgrade changed on this category.
 `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` (`catalog:write`)
-stops a former spelling from leading to the category; the audited Command
-`category.former_spelling.disable` can be undone.
+stops a former spelling from leading to the category, as the audited Command
+`category.former_spelling.disable`. No route or control undoes it yet.
 
 Every key write is one audited Command — `category.create`, `category.update`, or
 `category.url_keys.set` for an integration — and a change to any key announces
@@ -340,16 +340,23 @@ sales channel and in every language, because the slug was served everywhere befo
 The editor lists them under **Former spellings (upgrade)**, each with the address it leads to on
 every channel. With `catalog:write`, **Disable** switches one off at once, without Save, after a
 confirmation: the old spelling then answers not found (or a URL redirects rule, if one exists). The
-change is recorded as `category.former_spelling.disable` and can be undone.
+change is recorded as `category.former_spelling.disable`; the editor offers no way to undo it yet.
 
 ### When a category key changes {#when-a-category-key-changes}
 
 Category keys keep no redirects of their own, unlike product keys. A key change leaves a redirect
 only while the **URL redirects** module is on: it notices the change and adds an automatic rule from
-the old address to the category, which answers only where nothing else serves the old address. While
-URL redirects is off, nothing is recorded: the old address answers not found, unless it is still a
-current key of the category there, which redirects as described above. Switching URL redirects on
-again does not add rules for changes made while it was off; rules made before keep working.
+the old address to the category, which answers only where nothing else serves the old address. The
+rule is per sales channel and language, on every channel and in every language where the old
+address was the category's, and only on channels where URL redirects' automatic redirects are on. It
+is usually there within a minute of the save, and at the latest on the next pass, which runs every
+15 minutes. While URL redirects is off, nothing is recorded: the old address answers not found,
+unless it is still a current key of the category there, which redirects as described above.
+Switching URL redirects on again does not add rules for changes made while it was off; rules made
+before keep working.
+
+Such a rule is a rule at the old address like any other: giving that address to another category
+asks first, as the next section describes, and the new category is then served there.
 
 ### A new key at a redirect rule's address {#a-new-key-at-a-redirect-rules-address}
 
@@ -358,8 +365,11 @@ A URL redirects rule may already start at an address a key change gives the cate
 module is on, every category key write checks for that before it saves. It looks at the addresses
 the write adds to the category, on each channel and language: a new key at its scope, and a new
 Global key on every channel where it applies. A key that does not change is not checked. It
-counts enabled exact-address rules on that channel or on all channels, in that language or in none;
-a rule that already leads to this category, a rule bound to a query string, and prefix and pattern
+counts enabled exact-address rules on that channel or on all channels, in that language or in none.
+A rule is compared as the storefront matches it: a rule in that language at the address without its
+language prefix (`/c/cordless`), and a rule with no language only at the address the browser shows —
+the prefixed one (`/en/c/cordless`) when the language is served under a prefix, so a rule with no
+language at `/c/cordless` does not count there. A rule that already leads to this category, a rule bound to a query string, and prefix and pattern
 rules are not counted. The categories file is the exception for a rule that leads to the category:
 it checks the whole file at once, so such a rule is reported there too, though the key only makes
 it unreachable. What the category does to the rule depends on the rule:
@@ -398,7 +408,7 @@ is in progress may not be noticed.
 | `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |
 | `VALIDATION_FAILED` | 400 | A key outside the grammar, or more entries than a request may carry |
 | `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | A categories file of more than 64 keys was importing, and the write, which changed a key, waited 30 seconds for it; nothing was written, so send it again once the import has finished |
-| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file waited 30 seconds: a file of 64 keys or fewer for a larger one, a file of more than 64 keys for another such file or for key changes being saved; the whole file was refused and nothing was imported |
+| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file waited 30 seconds: a file of 64 keys or fewer for a larger one, a file of more than 64 keys for another such file or for key changes being saved, or a file that sets parent categories for another such file or for a category being moved; the whole file was refused and nothing was imported |
 | `CATEGORY_URL_KEY_WRITE_CONTENDED` | 409 | The write waited 5 seconds for another save of the same category or of a key it writes; nothing was written, so send it again in a moment. A categories file refused this way imports nothing |
 
 Each entry of `details.conflicts` carries the key, its channel and language (`null` for a Global

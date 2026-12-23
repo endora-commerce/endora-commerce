@@ -47,14 +47,21 @@ describe('admin payment-status transitions are enforced by the server (issue #15
   let languageBefore: string | null = null;
   const admin = { b2b_session: 'stub-admin-session' };
   const created: string[] = [];
+  // `specs/215-product-reviews/` T035d — what `order.payment_status_changed.v1` announced.
+  const announced: Array<Record<string, unknown>> = [];
+  let stopListening: (() => void) | undefined;
 
   beforeAll(async () => {
     h = await setupBackendServer();
     languageBefore =
       (await h.em().findOneOrFail(AdminUser, { id: TEST_ADMIN_ID })).preferredLanguage ?? null;
+    stopListening = h.eventBus.on('order.payment_status_changed.v1', (event: unknown) => {
+      announced.push(event as Record<string, unknown>);
+    });
   }, 60_000);
 
   afterAll(async () => {
+    stopListening?.();
     if (h) {
       await setAdminLanguage(languageBefore);
       if (created.length > 0) {
@@ -141,6 +148,8 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     return Number(row?.n ?? 0);
   }
 
+  const announcedFor = (orderId: string) => announced.filter((event) => event['orderId'] === orderId);
+
   function refusal(response: { statusCode: number; body: string }): ErrorBody['error'] {
     expect(response.statusCode, response.body).toBe(409);
     const error = (JSON.parse(response.body) as ErrorBody).error;
@@ -167,6 +176,17 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     expect(entries).toHaveLength(1);
     expect(entries[0]?.stateBefore).toEqual({ paymentStatus: from });
     expect(entries[0]?.stateAfter).toEqual({ paymentStatus: to });
+    // 215 T035d — announced once, after the commit, with the ids and both statuses.
+    expect(announcedFor(orderId)).toEqual([
+      expect.objectContaining({
+        orderId,
+        organizationId: TEST_ORGANIZATION_ID,
+        salesChannelId: '00000000-0000-4000-8000-0000000000c1',
+        from,
+        to,
+        actor: 'admin',
+      }),
+    ]);
   });
 
   // --- I2 / I3 — refusals write nothing ----------------------------------------
@@ -180,6 +200,7 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     expect(await paymentStatusOf(orderId)).toBe('refunded');
     expect(await auditEntries(orderId)).toHaveLength(0);
     expect(await effectRows(orderId)).toBe(0);
+    expect(announcedFor(orderId)).toEqual([]);
   });
 
   it.each(['awaiting_payment', 'failed', 'deferred'] as const)(
@@ -192,6 +213,7 @@ describe('admin payment-status transitions are enforced by the server (issue #15
       expect(error.details).toEqual({ code: 'payment_not_paid', from, to: 'refunded' });
       expect(await paymentStatusOf(orderId)).toBe(from);
       expect(await auditEntries(orderId)).toHaveLength(0);
+      expect(announcedFor(orderId)).toEqual([]);
     },
   );
 
@@ -234,6 +256,8 @@ describe('admin payment-status transitions are enforced by the server (issue #15
     expect((again.json() as { data: { paymentStatus: string } }).data.paymentStatus).toBe('paid');
     expect(await effectRows(orderId)).toBe(1);
     expect(await auditEntries(orderId)).toHaveLength(1);
+    // 215 T035d — the first change was announced; the repeat, a no-op, was not.
+    expect(announcedFor(orderId)).toEqual([expect.objectContaining({ from: 'deferred', to: 'paid' })]);
   });
 
   // --- I7 — the schema still refuses what an operator can never set -----------

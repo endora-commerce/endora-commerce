@@ -1,5 +1,5 @@
 import { LockMode } from '@mikro-orm/core';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, type PaymentStatus } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { decidePaymentStatusChange } from '../domain/payment-status-transition.js';
@@ -19,6 +19,13 @@ export interface OrderPaymentStatusTransitionCommandDeps {
 export interface OrderPaymentStatusTransitionResult {
   readonly order: Order;
   readonly owes: boolean;
+  /**
+   * The payment status read on the locked row before the decision
+   * (`specs/215-product-reviews/` §1d): equal to `order.paymentStatus` when the
+   * order was already at the target, which is how the caller knows not to
+   * announce anything.
+   */
+  readonly from: PaymentStatus;
 }
 
 /**
@@ -59,7 +66,9 @@ export function makeOrderPaymentStatusTransitionCommand(
 
       const paymentBefore = locked.paymentStatus;
       const decision = decidePaymentStatusChange(paymentBefore, to, 'operator');
-      if (decision.kind === 'unchanged') return { result: { order: locked, owes: false }, skipAudit: true };
+      if (decision.kind === 'unchanged') {
+        return { result: { order: locked, owes: false, from: paymentBefore }, skipAudit: true };
+      }
       if (decision.kind === 'refused') {
         throw new HttpError(
           409,
@@ -87,7 +96,7 @@ export function makeOrderPaymentStatusTransitionCommand(
         await deps.effects.record(em, locked, owed, 'transition');
       }
       return {
-        result: { order: locked, owes: owed.length > 0 },
+        result: { order: locked, owes: owed.length > 0, from: paymentBefore },
         before: { paymentStatus: paymentBefore },
         after: { paymentStatus: to },
       };

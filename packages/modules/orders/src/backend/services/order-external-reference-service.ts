@@ -10,11 +10,16 @@ import {
   type OrderExternalReference as OrderExternalReferenceRecord,
   type OrderExternalReferencePort,
   type OrderExternalReferenceWrite,
+  type OrderItemSyncedReference,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import { Order } from '../entities/order.entity.js';
 import { OrderExternalReference } from '../entities/order-external-reference.entity.js';
+import { OrderItem } from '../entities/order-item.entity.js';
+
+/** Ids per `in (…)` list: a warehouse can hold thousands of unreleased allocations. */
+const SYNCED_ITEMS_CHUNK = 1000;
 
 /** The audit action every recorded change carries. */
 export const ORDER_EXTERNAL_REFERENCE_SET_ACTION = 'order.external_reference.set';
@@ -56,6 +61,46 @@ export class OrderExternalReferenceService implements OrderExternalReferencePort
       { orderBy: { orderId: 'asc' } },
     );
     return rows.map((row) => row.orderId);
+  }
+
+  /**
+   * Two reads on this module's own entities, both under the tenant filter: the
+   * lines, then the `synced` entries of their orders. A system context (an
+   * unbound API key's request, a worker) sees every organization; an
+   * organization's context sees its own orders only.
+   */
+  async listItemsSyncedBy(
+    system: string,
+    orderItemIds: readonly string[],
+    notAfter: Date,
+  ): Promise<OrderItemSyncedReference[]> {
+    if (!orderExternalReferenceSystemSchema.safeParse(system).success) return [];
+    const ids = [...new Set(orderItemIds.filter((id) => isUuidShape(id)).map((id) => id.toLowerCase()))];
+    if (ids.length === 0 || Number.isNaN(notAfter.getTime())) return [];
+    const em = this.deps.emFactory();
+    const answer: OrderItemSyncedReference[] = [];
+    for (let start = 0; start < ids.length; start += SYNCED_ITEMS_CHUNK) {
+      const items = await em.find(OrderItem, { id: { $in: ids.slice(start, start + SYNCED_ITEMS_CHUNK) } });
+      if (items.length === 0) continue;
+      const orderIds = [...new Set(items.map((item) => item.orderId))];
+      const synced = await em.find(OrderExternalReference, {
+        orderId: { $in: orderIds },
+        system,
+        state: 'synced',
+        updatedAt: { $lte: notAfter },
+      });
+      const syncedOrderIds = new Set(synced.map((row) => row.orderId));
+      for (const item of items) {
+        if (!syncedOrderIds.has(item.orderId)) continue;
+        answer.push({
+          orderItemId: item.id,
+          orderId: item.orderId,
+          productId: item.productId,
+          variantId: item.variantId ?? null,
+        });
+      }
+    }
+    return answer;
   }
 }
 

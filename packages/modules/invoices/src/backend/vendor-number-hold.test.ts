@@ -149,6 +149,7 @@ function readPort(order: OrderRecord, items: OrderItemRecord[]): OrderReadPort {
     salesChannelIdsForCustomer: async () => [order.salesChannelId],
     findStatusDefinition: async () => null,
     isTerminal: async () => false,
+    listPurchasesOfProductForCustomer: async () => [],
   };
 }
 
@@ -324,6 +325,8 @@ describe('invoices — send-on-issue skips a pending vendor hold', () => {
       // answers "no administrator" — the same value the route reads when the
       // request carries no admin session.
       resolveAdminUserId: () => null,
+      debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); } },
+      debitNoteProse: { language: 'en' },
     };
 
     const app: FastifyInstance = Fastify();

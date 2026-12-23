@@ -234,7 +234,7 @@ on a screen that names the exact addresses that will be contacted before you fli
 | Setting | What it does |
 | --- | --- |
 | Check for new taxonomy revisions | The master switch. Off by default. |
-| When to check | Cron, interpreted in **UTC**. Defaults to Monday 04:00. These lists change once or twice a year, so checking more often buys nothing. |
+| When to check | A cron expression with five fields (minute, hour, day of month, month, day of week), interpreted in **UTC**. Defaults to `0 4 * * 1`, Monday 04:00. Any other text is refused; a stored value that is not valid is ignored, the default is used and the log says so. These lists change once or twice a year, so checking more often buys nothing. |
 | Google / Meta category list (English, Polish) | The four addresses that will be downloaded. Point them at an internal mirror or a proxy if this platform cannot reach the providers directly — that is the supported answer for a deployment behind a proxy. `https` only. |
 | Category lists kept per provider | How many revisions to retain. The list in use, the newest one nobody has decided about, and any list still holding a category one of your mappings points at are never deleted, whatever this is set to. |
 

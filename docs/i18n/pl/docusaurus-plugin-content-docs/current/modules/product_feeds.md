@@ -251,7 +251,7 @@ się łączyć.
 | Ustawienie | Działanie |
 | --- | --- |
 | Check for new taxonomy revisions | Główny przełącznik. Domyślnie wyłączony. |
-| When to check | Wyrażenie cron interpretowane w strefie **UTC**. Domyślnie poniedziałek, 04:00. Te listy zmieniają się raz lub dwa razy w roku, więc częstsze sprawdzanie nic nie daje. |
+| When to check | Wyrażenie cron z pięcioma polami (minuta, godzina, dzień miesiąca, miesiąc, dzień tygodnia), interpretowane w strefie **UTC**. Domyślnie `0 4 * * 1`, czyli poniedziałek, 04:00. Każdy inny tekst jest odrzucany; zapisana wcześniej nieprawidłowa wartość jest pomijana, używany jest harmonogram domyślny, a w logu pojawia się ostrzeżenie. Te listy zmieniają się raz lub dwa razy w roku, więc częstsze sprawdzanie nic nie daje. |
 | Google / Meta category list (English, Polish) | Cztery adresy, z których pobierane są pliki. Jeśli platforma nie może połączyć się z dostawcami bezpośrednio, wskaż wewnętrzną kopię lub serwer proxy — to obsługiwane rozwiązanie dla wdrożenia za serwerem proxy. Tylko `https`. |
 | Category lists kept per provider | Ile wersji przechowywać. Lista używana, najnowsza lista, o której nikt jeszcze nie zdecydował, oraz każda lista zawierająca kategorię, na którą wskazuje któreś z Twoich mapowań, nigdy nie są usuwane, niezależnie od tej wartości. |
 

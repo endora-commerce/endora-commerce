@@ -2,6 +2,7 @@ import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
+import type { DeductionKind } from '@endora-commerce/contracts';
 
 /**
  * ReturnCaseItem — feature 046.
@@ -27,7 +28,10 @@ export class ReturnCaseItem {
     | 'inspectionOutcome'
     | 'approvedRefundAmount'
     | 'defaultDiscountAmount'
-    | 'serialNumber';
+    | 'serialNumber'
+    | 'deductionKind'
+    | 'deductionAmount'
+    | 'deductionReason';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -78,4 +82,22 @@ export class ReturnCaseItem {
   /** 180 FR-B12 — the serial number the customer gave, on a complaint line. */
   @Property({ type: 'string', length: 100, nullable: true })
   serialNumber?: string | null;
+
+  /**
+   * Issue #2787 (PR 3) — what the operator withheld on a settled return line
+   * below its effective default: a `fee`, which stays in the goods' value with
+   * its VAT, or `damages`, outside VAT and documented on a debit note. `null`
+   * when nothing was withheld, and on a line settled before 0.117.0, which
+   * every reader takes as a fee (D-3).
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  deductionKind?: DeductionKind | null = null;
+
+  /** The gross amount withheld, two places; set with `deductionKind`, never without it. */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  deductionAmount?: string | null = null;
+
+  /** What the operator said was withheld; erased with the case's personal data (Q-7). */
+  @Property({ type: 'string', length: 200, nullable: true })
+  deductionReason?: string | null = null;
 }

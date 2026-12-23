@@ -202,7 +202,7 @@ export function AttachmentField({
               )}
               <button
                 type="button"
-                className="btn btn--ghost btn--sm min-h-11 min-w-11 justify-center"
+                className="btn btn--ghost btn--sm min-h-touch min-w-touch justify-center"
                 aria-label={format(t('returns.attachments.remove'), { name: row.name })}
                 onClick={() => setRows((current) => current.filter((r) => r.key !== row.key))}
               >

@@ -61,6 +61,7 @@ export const FIRST_PARTY_MODULE_PACKAGES: readonly { readonly moduleId: string; 
   { moduleId: 'pim_connector', packageName: '@endora-commerce/mod-pim-connector' },
   { moduleId: 'price_lists', packageName: '@endora-commerce/mod-price-lists' },
   { moduleId: 'product_feeds', packageName: '@endora-commerce/mod-product-feeds' },
+  { moduleId: 'product_reviews', packageName: '@endora-commerce/mod-product-reviews' },
   { moduleId: 'product_visibility_rules', packageName: '@endora-commerce/mod-product-visibility-rules' },
   { moduleId: 'projects', packageName: '@endora-commerce/mod-projects' },
   { moduleId: 'promotions', packageName: '@endora-commerce/mod-promotions' },

@@ -341,6 +341,153 @@ export const stockImportResultSchema = z.object({
 export type StockImportResult = z.infer<typeof stockImportResultSchema>;
 
 // ---------------------------------------------------------------------------
+// Full stock synchronisation pushed by an ERP (`specs/219-erp-stock-sync/`)
+// ---------------------------------------------------------------------------
+
+/** The most items one batch may carry (FR-014). */
+export const STOCK_SYNC_MAX_ITEMS_PER_BATCH = 1000;
+/** The highest batch number, and so the most batches one synchronisation may have (FR-014). */
+export const STOCK_SYNC_MAX_BATCHES = 1000;
+/** Minutes from its start after which an uncompleted synchronisation expires (FR-007). */
+export const STOCK_SYNC_TTL_MINUTES = 60;
+/** How far in the future a `snapshotAt` may lie, in minutes: clock drift, not intent. */
+export const STOCK_SYNC_SNAPSHOT_FUTURE_TOLERANCE_MINUTES = 5;
+/** Days a finished synchronisation is kept before a later start deletes it (FR-025). */
+export const STOCK_SYNC_RETENTION_DAYS = 30;
+/** The most unknown SKUs a summary lists; `counts.unknown` carries the full number. */
+export const STOCK_SYNC_UNKNOWN_SKUS_LISTED_MAX = 100;
+
+/** The int4 range `stock_levels.on_hand` holds. */
+const INT4_MAX = 2_147_483_647;
+
+/**
+ * `open` until completed; `superseded` when a later start of the same warehouse
+ * replaced it; `expired` when it was not completed within
+ * {@link STOCK_SYNC_TTL_MINUTES}. Only `completed` ever changed stock.
+ */
+export const stockSyncStatusSchema = z.enum(['open', 'completed', 'superseded', 'expired']);
+export type StockSyncStatus = z.infer<typeof stockSyncStatusSchema>;
+
+/**
+ * `POST /api/v1/external/inventory/stock-syncs` — start a synchronisation.
+ *
+ * - `snapshotAt` — when the ERP **read** the stock, not when it sends it. An
+ *   order whose external reference turned `synced` at or before it is already
+ *   in the ERP's figure (FR-016).
+ * - `warehouseCode` — the Default warehouse when absent.
+ * - `sourceSystem` — the system key the ERP's integration records order
+ *   references under; without it no allocation is released (FR-019). The same
+ *   shape as `orderExternalReferenceSystemSchema` in the orders contracts.
+ */
+export const startStockSyncRequestSchema = z.object({
+  snapshotAt: isoDateTimeSchema,
+  warehouseCode: z.string().min(1).max(64).optional(),
+  sourceSystem: z
+    .string()
+    .max(64)
+    .regex(/^[a-z][a-z0-9_.-]*$/, 'A system key is lower-case letters, digits, "_", "-" or "." and starts with a letter.')
+    .optional(),
+});
+export type StartStockSyncRequest = z.infer<typeof startStockSyncRequestSchema>;
+
+/**
+ * One stock line. `sku` matches a product's SKU exactly — no trimming, no case
+ * folding. `quantity` is an integer; a negative one is stored as 0 (an ERP's
+ * available-to-sell goes negative on oversale), a fraction is refused.
+ */
+export const stockSyncItemSchema = z.object({
+  sku: z.string().min(1).max(255),
+  quantity: z.number().int().min(-INT4_MAX).max(INT4_MAX),
+});
+export type StockSyncItem = z.infer<typeof stockSyncItemSchema>;
+
+/** `PUT …/stock-syncs/{syncId}/batches/{batchNumber}` — the body. */
+export const stockSyncBatchRequestSchema = z.object({
+  items: z.array(stockSyncItemSchema).min(1).max(STOCK_SYNC_MAX_ITEMS_PER_BATCH),
+});
+export type StockSyncBatchRequest = z.infer<typeof stockSyncBatchRequestSchema>;
+
+/** `POST …/stock-syncs/{syncId}/complete` — the body. */
+export const completeStockSyncRequestSchema = z.object({
+  batchCount: z.number().int().min(1).max(STOCK_SYNC_MAX_BATCHES),
+});
+export type CompleteStockSyncRequest = z.infer<typeof completeStockSyncRequestSchema>;
+
+/** The answer to a start, under `data`. */
+export const stockSyncStartedSchema = z.object({
+  syncId: uuidSchema,
+  status: z.literal('open'),
+  snapshotAt: isoDateTimeSchema,
+  warehouseCode: z.string(),
+  sourceSystem: z.string().nullable(),
+  expiresAt: isoDateTimeSchema,
+  maxItemsPerBatch: z.number().int().positive(),
+  maxBatches: z.number().int().positive(),
+});
+export type StockSyncStarted = z.infer<typeof stockSyncStartedSchema>;
+
+/** The answer to a batch, under `data`. `unknownSkus` lists every SKU of the batch no product holds. */
+export const stockSyncBatchResultSchema = z.object({
+  syncId: uuidSchema,
+  batchNumber: z.number().int().positive(),
+  received: z.number().int().nonnegative(),
+  recognised: z.number().int().nonnegative(),
+  unknownSkus: z.array(z.string()),
+});
+export type StockSyncBatchResult = z.infer<typeof stockSyncBatchResultSchema>;
+
+/**
+ * What a synchronisation did, or holds so far.
+ *
+ * - `received` — items staged; `recognised` — of those, the ones whose SKU a
+ *   product holds; `unknown` — the rest (all of them, while `unknownSkus`
+ *   lists at most {@link STOCK_SYNC_UNKNOWN_SKUS_LISTED_MAX}).
+ * - `changed` — stock levels of named products whose on-hand the completion
+ *   changed (a level it had to open counts when the quantity is not 0).
+ * - `zeroed` — stock levels of products the synchronisation left out whose
+ *   on-hand the completion set from a non-zero value to 0.
+ * - `releasedAllocations` — order allocations released because the ERP's
+ *   figure already contained them (FR-016).
+ *
+ * The last three are 0 until the synchronisation completed.
+ */
+export const stockSyncCountsSchema = z.object({
+  received: z.number().int().nonnegative(),
+  recognised: z.number().int().nonnegative(),
+  unknown: z.number().int().nonnegative(),
+  changed: z.number().int().nonnegative(),
+  zeroed: z.number().int().nonnegative(),
+  releasedAllocations: z.number().int().nonnegative(),
+});
+export type StockSyncCounts = z.infer<typeof stockSyncCountsSchema>;
+
+/**
+ * `GET …/stock-syncs/{syncId}`, the answer to a completion, and the admin's
+ * last synchronisation. `receivedBatches` is ascending; `completedAt` is set
+ * only on `completed`.
+ */
+export const stockSyncSummarySchema = z.object({
+  syncId: uuidSchema,
+  status: stockSyncStatusSchema,
+  snapshotAt: isoDateTimeSchema,
+  warehouseCode: z.string(),
+  sourceSystem: z.string().nullable(),
+  startedAt: isoDateTimeSchema,
+  expiresAt: isoDateTimeSchema,
+  completedAt: isoDateTimeSchema.nullable(),
+  receivedBatches: z.array(z.number().int().positive()),
+  counts: stockSyncCountsSchema,
+  unknownSkus: z.array(z.string()),
+});
+export type StockSyncSummary = z.infer<typeof stockSyncSummarySchema>;
+
+/** `GET /api/v1/admin/inventory/stock-syncs/latest` — `null` when no synchronisation ever completed. */
+export const latestStockSyncResponseSchema = z.object({
+  data: stockSyncSummarySchema.nullable(),
+});
+export type LatestStockSyncResponse = z.infer<typeof latestStockSyncResponseSchema>;
+
+// ---------------------------------------------------------------------------
 // Foundation 001 backward-compat schemas (preserved)
 // ---------------------------------------------------------------------------
 

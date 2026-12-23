@@ -251,7 +251,9 @@ export class ProductFeedService {
     // The contract's regex is grammatical only, so `60 * * * *` reaches here.
     // Refusing it now is the difference between an operator seeing an error and
     // an operator seeing a saved schedule that silently never fires (FR-031).
-    if (cron !== null && !isValidCronExpression(cron)) {
+    // An expression the feed already holds passes unchanged, so a feed saved
+    // before a rule was added can still be edited.
+    if (cron !== null && cron !== current?.scheduleCron && !isValidCronExpression(cron)) {
       throw fieldError('schedule', 'is not a valid 5-field cron expression');
     }
     if (tz !== null && !isValidTimezone(tz)) {
