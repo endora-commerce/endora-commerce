@@ -9,16 +9,16 @@ import { setupMigratorTestDb, type TestDb } from '../../helpers/test-db.js';
  * (`specs/215-product-reviews/data-model.md` §§1–3a, T008).
  *
  * Asserted from the catalogue and by writing rows the checks have to refuse: checks, cascades and
- * partial indexes are properties no entity declaration carries. The last case drives the init
+ * partial indexes are properties no entity declaration carries. The last cases drive a
  * migration's `down` and `up` in place — nothing references the four tables — which is why the file
  * takes a database of its own (`setupMigratorTestDb`, `test/migrator-driving-tests.ts`).
  */
 
 type MigrationClass = (typeof migrations)[number];
 
-function initMigration(): MigrationClass {
-  const found = migrations.find((migration) => /ProductReviewsInit$/.test(migration.name));
-  if (!found) throw new Error('product_reviews: the init migration is not exported from ./migrations.');
+function migrationNamed(suffix: string): MigrationClass {
+  const found = migrations.find((migration) => migration.name.endsWith(suffix));
+  if (!found) throw new Error(`product_reviews: the migration ${suffix} is not exported from ./migrations.`);
   return found;
 }
 
@@ -62,8 +62,8 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
     return (await orm.em.getConnection().execute(sql, params)) as T[];
   }
 
-  async function run(direction: 'up' | 'down'): Promise<void> {
-    const Migration = initMigration();
+  async function run(direction: 'up' | 'down', suffix = 'ProductReviewsInit'): Promise<void> {
+    const Migration = migrationNamed(suffix);
     const migration = new Migration(orm.em.getDriver(), orm.config);
     await migration[direction]();
     const connection = orm.em.getConnection();
@@ -144,7 +144,8 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
 
   it('is a migration the migrator executed — the registration is the claim that it runs', async () => {
     const executed = await orm.migrator.getExecuted();
-    expect(executed.map((migration) => migration.name)).toContain(initMigration().name);
+    const names = executed.map((migration) => migration.name);
+    for (const migration of migrations) expect(names).toContain(migration.name);
   });
 
   it('creates the four tables of the module', async () => {
@@ -241,6 +242,8 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
       'a review verified by an order',
       { verified: true, verification_basis: 'order', verified_order_id: randomUUID() },
     ],
+    // Kept when the badge is removed, so that a settlement can restore it for that order (FR-019).
+    ['a review without the badge that keeps the order that had earned it', { verified_order_id: randomUUID() }],
     ['an order-verified review whose order was erased', { ...AUTHORLESS, verified: true, verification_basis: 'order' }],
     ['a nameless imported review', { ...IMPORTED, external_source: 'magento2', external_id: randomUUID() }],
     ['an imported review verified at its source', { ...IMPORTED, verified: true, verification_basis: 'source' }],
@@ -294,9 +297,11 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
       { ...IMPORTED, verified: true, verification_basis: 'order' },
       /product_reviews_basis_source_chk/,
     ],
-    // Without the null-safe comparison this row passes: `null = 'order'` is null, and a CHECK
-    // refuses only false.
-    ['a verifying order without a basis', { verified_order_id: randomUUID() }, /product_reviews_verified_order_chk/],
+    [
+      'a verifying order on an imported review',
+      { ...IMPORTED, verified_order_id: randomUUID() },
+      /product_reviews_verified_order_chk/,
+    ],
     [
       'a verifying order with basis `source`',
       { ...IMPORTED, verified: true, verification_basis: 'source', verified_order_id: randomUUID() },
@@ -447,6 +452,23 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
     expect(await indexDefinitions('product_review_author_writes')).toEqual(
       expect.arrayContaining([expect.stringMatching(/\(customer_account_id, at\)/)]),
     );
+  });
+
+  it('the kept order’s migration clears it on `down`, leaves a badge’s order alone, and allows it again on `up`', async () => {
+    const [kept, badge] = [randomUUID(), randomUUID()];
+    const dropped = await insertReview({ verified_order_id: kept });
+    const verified = await insertReview({ verified: true, verification_basis: 'order', verified_order_id: badge });
+    const orders = async () =>
+      Object.fromEntries(
+        (await rows<{ id: string; verified_order_id: string | null }>(`select "id", "verified_order_id" from "product_reviews" where "id" in (?, ?)`, [dropped, verified])).map(
+          (row) => [row.id, row.verified_order_id],
+        ),
+      );
+    await run('down', 'ProductReviewsKeptOrder');
+    expect(await orders()).toEqual({ [dropped]: null, [verified]: badge });
+    await expect(insertReview({ verified_order_id: kept })).rejects.toThrow(/product_reviews_verified_order_chk/);
+    await run('up', 'ProductReviewsKeptOrder');
+    await expect(insertReview({ verified_order_id: kept })).resolves.toBeDefined();
   });
 
   it('removes all four tables on `down` and restores them on `up`', async () => {

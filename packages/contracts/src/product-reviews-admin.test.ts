@@ -217,20 +217,26 @@ describe('moderation inputs (FR-021 – FR-023, FR-027, FR-094)', () => {
     expect(productReviewRejectInputSchema.safeParse({ expectedVersion: 1, reason: 'other' }).success).toBe(true);
   });
 
+  const read = (id: string, expectedVersion = 1) => ({ id, expectedVersion });
+
   it('bulk takes 1–200 distinct ids, and a reason when it rejects', () => {
-    const ids = Array.from({ length: PRODUCT_REVIEW_BULK_MAX_IDS }, (_, i) => `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`);
+    const ids = Array.from({ length: PRODUCT_REVIEW_BULK_MAX_IDS }, (_, i) => read(`11111111-1111-4111-8111-${String(i).padStart(12, '0')}`));
     expect(PRODUCT_REVIEW_BULK_MAX_IDS).toBe(200);
+    // Each id carries the version the operator read, so a review edited since is refused, not decided.
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids: [ID] }).success).toBe(false);
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids: [{ id: ID }] }).success).toBe(false);
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids: [read(ID, 1), read(ID, 2)] }).success).toBe(false);
     expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids }).success).toBe(true);
-    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids: [...ids, OTHER] }).success).toBe(false);
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids: [...ids, read(OTHER)] }).success).toBe(false);
     expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids: [] }).success).toBe(false);
-    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids: [ID, ID] }).success).toBe(false);
-    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'reject', ids: [ID] }).success).toBe(false);
-    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'reject', ids: [ID], reason: 'spam' }).success).toBe(true);
-    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'delete', ids: [ID] }).success).toBe(false);
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'approve', ids: [read(ID), read(ID)] }).success).toBe(false);
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'reject', ids: [read(ID)] }).success).toBe(false);
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'reject', ids: [read(ID)], reason: 'spam' }).success).toBe(true);
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'delete', ids: [read(ID)] }).success).toBe(false);
   });
 
   it('bulk is addressed by ids only: no filter can stand in for them', () => {
-    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'reject', reason: 'spam', ids: [ID], filter: { rating: 1 } }).success).toBe(false);
+    expect(productReviewBulkModerateInputSchema.safeParse({ action: 'reject', reason: 'spam', ids: [read(ID)], filter: { rating: 1 } }).success).toBe(false);
     expect(productReviewBulkModerateInputSchema.safeParse({ action: 'reject', reason: 'spam', rating: 1 }).success).toBe(false);
   });
 

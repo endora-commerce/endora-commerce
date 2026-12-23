@@ -76,7 +76,7 @@ describe('product_reviews — admin reads and writes narrowed by product visibil
       expect(res.json().error.code).toBe('PRODUCT_REVIEW_NOT_FOUND');
     }
     expect((await call('GET', `/${visible}`, cookies)).statusCode).toBe(200);
-    const bulk = await call('POST', '/bulk-moderate', cookies, { action: 'approve', ids: [visible, hidden] });
+    const bulk = await call('POST', '/bulk-moderate', cookies, { action: 'approve', ids: [visible, hidden].map((id) => ({ id, expectedVersion: 1 })) });
     expect(productReviewBulkModerateResponseSchema.parse(bulk.json().data)).toEqual({
       succeeded: [visible],
       failed: [{ id: hidden, code: 'PRODUCT_REVIEW_NOT_FOUND' }],

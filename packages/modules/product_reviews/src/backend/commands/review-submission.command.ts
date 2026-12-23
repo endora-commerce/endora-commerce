@@ -56,8 +56,11 @@ interface SummaryRecount {
   recomputeProduct(em: EntityManager, productId: string): Promise<void>;
 }
 
-/** Serialises one account's writes until the transaction ends. Taken before anything is read. */
-async function lockAuthorWrites(em: EntityManager, customerAccountId: string): Promise<void> {
+/**
+ * Serialises one account's writes until the transaction ends. Taken before anything is read, by the
+ * author's Commands, the re-check of a purchase and the erasure.
+ */
+export async function lockAuthorWrites(em: EntityManager, customerAccountId: string): Promise<void> {
   await em.execute('select pg_advisory_xact_lock(hashtext(?))', [`product_reviews:author:${customerAccountId}`]);
 }
 
