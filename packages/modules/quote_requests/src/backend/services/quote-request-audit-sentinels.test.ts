@@ -434,7 +434,7 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
       h.commandBus.run(
         makeSetBaseQuoteChoiceCommand(
           { quoteRequestId: quote.id, onShare: 'keep_open', expectedVersion: 3, adminUserId: ADMIN },
-          { salesRepAssignment: { canSeeOrganization: async () => true }, isPlatformAdmin: () => true },
+          { salesRepAssignment: { canSeeOrganization: async () => true }, quoteVisibility: { sees: async () => true }, isPlatformAdmin: () => true },
         ),
       ),
     );

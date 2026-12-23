@@ -4,6 +4,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
+import type { QuoteVisibility } from '../services/quote-visibility.js';
 import { lockUnchangedRow } from '../services/transition-lock.js';
 
 export interface SetBaseQuoteChoiceInput {
@@ -16,6 +17,8 @@ export interface SetBaseQuoteChoiceInput {
 
 export interface SetBaseQuoteChoiceDeps {
   readonly salesRepAssignment: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
+  readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   /** Whether the ambient scope reaches every organisation. Injectable for a unit test only. */
   readonly isPlatformAdmin?: () => boolean;
 }
@@ -50,7 +53,7 @@ export function makeSetBaseQuoteChoiceCommand(input: SetBaseQuoteChoiceInput, de
         adminCanSeeOrganization(deps.salesRepAssignment, input.adminUserId, organizationId, deps.isPlatformAdmin ?? isPlatformWideScope);
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
-      if (!quote || !(await reaches(quote.organizationId))) throw notFound();
+      if (!quote || !(await reaches(quote.organizationId)) || !(await deps.quoteVisibility.sees(quote))) throw notFound();
       if (quote.sharedWithCustomer) {
         throw new HttpError(409, ERROR_CODES.RFQ_ALREADY_SHARED, 'Quote Request is already shared with its customer.');
       }
@@ -59,9 +62,19 @@ export function makeSetBaseQuoteChoiceCommand(input: SetBaseQuoteChoiceInput, de
       }
       if (!quote.baseQuoteRequestId) throw unavailable();
       const base = await readBase(em, quote.baseQuoteRequestId);
-      // A base this administrator may not open answers as an unknown quote: no choice exists for
-      // them, and nothing says whether that base is open.
-      if (!base || !(await reaches(base.organization_id))) throw notFound();
+      // A base this administrator may not open — out of reach, or hidden by `quote_requests.visibility`
+      // — answers as an unknown quote: no choice exists for them, and nothing says whether it is open.
+      if (
+        !base ||
+        !(await reaches(base.organization_id)) ||
+        !(await deps.quoteVisibility.sees({
+          organizationId: base.organization_id,
+          createdByAdminUserId: base.created_by_admin_user_id,
+          assignedAdminUserId: base.assigned_admin_user_id,
+        }))
+      ) {
+        throw notFound();
+      }
       if (!OPEN.has(base.status) || base.organization_id !== quote.organizationId) throw unavailable();
       if (input.expectedVersion !== null && quote.version !== input.expectedVersion) {
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
@@ -77,9 +90,16 @@ export function makeSetBaseQuoteChoiceCommand(input: SetBaseQuoteChoiceInput, de
 }
 
 /** A's Organization and status, read past the caller's tenant filter: the reach is judged above. */
-async function readBase(em: EntityManager, id: string): Promise<{ organization_id: string; status: string } | undefined> {
-  const [row] = await em.execute<Array<{ organization_id: string; status: string }>>(
-    `select "organization_id", "status" from "quote_requests" where "id" = ?`,
+interface BaseRow {
+  readonly organization_id: string;
+  readonly status: string;
+  readonly created_by_admin_user_id: string | null;
+  readonly assigned_admin_user_id: string | null;
+}
+
+async function readBase(em: EntityManager, id: string): Promise<BaseRow | undefined> {
+  const [row] = await em.execute<BaseRow[]>(
+    `select "organization_id", "status", "created_by_admin_user_id", "assigned_admin_user_id" from "quote_requests" where "id" = ?`,
     [id],
   );
   return row;

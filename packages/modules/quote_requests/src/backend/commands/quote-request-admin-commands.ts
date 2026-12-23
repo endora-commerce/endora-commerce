@@ -1244,15 +1244,19 @@ async function readDerivationBase(
   body: AdminCreateQuoteRequest,
 ): Promise<{ base: QuoteRequest; lines: Array<QuoteRequestItem | null> }> {
   const base = await em.findOne(QuoteRequest, { id: body.baseQuoteRequestId! }, { lockMode: LockMode.PESSIMISTIC_READ });
+  // A base out of the administrator's reach, or hidden from them by `quote_requests.visibility`
+  // (`specs/222-quote-request-visibility/`), is the unknown id's `404` — asked before the
+  // Organization check below, whose `422` would tell that the id names a quote.
   if (
     !base ||
     (operator.kind === 'admin' &&
-      !(await adminCanSeeOrganization(
+      (!(await adminCanSeeOrganization(
         deps.salesRepAssignment,
         operator.adminUserId,
         base.organizationId,
         deps.isPlatformAdmin ?? isPlatformWideScope,
-      )))
+      )) ||
+        !(await deps.quoteVisibility.sees(base))))
   ) {
     throw notFound();
   }

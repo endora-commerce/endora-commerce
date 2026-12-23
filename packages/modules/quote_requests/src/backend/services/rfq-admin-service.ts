@@ -74,7 +74,7 @@ import { buildDerivationDraft } from './derivation-draft.js';
 import { loadArrangedQuoteLines } from './line-order.js';
 import { loadQuoteSeparators, orderSeparators } from './quote-separators.js';
 import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
-import { quoteVisibilitySql, quoteVisibilityWhere, type QuoteVisibility } from './quote-visibility.js';
+import { quoteInScope, quoteVisibilitySql, quoteVisibilityWhere, type QuoteVisibility, type QuoteVisibilityScope } from './quote-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
 import type { QuoteLineVisibility } from './admin-product-visibility.js';
@@ -1077,7 +1077,7 @@ export class RfqAdminService {
       'setBaseQuoteChoice',
       makeSetBaseQuoteChoiceCommand(
         { quoteRequestId: rfqId, onShare, expectedVersion, adminUserId: RfqAdminService.operatorOf(ctx).adminUserId },
-        { salesRepAssignment: this.deps.salesRepAssignment },
+        { salesRepAssignment: this.deps.salesRepAssignment, quoteVisibility: this.deps.quoteVisibility },
       ),
       { notifies: false },
     );
@@ -1246,8 +1246,7 @@ export class RfqAdminService {
     const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
     if (!isUuidShape(rfqId)) throw notFound();
     const rfq = await em.findOne(QuoteRequest, { id: rfqId });
-    if (!rfq || !(await this.#adminMayOpen(rfq, ctx, new Map()))) throw notFound();
-    if (!(await this.deps.quoteVisibility.sees(rfq))) throw notFound();
+    if (!rfq || !(await this.#adminMayOpen(rfq, ctx, new Map(), await this.deps.quoteVisibility.current()))) throw notFound();
     return rfq;
   }
 
@@ -1261,9 +1260,11 @@ export class RfqAdminService {
     if (wanted.length === 0) return [];
     const rows = await em.find(QuoteRequest, { id: { $in: wanted } });
     const reach = new Map<string, Promise<boolean>>();
+    // `quote_requests.visibility`, read once for the batch: a quote it hides reads as one out of reach.
+    const scope = await this.deps.quoteVisibility.current();
     const visible: QuoteRequest[] = [];
     for (const row of rows) {
-      if (await this.#adminMayOpen(row, ctx, reach)) visible.push(row);
+      if (await this.#adminMayOpen(row, ctx, reach, scope)) visible.push(row);
     }
     return visible;
   }
@@ -1336,8 +1337,19 @@ export class RfqAdminService {
     return { audience: 'admin', visibleAmong: (em, ids) => this.visibleForAdmin(em, ctx, ids) };
   }
 
-  /** Whether this administrator may open `rfq`: the one rule of the single and the batch read. */
-  #adminMayOpen(rfq: QuoteRequest, ctx: AdminContext, reach: Map<string, Promise<boolean>>): Promise<boolean> {
+  /**
+   * Whether this administrator may open `rfq`: the one rule of the single and the batch read — the
+   * Organization reach, and `quote_requests.visibility` (`specs/222-quote-request-visibility/`) as
+   * `scope`. Every related-quote read of the chain (`specs/219-quote-base-document/`) goes through
+   * here, so a quote the setting hides reads exactly as one out of reach.
+   */
+  async #adminMayOpen(
+    rfq: QuoteRequest,
+    ctx: AdminContext,
+    reach: Map<string, Promise<boolean>>,
+    scope: QuoteVisibilityScope,
+  ): Promise<boolean> {
+    if (!quoteInScope(scope, rfq)) return false;
     let answer = reach.get(rfq.organizationId);
     if (answer === undefined) {
       answer = adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, rfq.organizationId);

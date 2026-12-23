@@ -102,6 +102,9 @@ interface LockedRow {
   readonly status: string;
   readonly base_quote_request_id: string | null;
   readonly base_quote_on_share: 'close' | 'keep_open' | null;
+  /** What `quote_requests.visibility` reads of a base (`specs/222-quote-request-visibility/`). */
+  readonly created_by_admin_user_id: string | null;
+  readonly assigned_admin_user_id: string | null;
 }
 
 export function makeShareQuoteRequestCommand(
@@ -125,7 +128,7 @@ export function makeShareQuoteRequestCommand(
       // The rows are read past the tenant filter: A may be out of this administrator's reach, which
       // step 5 judges and nothing tells.
       const [plain] = await em.execute<LockedRow[]>(
-        `select "id", "organization_id", "status", "base_quote_request_id", "base_quote_on_share" from "quote_requests" where "id" = ?`,
+        `select "id", "organization_id", "status", "base_quote_request_id", "base_quote_on_share", "created_by_admin_user_id", "assigned_admin_user_id" from "quote_requests" where "id" = ?`,
         [input.quoteRequestId],
       );
       if (!plain) throw notFound();
@@ -145,7 +148,7 @@ export function makeShareQuoteRequestCommand(
       const locked = new Map(
         (
           await em.execute<LockedRow[]>(
-            `select "id", "organization_id", "status", "base_quote_request_id", "base_quote_on_share" from "quote_requests"
+            `select "id", "organization_id", "status", "base_quote_request_id", "base_quote_on_share", "created_by_admin_user_id", "assigned_admin_user_id" from "quote_requests"
               where "id" in (${baseId === null ? '?' : '?, ?'}) order by "id" for update`,
             baseId === null ? [input.quoteRequestId] : [input.quoteRequestId, baseId],
           )
@@ -189,16 +192,25 @@ export function makeShareQuoteRequestCommand(
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
       }
       // Step 5, before A's status is looked at, so no refusal can depend on it: A and B of one
-      // Organization, read from the locked rows, and A in this administrator's reach.
+      // Organization, read from the locked rows, and A in this administrator's reach — and seen by
+      // them under `quote_requests.visibility` (`specs/222-quote-request-visibility/`): a hidden A is
+      // one out of reach, linked only, never closed, its status never told.
       // The same test decides what the share may record about A (*keep open* included), so B's
       // stored outcome and its audit entry say nothing of an A this share could not act on.
       const mayActOnBase =
-        base !== undefined && base.organization_id === quote.organizationId && (await canSee(base.organization_id));
+        base !== undefined &&
+        base.organization_id === quote.organizationId &&
+        (await canSee(base.organization_id)) &&
+        (await deps.quoteVisibility.sees({
+          organizationId: base.organization_id,
+          createdByAdminUserId: base.created_by_admin_user_id,
+          assignedAdminUserId: base.assigned_admin_user_id,
+        }));
       const mayClose = closing && mayActOnBase;
       if (closing && !mayClose) {
         deps.log?.warn(
           { quoteRequestId: quote.id, baseQuoteRequestId: base.id, organizationId: quote.organizationId },
-          'quote_requests: a derived quote was shared with its link only; its base quote is out of reach or of another Organization',
+          'quote_requests: a derived quote was shared with its link only; its base quote is out of reach, hidden, or of another Organization',
         );
       }
       // Step 6. An Order that names A wins (FR-056): A counts as completed, whatever its status says.

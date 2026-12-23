@@ -4,6 +4,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { bindOrganizationToDefaultChannel } from '../../helpers/sales-channel-access.js';
+import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import {
   AdminRole,
   AdminUser,
@@ -379,5 +380,144 @@ describe('base quote chain — an administrator out of reach learns only that a 
     } finally {
       await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [own, b.id]);
     }
+  });
+
+  /**
+   * `specs/222-quote-request-visibility/` beside this chain (review round 4): with
+   * `quote_requests.visibility` = `own`, a quote an administrator may not see reads exactly like one
+   * out of their reach. The seller holds a custom role — platform-wide by reach, assigned nowhere,
+   * without `rfqs:see_all` — so nothing but the setting hides a quote from them; the lead holds
+   * `rfqs:see_all`, the control.
+   */
+  describe('quote_requests.visibility = own', () => {
+    const SELLER = { b2b_session: `stub-219-own-seller-${stamp}` };
+    const LEAD = { b2b_session: `stub-219-own-lead-${stamp}` };
+    let sellerId = '';
+    const QR = '/api/v1/admin/quote-requests';
+    const setVisibility = async (value: string) => {
+      const res = await h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/settings/quote_requests.visibility/value',
+        cookies: PLATFORM,
+        payload: { scope: 'all', value },
+      });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+    };
+    const assignTo = async (quote: { id: string }, adminUserId: string) => {
+      const res = await h.app.inject({ method: 'POST', url: `${QR}/${quote.id}/assign`, cookies: PLATFORM, payload: { adminUserId } });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    const versionOf = async (id: string) =>
+      (await sql<Array<{ version: number }>>(`select "version" from "quote_requests" where "id" = ?`, [id]))[0]!.version;
+    const rowOf = async (id: string) =>
+      (
+        await sql<Array<{ status: string; superseded_at: unknown; base_quote_on_share: string | null }>>(
+          `select "status", "superseded_at", "base_quote_on_share" from "quote_requests" where "id" = ?`,
+          [id],
+        )
+      )[0]!;
+    /** A base the seller may not see, and a quote based on it that is assigned to them. */
+    const hiddenBase = async () => {
+      const a = await raised();
+      const b = await derivedFrom(a);
+      await assignTo(b, sellerId);
+      return { a, b };
+    };
+
+    beforeAll(async () => {
+      const em = h.orm.em.fork();
+      const grants = ['rfqs:handle', 'customers:read', 'price_lists:read', 'catalog:read'];
+      const seller = em.create(AdminRole, { code: `seller_219_own_${stamp}`, name: 'seller (219 own)', permissions: grants });
+      const lead = em.create(AdminRole, { code: `lead_219_own_${stamp}`, name: 'lead (219 own)', permissions: [...grants, 'rfqs:see_all'] });
+      await em.persist([seller, lead]).flush();
+      const user = (label: string, adminRoleId: string) =>
+        em.create(AdminUser, { email: `219-own-${label}-${stamp}@scope.local`, passwordHash: 'x'.repeat(60), adminRoleId, firstName: '219', lastName: label });
+      const me = user('seller', seller.id);
+      const boss = user('lead', lead.id);
+      await em.persist([me, boss]).flush();
+      sellerId = me.id;
+      ADMIN_COOKIES[SELLER.b2b_session] = { adminUserId: me.id };
+      ADMIN_COOKIES[LEAD.b2b_session] = { adminUserId: boss.id };
+      await setVisibility('own');
+    });
+    afterAll(async () => {
+      await setVisibility('everyone');
+      delete ADMIN_COOKIES[SELLER.b2b_session];
+      delete ADMIN_COOKIES[LEAD.b2b_session];
+    });
+
+    it('the panel and the history of a quote whose base is hidden hold the flag and nothing of the base', async () => {
+      const { a, b } = await hiddenBase();
+      const detail = await body(`${QR}/${b.id}`, SELLER);
+      const history = await body(`${QR}/${b.id}/history`, SELLER);
+      expectNoTrace({ detail, history }, a);
+      expect((JSON.parse(detail) as { data: Record<string, unknown> }).data).toMatchObject({
+        baseQuote: null,
+        baseQuoteOutOfReach: true,
+        baseQuoteOnShare: null,
+      });
+      // Control: `rfqs:see_all` lifts the rule.
+      const lead = JSON.parse(await body(`${QR}/${b.id}`, LEAD)) as { data: { baseQuote: { id: string } | null } };
+      expect(lead.data.baseQuote?.id).toBe(a.id);
+      expect(await body(`${QR}/${b.id}/history`, LEAD)).toContain(a.businessId);
+    });
+
+    it('a quote whose derived quote is hidden says one exists and names nothing of it', async () => {
+      const a = await raised();
+      const b = await derivedFrom(a);
+      await assignTo(a, sellerId);
+      const detail = await body(`${QR}/${a.id}`, SELLER);
+      const history = await body(`${QR}/${a.id}/history`, SELLER);
+      expectNoTrace({ detail, history }, b);
+      expect((JSON.parse(detail) as { data: Record<string, unknown> }).data).toMatchObject({ derivedQuotes: [], derivedQuotesOutOfReach: true });
+      expect(await body(`${QR}/${a.id}`, LEAD)).toContain(b.businessId);
+    });
+
+    it('the share of a quote whose base is hidden neither closes the base nor tells its status', async () => {
+      const { a, b } = await hiddenBase();
+      // Accepted meanwhile: a share that may act on it would be refused, naming the status.
+      await sql(`update "quote_requests" set "status" = 'Approved', "approved_at" = now() where "id" = ?`, [a.id]);
+      const res = await h.app.inject({ method: 'POST', url: `${QR}/${b.id}/share`, cookies: SELLER, payload: {} });
+      expect(res.statusCode, res.body).toBe(200);
+      expectNoTrace({ share: res.body }, a);
+      expect(await rowOf(a.id)).toMatchObject({ status: 'Approved', superseded_at: null });
+      expect((await rowOf(b.id)).base_quote_on_share).toBeNull();
+      // Control: the lead's share of another such quote closes its base.
+      const control = await hiddenBase();
+      const shared = await h.app.inject({ method: 'POST', url: `${QR}/${control.b.id}/share`, cookies: LEAD, payload: {} });
+      expect(shared.statusCode, shared.body).toBe(200);
+      expect((await rowOf(control.a.id)).status).toBe('Superseded');
+    });
+
+    it('the choice of a quote whose base is hidden answers as an unknown quote', async () => {
+      const { b } = await hiddenBase();
+      const put = (cookies: Record<string, string>, version: number) =>
+        h.app.inject({ method: 'PUT', url: `${QR}/${b.id}/base-quote-choice`, cookies, headers: { 'if-match': `"${version}"` }, payload: { onShare: 'keep_open' } });
+      const refused = await put(SELLER, await versionOf(b.id));
+      expect(refused.statusCode, refused.body).toBe(404);
+      const allowed = await put(LEAD, await versionOf(b.id));
+      expect(allowed.statusCode, allowed.body).toBe(200);
+    });
+
+    it('a quote cannot be based on a hidden one: the prefill and the create answer as an unknown id', async () => {
+      const a = await raised();
+      const createFrom = (cookies: Record<string, string>) =>
+        withModulesDeactivated(['product_visibility_rules'], () =>
+          h.app.inject({
+            method: 'POST',
+            url: QR,
+            cookies,
+            payload: { organizationId: own, customerAccountId: ownAccount, baseQuoteRequestId: a.id, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 9 }] },
+          }),
+        );
+      const draft = await h.app.inject({ method: 'GET', url: `${QR}/${a.id}/derivation-draft`, cookies: SELLER });
+      expect(draft.statusCode, draft.body).toBe(404);
+      const refused = await createFrom(SELLER);
+      expect(refused.statusCode, refused.body).toBe(404);
+      expectNoTrace({ create: refused.body }, a);
+      const allowed = await createFrom(LEAD);
+      expect(allowed.statusCode, allowed.body).toBe(201);
+      realDerivations.push((allowed.json() as { data: { id: string } }).data.id);
+    });
   });
 });
