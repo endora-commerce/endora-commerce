@@ -109,6 +109,12 @@ describe('what an import and its undo hand to the announcers', () => {
     await expect(world.run(importOf([write(PAGE, { title: 'New' })], []))).rejects.toMatchObject({ statusCode: 409, code: 'VERSION_CONFLICT' });
   });
 
+  it('answers 409 when an override whose language differs only in case was created meanwhile', async () => {
+    const world = memory();
+    world.of(SeoMetaOverride).add(override(PAGE, { title: 'Theirs', locale: 'pl-pl' }));
+    await expect(world.run(importOf([write(PAGE, { title: 'New' })], []))).rejects.toMatchObject({ statusCode: 409, code: 'VERSION_CONFLICT' });
+  });
+
   it('the pages announcer names each page once, whatever number of its languages changed', async () => {
     const emit = vi.fn();
     const change = (entityId: string, locale: string): SeoMetaRowChange => ({

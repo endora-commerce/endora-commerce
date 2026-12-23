@@ -15,7 +15,7 @@ function deps(overrides: readonly SeoMetaOverride[], categories: Record<string, 
   return {
     emFactory: () =>
       ({
-        execute: async (_sql: string, [entityType]: [string]) => [...new Set(overrides.filter((o) => o.entityType === entityType).map((o) => o.entityId))].map((entity_id) => ({ entity_id })),
+        execute: async (_sql: string, [entityType]: [string]) => [...new Set(overrides.filter((o) => o.entityType === entityType).map((o) => o.entityId))].map((id) => ({ entity_id: id })),
         find: async (_entity: unknown, where: { entityId: { $in: string[] } }) => overrides.filter((o) => where.entityId.$in.includes(o.entityId)),
       }) as never,
     categories: {

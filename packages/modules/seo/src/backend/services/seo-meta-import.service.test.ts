@@ -78,7 +78,7 @@ const row = (over: Partial<SeoMetaSheetRow> = {}): SeoMetaSheetRow => ({
 describe('which page a row names', () => {
   it('a category by its key, normalised as the key is stored: NFC, lower case', async () => {
     const { dry, calls } = world();
-    const report = await dry([row({ key: 'Łódź'.normalize('NFD') }), row({ key: 'VALVES' })]);
+    const report = await dry([row({ key: 'Ło\u0301dz\u0301' }), row({ key: 'VALVES' })]);
     expect(report.errors).toEqual([]);
     expect(report.outcomes.created).toBe(2);
     // Not deleted, whether active or not.
@@ -153,7 +153,9 @@ describe('which override a row addresses', () => {
   });
 
   it('refuses every row of one override, whether named by id or by key', async () => {
-    const report = await world().dry([row(), row({ key: 'łódź' }), row({ id: VALVES })]);
+    const report = await world().dry([row(), row({ key: 'łódź' }), row({ id: VALVES, key: 'other' })]);
+    // A refused row is not warned about as well.
+    expect(report.warnings).toEqual([]);
     expect(report.errors).toEqual([
       { index: 0, code: 'DUPLICATE_IN_FILE' },
       { index: 2, code: 'DUPLICATE_IN_FILE' },
@@ -204,13 +206,14 @@ describe('what a row does', () => {
 
   it('refuses a bad cell on its own and applies the row’s others', async () => {
     const report = await world().dry([
-      row({ cells: { title: set('x'.repeat(161)), description: set('Good'), ogImageUrl: set('javascript:alert(1)'), ogTitle: { op: 'empty' } as never } }),
+      row({ cells: { title: set('x'.repeat(161)), description: set('Good'), ogImageUrl: set('javascript:alert(1)'), ogTitle: { op: 'empty' } as never, ogDescription: set('') } }),
       row({ key: 'łódź', cells: { ogImageUrl: set('https://user:pass@img.test/a.png') } }),
     ]);
     expect(report.fieldErrors).toEqual([
       { index: 0, column: 'title', code: 'too_long' },
       { index: 0, column: 'ogImageUrl', code: 'unsafe_url' },
       { index: 0, column: 'ogTitle', code: 'not_emptyable' },
+      { index: 0, column: 'ogDescription', code: 'invalid' },
       { index: 1, column: 'ogImageUrl', code: 'unsafe_url' },
     ]);
     expect(report.outcomes).toEqual({ created: 1, updated: 0, removed: 0, unchanged: 1, refused: 0 });

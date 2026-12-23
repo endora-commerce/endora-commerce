@@ -96,7 +96,8 @@ platform's `applyUndo` (feature 213's pattern):
 **State transitions**: `revertible, none` → (undo, all restored or already in prior state)
 `reverted` / (some restored, some conflicts) `partially_reverted` / (nothing restored, all
 conflicts) stays `none` **and revertible** — nothing was changed, so the operator may resolve the
-conflicts and try again. `reverted` and `partially_reverted` are final: a second undo is refused
+conflicts and try again. *(2026-12-23, PR-3)*: "nothing restored" means nothing **written**: with
+conflicts, overrides already in their prior state do not make the undo final. `reverted` and `partially_reverted` are final: a second undo is refused
 `409 SEO_META_IMPORT_NOT_REVERTIBLE`, as in 213. Any → (purge) `revertible = false`.
 
 ## 5. `import_profiles` (existing, `import_export`) — one column

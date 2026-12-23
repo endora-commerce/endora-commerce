@@ -102,6 +102,20 @@ describe('seo_meta_override.import.revert', () => {
     expect(await f.overridesOf(id)).toMatchObject([{ title: 'Old' }]);
   });
 
+  it('stays open when the only override not in conflict was already back in its state', async () => {
+    const [back, edited] = (await f.categories(2)) as [string, string];
+    await f.override(back, { title: 'X' });
+    await f.override(edited, { title: 'P' });
+    const { importId } = await f.import([f.row(back, { title: set('Y') }), f.row(edited, { title: set('Q') })]);
+    await f.sql(`update seo_meta_overrides set title = 'X' where entity_id = ?`, [back]);
+    await f.sql(`update seo_meta_overrides set title = 'R' where entity_id = ?`, [edited]);
+    expect(await revert(importId!)).toMatchObject({ reverted: 1, conflictCount: 1, undoStatus: 'none' });
+
+    await f.sql(`update seo_meta_overrides set title = 'Q' where entity_id = ?`, [edited]);
+    expect(await revert(importId!)).toMatchObject({ reverted: 2, conflictCount: 0, undoStatus: 'reverted' });
+    expect(await f.overridesOf(edited)).toMatchObject([{ title: 'P' }]);
+  });
+
   it('reads a value an older import did not record as none', async () => {
     const [id] = (await f.categories(1)) as [string];
     await f.override(id, { title: 'Old' });

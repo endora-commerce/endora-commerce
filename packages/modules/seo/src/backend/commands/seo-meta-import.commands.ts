@@ -121,9 +121,8 @@ async function lockImports(em: EntityManager): Promise<void> {
   await em.execute(`select pg_advisory_xact_lock(hashtextextended('seo:meta-imports', 0))`);
 }
 
-/** The stored overrides at these addresses, by address, locked for the write. */
+/** Every stored override of these addresses' pages, by address, locked for the write. */
 async function lockedOverrides(em: EntityManager, addresses: readonly SeoMetaSheetAddress[]): Promise<Map<string, SeoMetaOverride>> {
-  const wanted = new Set(addresses.map(seoMetaSheetAddressKey));
   const out = new Map<string, SeoMetaOverride>();
   for (const entityType of ['category', 'cms_page'] as const) {
     const ids = [...new Set(addresses.filter((a) => a.entityType === entityType).map((a) => a.entityId))];
@@ -134,8 +133,7 @@ async function lockedOverrides(em: EntityManager, addresses: readonly SeoMetaShe
       { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: 'asc' } },
     );
     for (const row of rows) {
-      const key = seoMetaSheetAddressKey({ entityType, entityId: row.entityId, locale: row.locale! });
-      if (wanted.has(key)) out.set(key, row);
+      out.set(seoMetaSheetAddressKey({ entityType, entityId: row.entityId, locale: row.locale! }), row);
     }
   }
   return out;
@@ -146,12 +144,13 @@ async function flushOverrides(em: EntityManager): Promise<void> {
   try {
     await em.flush();
   } catch (error) {
-    if (error instanceof UniqueConstraintViolationException) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'An SEO override of one of these pages was created by someone else meanwhile. Try again.');
-    }
+    if (error instanceof UniqueConstraintViolationException) throw createdMeanwhile();
     throw error;
   }
 }
+
+const createdMeanwhile = (): HttpError =>
+  new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'An SEO override of one of these pages was created by someone else meanwhile. Try again.');
 
 function inBatches<T>(items: readonly T[]): T[][] {
   const out: T[][] = [];
@@ -187,12 +186,16 @@ export function makeImportSeoMetaOverridesCommand(input: ImportSeoMetaOverridesI
       const changes: SeoMetaRowChange[] = [];
       for (const batch of inBatches(input.writes)) {
         const stored = await lockedOverrides(em, batch);
+        const spellings = new Set([...stored.keys()].map((key) => key.toLowerCase()));
         for (const write of batch) {
           const row = stored.get(seoMetaSheetAddressKey(write)) ?? null;
           const before = row === null ? null : seoMetaOverrideAuditState(row);
           const { outcome, after } = planSeoMetaWrite(before, write);
           outcomes[outcome] += 1;
           if (outcome === 'unchanged') continue;
+          // The row was settled on no override in any spelling of its language, so one that differs
+          // in case only was saved since. A second one beside it would answer neither.
+          if (outcome === 'created' && spellings.has(seoMetaSheetAddressKey(write).toLowerCase())) throw createdMeanwhile();
           const target = row ?? blankOverride(randomUUID(), write);
           if (after === null) em.remove(target);
           else {
@@ -270,8 +273,8 @@ function sameUndoState(a: Record<string, unknown>, b: Record<string, unknown>): 
  * override the import removed and somebody created again is seen, and is a conflict; one the import
  * created and somebody removed is already back in its prior state.
  *
- * An undo that restored anything is final. One that restored nothing changed nothing, so the import
- * can be undone again once the conflicts are resolved.
+ * An undo that wrote anything, or met no conflict, is final. One that met conflicts and wrote
+ * nothing changed nothing, so the import can be undone again once the conflicts are resolved.
  */
 export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput): Command<SeoMetaImportRevertResult> {
   const { importId } = input;
@@ -308,7 +311,8 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
         }
       }
 
-      const undoStatus: SeoMetaImportUndoStatus = reverted === 0 ? 'none' : conflictCount === 0 ? 'reverted' : 'partially_reverted';
+      // `reverted` also counts overrides already in their state before the import, which wrote nothing.
+      const undoStatus: SeoMetaImportUndoStatus = conflictCount === 0 ? 'reverted' : changes.length === 0 ? 'none' : 'partially_reverted';
       if (undoStatus !== 'none') {
         await em.nativeUpdate(SeoMetaImport, { id: importId }, { undoStatus, revertible: false, revertedAt: new Date() });
       }

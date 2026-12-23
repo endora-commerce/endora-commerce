@@ -88,6 +88,8 @@ interface ResolvedRow extends SeoMetaSheetWriteAddress {
   readonly index: number;
   readonly row: SeoMetaSheetRow;
   readonly before: SeoMetaOverrideState | null;
+  /** The row's id decided, and its key names something else. */
+  readonly keyDiffers: boolean;
 }
 type SeoMetaSheetWriteAddress = Omit<SeoMetaSheetWrite, 'values'>;
 
@@ -187,10 +189,7 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
       if (row.id) {
         const page = pages.byId(entityType, row.id.toLowerCase());
         if (page === undefined) report.refuseRow(index, 'not_found');
-        else {
-          if (row.key && comparableKey(entityType, row.key) !== comparableKey(entityType, page.key)) report.warnKeyDiffers(index);
-          found.push({ index, row, entityType, page });
-        }
+        else found.push({ index, row, entityType, page });
         continue;
       }
       const matches = row.key ? pages.byKey(entityType, row.key) : [];
@@ -209,7 +208,8 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
         continue;
       }
       const locale = override?.locale ?? spelling.get(row.language.toLowerCase()) ?? row.language;
-      const resolved: ResolvedRow = { index, row, entityType, entityId: page.id, locale, before: override?.state ?? null };
+      const keyDiffers = Boolean(row.key) && comparableKey(entityType, row.key!) !== comparableKey(entityType, page.key);
+      const resolved: ResolvedRow = { index, row, entityType, entityId: page.id, locale, before: override?.state ?? null, keyDiffers };
       // Two spellings of a language nobody stored yet are one new override, not two.
       const key = seoMetaSheetAddressKey(override === undefined ? { ...resolved, locale: locale.toLowerCase() } : resolved);
       const same = byAddress.get(key);
@@ -222,6 +222,7 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
       if (same.length > 1) for (const { index } of same) report.refuseRow(index, 'DUPLICATE_IN_FILE');
       else {
         accepted.push(same[0]!);
+        if (same[0]!.keyDiffers) report.warnKeyDiffers(same[0]!.index);
         if (!spelling.has(same[0]!.locale.toLowerCase())) report.warnLanguage(same[0]!.locale);
       }
     }
