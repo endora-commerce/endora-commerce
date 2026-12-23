@@ -35,6 +35,7 @@ import {
   type SeoProductMetaOwnValue,
   type SeoProductMetaWritePort,
   type SeoProductOverrideRow,
+  type SeoSheetCellOp,
 } from './seo.js';
 import { PRODUCT_FIELD_SCOPE_SETS, type FieldScopeSpec } from './product-scope-model.js';
 
@@ -783,6 +784,7 @@ describe('the SEO metadata sheet (spec 216, seo-meta-sheet.md §2, §2a)', () =>
       { field: 'robots', column: 'robots', position: 10, nullCell: 'not_emptyable' },
       { field: 'canonical', column: 'canonical', position: 11, nullCell: 'not_emptyable' },
     ]);
+    expectTypeOf<SeoSheetCellOp['op']>().toEqualTypeOf<'set' | 'inherit'>();
     expect(SEO_META_SHEET_COLUMNS).toEqual([
       'entity_type', 'id', 'key', 'language', 'title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl', 'robots', 'canonical',
     ]);

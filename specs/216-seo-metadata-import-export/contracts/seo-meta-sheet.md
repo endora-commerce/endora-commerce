@@ -75,8 +75,8 @@ and check are `seo`'s binding of the row's `field`; the reader reads the overrid
 (`contracts/ports.md` §11.2), giving it the row's page (resolved by §4) and language, in the dry run
 and the apply alike, per batch of 1 000 rows; a stored-data check (row 11's target) looks up once per
 page type per batch. A refused cell is a field error naming its column and code; the row's other
-cells apply. The adapter refuses `NULL` from the row's `nullCell` before the port; where a row's
-`nullCell` is `empty_value`, it sends the port `{ op: 'empty' }`.
+cells apply. The adapter refuses `NULL` before the port: every row of the table is
+`not_emptyable`, and the port has no operation for an empty value.
 
 ## 3. Cells of the value columns
 

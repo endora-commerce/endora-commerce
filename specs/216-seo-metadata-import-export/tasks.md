@@ -251,7 +251,7 @@ merge into `master` alone or as the first commits of PR-1.
 
 ## Phase 7: Performance (PR-5)
 
-- [ ] T101 [P] [US4] Bench `BT/perf/seo/seo-meta-sheet.bench.ts`: 50 000 rows (categories and CMS pages, two languages) — dry run and apply each ≤ 60 s (SC-003); undo of the same import ≤ 60 s; record the size of `seo_meta_import_items` after 20 such imports and the peak heap of the apply and the undo (data-model.md §3); record the numbers in the PR. Above the bound ⇒ stop and raise the BullMQ fallback of research R-10 with the architect before continuing. *(2026-12-23, requirements from spec 220)*: items are whole states (data-model §3 size note); record the per-state size.
+- [X] T101 [P] [US4] Bench `BT/perf/seo/seo-meta-sheet.bench.ts`: 50 000 rows (categories and CMS pages, two languages) — dry run and apply each ≤ 60 s (SC-003); undo of the same import ≤ 60 s; record the size of `seo_meta_import_items` after 20 such imports and the peak heap of the apply and the undo (data-model.md §3); record the numbers in the PR. Above the bound ⇒ stop and raise the BullMQ fallback of research R-10 with the architect before continuing. *(2026-12-23, requirements from spec 220)*: items are whole states (data-model §3 size note); record the per-state size.
 - [ ] T102 [P] [US1] Bench `BT/perf/import_export/products-seo-import.bench.ts`: one file of 10 000 products × 2 languages × title + description within 10 MiB, dry run and apply ≤ 5 min each (SC-001); export of 50 000 products with `columns=seo` within the existing export's memory envelope.
 
 ## Phase 8: Documentation and upgrade note (PR-5)

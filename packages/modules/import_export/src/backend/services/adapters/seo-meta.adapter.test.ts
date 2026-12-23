@@ -207,11 +207,4 @@ describe('the column table', () => {
     expect(sent()[0]!.cells).toEqual({ later: { op: 'set', value: '=X' } });
     expect(report.fieldErrors).toEqual([{ index: 1, column: 'x-later', code: 'not_emptyable' }]);
   });
-
-  it("sends NULL to the owner where the row's nullCell says it is a value", async () => {
-    const emptyable = seoMetaAdapter(ports, { columns: [{ ...extra, nullCell: 'empty_value' }] });
-    const report = await emptyable.importRows!([{ entity_type: 'category', key: 'drills', language: 'pl-PL', 'x-later': 'NULL' }], { header: ['entity_type', 'key', 'language', 'x-later'] });
-    expect(sent()[0]!.cells).toEqual({ later: { op: 'empty' } });
-    expect(report.fieldErrors).toEqual([]);
-  });
 });

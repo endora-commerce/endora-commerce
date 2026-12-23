@@ -251,11 +251,11 @@ są sprawdzane tak samo w sprawdzeniu bez zapisu i przy zapisie:
 | `canonical_protected_path` | Ścieżka jest zarezerwowana przez system. |
 | `canonical_too_long` | Ponad 2 048 znaków. |
 | `canonical_target_self` | Strona wskazuje siebie swoim id; użyj `self`. |
-| `canonical_target_missing` | Taka strona nie istnieje. |
+| `canonical_target_missing` | Taka strona nie istnieje albo produkt jest zarchiwizowany. |
 
 Ścieżka jest zapisywana tak, jak ją podano, i nigdy nie jest zamieniana na stronę, do której prowadzi; to,
 czy strona kanoniczna obowiązuje, pokazuje edytor SEO, a nie raport. Wyeksportowana komórka, której strona
-została od tego czasu usunięta, jest przy ponownym imporcie odrzucana z kodem `canonical_target_missing`.
+została od tego czasu usunięta albo której produkt zarchiwizowano, jest przy ponownym imporcie odrzucana z kodem `canonical_target_missing`.
 Zapisana wartość zostaje; aby ją zmienić, wpisz `INHERIT` albo inną stronę.
 
 ### W panelu {#sheet-in-the-admin}
