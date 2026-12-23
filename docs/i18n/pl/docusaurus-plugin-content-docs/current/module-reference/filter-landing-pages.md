@@ -38,12 +38,15 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `filter_landing_pages:read` | View filter landing pages | `catalog:read` |
-| `filter_landing_pages:write` | Manage filter landing pages | `catalog:read` |
+| `filter_landing_pages:read` | View filter landing pages | `catalog:read`, `sales_channels:read` |
+| `filter_landing_pages:write` | Manage filter landing pages | `catalog:read`, `sales_channels:read` |
 
 ## Paleta poleceń
 
-_Brak._
+| Akcja | Otwiera | Uprawnienie |
+| --- | --- | --- |
+| `new-filter-landing-page` | `/filter-landing-pages/new` | `filter_landing_pages:write` |
+| `open-filter-landing-pages` | `/filter-landing-pages` | `filter_landing_pages:read` |
 
 ## Ustawienia
 

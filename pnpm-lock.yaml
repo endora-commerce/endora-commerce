@@ -153,6 +153,9 @@ importers:
       '@endora-commerce/mod-document-templates':
         specifier: workspace:*
         version: link:../packages/modules/document_templates
+      '@endora-commerce/mod-filter-landing-pages':
+        specifier: workspace:*
+        version: link:../packages/modules/filter_landing_pages
       '@endora-commerce/mod-forms':
         specifier: workspace:*
         version: link:../packages/modules/forms
@@ -2718,6 +2721,9 @@ importers:
 
   packages/modules/filter_landing_pages:
     devDependencies:
+      '@endora-commerce/admin-kit':
+        specifier: workspace:*
+        version: link:../../admin-kit
       '@endora-commerce/contracts':
         specifier: workspace:*
         version: link:../../contracts
@@ -2742,9 +2748,21 @@ importers:
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
+      lucide-react:
+        specifier: ^1.87.0
+        version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-router-dom:
+        specifier: ^7.18.7
+        version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
