@@ -664,9 +664,9 @@ language, such as `/` or `/en`. You can also type `/` or `/en` as a path.
 - **On the storefront**, saving drops the storefront's cached copy of the page's settings, so the
   change is on the next request once the storefront's revalidation is configured
   (`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`), and within five minutes otherwise.
-- **When a chosen page changes** — its address, whether it can be opened, its own settings, or its
-  deletion — the pages that chose it follow at once, on the same terms. Pages that name it by a typed
-  path follow within five minutes.
+- **When a chosen page changes** — its address, its status, its own settings, or its deletion — the
+  pages that chose it follow at once, on the same terms. Pages that name it by a typed path follow
+  within five minutes, and so do all of them when its publication window opens or closes.
 - **The sitemap** follows on its own schedule: see [pages kept out of search](#pages-kept-out-of-search)
   and [when it is built](#when-it-is-built).
 - **Search engines** apply a change when they next visit the page, which can take days or weeks.

@@ -581,11 +581,11 @@ wyszukiwarkom to samo co przed ich wprowadzeniem.
   źródło: *Ustawiono tutaj*, *Z kanału sprzedaży* albo *Ze wszystkich kanałów sprzedaży*. Dla
   wszystkich kanałów sprzedaży nie ma czego dziedziczyć, więc *Nie ustawiono* oznacza tam, że
   wyszukiwarki mogą pokazywać stronę i że jest ona własną stroną kanoniczną. Oba ustawienia
-  zapisuje jeden przycisk *Zapisz* razem z produktem, a dziennik zdarzeń zapisuje je w tym samym
+  zapisuje jeden przycisk *Zapisz* razem z produktem, a dziennik audytu zapisuje je w tym samym
   wpisie co pozostałe zmiany produktu.
 - **Kategoria lub strona CMS**: na ekranie SEO, w sekcji *Indeksowanie* pod meta tagami danego
   języka. Wartość dotyczy tego języka we wszystkich kanałach sprzedaży i jest zapisywana razem z
-  polami powyżej, jako jeden wpis w dzienniku zdarzeń.
+  polami powyżej, jako jeden wpis w dzienniku audytu.
 
 Pod polami lista *Gdzie obowiązuje strona kanoniczna* pokazuje każdy kanał sprzedaży i język, w
 których strona jest dostępna: czy strona kanoniczna tam obowiązuje i czy ta wersja językowa jest
@@ -605,7 +605,7 @@ robotów* i zakaz podążania za linkami dochodzą do tego, co postanowią pozos
 | Strona jest wykluczona z wyszukiwania | „Nie pokazuj mnie”, bez strony kanonicznej i bez innych wersji językowych. To wygrywa ze stroną kanoniczną. Ta wersja językowa znika z mapy witryny, a pozostałe języki strony przestają ją wskazywać |
 | Strona wskazuje stronę kanoniczną, która obowiązuje | Adres kanoniczny strony to adres wybranej strony w tym samym języku, a strona nie wskazuje innych wersji językowych. Ta wersja językowa znika z mapy witryny, a pozostałe języki strony przestają ją wskazywać |
 | Strona wskazuje stronę kanoniczną, która nie obowiązuje | Tak, jakby ustawiono *Ta strona*: własny adres i własne wersje językowe |
-| Strona ma nie przekazywać linków | „Nie podążaj za moimi linkami” dochodzi w każdym przypadku. Samo w sobie nic więcej nie zmienia: strona zostaje w wynikach, z własnym adresem i wersjami językowymi |
+| Strona ma ustawione niepodążanie za linkami | „Nie podążaj za moimi linkami” dochodzi w każdym przypadku. Samo w sobie nic więcej nie zmienia: strona zostaje w wynikach, z własnym adresem i wersjami językowymi |
 | Filtrowany lub inaczej posortowany widok kategorii | Ustawienia kategorii obowiązują w każdym widoku jej listy: widok jest wykluczony z wyszukiwania, gdy kategoria jest, i wskazuje kategorię kanoniczną, gdy ta obowiązuje. W pozostałych przypadkach widok zachowuje własne reguły, jak dotąd |
 | Strona 2 i dalsze listy kategorii | Tak samo: ustawienie kategorii decyduje dla każdego numeru strony. W pozostałych przypadkach numerowane strony zachowują własne reguły |
 
@@ -687,9 +687,10 @@ na przykład `/` albo `/en`. Można też wpisać `/` lub `/en` jako ścieżkę.
 - **W sklepie** zapis usuwa z pamięci podręcznej sklepu kopię ustawień strony, więc zmiana jest
   widoczna przy następnym żądaniu, gdy odświeżanie sklepu jest skonfigurowane (`STOREFRONT_BASE_URL`,
   `REVALIDATE_SECRET`), a w przeciwnym razie w ciągu pięciu minut.
-- **Gdy zmieni się wybrana strona** — jej adres, dostępność, jej własne ustawienia albo zostanie
+- **Gdy zmieni się wybrana strona** — jej adres, status lub jej własne ustawienia albo zostanie
   usunięta — strony, które ją wybrały, nadążają od razu, na tych samych warunkach. Strony, które
-  wskazują ją wpisaną ścieżką, nadążają w ciągu pięciu minut.
+  wskazują ją wpisaną ścieżką, nadążają w ciągu pięciu minut, tak jak wszystkie, gdy zaczyna się lub
+  kończy jej okres publikacji.
 - **Mapa witryny** nadąża według własnego harmonogramu: zob.
   [strony wyłączone z wyszukiwarek](#strony-wyłączone-z-wyszukiwarek) i
   [kiedy mapa powstaje](#kiedy-mapa-powstaje).
