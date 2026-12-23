@@ -12,4 +12,4 @@
 
 The limit of 60 author writes an hour is now explicitly one limiter for the three write routes; it counts as before.
 
-**Upgrade note.** The migration creates one empty table, `product_review_requests`. The e-mail's links need the storefront's address, `sales_channels.storefront_url` or `STOREFRONT_BASE_URL`; without one the requests wait. A storefront of your own shows no box until you copy the field and its call after the placement.
+**Upgrade note.** The migration creates one empty table, `product_review_requests`. The e-mail's links need the storefront's address, `sales_channels.storefront_url` or `STOREFRONT_BASE_URL`; without one the requests wait, as they do while the e-mail is deactivated. A storefront of your own shows no box until you copy the field and its call after the placement.

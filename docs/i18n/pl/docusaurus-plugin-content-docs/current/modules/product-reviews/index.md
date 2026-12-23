@@ -424,8 +424,9 @@ Sprawdzenie odbywa się co 15 minut i tuż przed wysłaniem ocenia wszystko jesz
 
 Zamówienie dostaje najwyżej jeden e-mail. Wymienia on do 20 produktów z zamówienia, których klient jeszcze nie
 ocenił, każdy z linkiem do jego opinii, w preferowanym języku klienta, jeśli kanał go ma. Temat i treść
-zmienisz na ekranie **Maile transakcyjne** (*Prośba o opinię*). Zostaw w niej link do wycofania zgody. Jeśli
-dezaktywujesz szablon, prośby są zamykane bez wysłania e-maila.
+zmienisz na ekranie **Maile transakcyjne** (*Prośba o opinię*). Zostaw w niej link do wycofania zgody. Dopóki
+szablon jest dezaktywowany, prośby czekają, a dziennik serwera o tym informuje. Gdy znów go aktywujesz,
+zostaną wysłane te, które są spóźnione o nie więcej niż 14 dni.
 
 :::note
 

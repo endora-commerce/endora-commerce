@@ -290,6 +290,26 @@ describe('product_reviews — review requests', () => {
     expect(mailer.sent.map((email) => email.messageId).sort()).toEqual([...ids].sort());
   });
 
+  it('while the e-mail is switched off a request waits, and is never recorded as sent', async () => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    const id = await due(who, await purchase(who));
+    const setActive = (active: boolean) =>
+      readRows(h, `update "transactional_emails" set "active" = ? where "code" = 'product_review_request' returning "id"`, [active]);
+    expect(await setActive(false)).toHaveLength(1);
+    try {
+      await sweep();
+      expect(await outcome(id)).toEqual(['scheduled', null]);
+      expect(mailer.sent).toEqual([]);
+    } finally {
+      await setActive(true);
+    }
+    await sweep();
+    expect(await outcome(id)).toEqual(['sent', null]);
+    expect(mailer.sent).toHaveLength(1);
+  });
+
   it('a failed send leaves the request for the next sweep and does not stop the others', async () => {
     await switchOn();
     const who = await customer();

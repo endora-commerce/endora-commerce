@@ -23,6 +23,7 @@ import {
   type ReturnRefundReadPort,
   type SettingWriteValidatorRegistryPort,
   type TemplateEmailPort,
+  type TransactionalEmailStatePort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
@@ -99,6 +100,7 @@ interface ProductReviewsPorts {
   readonly settings: SettingsReadPort;
   readonly salesChannels: SalesChannelResolutionPort;
   readonly templateEmail: TemplateEmailPort;
+  readonly emailState: TransactionalEmailStatePort;
   /** `degrades-without`: resolved only after `effectiveState.isPresent('returns')` answered yes. */
   readonly returns: ReturnRefundReadPort;
   /** `degrades-without`: resolved only after `effectiveState.isPresent('admin_notifications')` answered yes. */
@@ -163,6 +165,7 @@ export function registerModule(ctx: ModuleContext): void {
           settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
           templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+          emailState: lazyPort<TransactionalEmailStatePort>(ctx, 'transactionalEmailStatePort'),
           returns: lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort'),
           adminNotifications: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
         }),
@@ -455,6 +458,7 @@ export function registerModule(ctx: ModuleContext): void {
             availability: () => productReviewsPorts.productAvailability,
             urlKeys: () => productReviewsPorts.productUrlKeys,
             templateEmail: () => productReviewsPorts.templateEmail,
+            emailState: () => productReviewsPorts.emailState,
             log: ctx.log,
           }),
       )

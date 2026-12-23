@@ -12,6 +12,7 @@ import {
   type OrderRecord,
   type ProductReviewRequestSkipReason,
   type TemplateEmailPort,
+  type TransactionalEmailStatePort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { rethrowIfModuleDisabled, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -54,6 +55,8 @@ export interface ReviewRequestServiceDeps {
   readonly availability: () => Pick<CatalogProductAvailabilityPort, 'filterAvailable' | 'effectiveTexts'>;
   readonly urlKeys: () => Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   readonly templateEmail: () => TemplateEmailPort;
+  /** Whether the operator has the e-mail switched on: `trySend` answers `true` for one that is off. */
+  readonly emailState: () => TransactionalEmailStatePort;
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
 
@@ -93,7 +96,7 @@ export class ReviewRequestService {
     if (report.postponed > 0) {
       this.deps.log.warn(
         { postponed: report.postponed },
-        'product_reviews: review requests wait for a storefront address (sales_channels.storefront_url or STOREFRONT_BASE_URL)',
+        'product_reviews: review requests wait: no storefront address is set (sales_channels.storefront_url or STOREFRONT_BASE_URL), or the e-mail product_review_request is deactivated',
       );
     }
     return report;
@@ -133,6 +136,7 @@ export class ReviewRequestService {
 
     const address = await this.deps.storefrontAddress(salesChannelId);
     if (address === null) return { status: 'postponed' };
+    if (!(await this.deps.emailState().isActive(REVIEW_REQUEST_EMAIL_CODE))) return { status: 'postponed' };
     const link = await consents.withdrawalToken(customerAccountId, PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE);
     // Withdrawn since the question above.
     if (link === null) return skipped('no_consent');

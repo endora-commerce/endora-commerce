@@ -420,7 +420,8 @@ every 15 minutes and looks at everything again just before sending. Nothing is s
 An order gets at most one e-mail. It lists up to 20 products of the order the customer has not
 reviewed, each with a link to its reviews, in the customer's preferred language if the channel has it. Change its
 subject and content on the **Transactional emails** screen (*Review request*). Keep the withdrawal link in
-it. If you deactivate the template, the requests are closed without an e-mail.
+it. While you have the template deactivated, the requests wait and the log says so. Once you activate it
+again, those not more than 14 days overdue are sent.
 
 :::note
 

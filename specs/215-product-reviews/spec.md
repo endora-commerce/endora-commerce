@@ -815,7 +815,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-061**: A due request MUST be sent once, through an operator-editable e-mail template in
   English and Polish, in the customer's preferred language on the order's channel, only if the
   customer's consent is still active; it lists only products available on that channel and not yet
-  reviewed by the customer; with none, nothing is sent.
+  reviewed by the customer; with none, nothing is sent. While the operator has the e-mail switched
+  off, or the channel has no storefront address, a due request waits and is not recorded as sent.
 - **FR-062**: Each e-mail MUST carry a consent withdrawal link that withdraws the consent without
   signing in; the account area MUST offer the same toggle while the module is on, and the account
   area's consent list (the register's) at all times. A withdrawal stops every request not yet sent.
