@@ -42,9 +42,12 @@ function OriginProbe({ originType, originId }: { originType: string; originId: s
   return <p>{`origin ${originType} ${originId}`}</p>;
 }
 
+/** The probe's chunk factory: called only once the zone is mounted with the contribution in it. */
+const loadProbe = vi.fn(() => Promise.resolve({ default: OriginProbe }));
+
 const PROBE: AdminContributions = {
   zones: [
-    zoneComponent('quote_request.create.origin', () => Promise.resolve({ default: OriginProbe }), {
+    zoneComponent('quote_request.create.origin', loadProbe, {
       weight: 100,
       requiredPermission: 'probe:read',
     }),
@@ -54,6 +57,7 @@ const PROBE: AdminContributions = {
 beforeEach(() => {
   cleanup();
   getSpy.mockReset();
+  loadProbe.mockClear();
   getSpy.mockImplementation((path: string) => organizationSalesChannelsAnswer(path) ?? Promise.resolve({ data: [] }));
 });
 
@@ -77,17 +81,21 @@ describe('RfqCreatePage — the quote_request.create.origin zone', () => {
   it('hands the origin it was opened with to the contributions, as it was given', async () => {
     renderPage(`?originType=projects_project&originId=${ORIGIN_ID}`);
     expect(await screen.findByText(`origin projects_project ${ORIGIN_ID}`)).toBeTruthy();
+    expect(loadProbe).toHaveBeenCalled();
   });
 
   it('mounts nothing when it was opened from no record', async () => {
     renderPage('');
     await screen.findByText('rfqCreate.title');
     expect(screen.queryByText(/^origin /)).toBeNull();
+    // Not a chunk still in flight: the zone was never mounted, so nothing asked for it.
+    expect(loadProbe).not.toHaveBeenCalled();
   });
 
   it('mounts nothing for an origin it would not send either', async () => {
     renderPage('?originType=projects_project&originId=not-a-uuid');
     await screen.findByText('rfqCreate.title');
     expect(screen.queryByText(/^origin /)).toBeNull();
+    expect(loadProbe).not.toHaveBeenCalled();
   });
 });

@@ -604,14 +604,15 @@ export const AdminZoneNameSchema = z.enum([
    */
   'quote_request.detail.tabs',
   /**
-   * The record a quote request being created will be linked to — the one that
+   * The record a quote request being created comes from — the one that
    * opened its create screen — named on that screen.
    *
    * Mounted **once**, at the top of the create screen, and only while the
-   * screen was opened from another record (`?originType=&originId=`, feature
-   * 143 US10). `quote_requests` hands the origin on unread, as it does on the
-   * create request, so the module that owns the origin type is the one that
-   * can name the record: `projects` answers `projects_project`. A contribution
+   * screen was opened from another record (`?originType=&originId=`,
+   * `specs/143-crm-sales-opportunities/` US10). `quote_requests` hands the
+   * origin on unread, as it does on the create request, so the module that
+   * owns the origin type is the one that can name the record, and say whether
+   * a link follows: `projects` answers `projects_project`. A contribution
    * renders nothing for an origin type that is not its own, and nothing when
    * it cannot read the record. Props: {@link QuoteRequestCreateOriginZoneProps}.
    * `quote_requests` names no contributor and gains no edge.

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { PROJECT_ID, detail, en, renderProjects } from './projects-fixtures';
 
@@ -60,44 +60,55 @@ beforeEach(() => {
   );
 });
 
-describe('projects names the Project a new quote request will be linked to', () => {
-  it('declares one contribution, on projects:read, behind a dynamic import', () => {
-    const found = (projects.contributions.zones ?? []).filter((entry) => entry.zone === 'quote_request.create.origin');
-    expect(found).toHaveLength(1);
-    expect(found[0]?.requiredPermission).toBe('projects:read');
-    expect(typeof found[0]?.component).toBe('function');
-  });
+const { QuoteRequestCreateOrigin } = await import(
+  '../../../../packages/modules/projects/src/admin/zones/QuoteRequestCreateOrigin'
+);
 
-  it('says the Project by its number and title', async () => {
+const SAID = en('createOrigin.quoteRequest', { number: 'PRJ-000042', title: 'Warehouse fit-out' });
+
+/** The component itself, without the zone's lazy chunk: an empty render then means it rendered nothing. */
+function renderDirect(originType: string): HTMLElement {
+  cleanup();
+  const { container } = renderProjects(<QuoteRequestCreateOrigin originType={originType} originId={PROJECT_ID} />, {
+    permissions: ['projects:read'],
+    present: ['projects'],
+  });
+  return container;
+}
+
+describe('projects names the Project a new quote request comes from', () => {
+  it('says the Project by its number and title, through the zone', async () => {
     renderOrigin('projects_project');
-    expect(
-      await screen.findByText(en('createOrigin.quoteRequest', { number: 'PRJ-000042', title: 'Warehouse fit-out' })),
-    ).toBeTruthy();
+    expect(await screen.findByText(SAID)).toBeTruthy();
     expect(getSpy).toHaveBeenCalledWith(`/api/v1/admin/projects/${PROJECT_ID}`);
   });
 
   it('says nothing, and reads nothing, for an origin that is not a Project', async () => {
-    const container = renderOrigin('crm_opportunity');
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const container = renderDirect('crm_opportunity');
+    await act(async () => {});
     expect(getSpy).not.toHaveBeenCalled();
     expect(container.textContent).toBe('');
   });
 
-  it.each([403, 404])('says nothing when the Project cannot be read (%i)', async (status) => {
+  it.each([403, 404, 500])('says nothing when the Project cannot be read (%i)', async (status) => {
     answer = () => Promise.reject(new ApiError(status, { error: { code: 'PROJECT_NOT_FOUND', message: 'Project not found.' } }));
-    const container = renderOrigin('projects_project');
-    await waitFor(() => expect(getSpy).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const container = renderDirect('projects_project');
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {});
     expect(container.textContent).toBe('');
   });
 
-  it('is not there for a reader without projects:read, nor while projects is off', async () => {
-    const withoutCode = renderOrigin('projects_project', { permissions: [] });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(withoutCode.textContent).toBe('');
-    const off = renderOrigin('projects_project', { present: [] });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(off.textContent).toBe('');
+  it.each([
+    ['a reader without projects:read', { permissions: [] as string[] }],
+    ['projects switched off', { present: [] as string[] }],
+  ])('is not there for %s', async (_case, options) => {
+    // The chunk is loaded first, so an empty zone below is the filter, not a chunk in flight.
+    renderOrigin('projects_project');
+    expect(await screen.findByText(SAID)).toBeTruthy();
+    getSpy.mockClear();
+    const container = renderOrigin('projects_project', options);
+    await act(async () => {});
+    expect(container.textContent).toBe('');
     expect(getSpy).not.toHaveBeenCalled();
   });
 });

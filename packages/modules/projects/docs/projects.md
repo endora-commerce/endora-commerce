@@ -163,9 +163,10 @@ stage's deadline. A record in no project, or in a project you may not see,
 shows no panel at all.
 
 **On the create screen of a quote request opened from a project** (*New quote
-request* on the project's **Linked records** tab) a line above the form says
-which project the new request will be linked to: its number and its title. The
-line is not shown when you may not see the project; the link is made either way.
+request* on the project's **Linked records** tab) a line above the form names
+the project by its number and title, and says the request is linked to it when
+its branch is one of the project's organizations (*When the link is made*
+below). The line is not shown when the project cannot be read.
 
 **On an Organization's screen** a **Projects** section on the **Sales** tab lists the projects of that
 Organization you may see, newest first — the ten newest, saying how many there
@@ -525,7 +526,7 @@ opens the Quote Requests module's create screen with:
   with several, you pick the branch on the form;
 - the way back to this project's **Linked records** tab.
 
-The create screen itself is unchanged. Once the quote request is saved you are
+Above the form the create screen names this project. Once the quote request is saved you are
 back on the project, and the group says it is being linked, then that the quote
 request — by its number — was created and linked to this project; or that it was
 created but is not linked to this project, perhaps because it belongs to an

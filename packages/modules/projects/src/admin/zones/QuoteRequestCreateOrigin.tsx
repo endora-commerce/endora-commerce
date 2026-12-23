@@ -13,9 +13,12 @@ type State = { phase: 'none' } | { phase: 'ready'; number: string; title: string
  * request being created from it will be linked to, by number and title, so the
  * representative sees it before saving (`newQuoteRequestHref` opened the screen).
  *
+ * The link itself is made after the create, by this module's subscriber, and
+ * only when the request's branch is one of the Project's Organizations — so the
+ * line says that condition rather than promising the link.
+ *
  * An origin of another type is not this module's and reads nothing. A Project
- * that cannot be read — refused, gone, or a failure — is not said: the link is
- * made by this module's subscriber whatever the screen shows, so a line that
+ * that cannot be read — refused, gone, or a failure — is not said: a line that
  * cannot name the Project adds nothing the representative can act on.
  */
 export function QuoteRequestCreateOrigin({ originType, originId }: AdminZoneProps<'quote_request.create.origin'>): ReactNode {
