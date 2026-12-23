@@ -38,7 +38,7 @@ import { ReviewOrganizationMergeParticipant, type ReviewMergeParticipantDeps } f
 import { registerAdminReviewRoutes } from './routes.admin.js';
 import { registerCustomerReviewRoutes } from './routes.customer.js';
 import { registerPublicReviewRoutes } from './routes.public.js';
-import { AdminReviewService } from './services/admin-review.service.js';
+import { AdminReviewService, type AdminPermissionCheck } from './services/admin-review.service.js';
 import { AuthorReviewService } from './services/author-review.service.js';
 import { createPendingNotifier, type PendingNotifier } from './services/pending-notifier.js';
 import { PublicReviewReadService } from './services/public-review-read.service.js';
@@ -73,6 +73,7 @@ import {
 /** The foreign ports, resolved per call and never captured. Every owner is non-deactivatable. */
 interface ProductReviewsPorts {
   readonly customerAccounts: CustomerAccountReadPort;
+  readonly permissions: AdminPermissionCheck;
   readonly products: CatalogProductReadPort;
   readonly productAvailability: CatalogProductAvailabilityPort;
   readonly orders: OrderReadPort;
@@ -131,6 +132,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         (): ProductReviewsPorts => ({
           customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          permissions: lazyPort<AdminPermissionCheck>(ctx, 'permissionService'),
           products: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
           productAvailability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
@@ -289,6 +291,7 @@ export function registerModule(ctx: ModuleContext): void {
             availability: () => productReviewsPorts.productAvailability,
             customerAccounts: () => productReviewsPorts.customerAccounts,
             orders: () => productReviewsPorts.orders,
+            permissions: () => productReviewsPorts.permissions,
             revalidation: productReviewsRevalidation,
           }),
       )
