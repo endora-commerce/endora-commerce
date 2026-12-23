@@ -14,6 +14,7 @@ import {
   type FilterLandingPageCommandPort,
   type FilterLandingPageReadPort,
   type PermissionReadPort,
+  type SeoSitemapSourceRegistry,
   type UrlAddressSourceRegistryPort,
   type UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
@@ -52,8 +53,16 @@ import {
   landingPagesOfCategories,
 } from './services/landing-page-store.js';
 import { configuredStorefrontOrigin } from './services/storefront-origin.js';
+import { createLandingSitemapSource, reportLandingChange, type LandingSitemapSource } from './services/sitemap-source.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
-import { CategoryChangeBatch, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS, LANDING_CATEGORY_CHANGES_COLLECTED_EVENT } from './subscribers.js';
+import {
+  CategoryChangeBatch,
+  CHANNEL_CATEGORIES_EVENTS,
+  ChannelCategoriesBatch,
+  createLandingChangedHandler,
+  FILTER_LANDING_PAGES_CATEGORY_EVENTS,
+  LANDING_CATEGORY_CHANGES_COLLECTED_EVENT,
+} from './subscribers.js';
 
 /**
  * `filter_landing_pages` — composition root (`specs/218-filter-landing-pages/`).
@@ -80,6 +89,8 @@ export interface FilterLandingPagesCradle {
   readonly filterLandingPageImportService: LandingPageImportService;
   readonly filterLandingPageIndex: LandingPageIndex;
   readonly filterLandingPagesRevalidator: StorefrontRevalidator;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly filterLandingPagesSitemapSource: LandingSitemapSource;
 }
 
 /** What an administrator needs for the import to look up a category or an attribute the file names. */
@@ -215,6 +226,18 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
+    /** The `landing` source of every channel's sitemap (`services/sitemap-source.ts`). */
+    filterLandingPagesSitemapSource: ctx
+      .asFunction(({ emFactory, filterLandingPageIndex }: FilterLandingPagesCradle) =>
+        createLandingSitemapSource({
+          activePages: createLandingPageReadStore(emFactory).activePages,
+          attributes: () => catalog.attributes(),
+          reachablePaths: (ids, channelId) => catalog.reachablePaths(ids, channelId),
+          nonEmpty: (channelId, page, languageCode) => filterLandingPageIndex.nonEmpty(channelId, page, languageCode),
+        }),
+      )
+      .singleton(),
+
     /**
      * Drops the storefront's tagged landing reads (`FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS`)
      * after every change. A no-op unless `STOREFRONT_BASE_URL` and `REVALIDATE_SECRET` are set.
@@ -264,12 +287,12 @@ export function registerModule(ctx: ModuleContext): void {
    * timer. One signal per event, not one per batch: a signal lost to a switch-off then never leaves a
    * batch waiting for a signal nobody sends.
    */
+  const signalCollected = () =>
+    ctx.cradle<FilterLandingPagesCradle>().eventBus.emit(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
   const categoryChanges = new CategoryChangeBatch();
   for (const eventName of FILTER_LANDING_PAGES_CATEGORY_EVENTS) {
     ctx.subscribe(eventName, (payload) => {
-      if (!categoryChanges.collect(eventName, payload)) return;
-      const { eventBus } = ctx.cradle<FilterLandingPagesCradle>();
-      eventBus.emit(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+      if (categoryChanges.collect(eventName, payload)) signalCollected();
     });
   }
   ctx.subscribe(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, () =>
@@ -293,6 +316,39 @@ export function registerModule(ctx: ModuleContext): void {
     const { assetReferenceRegistry, emFactory } = ctx.cradle<FilterLandingPagesCradle>();
     registerLandingPageAssetReferences(assetReferenceRegistry, emFactory);
   });
+
+  /**
+   * `specs/217-sitemap-index/` — the `landing` source of every channel's sitemap. A **contribution**
+   * hook: it pushes an inert source and carries no presence probe; the registry enumerates only
+   * sources whose contributor is present, and fails a build whose present contributor has none.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesSitemapSource);
+  });
+
+  /**
+   * What changes those pages, reported to the sitemap. Beside the index's own subscriber above, and
+   * after it, so this process renders with the emptiness records already dropped.
+   */
+  ctx.subscribe(FILTER_LANDING_PAGES_CHANGED_EVENT, (payload) => reportLandingChange(ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesSitemapSource, payload));
+
+  /** Which categories a channel shows may have changed: every landing page there with it, once per commit. */
+  const channelCategories = new ChannelCategoriesBatch();
+  for (const eventName of CHANNEL_CATEGORIES_EVENTS) {
+    ctx.subscribe(eventName, (payload) => {
+      if (channelCategories.collect(eventName, payload)) signalCollected();
+    });
+  }
+  ctx.subscribe(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, () =>
+    enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
+      const { filterLandingPageIndex, filterLandingPagesRevalidator, filterLandingPagesSitemapSource } = ctx.cradle<FilterLandingPagesCradle>();
+      return channelCategories.announce({
+        index: filterLandingPageIndex,
+        revalidate: (tags) => filterLandingPagesRevalidator.revalidate(tags),
+        reportSitemap: (change) => filterLandingPagesSitemapSource.notify(change),
+      });
+    }),
+  );
 
   /** Whether an administrator may read landing pages; the system (`null`) may. Resolved per call. */
   const mayReadLandingPages = async (viewer: AdminViewerContext): Promise<boolean> =>

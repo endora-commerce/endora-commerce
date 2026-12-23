@@ -46,6 +46,7 @@ import {
   type ProductBrowserRules,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { createPricePrefillQueue, type PricePrefillQueue } from '../lib/price-prefill-queue';
 import { SectionSummary, sectionTotals, useQuoteLineGroupLabels, useSectionSummaryText } from '../line-groups.js';
 import { quoteNet } from '../quote-totals.js';
@@ -241,6 +242,11 @@ export function RfqCreatePage(): ReactNode {
   const [searchParams] = useSearchParams();
   // Read once: what the page was opened with does not change under the form.
   const [openedWith] = useState(() => readOpenedWith(searchParams));
+  /** The origin handed on to `quote_request.create.origin`, where the module that owns it names the record. */
+  const originZoneProps = useMemo(
+    () => (openedWith.origin ? { originType: openedWith.origin.type, originId: openedWith.origin.id } : null),
+    [openedWith.origin],
+  );
 
   // `specs/199-quote-request-parties/` T044 (FR-001, FR-003, FR-004) — the branch first, found by
   // name or tax ID with its head office (branch search); then its contact and its payer, read
@@ -906,6 +912,12 @@ export function RfqCreatePage(): ReactNode {
             : { label: t('rfq.list.title'), to: '/quote-requests' }
         }
       />
+
+      {originZoneProps ? (
+        <div className="mb-4 empty:hidden">
+          <AdminZone name="quote_request.create.origin" props={originZoneProps} chrome="card" />
+        </div>
+      ) : null}
 
       <Card className="mb-4">
         <CardHeader>

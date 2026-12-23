@@ -2,8 +2,9 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CanonicalLandingFilter } from '@endora-commerce/contracts';
 import { FilterLandingPageLanguage } from '../entities/filter-landing-page-language.entity.js';
 import type { LandingAddressPage, LandingAddressStore } from './address-source.js';
-import type { LandingIndexSource, StoredLandingVersion } from './landing-page-index.js';
+import type { LandingIndexSource, StoredLandingPage, StoredLandingVersion } from './landing-page-index.js';
 import type { LandingPageHolder, LandingPageStore } from './landing-page-writer.js';
+import type { LandingSitemapReads } from './sitemap-source.js';
 
 /**
  * The writer's persisted checks over the module's own tables (`specs/218-filter-landing-pages/`
@@ -61,43 +62,53 @@ export function createLandingPageStore(emFactory: () => EntityManager): LandingP
 
 /**
  * The index's reads over the module's own tables (`landing-page-index.ts`): a channel's pages with
- * their versions, without the Page Builder documents, and one version's documents on a resolve hit.
+ * their versions, without the Page Builder documents, and one version's documents on a resolve hit —
+ * and the sitemap source's page of active ones, in id order (`sitemap-source.ts`).
  */
-export function createLandingPageReadStore(emFactory: () => EntityManager): Pick<LandingIndexSource, 'pages' | 'content'> {
+export function createLandingPageReadStore(emFactory: () => EntityManager): Pick<LandingIndexSource, 'pages' | 'content'> & Pick<LandingSitemapReads, 'activePages'> {
   const execute = <T>(sql: string, params: unknown[]): Promise<T[]> => emFactory().getConnection().execute<T[]>(sql, params);
 
+  const read = async (channelId: string, where: string, params: unknown[]): Promise<StoredLandingPage[]> => {
+    const rows = await execute<{
+      id: string;
+      category_id: string;
+      filters: CanonicalLandingFilter[] | string;
+      filter_signature: string;
+      is_active: boolean;
+      position: number;
+      versions: StoredLandingVersion[] | string;
+    }>(
+      `select p."id", p."category_id", p."filters", p."filter_signature", p."is_active", p."position",
+              coalesce((select json_agg(json_build_object('id', l."id", 'languageCode', l."language_code", 'slug', l."slug",
+                                                          'title', l."title", 'metaDescription', l."meta_description", 'heading', l."heading",
+                                                          'contentChangedAt', l."content_changed_at")
+                                        order by l."language_code")
+                          from "filter_landing_page_languages" l where l."filter_landing_page_id" = p."id"), '[]'::json) as "versions"
+         from "filter_landing_pages" p
+        where p."sales_channel_id" = ? ${where}`,
+      [channelId, ...params],
+    );
+    const json = <T>(value: T | string): T => (typeof value === 'string' ? (JSON.parse(value) as T) : value);
+    return rows.map((row) => ({
+      id: row.id,
+      categoryId: row.category_id,
+      filters: json(row.filters),
+      signature: row.filter_signature,
+      isActive: row.is_active,
+      position: row.position,
+      versions: json(row.versions),
+    }));
+  };
+
   return {
-    async pages(channelId) {
-      const rows = await execute<{
-        id: string;
-        category_id: string;
-        filters: CanonicalLandingFilter[] | string;
-        filter_signature: string;
-        is_active: boolean;
-        position: number;
-        versions: StoredLandingVersion[] | string;
-      }>(
-        `select p."id", p."category_id", p."filters", p."filter_signature", p."is_active", p."position",
-                coalesce((select json_agg(json_build_object('id', l."id", 'languageCode', l."language_code", 'slug', l."slug",
-                                                            'title', l."title", 'metaDescription', l."meta_description", 'heading', l."heading")
-                                          order by l."language_code")
-                            from "filter_landing_page_languages" l where l."filter_landing_page_id" = p."id"), '[]'::json) as "versions"
-           from "filter_landing_pages" p
-          where p."sales_channel_id" = ?
-          order by p."id"`,
-        [channelId],
-      );
-      const json = <T>(value: T | string): T => (typeof value === 'string' ? (JSON.parse(value) as T) : value);
-      return rows.map((row) => ({
-        id: row.id,
-        categoryId: row.category_id,
-        filters: json(row.filters),
-        signature: row.filter_signature,
-        isActive: row.is_active,
-        position: row.position,
-        versions: json(row.versions),
-      }));
-    },
+    pages: (channelId) => read(channelId, 'order by p."id"', []),
+
+    activePages: (channelId, { after, before }, limit) =>
+      read(
+        channelId,
+        'and p."is_active" and (?::uuid is null or p."id" > ?::uuid) and (?::uuid is null or p."id" < ?::uuid) order by p."id" limit ?',
+        [after, after, before, before, limit],
+      ),
 
     async content(versionId) {
       // The documents are lazy columns: this is the one read that asks for them.

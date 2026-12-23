@@ -62,7 +62,7 @@ dziennika audytu, który zawiera rozmiar i skrót treści, a nie samą treść.
 | Wyświetlana | Adres działa w każdej z wersji językowych strony, której język oferuje kanał sprzedaży. |
 | Nieaktywna | Strona jest wyłączona. |
 | Wymaga uwagi | Filtra nie można już użyć: atrybut został usunięty, zmienił typ albo nie jest filtrowalny, albo wartość nie jest już oferowana. |
-| Kategoria niedostępna | Kategoria jest usunięta, wyłączona albo nieosiągalna w tym kanale sprzedaży. |
+| Kategoria niedostępna | Kategoria albo jej kategoria nadrzędna jest usunięta lub wyłączona, albo kanał sprzedaży ma przypisane kategorie, a tej lub jej nadrzędnej wśród nich nie ma. Lista podaje powód. |
 | Kanał niedostępny | Kanał sprzedaży jest usunięty albo wyłączony. |
 
 W każdym stanie poza *Wyświetlana* adres odpowiada „nie znaleziono”. Nic nie jest usuwane, a strona wraca, gdy
@@ -141,6 +141,19 @@ Zakres cen obok filtrów nigdy nie prowadzi na stronę filtrów.
 - Jej wersje językowe dla wyszukiwarek obejmują te, które można otworzyć i które zawierają produkty.
 - **Strona bez żadnego produktu** nadal się otwiera, z treścią i pustą listą, ale prosi o
   nieindeksowanie i nie podaje adresu kanonicznego ani wersji językowych.
+
+## Mapa witryny {#sitemap}
+
+Mapa witryny kanału sprzedaży podaje jego strony filtrów w osobnych plikach:
+`sitemap-landing-1.xml` i kolejnych. Zawiera każdą wersję, którą można otworzyć i która ma co najmniej
+jeden produkt, z czasem ostatniej zmiany strony. W kanale z przypisanymi kategoriami są w niej więc
+tylko strony kategorii przypisanych razem ze wszystkimi kategoriami nadrzędnymi.
+
+Zmiana strony filtrów, jej kategorii albo kategorii przypisanych do kanału trafia do mapy sama, krótko
+po zapisaniu. Zmiana produktów albo atrybutów, przez którą strona staje się pusta, przestaje być pusta
+albo jest niedostępna, jest uwzględniana w ciągu sześciu godzin.
+
+Na karcie **Mapa witryny** ekranu SEO te pliki mają typ `landing`.
 
 ## Numery stron {#pages}
 

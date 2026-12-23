@@ -35,6 +35,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `seo` | no | contributes-to `seoSitemapSourceRegistry` |
 | `url_redirects` | no | contributes-to `urlAddressSourceRegistry` |
 | `url_redirects` | no | degrades-without `urlRedirectRuleReadPort` — No warning is given when a landing page address is a URL redirect rule source. |
 

@@ -99,7 +99,7 @@ release of a source answering nothing before the registration is dropped.
 | --- | --- |
 | `contributorModuleId` | `'filter_landing_pages'` — while it is not effectively present the registry withholds the type |
 | `type` | `'landing'` |
-| `list(channel, { after, before }, limit)` | keyset over page ids of `channel.id` (key = id text, `after < key < before`), active, filters valid; per page the entries of every servable version whose language is in `channel.languages` and whose category `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers there and whose emptiness record (research R-20) says it lists a product; `path` (prefixed), `logicalPath` (unprefixed), `lastModified: contentChangedAt`, no `images`; `xDefaultPath` = the `channel.defaultLanguage` entry's path or `null`; `next` = the last key when more remain. No crawler policy (217 §2a applies it) |
+| `list(channel, { after, before }, limit)` | keyset over page ids of `channel.id` (key = id text, `after < key < before`), active, filters valid; per page the entries of every servable version whose language is in `channel.languages` and whose category `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id)` answers there and whose emptiness record (research R-20) says it lists a product; `path` (prefixed), `logicalPath` (unprefixed), `lastModified: contentChangedAt`, no `images`; `xDefaultPath` = the `channel.defaultLanguage` entry's path or `null`; `next` = the last key when more remain. No crawler policy (217 §2a applies it) |
 | `connect(notify)` | the relay's `connect` |
 
 Change reporting (this module's `ctx.subscribe`, after commit, presence-gated):
@@ -107,7 +107,14 @@ Change reporting (this module's `ctx.subscribe`, after commit, presence-gated):
 | Event | `notify(...)` |
 | --- | --- |
 | `filter_landing_pages.changed.v1` | `{ salesChannelIds, entityIds: landingPageIds }` |
-| `sales_channels.membership_changed`, `entityType: 'category'` | `{ salesChannelIds: [channelId], entityIds: <landing ids of (channelId, entityId)> }`; nothing when none |
+| `sales_channels.membership_changed`, `entityType: 'category'` | `{ salesChannelIds: [channelId], entityIds: null }` |
+| `category.deleted.v1` | `{ salesChannelIds: null, entityIds: null }` |
+
+The last two are channel-wide because issue #2680's rule is: the first category assigned to a channel,
+or the last one removed or deleted, changes every other category there. The channels are collected and
+handled once per commit, on the module's own collected signal (§1). The same handler drops the
+landing index of those channels and revalidates the storefront's `filter-landing-pages` tag, as the
+addresses themselves appear and disappear. Emptiness records stay: no product changed.
 
 Not reported, by design: channel languages / URL / robots and this module's activation (`seo`'s own
 channel-wide triggers; the activation set is derived from the registry), attribute-definition changes
@@ -166,15 +173,15 @@ Added to other modules:
 ```ts
 /**
  * Feature 218 — for each **reachable** category among the ids (live, active, every ancestor active),
- * its effective logical path (`/c/<key>`) per language of the channel; with `memberOnly`, only
- * categories that are members of the channel (spec 217 ruling OQ-6). Unreachable ids are absent.
+ * that the channel shows (issue #2680: on a channel with category assignments, the category and every
+ * ancestor are assigned; with none, every category), its effective logical path (`/c/<key>`) per
+ * language of the channel. Other ids are absent. There is no option to ask regardless of the channel.
  * A thin wrapper over spec 214's `categoryStorefrontPaths`
  * (`packages/modules/catalog/src/backend/services/category-storefront-paths.ts`).
  */
 reachableStorefrontPaths(
   categoryIds: readonly string[],
   channelId: string,
-  options?: { memberOnly?: boolean },
 ): Promise<Map<string, Map<string, string>>>;
 ```
 

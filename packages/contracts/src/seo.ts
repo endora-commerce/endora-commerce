@@ -5,6 +5,13 @@ import type { ScopeRef, ScopedSource, SeoProductMetaField } from './product-scop
 import type { ScopedFieldView } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
 import { scopeRequestSchema } from './product-scopes.js';
+import {
+  SITEMAP_FILE_NAME_RE,
+  sitemapAdminStateSchema,
+  sitemapAdvertisedSchema,
+  sitemapFailureCodeSchema,
+  sitemapHostCheckStateSchema,
+} from './seo-sitemap.js';
 
 /**
  * SEO meta + sitemap contracts (T235 / FR-101, FR-102).
@@ -187,16 +194,58 @@ export type SitemapStatus = z.infer<typeof sitemapStatusSchema>;
 /**
  * Per-channel sitemap row returned by the admin list endpoint
  * (`GET /api/v1/admin/seo/sitemap`). One row per active sales channel —
- * each carries its own cache (regenerate, preview and download act on a
- * single channel) and its own resolved storefront URL.
+ * each carries its own sitemap (regenerate, preview and download act on a
+ * single channel) and its own resolved storefront URL. `generatedAt` is when the
+ * served sitemap was built; `urlCount` and `byteSize` are totals over its files.
  */
 export const sitemapChannelStatusSchema = sitemapStatusSchema.extend({
   salesChannelCode: z.string(),
   salesChannelName: z.string(),
   storefrontUrl: z.string(),
   storefrontUrlSource: z.enum(['setting', 'env', 'fallback']),
+  state: sitemapAdminStateSchema,
+  advertised: sitemapAdvertisedSchema,
+  lastFailedAt: isoDateTimeSchema.nullable(),
+  lastError: z.string().nullable(),
+  /** `null` when the last build or refresh succeeded. */
+  failureCode: sitemapFailureCodeSchema.nullable(),
+  /** With `source_missing`: the content type that has no source, and the module that should contribute it. */
+  missingSource: z.object({ type: z.string(), contributorModuleId: z.string() }).nullable(),
+  servedGeneratedAt: isoDateTimeSchema.nullable(),
+  /** Age of the served sitemap in seconds, at the time of the answer. */
+  servedAgeSeconds: z.number().int().nonnegative().nullable(),
+  /** The host storefront sitemap requests reported, against the configured one. */
+  hostCheck: z.object({
+    state: sitemapHostCheckStateSchema,
+    configuredHost: z.string().nullable(),
+    seenHost: z.string().nullable(),
+    lastMismatchAt: isoDateTimeSchema.nullable(),
+    lastMatchAt: isoDateTimeSchema.nullable(),
+  }),
+  fileCount: z.number().int().nonnegative(),
+  indexUrl: z.string().url(),
+  /** Other active channels whose storefront address has the same host. */
+  sharedHostWith: z.array(z.string()),
 });
 export type SitemapChannelStatus = z.infer<typeof sitemapChannelStatusSchema>;
+
+/** One file of a channel's served sitemap (`GET /api/v1/admin/seo/sitemap/:channelCode/files`). */
+export const sitemapChannelFileSchema = z.object({
+  name: z.string().regex(SITEMAP_FILE_NAME_RE),
+  type: z.string(),
+  part: z.number().int().min(1),
+  contributorModuleId: z.string(),
+  urlCount: z.number().int().nonnegative(),
+  byteSize: z.number().int().nonnegative(),
+  lastModified: isoDateTimeSchema,
+  renderedAt: isoDateTimeSchema,
+  /** The contributor is installed but switched off: kept by every build, not served. */
+  withheld: z.boolean(),
+});
+export type SitemapChannelFile = z.infer<typeof sitemapChannelFileSchema>;
+
+export const sitemapChannelFilesResponseSchema = z.object({ data: z.array(sitemapChannelFileSchema) });
+export type SitemapChannelFilesResponse = z.infer<typeof sitemapChannelFilesResponseSchema>;
 
 export const sitemapChannelListResponseSchema = z.object({
   data: z.array(sitemapChannelStatusSchema),
@@ -382,6 +431,12 @@ export const storefrontCrawlerFilesSchema = storefrontRobotsPolicySchema.omit({ 
    * channels are all open; a consumer reads its absence as `true`.
    */
   anonymousAccess: z.boolean().optional(),
+  /**
+   * The channel's sitemap index, or `null` when the channel advertises none: it
+   * is closed, its default robots forbids indexing or cannot be read, or nobody
+   * configured its storefront address. Absent from an older backend.
+   */
+  sitemapUrl: z.string().url().nullable().optional(),
 });
 export type StorefrontCrawlerFiles = z.infer<typeof storefrontCrawlerFilesSchema>;
 

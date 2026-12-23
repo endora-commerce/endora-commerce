@@ -3,6 +3,7 @@ import type {
   CatalogAttributeView,
   CatalogProductRecord,
   CatalogSellableProductQuery,
+  ChannelUrlFacts,
   StorefrontCategoryLandingIndex,
   StorefrontLandingResolution,
 } from '@endora-commerce/contracts';
@@ -54,6 +55,8 @@ export interface StoredLandingVersion {
   readonly title: string;
   readonly metaDescription: string | null;
   readonly heading: string;
+  /** When the version's content last changed: the sitemap's `lastmod`. */
+  readonly contentChangedAt: string;
 }
 
 /** A stored landing page of one channel, with its versions. */
@@ -124,6 +127,7 @@ export interface ServableVersion {
   readonly title: string;
   readonly metaDescription: string | null;
   readonly heading: string;
+  readonly contentChangedAt: string;
   readonly logicalPath: string;
   readonly path: string;
 }
@@ -189,13 +193,43 @@ function byPositionThenHeading(left: { position: number; heading: string; id: st
 }
 
 /**
- * The servable pages among `stored`, the channel's own (data-model §3): active, filters valid
- * against `attributes`, category reachable (present in `paths`, `catalogCategoryReadPort
- * .reachableStorefrontPaths` on the channel), and per language of the channel a version in it —
- * in the channel's language order. A page with no such version is left out, as is everything on an
- * inactive channel. The one statement of the predicate: the storefront index serves by it, and the
- * URL redirects address source answers addresses and `live` by it (FR-032). Pure.
+ * The page with its servable versions in the channel's language order (data-model §3), or `null` when none is servable:
+ * active, filters valid against `attributes`, category reachable on the channel (present in `paths`), and
+ * a version in a language of the channel. The one statement of the predicate: the storefront index, the
+ * sitemap source and the URL redirects address source all answer by it (FR-032). Pure; whether the
+ * channel itself is active is the caller's to ask.
  */
+export function servablePage(
+  page: StoredLandingPage,
+  channel: ChannelUrlFacts,
+  attributes: readonly CatalogAttributeView[],
+  paths: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): ServablePage | null {
+  const categoryPaths = paths.get(page.categoryId);
+  if (!page.isActive || categoryPaths === undefined || landingFilterProblems(page.filters, attributes).length > 0) return null;
+  const versions = channel.languages.flatMap((languageCode): ServableVersion[] => {
+    const version = page.versions.find((entry) => sameLanguage(entry.languageCode, languageCode));
+    const categoryPath = categoryPaths.get(languageCode);
+    if (version === undefined || categoryPath === undefined) return [];
+    return [
+      {
+        id: version.id,
+        languageCode,
+        slug: version.slug,
+        title: version.title,
+        metaDescription: version.metaDescription,
+        heading: version.heading,
+        contentChangedAt: version.contentChangedAt,
+        logicalPath: landingLogicalPath(categoryPath, version.slug),
+        path: landingStorefrontPath(categoryPath, version.slug, languageCode, channel),
+      },
+    ];
+  });
+  if (versions.length === 0) return null;
+  return { id: page.id, categoryId: page.categoryId, filters: page.filters, signature: page.signature, position: page.position, versions };
+}
+
+/** The servable pages among `stored`, the channel's own ({@link servablePage}); none on an inactive channel. */
 export function servableLandingPages(
   channel: LandingChannel,
   stored: readonly StoredLandingPage[],
@@ -203,31 +237,7 @@ export function servableLandingPages(
   paths: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): ServablePage[] {
   if (!channel.active) return [];
-  const out: ServablePage[] = [];
-  for (const page of stored) {
-    if (!page.isActive) continue;
-    const categoryPaths = paths.get(page.categoryId);
-    if (categoryPaths === undefined || landingFilterProblems(page.filters, attributes).length > 0) continue;
-    const versions: ServableVersion[] = [];
-    for (const languageCode of channel.languages) {
-      const version = page.versions.find((entry) => sameLanguage(entry.languageCode, languageCode));
-      const categoryPath = categoryPaths.get(languageCode);
-      if (version === undefined || categoryPath === undefined) continue;
-      versions.push({
-        id: version.id,
-        languageCode,
-        slug: version.slug,
-        title: version.title,
-        metaDescription: version.metaDescription,
-        heading: version.heading,
-        logicalPath: landingLogicalPath(categoryPath, version.slug),
-        path: landingStorefrontPath(categoryPath, version.slug, languageCode, channel),
-      });
-    }
-    if (versions.length === 0) continue;
-    out.push({ id: page.id, categoryId: page.categoryId, filters: page.filters, signature: page.signature, position: page.position, versions });
-  }
-  return out;
+  return stored.flatMap((page) => servablePage(page, channel, attributes, paths) ?? []);
 }
 
 export class LandingPageIndex {
@@ -331,7 +341,8 @@ export class LandingPageIndex {
     if (salesChannelIds === null) {
       this.indexes.clear();
       this.loading.clear();
-      this.emptiness.clear();
+      if (categoryIds === null) this.emptiness.clear();
+      else for (const key of [...this.emptiness.keys()]) if (categoryIds.some((categoryId) => key.endsWith(`|${categoryId}`))) this.emptiness.delete(key);
       return;
     }
     for (const id of salesChannelIds) {
@@ -383,7 +394,7 @@ export class LandingPageIndex {
   handleMessage(message: string): void {
     try {
       const parsed = JSON.parse(message) as { salesChannelIds?: unknown; categoryIds?: unknown };
-      if (isStringArray(parsed.salesChannelIds)) {
+      if (parsed.salesChannelIds === null || isStringArray(parsed.salesChannelIds)) {
         this.dropLocal(parsed.salesChannelIds, isStringArray(parsed.categoryIds) ? parsed.categoryIds : null);
         return;
       }
@@ -443,11 +454,13 @@ export class LandingPageIndex {
   // -------------------------------------------------------------------------
 
   /** Whether the record says the version at `languageCode` lists a product, read when missing or stale. */
-  private async nonEmpty(channelId: string, page: ServablePage, languageCode: string): Promise<boolean> {
+  async nonEmpty(channelId: string, page: ServablePage, languageCode: string): Promise<boolean> {
     const bucketKey = `${channelId}|${page.categoryId}`;
     const bucket: CategoryEmptiness = this.emptiness.get(bucketKey) ?? { records: new Map(), reading: new Map() };
     this.emptiness.set(bucketKey, bucket);
-    const key = `${page.id}|${languageCode.toLowerCase()}`;
+    // The filters are part of the key: a process that has not yet heard of a change to them must not
+    // answer the new filters with what the old ones listed.
+    const key = `${page.id}|${languageCode.toLowerCase()}|${page.signature}`;
     const previous = bucket.records.get(key);
     if (previous !== undefined && this.now() - previous.checkedAt < LANDING_EMPTINESS_TTL_MS) return previous.nonEmpty;
     const pending = bucket.reading.get(key);

@@ -3397,6 +3397,21 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
       'read the running storefront (502); the stored copy stays. Sits in the platform block.',
   },
+  // `specs/217-sitemap-index/` — a sitemap index per sales channel.
+  SITEMAP_NOT_BUILT: {
+    to: 'seo',
+    reason:
+      'Minted by feature 217 (`contracts/storefront-sitemap-api.md`) for a sitemap index asked for ' +
+      'before the channel’s first build. The noun is a channel’s sitemap, `seo` rows; both raise ' +
+      'sites are `seo` routes.',
+  },
+  SITEMAP_NOT_ADVERTISED: {
+    to: 'seo',
+    reason:
+      'Minted by feature 217 (`contracts/admin-api.md` §3) for a rebuild asked of a channel that ' +
+      'lists no sitemap, which would build nothing. The noun is a channel’s sitemap, `seo` rows; ' +
+      'the one raise site is the `seo` rebuild route.',
+  },
   // `specs/214-category-url-keys/` — category URL keys per channel and language.
   CATEGORY_URL_KEY_TAKEN: {
     to: 'catalog',
@@ -3427,8 +3442,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'catalog',
     reason:
       'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
-      'held by a categories file with parent categories or by another move. The noun is the category ' +
-      'tree, a `catalog` lock; the one raise site is `category.update`.',
+      'held by a categories file with parent categories or by another move; issue #2949 widens it to ' +
+      'any category write that waited its 30 s for a row another transaction holds. The noun is the ' +
+      'category tree, a `catalog` aggregate; the raise site is the one refusal in ' +
+      '`services/category-write-wait.ts`, which every category Command goes through.',
   },
   CATEGORY_URL_KEY_WRITE_CONTENDED: {
     to: 'catalog',
@@ -3528,6 +3545,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
       '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
+  },
+  PRODUCT_REVIEW_OWN_REVIEW: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§2, PR C), which did not exist when the prefix chain was deleted: the author of a review reporting it as abusive (User Story 5).',
   },
   PRODUCT_REVIEW_INVALID_TRANSITION: {
     to: 'product_reviews',

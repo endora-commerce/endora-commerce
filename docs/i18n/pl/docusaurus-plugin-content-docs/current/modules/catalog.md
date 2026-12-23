@@ -29,7 +29,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
 | `GET /api/v1/catalog/product-count?filter[category]&filter[attr.<key>]` | storefront | Ile produktów ma dla wywołującego lista zawężona tymi samymi `filter[category]` i `filter[attr.<key>]`, wynik sprzed najwyżej pięciu minut: `{ totalItems }`, `null`, gdy nie dało się go policzyć na czas — zob. [Liczba produktów](#product-count) |
-| `GET /api/v1/catalog/sitemap.xml` | roboty wyszukiwarek | Mapa witryny dla SEO |
+| `GET /api/v1/catalog/sitemap.xml` | sklep, roboty wyszukiwarek | Indeks map witryny, serwowany przez `seo` |
 | `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId`, `stock` i `filter[attr.<key>]` zawężają listę — zob. *Filtrowanie listy produktów* |
 | `GET /api/v1/admin/catalog/products/:id` | administrator | Szczegóły produktu |
 | `POST /api/v1/admin/catalog/products` | administrator | Utworzenie produktu (`type` nie można zmienić po utworzeniu; `sku` można edytować) |
@@ -100,7 +100,8 @@ wybraną wartością atrybutu.
   zmieniają miejsc, gdy zmienia się wybór.
 - Atrybut jest pomijany, gdy żadna z jego opcji nie ma produktu i żadna nie jest wybrana. Atrybut
   liczbowy, cenowy lub datowy (`range`) jest pomijany, gdy żaden liczony produkt nie ma jego
-  wartości.
+  wartości. Wartość opróżniona dla kanału lub języka to brak wartości, tak w opcjach, jak i w
+  zakresach.
 - Zakres cen (`minPrice`, `maxPrice`) nie zawęża liczników.
 - `filter[attr.<key>]` wskazujący atrybut, który nie jest filtrowalny, jest odrzucany z
   `400 FILTER_NOT_ALLOWED`, tak samo jak na liście.
@@ -109,10 +110,10 @@ wybraną wartością atrybutu.
 
 **Dla programistów.** Obie trasy odczytują parametry funkcją `parseListingFilterQuery`
 (`src/backend/listing-filter-query.ts` w tym module). Liczeniem zajmuje się
-`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` i czysta funkcja `countFacets`
-(`src/backend/services/facet-counts.ts`): kategoria i zapytanie tekstowe
-zawężają jeden odczyt produktów w PostgreSQL, a wybrane filtry są stosowane w pamięci, więc liczba
-zapytań SQL nie rośnie z liczbą wybranych filtrów. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. Liczy PostgreSQL, jednym zapytaniem
+(`src/backend/services/facet-counts.sql.ts`) niezależnie od wybranych filtrów, i zwraca każdą różną
+wartość z jej licznikiem, więc zużycie pamięci zależy od liczby opcji, a nie produktów. Funkcja
+`facetResults` (`src/backend/services/facet-counts.ts`) zamienia to na opcje i zakresy. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
 o ile nie ustawiono `CATALOG_SEARCH_BACKEND=postgres` — trasa prosi moduł `search` o identyfikatory
 pasujących produktów w kategorii (`matchingProductIds({ q, categorySlug })`, najwyżej
 `SEARCH_MATCHING_IDS_MAX`) i liczy je w PostgreSQL. Filtry atrybutów nigdy nie trafiają do indeksu,

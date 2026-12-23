@@ -1,6 +1,7 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   ERROR_CODES,
+  SITEMAP_REQUEST_HOST_HEADER,
   adminCrawlerFilePreviewQuerySchema,
   scopeFromRequest,
   scopeRequestSchema,
@@ -8,15 +9,16 @@ import {
   seoMetaScopeQuerySchema,
   upsertSeoMetaOverrideRequestSchema,
   isUuidShape,
+  sitemapPagesQuerySchema,
   storefrontSeoMetaEntityTypeSchema,
   storefrontSeoMetaQuerySchema,
   type StorefrontListingRobotsPolicy,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
-import type { SitemapGeneratorService } from './services/sitemap-generator.service.js';
+import { SitemapNotAdvertisedError, type SitemapDocument, type SitemapIndexAnswer, type SitemapServeService } from './services/sitemap-serve.service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import { currentSalesChannel, getResolvedChannel } from '@endora-commerce/platform/kernel';
+import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 import {
   DEFAULT_ROBOTS_SETTING_CODE,
@@ -43,7 +45,7 @@ export interface SeoRouteSettingsPort extends CrawlerFilesSettingsPort {
 
 export interface SeoRoutesDeps {
   metaResolver: MetaTagResolverService;
-  sitemap: SitemapGeneratorService;
+  sitemap: SitemapServeService;
   crawlerFilePreview: Pick<CrawlerFilePreviewService, 'preview'>;
   requireAdmin: RequireAdminFactory;
   settings: SeoRouteSettingsPort;
@@ -154,7 +156,11 @@ export async function registerSeoRoutes(
     const channel = getResolvedChannel(request);
     reply.header('Cache-Control', 'no-store');
     try {
-      const files = await resolveCrawlerFiles(settings, channel);
+      const files = await resolveCrawlerFiles(settings, {
+        id: channel.id,
+        anonymousAccess: channel.anonymousAccess,
+        sitemapUrl: await sitemap.advertisedUrl(channel.id),
+      });
       if (files.unreadable !== undefined) {
         // Answered, with what could not be read named in it — `robots.txt`
         // needs none of it. Names of members only; never a stored value.
@@ -287,122 +293,112 @@ export async function registerSeoRoutes(
     },
   );
 
-  // -- Public sitemap -------------------------------------------------------
+  // -- Public: the sales channel's sitemap -----------------------------------
   //
-  // Resolves the channel from the request scope (filled by the
-  // SalesChannelResolverMiddleware via header / query / host map / system
-  // default). Each channel has its own cache row; if the resolver did not
-  // resolve a channel (e.g. middleware bypass in tests), we serve nothing.
-  app.get('/api/v1/catalog/sitemap.xml', { config: { streamingResponse: true } }, async (_request, reply) => {
-    const channel = currentSalesChannel();
-    if (!channel) {
-      reply
-        .status(503)
-        .header('Content-Type', 'application/xml; charset=utf-8')
-        .header('Cache-Control', 'no-store');
-      return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>\n';
-    }
-    const { payload } = await sitemap.getOrGenerateForChannel(channel.code);
-    reply
-      .header('Content-Type', 'application/xml; charset=utf-8')
-      .header('Cache-Control', 'public, max-age=3600');
-    return payload;
+  // `specs/217-sitemap-index/contracts/storefront-sitemap-api.md` §1 – §3. The
+  // storefront builds `/sitemap.xml` from the first answer and streams the
+  // files of the other two; nothing is generated here where a queue exists.
+  // Open on a closed store, like the crawler files: the answer is that the
+  // channel advertises no sitemap.
+  app.get('/api/v1/storefront/seo/sitemap', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
+    const { path } = sitemapPagesQuerySchema.parse(request.query ?? {});
+    const header = request.headers[SITEMAP_REQUEST_HOST_HEADER];
+    reply.header('Cache-Control', 'no-store');
+    const requestHost = Array.isArray(header) ? header.join(',') : header;
+    return { data: await sitemap.manifest(getResolvedChannel(request).id, { paths: path, requestHost }) };
   });
 
-  // -- Admin: per-channel listing ------------------------------------------
-
-  app.get(
-    '/api/v1/admin/seo/sitemap',
-    { preHandler: requireAdmin('catalog:write') },
-    async () => {
-      const rows = await sitemap.listChannelStatuses();
-      return {
-        data: rows.map((r) => ({
-          salesChannelCode: r.salesChannelCode,
-          salesChannelName: r.salesChannelName,
-          storefrontUrl: r.storefrontUrl,
-          storefrontUrlSource: r.storefrontUrlSource,
-          generatedAt: r.generatedAt?.toISOString() ?? null,
-          urlCount: r.urlCount,
-          byteSize: r.byteSize,
-        })),
-      };
-    },
+  app.get<{ Params: { name: string } }>(
+    '/api/v1/storefront/seo/sitemap/files/:name',
+    { config: { streamingResponse: true, salesChannelAccess: 'open' } },
+    async (request, reply) => sendSitemapDocument(request, reply, await sitemap.file(getResolvedChannel(request).id, request.params.name)),
   );
 
-  // -- Admin: per-channel regenerate ---------------------------------------
+  app.get('/api/v1/storefront/seo/sitemap/pages', { config: { streamingResponse: true, salesChannelAccess: 'open' } }, async (request, reply) => {
+    const { path } = sitemapPagesQuerySchema.parse(request.query ?? {});
+    return sendSitemapDocument(request, reply, await sitemap.pages(getResolvedChannel(request).id, path));
+  });
 
-  app.post<{ Params: { channelCode: string } }>(
-    '/api/v1/admin/seo/sitemap/:channelCode/regenerate',
-    { preHandler: requireAdmin('catalog:write') },
-    async (request) => {
-      const { channelCode } = request.params;
-      const { generatedAt } = await sitemap
-        .regenerateForChannel(channelCode)
-        .catch(rethrowUnknownChannelAsNotFound);
-      const status = await sitemap.getStatusForChannel(channelCode);
-      return {
-        data: {
-          salesChannelCode: channelCode,
-          generatedAt: generatedAt.toISOString(),
-          urlCount: status.urlCount ?? 0,
-          byteSize: status.byteSize ?? 0,
-        },
-      };
-    },
-  );
+  /**
+   * The channel's sitemap index, for a storefront that proxies this address as its `/sitemap.xml`.
+   *
+   * @deprecated since 0.117.0 — it answers an index, not a flat sitemap (ruling OQ-2). A storefront
+   * builds its own index from `GET /api/v1/storefront/seo/sitemap`, which also names its fixed pages.
+   */
+  app.get('/api/v1/catalog/sitemap.xml', { config: { streamingResponse: true, salesChannelAccess: 'open' } }, async (request, reply) => {
+    const index = await sitemap.index(getResolvedChannel(request).id);
+    if (index.state === 'pending') {
+      reply.header('Retry-After', '120').header('Cache-Control', 'no-store');
+      throw new HttpError(503, ERROR_CODES.SITEMAP_NOT_BUILT, 'The sitemap is being built; try again later.');
+    }
+    if (index.state === 'none') throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This sales channel has no sitemap.');
+    return reply.type(SITEMAP_CONTENT_TYPE).header('Cache-Control', 'public, max-age=300').send(index.payload);
+  });
 
-  // -- Admin: per-channel status -------------------------------------------
+  // -- Admin: the channels' sitemaps -----------------------------------------
+
+  app.get('/api/v1/admin/seo/sitemap', { preHandler: requireAdmin('catalog:write') }, async () => ({
+    data: await sitemap.listStatuses(),
+  }));
 
   app.get<{ Params: { channelCode: string } }>(
     '/api/v1/admin/seo/sitemap/:channelCode/status',
     { preHandler: requireAdmin('catalog:write') },
-    async (request) => {
-      const status = await sitemap.getStatusForChannel(request.params.channelCode);
-      return {
-        data: {
-          salesChannelCode: request.params.channelCode,
-          generatedAt: status.generatedAt?.toISOString() ?? null,
-          urlCount: status.urlCount,
-          byteSize: status.byteSize,
-        },
-      };
+    async (request) => ({ data: await sitemap.status(request.params.channelCode).catch(rethrowUnknownChannelAsNotFound) }),
+  );
+
+  // `202`: asked for, and built by a worker. `200`: this composition has no
+  // queue, and the sitemap is what the answer says. `409`: the channel lists
+  // no sitemap, so nothing is asked for.
+  app.post<{ Params: { channelCode: string } }>(
+    '/api/v1/admin/seo/sitemap/:channelCode/regenerate',
+    { preHandler: requireAdmin('catalog:write') },
+    async (request, reply) => {
+      const { salesChannelCode, state, generatedAt, urlCount, byteSize } = await sitemap
+        .rebuild(request.params.channelCode)
+        .catch((error: unknown) => {
+          if (error instanceof SitemapNotAdvertisedError) {
+            throw new HttpError(409, ERROR_CODES.SITEMAP_NOT_ADVERTISED, 'This sales channel lists no sitemap, so there is nothing to rebuild.', {
+              advertised: error.advertised,
+            });
+          }
+          return rethrowUnknownChannelAsNotFound(error);
+        });
+      reply.status(state === 'queued' || state === 'building' ? 202 : 200);
+      return { data: { salesChannelCode, state, generatedAt, urlCount: urlCount ?? 0, byteSize: byteSize ?? 0 } };
     },
   );
 
-  // -- Admin: preview / download cached XML --------------------------------
-  //
-  // `?download=1` flips Content-Disposition to attachment so the browser
-  // saves the XML; otherwise the response renders inline (the admin UI
-  // opens it in a new tab for preview).
-  app.get<{
-    Params: { channelCode: string };
-    Querystring: { download?: string };
-  }>(
+  app.get<{ Params: { channelCode: string } }>(
+    '/api/v1/admin/seo/sitemap/:channelCode/files',
+    { preHandler: requireAdmin('catalog:write') },
+    async (request) => ({ data: await sitemap.adminFiles(request.params.channelCode).catch(rethrowUnknownChannelAsNotFound) }),
+  );
+
+  // The index, or with `?file=` one stored file. `?download=1` flips
+  // Content-Disposition to attachment so the browser saves it; otherwise the
+  // response renders inline (the admin UI opens it in a new tab for preview).
+  app.get<{ Params: { channelCode: string }; Querystring: { download?: string; file?: string } }>(
     '/api/v1/admin/seo/sitemap/:channelCode/xml',
     { preHandler: requireAdmin('catalog:write'), config: { streamingResponse: true } },
     async (request, reply) => {
       const { channelCode } = request.params;
-      const { payload } = await sitemap
-        .getOrGenerateForChannel(channelCode)
-        .catch(rethrowUnknownChannelAsNotFound);
-      reply
-        .header('Content-Type', 'application/xml; charset=utf-8')
-        .header('Cache-Control', 'no-store');
-      const isDownload =
-        typeof request.query.download === 'string' &&
-        request.query.download !== '' &&
-        request.query.download !== '0' &&
-        request.query.download.toLowerCase() !== 'false';
-      if (isDownload) {
-        reply.header(
-          'Content-Disposition',
-          `attachment; filename="sitemap-${channelCode}.xml"`,
-        );
-      } else {
-        reply.header('Content-Disposition', 'inline');
+      const { download, file } = request.query;
+      const named = typeof file === 'string' && file !== '' ? file : null;
+      const answer: SitemapIndexAnswer = await (named === null ? sitemap.adminIndex(channelCode) : sitemap.adminFile(channelCode, named)).catch(
+        rethrowUnknownChannelAsNotFound,
+      );
+      if (answer.state === 'pending') throw new HttpError(409, ERROR_CODES.SITEMAP_NOT_BUILT, 'The sitemap has not been built yet.');
+      if (answer.state === 'none') {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, named === null ? 'This sales channel has no sitemap.' : 'Sitemap file not found.');
       }
-      return payload;
+      const isDownload = typeof download === 'string' && !['', '0', 'false'].includes(download.toLowerCase());
+      const filename = named === null ? `sitemap-${channelCode}.xml` : `${channelCode}-${named}`;
+      return reply
+        .type(SITEMAP_CONTENT_TYPE)
+        .header('Cache-Control', 'no-store')
+        .header('Content-Disposition', isDownload ? `attachment; filename="${filename}"` : 'inline')
+        .send(answer.payload);
     },
   );
 
@@ -560,9 +556,22 @@ function assertEntityId(entityId: string): void {
   }
 }
 
+const SITEMAP_CONTENT_TYPE = 'application/xml; charset=utf-8';
+
+/** A stored or rendered file under its strong `ETag`; a shared cache may keep it and asks every time. */
+function sendSitemapDocument(request: FastifyRequest, reply: FastifyReply, document: SitemapDocument | null): FastifyReply {
+  if (document === null) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Sitemap file not found.');
+  const etag = `"${document.hash}"`;
+  reply.header('ETag', etag).header('Cache-Control', 'public, no-cache');
+  if (document.lastModified !== null) reply.header('Last-Modified', document.lastModified.toUTCString());
+  const known = (request.headers['if-none-match'] ?? '').split(',').map((tag) => tag.trim().replace(/^W\//, ''));
+  if (known.includes(etag) || known.includes('*')) return reply.status(304).send();
+  return reply.type(SITEMAP_CONTENT_TYPE).send(document.payload);
+}
+
 /**
  * Issue #793 — the sitemap of a channel code no sales channel has is not a
- * failure of the generator: it names nothing, so `404`, as the crawler-file
+ * failure of the sitemap: it names nothing, so `404`, as the crawler-file
  * preview answers the same code. Anything else is rethrown as it was.
  */
 function rethrowUnknownChannelAsNotFound(error: unknown): never {

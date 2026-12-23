@@ -106,6 +106,8 @@ const INTERNAL_EVENT_TYPES = [
   // `specs/218-filter-landing-pages/contracts/sources-and-events.md` §1 — the module's own index,
   // spec 213's address source and the sitemap relay read it.
   contracts.FILTER_LANDING_PAGES_CHANGED_EVENT,
+  // `specs/217-sitemap-index/contracts/sitemap-sources.md` §3 — the blog's own sitemap source reads it.
+  contracts.BLOG_CONTENT_CHANGED_EVENT,
 ] as const;
 
 describe('internal events, offered to no webhook', () => {

@@ -61,7 +61,7 @@ records the size and a hash of the content, not the content itself.
 | Served | Its address works in each of its language versions whose language the sales channel offers. |
 | Inactive | It is switched off. |
 | Needs attention | A filter can no longer be used: the attribute was deleted, changed type or is no longer filterable, or the value is no longer offered. |
-| Category unavailable | The category is deleted, switched off or not reachable in this sales channel. |
+| Category unavailable | The category or one of its parents is deleted or switched off, or the sales channel has assigned categories and this one, or a parent of it, is not among them. The list says which. |
 | Channel unavailable | The sales channel is deleted or switched off. |
 
 In every state but *Served* the address answers "not found". Nothing is deleted, and the page is
@@ -139,6 +139,19 @@ A price range beside the filters never leads to a landing page.
 - Its language alternates name the versions that can be opened and list products.
 - **A page that lists no product** still opens, with its content and an empty list, but asks not to be
   indexed and names no canonical address and no alternates.
+
+## Sitemap {#sitemap}
+
+The sales channel's sitemap lists its landing pages in files of their own,
+`sitemap-landing-1.xml` and so on. It lists every version that can be opened and lists at least one
+product, with the time the page was last changed. On a channel with assigned categories it therefore
+lists only the pages of categories that are assigned together with all their parent categories.
+
+A change to a landing page, its category or the channel's assigned categories reaches the sitemap by
+itself, shortly after you save it. A change to products or attributes that empties a page, fills it or
+makes it unavailable is picked up within six hours.
+
+On the **Sitemap** card of the SEO screen these files have the type `landing`.
 
 ## Page numbers {#pages}
 

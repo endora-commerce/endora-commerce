@@ -105,6 +105,8 @@ interface ViewContext {
   readonly categories: Map<string, CatalogCategoryRecord>;
   /** channel id → category id → language → logical path. */
   readonly paths: Map<string, Map<string, Map<string, string>>>;
+  /** Of the pages' categories no channel path was found for: those under a deleted or inactive one. */
+  readonly switchedOff: ReadonlySet<string>;
   readonly attributes: readonly CatalogAttributeView[];
 }
 
@@ -133,6 +135,9 @@ function decodeCursor(cursor: string | undefined): [string, string] | null {
   }
   throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'The cursor is not valid.', [{ path: 'cursor', issue: 'invalid' }]);
 }
+
+/** The bound `catalog` walks a category's ancestors to. */
+const MAX_CATEGORY_DEPTH = 64;
 
 function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (char) => `\\${char}`);
@@ -431,7 +436,35 @@ export class LandingPageAdminService {
       const ids = [...new Set(pages.filter((page) => page.salesChannelId === channelId).map((page) => page.categoryId))];
       paths.set(channelId, await this.deps.catalog.reachablePaths(ids, channelId));
     }
-    return { channels, categories, paths, attributes: await this.deps.catalog.attributes() };
+    // What catalog answers no path for on a channel: the page's own category may be fine and a parent not.
+    const unserved = pages.filter((page) => paths.has(page.salesChannelId) && !paths.get(page.salesChannelId)!.has(page.categoryId)).map((page) => page.categoryId);
+    return { channels, categories, paths, switchedOff: await this.underUnavailableParent(new Set(unserved), categories), attributes: await this.deps.catalog.attributes() };
+  }
+
+  /**
+   * Which of these live, active categories have a deleted or inactive ancestor. The others are
+   * reachable, so a channel that does not serve them hides them by its category assignments (issue
+   * #2680). One read per level of the tree, and none while every page's category is served.
+   */
+  private async underUnavailableParent(ids: ReadonlySet<string>, categories: ReadonlyMap<string, CatalogCategoryRecord>): Promise<Set<string>> {
+    const found = new Set<string>();
+    let level = new Map([...ids].flatMap((id) => {
+      const parentId = categories.get(id)?.parentCategoryId ?? null;
+      return parentId === null ? [] : [[id, parentId] as const];
+    }));
+    for (let depth = 0; level.size > 0 && depth < MAX_CATEGORY_DEPTH; depth += 1) {
+      const parents = new Map((await this.deps.catalog.categories([...new Set(level.values())])).map((parent) => [parent.id, parent]));
+      const next = new Map<string, string>();
+      for (const [id, parentId] of level) {
+        const parent = parents.get(parentId);
+        if (parent === undefined || parent.deletedAt !== null || !parent.isActive) found.add(id);
+        else if (parent.parentCategoryId !== null) next.set(id, parent.parentCategoryId);
+      }
+      level = next;
+    }
+    // Deeper than any real tree: a parent cycle, which no root reaches.
+    for (const id of level.keys()) found.add(id);
+    return found;
   }
 
   private state(page: FilterLandingPage, context: ViewContext): PageState {
@@ -440,7 +473,7 @@ export class LandingPageAdminService {
     const reachable = context.paths.get(channel.id)?.has(page.categoryId) === true;
     if (!reachable) {
       const category = context.categories.get(page.categoryId);
-      const reason = category === undefined || category.deletedAt !== null ? 'deleted' : !category.isActive ? 'inactive' : 'unreachable';
+      const reason = category === undefined || category.deletedAt !== null ? 'deleted' : !category.isActive ? 'inactive' : context.switchedOff.has(category.id) ? 'unreachable' : 'not_assigned';
       return { state: 'category_unavailable', reasons: [reason] };
     }
     const problems = landingFilterProblems(page.filters, context.attributes);

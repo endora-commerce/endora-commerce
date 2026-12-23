@@ -72,7 +72,8 @@ Indexes and constraints:
   sitemap source's keyset key is the page id as text (`SitemapEntity.key`).
 - **Admin state** of a page: `ok`, `inactive`, `needs_attention` (with reasons:
   `attribute_not_filterable`, `attribute_missing`, `value_missing`), `category_unavailable`
-  (`deleted`, `inactive`, `unreachable`), `channel_unavailable`, `language_not_offered` (per version).
+  (`deleted`, `inactive`, `unreachable` — a parent is off or deleted, `not_assigned` — the channel's
+  category assignments hide it, issue #2680), `channel_unavailable`, `language_not_offered` (per version).
 
 ## 4. State transitions
 

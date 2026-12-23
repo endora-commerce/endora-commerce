@@ -173,6 +173,13 @@ export interface CrawlerFiles extends Omit<RobotsPolicy, 'listings'> {
    * that feature, whose channels are all open — read as `true`.
    */
   readonly anonymousAccess?: boolean;
+  /**
+   * The channel's sitemap index address (`specs/217-sitemap-index/`), or `null`
+   * when the channel advertises no sitemap — closed, `noindex`, or no configured
+   * storefront address. Absent from a backend older than that feature: the
+   * files then name this deployment's own `/sitemap.xml`, as before.
+   */
+  readonly sitemapUrl?: string | null;
 }
 
 /** In {@link CrawlerFiles.unreadable}: the channel's default robots is not known. */
@@ -192,6 +199,16 @@ export const UNREADABLE_LLMS_TXT = 'llmsTxtAdditional';
  */
 export const CRAWLER_TEXT_MAX_LENGTH = 65_536;
 
+function isAbsoluteHttpUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function isCrawlerText(value: unknown): value is string {
   return typeof value === 'string' && value.length <= CRAWLER_TEXT_MAX_LENGTH;
 }
@@ -204,16 +221,19 @@ function isCrawlerText(value: unknown): value is string {
  */
 export function isCrawlerFilesResponse(body: unknown): body is { data: CrawlerFiles } {
   if (!hasIndexAndFollow(body)) return false;
-  const { robotsTxtCustom, llmsTxtAdditional, shop, unreadable, anonymousAccess } = body.data as {
+  const { robotsTxtCustom, llmsTxtAdditional, shop, unreadable, anonymousAccess, sitemapUrl } = body.data as {
     robotsTxtCustom?: unknown;
     llmsTxtAdditional?: unknown;
     shop?: unknown;
     unreadable?: unknown;
     anonymousAccess?: unknown;
+    sitemapUrl?: unknown;
   };
   if (!isCrawlerText(robotsTxtCustom) || !isCrawlerText(llmsTxtAdditional)) return false;
   // Optional, and a boolean when it is there.
   if (anonymousAccess !== undefined && typeof anonymousAccess !== 'boolean') return false;
+  // Optional, and an absolute address or `null` when it is there.
+  if (sitemapUrl !== undefined && sitemapUrl !== null && !isAbsoluteHttpUrl(sitemapUrl)) return false;
   // Optional, and a list of names when it is there. Which names is not judged:
   // a later backend may name something this storefront has never heard of.
   if (
@@ -563,6 +583,7 @@ export function createCrawlerPolicyReader(deps: CrawlerPolicyReaderDeps): Crawle
             ...(body.data.anonymousAccess !== undefined
               ? { anonymousAccess: body.data.anonymousAccess }
               : {}),
+            ...(body.data.sitemapUrl !== undefined ? { sitemapUrl: body.data.sitemapUrl } : {}),
           }
         : null,
   });

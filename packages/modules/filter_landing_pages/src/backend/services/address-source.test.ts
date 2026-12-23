@@ -87,7 +87,7 @@ const ATTRIBUTES = [attribute('brand', ['bosch', 'makita'])];
 const PATHS = new Map([[DRILLS, new Map([['pl-PL', '/c/wiertarki'], ['en-US', '/c/drills']])]]);
 
 function version(languageCode: string, slug: string, heading = `Heading ${slug}`) {
-  return { id: `${slug}-${languageCode}`, languageCode, slug, title: `Title ${slug}`, metaDescription: null, heading };
+  return { id: `${slug}-${languageCode}`, languageCode, slug, title: `Title ${slug}`, metaDescription: null, heading, contentChangedAt: '2026-12-01T00:00:00.000Z' };
 }
 
 function page(id: string, code: string, overrides: Partial<LandingAddressPage> = {}): LandingAddressPage {

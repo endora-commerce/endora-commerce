@@ -25,6 +25,15 @@ export const manifest = defineModuleManifest({
   dependencies: ['_i18n', 'admin_roles', 'assets_library', 'auth', 'catalog', 'settings'],
   nonBindingDependencies: [
     {
+      moduleId: 'seo',
+      name: 'seoSitemapSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'Lists this module’s landing pages in each channel’s sitemap: a push, from its contribution-only ' +
+        'boot hook, of the `landing` source. Nothing is read back. Not `dependencies`: either module ' +
+        'may be switched off without the other.',
+    },
+    {
       moduleId: 'url_redirects',
       name: 'urlAddressSourceRegistry',
       kind: 'contributes-to',

@@ -25,8 +25,9 @@ describe('filter_landing_pages manifest — identity and edges (ruling OQ-7)', (
     expect([...manifest.dependencies].sort()).toEqual(['_i18n', 'admin_roles', 'assets_library', 'auth', 'catalog', 'settings']);
   });
 
-  it('contributes its address source to URL redirects and reads its rules, without binding it (research R-9, R-10)', () => {
+  it('contributes to the sitemap and to URL redirects and reads the redirect rules, binding neither (research R-8 – R-10)', () => {
     expect(manifest.nonBindingDependencies).toEqual([
+      expect.objectContaining({ moduleId: 'seo', name: 'seoSitemapSourceRegistry', kind: 'contributes-to' }),
       expect.objectContaining({ moduleId: 'url_redirects', name: 'urlAddressSourceRegistry', kind: 'contributes-to' }),
       expect.objectContaining({
         moduleId: 'url_redirects',

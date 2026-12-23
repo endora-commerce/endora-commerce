@@ -85,7 +85,7 @@ function attribute(key: string, valueType: CatalogAttributeView['valueType'], op
 const ATTRIBUTES = [attribute('brand', 'select', ['bosch', 'makita']), attribute('uses', 'multiselect', ['wood', 'metal'])];
 
 function version(languageCode: string, slug: string, heading = slug) {
-  return { id: `${slug}-${languageCode}`, languageCode, slug, title: `T ${heading}`, metaDescription: null, heading };
+  return { id: `${slug}-${languageCode}`, languageCode, slug, title: `T ${heading}`, metaDescription: null, heading, contentChangedAt: '2026-12-01T10:00:00.000Z' };
 }
 
 function page(id: string, overrides: Partial<StoredLandingPage> = {}): StoredLandingPage {
@@ -515,6 +515,18 @@ describe('the emptiness record (research R-20, FR-023)', () => {
     expect(await readBoth()).toEqual([DRILLS, SAWS]);
     h.index.handleMessage(JSON.stringify({ salesChannelIds: [CHANNEL], categoryIds: 'nope' }));
     expect(await readBoth()).toEqual([DRILLS, SAWS]);
+  });
+
+  it('a drop of every channel that names no category keeps every emptiness record, here and in another process', async () => {
+    const h = threeLanguages(() => true);
+    await h.index.resolve(CHANNEL, DRILLS, 'bosch-drills', 'en-US');
+    const [reads, loads] = [h.hasProducts.mock.calls.length, h.loads()];
+    await h.index.publishDrop(null, []);
+    await h.index.resolve(CHANNEL, DRILLS, 'bosch-drills', 'en-US');
+    h.index.handleMessage(h.published.at(-1)!.message);
+    await h.index.resolve(CHANNEL, DRILLS, 'bosch-drills', 'en-US');
+    expect(h.loads()).toBe(loads + 2);
+    expect(h.hasProducts).toHaveBeenCalledTimes(reads);
   });
 
   it('an emptiness read in flight is kept across a drop of another category, and not across a drop of its own or of all', async () => {

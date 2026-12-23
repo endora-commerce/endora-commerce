@@ -30,7 +30,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
 | `GET /api/v1/catalog/product-count?filter[category]&filter[attr.<key>]` | storefront | How many products the listing narrowed by the same `filter[category]` and `filter[attr.<key>]` holds for the caller, at most five minutes old: `{ totalItems }`, `null` when it could not be counted in time — see [Product count](#product-count) |
-| `GET /api/v1/catalog/sitemap.xml` | crawlers | SEO sitemap |
+| `GET /api/v1/catalog/sitemap.xml` | storefront, crawlers | The sitemap index, served by `seo` |
 | `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | admin | Admin product list. `status` is `active` or `inactive` (any other value: `400 VALIDATION_FAILED`); `archived` is `exclude` (default), `include` or `only` — the legacy `includeArchived=1` means `include`. `counts` is `{ all, active, inactive, archived }` — see *Product status and archiving*. `categoryId`, `salesChannelId`, `stock` and `filter[attr.<key>]` narrow the list — see *Filtering the product list* |
 | `GET /api/v1/admin/catalog/products/:id` | admin | Product detail |
 | `POST /api/v1/admin/catalog/products` | admin | Create product (`type` immutable post-create; `sku` is editable) |
@@ -98,7 +98,7 @@ shows when that option is the attribute's only selected value.
   places as the selection changes.
 - An attribute is left out when none of its options counts a product and none of them is selected.
   A number, price or date attribute (a `range`) is left out when no counted product holds a value
-  for it.
+  for it. A value emptied for a channel or language counts as no value, in options and ranges alike.
 - The price range (`minPrice`, `maxPrice`) does not narrow the counts.
 - A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
   `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
@@ -107,10 +107,10 @@ shows when that option is the attribute's only selected value.
 
 **For engineers.** Both routes read the parameters with `parseListingFilterQuery`
 (`src/backend/listing-filter-query.ts` in this module). The counting is
-`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` and the pure `countFacets`
-(`src/backend/services/facet-counts.ts`): the category and the text query
-narrow one product read in PostgreSQL, and the selection is applied in memory, so the number of SQL
-statements does not grow with the number of selected filters. When a `q` is answered by the search
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. PostgreSQL counts, in one statement
+(`src/backend/services/facet-counts.sql.ts`), whatever is selected, and returns each distinct value
+with its count, so memory grows with the number of options and not of products. `facetResults`
+(`src/backend/services/facet-counts.ts`) turns that into options and ranges. When a `q` is answered by the search
 index — the default, unless `CATALOG_SEARCH_BACKEND=postgres` — the route asks the `search` module
 for the matching product ids in the category (`matchingProductIds({ q, categorySlug })`, at most
 `SEARCH_MATCHING_IDS_MAX`) and counts them in PostgreSQL. The attribute filters are never sent to

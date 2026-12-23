@@ -394,7 +394,7 @@ reason: 'lists filter landing pages in each channel sitemap' }]` (217 contract �
   `channel.id` (key = the id as text, strictly increasing, `after < key < before`), active pages with
   valid filters, at most `limit` entities. Per page one `SitemapEntity` with one `SitemapEntry` per
   version whose language is among `channel.languages`, is servable (data-model §3) and whose category
-  `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers in
+  `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id)` answers in
   that language (R-16) — so "landing entries ⊆ category entries" holds by construction — and whose
   emptiness record says it lists at least one product (R-20, review S1). `path` is the
   prefixed path, `logicalPath` the path without the prefix, `lastModified` the version's
@@ -413,9 +413,10 @@ reason: 'lists filter landing pages in each channel sitemap' }]` (217 contract �
   - `filter_landing_pages.changed.v1` (R-9; emitted by every landing Command and re-emitted on the
     category events with the affected landing ids) ⇒ `notify({ salesChannelIds, entityIds:
     landingPageIds })`;
-  - `sales_channels.membership_changed` with `entityType: 'category'` ⇒ the landing ids of
-    (`channelId`, `entityId`) from the index ⇒ `notify({ salesChannelIds: [channelId], entityIds })`,
-    nothing when there are none.
+  - `sales_channels.membership_changed` with `entityType: 'category'` ⇒ `notify({ salesChannelIds:
+    [channelId], entityIds: null })`, and `category.deleted.v1` ⇒ every channel: the first category
+    assigned, or the last one removed or deleted, changes every category there (issue #2680). Both
+    also drop the landing index and the storefront's copies.
   Not reported here, by design: a channel's languages, URL or robots (`seo`'s own channel-wide
   triggers), this module being switched on or off (`seo` reacts to `module.activation.changed` for
   any module that registered a source — derived from the registry; on ⇒ only `landing` is marked), and
@@ -599,9 +600,8 @@ through one additive port method:
 
 ```ts
 // catalogCategoryReadPort — feature 218, additive
-reachableStorefrontPaths(categoryIds: readonly string[], channelId: string,
-  options?: { memberOnly?: boolean }): Promise<Map<string, Map<string, string>>>;
-// = 214's categoryStorefrontPaths (reachable only), optionally ∩ channel membership (217 ruling OQ-6)
+reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
+// = 214's categoryStorefrontPaths (reachable only) ∩ the categories the channel shows (issue #2680)
 ```
 
 The storefront route already relies on 214's resolve. Category deleted ⇒ the page shows "category

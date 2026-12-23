@@ -112,6 +112,17 @@ CATEGORY_NOT_FOUND` (unknown category), `404 NOT_FOUND` (no such row for this ca
 offers active rows). Emits `category.url_keys.updated.v1` (the storefront drops its cached resolve
 answers under `catalog:categories`); its undo emits it too. No create or edit route exists.
 
+## 3b. `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable/undo` — `catalog:write`
+
+FR-030, quickstart 1.3 — the operator's undo of §3a. Runs `category.former_spelling.disable.undo` from
+the revert record the row keeps. `200 { data: { undoStatus, reverted, conflicts } }`
+(`categoryFormerSpellingUndoResponseSchema`, the shape of `POST …/bulk-operations/:id/undo`).
+Refusals: `404 NOT_FOUND` (no kept revert record for this category's row: never disabled, already
+undone, another category's row, an unknown id); `409 VERSION_CONFLICT` (the row changed since the
+disable; nothing is written and no entry is recorded). The read of §2 marks a disabled row that can
+be undone with `legacyRedirectUndoable` and carries `legacyRedirectDisabledAt`; the panel lists it
+as off with an *Undo*.
+
 ## 4. Audit
 
 `category.create` / `category.update` before/after per data-model.md §6. A `PATCH` whose

@@ -5,6 +5,7 @@ import {
   LANDING_CHANGED_EVENT_MAX_IDS,
   affectedCategoryIds,
   CategoryChangeBatch,
+  ChannelCategoriesBatch,
   createLandingChangedHandler,
   type LandingCategoryEventName,
   type LandingCategoryNode,
@@ -276,5 +277,41 @@ describe('the module\'s own change event: every index dropped, the storefront re
     await createLandingChangedHandler({ index: { publishDrop }, revalidate })({ landingPageIds: 'nope' });
     expect(publishDrop).toHaveBeenCalledWith(null);
     expect(revalidate).toHaveBeenCalledWith([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
+  });
+});
+
+describe('ChannelCategoriesBatch — which categories a channel shows may have changed (issue #2680)', () => {
+  function setup() {
+    const batch = new ChannelCategoriesBatch();
+    const deps = { index: { publishDrop: vi.fn(async () => undefined) }, revalidate: vi.fn(async () => undefined), reportSitemap: vi.fn() };
+    return { batch, ...deps, publishDrop: deps.index.publishDrop, announce: () => batch.announce(deps) };
+  }
+  const membership = (channelId: string, entityType = 'category') => ['sales_channels.membership_changed', { entityType, entityId: CHILD, channelId, op: 'add' }] as const;
+
+  it('categories assigned to a channel or removed: every landing page of the named channels, once, no emptiness record', async () => {
+    const h = setup();
+    for (const channelId of [CHANNEL_A, CHANNEL_B, CHANNEL_A]) expect(h.batch.collect(...membership(channelId))).toBe(true);
+    await h.announce();
+    await h.announce();
+    expect(h.publishDrop.mock.calls).toEqual([[[CHANNEL_A, CHANNEL_B], []]]);
+    expect(h.revalidate.mock.calls).toEqual([[[FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]]]);
+    expect(h.reportSitemap.mock.calls).toEqual([[{ salesChannelIds: [CHANNEL_A, CHANNEL_B], entityIds: null }]]);
+  });
+
+  it('a deleted category may have been the last one assigned anywhere: every channel', async () => {
+    const h = setup();
+    h.batch.collect(...membership(CHANNEL_A));
+    expect(h.batch.collect('category.deleted.v1', { categoryId: CHILD })).toBe(true);
+    await h.announce();
+    expect(h.publishDrop.mock.calls).toEqual([[null, []]]);
+    expect(h.reportSitemap.mock.calls).toEqual([[{ salesChannelIds: null, entityIds: null }]]);
+  });
+
+  it('a product entering or leaving a channel is not collected', async () => {
+    const h = setup();
+    expect(h.batch.collect(...membership(CHANNEL_A, 'product'))).toBe(false);
+    await h.announce();
+    expect(h.publishDrop).not.toHaveBeenCalled();
+    expect(h.revalidate).not.toHaveBeenCalled();
   });
 });

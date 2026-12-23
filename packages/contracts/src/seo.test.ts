@@ -12,6 +12,7 @@ import {
   listingHasQuery,
   listingIsNoindex,
   seoMetaChangedEventSchema,
+  sitemapChannelStatusSchema,
   storefrontCrawlerFilesResponseSchema,
   storefrontCrawlerFilesSchema,
   storefrontRobotsPolicyResponseSchema,
@@ -631,6 +632,32 @@ describe('chunkSeoMetaChangedTargets', () => {
   it('drops a repeated target, and answers no chunk for none', () => {
     expect(chunkSeoMetaChangedTargets([target(1), { ...target(1) }, target(2)])).toEqual([[target(1), target(2)]]);
     expect(chunkSeoMetaChangedTargets([])).toEqual([]);
+  });
+});
+
+/** `specs/217-sitemap-index/contracts/` — the additive members of T004. */
+describe('sitemap members (spec 217)', () => {
+  const files = { index: true, follow: true, robotsTxtCustom: '', llmsTxtAdditional: '', shop: { name: '' } };
+  it('reads a sitemap address, a null one, and an older backend that sends none', () => {
+    const url = 'https://shop.example.com/sitemap.xml';
+    expect(storefrontCrawlerFilesSchema.parse({ ...files, sitemapUrl: url }).sitemapUrl).toBe(url);
+    expect(storefrontCrawlerFilesSchema.parse({ ...files, sitemapUrl: null }).sitemapUrl).toBeNull();
+    expect(storefrontCrawlerFilesSchema.parse(files).sitemapUrl).toBeUndefined();
+    expect(storefrontCrawlerFilesSchema.safeParse({ ...files, sitemapUrl: 'sitemap.xml' }).success).toBe(false);
+  });
+
+  it('describes a channel whose rebuild failed for a missing source', () => {
+    const row = {
+      generatedAt: null, byteSize: 0, urlCount: 0,
+      salesChannelCode: 'pl', salesChannelName: 'PL', storefrontUrl: 'https://shop.example.com', storefrontUrlSource: 'setting',
+      state: 'failed', advertised: 'yes', lastFailedAt: '2026-12-17T10:00:00.000Z', lastError: 'no source',
+      failureCode: 'source_missing', missingSource: { type: 'widgets', contributorModuleId: 'widget_module' },
+      servedGeneratedAt: null, servedAgeSeconds: null,
+      hostCheck: { state: 'unchecked', configuredHost: 'shop.example.com', seenHost: null, lastMismatchAt: null, lastMatchAt: null },
+      fileCount: 0, indexUrl: 'https://shop.example.com/sitemap.xml', sharedHostWith: [],
+    };
+    expect(sitemapChannelStatusSchema.parse(row)).toEqual(row);
+    expect(sitemapChannelStatusSchema.safeParse({ ...row, state: 'elsewhere' }).success).toBe(false);
   });
 });
 

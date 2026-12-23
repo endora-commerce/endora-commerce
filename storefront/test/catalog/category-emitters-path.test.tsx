@@ -7,8 +7,9 @@ import type { CategoryNode, ChannelUrlLanguage } from '@endora-commerce/contract
 /**
  * Feature 214 (T032; FR-011) — every storefront page that links a category links it on
  * `categoryLogicalPath(urlKey)` — the tree node's effective key at the request's channel and
- * language — never on its Global key (`slug`); no path travels on the wire: the home page's department tiles, the 404 page's popular categories, the storefront
- * sitemap (asked in each channel language, as product keys are) and the product page's breadcrumb.
+ * language — never on its Global key (`slug`); no path travels on the wire: the home page's department tiles, the 404 page's popular categories
+ * and the product page's breadcrumb. The sitemap is the backend's since `specs/217-sitemap-index/`; its categories
+ * source lists the effective key per language (`backend/test/integration/seo/sitemap-sources.test.ts`).
  */
 
 const plEn: ChannelUrlLanguage[] = [
@@ -59,7 +60,6 @@ vi.mock('../../lib/api/homepage', () => ({ getHomepageConfig: async () => ({ cms
 vi.mock('../../lib/api/cms', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api/cms')>()),
   getCmsPageBySlug: async () => null,
-  getCmsPageIndex: async () => ({ pages: [] }),
 }));
 vi.mock('../../lib/api/blog', () => ({ getBlogIndex: async () => null }));
 vi.mock('../../lib/api/shop', () => ({ getShopInfo: async () => ({ supportEmail: '', contactEmail: '', phone: '' }) }));
@@ -88,15 +88,6 @@ describe('storefront category links on the tree\'s urlKey (feature 214)', () => 
     const out = await html(NotFound());
     expect(out).toContain('href="/c/laczniki"');
     expect(out).not.toContain('href="/c/fasteners"');
-  });
-
-  it('the sitemap: each language on its own effective key, every level of the tree', async () => {
-    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://shop.example.com');
-    const { default: sitemap } = await import('../../app/sitemap');
-    const urls = (await sitemap()).map((entry) => entry.url.replace('https://shop.example.com', ''));
-    expect(urls).toEqual(expect.arrayContaining(['/pl/c/laczniki', '/pl/c/laczniki-sruby', '/en/c/fasteners-en', '/en/c/fasteners-en-sruby']));
-    expect(urls).not.toContain('/en/c/laczniki');
-    expect(urls.filter((url) => /\/c\/(fasteners|bolts)$/.test(url))).toEqual([]);
   });
 
   it('the product page\'s breadcrumb links its primary category on categoryLogicalPath(urlKey)', () => {

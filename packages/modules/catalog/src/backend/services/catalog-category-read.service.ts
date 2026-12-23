@@ -7,10 +7,16 @@ import type {
   EntityExtensionReadOptions,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
-import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import {
+  lazyEntityExtensionReads,
+  type EntityExtensionReads,
+  type SalesChannelMembershipPort,
+  type SalesChannelResolutionPort,
+} from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
+import { categoriesShownInChannel } from './category-channel-scope.js';
 import { CategoryUrlKeyService } from './category-url-key.service.js';
-import { categoryStorefrontPaths, type CategoryPathsChannel } from './category-storefront-paths.js';
+import { categoryStorefrontPaths } from './category-storefront-paths.js';
 
 /** The host name side-table loaders register against (`specs/187-side-table-extensions/`). */
 const HOST = 'catalog.Category';
@@ -40,25 +46,18 @@ type Extended = WithEntityExtensions<CatalogCategoryRecord>;
  */
 const MAX_ANCESTOR_DEPTH = 64;
 
-/**
- * What {@link CatalogCategoryReadService.reachableStorefrontPaths} asks the kernel (feature 218):
- * the channel's languages, and which categories are members of it. The composition binds both to
- * the kernel's sales-channel ports; a hand-built service without them refuses the call.
- */
-export interface CategoryStorefrontReach {
-  /** The channel by id, `null` when unknown. */
-  channel(channelId: string): Promise<CategoryPathsChannel | null>;
-  /** The ids among `categoryIds` offered in the channel (the sanctioned membership accessor). */
-  membersOf(channelId: string, categoryIds: readonly string[]): Promise<string[]>;
-}
-
 export class CatalogCategoryReadService implements CatalogCategoryReadPort {
   constructor(
     private readonly emFactory: () => EntityManager,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
-    /** Feature 218 — the channel and membership reads; absent in a hand-built service. */
-    private readonly storefrontReach: CategoryStorefrontReach | null = null,
+    /** The kernel's channel-membership accessor; absent in a hand-built service, which cannot answer {@link reachableStorefrontPaths}. */
+    private readonly membership?: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
+    /**
+     * The kernel's channel lookup: {@link reachableStorefrontPaths} takes a channel id from its caller, and an
+     * id that names no channel has no assignments, which the rule reads as "every category" (#2871).
+     */
+    private readonly channels?: Pick<SalesChannelResolutionPort, 'getById'>,
   ) {}
 
   async findById(id: string, options?: LookupOptions): Promise<Extended | null> {
@@ -109,22 +108,17 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
     return new CategoryUrlKeyService().effectiveKeysFor(this.emFactory(), categoryIds, channelId);
   }
 
-  async reachableStorefrontPaths(
-    categoryIds: readonly string[],
-    channelId: string,
-    options?: { memberOnly?: boolean },
-  ): Promise<Map<string, Map<string, string>>> {
-    const reach = this.storefrontReach;
-    if (reach === null) throw new Error('CatalogCategoryReadService: reachableStorefrontPaths needs the channel and membership reads');
-    let ids = [...new Set(categoryIds)];
-    if (ids.length === 0) return new Map();
-    const channel = await reach.channel(channelId);
-    if (channel === null) return new Map();
-    if (options?.memberOnly === true) {
-      const members = new Set((await reach.membersOf(channelId, ids)).map((id) => id.toLowerCase()));
-      ids = ids.filter((id) => members.has(id.toLowerCase()));
+  /** Feature 218 — on the channel, by issue #2680's rule; see the port's contract. */
+  async reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
+    if (this.membership === undefined || this.channels === undefined) {
+      throw new Error('reachableStorefrontPaths needs the channel-membership accessor and the channel lookup');
     }
-    return categoryStorefrontPaths(this.emFactory(), ids, channel);
+    const ids = [...new Set(categoryIds)];
+    if (ids.length === 0) return new Map();
+    // An id that names no channel has no assignments, which the rule would read as "every category".
+    const channel = await this.channels.getById(channelId);
+    if (channel === null) return new Map();
+    return categoryStorefrontPaths(this.emFactory(), ids, channel, { scope: categoriesShownInChannel(this.membership, channel.id) });
   }
 
   async listWithInventoryThresholds(): Promise<CatalogCategoryRecord[]> {

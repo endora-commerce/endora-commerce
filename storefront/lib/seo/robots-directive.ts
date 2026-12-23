@@ -123,7 +123,7 @@ export function listingPolicyFromHeaders(get: (name: string) => string | null): 
  *
  * A document gets the reachability gate, `x-pathname` and the `503` rewrite.
  * Everything else the middleware now sees — public files, `/robots.txt`,
- * `/llms.txt`, `/sitemap.xml`, `/manifest.webmanifest`, `/_next/image` — is there for the
+ * `/llms.txt`, `/sitemap.xml` and its files, `/manifest.webmanifest`, `/_next/image` — is there for the
  * response header alone and must not be gated: an image is not a page, and
  * rewriting one to the outage notice would answer a `<img>` with HTML.
  */
@@ -153,7 +153,20 @@ const FILES_SINCE: ReadonlySet<string> = new Set(['/llms.txt']);
  */
 const HANDLERS_SINCE: ReadonlySet<string> = new Set(['/auth/federated/start', '/auth/federated/complete']);
 
+/**
+ * The sitemap's files (`specs/217-sitemap-index/`): `/sitemap-<type>-<n>.xml` at the root, which
+ * `next.config.js` rewrites to `app/seo-sitemaps/[file]/route.ts`, and that route itself. Files,
+ * as `/sitemap.xml` is: no language prefix, no outage notice. The name rule is
+ * `SITEMAP_FILE_NAME_RE`, written out so this file stays free of package imports.
+ */
+const SITEMAP_FILE_PATH = /^\/(?:seo-sitemaps\/)?sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\.xml$/;
+
 /** Whether `pathname` is a document rather than a file. See {@link DOCUMENT_PATH}. */
 export function isDocumentPath(pathname: string): boolean {
-  return !FILES_SINCE.has(pathname) && !HANDLERS_SINCE.has(pathname) && DOCUMENT_PATH.test(pathname);
+  return (
+    !FILES_SINCE.has(pathname) &&
+    !HANDLERS_SINCE.has(pathname) &&
+    !SITEMAP_FILE_PATH.test(pathname) &&
+    DOCUMENT_PATH.test(pathname)
+  );
 }
