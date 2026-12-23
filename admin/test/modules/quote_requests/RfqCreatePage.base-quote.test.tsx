@@ -279,6 +279,24 @@ describe('RfqCreatePage — a quote based on another one: the prefill (T038, T03
     expect(screen.queryByRole('link', { name: BASE_NUMBER })).toBeNull();
   });
 
+  it('while the base loads the form takes no input, so nothing typed early is overwritten or sent unseen', async () => {
+    // Review round 4: the arriving draft replaced early edits, and early custom field values were
+    // sent though the remounted panel showed the base's.
+    let settle!: (value: unknown) => void;
+    draftAnswer = new Promise((done) => (settle = done));
+    renderPage();
+    await screen.findByText(core('rfqCreate.loading'), { selector: '[role="status"]' });
+    const note = screen.getByLabelText(core('rfqCreate.field.headerNote'));
+    expect(note).toBeDisabled();
+    const pickers = screen.getAllByRole('combobox');
+    expect(pickers.length).toBeGreaterThan(0);
+    for (const picker of pickers) expect(picker).toBeDisabled();
+    // Control: once the base is in, the form takes input, filled from it.
+    settle({ data: draft() });
+    await waitFor(() => expect(screen.getByLabelText(core('rfqCreate.field.headerNote'))).toBeEnabled());
+    expect(screen.getByLabelText(core('rfqCreate.field.headerNote'))).toHaveValue('As discussed with the buyer');
+  });
+
   it('a failed read: the load error with Retry, Save disabled; Retry loads the base', async () => {
     draftAnswer = new TypeError('Failed to fetch');
     renderPage();

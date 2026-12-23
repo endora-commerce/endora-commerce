@@ -1207,6 +1207,10 @@ export function RfqCreatePage(): ReactNode {
         </div>
       ) : null}
 
+      {/* Review round 4 — while a base loads (or failed to), the form takes no input: the arriving
+          draft would replace early edits, and early custom field values would be sent though the
+          remounted panel shows the base's. A disabled fieldset holds every control at once. */}
+      <fieldset disabled={!baseSettled} className="m-0 min-w-0 border-0 p-0">
       <Card className="mb-4">
         <CardHeader>
           {/* The card holds the buyer, the payer and the contact: the quote's parties, this module's own words (owner manual test 2026-12-04). */}
@@ -1690,6 +1694,7 @@ export function RfqCreatePage(): ReactNode {
           </CardContent>
         </Card>
       ) : null}
+      </fieldset>
 
       {created ? (
         <Alert variant="warning" live="assertive" className="mb-4">
