@@ -24,8 +24,10 @@ import { EntityChannelMembership } from '../components/EntityChannelMembership.j
  * makes every other category disappear from that channel's storefront. Removing a channel's only
  * assigned category asks too, naming the channel: after it that channel shows every category
  * again. The description adds that removing a category from a channel hides its subcategories
- * there, and a line under it names the channels the category is not shown on — not assigned
- * where the channel has category assignments; a channel with none shows it, so it is not named.
+ * there unless it was the channel's only assigned category, and a line under it names the channels
+ * the category is not assigned on among those with category assignments; a channel with none shows
+ * it, so it is not named. An assignment of a deleted category is not counted (owner ruling on
+ * PR #2921), so `catalog` reports a channel whose only assigned categories are deleted as having none.
  *
  * The notes and the question come from `catalog`'s
  * `GET /api/v1/admin/catalog/categories/:id/channel-visibility`, read only with `catalog:read`
@@ -194,7 +196,7 @@ export function CategoryChannelMembership({ categoryId, openCategory }: Category
   );
 
   /** Not assigned where the channel has category assignments: the channels that do not show it. */
-  const notShownOn = useMemo(() => {
+  const notAssignedOn = useMemo(() => {
     const codes = visibility
       .filter((entry) => !entry.assigned && entry.channelHasCategoryAssignments)
       .map((entry) => entry.code);
@@ -211,7 +213,9 @@ export function CategoryChannelMembership({ categoryId, openCategory }: Category
         description={
           <>
             <p>{t('categoryChannels.description')}</p>
-            {notShownOn ? <p className="mt-1">{t('categoryChannels.notShownOn', { channels: notShownOn })}</p> : null}
+            {notAssignedOn ? (
+              <p className="mt-1">{t('categoryChannels.notAssignedOn', { channels: notAssignedOn })}</p>
+            ) : null}
           </>
         }
         emptyText={t('categoryChannels.empty')}
