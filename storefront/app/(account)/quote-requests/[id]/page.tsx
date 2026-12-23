@@ -18,6 +18,7 @@ import { rfqValidity, rfqValidityGate } from '../../../../lib/quote-requests/val
 import { RfqValidityMeta } from '../../../../components/rfq/RfqValidityMeta';
 import { RfqDetailActions } from '../../../../components/rfq/RfqDetailActions';
 import { RfqParties } from '../../../../components/rfq/RfqParties';
+import { RelatedQuoteLink, RfqRelatedQuotes } from '../../../../components/rfq/RfqRelatedQuotes';
 import { FocusOnMount } from '../../../../components/account/FocusOnMount';
 import { convertQuoteToOrder } from '../../../../lib/quote-requests/convert-action';
 import { getSalesChannelAccess } from '../../../../lib/api/sales-channel';
@@ -51,7 +52,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  *   - Pending without revision flag → read-only summary + "Submit again".
  *   - Pending or Created from admin with awaiting flag → comparison
  *     view + Accept / Reject revision buttons.
- *   - Approved / Completed / Canceled / Expired → read-only summary.
+ *   - Approved / Completed / Canceled / Expired / Superseded → read-only summary.
  *
  * Approve-revision and reject-revision are server actions that hand
  * the request to `/api/v1/quote-requests/:id/{accept,reject}-revision`
@@ -172,6 +173,19 @@ export default async function QuoteRequestDetailPage({
         <RfqValidityMeta expiresAt={rfq.expiresAt} now={now} locale={locale} />
         {` · ${format(t('account.quoteRequest.currency'), { currency })}`}
       </p>
+
+      {/*
+        `specs/219-quote-base-document/` (FR-021, FR-022, DR-9) — the quotes of the chain this user
+        may open, and on every Superseded quote the note that a newer one replaced it.
+      */}
+      <RfqRelatedQuotes
+        status={rfq.status}
+        baseQuote={rfq.baseQuote}
+        derivedQuotes={rfq.derivedQuotes}
+        locale={locale}
+        // The alert below already says it for an action refused for that reason: said once.
+        replacedNotice={!(errorText !== null && sp.error === 'RFQ_SUPERSEDED')}
+      />
 
       {/*
         Checkpoint B D-9 — a refused action is said first, above the parties block, and announced.
@@ -376,6 +390,17 @@ export default async function QuoteRequestDetailPage({
                   {e.actorRoleLabel ? ` · ${quoteRequestActorRoleLabel(t, e.actorRoleLabel)}` : null}
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 500 }}>{quoteRequestEventLabel(t, e.eventType)}</div>
+                {/*
+                  `specs/219-quote-base-document/` (customer-api.md §2) — the quote this entry names,
+                  as a link, when this user may open it; `null` says nothing more (a link-less
+                  `superseded` entry still reads "Replaced by a newer quote").
+                */}
+                {e.relatedQuote ? (
+                  <div style={{ fontSize: 13 }}>
+                    {BASED_ON_ENTRIES.has(e.eventType) ? `${t('account.quoteRequest.event.createdBasedOn')} ` : null}
+                    <RelatedQuoteLink quote={e.relatedQuote} />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -384,6 +409,12 @@ export default async function QuoteRequestDetailPage({
     </div>
   );
 }
+
+/**
+ * The entries with which a quote's history starts on the customer's side (`created` for a quote
+ * that started shared, `shared` for an operator's); when one names a quote, it is the base quote.
+ */
+const BASED_ON_ENTRIES: ReadonlySet<string> = new Set(['created', 'shared']);
 
 function ComparisonBlock({
   comparison,
@@ -441,6 +472,7 @@ function RfqStatusBadge({
     Completed: 'industria-status--delivered',
     Canceled: 'industria-status--draft',
     Expired: 'industria-status--draft',
+    Superseded: 'industria-status--draft',
   };
   const cls = tone[status] ?? 'industria-status--draft';
   return <span className={`industria-status ${cls}`}>{quoteRequestStatusLabel(t, status)}</span>;

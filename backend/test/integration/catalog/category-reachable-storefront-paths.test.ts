@@ -9,11 +9,11 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
  * `specs/218-filter-landing-pages/` T007 (`contracts/sources-and-events.md` §6, research R-16) —
  * `catalogCategoryReadPort.reachableStorefrontPaths`: for each **reachable** category among the ids
  * (live, active, every ancestor the same), its effective logical path per language of the channel;
- * with `memberOnly`, only the categories that are members of the channel (spec 217 ruling OQ-6).
+ * and only the categories the channel shows (the rule of issue #2680).
  * A thin wrapper over spec 214's `categoryStorefrontPaths`, so the paths are exactly 214's.
  *
- * The channel and the membership are the kernel's ports in the composition; here they are stubs,
- * so what is proven is the wrapper's own rule over the real reachability and key reads.
+ * The channel and the membership are the kernel's ports in the composition; here they are stand-ins,
+ * the membership over the real table.
  */
 describe('218 T007 — catalogCategoryReadPort.reachableStorefrontPaths', () => {
   let db: TestDb;
@@ -21,8 +21,6 @@ describe('218 T007 — catalogCategoryReadPort.reachableStorefrontPaths', () => 
   const writer = new CategoryUrlKeyService();
   let p: string;
   let web: { id: string; languages: string[]; defaultLanguage: string };
-  let members: Set<string>;
-  let membershipAsked: Array<{ channelId: string; ids: string[] }>;
   let service: CatalogCategoryReadService;
 
   beforeAll(async () => {
@@ -37,15 +35,17 @@ describe('218 T007 — catalogCategoryReadPort.reachableStorefrontPaths', () => 
        values (?, ?, '{"en-US":"T218"}'::jsonb, 'pl-PL', '["pl-PL","en-US"]'::jsonb, 'PLN', now(), now())`,
       [web.id, `${p}-web`],
     );
-    members = new Set();
-    membershipAsked = [];
-    service = new CatalogCategoryReadService(() => em, undefined, {
-      channel: async (id) => (id === web.id ? web : null),
-      membersOf: async (channelId, ids) => {
-        membershipAsked.push({ channelId, ids: [...ids] });
-        return ids.filter((id) => members.has(id)).map((id) => id.toUpperCase());
+    service = new CatalogCategoryReadService(
+      () => em,
+      undefined,
+      {
+        entityIdsInChannelSubquery: (channelId) => ({
+          sql: 'select category_id from sales_channel_categories where sales_channel_id = ?',
+          params: [channelId],
+        }),
       },
-    });
+      { getById: async (id) => (id === web.id ? (web as never) : null) },
+    );
   });
   afterEach(async () => db.rollbackTx());
   afterAll(async () => db.close());
@@ -75,20 +75,19 @@ describe('218 T007 — catalogCategoryReadPort.reachableStorefrontPaths', () => 
     expect([...paths.keys()].sort()).toEqual([root, child].sort());
     expect(paths.get(root)).toEqual(new Map([['pl-PL', `/c/${k('root')}`], ['en-US', `/c/${k('root')}`]]));
     expect(paths.get(child)).toEqual(new Map([['pl-PL', `/c/${k('child')}`], ['en-US', `/c/${k('child-en')}`]]));
-    // No membership is asked without `memberOnly`: every channel considers every category (214 ruling OQ-2).
-    expect(membershipAsked).toEqual([]);
   });
 
-  it('with memberOnly, omits the categories that are not members of the channel', async () => {
+  it('omits the categories the channel does not show, and answers an upper-case id', async () => {
     const member = await category(k('member'));
     const stranger = await category(k('stranger'));
     const inactiveMember = await category(k('inactive-member'), { active: false });
-    members = new Set([member, inactiveMember]);
+    for (const id of [member, inactiveMember]) {
+      await em.execute(`insert into sales_channel_categories (sales_channel_id, category_id) values (?, ?)`, [web.id, id]);
+    }
 
-    const paths = await service.reachableStorefrontPaths([member, stranger, inactiveMember], web.id, { memberOnly: true });
+    const paths = await service.reachableStorefrontPaths([member.toUpperCase(), stranger, inactiveMember], web.id);
 
     expect([...paths.keys()]).toEqual([member]);
-    expect(membershipAsked).toEqual([{ channelId: web.id, ids: expect.arrayContaining([member, stranger, inactiveMember]) }]);
   });
 
   it('answers an empty map for an unknown channel and for no ids', async () => {

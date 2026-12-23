@@ -11,6 +11,7 @@ import {
   type MegamenuIconPosition,
   type MegamenuItemKind,
   type MegamenuPresentation,
+  type CatalogCategoryRecord,
   type ResolvedMegamenu,
 } from '@endora-commerce/contracts';
 import type { AudiencedItem } from './audience.js';
@@ -169,9 +170,27 @@ export class StorefrontResolver {
     return {
       language,
       fallbackLanguage: channel.defaultLanguage,
-      categories: categories ? indexCategories(categories, await this.categoryUrlKeys(categories, channel, language)) : null,
+      categories: categories ? await this.channelCategoryIndex(categories, channel, language) : null,
       pages: new Map(links.map((link) => [link.id, { name: link.name, url: link.url }])),
     };
+  }
+
+  /**
+   * Issue #2680 — the catalogue's live categories the menu's channel shows (the catalogue's channel
+   * rule, asked of its port), indexed with their keys: a link to any other is left out, as one to
+   * an inactive category is, and a tree below a category the channel does not show is empty.
+   */
+  private async channelCategoryIndex(
+    categories: readonly CatalogCategoryRecord[],
+    channel: ResolvedChannel,
+    language: string,
+  ): Promise<CategoryIndex> {
+    const served = await this.ports.categories.servedOnChannel(
+      categories.filter((category) => category.isActive && !category.deletedAt).map((category) => category.id),
+      channel.id,
+    );
+    const shown = categories.filter((category) => served.has(category.id));
+    return indexCategories(shown, await this.categoryUrlKeys(shown, channel, language));
   }
 
   /**

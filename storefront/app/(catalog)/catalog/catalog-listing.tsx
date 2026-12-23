@@ -18,6 +18,7 @@ import {
 import { tForLocale } from '../../../lib/i18n/messages';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
+import { readProductRatings } from '../../../lib/reviews/product-reviews-read';
 import { getServerContext } from '../../../lib/server-context';
 
 /**
@@ -65,6 +66,7 @@ export async function catalogListing(
   const pageInfo = numbered ? products.pageInfo : undefined;
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
+  const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   const heading = query.list.q
     ? `${t('common.searchAction')}: ${query.list.q}`
@@ -150,6 +152,7 @@ export async function catalogListing(
             salesChannelCode={ctx.salesChannelCode}
             more={products.pagination.hasMore}
             presence={moduleActionPresence(modules)}
+            ratings={ratings}
           />
           {pageInfo && countRead ? (
             <NumberedListingPagination

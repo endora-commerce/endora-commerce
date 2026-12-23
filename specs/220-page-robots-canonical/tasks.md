@@ -117,12 +117,12 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
   call; with `cms` off a CMS target is `target_missing` and `cmsPageReadPort` is not resolved
   (FR-003, FR-012, FR-013, FR-016, FR-018). `[OQ-1]` `[OQ-3]`
 - [x] T010a [US2] Failing tests in the same file: category identity targets — every §4 reason,
-  reachability through `reachableStorefrontPaths` with `memberOnly` (the #2680 rule), address from 214's
+  reachability through `reachableStorefrontPaths` (the #2680 rule), address from 214's
   effective key in L. If 218 PR-1 has not put `catalogCategoryReadPort.reachableStorefrontPaths` on this
   branch, add it here per 218 `contracts/sources-and-events.md` §6 with its `CAT/` test.
-  **Done by cherry-picking 218's T007/T008 commit**, then binding `memberOnly` to the #2680 rule
-  (`categoryIdsShownInChannel`, `CAT/…/category-channel-scope.ts`) instead of 218's strict membership.
-  218's `index.ts` must take the same binding when the two branches meet.
+  **Done by cherry-picking 218's T007/T008 commit**, then, once #2680 was merged in, applying its rule
+  (`categoriesShownInChannel`) always: the option `memberOnly` is gone, and 218 drops it when the two
+  branches meet.
 - [x] T011 [US2] [US3] Implement `page-directive-resolver.service.ts` over `catalogProductUrlKeyReadPort`,
   `catalogProductAvailabilityPort`, `cmsPageReadPort`, `settingsReadPort` (`homepage_cms_page_slug`) and
   `catalogCategoryReadPort`, `urlRedirectMapPort` (presence-gated) and `cms` presence (217 T025b's gate);

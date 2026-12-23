@@ -102,10 +102,12 @@ import {
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { categoriesShownInChannel } from './category-channel-scope.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
-import { countFacets, type FacetResult } from './facet-counts.js';
+import { facetResults, type FacetResult } from './facet-counts.js';
+import { facetCountsStatement, type FacetCountsRow, type FacetSqlAttribute } from './facet-counts.sql.js';
 import { productSummaryText } from './product-summary-text.js';
 import { resolvePageBuilderLanguage, type PageBuilderEnvelope } from './page-builder-content.js';
 import { contentAttributeMembers, type SetMemberRow } from './product-content.service.js';
@@ -293,7 +295,7 @@ export interface FilterNarrowing {
   categorySlug?: string | undefined;
   /**
    * Issue #1380 — the listing's `filter[attr.<key>]` selection. Each facet is
-   * counted under every selected filter **but its own** (see `countFacets`);
+   * counted under every selected filter **but its own** (see `facetResults`);
    * a key that is not filterable is refused as `listProducts` refuses it.
    */
   attributeFilters?: Record<string, string[]> | undefined;
@@ -788,6 +790,20 @@ export class CatalogQueryService {
     }
   }
 
+  /**
+   * Issue #2680 — which of `categoryIds` the channel shows, by the one statement of the rule
+   * (`categoriesShownInChannel`). Reachability is the caller's to ask.
+   */
+  async #categoriesShownAmong(em: EntityManager, channelId: string, categoryIds: readonly string[]): Promise<Set<string>> {
+    if (categoryIds.length === 0) return new Set();
+    const shown = categoriesShownInChannel(this.#requireChannelMembership(), channelId);
+    const rows = await em.execute<Array<{ id: string }>>(
+      `select c."id"::text as "id" from "categories" c where c."id" = any(array[?]::uuid[]) and ${shown.sql('c')}`,
+      [[...categoryIds], ...shown.params],
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
   #requireChannelMembership(): SalesChannelMembershipPort {
     if (!this.channelMembership) {
       throw new Error(
@@ -1086,15 +1102,18 @@ export class CatalogQueryService {
     );
 
     const ids = [...productIds];
-    const catRows = await em.execute<{ product_id: string; slug: string }[]>(
-      `select pc.product_id::text as product_id, c.slug
+    const catRows = await em.execute<{ product_id: string; category_id: string; slug: string }[]>(
+      `select pc.product_id::text as product_id, c.id::text as category_id, c.slug
          from product_categories pc
          join categories c on c.id = pc.category_id
         where pc.product_id in (${ids.map(() => '?').join(',')})
         order by pc.product_id, pc.category_id`,
       ids,
     );
+    // Issue #2680 — a card names only the categories the request's channel shows.
+    const shownCategories = await this.#categoriesShownAmong(em, channelId, [...new Set(catRows.map((row) => row.category_id))]);
     for (const row of catRows) {
+      if (!shownCategories.has(row.category_id)) continue;
       const slugs = categorySlugsByProduct.get(row.product_id) ?? [];
       slugs.push(row.slug);
       categorySlugsByProduct.set(row.product_id, slugs);
@@ -1229,7 +1248,7 @@ export class CatalogQueryService {
 
     // Issue #151 — everything that decides whether a row is on the listing is
     // part of the statement the page is cut from. See `#listingNarrowing`.
-    const categoryIds = await this.#listingCategoryIds(em, params);
+    const categoryIds = await this.#listingCategoryIds(em, params, scope.channel.id);
     const narrowing = this.#narrowingFor(categoryIds, scope);
     if (narrowing === null) {
       // The category names nothing a storefront may browse, so no row matches
@@ -1393,15 +1412,20 @@ export class CatalogQueryService {
   ): Promise<[AvailabilityCondition, ...ListingCondition[]] | null> {
     // First, because it is the one part that can end the request: an unknown,
     // inactive or deleted category means no row matches.
-    return this.#narrowingFor(await this.#listingCategoryIds(em, params), scope);
+    return this.#narrowingFor(await this.#listingCategoryIds(em, params, scope.channel.id), scope);
   }
 
-  /** The category and its active subtree; `null` without a category, empty for one naming nothing. */
+  /**
+   * The category and its active subtree, as far as the channel shows them (issue #2680); `null`
+   * without a category, empty for one naming nothing. A numbered page, its product count and the
+   * count's cache key all come from these ids, so none can disagree about what the channel shows.
+   */
   async #listingCategoryIds(
     em: EntityManager,
     params: Pick<ListProductsParams, 'categorySlug'>,
+    channelId: string,
   ): Promise<string[] | null> {
-    return params.categorySlug ? this.#categoryTreeIds(em, params.categorySlug) : null;
+    return params.categorySlug ? this.#categoryTreeIds(em, params.categorySlug, channelId) : null;
   }
 
   /** {@link #listingNarrowing} over category ids already resolved. */
@@ -1807,7 +1831,9 @@ export class CatalogQueryService {
     availability: PageAvailabilityScope,
     filters: ListingFilters,
   ): Promise<PriceWalkScope> {
-    const categoryIds = params.categorySlug ? await this.productIdsInCategoryTree(em, params.categorySlug) : null;
+    const categoryIds = params.categorySlug
+      ? await this.productIdsInCategoryTree(em, params.categorySlug, ctx.resolvedChannel.id)
+      : null;
     const named = params.ids && params.ids.length > 0 ? params.ids : null;
     const restrictToProductIds = named
       ? named.filter((id) => categoryIds === null || categoryIds.has(id))
@@ -2305,8 +2331,10 @@ export class CatalogQueryService {
     const categoryIds = categoryRows.map((r) => r.category_id);
     // Feature 068 — the PDP breadcrumb/category list is customer-facing: skip
     // deactivated categories, and deleted ones (never filtered here before).
+    // Issue #2680 — and categories the request's channel does not show.
+    const shownCategories = await this.#categoriesShownAmong(em, channel.id, categoryIds);
     const categories = await em.find(Category, {
-      id: { $in: categoryIds },
+      id: { $in: categoryIds.filter((id) => shownCategories.has(id)) },
       deletedAt: null,
       isActive: true,
     });
@@ -2797,11 +2825,15 @@ export class CatalogQueryService {
     // Feature 068 — an inactive category is invisible to customers, and so is
     // everything under it: its children never reach `build()` because only
     // roots seed the walk.
-    const rows = await em.find(
+    // Issue #2680 — and a category the request's channel does not show is left out: the rule
+    // closes over the ancestors, so a hidden category's subtree is hidden with it.
+    const listed = await em.find(
       Category,
       { deletedAt: null, isActive: true },
       { orderBy: { sortOrder: 'asc' } },
     );
+    const shown = await this.#categoriesShownAmong(em, channel.id, listed.map((row) => row.id));
+    const rows = listed.filter((row) => shown.has(row.id));
 
     // Directly-assigned products per category that this caller may see.
     const directSets = await this.directProductSetsByCategory(em, channel, this.#availabilityScope(ctx));
@@ -2903,6 +2935,8 @@ export class CatalogQueryService {
       if (!parent) throw notFound();
       parentId = parent.parentCategoryId ?? null;
     }
+    // Issue #2680 — a category the request's channel does not show has no page there.
+    if (!(await this.#categoriesShownAmong(em, ctx.resolvedChannel.id, [category.id])).has(category.id)) throw notFound();
 
     // Feature 172 (research R-12) — the one language walk product content shares.
     const resolved = resolvePageBuilderLanguage(category.content?.languages ?? {}, ctx);
@@ -2980,7 +3014,7 @@ export class CatalogQueryService {
    *  - issue #1380 — `categorySlug`, the category and its active subtree, by
    *    the listing's own narrowing (`#listingNarrowing`), and
    *    `attributeFilters`, the selection: each facet is counted under every
-   *    selected filter **but its own** (`countFacets`), so an option's count is
+   *    selected filter **but its own** (`facetResults`), so an option's count is
    *    what the listing shows once that option is added. A selected option
    *    nothing carries any more is still returned, at `0`.
    *
@@ -2988,8 +3022,8 @@ export class CatalogQueryService {
    * channel. The price range does not narrow the counts: resolving every
    * candidate's price for this viewer is the walk the listing budgets (FR-019).
    *
-   * The statements are the same whatever is selected: the selection is applied
-   * in memory, over the one product read the counts are taken from.
+   * The number of statements is the same whatever is selected: the selection
+   * is part of the one statement the counts come from.
    */
   async getFilterDefinitions(
     ctx: CatalogQueryContext,
@@ -3020,8 +3054,8 @@ export class CatalogQueryService {
     // channel. Issue #227 — a facet count is a disclosure too. "Brass (3)" on a
     // catalogue holding two brass products the caller may see is the third
     // one, named by arithmetic; feature 163 extends that to a product off at
-    // (C, L) or outside its window. Availability is in the statement and then
-    // the rule's own word on each row.
+    // (C, L) or outside its window. Availability is in the statement, and no
+    // product row leaves it (issue #2853).
     //
     // Issue #1380 — the listing's own narrowing: availability, and the category
     // subtree when one is named. `null` is a category naming nothing a
@@ -3032,28 +3066,15 @@ export class CatalogQueryService {
       narrowing.categorySlug ? { categorySlug: narrowing.categorySlug } : {},
       scope,
     );
-    const products =
-      listing === null
-        ? []
-        : await this.#everyProductMeeting(em, listing[0], [...listing.slice(1), ...matched]);
-    const visibleIds = await this.#availableAmong(em, products, scope, true);
-    const visible = products.filter((p) => visibleIds.has(p.id));
     // Feature 163 (FR-017 b) — counts over the effective values a card shows at
-    // (channel, language): #384's walk over this channel's override rows.
-    const scopeOf = new Map(attrs.map((a) => [a.key, a.scopeLevels]));
-    const overrides = await loadChannelOverridesByProduct(em, visible.map((p) => p.id), channel.id);
-    const values: Array<Record<string, unknown>> = [];
-    for (const p of visible) {
-      values.push(
-        await effectiveAttributeValues(p.attributeValues ?? {}, overrides.get(p.id), effective, async () => scopeOf),
-      );
-    }
-
-    // Feature 012 / FR-029 — a facet with no value across the counted products
-    // is omitted (an option facet with no hit, a range with no min/max), unless
-    // something in it is selected (issue #1380). No product facet at all when
-    // the category names nothing.
-    const counted = listing === null ? new Map<string, FacetResult>() : countFacets(attrs, values, selected);
+    // (channel, language). Feature 012 / FR-029 — a facet with no value across the
+    // counted products is omitted (an option facet with no hit, a range with no
+    // min/max), unless something in it is selected (issue #1380). No product facet
+    // at all when the category names nothing.
+    const counted =
+      listing === null
+        ? new Map<string, FacetResult>()
+        : await this.#countFacets(em, attrs, selected, effective, listing[0], [...listing.slice(1), ...matched]);
     const nonEmpty: FilterDefinition[] = [];
     for (const a of attrs) {
       const facet = counted.get(a.key);
@@ -3092,24 +3113,35 @@ export class CatalogQueryService {
   }
 
   /**
-   * Every product meeting `availability` and `conditions`, with the columns the facet counts and
-   * the page-side rule read. All of them are wanted, so the condition's joined form (issue #2845):
-   * over a catalogue of 300 000 the row-by-row filter takes several times as long.
+   * Issue #2853 — the facets of `attributes` over every product meeting `availability` and
+   * `conditions`, counted by the database: no product row reaches the process, so there is none for
+   * the rule's TypeScript form to judge again. All matching products are wanted, so the condition's
+   * joined form (issue #2845): over a catalogue of 300 000 the row-by-row filter takes several
+   * times as long.
    */
-  async #everyProductMeeting(
+  async #countFacets(
     em: EntityManager,
+    attributes: readonly FacetSqlAttribute[],
+    selected: Readonly<Record<string, readonly string[]>>,
+    effective: EffectiveValueScope,
     availability: AvailabilityCondition,
     conditions: readonly ListingCondition[],
-  ): Promise<Product[]> {
+  ): Promise<Map<string, FacetResult>> {
     const { joins, where } = availability.joined('p');
-    const rows = await em.execute<Array<Record<string, unknown>>>(
-      `select p.id, p.status, p.deleted_at, p.archived_at, p.publish_from, p.publish_until, p.visibility, ` +
-        `p.allowed_organization_ids, p.min_order_quantity, p.returnable, p.attribute_values ` +
-        `from products p ${joins.sql} ` +
-        `where ${[where.sql, ...conditions.map((c) => c.sql('p'))].join(' and ')}`,
-      [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
-    );
-    return rows.map((row) => em.map(Product, row));
+    const statement = facetCountsStatement({
+      attributes,
+      selected,
+      scope: effective,
+      joins,
+      where: {
+        sql: [where.sql, ...conditions.map((c) => c.sql('p'))].join(' and '),
+        params: [...where.params, ...conditions.flatMap((c) => c.params)],
+      },
+      matches: (value, wanted) => this.#attributeCondition(value, wanted),
+    });
+    if (statement === null) return new Map();
+    const rows = await em.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    return facetResults(attributes, statement.tally(rows), selected);
   }
 
   /**
@@ -3141,7 +3173,7 @@ export class CatalogQueryService {
     }
     const em = this.emFactory();
     const scope = this.#availabilityScope(ctx);
-    const categoryIds = await this.#listingCategoryIds(em, params);
+    const categoryIds = await this.#listingCategoryIds(em, params, scope.channel.id);
     const filters = await this.#listingFilters(params, ctx, attributeViews);
     const listing: ProductCountListing = {
       channelId: scope.channel.id,
@@ -3533,8 +3565,9 @@ export class CatalogQueryService {
   private async productIdsInCategoryTree(
     em: EntityManager,
     categorySlug: string,
+    channelId: string,
   ): Promise<Set<string>> {
-    const all = await this.#categoryTreeIds(em, categorySlug);
+    const all = await this.#categoryTreeIds(em, categorySlug, channelId);
     if (all.length === 0) return new Set();
 
     const rows = await em.execute<{ product_id: string }[]>(
@@ -3546,9 +3579,10 @@ export class CatalogQueryService {
 
   /**
    * The category a slug names and every active descendant of it — empty when
-   * the slug names nothing a storefront may browse.
+   * the slug names nothing a storefront may browse. Issue #2680 — on the channel: a category the
+   * channel does not show narrows to nothing, and contributes no products to a shown ancestor.
    */
-  async #categoryTreeIds(em: EntityManager, categorySlug: string): Promise<string[]> {
+  async #categoryTreeIds(em: EntityManager, categorySlug: string, channelId: string): Promise<string[]> {
     // Feature 068 — an inactive category narrows to nothing, and an inactive
     // branch contributes no products to an active ancestor.
     const root = await em.findOne(Category, {
@@ -3571,7 +3605,8 @@ export class CatalogQueryService {
       all.push(...nextIds);
       frontier = nextIds;
     }
-    return all;
+    const shown = await this.#categoriesShownAmong(em, channelId, all);
+    return shown.has(root.id) ? all.filter((id) => shown.has(id)) : [];
   }
 
   /**

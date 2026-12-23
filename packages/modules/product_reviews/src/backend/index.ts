@@ -16,6 +16,7 @@ import {
   type CustomerAccountReadPort,
   type OrderReadPort,
   type ReturnRefundReadPort,
+  type SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
@@ -45,6 +46,7 @@ import { PurchaseVerificationService } from './services/purchase-verification.se
 import { RatingSummaryService } from './services/rating-summary.service.js';
 import { ReviewScope } from './services/review-scope.js';
 import { ReviewErasureService } from './services/review-erasure.service.js';
+import { createVerificationStatementValidator } from './services/verification-statement.js';
 import { ReviewRetentionService } from './services/review-retention.service.js';
 import { REVERIFY_EVENTS, ReverificationService, reverifyRequestOf } from './services/reverification.service.js';
 import { ProductReviewsRevalidation, SettingsFingerprintPass } from './services/storefront-revalidation.js';
@@ -188,6 +190,14 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // --- end of Own services -------------------------------------------------------------------------
 
+  // --- Settings validation (research R-27) ---------------------------------------------------------
+  // A contribution hook into `settings`' validator registry (the `blog` precedent): the registry skips
+  // a contributor that is off, and `settings` refuses a write to an absent module's settings anyway.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createVerificationStatementValidator());
+  });
+  // --- end of Settings validation ------------------------------------------------------------------
+
   // --- Storefront API (contracts/storefront-api.md §1, §2) -----------------------------------------
   // Each foreign port is read per call through `productReviewsPorts`; `returns` only while present.
   ctx.di.register({
@@ -197,6 +207,7 @@ export function registerModule(ctx: ModuleContext): void {
           new ReviewScope({
             settings: { get: (code, channelId, schema) => productReviewsPorts.settings.get(code, channelId, schema) },
             channels: { listAll: () => productReviewsPorts.salesChannels.listAll() },
+            log: ctx.log,
           }),
       )
       .singleton(),

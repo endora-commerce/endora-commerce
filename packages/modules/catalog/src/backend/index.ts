@@ -81,7 +81,6 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
-import { categoryIdsShownInChannel } from './services/category-channel-scope.js';
 import { createCatalogSitemapChanges } from './services/sitemap-changes.js';
 import { createCategoriesSitemapSource, createProductsSitemapSource, type CatalogSitemapSource } from './services/sitemap-sources.js';
 import { createCategoryAddressSource, createProductAddressSource } from './services/url-address-sources.js';
@@ -1052,27 +1051,14 @@ export function registerModule(ctx: ModuleContext): void {
     'catalogCategoryReadPort',
     ctx
       .asFunction(
+        // Issue #2680 — the membership port is a gate, read at the point of use rather than captured.
         ({ emFactory }: CatalogCradle) =>
-          new CatalogCategoryReadService(emFactory, extensionReads(), {
-            // Feature 218 — `reachableStorefrontPaths` reads the channel's languages and the
-            // category membership through the kernel's ports, resolved per call.
-            channel: async (channelId) => {
-              const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(channelId);
-              return channel === null
-                ? null
-                : { id: channel.id, languages: channel.languages, defaultLanguage: channel.defaultLanguage };
-            },
-            // Spec 220 T010a — the categories the channel **shows** (issue #2680): the assigned ones,
-            // and every one on a channel with none assigned. Strict membership would hide every
-            // category of an unassigned channel, where the storefront and the sitemap show them.
-            membersOf: (channelId, categoryIds) =>
-              categoryIdsShownInChannel(
-                emFactory(),
-                lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
-                channelId,
-                categoryIds,
-              ),
-          }),
+          new CatalogCategoryReadService(
+            emFactory,
+            extensionReads(),
+            lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+            lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          ),
       )
       .singleton(),
   );
@@ -1670,6 +1656,7 @@ export function registerModule(ctx: ModuleContext): void {
       createCategoryAddressSource({
         emFactory: () => cradle().emFactory(),
         channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        membership: lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
         permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
       }),
       'catalog',
@@ -1711,8 +1698,8 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe('product.updated.v1', sitemapChanges.productChanged);
   ctx.subscribe('product.archived.v1', sitemapChanges.productChanged);
   ctx.subscribe('product.deleted.v1', sitemapChanges.productChanged);
-  ctx.subscribe('category.created.v1', sitemapChanges.categoryListed);
-  ctx.subscribe('category.deleted.v1', sitemapChanges.categoryListed);
+  ctx.subscribe('category.created.v1', sitemapChanges.categoryCreated);
+  ctx.subscribe('category.deleted.v1', sitemapChanges.categoryDeleted);
   ctx.subscribe('category.updated.v1', sitemapChanges.categoryMoved);
   ctx.subscribe('category.url_keys.updated.v1', sitemapChanges.categoryMoved);
   ctx.subscribe('sales_channels.membership_changed', sitemapChanges.membershipChanged);
@@ -1823,6 +1810,12 @@ export function registerModule(ctx: ModuleContext): void {
   });
   ctx.subscribe('sales_channels.membership_changed', (payload) => {
     const change = payload as { entityType?: unknown; entityId?: unknown; channelId?: unknown };
+    // Issue #2680 — which categories a channel shows follows its category assignments, and the
+    // storefront reads the tree per channel under `catalog:categories`: flushed as for a write.
+    if (change.entityType === 'category') {
+      void revalidateCategories(cradle().catalogCategoryRevalidator);
+      return;
+    }
     if (change.entityType === 'product' && typeof change.entityId === 'string') {
       const revalidation = cradle().catalogProductPageRevalidation;
       if (typeof change.channelId === 'string') revalidation.membershipChanged(change.entityId, change.channelId);

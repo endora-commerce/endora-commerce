@@ -132,6 +132,8 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'POST /api/v1/cart/submit-for-approval',
   'POST /api/v1/cart/touch',
   'POST /api/v1/catalog/products/:idOrSlug/bundle-configuration/validate',
+  'POST /api/v1/communication-consents/withdraw',
+  'POST /api/v1/communication-consents/withdraw/check',
   'POST /api/v1/comparisons/me/products',
   'POST /api/v1/customers/register',
   'POST /api/v1/newsletter/subscribe',
