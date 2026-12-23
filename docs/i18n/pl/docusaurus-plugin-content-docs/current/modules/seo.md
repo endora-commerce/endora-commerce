@@ -20,10 +20,11 @@ dowiadują się o całym sklepie danego kanału sprzedaży.
 | `GET /api/v1/storefront/seo/crawler-files` | sklep | To, z czego powstają pliki `robots.txt` i `llms.txt` kanału sprzedaży, którego dotyczy żądanie: jego własne instrukcje i dodatkowa treść wraz z polityką, nazwą sklepu i informacją, czy sklep jest otwarty dla anonimowych odwiedzających. Odpowiada także w sklepie dla nich zamkniętym |
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | sklep | Nadpisania kategorii lub strony CMS obowiązujące w danym języku kanału sprzedaży żądania (`?language=`, a bez niego nagłówek `Accept-Language` żądania, każde dopasowane do języków kanału), pole po polu; `null` tam, gdzie nadpisania nie ma. Opisywana jest tylko strona, którą klient może otworzyć w tym kanale: dla kategorii nieaktywnej lub leżącej pod nieaktywną kategorią, strony CMS, która nie jest opublikowana i aktywna albo której kanał nie udostępnia, języka, którego kanał nie obsługuje, oraz dla produktu odpowiedź to `404` |
 | `GET /api/v1/admin/seo/crawler-files/preview` | administrator (`settings:read`) | Podgląd pliku `robots.txt` albo `llms.txt` kanału sprzedaży — domyślnego kanału systemowego, gdy żaden nie został wskazany: część generowana przez jego sklep, pobrana z tego sklepu, obok zapisanego tekstu |
-| `GET /api/v1/admin/seo/sitemap` | administrator (`catalog:write`) | Jeden wiersz na kanał sprzedaży: adres sklepu, czy mapa jest udostępniana i dlaczego nie, stan jej budowania, ostatni błąd oraz pliki z liczbą stron i rozmiarem |
+| `GET /api/v1/admin/seo/sitemap` | administrator (`catalog:write`) | Jeden wiersz na kanał sprzedaży: adres sklepu, czy mapa jest udostępniana i dlaczego nie, stan jej budowania, ostatni błąd, host zgłoszony przez żądania mapy oraz liczba plików, adresów i rozmiar |
 | `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | administrator (`catalog:write`) | Żądanie pełnego przebudowania mapy tego kanału: `202`, gdy trafiło do kolejki, `200`, gdy mapa powstała w trakcie żądania |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | administrator (`catalog:write`) | Ten sam wiersz dla jednego kanału |
-| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Indeks map witryny tego kanału, do podglądu lub pobrania (`?download=1`) |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/files` | administrator (`catalog:write`) | Pliki mapy witryny tego kanału, każdy z typem, modułem, liczbą adresów, rozmiarem i datą ostatniej zmiany; plik wyłączonego modułu ma oznaczenie `withheld` |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Indeks map witryny tego kanału albo jeden z jego plików (`?file=`), do podglądu lub pobrania (`?download=1`); przed pierwszym zbudowaniem `409 SITEMAP_NOT_BUILT` |
 | `GET /api/v1/admin/seo/meta/product/:id` | administrator (`catalog:read`) | Metadane produktu w danym zakresie (`?channelId=`, `?languageCode=`): własna albo dziedziczona wartość każdego pola, wyznaczone metadane i źródło każdej wartości |
 | `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
@@ -715,6 +716,32 @@ budowania o 1,7 GB, a z `NODE_OPTIONS=--max-old-space-size=1024` o 385 MB, w tym
 Pliki wyłączonego modułu od razu znikają z indeksu i odpowiadają `404`; pozostają zapisane i wracają,
 gdy tylko moduł zostanie włączony. Przy wyłączonym `cms` metadane stron CMS także odpowiadają `404`.
 Przy wyłączonym `seo` nie ma mapy witryny i nic nie jest budowane.
+
+### Na ekranie SEO
+
+Karta *Mapa witryny* ma wiersz dla każdego aktywnego kanału sprzedaży: adres indeksu i źródło adresu
+sklepu, informację, czy `robots.txt` wskazuje mapę, stan jej generowania (nie wygenerowano,
+w kolejce, w trakcie generowania, wygenerowano, błąd generowania), czas ostatniego wygenerowania oraz
+liczbę plików, adresów i rozmiar. Po rozwinięciu wiersza widać pliki z typem, liczbą adresów,
+rozmiarem i datą ostatniej zmiany; każdy można podejrzeć lub pobrać, a sam indeks podejrzysz lub
+pobierzesz z menu akcji wiersza. Plik wyłączonego modułu jest wyszarzony i oznaczony jako
+*wstrzymany*: pozostaje zapisany, ale nie jest udostępniany. *Wygeneruj ponownie* zleca nowe
+wygenerowanie mapy i od razu wraca; wiersz pokazuje postęp, dopóki generowanie się nie skończy, a ekran
+informuje, jak się zakończyło. Gdy generowanie czeka w kolejce, *Wygeneruj ponownie* jest niedostępne;
+zlecone w trakcie generowania zostanie wykonane po nim.
+
+Problem jest widoczny w samym wierszu, jako plakietka i komunikat, który mówi, co zrobić:
+
+| Komunikat | Co zrobić |
+| --- | --- |
+| *Nie ustawiono adresu sklepu* | Wpisz *adres sklepu* kanału w *Ustawienia → Kanały sprzedaży* albo poproś o ustawienie domyślnego adresu sklepu dla wdrożenia (`STOREFRONT_BASE_URL`) |
+| *Nagłówek Host się nie zgadza* | Żądanie mapy witryny zgłosiło inny host niż host kanału. Jeśli to adres Twojego sklepu, serwer proxy przed nim musi przekazywać oryginalny nagłówek `Host`. Host jest podawany przez nadawcę żądania i nie jest weryfikowany; komunikat znika 24 godziny po ostatnim takim żądaniu |
+| *Nie udało się wygenerować mapy witryny* lub *Generowanie mapy witryny zostało przerwane* | Komunikat podaje przyczynę — treści modułu bez źródła mapy witryny, zatrzymany proces roboczy, błąd — oraz wiek mapy, która jest nadal udostępniana |
+
+*Host nie został sprawdzony* oznacza, że w ciągu ostatnich 24 godzin żadne żądanie mapy witryny nie
+zgłosiło swojego hosta; sklep, który nie wysyła nagłówka `x-sitemap-request-host`, nigdy nie jest
+sprawdzany. Dwa kanały na tym samym hoście sklepu dostają ostrzeżenie, że na tym hoście można
+udostępnić tylko jedną mapę witryny.
 
 ## Encje
 

@@ -153,7 +153,7 @@ export const manifest = defineModuleManifest({
       targetRoute: '/seo',
       // The code the screen's own routes are gated by.
       requiredPermission: 'catalog:write',
-      keywords: ['seo', 'sitemap', 'meta', 'search engines'],
+      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },

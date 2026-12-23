@@ -334,24 +334,36 @@ export async function registerSeoRoutes(
     },
   );
 
-  // `?download=1` flips Content-Disposition to attachment so the browser saves
-  // the index; otherwise the response renders inline (the admin UI opens it in
-  // a new tab for preview).
-  app.get<{ Params: { channelCode: string }; Querystring: { download?: string } }>(
+  app.get<{ Params: { channelCode: string } }>(
+    '/api/v1/admin/seo/sitemap/:channelCode/files',
+    { preHandler: requireAdmin('catalog:write') },
+    async (request) => ({ data: await sitemap.adminFiles(request.params.channelCode).catch(rethrowUnknownChannelAsNotFound) }),
+  );
+
+  // The index, or with `?file=` one stored file. `?download=1` flips
+  // Content-Disposition to attachment so the browser saves it; otherwise the
+  // response renders inline (the admin UI opens it in a new tab for preview).
+  app.get<{ Params: { channelCode: string }; Querystring: { download?: string; file?: string } }>(
     '/api/v1/admin/seo/sitemap/:channelCode/xml',
     { preHandler: requireAdmin('catalog:write'), config: { streamingResponse: true } },
     async (request, reply) => {
       const { channelCode } = request.params;
-      const index: SitemapIndexAnswer = await sitemap.adminIndex(channelCode).catch(rethrowUnknownChannelAsNotFound);
-      if (index.state === 'pending') throw new HttpError(409, ERROR_CODES.SITEMAP_NOT_BUILT, 'The sitemap has not been built yet.');
-      if (index.state === 'none') throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This sales channel has no sitemap.');
-      const { download } = request.query;
+      const { download, file } = request.query;
+      const named = typeof file === 'string' && file !== '' ? file : null;
+      const answer: SitemapIndexAnswer = await (named === null ? sitemap.adminIndex(channelCode) : sitemap.adminFile(channelCode, named)).catch(
+        rethrowUnknownChannelAsNotFound,
+      );
+      if (answer.state === 'pending') throw new HttpError(409, ERROR_CODES.SITEMAP_NOT_BUILT, 'The sitemap has not been built yet.');
+      if (answer.state === 'none') {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, named === null ? 'This sales channel has no sitemap.' : 'Sitemap file not found.');
+      }
       const isDownload = typeof download === 'string' && !['', '0', 'false'].includes(download.toLowerCase());
+      const filename = named === null ? `sitemap-${channelCode}.xml` : `${channelCode}-${named}`;
       return reply
         .type(SITEMAP_CONTENT_TYPE)
         .header('Cache-Control', 'no-store')
-        .header('Content-Disposition', isDownload ? `attachment; filename="sitemap-${channelCode}.xml"` : 'inline')
-        .send(index.payload);
+        .header('Content-Disposition', isDownload ? `attachment; filename="${filename}"` : 'inline')
+        .send(answer.payload);
     },
   );
 

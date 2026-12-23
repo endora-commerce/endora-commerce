@@ -91,22 +91,25 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
 
 ## 6. The card (`packages/modules/seo/src/admin/pages/SeoPage.tsx`)
 
-- Table columns: channel, sitemap address (with address source), state badge, last built, files,
-  URLs, size, actions (rebuild, preview index, download index).
+- Table columns: channel, sitemap address (with address source; "—" when the storefront URL is not
+  configured), state badge, last built, files, URLs, size, actions (rebuild, named for its channel; preview
+  index and download index in the row's action menu, named for its channel). Rebuild is unavailable
+  while the row is `queued`; while `building` it stays available, and the rebuild it asks for runs after.
 - Row expands (`Collapsible`) into a file table: file name, type label, URLs, size, last modified,
   preview, download.
-- `Alert` (warning) on a row with `sharedHostWith` non-empty; `Alert` (info) when `advertised` is
-  `closed` or `noindex`, explaining why no sitemap is advertised.
+- `Alert` (warning) on a row with `sharedHostWith` non-empty, naming the other channels by name; `Alert`
+  (info) titled "Sitemap not listed" when `advertised` is `closed` or `noindex`, explaining why no
+  sitemap is advertised.
 - **Problem states, each with a title and its fix** (owner rulings OQ-11, OQ-12; `research.md` R-21) —
   shown as an `Alert` (error) on the row and as the row's badge, never only in a tooltip:
 
   | State (when) | Title | Fix / body |
   | --- | --- | --- |
-  | `advertised: 'origin_unconfigured'` | "Storefront URL not set" | "Set the sales channel's storefront URL setting (`sales_channels.storefront_url`), or `STOREFRONT_BASE_URL` for the deployment. Until then this channel has no sitemap and robots.txt names none." |
+  | `advertised: 'origin_unconfigured'` | "Storefront URL not set" | "Enter this channel's Storefront URL in Settings → Sales channels, or ask your hosting team to set the deployment's default storefront address (`STOREFRONT_BASE_URL`). Until then this channel has no sitemap and robots.txt lists none." |
   | `hostCheck.state: 'mismatch'` | "Host header does not match" | "A sitemap request reported host {seenHost}, but this channel's storefront URL is {configuredHost}; that request was told to retry later. If {seenHost} is your storefront's address, the proxy in front of it must forward the original Host header. The host is reported by the requester and is not verified. Last reported {lastMismatchAt}." |
   | `failureCode: 'source_missing'` | "Sitemap rebuild failed" | "The {missingSource.type} content of module {missingSource.contributorModuleId} did not register a sitemap source. The sitemap built {servedAge} ago is still served. Check the module's boot log, then rebuild." |
   | `failureCode: 'interrupted'` | "Sitemap rebuild was interrupted" | "The worker stopped during the rebuild; it is retried automatically. The sitemap built {servedAge} ago is still served." |
-  | `failureCode: 'render_error'` / `'error'` | "Sitemap rebuild failed" | "{lastError}. The sitemap built {servedAge} ago is still served. Rebuild, or check the server log for `seo.sitemap.build_failed`." |
+  | `failureCode: 'render_error'` / `'error'` | "Sitemap rebuild failed" | "Server message: “{lastError}.” Rebuild, or check the server log for `seo.sitemap.build_failed`. The sitemap built {servedAge} ago is still served." — `lastError` is the server's untranslated sentence, so it is framed as quoted |
   | unknown code (D-302) | the code as text | "See the server log." |
 
   `hostCheck.state: 'unchecked'` is not a problem state: the row shows an `Alert` (info) "Host not
@@ -122,7 +125,11 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
   `….body`; `seo.sitemap.problem.unknown.body`; `seo.sitemap.servedAge`, `seo.sitemap.notServedYet`;
   `seo.sitemap.state.{notBuilt,queued,building,built,failed}`;
   `seo.sitemap.advertised.{yes,closed,noindex,originUnconfigured}`.
-- Polls `GET …/status` every 5 s while a row is `queued` or `building`; stops on unmount.
+- Polls `GET …/status` every 5 s while a row is `queued` or `building`; stops on unmount. When a polled
+  row leaves those states, the card header's live region says so: the rebuilt figures, or "The sitemap of
+  {channel} could not be rebuilt. The reason is shown under its row." as an error.
+- A preview, download or rebuild that fails is said in the channel's own live region under its row; a
+  refused XML read shows the module's sentence for the envelope's code (`errors.SITEMAP_NOT_BUILT`).
 - States: loading skeleton, empty (no active channel), error with retry, per-row busy.
 - Every string under `seo.sitemap.*` in `packages/modules/seo/i18n/{en,pl}.json`; type labels through
   `defineEnumLabels` (`products`, `categories`, `cms`, `blog`). This map is copy, not a list of types

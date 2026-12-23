@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   SITEMAP_FILE_NAME_RE,
   renderSitemapIndex,
+  type SitemapChannelFile,
   type SitemapChannelStatus,
   type SitemapHostCheck,
   type SitemapHostCheckState,
@@ -45,6 +46,7 @@ interface FileRow {
   readonly url_count: number;
   readonly byte_size: number;
   readonly content_changed_at: Date | string;
+  readonly rendered_at: Date | string;
 }
 
 interface AdminStateRow {
@@ -113,7 +115,7 @@ export class SitemapServeService {
    * A file that was emptied is still answered, empty: an index a crawler holds may name it.
    */
   async file(channelId: string, name: string): Promise<SitemapDocument | null> {
-    const address = SITEMAP_FILE_NAME_RE.test(name) ? /^sitemap-([a-z0-9]+)-([0-9]+)\.xml$/.exec(name) : null;
+    const address = fileAddress(name);
     if (address === null) return null;
     if ((await this.context(channelId)).advertised !== 'yes') return null;
     const [row] = await this.deps.emFactory().execute<Array<{ contributor_module_id: string; payload: string; content_hash: string; content_changed_at: Date | string }>>(
@@ -169,6 +171,52 @@ export class SitemapServeService {
     return this.indexOf(await this.deps.channels.describeByCode(channelCode));
   }
 
+  /**
+   * Every file of the served generation that lists an address, a switched-off module's included and
+   * marked `withheld`: the operator sees what is kept as well as what is served.
+   */
+  async adminFiles(channelCode: string): Promise<SitemapChannelFile[]> {
+    const context = await this.deps.channels.describeByCode(channelCode);
+    const served = (await this.adminState(context.channel.id))?.served_generation ?? null;
+    if (served === null) return [];
+    return (await this.fileRows(context.channel.id, served))
+      .filter((file) => file.url_count > 0)
+      .map((file) => ({
+        name: fileName(file),
+        type: file.type,
+        part: file.part,
+        contributorModuleId: file.contributor_module_id,
+        urlCount: file.url_count,
+        byteSize: file.byte_size,
+        lastModified: new Date(file.content_changed_at).toISOString(),
+        renderedAt: new Date(file.rendered_at).toISOString(),
+        withheld: !this.deps.isPresent(file.contributor_module_id),
+      }));
+  }
+
+  /**
+   * One stored file of the served generation, for the operator's preview: withheld or not, and
+   * whether or not the channel advertises it now. Never built: as the index answers.
+   */
+  async adminFile(channelCode: string, name: string): Promise<SitemapIndexAnswer> {
+    const context = await this.deps.channels.describeByCode(channelCode);
+    const advertised = context.advertised === 'yes';
+    if (advertised && !this.deps.work.queued) await this.deps.work.ensureFresh(context);
+    const served = (await this.adminState(context.channel.id))?.served_generation ?? null;
+    if (served === null) {
+      if (!advertised) return { state: 'none' };
+      if (this.deps.work.queued) await this.deps.work.requestFirstBuild(context.channel.id);
+      return { state: 'pending' };
+    }
+    const address = fileAddress(name);
+    if (address === null) return { state: 'none' };
+    const [row] = await this.deps.emFactory().execute<Array<{ payload: string }>>(
+      `select payload from sitemap_file where sales_channel_id = ? and generation = ? and type = ? and part = ?`,
+      [context.channel.id, served, address[1], Number(address[2])],
+    );
+    return row === undefined ? { state: 'none' } : { state: 'ready', payload: row.payload };
+  }
+
   // -- Internals ---------------------------------------------------------------
 
   private async context(channelId: string): Promise<SitemapChannelContext> {
@@ -203,7 +251,7 @@ export class SitemapServeService {
   /** Every column but the payload, which is megabytes. */
   private async fileRows(channelId: string, generation: number): Promise<FileRow[]> {
     return this.deps.emFactory().execute<FileRow[]>(
-      `select type, part, contributor_module_id, url_count, byte_size, content_changed_at from sitemap_file
+      `select type, part, contributor_module_id, url_count, byte_size, content_changed_at, rendered_at from sitemap_file
         where sales_channel_id = ? and generation = ? order by type collate "C", part`,
       [channelId, generation],
     );
@@ -306,6 +354,11 @@ export class SitemapServeService {
     );
     return 'mismatch';
   }
+}
+
+/** The type and part a stored file's name gives; `null` for any other name. */
+function fileAddress(name: string): RegExpExecArray | null {
+  return SITEMAP_FILE_NAME_RE.test(name) ? /^sitemap-([a-z0-9]+)-([0-9]+)\.xml$/.exec(name) : null;
 }
 
 function fileName(file: Pick<FileRow, 'type' | 'part'>): string {

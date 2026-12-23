@@ -1,6 +1,11 @@
 import type { Redis } from 'ioredis';
 import { describe, expect, it, vi } from 'vitest';
-import { createRedisSitemapMarkStore, createSitemapChangeNotifier, type SitemapChangeNotifierDeps } from './sitemap-dirty.js';
+import {
+  createRedisSitemapMarkStore,
+  createSitemapChangeNotifier,
+  SITEMAP_COLLECTED_IDS_LIMIT,
+  type SitemapChangeNotifierDeps,
+} from './sitemap-dirty.js';
 
 /** `specs/217-sitemap-index/` T032 — what a source's `notify` does. The store's scripts run on a real Redis in `sitemap-freshness`. */
 describe('createSitemapChangeNotifier', () => {
@@ -60,6 +65,37 @@ describe('createSitemapChangeNotifier', () => {
     notify('widgets', { salesChannelIds: ['c1'], entityIds: null });
     await vi.waitFor(() => expect(deps.wake).toHaveBeenCalledTimes(4));
     expect(calls.filter((c) => c[1] === 'k:pending:c1:widgets')).toEqual([['zadd', 'k:pending:c1:widgets', 'LT', 42, '*']]);
+  });
+
+  it('while Redis is slow, holds no more ids than the limit: above it the type is marked whole', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { calls, redis, deps, notify } = setup();
+    redis.zadd.mockImplementationOnce(async (...args: unknown[]) => { calls.push(['zadd', ...args]); await held; return 1; });
+    notify('widgets', { salesChannelIds: ['c1'], entityIds: ['first'] });
+    for (let i = 0; i <= SITEMAP_COLLECTED_IDS_LIMIT; i += 1) notify('widgets', { salesChannelIds: ['c1'], entityIds: [`p${i}`] });
+    notify('gadgets', { salesChannelIds: ['c1'], entityIds: ['x'] });
+    release();
+    await vi.waitFor(() => expect(deps.wake).toHaveBeenCalledTimes(2));
+    expect(calls.filter((c) => c[0] === 'zadd')).toEqual([
+      ['zadd', 'k:pending:c1:widgets', 'LT', 42, 'first'],
+      ['zadd', 'k:pending:c1:widgets', 'LT', 42, '*'],
+      ['zadd', 'k:pending:c1:gadgets', 'LT', 42, 'x'],
+    ]);
+  });
+
+  it('keeps the ids up to the limit', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { calls, redis, deps, notify } = setup();
+    redis.zadd.mockImplementationOnce(async (...args: unknown[]) => { calls.push(['zadd', ...args]); await held; return 1; });
+    notify('widgets', { salesChannelIds: ['c1'], entityIds: ['first'] });
+    for (let i = 0; i < SITEMAP_COLLECTED_IDS_LIMIT; i += 1) notify('widgets', { salesChannelIds: ['c1'], entityIds: [`p${i}`] });
+    release();
+    await vi.waitFor(() => expect(deps.wake).toHaveBeenCalledTimes(2));
+    const marked = calls.slice(1).filter((c) => c[0] === 'zadd').flatMap((c) => c.slice(3).filter((_, i) => i % 2 === 1));
+    expect(marked).toHaveLength(SITEMAP_COLLECTED_IDS_LIMIT);
+    expect(marked).not.toContain('*');
   });
 
   it('writes nothing while seo is off, and nothing for a change that names nothing', async () => {
