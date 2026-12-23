@@ -124,6 +124,11 @@ export function requestFilters(rows: readonly FilterRow[]): Array<{ attributeKey
     .map((row) => ({ attributeKey: row.attributeKey, values: [...new Set(row.values)] }));
 }
 
+/** The keys of the rows {@link requestFilters} sends, in its order: what `filters.<i>` of an answer names. */
+export function sentRowKeys(rows: readonly FilterRow[]): string[] {
+  return rows.filter((row) => row.attributeKey !== '' && row.values.length > 0).map((row) => row.key);
+}
+
 /** How many values the rows hold together (FR-002: at most 8). */
 export function valueCount(rows: readonly FilterRow[]): number {
   return rows.reduce((count, row) => count + new Set(row.values).size, 0);

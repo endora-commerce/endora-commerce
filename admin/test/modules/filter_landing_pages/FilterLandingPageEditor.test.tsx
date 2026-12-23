@@ -6,6 +6,7 @@ import type { AdminFilterLandingPage, AdminZoneProps, FilterLandingPageValidateR
 import { zoneComponent } from '@endora-commerce/admin-kit/contributions';
 import { BreadcrumbTrailContext, type PageCrumbTrail } from '@endora-commerce/admin-kit/components';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
+import en from '../../../../packages/modules/filter_landing_pages/i18n/en.json' with { type: 'json' };
 import pl from '../../../../packages/modules/filter_landing_pages/i18n/pl.json' with { type: 'json' };
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
@@ -46,6 +47,9 @@ const state = vi.hoisted(() => ({
   holdValidate: [] as Array<Deferred | null>,
   refuseSave: null as null | { status: number; code: string; message?: string; details?: Record<string, unknown> },
   refuseDelete: null as null | { status: number; code: string },
+  /** Reads by address prefix: held until resolved, and failing. */
+  holdGet: [] as Array<[string, Deferred]>,
+  failGet: [] as string[],
 }));
 
 function deferred(): Deferred {
@@ -71,6 +75,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     apiClient: {
       get: async (url: string) => {
         state.calls.push({ method: 'GET', url });
+        for (const [prefix, held] of state.holdGet) if (url.startsWith(prefix)) await held.promise;
+        if (state.failGet.some((prefix) => url.startsWith(prefix))) throw new Error('no answer');
         if (url.startsWith('/api/v1/admin/filter-landing-pages/filterable-attributes')) return { data: fixtures.ATTRIBUTES };
         if (url.startsWith(`/api/v1/admin/filter-landing-pages/${fixtures.PAGE_1}`)) return { data: state.stored };
         if (url.startsWith('/api/v1/admin/sales-channels/')) {
@@ -234,6 +240,8 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     state.holdValidate = [];
     state.refuseSave = null;
     state.refuseDelete = null;
+    state.holdGet = [];
+    state.failGet = [];
     trail = null;
   });
   afterEach(() => {
@@ -418,7 +426,15 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     expect(put.body).not.toHaveProperty('categoryId');
 
     state.stored = page({ version: 4, languages: [version({ title: 'Changed elsewhere' })] });
+    // The unsaved title would be lost, so the editor asks; declined, nothing is read again.
     fireEvent.click(reload);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(k('form.reload.message'))).toBeInTheDocument();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: /common\.action\.cancel/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(field('form.field.title')).toHaveValue('Wiertarki Bosch 2');
+    fireEvent.click(screen.getByRole('button', { name: k('form.reload') }));
+    await userEvent.setup().click(within(await screen.findByRole('dialog')).getByRole('button', { name: k('form.reload.action') }));
     expect(await screen.findByDisplayValue('Changed elsewhere')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
     await waitFor(() => expect(state.calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
@@ -700,7 +716,9 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     await openStored();
     state.refuseSave = { status: 422, code: 'VALIDATION_FAILED', message: 'Position is out of range.', details: { field: 'position' } };
     fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
-    await waitFor(() => expect(descriptionOf(field('form.field.position'))).toContain('Position is out of range.'));
+    await waitFor(() => expect(descriptionOf(field('form.field.position'))).toContain(`${k('form.saveFailed')} (VALIDATION_FAILED)`));
+    // The server's own sentence is not in the operator's language.
+    expect(document.body.textContent).not.toContain('Position is out of range.');
   });
 
   it('shows the page\'s state and why it is not served in the header (T038 O6)', async () => {
@@ -718,6 +736,138 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     expect(within(dialog).getByText(k('form.delete.confirm'))).toBeInTheDocument();
     expect(within(dialog).getByText(k('form.delete.noAddress'))).toBeInTheDocument();
     expect(within(dialog).queryByText(k('form.delete.addresses'))).toBeNull();
+  });
+
+  const ENGLISH = { bundle: { [MODULE]: en as Record<string, string>, core: {} } };
+  const GONE = page({ salesChannelId: '00000000-0000-4000-8000-0000000000ff', categoryId: '00000000-0000-4000-8000-0000000000fe', filters: [{ attributeKey: 'brand', values: ['bosch', 'festool'] }] });
+  const READS = ['/api/v1/admin/sales-channels?', '/api/v1/admin/catalog/categories', '/api/v1/admin/filter-landing-pages/filterable-attributes'];
+
+  it('says nothing about a name while it loads, and calls it missing only once the read answered', async () => {
+    const held = deferred();
+    state.holdGet = READS.map((prefix) => [prefix, held]);
+    await openStored(GONE, ENGLISH);
+    for (const text of [/Unknown channel/, /Category not found/, /no longer offered/, /could not be read/]) expect(screen.queryByText(text)).toBeNull();
+    await act(async () => held.resolve());
+    expect(await screen.findByText('Unknown channel')).toBeInTheDocument();
+    expect(screen.getByText('Category not found')).toBeInTheDocument();
+    expect(screen.getByText('festool (no longer offered)')).toBeInTheDocument();
+    expect(screen.getByText('Bosch')).toBeInTheDocument();
+  });
+
+  it('shows the stored ids and codes, saying the names could not be read, after a failed read', async () => {
+    state.failGet = READS;
+    await openStored(GONE, ENGLISH);
+    expect(await screen.findByText(`${GONE.salesChannelId} (name could not be read)`)).toBeInTheDocument();
+    expect(screen.getByText(`${GONE.categoryId} (name could not be read)`)).toBeInTheDocument();
+    expect(screen.getByText(en['filters.unread'])).toBeInTheDocument();
+    expect(screen.getByText('festool')).toBeInTheDocument();
+    for (const text of [/Unknown channel/, /Category not found/, /no longer/]) expect(screen.queryByText(text)).toBeNull();
+  });
+
+  it('keeps the channel when the languages of the chosen one cannot be read', async () => {
+    await openNewWithHeading();
+    state.failGet = ['/api/v1/admin/sales-channels/wholesale'];
+    fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
+    await waitFor(() => expect(descriptionOf(field('form.field.channel'))).toContain(k('form.channelChange.failed')));
+    expect(field('form.field.channel')).toHaveValue(RETAIL);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(field('form.field.heading')).toHaveValue('Wiertarki Bosch');
+  });
+
+  /** A new page on the retail channel with a heading in its default language. */
+  async function openNewWithHeading() {
+    render('/filter-landing-pages/new');
+    await screen.findByRole('option', { name: 'Retail shop' });
+    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
+    fireEvent.change(await screen.findByLabelText(k('form.field.heading'), { exact: false }), { target: { value: 'Wiertarki Bosch' } });
+  }
+
+  it('acts on the last of two channels chosen quickly, whichever answers first', async () => {
+    await openNewWithHeading();
+    const slow = deferred();
+    state.holdGet = [['/api/v1/admin/sales-channels/wholesale', slow]];
+    fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
+    expect(field('form.field.channel')).toHaveValue(WHOLESALE);
+    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
+    await act(async () => slow.resolve());
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(field('form.field.channel')).toHaveValue(RETAIL);
+    expect(field('form.field.heading')).toHaveValue('Wiertarki Bosch');
+  });
+
+  it('works out what a channel change would drop from the draft as it is when the languages arrive', async () => {
+    render('/filter-landing-pages/new');
+    await screen.findByRole('option', { name: 'Retail shop' });
+    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
+    await screen.findByLabelText(k('form.field.heading'), { exact: false });
+    const slow = deferred();
+    state.holdGet = [['/api/v1/admin/sales-channels/wholesale', slow]];
+    // Nothing is typed yet when the channel is chosen; the heading comes while its languages are read.
+    fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
+    fireEvent.change(field('form.field.heading'), { target: { value: 'Wiertarki Bosch' } });
+    await act(async () => slow.resolve());
+    expect(within(await screen.findByRole('dialog')).getByText(k('form.channelChange.message'))).toBeInTheDocument();
+  });
+
+  it('drops a save refusal once its field changes', async () => {
+    await openStored();
+    state.refuseSave = { status: 409, code: 'FILTER_LANDING_PAGE_CODE_TAKEN', details: { field: 'code' } };
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(descriptionOf(field('form.field.code'))).toContain(k('errors.FILTER_LANDING_PAGE_CODE_TAKEN')));
+    fireEvent.change(field('form.field.title'), { target: { value: 'Another field' } });
+    expect(descriptionOf(field('form.field.code'))).toContain(k('errors.FILTER_LANDING_PAGE_CODE_TAKEN'));
+    fireEvent.change(field('form.field.code'), { target: { value: 'drills-bosch-2' } });
+    expect(descriptionOf(field('form.field.code'))).not.toContain(k('errors.FILTER_LANDING_PAGE_CODE_TAKEN'));
+    expect(field('form.field.code')).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('drops the form\'s own refusal once its field is filled in', async () => {
+    await openStored();
+    fireEvent.change(field('form.field.title'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(descriptionOf(field('form.field.title'))).toContain(k('form.required')));
+    fireEvent.change(field('form.field.title'), { target: { value: 'Wiertarki' } });
+    expect(descriptionOf(field('form.field.title'))).not.toContain(k('form.required'));
+  });
+
+  it('keeps a filter refusal with its row when a row above it is removed', async () => {
+    await openStored(page({ filters: [{ attributeKey: 'brand', values: ['bosch'] }, { attributeKey: 'cordless', values: ['true'] }, { attributeKey: 'voltage', values: ['18'] }] }));
+    // Three rows, the second refused.
+    state.refuseSave = { status: 422, code: 'FILTER_LANDING_PAGE_FILTER_INVALID', details: { field: 'filters.1.values.0', reason: 'value_missing', attributeKey: 'cordless', value: 'true' } };
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    const refused = () => screen.getAllByRole('group').filter((row) => within(row).queryByText(k('refusal.filter.value_missing')) !== null);
+    await waitFor(() => expect(refused()).toHaveLength(1));
+    fireEvent.click(screen.getAllByRole('button', { name: k('filters.remove') })[0]!);
+    expect(refused()).toHaveLength(1);
+    expect(within(refused()[0]!).getByLabelText(k('filters.attribute'), { exact: false })).toHaveValue('cordless');
+    fireEvent.click(within(refused()[0]!).getByRole('button', { name: k('filters.remove') }));
+    expect(refused()).toHaveLength(0);
+  });
+
+  it('drops the refusal of a document once its canvas reports an edit', async () => {
+    await openStored();
+    state.refuseSave = { status: 404, code: 'ASSET_NOT_FOUND', details: { field: 'languages.0.introContent' } };
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await screen.findByText(k('refusal.assetNotFound'));
+    fireEvent.change(await screen.findByLabelText('canvas intro pl-PL'), { target: { value: '{"content":[]}' } });
+    expect(screen.queryByText(k('refusal.assetNotFound'))).toBeNull();
+  });
+
+  it('says a failure it has no words for in the operator\'s language, with the code for support', async () => {
+    await openStored(page(), ENGLISH);
+    state.refuseSave = { status: 500, code: 'INTERNAL_ERROR', message: 'relation "x" does not exist' };
+    fireEvent.click(screen.getByRole('button', { name: en['form.save'] }));
+    expect(await screen.findByText(`${en['form.saveFailed']} (INTERNAL_ERROR)`)).toBeInTheDocument();
+    state.refuseSave = { status: 409, code: 'SOMETHING_NEW', message: 'Server words.' };
+    fireEvent.click(screen.getByRole('button', { name: en['form.save'] }));
+    expect(await screen.findByText(`${en['form.saveFailed']} (SOMETHING_NEW)`)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/does not exist|Server words/);
+  });
+
+  it('gives the matching product count once', async () => {
+    await openStored(page(), ENGLISH);
+    expect(await screen.findAllByText(/Matching products/)).toHaveLength(1);
   });
 
   it('is entirely Polish for a Polish operator', async () => {

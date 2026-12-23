@@ -38,6 +38,8 @@ const ROWS = [
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string }>,
   rows: [] as unknown[],
+  failReads: false,
+  holdReads: null as Promise<void> | null,
 }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
@@ -48,6 +50,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     apiClient: {
       get: async (url: string) => {
         state.calls.push({ method: 'GET', url });
+        if (/sales-channels\?|catalog\/categories|filterable-attributes/.test(url)) {
+          if (state.holdReads !== null) await state.holdReads;
+          if (state.failReads) throw new Error('no answer');
+        }
         if (url.startsWith('/api/v1/admin/filter-landing-pages/filterable-attributes')) return { data: fixtures.ATTRIBUTES };
         if (url.startsWith('/api/v1/admin/filter-landing-pages')) return { data: state.rows, pagination: { cursor: null, hasMore: false, limit: 50 } };
         if (url.startsWith('/api/v1/admin/sales-channels/')) {
@@ -101,8 +107,28 @@ describe('FilterLandingPagesList (218 T030)', () => {
     setMobileViewport(false);
     state.calls.length = 0;
     state.rows = ROWS;
+    state.failReads = false;
+    state.holdReads = null;
   });
   afterEach(() => cleanup());
+
+  it('keeps a name that is loading, one that could not be read and one that is missing apart', async () => {
+    const bundle = { [MODULE]: en as Record<string, string>, core: {} };
+    let release: () => void = () => undefined;
+    state.holdReads = new Promise((done) => {
+      release = done;
+    });
+    state.failReads = true;
+    render({ bundle });
+    await screen.findByText('drills-makita');
+    const row = (): HTMLElement => rowOf('drills-makita');
+    expect(row().textContent).not.toMatch(/Unknown channel|not found|could not be read|makita, festool/);
+    release();
+    await waitFor(() => expect(row().textContent).toContain('brand: makita, festool (name could not be read)'));
+    expect(row().textContent).toContain(`${RETAIL} (name could not be read)`);
+    expect(row().textContent).toContain(`${DRILLS} (name could not be read)`);
+    expect(row().textContent).not.toMatch(/Unknown channel|Category not found/);
+  });
 
   it('lists each page with its category and filters by name, its channel, its addresses and its state', async () => {
     render();

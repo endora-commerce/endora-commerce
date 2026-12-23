@@ -43,6 +43,8 @@ export function FilterLandingPageContentEditor({ landingPageId, slot, language, 
     <PageBuilderEditor
       data={document}
       onChange={handleChange}
+      // What the canvas completes while it loads is not the operator's edit: the host is not told.
+      onLoadNormalized={setDocument}
       // Puck seeds from `data` on mount only, so the key is what re-seeds the
       // canvas for another page, slot or language.
       contentKey={`filter_landing_page:${landingPageId ?? 'new'}:${slot}:${language}`}

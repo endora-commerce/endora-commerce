@@ -1351,14 +1351,6 @@ export interface CategoryContentEditorZoneProps {
 }
 
 /**
- * A zone mounted once on the product content screen, around one content
- * attribute's Page Builder document in one language.
- *
- * {@link CategoryContentEditorZoneProps}' terms: the document is `unknown` on
- * both sides of the seam, the host re-mounts the zone per language, and the
- * contributor reports every edit through `onChange` and never saves.
- */
-/**
  * A zone mounted on the filter landing page editor, around one slot's Page
  * Builder document in one language (`specs/218-filter-landing-pages/`
  * `contracts/admin-api.md` §6).
@@ -1381,6 +1373,14 @@ export interface FilterLandingPageContentEditorZoneProps {
   readonly onChange: (data: unknown) => void;
 }
 
+/**
+ * A zone mounted once on the product content screen, around one content
+ * attribute's Page Builder document in one language.
+ *
+ * {@link CategoryContentEditorZoneProps}' terms: the document is `unknown` on
+ * both sides of the seam, the host re-mounts the zone per language, and the
+ * contributor reports every edit through `onChange` and never saves.
+ */
 export interface ProductContentEditorZoneProps {
   readonly productId: string;
   /** The content attribute being edited (its immutable key). */

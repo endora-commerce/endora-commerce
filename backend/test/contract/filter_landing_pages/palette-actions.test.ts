@@ -23,14 +23,14 @@ const EXPECTED: readonly ExpectedAction[] = [
     route: '/filter-landing-pages',
     permission: 'filter_landing_pages:read',
     icon: 'Search',
-    label: { en: 'Filter landing pages', pl: 'Strony docelowe filtrów' },
+    label: { en: 'Filter landing pages', pl: 'Strony filtrów' },
   },
   {
     id: 'new-filter-landing-page',
     route: '/filter-landing-pages/new',
     permission: 'filter_landing_pages:write',
     icon: 'Search',
-    label: { en: 'New filter landing page', pl: 'Nowa strona docelowa filtrów' },
+    label: { en: 'New filter landing page', pl: 'Nowa strona filtrów' },
   },
 ];
 const IDS = EXPECTED.map((action) => action.id).sort();

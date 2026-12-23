@@ -164,7 +164,7 @@ export function FilterLandingPagesList() {
       primary: true,
       // On a phone the channel column is hidden: the channel moves under the headline, so the same
       // code in two channels can be told apart (T038 S11).
-      meta: (row) => references.channelName(row.salesChannelId) ?? (references.ready ? t('list.channelUnknown') : null),
+      meta: (row) => references.channelName(row.salesChannelId) ?? references.channelFallback(row.salesChannelId),
       render: (row) => (
         <div className="min-w-0">
           <Link to={withReturnTo(pagePath(row.id), returnTo)} className="font-mono text-xs font-medium text-primary hover:underline">
@@ -172,11 +172,9 @@ export function FilterLandingPagesList() {
           </Link>
           {/* The heading the search also covers, in the operator's language where the page has one. */}
           {headingOf(row, language) === null ? null : <div className="mt-0.5 text-sm font-medium">{headingOf(row, language)}</div>}
-          <div className="mt-0.5 text-xs text-muted-foreground">{references.categoryName(row.categoryId) ?? (references.ready ? t('list.categoryUnknown') : '')}</div>
+          <div className="mt-0.5 text-xs text-muted-foreground">{references.categoryName(row.categoryId) ?? references.categoryFallback(row.categoryId)}</div>
           <ul className="mt-0.5 text-xs text-muted-foreground">
-            {row.filters.map((filter) => (
-              <li key={filter.attributeKey}>{references.describeFilter(filter)}</li>
-            ))}
+            {references.read.attributes === 'loading' ? null : row.filters.map((filter) => <li key={filter.attributeKey}>{references.describeFilter(filter)}</li>)}
           </ul>
         </div>
       ),
@@ -185,7 +183,7 @@ export function FilterLandingPagesList() {
       id: 'channel',
       header: t('list.column.channel'),
       hideOnMobile: true,
-      render: (row) => references.channelName(row.salesChannelId) ?? (references.ready ? <span className="text-muted-foreground">{t('list.channelUnknown')}</span> : null),
+      render: (row) => references.channelName(row.salesChannelId) ?? <span className="text-muted-foreground">{references.channelFallback(row.salesChannelId)}</span>,
     },
     {
       id: 'addresses',

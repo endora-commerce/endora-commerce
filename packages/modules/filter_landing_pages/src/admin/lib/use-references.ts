@@ -1,42 +1,61 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAdminName } from '@endora-commerce/admin-kit/lib';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { listCategories, listChannels, listFilterableAttributes, type FilterableAttribute, type LandingCategory, type LandingChannelSummary } from './api.js';
 
 /**
  * What both landing page screens name a page's parts by: the channels, the categories and the
- * filterable attributes with their options. Each is read once per screen; one that cannot be read
- * leaves the screen showing the stored ids and keys instead of failing it.
+ * filterable attributes with their options. Each is read once per screen, and keeps three things
+ * apart: still loading (the screen says nothing), failed (it shows the stored id or key and says the
+ * name could not be read) and read (a missing name is then really missing).
  */
+export type ReadStatus = 'loading' | 'failed' | 'ready';
+
 export interface LandingReferences {
   readonly channels: readonly LandingChannelSummary[];
   readonly categories: readonly LandingCategory[];
   readonly attributes: readonly FilterableAttribute[];
-  /** `false` until each read has answered, so a missing name is not called unknown too early. */
-  readonly ready: boolean;
+  readonly read: { readonly channels: ReadStatus; readonly categories: ReadStatus; readonly attributes: ReadStatus };
   channelName(id: string): string | null;
   categoryName(id: string): string | null;
+  /** What to show where `channelName` is `null`: nothing, the id with a note, or "Unknown channel". */
+  channelFallback(id: string): string;
+  categoryFallback(id: string): string;
   attribute(key: string): FilterableAttribute | undefined;
-  /** "Brand: Bosch, Makita" — a key or a value no longer offered reads as itself. */
+  /**
+   * "Brand: Bosch, Makita" — a key or a value no longer offered reads as itself. Empty while the
+   * attributes are loading; the stored keys with a note when they could not be read.
+   */
   describeFilter(filter: { readonly attributeKey: string; readonly values: readonly string[] }): string;
 }
 
 export function useLandingReferences(attributeLanguage: string): LandingReferences {
   const name = useAdminName();
+  const t = useTranslation('filter_landing_pages');
   const [channels, setChannels] = useState<readonly LandingChannelSummary[]>([]);
   const [categories, setCategories] = useState<readonly LandingCategory[]>([]);
   const [attributes, setAttributes] = useState<readonly FilterableAttribute[]>([]);
-  const [read, setRead] = useState({ channels: false, categories: false, attributes: false });
+  const [read, setRead] = useState<LandingReferences['read']>({ channels: 'loading', categories: 'loading', attributes: 'loading' });
 
   useEffect(() => {
     let live = true;
-    listChannels()
-      .then((list) => live && setChannels(list))
-      .catch(() => undefined)
-      .finally(() => live && setRead((current) => ({ ...current, channels: true })));
-    listCategories()
-      .then((list) => live && setCategories(list))
-      .catch(() => undefined)
-      .finally(() => live && setRead((current) => ({ ...current, categories: true })));
+    const settle = (key: 'channels' | 'categories', status: ReadStatus): void => {
+      if (live) setRead((current) => ({ ...current, [key]: status }));
+    };
+    listChannels().then(
+      (list) => {
+        if (live) setChannels(list);
+        settle('channels', 'ready');
+      },
+      () => settle('channels', 'failed'),
+    );
+    listCategories().then(
+      (list) => {
+        if (live) setCategories(list);
+        settle('categories', 'ready');
+      },
+      () => settle('categories', 'failed'),
+    );
     return () => {
       live = false;
     };
@@ -44,10 +63,17 @@ export function useLandingReferences(attributeLanguage: string): LandingReferenc
 
   useEffect(() => {
     let live = true;
-    listFilterableAttributes(attributeLanguage)
-      .then((list) => live && setAttributes(list))
-      .catch(() => undefined)
-      .finally(() => live && setRead((current) => ({ ...current, attributes: true })));
+    const settle = (status: ReadStatus): void => {
+      if (live) setRead((current) => ({ ...current, attributes: status }));
+    };
+    settle('loading');
+    listFilterableAttributes(attributeLanguage).then(
+      (list) => {
+        if (live) setAttributes(list);
+        settle('ready');
+      },
+      () => settle('failed'),
+    );
     return () => {
       live = false;
     };
@@ -67,23 +93,29 @@ export function useLandingReferences(attributeLanguage: string): LandingReferenc
     },
     [categories, name],
   );
+  const fallback = (status: ReadStatus, stored: string, missing: string): string =>
+    status === 'loading' ? '' : status === 'failed' ? t('reference.unread', { value: stored }) : missing;
   const attribute = useCallback((key: string) => attributes.find((candidate) => candidate.attributeKey === key), [attributes]);
   const describeFilter = useCallback(
     (filter: { readonly attributeKey: string; readonly values: readonly string[] }): string => {
+      if (read.attributes === 'loading') return '';
       const known = attribute(filter.attributeKey);
       const values = filter.values.map((value) => known?.options.find((option) => option.value === value)?.label ?? value);
-      return `${known?.label ?? filter.attributeKey}: ${values.join(', ')}`;
+      const text = `${known?.label ?? filter.attributeKey}: ${values.join(', ')}`;
+      return read.attributes === 'failed' ? t('reference.unread', { value: text }) : text;
     },
-    [attribute],
+    [attribute, read.attributes, t],
   );
 
   return {
     channels,
     categories,
     attributes,
-    ready: read.channels && read.categories && read.attributes,
+    read,
     channelName,
     categoryName,
+    channelFallback: (id) => fallback(read.channels, id, t('list.channelUnknown')),
+    categoryFallback: (id) => fallback(read.categories, id, t('list.categoryUnknown')),
     attribute,
     describeFilter,
   };
