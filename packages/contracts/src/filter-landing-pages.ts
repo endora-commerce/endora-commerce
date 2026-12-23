@@ -40,6 +40,7 @@ export const FILTER_LANDING_PAGE_ERROR_CODES = [
   'FILTER_LANDING_PAGE_CATEGORY_UNKNOWN',
   'FILTER_LANDING_PAGE_LIMIT_REACHED',
   'FILTER_LANDING_PAGE_VERSION_CONFLICT',
+  'FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED',
 ] as const;
 export type FilterLandingPageErrorCode = (typeof FILTER_LANDING_PAGE_ERROR_CODES)[number];
 
@@ -210,6 +211,24 @@ export const filterLandingPageWarningSchema = z.discriminatedUnion('code', [
   z.object({ code: z.literal('LANDING_DUPLICATES_CATEGORY'), languageCode: z.string() }),
 ]);
 export type FilterLandingPageWarning = z.infer<typeof filterLandingPageWarningSchema>;
+
+/**
+ * `428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED` details (FR-031, research R-10): each
+ * address the save would give the page where a URL redirects rule starts — `path` as the storefront
+ * shows it, under the language's prefix — with the rule and when it applies. The save goes through
+ * once every `ruleId` is in `acceptedRedirectWarnings`.
+ */
+export const filterLandingPageRedirectConfirmationDetailsSchema = z.object({
+  shadows: z.array(
+    z.object({
+      languageCode: z.string(),
+      path: z.string(),
+      ruleId: uuidSchema,
+      applies: z.enum(['always', 'if_not_found']),
+    }),
+  ),
+});
+export type FilterLandingPageRedirectConfirmationDetails = z.infer<typeof filterLandingPageRedirectConfirmationDetailsSchema>;
 
 /** The matching-product count of one language, beside the bare category's — always approximate (research R-11). */
 export const filterLandingPageMatchingProductsSchema = z.object({

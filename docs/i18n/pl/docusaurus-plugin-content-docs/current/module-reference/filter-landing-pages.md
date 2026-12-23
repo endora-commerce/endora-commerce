@@ -34,6 +34,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `catalog` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `url_redirects` | nie | contributes-to `urlAddressSourceRegistry` |
+| `url_redirects` | nie | degrades-without `urlRedirectRuleReadPort` — nie ma ostrzeżenia, gdy adres strony docelowej jest źródłem reguły przekierowania URL. |
 
 ## Uprawnienia
 

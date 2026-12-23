@@ -9,6 +9,7 @@ import {
   type CatalogCategoryReadPort,
   type CatalogProductFilterPort,
   type UrlAddressSourceRegistryPort,
+  type UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -122,7 +123,18 @@ export function registerModule(ctx: ModuleContext): void {
     filterLandingPageAdminService: ctx
       .asFunction(
         ({ emFactory, commandBus, filterLandingPageWriter }: FilterLandingPagesCradle) =>
-          new LandingPageAdminService({ emFactory, commandBus, writer: filterLandingPageWriter, catalog, channels }),
+          new LandingPageAdminService({
+            emFactory,
+            commandBus,
+            writer: filterLandingPageWriter,
+            catalog,
+            channels,
+            // T073 — `degrades-without` url_redirects: presence first, the port resolved per use after it.
+            redirectShadows: {
+              isPresent: () => effectiveState.isPresent('url_redirects'),
+              port: () => lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
+            },
+          }),
       )
       .singleton(),
 

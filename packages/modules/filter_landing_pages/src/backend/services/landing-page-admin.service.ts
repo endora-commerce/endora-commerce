@@ -33,6 +33,14 @@ import { FilterLandingPageLanguage } from '../entities/filter-landing-page-langu
 import { isLandingAttributeValueType, landingAttributeValues, landingFilterProblems } from './landing-page-validity.js';
 import { landingProductFilter } from './landing-product-filter.js';
 import type { ExistingLandingPage, LandingPageWriter } from './landing-page-writer.js';
+import {
+  landingRedirectShadows,
+  newlyLiveLandingAddresses,
+  unacceptedShadows,
+  type LandingRedirectShadow,
+  type LandingRedirectShadowSource,
+  type LandingVersionSlug,
+} from './landing-redirect-shadows.js';
 
 /**
  * The admin side of filter landing pages (`specs/218-filter-landing-pages/contracts/admin-api.md`
@@ -84,6 +92,11 @@ export interface LandingPageAdminServiceDeps {
   readonly writer: LandingPageWriter;
   readonly catalog: LandingCatalog;
   readonly channels: LandingChannels;
+  /**
+   * `url_redirects`' rules at a new address (T073, research R-10): absent, or absent from the
+   * composition, no save asks and `validate` warns nothing of redirects.
+   */
+  readonly redirectShadows?: LandingRedirectShadowSource;
 }
 
 /** What the views of a batch of pages need, read once for the batch. */
@@ -235,6 +248,7 @@ export class LandingPageAdminService {
 
   async create(body: CreateFilterLandingPageRequest): Promise<AdminFilterLandingPage> {
     const prepared = await this.deps.writer.prepareCreate(body);
+    await this.confirmRedirectShadows(body.salesChannelId, body.categoryId, null, body.languages, body.acceptedRedirectWarnings);
     const result = await this.namingHolder(
       () => this.deps.commandBus.run(makeCreateFilterLandingPageCommand({ prepared })),
       () => this.deps.writer.prepareCreate(body),
@@ -245,11 +259,52 @@ export class LandingPageAdminService {
   async update(id: string, body: UpdateFilterLandingPageRequest): Promise<AdminFilterLandingPage> {
     const existing = await this.existing(id);
     const prepared = await this.deps.writer.prepareUpdate(existing, body);
+    await this.confirmRedirectShadows(existing.salesChannelId, existing.categoryId, existing.id, body.languages, body.acceptedRedirectWarnings);
     const result = await this.namingHolder(
       () => this.deps.commandBus.run(makeUpdateFilterLandingPageCommand({ id, expectedVersion: body.expectedVersion, prepared })),
       () => this.deps.writer.prepareUpdate(existing, body),
     );
     return this.describe(result.page!, result.versions);
+  }
+
+  /**
+   * FR-031 — the save's confirmation: `428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED` naming
+   * every URL redirects rule at an address the save gives the page whose id is not in `accepted`.
+   * Asked after the writer's own refusals, before the Command; with URL redirects absent, nothing.
+   */
+  private async confirmRedirectShadows(
+    channelId: string,
+    categoryId: string,
+    pageId: string | null,
+    versions: readonly LandingVersionSlug[],
+    accepted: readonly string[],
+  ): Promise<void> {
+    if (this.deps.redirectShadows === undefined || !this.deps.redirectShadows.isPresent()) return;
+    const channel = await this.deps.channels.getById(channelId);
+    if (channel === null) return;
+    const categoryPaths = (await this.deps.catalog.reachablePaths([categoryId], channel.id)).get(categoryId) ?? null;
+    const shadows = unacceptedShadows(await this.redirectShadowsOf(channel, categoryPaths, pageId, versions), accepted);
+    if (shadows.length === 0) return;
+    throw new HttpError(
+      428,
+      ERROR_CODES.FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED,
+      'A URL redirects rule starts at an address this save gives the landing page. Check the addresses and confirm to save.',
+      { shadows },
+    );
+  }
+
+  /** The rules at the addresses `versions` give the page that it did not have (`pageId` `null`: a new page). */
+  private async redirectShadowsOf(
+    channel: LandingChannel,
+    categoryPaths: ReadonlyMap<string, string> | null,
+    pageId: string | null,
+    versions: readonly LandingVersionSlug[],
+  ): Promise<LandingRedirectShadow[]> {
+    const source = this.deps.redirectShadows;
+    if (source === undefined || categoryPaths === null || !source.isPresent()) return [];
+    const stored =
+      pageId === null ? null : ((await this.versionsOf([pageId])).get(pageId) ?? []).map((version) => ({ languageCode: version.languageCode, slug: version.slug }));
+    return landingRedirectShadows(source, channel.id, pageId, newlyLiveLandingAddresses(channel, categoryPaths, versions, stored));
   }
 
   /**
@@ -312,7 +367,12 @@ export class LandingPageAdminService {
     const subtree = await this.deps.catalog.productIdsInSubtree(categoryId);
     const productIds = subtree.length === 0 ? [] : await this.deps.channels.productsInChannel(channel.id, subtree);
     const matchingProducts: FilterLandingPageMatchingProducts[] = [];
-    const warnings: FilterLandingPageWarning[] = [];
+    const warnings: FilterLandingPageWarning[] = (await this.redirectShadowsOf(channel, categoryPaths, existing?.id ?? null, input.languages)).map((shadow) => ({
+      code: 'LANDING_ADDRESS_SHADOWS_REDIRECT',
+      languageCode: shadow.languageCode,
+      ruleId: shadow.ruleId,
+      applies: shadow.applies,
+    }));
     for (const { languageCode } of languages) {
       const scope = { channelId: channel.id, languageTag: languageCode };
       const [count, categoryCount] =

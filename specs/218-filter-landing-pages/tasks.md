@@ -376,11 +376,16 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
   does not parse ⇒ `'*'` (every landing page, the contract's "cannot say").
 - [x] T071 Implement `address-source.ts` (including `changedIds` per the contract), its contribution-only
   boot hook and the `contributes-to` edge; T070 green.
-- [ ] T072 [P] [US5] Failing tests: `validate` returns `LANDING_ADDRESS_SHADOWS_REDIRECT` from
+- [x] T072 [P] [US5] Failing tests: `validate` returns `LANDING_ADDRESS_SHADOWS_REDIRECT` from
   `urlRedirectRuleReadPort.rulesAtSources`; create/update without the accepted rule ids ⇒ `428`; with
-  them ⇒ saved; URL redirects absent ⇒ no warning and no `428`.
-- [ ] T073 Implement the warning (`lazyPort` after `effectiveState.isPresent('url_redirects')`) and the
-  `degrades-without` edge; `check:port-dependencies`, `check:port-catches`; T072 green.
+  them ⇒ saved; URL redirects absent ⇒ no warning and no `428`. (Unit: `landing-redirect-shadows.test.ts`,
+  `landing-page-admin.service.test.ts`; contract: `BT/contract/filter_landing_pages/redirect-confirmation.test.ts`;
+  admin: the editor's confirmation in `FilterLandingPageEditor.test.tsx`. The import's `shadows_redirect`
+  warning is not part of this task.)
+- [x] T073 Implement the warning (`lazyPort` after `effectiveState.isPresent('url_redirects')`) and the
+  `degrades-without` edge; `check:port-dependencies`, `check:port-catches`; T072 green. The `428` is
+  `FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED` with `details.shadows[]` `{ languageCode, path,
+  ruleId, applies }`; the editor confirms and resends with the rule ids, as catalog does for a category key.
 - [x] T074 [US6] `BT/integration/filter_landing_pages/redirects.test.ts` with `url_redirects` on, the
   reconcile confined to the file's own rows (`confineReconcile`): slug change ⇒ one permanent redirect
   to the new address; category key change ⇒ every landing page's former address redirects in one hop;

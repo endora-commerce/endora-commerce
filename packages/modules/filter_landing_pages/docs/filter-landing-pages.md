@@ -33,4 +33,11 @@ keep their redirects, which lead to the page again once it is served.
 A redirect rule may also target a landing page: in a rule file, `target_type` `filter_landing_page`
 and `target` `<sales channel code>/<landing page code>`.
 
+When a save would give a landing page an address where a URL redirects rule starts — a rule made
+by hand or one made automatically — the editor names each such address and says what the rule does
+there: a rule that always redirects keeps visitors from the page, and a rule that redirects only when
+no page is found gives way to it. The page is saved only once you confirm; cancelled, nothing is
+saved. An address the page already had is not asked about again. While URL redirects is off there is
+no such question.
+
 This page grows with the feature; the storefront, sitemap and file sections follow as they ship.

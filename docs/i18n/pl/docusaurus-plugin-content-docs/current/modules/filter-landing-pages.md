@@ -34,5 +34,12 @@ adresy zachowują przekierowania, które znów prowadzą na stronę, gdy ta zacz
 Reguła przekierowania może też wskazywać stronę docelową: w pliku reguł `target_type`
 `filter_landing_page` i `target` `<kod kanału sprzedaży>/<kod strony docelowej>`.
 
+Gdy zapis nadałby stronie docelowej adres, pod którym zaczyna się reguła Przekierowań URL —
+utworzona ręcznie albo automatycznie — edytor wymienia każdy taki adres i mówi, co robi tam reguła:
+reguła, która przekierowuje zawsze, nie wpuści odwiedzających na stronę, a reguła, która
+przekierowuje tylko, gdy strona nie zostanie znaleziona, ustąpi jej miejsca. Strona zostaje zapisana
+dopiero po potwierdzeniu; po anulowaniu nic nie jest zapisywane. O adres, który strona już miała,
+edytor nie pyta ponownie. Gdy moduł Przekierowania URL jest wyłączony, takie pytanie się nie pojawia.
+
 Ta strona rośnie razem z funkcją; sekcje o sklepie, mapie witryny i pliku dojdą wraz z kolejnymi
 częściami.
