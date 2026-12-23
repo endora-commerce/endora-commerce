@@ -184,5 +184,6 @@
   "actions.openDebitNotes.label": "Debit notes",
   "actions.openDebitNotes.description": "Debit notes for damages withheld on returns",
   "actions.openDebitNotes.keywords": "debit note, damages, penalty",
-  "errors.DEBIT_NOTE_EMPTY": "The debit note has no line with an amount, so nothing was issued."
+  "errors.DEBIT_NOTE_EMPTY": "The debit note has no line with an amount, so nothing was issued.",
+  "errors.DEBIT_NOTE_AMOUNT_CHANGED": "Debit note {number} was already issued for this return for {total} {currency} ({lineAmounts}), so a note for other amounts cannot be issued. Settle the return with these damages on each line. Nothing was issued."
 }

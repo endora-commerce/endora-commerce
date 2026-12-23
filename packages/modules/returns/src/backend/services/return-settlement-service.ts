@@ -668,6 +668,9 @@ export class ReturnSettlementService {
     // validated before any money moves as the correction is: damages are
     // never withheld without their note. With `invoices` off the settlement
     // stands and the note is recorded `unavailable`, for an operator to issue.
+    // A retry after a failed commit finds the note that attempt issued: other
+    // damages are refused here, `DEBIT_NOTE_AMOUNT_CHANGED`, before the refund
+    // and the correction (issue #2903).
     const debitNoteInput = debitNoteInputOf(
       rc,
       items

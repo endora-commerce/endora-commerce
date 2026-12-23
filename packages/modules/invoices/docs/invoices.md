@@ -172,6 +172,14 @@ set-off against the refund.
   `422 DEBIT_NOTE_EMPTY` (`details.returnCaseId`); a seller with no company data
   with the invoice's own refusal. Before settlement either refusal stops the
   settlement, and nothing is issued.
+- **Asked again.** Asked again for a case, the module answers the note already
+  issued when its amounts are the ones asked for: the same amount on each order
+  line and the same total. Other amounts are refused with
+  `422 DEBIT_NOTE_AMOUNT_CHANGED` (issue #2903), before settlement as at issue,
+  and nothing is issued. The sentence names the issued note's number, total and
+  amount on each line; `details` carry them as `debitNoteId`, `number`,
+  `currency`, `total`, `lines` and `lineAmounts`, beside `requestedTotal` and
+  `requestedLines`. An issued note is never changed.
 - **Read.** **Invoices → Debit notes** lists them, newest first, with the
   case, the order and the amount, and downloads each PDF; the command palette
   opens the list (*Debit notes*). A holder of `invoices:read` sees the notes of

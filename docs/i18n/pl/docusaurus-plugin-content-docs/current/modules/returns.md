@@ -674,6 +674,13 @@ Czego wymagają ekran i API:
   pieniędzy i po korekcie. Jeśli wtedy się nie uda, rozliczenie pozostaje, a sprawa pokazuje notę
   jako nieudaną. Gdy moduł `invoices` jest wyłączony, rozliczenie ostrzega, przechodzi mimo to i
   zapisuje notę jako *Nie wystawiono: faktury były wyłączone*.
+- **Ponowienie zachowuje kwoty noty.** Rozliczenie niczego nie zapisuje na sprawie aż do ostatniego
+  kroku, więc jeśli ten krok się nie uda, sprawa pozostaje *przyjęta* i można ją rozliczyć ponownie.
+  Nota wystawiona przez nieudaną próbę pozostaje wystawiona. Rozliczona ponownie z tymi samymi kwotami
+  odszkodowania na każdej pozycji, sprawa przyjmuje tę notę. Z innymi kwotami rozliczenie jest
+  odrzucane z `422 DEBIT_NOTE_AMOUNT_CHANGED`, zanim cokolwiek zostanie wystawione lub zwrócone, a
+  strona sprawy podaje kwoty wystawionej noty: jej numer, sumę i kwotę każdej pozycji. Rozlicz zwrot
+  z tymi kwotami (zgłoszenie #2903).
 - **Wystawienie później.** Na sprawie, której nota się nie udała albo czekała na moduł `invoices`,
   operator z `returns:write` wybiera na stronie sprawy *Wystaw notę księgową*
   (`POST /api/v1/admin/returns/:id/debit-note`). Odpowiedź podaje identyfikator i numer noty. Dopóki

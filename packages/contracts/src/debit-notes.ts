@@ -70,11 +70,17 @@ export interface DebitNotePort {
   /**
    * Refuse, writing nothing, what {@link issueForReturn} would refuse for the
    * same input: a note with no line or no amount (`DEBIT_NOTE_EMPTY`), or a
-   * seller with no company data (`INVOICE_SELLER_DATA_MISSING`). A settlement
-   * asks before any money moves.
+   * seller with no company data (`INVOICE_SELLER_DATA_MISSING`), or a note
+   * already issued for the case with other line amounts or another total
+   * (`DEBIT_NOTE_AMOUNT_CHANGED`, issue #2903). A settlement asks before any
+   * money moves.
    */
   validateForReturn(input: DebitNoteInput): Promise<void>;
-  /** Issue the case's note, or answer the one already issued for it. */
+  /**
+   * Issue the case's note, or answer the one already issued for it when its
+   * amounts are the input's; other amounts are refused as
+   * {@link validateForReturn} refuses them.
+   */
   issueForReturn(input: DebitNoteInput): Promise<DebitNoteResult>;
 }
 

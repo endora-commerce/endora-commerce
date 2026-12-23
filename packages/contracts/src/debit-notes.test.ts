@@ -60,6 +60,10 @@ describe('the debit note (#2787)', () => {
     expect(ERROR_CODES.DEBIT_NOTE_EMPTY).toBe('DEBIT_NOTE_EMPTY');
   });
 
+  it('refuses a note asked again for other amounts under its own code (#2903)', () => {
+    expect(ERROR_CODES.DEBIT_NOTE_AMOUNT_CHANGED).toBe('DEBIT_NOTE_AMOUNT_CHANGED');
+  });
+
   it('is exported from the package root, and publishes no event of its own (Q-6)', () => {
     expect(contracts.debitNoteSchema).toBe(debitNoteSchema);
     expect(Object.keys(contracts).some((key) => /DebitNoteIssued/i.test(key))).toBe(false);
