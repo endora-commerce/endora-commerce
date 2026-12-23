@@ -896,10 +896,10 @@ export const SEO_META_SHEET_COLUMNS: readonly string[] = Object.freeze([
 ]);
 
 /**
- * What one value cell of the sheet asks for. An empty cell is not sent. `NULL` is sent as `empty` only
- * for a column whose `nullCell` is `empty_value`; of any other it is refused before the port.
+ * What one value cell of the sheet asks for. An empty cell is not sent, and `NULL` is refused before
+ * the port: a category or a CMS page has no deliberately empty value.
  */
-export type SeoSheetCellOp = { readonly op: 'set'; readonly value: string } | { readonly op: 'inherit' } | { readonly op: 'empty' };
+export type SeoSheetCellOp = { readonly op: 'set'; readonly value: string } | { readonly op: 'inherit' };
 
 /**
  * One data row of the sheet, its position the array index. The identity is the file's own text,

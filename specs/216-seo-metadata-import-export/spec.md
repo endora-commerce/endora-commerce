@@ -511,6 +511,7 @@ adds columns and changes none of 216's behaviour.
   *Measured 2026-12-23* (`backend/test/perf/seo/seo-meta-sheet.bench.ts`, development machine, 7.9 MiB
   file with titles, descriptions and spec 220's two columns): check 2.2 s; apply 10.4 s creating every
   override and 16.1 s updating every one; undo 10.1 s. It also completes with the heap limited to 1 GB.
+  With a storefront running, the answer also waits for its revalidation: 50 calls, about 0.4 s.
 - **SC-004**: Through a profile without the opt-in, 0 SEO values change, whatever the file holds.
 - **SC-005**: Undoing an SEO sheet import restores 100 % of the overrides not changed since, and
   reports every one that was.

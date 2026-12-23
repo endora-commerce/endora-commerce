@@ -16,6 +16,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  *   PERF_SEO_SHEET_ROWS — rows of the file (default 50 000)
  *   PERF_SEO_SHEET_MS   — the budget of each step (default 60 000)
  *   PERF_RUN            — set to 'true' to run at all
+ *   STOREFRONT_BASE_URL, REVALIDATE_SECRET — a running storefront; then the times include its revalidation
  */
 
 const rowCount = Number(process.env['PERF_SEO_SHEET_ROWS'] ?? SEO_META_SHEET_ROWS_MAX);
@@ -51,7 +52,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('seo — the largest metadat
     await teardownBackendServer(h);
   }, 300_000);
 
-  const file = (title: string): string =>
+  const file = (title: string, robots: string): string =>
     serializeCsv([
       [...SEO_META_SHEET_COLUMNS],
       ...Array.from({ length: rowCount }, (_, i) => {
@@ -62,7 +63,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('seo — the largest metadat
           language: LANGUAGES[i % LANGUAGES.length]!,
           title: `${title} ${i}`,
           description: `A description of page ${i} of the shop, about as long as they are.`,
-          robots: i % 10 === 0 ? 'NOINDEX, FOLLOW' : 'INDEX, FOLLOW',
+          robots,
           // A page of the file's other half, so that the check has pages to look up.
           canonical: i % 4 === 0 ? `category:${pages[(Math.floor(i / LANGUAGES.length) + 7) % Math.ceil(pages.length / 2)]!.id}` : '',
         };
@@ -95,7 +96,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('seo — the largest metadat
     `checks, applies and undoes ${rowCount} rows, each within ${budgetMs} ms`,
     async () => {
       const outcomes = (outcome: string) => ({ created: 0, updated: 0, removed: 0, unchanged: 0, refused: 0, [outcome]: rowCount });
-      const [first, second] = [file('Title'), file('New title')];
+      const [first, second] = [file('Title', 'INDEX, FOLLOW'), file('New title', 'NOINDEX, FOLLOW')];
       const url = '/api/v1/admin/import/seo-meta';
 
       expect(await step('check', `${url}?dryRun=true`, first)).toMatchObject({ outcomes: outcomes('created'), importId: null });
