@@ -179,6 +179,24 @@ describe('seo manifest — command palette', () => {
     const key = action('open-search-engine-robots')?.keywordsKey ?? '';
     expect(parseBundleKeywords(polish[key] ?? '')).toContain('indeksowanie');
   });
+
+  // Spec 216 (FR-051, `contracts/admin-api.md` §3): the SEO screen, where Recent imports and their
+  // undo live, is found by "SEO import", "SEO export" and "meta" — English in the manifest, Polish
+  // in `pl.json` under the action's `keywordsKey`, and the matching English entry in `en.json`.
+  it('opens the SEO screen for the words of an SEO import or export', () => {
+    const openSeo = action('open-seo');
+    for (const word of ['seo import', 'seo export', 'meta']) {
+      expect(openSeo?.keywords).toContain(word);
+    }
+    const bundle = (language: 'en' | 'pl'): Record<string, string> =>
+      JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    const key = openSeo?.keywordsKey ?? '';
+    expect(key).toBe('actions.openSeo.keywords');
+    const polish = parseBundleKeywords(bundle('pl')[key] ?? '');
+    for (const word of ['import SEO', 'eksport SEO', 'metadane']) expect(polish).toContain(word);
+    const english = parseBundleKeywords(bundle('en')[key] ?? '');
+    for (const word of ['SEO import', 'SEO export', 'metadata']) expect(english).toContain(word);
+  });
 });
 
 describe('seo manifest — what switching the module off withdraws (FR-033)', () => {

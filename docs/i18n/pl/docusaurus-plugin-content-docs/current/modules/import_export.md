@@ -155,8 +155,8 @@ nagłówku `X-Export-Omitted-Not-Visible`.
 
 `GET /api/v1/admin/export/seo-meta.csv` i `POST /api/v1/admin/import/seo-meta` przenoszą nadpisania SEO
 kategorii i stron CMS, po jednym wierszu na stronę i język. Produktów tu nie ma: ich metadane SEO są w
-pliku produktów ([Kolumny SEO](#seo-columns)). Dopóki ekran importu nie ma osobnych kroków dla tego
-pliku, przed zastosowaniem sprawdź go przez API z `?dryRun=true`.
+pliku produktów ([Kolumny SEO](#seo-columns)). Centrum importu i eksportu sprawdza i stosuje ten plik w
+dwóch krokach ([W panelu](#sheet-in-the-admin)); przez API wyślij go najpierw z `?dryRun=true`.
 
 | Kolumna | Import | Znaczenie |
 | --- | --- | --- |
@@ -303,6 +303,27 @@ czy strona kanoniczna obowiązuje, pokazuje edytor SEO, a nie raport. Wyeksporto
 została od tego czasu usunięta albo której produkt zarchiwizowano, jest przy ponownym imporcie odrzucana z kodem `canonical_target_missing`.
 Zapisana wartość zostaje; aby ją zmienić, wpisz `INHERIT` albo inną stronę.
 
+### W panelu {#sheet-in-the-admin}
+
+Karta *Metadane SEO*, dostępna przy włączonym `seo` dla administratora z uprawnieniem
+`catalog:write`, importuje arkusz w dwóch krokach, tak jak import produktów.
+
+1. Wybierz **Sprawdź CSV** i wskaż plik. Ekran wysyła jego bajty bez zmian, z `?dryRun=true` i nazwą
+   pliku jako `fileName`; nic nie jest zapisywane. Odrzucony plik jest opisany z powodem: kolumny
+   nagłówka z nazwy albo, dla pliku, który nie jest w UTF-8, numer wiersza i wskazówka — zapisz go
+   jako „CSV UTF-8” i wgraj ponownie.
+2. Przeczytaj raport pod nagłówkiem z nazwą sprawdzonego pliku: nadpisania do utworzenia, zmiany i
+   usunięcia, te bez zmian oraz odrzucone wiersze; odrzucone wiersze z numerem i powodem; odrzucone
+   komórki; oraz ostrzeżenia.
+3. Wybierz **Zastosuj import**, aby wysłać ten sam plik naprawdę, albo **Porzuć sprawdzenie**.
+   Odrzucone wiersze i komórki są pomijane, więc późniejsze wgranie samych poprawionych odrzuconych
+   wierszy jest bezpieczne.
+
+Po zastosowaniu, które cokolwiek zmieniło, odnośnik *Cofnięcie jest dostępne na ekranie SEO*
+otwiera sekcję **Ostatnie importy** na ekranie SEO, gdzie cały import można cofnąć. Zastosowanie,
+które niczego nie zmieniło, mówi o tym i nie ma czego cofać. **Eksportuj CSV** pobiera arkusz jako
+jeden plik; nie ma wyboru kolumn.
+
 ## Import produktów
 
 ### Profile importu
@@ -404,6 +425,16 @@ mógł zostawić w zapisanych danych. Sprawdzane są bajty pliku wysłanego jako
 `Content-Type: text/csv`, tak jak wysyła go panel; treść wysłana jako ciąg JSON jest czytana jako
 tekst, jak dotąd, a treść JSON, która nie jest ciągiem, daje `400 VALIDATION_FAILED`.
 
+Akceptowany jest też plik, w którym komórki rozdziela średnik, przy imporcie każdej encji. Tak Excel
+zapisuje „CSV UTF-8 (rozdzielany przecinkami)” w Windows ustawionym na język polski i na inne języki,
+w których część dziesiętną oddziela przecinek. Rozstrzyga wiersz nagłówka: nagłówek ze średnikami
+i bez przecinka jest czytany jako rozdzielany średnikami, każdy inny jako rozdzielany przecinkami, jak
+dotąd. W pliku ze średnikami przecinek w komórce jest zwykłym tekstem i nie wymaga cudzysłowu, ale
+nazwa kolumny nie może go zawierać: wiersz nagłówka zostałby wtedy odczytany jako rozdzielany
+przecinkami, a plik odrzucony z powodu brakującej kolumny. Numer
+wiersza pliku, który nie jest w UTF-8, jest liczony według tego samego separatora. Eksport zawsze
+rozdziela komórki przecinkami.
+
 **Aktualizacja pliku z kolumnami dla języków.** Przed funkcją 174 plik produktów miał osobną
 kolumnę dla każdego języka, na przykład `name_en` albo `description_pl`. Takie nagłówki powodują
 teraz odrzucenie całego pliku. Zmień nazwę każdego z nich na zakres, który ma zapisywać: `name_en`
@@ -489,7 +520,7 @@ ORDER BY e.sku;
 
 - **Zostaw `COALESCE`.** Wiele narzędzi zapisuje brak wartości jako tekst `NULL`, a ten import czyta go
   jako *celowo puste*. Pusta komórka niczego nie zmienia.
-- **Zapisz wynik w UTF-8**, z przecinkami między kolumnami.
+- **Zapisz wynik w UTF-8**, z przecinkami albo średnikami między kolumnami.
 - W Adobe Commerce łącz tabele po `row_id` zamiast `entity_id`.
 - Jeśli brakuje opisu, sprawdź `backend_type` atrybutu w `eav_attribute`: niektóre instalacje trzymają
   go w tabeli `_text`.

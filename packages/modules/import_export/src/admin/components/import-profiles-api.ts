@@ -67,6 +67,9 @@ const TRANSLATED_ERROR_CODES = new Set([
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
+/** The header refusals, in the order their sentences are said (`contracts/seo-meta-sheet.md` §1). */
+const HEADER_ISSUES = ['unknown_column', 'missing_column', 'duplicate_column'] as const;
+
 /** The `details` entries of a refusal carrying `code`. */
 function issuesWith(details: unknown, code: string): Array<Record<string, unknown>> {
   if (!Array.isArray(details)) return [];
@@ -82,6 +85,8 @@ function issuesWith(details: unknown, code: string): Array<Record<string, unknow
  *   SEO is off; names the columns.
  * - `not_utf8` — any import whose file is not UTF-8; names the first affected row and says to save
  *   the file as "CSV UTF-8".
+ * - `unknown_column`, `missing_column`, `duplicate_column` — a refused header (`path: 'header'`, the
+ *   SEO metadata sheet's; at most 20 details), one sentence naming the columns of each kind.
  *
  * `undefined` for any other refusal.
  */
@@ -92,6 +97,13 @@ export function issueMessage(err: unknown, t: Translate): string | undefined {
   if (columns.length > 0) return t('error.seoSwitchedOff', { columns: columns.join(', ') });
   const notUtf8 = issuesWith(details, 'not_utf8').find((issue) => typeof issue['row'] === 'number');
   if (notUtf8 !== undefined) return t('error.notUtf8', { row: notUtf8['row'] as number });
+  const header = HEADER_ISSUES.flatMap((code) => {
+    const named = issuesWith(details, code).flatMap((issue) =>
+      issue['path'] === 'header' && typeof issue['column'] === 'string' ? [issue['column']] : [],
+    );
+    return named.length > 0 ? [t(`error.header.${code}`, { columns: named.join(', ') })] : [];
+  });
+  if (header.length > 0) return [t('error.header.lead'), ...header].join(' ');
   return undefined;
 }
 

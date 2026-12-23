@@ -192,7 +192,8 @@ describe('url-redirects import language (213 T081a)', () => {
  * included — and one with a byte order mark import as before, and so does a JSON string body.
  */
 describe('UTF-8 import bodies (216 T011)', () => {
-  async function server() {
+  /** With `ports`, the real service imports over them; without, the import is recorded and answered. */
+  async function server(ports?: ConstructorParameters<typeof ImportExportService>[0]) {
     const { default: Fastify } = await import('fastify');
     const { registerCsvBodyParser } = await import('./routes.js');
     const app = Fastify();
@@ -201,12 +202,14 @@ describe('UTF-8 import bodies (216 T011)', () => {
     app.setErrorHandler((err: HttpError, _req, reply) => {
       void reply.status(err.statusCode ?? 500).send({ error: { code: err.code, message: err.message, details: err.details } });
     });
-    const service = new ImportExportService({} as ConstructorParameters<typeof ImportExportService>[0]);
+    const service = new ImportExportService(ports ?? ({} as ConstructorParameters<typeof ImportExportService>[0]));
     const seen: string[] = [];
-    vi.spyOn(service, 'importFromCsv').mockImplementation(async (_entity, csv) => {
-      seen.push(csv);
-      return { imported: 1, errors: [] };
-    });
+    if (ports === undefined) {
+      vi.spyOn(service, 'importFromCsv').mockImplementation(async (_entity, csv) => {
+        seen.push(csv);
+        return { imported: 1, errors: [] };
+      });
+    }
     await app.register(async (scoped) => {
       registerCsvBodyParser(scoped);
       await registerImportExportRoutes(scoped, {
@@ -298,6 +301,44 @@ describe('UTF-8 import bodies (216 T011)', () => {
     expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
     expect(error.details).toEqual([{ path: 'body', issue: expect.stringMatching(/text\/csv/) }]);
     expect(seen).toEqual([]);
+    await app.close();
+  });
+
+  // Issue #3006: Excel on a Polish Windows saves "CSV UTF-8" with semicolons, and the row of the
+  // refusal is the CSV record by that separator — a quoted line break after a `;` does not end it.
+  it('names the CSV record of a semicolon file after a quoted multi-line cell', async () => {
+    const { app } = await server();
+    const body = Buffer.concat([Buffer.from('sku;name\nA-1;"line one\nline two"\nA-2;Wiertarka '), Buffer.from([0xb3]), Buffer.from('\n')]);
+    const res = await post(app, 'categories', body);
+    expect(res.statusCode, res.body).toBe(400);
+    expect((res.json() as { error: { details: unknown[] } }).error.details).toEqual([
+      { path: 'body', issue: 'row 3: not valid UTF-8', code: 'not_utf8', row: 3 },
+    ]);
+    await app.close();
+  });
+
+  // Issue #3006: the file as Excel on a Polish Windows saves it — a byte order mark, `;` between the
+  // cells, CRLF — imports over HTTP, through the real service, Polish text and a bare comma intact.
+  it('imports a semicolon "CSV UTF-8" body with a byte order mark through the real service', async () => {
+    const calls: unknown[][] = [];
+    const ports = {
+      catalogCategories: { listAll: async () => [] },
+      salesChannels: { listAll: async () => [] },
+      catalogBulkImport: {
+        importCategories: async (rows: readonly unknown[]) => {
+          calls.push([...rows]);
+          return { imported: rows.length, errors: [] };
+        },
+      },
+    } as unknown as ConstructorParameters<typeof ImportExportService>[0];
+    const { app } = await server(ports);
+    const res = await post(
+      app,
+      'categories',
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('slug;parent_slug;sort_order;name_en\r\nnarzedzia;;1;Narzędzia, ręczne\r\n', 'utf8')]),
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    expect(calls).toEqual([[{ slug: 'narzedzia', parentSlug: null, sortOrder: 1, name: { 'en-US': 'Narzędzia, ręczne' } }]]);
     await app.close();
   });
 

@@ -153,8 +153,9 @@ filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`
 
 `GET /api/v1/admin/export/seo-meta.csv` and `POST /api/v1/admin/import/seo-meta` carry the SEO
 overrides of categories and CMS pages, one row per page and language. Products are not here: their
-SEO metadata travels in the products file ([SEO columns](#seo-columns)). Until the import screen has
-its own steps for this file, check it over the API with `?dryRun=true` before you apply it.
+SEO metadata travels in the products file ([SEO columns](#seo-columns)). The import/export centre
+checks and applies the file in two steps ([In the admin](#sheet-in-the-admin)); over the API, send it with
+`?dryRun=true` first.
 
 | Column | Import | Meaning |
 | --- | --- | --- |
@@ -300,6 +301,26 @@ applies is shown in the SEO editor, not in the report. An exported cell whose pa
 whose product was archived, is refused with `canonical_target_missing` when the file is imported again. The stored value stays; write
 `INHERIT`, or another page, to replace it.
 
+### In the admin {#sheet-in-the-admin}
+
+The *SEO metadata* card, offered while `seo` is on and to an administrator holding `catalog:write`,
+imports the sheet in two steps, as the products import does.
+
+1. Choose **Check CSV** and pick the file. The screen sends its bytes as they are, with
+   `?dryRun=true` and the file's name as `fileName`; nothing is saved. A refused file is said with
+   its reason: the header's columns by name, or, for a file that is not UTF-8, its row and the remedy
+   — save it as "CSV UTF-8" and upload it again.
+2. Read the report under the heading that names the checked file: the overrides to create, change
+   and remove, the unchanged ones and the refused rows; the refused rows by row number and reason;
+   the refused cells; and the warnings.
+3. Choose **Apply import** to post the same file for real, or **Discard**. Refused rows and cells
+   are left out, so uploading the corrected refused rows alone afterwards is safe.
+
+After an apply that changed anything, the link *Undo is available on the SEO screen* opens **Recent
+imports** on the SEO screen, where the whole import can be undone. An apply that changed nothing
+says so, and there is nothing to undo. **Export CSV** downloads the sheet as one file; it has no
+choice of columns.
+
 ## The products import
 
 ### Import profiles
@@ -397,6 +418,14 @@ earlier import may have left in stored data. The check reads the file's bytes, s
 `Content-Type: text/csv`, which is how the admin sends it; a body sent as a JSON string is read as
 text, as before, and a JSON body that is not a string is `400 VALIDATION_FAILED`.
 
+A file whose cells are separated by semicolons is accepted too, for every entity's import. That is
+how Excel saves "CSV UTF-8 (Comma delimited)" on a Windows set to Polish, and to other languages that
+write a decimal comma. The header row decides: a header with semicolons and no comma is read as
+semicolon-separated, anything else as comma-separated, as before. In a semicolon file a comma inside
+a cell is plain text and needs no quotes, but a column name must not contain one: the header row would
+then be read as comma-separated and the file refused for a missing column. The row number of a file that is not UTF-8 counts by the
+same separator. Exports are always comma-separated.
+
 **Upgrading from a file with per-language columns.** Before feature 174 the products file carried
 one column per language, such as `name_en` or `description_pl`. Those headers now refuse the
 whole file. Rename each to the scope it should write: `name_en` becomes `name@<channel>/en-US` for
@@ -480,7 +509,7 @@ ORDER BY e.sku;
 
 - **Keep the `COALESCE`.** Many tools write a missing value as the text `NULL`, which this import reads
   as *deliberately empty*. An empty cell changes nothing.
-- **Save the result as UTF-8**, with commas between the columns.
+- **Save the result as UTF-8**, with commas or semicolons between the columns.
 - On Adobe Commerce, join on `row_id` instead of `entity_id`.
 - If a description is missing, look at the attribute's `backend_type` in `eav_attribute`: some
   installations keep it in the `_text` table.
