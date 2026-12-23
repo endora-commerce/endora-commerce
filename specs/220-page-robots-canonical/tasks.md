@@ -288,15 +288,15 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
 
 ## Phase 8: PR-5 — sitemap step (US1, US2)
 
-- [ ] T060 [US1] Failing tests `SEO/src/backend/services/sitemap-indexability.test.ts` per
+- [x] T060 [US1] Failing tests `SEO/src/backend/services/sitemap-indexability.test.ts` per
   `sitemap-indexability.md` §4 — including SC-002's sitemap half (no directive ⇒ every part
   byte-identical) — and the extra case in spec 217's central-pipeline test (FR-020; 217 FR-028). `[OQ-7]`
-- [ ] T061 [US1] Implement the step at 217's step 4 over the `seoEntityType` member and the `xDefaultPath`
+- [x] T061 [US1] Implement the step at 217's step 4 over the `seoEntityType` member and the `xDefaultPath`
   rule that 217's PR-1 already put on the branch (ruling OQ-7) — this feature adds neither, and the
   built-in sources' values are asserted by 217's own tests. T060 passes.
-- [ ] T062 [US1] Failing then passing test: a directive write (and a write to a target) marks the matching
+- [x] T062 [US1] Failing then passing test: a directive write (and a write to a target) marks the matching
   sources' ids on the right channels within 217's entity bound (FR-021).
-- [ ] T063 Integration test `BT/integration/seo/sitemap-directives.test.ts`: SC-003 fixture (2 channels × 2
+- [x] T063 Integration test `BT/integration/seo/sitemap-directives.test.ts`: SC-003 fixture (2 channels × 2
   languages, overrides in one language); `seo` docs section "Sitemap" EN + PL (with the translation cache
   entry); changeset; verification.
 

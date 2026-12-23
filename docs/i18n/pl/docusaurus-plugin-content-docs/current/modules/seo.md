@@ -687,6 +687,18 @@ przełącznika tego modułu; reguły *Przekierowań URL* nie. Wyłączenie `seo`
 zatrzymuje tych reguł, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań z dawnych kluczy:
 oba przełączniki są niezależne.
 
+### Strony wyłączone z wyszukiwarek
+
+Wersja językowa strony nie trafia do mapy, gdy własna dyrektywa dla robotów tej strony mówi w tym
+języku *nie indeksuj* albo gdy jej strona kanoniczna wskazuje inną stronę i obowiązuje tam. Taka
+wersja nie jest też podawana jako inna wersja językowa strony, a gdy jest to wersja w języku
+domyślnym, pozostałe nie wskazują `x-default`. Pozostałe wersje językowe zostają w mapie. Dotyczy to
+produktów, kategorii i stron CMS, bez względu na to, który moduł je wymienia. Strona CMS wybrana
+jako strona główna zawsze jest w mapie: jej dyrektywa dla robotów i strona kanoniczna nie działają.
+
+Strona kanoniczna, która nie obowiązuje — nie istnieje, nie można jej otworzyć w kanale, sama jest
+wyłączona z wyszukiwarek lub wskazuje dalej albo jest przekierowana — pozostawia stronę w mapie.
+
 ### Kiedy mapa powstaje
 
 Pliki powstają w tle, w procesie, w którym działają workery, i są zapisywane; żądanie tylko je
@@ -697,6 +709,7 @@ pliki zawierające zmienioną stronę, a zapisywane są tylko te, których treś
 | Co się zmieniło | W mapie najpóźniej po |
 | --- | --- |
 | Produkt, kategoria, strona CMS, wpis lub kategoria bloga, przypisanie kategorii lub produktu do kanału, strona wybrana jako główna, import zbiorczy | 2 minutach |
+| Dyrektywa dla robotów lub strona kanoniczna strony — dla tej strony i każdej strony, w której wybrano ją jako stronę kanoniczną | 2 minutach |
 | Otwarcie lub zamknięcie okna publikacji produktu | 7 minutach |
 | Reguła przekierowania albo włączenie lub wyłączenie *URL redirects* | 2 minutach i jednym odświeżeniu kanału |
 | Zmiana, która dotyka więcej niż dziesięciu plików jednego typu, na przykład duży import | 2 minutach i jednym odświeżeniu każdego kanału, którego dotyczy, po jednym kanale naraz |
@@ -705,6 +718,13 @@ pliki zawierające zmienioną stronę, a zapisywane są tylko te, których treś
 Każdy kanał jest też odświeżany w całości co 6 godzin, co naprawia pominiętą zmianę, na przykład
 zapisaną bezpośrednio w bazie danych. Po nieudanym budowaniu nadal serwowane są poprzednie pliki,
 a kolejna próba następuje po pięciu minutach.
+
+Gdy strona wybrana jako strona kanoniczna zmieni adres lub przestanie być dostępna — zmieni się jej
+klucz URL, opuści kanał, zostanie wycofana z publikacji — w ciągu 2 minut w mapie zmienia się tylko
+ona. Strony, które ją wskazują, nadążają przy następnym pełnym budowaniu albo przy odświeżeniu co
+6 godzin. Strona, która wskazuje ją wpisaną ścieżką, dopiero wtedy nadąża także za zmianą jej
+dyrektywy dla robotów lub strony kanonicznej. W samym sklepie strona, która wskazuje ją wpisaną
+ścieżką, nadąża w ciągu pięciu minut.
 
 Bez kolejki, jak w jednoprocesowym środowisku deweloperskim, mapę buduje żądanie, które zastanie jej
 brak albo mapę starszą niż `sitemapOptions.staleAfterMs` (domyślnie 6 godzin).
@@ -718,7 +738,8 @@ budowania o 1,7 GB, a z `NODE_OPTIONS=--max-old-space-size=1024` o 385 MB, w tym
 
 Pliki wyłączonego modułu od razu znikają z indeksu i odpowiadają `404`; pozostają zapisane i wracają,
 gdy tylko moduł zostanie włączony. Przy wyłączonym `cms` metadane stron CMS także odpowiadają `404`.
-Przy wyłączonym `seo` nie ma mapy witryny i nic nie jest budowane.
+Przy wyłączonym `seo` nie ma mapy witryny i nic nie jest budowane. Po ponownym włączeniu dyrektywy
+dla robotów i strony kanoniczne zapisane w tym czasie znów działają w mapie jak wcześniej.
 
 ## Encje
 

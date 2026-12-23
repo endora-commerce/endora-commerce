@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import type { SitemapEntity, SitemapEntry } from '@endora-commerce/contracts';
+import { sameLanguage, type SeoEntityType, type SitemapEntity, type SitemapEntry, type SitemapSourceChannel } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapRedirectFilter } from './sitemap-redirect-filter.js';
 import { sitemapLoc } from './sitemap-renderer.js';
@@ -11,11 +11,24 @@ import { sitemapLoc } from './sitemap-renderer.js';
  * pages, with no branch on a type, so a source cannot forget one and cannot opt out (FR-028).
  */
 
-/** May a search engine list each address? The one seam per-page robots values plug into (issue #2689). */
-export type SitemapIndexability = (salesChannelId: string, entries: readonly SitemapEntry[]) => Promise<readonly boolean[]>;
+/** One rendered part as step 4 sees it. */
+export interface SitemapIndexabilityPart {
+  readonly channel: SitemapSourceChannel;
+  /** The source's `seoEntityType`; `undefined` for a source without one and for the storefront pages. */
+  readonly seoEntityType: SeoEntityType | undefined;
+  /** The part's entities, each with the entries the redirect step kept; none is left empty. */
+  readonly entities: readonly SitemapEntity[];
+}
 
-/** Today no page carries a robots value of its own: every address is listed. */
-export const everyPageIndexable: SitemapIndexability = async (_salesChannelId, entries) => entries.map(() => true);
+/**
+ * Step 4 — which of the part's entries a search engine must not be offered. The one seam per-page
+ * robots values and canonical overrides plug into (issue #2689; `specs/220-page-robots-canonical/`,
+ * `sitemap-indexability.ts`).
+ */
+export type SitemapIndexability = (part: SitemapIndexabilityPart) => Promise<ReadonlySet<SitemapEntry>>;
+
+/** Every address is listed: the step where no page directive applies. */
+export const everyPageIndexable: SitemapIndexability = async () => new Set();
 
 /**
  * The addresses one pass has listed, as 64-bit hashes in an open-addressed table, each with the type
@@ -80,10 +93,11 @@ export interface SitemapPipelineDeps {
 }
 
 export interface SitemapPipelineInput {
-  readonly salesChannelId: string;
+  readonly channel: SitemapSourceChannel;
   readonly origin: string;
-  readonly defaultLanguage: string;
   readonly type: string;
+  /** The source's `seoEntityType`, the type whose page directives apply to its entities. */
+  readonly seoEntityType?: SeoEntityType;
   /** Every address listed so far in this pass, of every type. */
   readonly listed: ListedAddresses;
 }
@@ -99,9 +113,18 @@ export class SitemapPipeline {
         address: { languageCode: entry.languageCode, logicalPath: entry.logicalPath, rawPath: entry.path },
       })),
     );
-    const live = (await this.deps.redirectFilter(input.salesChannelId, candidates)).map(({ entry }) => entry);
-    const indexable = await this.deps.indexability(input.salesChannelId, live);
-    const kept = new Set(live.filter((_entry, index) => indexable[index] === true));
+    const live = (await this.deps.redirectFilter(input.channel.id, candidates)).map(({ entry }) => entry);
+    const kept = new Set(live);
+    const unlisted = await this.deps.indexability({
+      channel: input.channel,
+      seoEntityType: input.seoEntityType,
+      entities: entities.flatMap((entity) => {
+        const entries = entity.entries.filter((entry) => kept.has(entry));
+        if (entries.length === 0) return [];
+        return [entries.length === entity.entries.length ? entity : { ...entity, entries }];
+      }),
+    });
+    for (const entry of unlisted) kept.delete(entry);
     await this.dropDuplicates(input, entities, kept);
     return entities.flatMap((entity) => {
       const entries = entity.entries.filter((entry) => kept.has(entry));
@@ -124,7 +147,7 @@ export class SitemapPipeline {
     }
     for (const [alsoIn, { count, loc }] of duplicates) {
       this.deps.log.warn(
-        { module: 'seo', event: 'seo.sitemap.duplicate_address', salesChannelId: input.salesChannelId, type: input.type, alsoIn, count, loc },
+        { module: 'seo', event: 'seo.sitemap.duplicate_address', salesChannelId: input.channel.id, type: input.type, alsoIn, count, loc },
         'seo: addresses already listed in the sitemap were left out',
       );
     }
@@ -133,7 +156,7 @@ export class SitemapPipeline {
   /** `x-default` goes with the default language's version: an alternate never names an omitted address. */
   private xDefault(input: SitemapPipelineInput, entity: SitemapEntity, kept: ReadonlySet<SitemapEntry>): string | null {
     const omitted = entity.entries.some(
-      (entry) => !kept.has(entry) && (entry.languageCode === input.defaultLanguage || entry.path === entity.xDefaultPath),
+      (entry) => !kept.has(entry) && (sameLanguage(entry.languageCode, input.channel.defaultLanguage) || entry.path === entity.xDefaultPath),
     );
     return omitted ? null : entity.xDefaultPath;
   }
