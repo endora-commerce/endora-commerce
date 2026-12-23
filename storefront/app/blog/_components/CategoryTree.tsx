@@ -29,7 +29,7 @@ export function CategoryTree({ children, currentSlug, locale }: CategoryTreeProp
               href={c.url ?? `/blog/${c.slug}`}
               className={`block rounded px-2 py-1 hover:bg-surface-alt ${
                 c.slug === currentSlug
-                  ? 'border-l-2 border-accent font-medium text-accent'
+                  ? 'border-l-2 border-accent-text font-medium text-accent-text'
                   : 'text-fg-soft'
               }`}
             >

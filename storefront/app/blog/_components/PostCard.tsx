@@ -47,7 +47,7 @@ export function PostCard({ post, locale }: { post: BlogPostCard; locale: string 
               {date}
             </time>
           ) : null}
-          <h3 className="text-lg font-semibold leading-snug text-fg group-hover:text-accent">
+          <h3 className="text-lg font-semibold leading-snug text-fg group-hover:text-accent-text">
             {post.name}
           </h3>
           {post.author ? (
