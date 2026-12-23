@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SEO_META_CHANGED_EVENT, seoMetaImportRevertResponseSchema, type SeoMetaImportRevertResult } from '@endora-commerce/contracts';
+import { SEO_META_CHANGED_EVENT, SEO_PAGE_DIRECTIVES_CHANGED_EVENT, seoMetaImportRevertResponseSchema, type SeoMetaImportRevertResult } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { SeoMetaSheetFixture, inherit, set } from '../../helpers/seo-meta-sheet-fixture.js';
 
@@ -62,6 +62,34 @@ describe('seo_meta_override.import.revert', () => {
     await expectRefused(importId!);
   });
 
+  it('writes and restores the robots directive and the canonical page, announcing the pages they concern (220)', async () => {
+    const [page, target, namer, plain] = (await f.categories(4)) as [string, string, string, string];
+    await f.override(page, { title: 'T', robots: 'NOINDEX, FOLLOW', canonical_kind: 'path', canonical_path: '/pl/c/wiertarki' });
+    await f.override(namer, { canonical_kind: 'entity', canonical_entity_type: 'category', canonical_entity_id: page });
+    const before = await f.overridesOf(page);
+    const spy = vi.spyOn(h.container.cradle['eventBus'] as { emit: (name: string, payload: unknown) => void }, 'emit');
+    const announced = () => {
+      const calls = spy.mock.calls.filter(([name]) => name === SEO_PAGE_DIRECTIVES_CHANGED_EVENT);
+      spy.mockClear();
+      return calls.map(([, payload]) => (payload as { targets: Array<{ entityId: string }> }).targets.map((t) => t.entityId));
+    };
+
+    const { importId, fieldErrors } = await f.import([
+      f.row(page, { robots: inherit, canonical: set(`category:${target}`) }),
+      f.row(plain, { title: set('New') }),
+    ]);
+    expect(fieldErrors).toEqual([]);
+    expect(await f.overridesOf(page)).toMatchObject([
+      { title: 'T', robots: null, canonical_kind: 'entity', canonical_entity_type: 'category', canonical_entity_id: target, canonical_path: null },
+    ]);
+    // The page and the one naming it; not the page whose title alone changed.
+    expect(announced()).toEqual([[page, namer]]);
+
+    expect(await revert(importId!)).toMatchObject({ reverted: 2, conflictCount: 0 });
+    expect(await f.overridesOf(page)).toEqual(before);
+    expect(announced()).toEqual([[page, namer]]);
+  });
+
   it('leaves an override changed since, whichever value changed, and restores the rest', async () => {
     const [changed, other] = (await f.categories(2)) as [string, string];
     await f.override(changed, { title: 'Old' });
@@ -72,7 +100,7 @@ describe('seo_meta_override.import.revert', () => {
     expect(await revert(importId!)).toEqual({
       reverted: 1,
       conflictCount: 1,
-      conflicts: [{ entityType: 'category', entityId: changed, language: 'pl-PL', reason: 'changed_since_operation' }],
+      conflicts: [{ entityType: 'category', entityId: changed, key: `sheet-${changed}`, language: 'pl-PL', reason: 'changed_since_operation' }],
       undoStatus: 'partially_reverted',
     });
     expect(await f.overridesOf(changed)).toMatchObject([{ title: 'New', og_image_url: '/later.png' }]);
@@ -96,10 +124,49 @@ describe('seo_meta_override.import.revert', () => {
     expect(await revert(importId!)).toMatchObject({ reverted: 0, conflictCount: 1, undoStatus: 'none' });
     expect(await f.overridesOf(id)).toMatchObject([{ id: again, title: 'Again' }]);
     expect(await f.sql(`select revertible, undo_status, reverted_at from seo_meta_imports`)).toEqual([{ revertible: true, undo_status: 'none', reverted_at: null }]);
+    // It changed nothing, so there is nothing to audit.
+    expect(await f.audit('seo_meta_override.import.revert')).toEqual([]);
 
     await f.sql(`delete from seo_meta_overrides where id = ?`, [again]);
     expect(await revert(importId!)).toMatchObject({ reverted: 1, conflictCount: 0, undoStatus: 'reverted' });
     expect(await f.overridesOf(id)).toMatchObject([{ title: 'Old' }]);
+  });
+
+  it('an override created again in another spelling of its language is a conflict, not a second override', async () => {
+    const [id, both] = (await f.categories(2)) as [string, string];
+    await f.override(id, { title: 'Old' }, 'pl-PL');
+    await f.override(both, { title: 'A' }, 'pl-PL');
+    await f.override(both, { title: 'B' }, 'pl-pl');
+    const { importId } = await f.import([
+      f.row(id, { title: inherit }, 'pl-PL'),
+      f.row(both, { title: inherit }, 'pl-PL'),
+      f.row(both, { title: inherit }, 'pl-pl'),
+    ]);
+    // With the values it had, too: the page has them, but not the override the import removed.
+    const again = await f.override(id, { title: 'Old' }, 'pl-pl');
+
+    expect(await revert(importId!)).toEqual({
+      reverted: 2,
+      conflictCount: 1,
+      conflicts: [{ entityType: 'category', entityId: id, key: `sheet-${id}`, language: 'pl-PL', reason: 'changed_since_operation' }],
+      undoStatus: 'partially_reverted',
+    });
+    expect(await f.overridesOf(id)).toMatchObject([{ id: again, locale: 'pl-pl' }]);
+    // Two spellings the import itself removed together come back together.
+    expect((await f.overridesOf(both)).map((o) => o.locale).sort()).toEqual(['pl-PL', 'pl-pl']);
+  });
+
+  it('keeps imports in the order they ran, whatever the server\'s own clock says', async () => {
+    const [id] = (await f.categories(1)) as [string];
+    const first = await f.import([f.row(id, { title: set('1') })]);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2020-01-01T00:00:00Z') });
+    let second;
+    try {
+      second = await f.import([f.row(id, { title: set('2') })]);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await f.sql(`select id from seo_meta_imports order by created_at`)).map((row) => row['id'])).toEqual([first.importId, second.importId]);
   });
 
   it('stays open when the only override not in conflict was already back in its state', async () => {

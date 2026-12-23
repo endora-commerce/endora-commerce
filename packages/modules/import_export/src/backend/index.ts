@@ -10,6 +10,8 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  SeoMetaOverrideCommandPort,
+  SeoMetaOverrideReadPort,
   UrlRedirectRuleCommandPort,
   UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
@@ -91,6 +93,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Spec 213 — the URL redirects file, read and written through `url_redirects`' ports.
             urlRedirectRules: lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
             urlRedirectRuleCommands: lazyPort<UrlRedirectRuleCommandPort>(ctx, 'urlRedirectRuleCommandPort'),
+            // Spec 216 — the SEO metadata sheet, read and written through `seo`'s ports.
+            seoMetaOverrides: lazyPort<SeoMetaOverrideReadPort>(ctx, 'seoMetaOverrideReadPort'),
+            seoMetaOverrideCommands: lazyPort<SeoMetaOverrideCommandPort>(ctx, 'seoMetaOverrideCommandPort'),
           }),
       )
       .singleton(),

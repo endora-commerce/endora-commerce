@@ -150,6 +150,23 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     reason:
       "A closed store still serves robots.txt and llms.txt, built for a store with nothing public.",
   },
+  'GET /api/v1/storefront/seo/sitemap': {
+    owner: 'seo',
+    reason:
+      'A crawler has no session. A closed store answers that it advertises no sitemap, which the storefront turns into a 404 (specs/217-sitemap-index/contracts/storefront-sitemap-api.md §1).',
+  },
+  'GET /api/v1/storefront/seo/sitemap/files/:name': {
+    owner: 'seo',
+    reason: 'A crawler has no session. A closed store has no sitemap file, so the answer is a 404 and not a sign-in.',
+  },
+  'GET /api/v1/storefront/seo/sitemap/pages': {
+    owner: 'seo',
+    reason: 'A crawler has no session. A closed store lists no fixed page, so the answer is a 404 and not a sign-in.',
+  },
+  'GET /api/v1/catalog/sitemap.xml': {
+    owner: 'seo',
+    reason: 'The older address of the sitemap index, read by crawlers through a storefront proxy; a 404 on a closed store.',
+  },
   'GET /api/v1/storefront/url-redirects/map': {
     owner: 'url_redirects',
     reason:

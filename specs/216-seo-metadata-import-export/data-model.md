@@ -27,7 +27,7 @@ Migration (one, holding both tables of §2 and §3):
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | uuid PK | the import id; the Command's `objectId` |
-| `created_at` | timestamptz not null | |
+| `created_at` | timestamptz not null | the database's clock, read under the import lock: servers' own clocks may differ, and the order decides what the retention keeps |
 | `file_name` | varchar(255) null | as the upload named it; shown in Recent imports (not in the audit entry) |
 | `actor_admin_user_id` | uuid null | who imported (FR-030); `null` for a system or API-key actor. *(2026-12-23, PR-3)* |
 | `counts` | jsonb not null | `{ created, updated, removed, unchanged, refused }` |
@@ -60,7 +60,8 @@ import). Written in the same transaction as the overrides, in batches of 1 000. 
 `SeoMetaImportItem`, `@GlobalEntity()`. Size: ≤ 50 000 rows per import, ≈ 1 KB each typically
 (*2026-12-23*: at the field maxima one state is ≈ 3.2 KB for the five fields and ≈ 5.3 KB with spec
 220's canonical path, before and after doubling it — T101 measures); the 20 kept imports bound the table at ≈ 1 M rows / ≈ 1 GB in the worst case and a few MB
-in practice (T065 measures it).
+in practice. *Measured 2026-12-23* (T101): ≈ 0.35 KB per state for ordinary texts, 72 MB after two imports
+of 50 000 rows, so 20 such imports hold just under 1 GB.
 
 **Retention**: the import Command deletes the items of every import beyond the 20 most recent
 (`SEO_META_IMPORT_UNDO_DEPTH`) and sets `revertible = false` on it; the `seo_meta_imports` row stays
@@ -88,6 +89,10 @@ platform's `applyUndo` (feature 213's pattern):
 - `applyUndo` checks `matchesBefore` first: an override the import created that somebody has since
   deleted reads `{ exists: false }` = `before` and counts as **reverted** (already in its prior
   state), not as a conflict. Otherwise `current ≠ after` ⇒ conflict.
+  An override that would have to be inserted beside one of the same page whose language differs in
+  case only (`pl-PL` / `pl-pl`) is a conflict too, whatever that one holds: every later file would
+  refuse the page as `ambiguous_language`. An undo that wrote nothing and stays open writes no audit
+  entry *(2026-12-23, review of PR-3)*.
 - `restore` deletes (created), updates (updated) or re-inserts with `override_id` (removed) — the
   update and the re-insert through `applySeoMetaOverrideState`.
 - *(2026-12-23)* The revert collects one `SeoMetaRowChange` per restored override and hands the list

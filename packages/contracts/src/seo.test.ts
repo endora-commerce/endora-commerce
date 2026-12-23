@@ -9,6 +9,7 @@ import {
   chunkSeoMetaChangedTargets,
   composeCrawlerFile,
   seoMetaChangedEventSchema,
+  sitemapChannelStatusSchema,
   storefrontCrawlerFilesResponseSchema,
   storefrontCrawlerFilesSchema,
   storefrontRobotsPolicyResponseSchema,
@@ -34,6 +35,7 @@ import {
   type SeoProductMetaOwnValue,
   type SeoProductMetaWritePort,
   type SeoProductOverrideRow,
+  type SeoSheetCellOp,
 } from './seo.js';
 import { PRODUCT_FIELD_SCOPE_SETS, type FieldScopeSpec } from './product-scope-model.js';
 
@@ -652,19 +654,47 @@ describe('chunkSeoMetaChangedTargets', () => {
   });
 });
 
+/** `specs/217-sitemap-index/contracts/` — the additive members of T004. */
+describe('sitemap members (spec 217)', () => {
+  const files = { index: true, follow: true, robotsTxtCustom: '', llmsTxtAdditional: '', shop: { name: '' } };
+  it('reads a sitemap address, a null one, and an older backend that sends none', () => {
+    const url = 'https://shop.example.com/sitemap.xml';
+    expect(storefrontCrawlerFilesSchema.parse({ ...files, sitemapUrl: url }).sitemapUrl).toBe(url);
+    expect(storefrontCrawlerFilesSchema.parse({ ...files, sitemapUrl: null }).sitemapUrl).toBeNull();
+    expect(storefrontCrawlerFilesSchema.parse(files).sitemapUrl).toBeUndefined();
+    expect(storefrontCrawlerFilesSchema.safeParse({ ...files, sitemapUrl: 'sitemap.xml' }).success).toBe(false);
+  });
+
+  it('describes a channel whose rebuild failed for a missing source', () => {
+    const row = {
+      generatedAt: null, byteSize: 0, urlCount: 0,
+      salesChannelCode: 'pl', salesChannelName: 'PL', storefrontUrl: 'https://shop.example.com', storefrontUrlSource: 'setting',
+      state: 'failed', advertised: 'yes', lastFailedAt: '2026-12-17T10:00:00.000Z', lastError: 'no source',
+      failureCode: 'source_missing', missingSource: { type: 'widgets', contributorModuleId: 'widget_module' },
+      servedGeneratedAt: null, servedAgeSeconds: null,
+      hostCheck: { state: 'unchecked', configuredHost: 'shop.example.com', seenHost: null, lastMismatchAt: null, lastMatchAt: null },
+      fileCount: 0, indexUrl: 'https://shop.example.com/sitemap.xml', sharedHostWith: [],
+    };
+    expect(sitemapChannelStatusSchema.parse(row)).toEqual(row);
+    expect(sitemapChannelStatusSchema.safeParse({ ...row, state: 'elsewhere' }).success).toBe(false);
+  });
+});
+
 /**
  * Spec 216 (FR-060; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.1, §11.3,
  * `contracts/products-csv-seo.md` §1a) — the products file's SEO columns are one table of data, and
  * the per-cell check of `seo`'s write port is a method of its own.
  */
 describe('SEO_PRODUCT_FILE_COLUMNS (spec 216, FR-060)', () => {
-  it('holds exactly the five columns of products-csv-seo.md §1a, by position', () => {
+  it('holds the five columns of products-csv-seo.md §1a and the two of spec 220, by position', () => {
     expect(SEO_PRODUCT_FILE_COLUMNS).toEqual([
       { field: 'title', column: 'seo:title', position: 1, nullCell: 'empty_value', displayLength: SEO_TITLE_DISPLAY_LENGTH },
       { field: 'description', column: 'seo:description', position: 2, nullCell: 'empty_value', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
       { field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' },
       { field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' },
       { field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' },
+      { field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' },
+      { field: 'canonical', column: 'seo:canonical', position: 7, nullCell: 'not_emptyable' },
     ]);
     expect(SEO_TITLE_DISPLAY_LENGTH).toBe(60);
     expect(SEO_DESCRIPTION_DISPLAY_LENGTH).toBe(160);
@@ -685,8 +715,8 @@ describe('SEO_PRODUCT_FILE_COLUMNS (spec 216, FR-060)', () => {
   it('is typed as rows, not as a literal tuple, so a row added later changes no type', () => {
     expectTypeOf(SEO_PRODUCT_FILE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
     expectTypeOf<(typeof SEO_PRODUCT_FILE_COLUMNS)[number]['field']>().toEqualTypeOf<string>();
-    const later: SeoFileColumn = { field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' };
-    expect([...SEO_PRODUCT_FILE_COLUMNS, later]).toHaveLength(6);
+    const later: SeoFileColumn = { field: 'later', column: 'seo:later', position: 8, nullCell: 'not_emptyable' };
+    expect([...SEO_PRODUCT_FILE_COLUMNS, later]).toHaveLength(8);
   });
 
   it('SeoColumnFamily is open: any seo:<x> is one, a bare field is not', () => {
@@ -730,10 +760,11 @@ describe('SeoMetaOverrideReadPort.listProductOverrides (spec 216, ports.md §1)'
     };
     const port = {
       listProductOverrides: async (cursor: string | null, limit: number) => ({ rows: cursor === null && limit > 0 ? [row] : [], next: null }),
+      exportSheetRows: async () => ({ rows: [], next: null }),
     } satisfies SeoMetaOverrideReadPort;
     expect(await port.listProductOverrides(null, 500)).toEqual({ rows: [row], next: null });
     expectTypeOf<SeoProductOverrideRow['values']>().toEqualTypeOf<Readonly<Record<string, SeoProductMetaOwnValue>>>();
-    expectTypeOf<keyof SeoMetaOverrideReadPort>().toEqualTypeOf<'listProductOverrides'>();
+    expectTypeOf<keyof SeoMetaOverrideReadPort>().toEqualTypeOf<'listProductOverrides' | 'exportSheetRows'>();
   });
 });
 
@@ -743,16 +774,19 @@ describe('the SEO metadata sheet (spec 216, seo-meta-sheet.md §2, §2a)', () =>
     expect(SEO_META_IMPORT_UNDO_DEPTH).toBe(20);
   });
 
-  it('holds the five value columns after the identity columns, NULL refused in each', () => {
+  it('holds the value columns after the identity columns, NULL refused in each', () => {
     expect(SEO_META_SHEET_VALUE_COLUMNS).toEqual([
       { field: 'title', column: 'title', position: 5, nullCell: 'not_emptyable', displayLength: SEO_TITLE_DISPLAY_LENGTH },
       { field: 'description', column: 'description', position: 6, nullCell: 'not_emptyable', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
       { field: 'ogTitle', column: 'ogTitle', position: 7, nullCell: 'not_emptyable' },
       { field: 'ogDescription', column: 'ogDescription', position: 8, nullCell: 'not_emptyable' },
       { field: 'ogImageUrl', column: 'ogImageUrl', position: 9, nullCell: 'not_emptyable' },
+      { field: 'robots', column: 'robots', position: 10, nullCell: 'not_emptyable' },
+      { field: 'canonical', column: 'canonical', position: 11, nullCell: 'not_emptyable' },
     ]);
+    expectTypeOf<SeoSheetCellOp['op']>().toEqualTypeOf<'set' | 'inherit'>();
     expect(SEO_META_SHEET_COLUMNS).toEqual([
-      'entity_type', 'id', 'key', 'language', 'title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl',
+      'entity_type', 'id', 'key', 'language', 'title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl', 'robots', 'canonical',
     ]);
     expectTypeOf(SEO_META_SHEET_VALUE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
     expectTypeOf(SEO_META_SHEET_COLUMNS).toEqualTypeOf<readonly string[]>();
@@ -788,7 +822,7 @@ describe('the SEO metadata sheet (spec 216, seo-meta-sheet.md §2, §2a)', () =>
     expect(seoMetaImportListResponseSchema.parse({ data: [listed] })).toEqual({ data: [listed] });
     const undo = {
       reverted: 1, conflictCount: 1, undoStatus: 'partially_reverted',
-      conflicts: [{ entityType: 'category', entityId: id, language: 'pl-PL', reason: 'changed_since_operation' }],
+      conflicts: [{ entityType: 'category', entityId: id, key: 'drills', language: 'pl-PL', reason: 'changed_since_operation' }],
     };
     expect(seoMetaImportRevertResponseSchema.parse({ data: undo })).toEqual({ data: undo });
   });

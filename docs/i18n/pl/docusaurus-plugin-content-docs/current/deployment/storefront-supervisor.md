@@ -86,6 +86,25 @@ Przy wartościach domyślnych serwer, który przestał odpowiadać, zostaje zako
 `FAILURES × (INTERVAL + TIMEOUT) + KILL_GRACE` = 3 × (10 + 5) + 5 = **50 sekund**, do czego
 dochodzi czas ponownego startu kontenera.
 
+## Gdy backend działa wolno albo zawodzi
+
+Nadzorca pilnuje procesu samego storefrontu. To, co widzi odwiedzający, gdy problem leży po stronie
+*backendu*, zależy od strony:
+
+| Stan backendu | Odpowiedź |
+| --- | --- |
+| Nie można się z nim połączyć | `503` z nagłówkiem `Retry-After` i strona z informacją o przerwie |
+| Nie odpowiada na czas na główny odczyt strony albo odpowiada błędem | `500` z oznaczeniem `noindex` i strona, która o tym informuje i proponuje ponowną próbę |
+| Nie odpowiada na czas na odczyt części dodatkowej (stan magazynowy, produkty powiązane) | Strona bez tej części |
+| Odpowiada, że strony nie ma | `404` |
+
+Strona czeka 10 sekund na jeden odczyt i 20 sekund na wszystkie swoje odczyty razem. Tych wartości
+nie można zmienić w konfiguracji. Zapisy, na przykład złożenie zamówienia, nie mają limitu: zapis,
+na który przestano czekać, mógłby się mimo to udać. Kilka stron odczytuje backend po swojemu i nie
+ma jeszcze limitu: koszyk, porównania produktów, zwroty bez konta i pliki dołączone do zwrotu.
+
+Stronę z ponowną próbą rysuje JavaScript. Bez JavaScriptu dokument `500` jest pusty.
+
 ## Uruchamiaj go z procesem init
 
 Bez procesu init nadzorca jest PID 1 kontenera. Obsługuje sygnały, które przekazuje, więc

@@ -5,6 +5,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
+import { readSitemap, withSitemapOrigin } from '../../helpers/sitemap.js';
 
 /**
  * `seo` off-state — Constitution XVII item 6.
@@ -21,9 +22,8 @@ import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
  *    regeneration write. Both halves are named because a listing that keeps
  *    answering renders a screen an operator can believe is live, while a write
  *    that lands republishes a document for a capability they withdrew;
- *  * **storefront absence** — `GET /api/v1/catalog/sitemap.xml`, an ordinary
- *    harness probe declared `successBody: 'non-json'` because it answers XML
- *    (issue #102; it was hand-asserted beside the harness until then);
+ *  * **storefront absence** — the storefront's sitemap, robots and crawler-file
+ *    reads, and the sitemap's XML routes in the last case below;
  *  * **admin absence** — the presence projection both frontends gate on, plus
  *    the `/admin-roles` permission catalogue the harness sweeps unasked;
  *  * **restoration** — asserted by the harness after both axes. Off is
@@ -120,13 +120,15 @@ describe('seo off-state (Constitution XVII)', () => {
           cookies: admin,
           payload: {},
         },
-        // The storefront sitemap answers `application/xml` on every path it
-        // takes, its own no-channel 503 included, so it is declared non-JSON
-        // (issue #102): while on it is held to answering XML rather than any
-        // JSON envelope, and while off to the platform's `MODULE_DISABLED`
-        // envelope — which is what tells this 503 apart from the empty
-        // `<urlset/>` one a request without a channel gets.
-        { url: '/api/v1/catalog/sitemap.xml', headers: channel, successBody: 'non-json' },
+        // The sitemap card's other reads (`specs/217-sitemap-index/` T065).
+        { url: '/api/v1/admin/seo/sitemap/default/status', cookies: admin },
+        { url: '/api/v1/admin/seo/sitemap/default/files', cookies: admin },
+        { url: '/api/v1/admin/seo/sitemap/default/xml', cookies: admin },
+        { url: '/api/v1/admin/seo/sitemap/default/xml?file=sitemap-products-1.xml', cookies: admin },
+        // The channel's sitemap. Its files and `GET /api/v1/catalog/sitemap.xml`
+        // answer `404` on a channel with no storefront address, as here; the case
+        // at the end of this file holds them on a channel that has one.
+        { url: '/api/v1/storefront/seo/sitemap', headers: channel },
       ],
       adminPresence: { cookies: admin },
     });
@@ -349,5 +351,47 @@ describe('seo off-state (Constitution XVII)', () => {
         cookies: admin,
       });
     }
+  });
+
+  /** Spec 217 (T027, FR-070) — the stored files outlive the switch and are served again, refreshed. */
+  it('refuses every sitemap route while off, keeps the files, and serves them again after', async () => {
+    const rows = (): Promise<unknown[]> =>
+      h.em().fork().execute(
+        `select f.type, f.part, f.generation, f.content_hash from sitemap_file f join sales_channels c on c.id = f.sales_channel_id
+          where c.code = 'pl_retail' order by f.type, f.part`,
+      );
+    const reconciledAt = async (): Promise<number> => {
+      const [row] = await h.em().fork().execute<Array<{ at: Date | string }>>(
+        `select s.last_reconciled_at as at from sitemap_channel_state s join sales_channels c on c.id = s.sales_channel_id where c.code = 'pl_retail'`,
+      );
+      return new Date(row!.at).getTime();
+    };
+    const served = await readSitemap(h.app, 'pl_retail', { rebuild: true });
+    expect(served).toContain('<loc>');
+    const before = await rows();
+    const refreshedAt = await reconciledAt();
+
+    await withSitemapOrigin(() =>
+      withModuleOff('seo', 'deactivated', async () => {
+        const headers = { 'x-sales-channel': 'pl_retail' };
+        for (const [method, url] of [
+          ['GET', '/api/v1/storefront/seo/sitemap'],
+          ['GET', '/api/v1/storefront/seo/sitemap/files/sitemap-products-1.xml'],
+          ['GET', '/api/v1/storefront/seo/sitemap/pages?path=/'],
+          ['GET', '/api/v1/catalog/sitemap.xml'],
+          ['GET', '/api/v1/admin/seo/sitemap'],
+          ['GET', '/api/v1/admin/seo/sitemap/pl_retail/status'],
+          ['GET', '/api/v1/admin/seo/sitemap/pl_retail/xml'],
+          ['POST', '/api/v1/admin/seo/sitemap/pl_retail/regenerate'],
+        ] as const) {
+          const res = await h.app.inject({ method, url, headers, cookies: admin });
+          expect(res.statusCode, `${method} ${url}`).toBe(503);
+          expect((res.json() as { error: { code: string } }).error.code, url).toBe('MODULE_DISABLED');
+        }
+        expect(await rows()).toEqual(before);
+      }),
+    );
+    expect(await readSitemap(h.app, 'pl_retail')).toBe(served);
+    expect(await reconciledAt()).toBeGreaterThan(refreshedAt);
   });
 });

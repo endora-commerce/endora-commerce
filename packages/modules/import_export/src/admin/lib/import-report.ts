@@ -1,4 +1,4 @@
-import type { BulkImportWarning } from '@endora-commerce/contracts';
+import type { BulkImportWarning, ImportExportReportWarning } from '@endora-commerce/contracts';
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
 import { warningRowNumber } from './warning-row-number.js';
 
@@ -17,13 +17,23 @@ type Translate = (key: string, params?: Record<string, string | number>) => stri
 export { warningRowNumber };
 
 /**
+ * A warning of either report: the owner port's ({@link BulkImportWarning}, which the one-step import
+ * and the products import answer) or the centre's own (`importExportReportWarningSchema`, which the
+ * SEO metadata sheet answers).
+ */
+export type ReportWarning = BulkImportWarning | ImportExportReportWarning;
+
+/** The fields a warning's sentence reads, every one optional: any {@link ReportWarning} is one. */
+type WarningFields = Omit<BulkImportWarning, 'kind'> & { readonly kind: string };
+
+/**
  * One run warning's sentence. `BulkImportWarningKind` is `@extensible` (D-302): a kind without a
  * sentence here names the row and column it carries, otherwise it is a generic warning, and a
  * field the screen does not know is ignored. Every field is optional, so a known kind missing one
  * of the fields its sentence needs falls back the same way.
  */
 export function warningLabel(
-  warning: BulkImportWarning,
+  input: ReportWarning,
   t: Translate,
   /**
    * Spec 216 (FR-040) — whether `seo` is present. Absent counts as present. While it is off the
@@ -36,6 +46,7 @@ export function warningLabel(
     plural?: (key: string, count: number, params?: Record<string, string | number>) => string;
   } = {},
 ): string {
+  const warning: WarningFields = input;
   const row = warningRowNumber(warning);
   const column = typeof warning.column === 'string' ? warning.column : undefined;
   if (warning.kind === 'unmapped_locale' && typeof warning.locale === 'string') {
@@ -118,6 +129,15 @@ export const fieldErrorLabels = defineEnumLabels({
   CATEGORY_URL_KEY_TAKEN: 'fieldError.CATEGORY_URL_KEY_TAKEN',
   CATEGORY_SLUG_TAKEN: 'fieldError.CATEGORY_SLUG_TAKEN',
   limit_reached: 'fieldError.limit_reached',
+  // Feature 220 (`contracts/import-export-columns.md`) — the robots and canonical cells.
+  invalid_robots: 'fieldError.invalid_robots',
+  canonical_malformed: 'fieldError.canonical_malformed',
+  canonical_unsafe_path: 'fieldError.canonical_unsafe_path',
+  canonical_has_query: 'fieldError.canonical_has_query',
+  canonical_protected_path: 'fieldError.canonical_protected_path',
+  canonical_too_long: 'fieldError.canonical_too_long',
+  canonical_target_self: 'fieldError.canonical_target_self',
+  canonical_target_missing: 'fieldError.canonical_target_missing',
 });
 
 /**

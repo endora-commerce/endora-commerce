@@ -33,14 +33,15 @@ describe('216 — the products file round-trips its SEO columns (T046)', () => {
     const id = randomUUID();
     overrideIds.push(id);
     await fx.sql(
-      `insert into seo_meta_overrides (id, entity_type, entity_id, sales_channel_id, locale, title, description, og_title, og_description, og_image_url, created_at, updated_at)
-       values (?, 'product', ?, ?, ?, ?, ?, ?, ?, ?, now(), now())`,
-      [id, productId, channelId, locale, values['title'] ?? null, values['description'] ?? null, values['ogTitle'] ?? null, values['ogDescription'] ?? null, values['ogImageUrl'] ?? null],
+      `insert into seo_meta_overrides (id, entity_type, entity_id, sales_channel_id, locale, title, description, og_title, og_description, og_image_url, robots, canonical_kind, canonical_path, created_at, updated_at)
+       values (?, 'product', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())`,
+      [id, productId, channelId, locale, values['title'] ?? null, values['description'] ?? null, values['ogTitle'] ?? null, values['ogDescription'] ?? null, values['ogImageUrl'] ?? null,
+        values['robots'] ?? null, values['canonicalKind'] ?? null, values['canonicalPath'] ?? null],
     );
   };
   const stored = () =>
     fx.sql(
-      `select entity_id::text, sales_channel_id::text, locale, title, description, og_title, og_description, og_image_url, updated_at::text
+      `select entity_id::text, sales_channel_id::text, locale, title, description, og_title, og_description, og_image_url, robots, canonical_kind, canonical_path, updated_at::text
          from seo_meta_overrides where entity_id = any(?::uuid[]) order by entity_id, sales_channel_id nulls first, locale nulls first`,
       [`{${products.join(',')}}`],
     );
@@ -79,12 +80,12 @@ describe('216 — the products file round-trips its SEO columns (T046)', () => {
       products.push(id);
       skus.push((await fx.sql<{ sku: string }>(`select sku from products where id = ?`, [id]))[0]!.sku);
     }
-    await insert(products[0]!, null, null, { title: '=Wiertarka', description: 'Opis' });
+    await insert(products[0]!, null, null, { title: '=Wiertarka', description: 'Opis', canonicalKind: 'self' });
     await insert(products[0]!, channel, 'pl-PL', { title: '-Tytuł PL', ogTitle: '' });
     // products[1] holds no SEO value.
     await insert(products[2]!, null, null, { ogImageUrl: '/media/only-image.jpg' });
     await insert(products[3]!, null, null, { description: '' });
-    await insert(products[3]!, channel, null, { ogDescription: 'Kanał' });
+    await insert(products[3]!, channel, null, { ogDescription: 'Kanał', robots: 'NOINDEX, FOLLOW', canonicalKind: 'path', canonicalPath: '/pl/c/wiertarki' });
     opted = await createImportProfile(h, { allowSeoColumns: true });
     plain = await createImportProfile(h);
     h.eventBus.on('product.updated.v1' as never, (payload: unknown) => {
@@ -114,6 +115,11 @@ describe('216 — the products file round-trips its SEO columns (T046)', () => {
     expect(cell(0, `seo:ogTitle@${code}/pl-PL`)).toBe('NULL');
     expect(cell(1, `seo:title@${code}/pl-PL`)).toBe('INHERIT');
     expect(cell(3, `seo:ogDescription@${code}`)).toBe('Kanał');
+    expect(cell(0, 'seo:canonical')).toBe('self');
+    expect(cell(1, 'seo:canonical')).toBe('');
+    expect(cell(3, `seo:robots@${code}`)).toBe('NOINDEX, FOLLOW');
+    expect(cell(0, `seo:robots@${code}`)).toBe('INHERIT');
+    expect(cell(3, `seo:canonical@${code}`)).toBe('/pl/c/wiertarki');
   });
 
   it('re-imports unchanged through an opted-in profile and through one without the opt-in, writing nothing', async () => {

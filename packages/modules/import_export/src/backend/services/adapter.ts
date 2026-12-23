@@ -14,6 +14,9 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  SeoMetaImportOutcomes,
+  SeoMetaOverrideCommandPort,
+  SeoMetaOverrideReadPort,
   TranslationLanguage,
   UrlRedirectRuleCommandPort,
   UrlRedirectRuleReadPort,
@@ -53,6 +56,10 @@ export interface ImportExportPorts {
   readonly urlRedirectRules: UrlRedirectRuleReadPort;
   /** Spec 213 — the URL redirects import: one `url_redirect.import` Command per apply. */
   readonly urlRedirectRuleCommands: UrlRedirectRuleCommandPort;
+  /** Spec 216 — the SEO metadata sheet's export. */
+  readonly seoMetaOverrides: Pick<SeoMetaOverrideReadPort, 'exportSheetRows'>;
+  /** Spec 216 — the SEO metadata sheet's import: one `seo_meta_override.import` Command per apply. */
+  readonly seoMetaOverrideCommands: SeoMetaOverrideCommandPort;
 }
 
 /**
@@ -84,14 +91,17 @@ export class ImportFileError extends Error {
 
 /**
  * Spec 216 (`contracts/ports.md` §5) — a warning an adapter answers: the owner's
- * ({@link BulkImportWarning}), or one of the products file's own two, which no owner port answers.
+ * ({@link BulkImportWarning}), one of the products file's own two, which no owner port answers, or the
+ * SEO metadata sheet's.
  * Positions are 0-based over the records (`firstIndexes`); the service turns them into spreadsheet
  * rows, in one place.
  */
 export type AdapterImportWarning =
   | BulkImportWarning
   | { kind: 'seo_columns_ignored'; columns: string[]; cells: number; profileSetting: 'allowSeoColumns' }
-  | { kind: 'seo_display_length'; column: string; limit: number; rows: number; firstIndexes: number[] };
+  | { kind: 'seo_display_length'; column: string; limit: number; rows: number; firstIndexes: number[] }
+  | { kind: 'language_not_offered'; language: string; rows: number }
+  | { kind: 'key_differs'; index: number };
 
 /**
  * What an adapter's import answers: the owner's report, plus — when the report would list more
@@ -110,7 +120,10 @@ export interface AdapterImportReport extends Omit<BulkImportReport, 'warnings'> 
   rows?: AdapterReportRow[];
   /** Listed rows the owner left out after its cap. */
   rowsTruncated?: number;
-  importId?: string;
+  /** `null` — the SEO sheet: a dry run, or a file that changed nothing. */
+  importId?: string | null;
+  /** Spec 216 — what became of every row of the SEO metadata sheet; a refused row does not stop the run. */
+  outcomes?: SeoMetaImportOutcomes;
 }
 
 /** One listed row of {@link AdapterImportReport.rows}; `index` is 0-based over the records, as `errors`' is. */
@@ -222,6 +235,11 @@ export interface ImportExportAdapter {
   refusedToNarrowedProductScopes?: boolean;
   /** Header columns the import expects. Undefined when import is unsupported. */
   importHeader?: readonly string[];
+  /**
+   * Spec 216 — the adapter checks the whole header itself, {@link importHeader}'s columns included, and
+   * refuses it with one issue per column (`ImportFileError`); `importHeader` stays what the screen lists.
+   */
+  checksOwnHeader?: true;
   /**
    * Feature 214 — other spellings a required column of {@link importHeader} may take: a header
    * carrying one of them satisfies the requirement (the categories file's `urlKey` for `slug`). The

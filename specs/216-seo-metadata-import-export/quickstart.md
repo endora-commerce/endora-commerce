@@ -36,7 +36,7 @@ carries `seo_columns_ignored`; the product's SEO title is unchanged.
 
 ## 4. Category and CMS sheet (US4, US5)
 
-1. Export **SEO metadata** (`GET /api/v1/admin/export/seo_meta.csv`): one row per override with
+1. Export **SEO metadata** (`GET /api/v1/admin/export/seo-meta.csv`): one row per override with
    `id`; a CMS page's `key` is its slug.
 2. Upload:
 
@@ -47,7 +47,7 @@ carries `seo_columns_ignored`; the product's SEO title is unchanged.
    product,SKU-001,pl-PL,x,,
    ```
 
-   Dry run (`POST /api/v1/admin/import/seo_meta?dryRun=true`): row 2 `created`; row 3 `created` with `ogImageUrl` refused `unsafe_url`; row 4 refused
+   Dry run (`POST /api/v1/admin/import/seo-meta?dryRun=true`): row 2 `created`; row 3 `created` with `ogImageUrl` refused `unsafe_url`; row 4 refused
    `product_in_products_file`. Apply. SEO screen → Recent imports lists it.
 3. Edit the category override in the SEO editor, then **Undo import**: the CMS override is removed,
    the category override is listed as a conflict and kept. The import is

@@ -103,6 +103,9 @@ describe('SEO meta overrides as Commands (spec 163, T114a; category since 174)',
     ogTitle: null,
     ogDescription: null,
     ogImageUrl: null,
+    // `specs/220-page-robots-canonical/` T006 — the robots directive and the canonical cell.
+    robots: null,
+    canonical: null,
     ...fields,
   });
 

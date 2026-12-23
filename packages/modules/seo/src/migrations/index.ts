@@ -21,12 +21,16 @@
 import { Migration20260425T154404SeoInit } from './20260425T154404_seo_init.js';
 import { Migration20261025T215911SeoMetaOverrideChannelScope } from './20261025T215911_seo_meta_override_channel_scope.js';
 import { Migration20261103T171312SeoProductMetaThreeLevels } from './20261103T171312_seo_product_meta_three_levels.js';
+import { Migration20261222T144943SeoSitemapIndex } from './20261222T144943_seo_sitemap_index.js';
+import { Migration20261222T185627SeoPageDirectives } from './20261222T185627_seo_page_directives.js';
 import { Migration20261223T125545SeoMetaImports } from './20261223T125545_seo_meta_imports.js';
 
 export const migrations = [
   Migration20260425T154404SeoInit,
   Migration20261025T215911SeoMetaOverrideChannelScope,
   Migration20261103T171312SeoProductMetaThreeLevels,
+  Migration20261222T144943SeoSitemapIndex,
+  Migration20261222T185627SeoPageDirectives,
   Migration20261223T125545SeoMetaImports,
 ];
 
@@ -34,5 +38,7 @@ export {
   Migration20260425T154404SeoInit,
   Migration20261025T215911SeoMetaOverrideChannelScope,
   Migration20261103T171312SeoProductMetaThreeLevels,
+  Migration20261222T144943SeoSitemapIndex,
+  Migration20261222T185627SeoPageDirectives,
   Migration20261223T125545SeoMetaImports,
 };

@@ -10,6 +10,7 @@ import type {
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
 import { CategoryUrlKeyService } from './category-url-key.service.js';
+import { categoryStorefrontPaths, type CategoryPathsChannel } from './category-storefront-paths.js';
 
 /** The host name side-table loaders register against (`specs/187-side-table-extensions/`). */
 const HOST = 'catalog.Category';
@@ -39,11 +40,25 @@ type Extended = WithEntityExtensions<CatalogCategoryRecord>;
  */
 const MAX_ANCESTOR_DEPTH = 64;
 
+/**
+ * What {@link CatalogCategoryReadService.reachableStorefrontPaths} asks the kernel (feature 218):
+ * the channel's languages, and which categories are members of it. The composition binds both to
+ * the kernel's sales-channel ports; a hand-built service without them refuses the call.
+ */
+export interface CategoryStorefrontReach {
+  /** The channel by id, `null` when unknown. */
+  channel(channelId: string): Promise<CategoryPathsChannel | null>;
+  /** The ids among `categoryIds` offered in the channel (the sanctioned membership accessor). */
+  membersOf(channelId: string, categoryIds: readonly string[]): Promise<string[]>;
+}
+
 export class CatalogCategoryReadService implements CatalogCategoryReadPort {
   constructor(
     private readonly emFactory: () => EntityManager,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
+    /** Feature 218 — the channel and membership reads; absent in a hand-built service. */
+    private readonly storefrontReach: CategoryStorefrontReach | null = null,
   ) {}
 
   async findById(id: string, options?: LookupOptions): Promise<Extended | null> {
@@ -92,6 +107,24 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
    */
   async effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
     return new CategoryUrlKeyService().effectiveKeysFor(this.emFactory(), categoryIds, channelId);
+  }
+
+  async reachableStorefrontPaths(
+    categoryIds: readonly string[],
+    channelId: string,
+    options?: { memberOnly?: boolean },
+  ): Promise<Map<string, Map<string, string>>> {
+    const reach = this.storefrontReach;
+    if (reach === null) throw new Error('CatalogCategoryReadService: reachableStorefrontPaths needs the channel and membership reads');
+    let ids = [...new Set(categoryIds)];
+    if (ids.length === 0) return new Map();
+    const channel = await reach.channel(channelId);
+    if (channel === null) return new Map();
+    if (options?.memberOnly === true) {
+      const members = new Set((await reach.membersOf(channelId, ids)).map((id) => id.toLowerCase()));
+      ids = ids.filter((id) => members.has(id.toLowerCase()));
+    }
+    return categoryStorefrontPaths(this.emFactory(), ids, channel);
   }
 
   async listWithInventoryThresholds(): Promise<CatalogCategoryRecord[]> {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { FileSearch } from 'lucide-react';
-import type { BulkImportWarning } from '@endora-commerce/contracts';
+import type { ImportExportImportReport } from '@endora-commerce/contracts';
 import { apiClient, cn } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -13,12 +13,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { errorMessage } from './import-profiles-api.js';
-import {
-  ImportWarningsList,
-  RefusedCellsTable,
-  RowErrorsTable,
-  type RefusedCell,
-} from './ImportReportLists.js';
+import { ImportWarningsList, RefusedCellsTable, RowErrorsTable } from './ImportReportLists.js';
 
 /**
  * The SEO metadata sheet's import in the centre (`specs/216-seo-metadata-import-export/` US4, T093;
@@ -42,28 +37,35 @@ import {
 
 /** The counts, in the order the report lists them (`seoMetaImportOutcomesSchema`). */
 const OUTCOMES = ['created', 'updated', 'removed', 'unchanged', 'refused'] as const;
-type Outcome = (typeof OUTCOMES)[number];
 
-interface SeoMetaImportReport {
-  imported: number;
-  dryRun?: boolean;
-  outcomes: Record<Outcome, number>;
-  importId: string | null;
-  errors: Array<{ rowNumber: number; reason: string; code?: string }>;
-  fieldErrors?: RefusedCell[];
-  warnings?: BulkImportWarning[];
-  truncated?: { errors: number; fieldErrors: number };
-}
+/**
+ * The centre's report, as the sheet answers it: the schema keeps `outcomes` and `importId` optional
+ * for the other entities, and the sheet always sends both (`importId` `null` when nothing was written).
+ */
+type SeoMetaImportReport = Omit<ImportExportImportReport, 'outcomes' | 'importId'> & {
+  readonly outcomes: NonNullable<ImportExportImportReport['outcomes']>;
+  readonly importId: string | null;
+};
 
 /** Where an applied sheet is undone (`seo`'s screen; the anchor of its Recent imports). */
 const RECENT_IMPORTS = '/seo#recent-imports';
 
-/** `?fileName=` takes 1 – 255 characters (coordinator, round 2): a longer name is cut, by code point. */
+/** `?fileName=` takes 1 – 255 characters once trimmed (`seoMetaImportQuerySchema`). */
 const FILE_NAME_MAX = 255;
 
-function fileNameParam(name: string): string {
-  const points = Array.from(name);
-  return points.length > FILE_NAME_MAX ? points.slice(0, FILE_NAME_MAX).join('') : name;
+/**
+ * The name as `?fileName=` takes it: trimmed as the server trims it, then cut to at most 255 UTF-16
+ * units — the server's schema counts code points and its Command cuts by `slice`, so a name within
+ * 255 units passes both whole — never between the halves of a surrogate pair. `undefined` for a name
+ * that is empty once trimmed: the import is then sent without one, rather than refused.
+ */
+function fileNameParam(name: string): string | undefined {
+  const trimmed = name.trim();
+  if (trimmed === '') return undefined;
+  if (trimmed.length <= FILE_NAME_MAX) return trimmed;
+  const last = trimmed.charCodeAt(FILE_NAME_MAX - 1);
+  const splitsPair = last >= 0xd800 && last <= 0xdbff;
+  return trimmed.slice(0, splitsPair ? FILE_NAME_MAX - 1 : FILE_NAME_MAX);
 }
 
 export function SeoMetaImport(): ReactNode {
@@ -88,7 +90,9 @@ export function SeoMetaImport(): ReactNode {
   }, [focusNext]);
 
   const post = (file: File, dryRun: boolean): Promise<{ data: SeoMetaImportReport }> => {
-    const qs = new URLSearchParams({ dryRun: dryRun ? 'true' : 'false', fileName: fileNameParam(file.name) });
+    const qs = new URLSearchParams({ dryRun: dryRun ? 'true' : 'false' });
+    const fileName = fileNameParam(file.name);
+    if (fileName !== undefined) qs.set('fileName', fileName);
     return apiClient.post<{ data: SeoMetaImportReport }>(`/api/v1/admin/import/seo-meta?${qs.toString()}`, file, {
       headers: { 'Content-Type': 'text/csv' },
     });
@@ -214,7 +218,13 @@ export function SeoMetaImport(): ReactNode {
       ) : null}
 
       {pending !== null ? (
-        <EditorSection as="h3" title={t('seoMeta.review.title')} className="border-t pt-3">
+        // The heading names the file the report belongs to: a file picked while a check runs is
+        // ignored, so the operator must be able to see which one Apply will post (code review, round 3).
+        <EditorSection
+          as="h3"
+          title={t('seoMeta.review.title', { file: pending.file.name })}
+          className="border-t pt-3"
+        >
           <p className="text-sm text-muted-foreground">{t('seoMeta.review.scope')}</p>
           <Report report={pending.report} dryRun />
           {requestError?.step === 'apply' ? (

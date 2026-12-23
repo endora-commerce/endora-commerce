@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { UniqueConstraintViolationException, type EntityManager } from '@mikro-orm/postgresql';
-import { SEO_META_CHANGED_EVENT, seoMetaChangedEventSchema } from '@endora-commerce/contracts';
+import { SEO_META_CHANGED_EVENT, SEO_PAGE_DIRECTIVES_CHANGED_EVENT, seoMetaChangedEventSchema, seoPageDirectivesChangedEventSchema } from '@endora-commerce/contracts';
 import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { SeoMetaImport } from '../entities/seo-meta-import.entity.js';
 import { SeoMetaImportItem } from '../entities/seo-meta-import-item.entity.js';
@@ -9,6 +9,7 @@ import {
   makeImportSeoMetaOverridesCommand,
   makeRevertSeoMetaImportCommand,
   seoMetaPagesAnnouncer,
+  seoPageDirectivesAnnouncer,
   type ImportSeoMetaOverridesInput,
   type SeoMetaRowChange,
   type SeoMetaSheetWrite,
@@ -29,7 +30,11 @@ function memory(options: { flushError?: Error } = {}) {
   const log: string[] = [];
   const of = (entity: unknown) => rows.get(entity) ?? rows.set(entity, new Set()).get(entity)!;
   const em = {
-    execute: async (sql: string) => void log.push(sql.includes('advisory') ? 'lock' : 'purge'),
+    execute: async (sql: string) => {
+      if (sql.includes('clock_timestamp')) return [{ now: new Date() }];
+      log.push(sql.includes('advisory') ? 'lock' : 'purge');
+      return [];
+    },
     find: async (entity: unknown, where: Record<string, unknown>) =>
       [...of(entity)].filter((row) => {
         const r = row as Record<string, unknown>;
@@ -56,7 +61,7 @@ const override = (entityId: string, values: Partial<SeoMetaOverride>) =>
   Object.assign(new SeoMetaOverride(), { entityType: 'category', entityId, locale: 'pl-PL', ...values });
 const write = (entityId: string, values: Record<string, string | null>): SeoMetaSheetWrite => ({ entityType: 'category', entityId, locale: 'pl-PL', values });
 const importOf = (writes: readonly SeoMetaSheetWrite[], announcers: ImportSeoMetaOverridesInput['announcers']) =>
-  makeImportSeoMetaOverridesCommand({ importId: IMPORT, fileName: null, writes, unchanged: 0, refused: 0, announcers });
+  makeImportSeoMetaOverridesCommand({ importId: IMPORT, fileName: null, writes, refused: 0, announcers });
 
 describe('what an import and its undo hand to the announcers', () => {
   it('every changed override once, after the writes, naming exactly the values that changed', async () => {
@@ -127,5 +132,29 @@ describe('what an import and its undo hand to the announcers', () => {
       { entityType: 'category', entityId: PAGE },
       { entityType: 'category', entityId: OTHER },
     ]);
+  });
+
+  it('the directives announcer names the pages whose directive or canonical changed, and the pages naming them', async () => {
+    const emit = vi.fn();
+    const NAMER = uuid(4);
+    const find = vi.fn(async () => [{ entityType: 'cms_page', entityId: NAMER }]);
+    const change = (entityId: string, changedKeys: string[]): SeoMetaRowChange => ({
+      overrideId: uuid(9), address: { entityType: 'category', entityId, channelId: null, locale: 'pl-PL' }, before: null, after: null, changedKeys,
+    });
+    const announce = (changes: SeoMetaRowChange[]) => seoPageDirectivesAnnouncer(emit)(changes, { find } as unknown as EntityManager);
+
+    await announce([change(PAGE, ['title'])]);
+    expect(find).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+
+    await announce([change(PAGE, ['robots', 'title']), change(OTHER, ['canonical']), change(uuid(5), ['title'])]);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(find.mock.calls[0]).toMatchObject([SeoMetaOverride, { canonicalKind: 'entity', canonicalEntityType: 'category', canonicalEntityId: { $in: [PAGE, OTHER] } }, {}]);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0]![0]).toBe(SEO_PAGE_DIRECTIVES_CHANGED_EVENT);
+    expect(seoPageDirectivesChangedEventSchema.parse(emit.mock.calls[0]![1])).toMatchObject({
+      salesChannelIds: null,
+      targets: [{ entityType: 'category', entityId: PAGE }, { entityType: 'category', entityId: OTHER }, { entityType: 'cms_page', entityId: NAMER }],
+    });
   });
 });

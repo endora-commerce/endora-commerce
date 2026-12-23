@@ -35,7 +35,7 @@ const world = () =>
       override('cms_page', ABOUT_2, 'pl-PL', { title: 'Second' }),
       override('cms_page', ABOUT, 'pl-PL', { title: 'First' }),
       override('category', ZINC, 'pl-pl', { title: 'lower' }),
-      override('category', ZINC, 'pl-PL', { title: 'upper', ogImageUrl: '/a.png' }),
+      override('category', ZINC, 'pl-PL', { title: 'upper', ogImageUrl: '/a.png', robots: 'NOINDEX, FOLLOW', canonicalKind: 'entity', canonicalEntityType: 'category', canonicalEntityId: ACID }),
       // Holds nothing, and is a row all the same.
       override('category', ACID, 'en-US'),
       override('category', GONE, 'pl-PL', { title: 'deleted' }),
@@ -52,8 +52,8 @@ describe('exportSeoMetaSheetRows', () => {
     const { rows, next } = await exportSeoMetaSheetRows(world(), null, 100);
     expect(rows.map(label)).toEqual(ORDER);
     expect(next).toBeNull();
-    expect(rows[0]!.values).toEqual({ title: null, description: null, ogTitle: null, ogDescription: null, ogImageUrl: null });
-    expect(rows[1]!.values).toMatchObject({ title: 'upper', ogImageUrl: '/a.png' });
+    expect(rows[0]!.values).toEqual({ title: null, description: null, ogTitle: null, ogDescription: null, ogImageUrl: null, robots: null, canonical: null });
+    expect(rows[1]!.values).toMatchObject({ title: 'upper', ogImageUrl: '/a.png', robots: 'NOINDEX, FOLLOW', canonical: `category:${ACID}` });
   });
 
   it.each([1, 2, 3, 5])('pages by %i without a gap or a repeat', async (limit) => {

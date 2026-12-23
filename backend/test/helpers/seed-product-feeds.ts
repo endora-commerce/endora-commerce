@@ -27,7 +27,7 @@ export const TEST_STOREFRONT_ORIGIN = 'https://shop.test.example.com';
  * Deliberately NOT `process.env.STOREFRONT_BASE_URL`: `setupBackendServer()`
  * runs once per test file inside a single fork, so an env mutation is visible
  * to every other file in the run. An earlier version of this helper did that
- * and broke `test/contract/seo/sitemap.test.ts`, which reads the same setting
+ * and broke the sitemap contract test, which reads the same setting
  * and falls back to its own origin — a leak a targeted run never shows.
  */
 export async function setChannelStorefrontUrl(

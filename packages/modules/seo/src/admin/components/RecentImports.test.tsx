@@ -344,10 +344,10 @@ describe('RecentImports — undo (FR-031)', () => {
           entityId: CATEGORY,
           language: 'pl-PL',
           reason: 'changed_since_operation',
-          // The sheet's own `key` column (coordinator, round 2): optional, not in the schema yet.
+          // The sheet's own `key` column: the category's URL key, or `null` once the page is gone.
           key: 'narzedzia',
-        } as SeoMetaImportRevertResult['conflicts'][number],
-        { entityType: 'cms_page', entityId: PAGE, language: 'en-US', reason: 'missing' },
+        },
+        { entityType: 'cms_page', entityId: PAGE, key: null, language: 'en-US', reason: 'missing' },
       ],
       undoStatus: 'partially_reverted',
     };
@@ -384,6 +384,28 @@ describe('RecentImports — undo (FR-031)', () => {
     expect(screen.getByText(tr('recentImports.conflicts.more', { count: 1 }))).toBeTruthy();
   });
 
+  it('names a conflict by its type and id when its page is gone (key null) or has no key', async () => {
+    const result: SeoMetaImportRevertResult = {
+      reverted: 0,
+      conflictCount: 2,
+      conflicts: [
+        { entityType: 'category', entityId: CATEGORY, key: null, language: 'pl-PL', reason: 'missing' },
+        { entityType: 'cms_page', entityId: PAGE, key: '', language: 'en-US', reason: 'missing' },
+      ],
+      undoStatus: 'none',
+    };
+    state.revert = () => Promise.resolve({ data: result });
+    renderSection();
+    fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
+    const list = await screen.findByRole('list', { name: tr('recentImports.conflicts.label') });
+    const links = within(list).getAllByRole('link');
+    expect(links[0]!.textContent).toBe(`${tr('entityType.category')} ${CATEGORY}`);
+    expect(links[1]!.textContent).toBe(`${tr('entityType.cms_page')} ${PAGE}`);
+  });
+
   it('keeps the button for an import whose undo restored nothing, and says so', async () => {
     const result: SeoMetaImportRevertResult = {
       reverted: 0,
@@ -392,6 +414,7 @@ describe('RecentImports — undo (FR-031)', () => {
         {
           entityType: 'category',
           entityId: CATEGORY,
+          key: null,
           language: 'pl-PL',
           reason: 'changed_since_operation',
         },
@@ -433,6 +456,49 @@ describe('RecentImports — undo (FR-031)', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('region', { name: tr('recentImports.title') })),
     );
+  });
+
+  it('treats a 404 like a 409: closes the dialog, says the sentence in the section, reloads, returns focus (code review, round 3)', async () => {
+    const sentence = 'This import no longer exists.';
+    state.revert = () => Promise.reject(apiError(404, 'NOT_FOUND', sentence));
+    renderSection();
+    fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const statusLine = screen.getByTestId('seo-recent-imports-status');
+    await waitFor(() => expect(statusLine.textContent).toContain(sentence));
+    expect(statusLine.getAttribute('data-tone')).toBe('warning');
+    await waitFor(() =>
+      expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: tr('recentImports.title') })),
+    );
+  });
+
+  it('keeps the undo result when the list cannot be read again afterwards, and says the reload failed', async () => {
+    const result: SeoMetaImportRevertResult = {
+      reverted: 1180,
+      conflictCount: 1,
+      conflicts: [
+        { entityType: 'category', entityId: CATEGORY, key: null, language: 'pl-PL', reason: 'missing' },
+      ],
+      undoStatus: 'partially_reverted',
+    };
+    state.revert = () => Promise.resolve({ data: result });
+    renderSection();
+    fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
+    state.list = () => Promise.reject(new Error('down'));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
+    expect(await screen.findByText(tr('recentImports.error.load'))).toBeTruthy();
+    expect(
+      screen.getByText(tr('recentImports.result.partiallyReverted', { count: 1180, conflicts: 1 })),
+    ).toBeTruthy();
+    expect(screen.getByRole('list', { name: tr('recentImports.conflicts.label') })).toBeTruthy();
   });
 
   it('words a failure the server did not explain in the module’s own sentence', async () => {
@@ -603,6 +669,7 @@ describe('RecentImports — accessibility', () => {
             {
               entityType: 'category',
               entityId: CATEGORY,
+              key: null,
               language: 'pl-PL',
               reason: 'changed_since_operation',
             },

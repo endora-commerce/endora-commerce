@@ -4,9 +4,17 @@ import {
   SEO_DESCRIPTION_DISPLAY_LENGTH,
   SEO_TITLE_DISPLAY_LENGTH,
   channelLanguageNamed,
+  channelUrlLanguages,
+  formatSeoCanonicalOverride,
   requestScopeLanguage,
   resolveScoped,
   toScopeChannel,
+} from '@endora-commerce/contracts';
+import type {
+  SeoCanonicalInvalidDetails,
+  SeoCanonicalOverride,
+  SeoDirectiveStatus,
+  SeoPageRobotsToken,
 } from '@endora-commerce/contracts';
 import type { ScopeRef, ScopedFieldView, ScopedRow } from '@endora-commerce/contracts';
 import type {
@@ -19,6 +27,8 @@ import type {
   CmsPageRecord,
   ResolvedMeta,
   SeoEntityType,
+  SeoProductDirectiveField,
+  SeoProductDirectivesScoped,
   SeoProductMetaField,
   SeoProductMetaPort,
   SeoProductMetaSource,
@@ -34,9 +44,47 @@ import {
   makeDeleteSeoMetaOverrideCommand,
   makeUpsertSeoMetaOverrideCommand,
   seoMetaOverrideWhere,
+  storedCanonicalOverride,
+  type AnnounceSeoPageDirectives,
   type SeoMetaOverrideAddress,
   type SeoMetaOverrideFields,
 } from '../commands/seo-meta-override.commands.js';
+import { readCanonicalCell } from './canonical-cell.js';
+import type { DirectiveChannel, PageDirectiveResolver } from './page-directive-resolver.service.js';
+
+/**
+ * `specs/220-page-robots-canonical/` — what the override routes need for the robots directive and
+ * the canonical override: where a change is announced, the resolver that reports an override's
+ * state, and the active channels it is reported on.
+ */
+export interface SeoMetaDirectivesDeps {
+  readonly announce: AnnounceSeoPageDirectives;
+  readonly resolver: Pick<PageDirectiveResolver, 'statusWhereServed'>;
+  readonly activeChannels: () => Promise<DirectiveChannel[]>;
+}
+
+/** The directive members of an override write: the robots token and the canonical as its §1 cell. */
+export interface SeoMetaDirectiveWrite {
+  readonly robots?: SeoPageRobotsToken | null;
+  readonly canonical?: string | null;
+}
+
+/** A category's or CMS page's directives at the row's language, as the admin `GET` reports them. */
+export interface SeoMetaDirectivesView {
+  readonly robots: SeoPageRobotsToken | null;
+  readonly canonical: string | null;
+  readonly status: SeoDirectiveStatus[];
+}
+
+/** The row's canonical override as its §1 cell, or `null` when it inherits. */
+export function canonicalCellOf(row: SeoMetaOverride | null): string | null {
+  const stored = row === null ? null : storedCanonicalOverride(row);
+  return stored === null ? null : formatSeoCanonicalOverride(stored);
+}
+
+function canonicalInvalid(reason: SeoCanonicalInvalidDetails['reason'], message: string): HttpError {
+  return new HttpError(422, ERROR_CODES.SEO_CANONICAL_INVALID, message, { reason } satisfies SeoCanonicalInvalidDetails);
+}
 
 /**
  * MetaTagResolverService (T235 / FR-101; feature 163, R13).
@@ -203,11 +251,13 @@ export class MetaTagResolverService implements SeoProductMetaPort {
      */
     private readonly productTexts: Pick<CatalogProductAvailabilityPort, 'effectiveTexts'>,
     /**
-     * Whether a module is present (both axes, Constitution XVII). The storefront read asks it of
-     * a page's owner (`catalog`, `cms`) before that owner's port, so an absent owner is a `404`,
-     * never a `503` from its proxy. Absent in a hand-built service: everything is present.
+     * Whether a module is present (both axes, Constitution XVII). Asked of a page's owner before
+     * that owner's port — of `cms` on every path, of `catalog` on the storefront read — so an
+     * absent owner is a `404`, never a `503` from its proxy. Absent in a hand-built service: everything is present.
      */
     private readonly isModulePresent: (moduleId: string) => boolean = () => true,
+    /** Feature 220 — absent in a hand-built service: directives are written but neither announced nor reported. */
+    private readonly directives?: SeoMetaDirectivesDeps,
   ) {}
 
   async resolve(input: SeoMetaScopeRequest): Promise<ResolvedMeta> {
@@ -334,7 +384,6 @@ export class MetaTagResolverService implements SeoProductMetaPort {
    */
   async #assertStorefrontCmsPage(entityId: string, salesChannelId: string, languageCode: string): Promise<void> {
     const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, `CMS page ${entityId} not found.`);
-    // Spec 217 makes `cms` a dependency `seo` degrades without: absent, there is no page to describe.
     if (!this.isModulePresent('cms')) throw notFound();
     const page = await this.cmsPages.findById(entityId);
     if (!page || page.status !== 'published' || !page.active) throw notFound();
@@ -344,15 +393,19 @@ export class MetaTagResolverService implements SeoProductMetaPort {
 
   /** The row at exactly the requested address, or `null`. */
   async getOverride(input: SeoMetaScopeRequest): Promise<SeoMetaOverride | null> {
+    this.#assertPageOwner(input);
     return this.emFactory().findOne(SeoMetaOverride, seoMetaOverrideWhere(seoMetaAddress(input)));
   }
 
-  async upsertOverride(input: SeoMetaScopeRequest & SeoMetaOverrideFields): Promise<SeoMetaOverride> {
+  async upsertOverride(
+    input: SeoMetaScopeRequest & Omit<SeoMetaOverrideFields, 'robots' | 'canonical'> & SeoMetaDirectiveWrite,
+  ): Promise<SeoMetaOverride> {
     const address = seoMetaAddress(input);
     // Validate the entity actually exists so an admin typo doesn't write a
     // dangling row.
     await this.loadRuleSource(input.entityType, input.entityId);
     const scoped = await this.#checkScope(address);
+    const canonical = input.canonical === undefined ? undefined : await this.#checkCanonical(input, input.canonical);
     const existing = await this.emFactory().findOne(SeoMetaOverride, seoMetaOverrideWhere(scoped));
     return this.commandBus.run(
       makeUpsertSeoMetaOverrideCommand({
@@ -364,9 +417,64 @@ export class MetaTagResolverService implements SeoProductMetaPort {
           ...(input.ogTitle !== undefined ? { ogTitle: input.ogTitle } : {}),
           ...(input.ogDescription !== undefined ? { ogDescription: input.ogDescription } : {}),
           ...(input.ogImageUrl !== undefined ? { ogImageUrl: input.ogImageUrl } : {}),
+          ...(input.robots !== undefined ? { robots: input.robots } : {}),
+          ...(canonical !== undefined ? { canonical } : {}),
         },
+        ...(this.directives ? { announce: this.directives.announce } : {}),
       }),
     );
+  }
+
+  /**
+   * Feature 220 (`contracts/directives-api.md` §1, §2) — a canonical cell as a write accepts it: a
+   * §1 problem, an identity target that is the page itself, or one that does not exist is
+   * `422 SEO_CANONICAL_INVALID`. Whether the target is reachable is reported by the status, never
+   * refused. A CMS page target does not exist while `cms` is off.
+   */
+  async #checkCanonical(page: Pick<SeoMetaScopeRequest, 'entityType' | 'entityId'>, cell: string | null): Promise<SeoCanonicalOverride | null> {
+    if (cell === null) return null;
+    const read = readCanonicalCell(page, cell);
+    if (!read.ok) {
+      throw canonicalInvalid(
+        read.reason,
+        read.reason === 'target_self'
+          ? 'A page cannot name itself as its canonical page; choose "this page".'
+          : 'The canonical override is not a valid storefront path or page.',
+      );
+    }
+    const value = read.value;
+    if (value.kind === 'entity' && !(await this.canonicalTargetExists(value))) throw canonicalInvalid('target_missing', 'The canonical page does not exist.');
+    return value;
+  }
+
+  /**
+   * Feature 220 — whether an identity canonical target exists, through its owner's read port: a live
+   * product or category, or a CMS page while `cms` is present. Shared by the category / CMS page
+   * write above and the product write port (`directives-api.md` §3).
+   */
+  async canonicalTargetExists(target: { entityType: SeoEntityType; entityId: string }): Promise<boolean> {
+    if (target.entityType === 'product') return (await this.catalogProducts.findById(target.entityId, { liveOnly: true })) !== null;
+    if (target.entityType === 'category') return (await this.catalogCategories.findById(target.entityId, { liveOnly: true })) !== null;
+    return this.isModulePresent('cms') && (await this.cmsPages.findById(target.entityId)) !== null;
+  }
+
+  /**
+   * Feature 220 (`contracts/directives-api.md` §2) — a category's or CMS page's directives at the
+   * row's language: the stored robots token and canonical cell, and the override's state on every
+   * active channel that serves the page in that language. `null` without the directive dependencies.
+   */
+  async directivesFor(input: SeoMetaScopeRequest): Promise<SeoMetaDirectivesView | null> {
+    if (!this.directives || input.entityType === 'product') return null;
+    const address = seoMetaAddress(input);
+    const language = address.locale ?? FALLBACK_LOCALE;
+    const row = await this.getOverride(input);
+    const page = { entityType: input.entityType, entityId: input.entityId };
+    const status: SeoDirectiveStatus[] = [];
+    // One evaluation per active channel: it answers whether the channel serves the page as well.
+    for (const channel of await this.directives.activeChannels()) {
+      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, [language])));
+    }
+    return { robots: row?.robots ?? null, canonical: canonicalCellOf(row), status };
   }
 
   /**
@@ -375,9 +483,16 @@ export class MetaTagResolverService implements SeoProductMetaPort {
    * (FR-015).
    */
   async deleteOverride(input: SeoMetaScopeRequest): Promise<void> {
+    this.#assertPageOwner(input);
     const address = seoMetaAddress(input);
     const existing = await this.emFactory().findOne(SeoMetaOverride, seoMetaOverrideWhere(address));
-    await this.commandBus.run(makeDeleteSeoMetaOverrideCommand({ address, existingId: existing?.id ?? null }));
+    await this.commandBus.run(
+      makeDeleteSeoMetaOverrideCommand({
+        address,
+        existingId: existing?.id ?? null,
+        ...(this.directives ? { announce: this.directives.announce } : {}),
+      }),
+    );
   }
 
   // --- seoProductMetaPort (feature 163, R13) -------------------------------
@@ -436,9 +551,60 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     return out;
   }
 
-  async listScopesForProduct(
-    productId: string,
-  ): Promise<Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[] }>> {
+  /**
+   * Spec 220 (`contracts/directives-api.md` §3) — the product's page directives at one scope: each
+   * field's view along C×L → C → G (the canonical as its §1 cell), and the canonical override's state
+   * on every channel × language the scope covers that serves the product. No status without the
+   * directive dependencies (a hand-built service).
+   */
+  async readDirectivesScoped(productId: string, scope: ScopeRef): Promise<SeoProductDirectivesScoped> {
+    if (scope.level !== 'global') {
+      await this.#checkScope({
+        entityType: 'product',
+        entityId: productId,
+        channelId: scope.channelId,
+        locale: scope.level === 'channel_language' ? scope.languageCode : null,
+      });
+    }
+    const rows = await this.emFactory().find(SeoMetaOverride, { entityType: 'product', entityId: productId });
+    const cellOf: Record<SeoProductDirectiveField, (row: SeoMetaOverride) => string | null> = {
+      robots: (row) => row.robots ?? null,
+      canonical: (row) => canonicalCellOf(row),
+    };
+    const global = rows.find((r) => (r.salesChannelId ?? null) === null && (r.locale ?? null) === null);
+    const scoped = {} as Record<SeoProductDirectiveField, ScopedFieldView<string>>;
+    for (const field of ['robots', 'canonical'] as const) {
+      const scopedRows: ScopedRow<string>[] = rows.flatMap((r) => {
+        const value = r.salesChannelId == null ? null : cellOf[field](r);
+        return value === null ? [] : [{ channelId: r.salesChannelId!, languageCode: r.locale ?? null, value: { kind: 'value' as const, value } }];
+      });
+      const resolved = resolveScoped<string>({
+        global: global ? cellOf[field](global) : null,
+        rows: scopedRows,
+        scope,
+        levels: ['G', 'C', 'CL'],
+      });
+      scoped[field] = { ...resolved, levels: ['G', 'C', 'CL'], supportedHere: true, required: false };
+    }
+    return { scoped, status: await this.#productDirectiveStatus(productId, scope) };
+  }
+
+  async #productDirectiveStatus(productId: string, scope: ScopeRef): Promise<SeoDirectiveStatus[]> {
+    if (!this.directives) return [];
+    const page = { entityType: 'product' as const, entityId: productId };
+    const status: SeoDirectiveStatus[] = [];
+    for (const channel of await this.directives.activeChannels()) {
+      if (scope.level !== 'global' && channel.id !== scope.channelId) continue;
+      const languages =
+        scope.level === 'channel_language' ? [scope.languageCode] : channelUrlLanguages(channel).map((language) => language.languageCode);
+      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, languages)));
+    }
+    return status;
+  }
+
+  async listScopesForProduct(productId: string): Promise<
+    Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[]; directives: SeoProductDirectiveField[] }>
+  > {
     const rows = await this.emFactory().find(
       SeoMetaOverride,
       { entityType: 'product', entityId: productId },
@@ -448,6 +614,11 @@ export class MetaTagResolverService implements SeoProductMetaPort {
       channelId: row.salesChannelId ?? null,
       languageCode: row.locale ?? null,
       fields: FIELDS.filter((field) => row[field] != null),
+      // Spec 220 — the page directives the row holds, apart from the metadata fields.
+      directives: [
+        ...(row.robots != null ? (['robots'] as const) : []),
+        ...(storedCanonicalOverride(row) !== null ? (['canonical'] as const) : []),
+      ],
     }));
   }
 
@@ -478,6 +649,16 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     return { ...address, locale: offered };
   }
 
+  /**
+   * `seo` degrades without `cms` (spec 217, FR-075): absent, a CMS page is one that does not exist,
+   * and its overrides are neither read nor written. They are kept, and apply again with `cms` back.
+   */
+  #assertPageOwner({ entityType, entityId }: Pick<SeoMetaScopeRequest, 'entityType' | 'entityId'>): void {
+    if (entityType === 'cms_page' && !this.isModulePresent('cms')) {
+      throw new HttpError(404, ERROR_CODES.NOT_FOUND, `CMS page ${entityId} not found.`);
+    }
+  }
+
   private async loadRuleSource(
     entityType: SeoEntityType,
     entityId: string,
@@ -501,6 +682,7 @@ export class MetaTagResolverService implements SeoProductMetaPort {
       return { category };
     }
     if (entityType === 'cms_page') {
+      this.#assertPageOwner({ entityType, entityId });
       const cmsPage = await this.cmsPages.findById(entityId);
       if (!cmsPage) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, `CMS page ${entityId} not found.`);
@@ -533,7 +715,9 @@ export function buildRuleMeta(
   }
   if (entityType === 'category' && source.category) {
     const name = pickLocale(source.category.name, locale);
-    const description = `Browse ${trim(name, 80)}.`;
+    // Issue #2951 — a category has no text of its own to describe it, and a sentence made up here
+    // would be in one language. Empty is also what the storefront read answers for it (`null`).
+    const description = '';
     return {
       title: trim(name, TITLE_MAX),
       description,

@@ -60,12 +60,14 @@ export interface StoredOverride {
 export interface SeoMetaImportServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
-  readonly categories: Pick<CatalogCategoryReadPort, 'listAll'>;
+  readonly categories: Pick<CatalogCategoryReadPort, 'listAll' | 'findByIds'>;
   readonly pages: Pick<CmsPageReadPort, 'findByIds' | 'listBySlugs'>;
   readonly channels: Pick<SalesChannelResolutionPort, 'listAll'>;
   readonly lookup: SeoPageExistenceLookup;
   readonly announcers: readonly SeoMetaRowChangeAnnouncer[];
   readonly adminNames: AdminNameReader;
+  /** Asked before `pages` by the undo, which stays offered while CMS is off. */
+  readonly cmsPresent: () => boolean;
   /** Tests pass a reduced table or a binding of their own; production passes neither. */
   readonly columns?: readonly SeoFileColumn[];
   readonly bindings?: ReadonlyMap<string, SeoColumnBinding>;
@@ -98,8 +100,9 @@ type SeoMetaSheetWriteAddress = Omit<SeoMetaSheetWrite, 'values'>;
  * sheet behind `seoMetaOverrideCommandPort`, and the list and undo of its imports.
  *
  * The dry run and the import settle every row the same way: its page (by id, else by key), its
- * language, its cells. The dry run then only counts; the import hands the rows that change something
- * to one Command, which decides again over the rows it has locked.
+ * language, its cells. The dry run then only counts; the import hands every accepted row to one
+ * Command, which decides again over the rows it has locked: a page saved since the first read is
+ * never reported as unchanged.
  */
 export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
   readonly #deps: SeoMetaImportServiceDeps;
@@ -130,19 +133,13 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
     const writes = await this.#checkCells(resolved, report);
 
     const outcomes = { created: 0, updated: 0, removed: 0, unchanged: 0, refused: report.refusedRows };
-    const changing: SeoMetaSheetWrite[] = [];
-    for (const { before, write } of writes) {
-      const { outcome } = planSeoMetaWrite(before, write);
-      outcomes[outcome] += 1;
-      if (outcome !== 'unchanged') changing.push(write);
-    }
-    if (options.dryRun || changing.length === 0) return report.build({ dryRun: options.dryRun, outcomes, importId: null });
+    for (const { before, write } of writes) outcomes[planSeoMetaWrite(before, write).outcome] += 1;
+    if (options.dryRun || writes.length === 0) return report.build({ dryRun: options.dryRun, outcomes, importId: null });
 
     const command = makeImportSeoMetaOverridesCommand({
       importId: randomUUID(),
       fileName: options.fileName ?? null,
-      writes: changing,
-      unchanged: outcomes.unchanged,
+      writes: writes.map(({ write }) => write),
       refused: outcomes.refused,
       announcers: this.#deps.announcers,
     });
@@ -169,7 +166,20 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
   }
 
   async revertImport(importId: string): Promise<SeoMetaImportRevertResult> {
-    return this.#deps.commandBus.run(makeRevertSeoMetaImportCommand({ importId, announcers: this.#deps.announcers }));
+    const result = await this.#deps.commandBus.run(makeRevertSeoMetaImportCommand({ importId, announcers: this.#deps.announcers }));
+    const keys = await this.#keysOf(result.conflicts);
+    return { ...result, conflicts: result.conflicts.map((conflict) => ({ ...conflict, key: keys.get(conflict.entityId) ?? null })) };
+  }
+
+  /** The export's key of each page that still exists; a CMS page has none while CMS is off. */
+  async #keysOf(pages: ReadonlyArray<{ entityType: string; entityId: string }>): Promise<Map<string, string>> {
+    const idsOf = (entityType: SheetEntityType) => [...new Set(pages.flatMap((page) => (page.entityType === entityType ? [page.entityId] : [])))];
+    const [categoryIds, pageIds] = [idsOf('category'), idsOf('cms_page')];
+    const found = [
+      ...(categoryIds.length > 0 ? await this.#deps.categories.findByIds(categoryIds, { liveOnly: true }) : []),
+      ...(pageIds.length > 0 && this.#deps.cmsPresent() ? await this.#deps.pages.findByIds(pageIds) : []),
+    ];
+    return new Map(found.map(({ id, slug }) => [id, slug]));
   }
 
   /** Settles each row's page and language; a row that names none, or an address twice, is refused. */
@@ -180,6 +190,7 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
       if (entityType === 'product') report.refuseRow(index, 'product_in_products_file');
       else if (entityType !== 'category' && entityType !== 'cms_page') report.refuseRow(index, 'invalid_entity_type');
       else if (language.length < LANGUAGE_LENGTH.min || language.length > LANGUAGE_LENGTH.max) report.refuseRow(index, 'invalid_language');
+      else if (!row.id && !row.key) report.refuseRow(index, 'missing_identity');
       else named.push({ index, row, entityType });
     });
 
@@ -192,7 +203,7 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
         else found.push({ index, row, entityType, page });
         continue;
       }
-      const matches = row.key ? pages.byKey(entityType, row.key) : [];
+      const matches = pages.byKey(entityType, row.key!);
       if (matches.length === 1) found.push({ index, row, entityType, page: matches[0]! });
       else report.refuseRow(index, matches.length === 0 ? 'not_found' : 'ambiguous_key');
     }

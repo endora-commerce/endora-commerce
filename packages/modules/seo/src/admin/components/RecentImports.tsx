@@ -76,6 +76,9 @@ function undoStateOf(entry: SeoMetaImport): SeoImportUndoState {
   return entry.revertible ? 'revertible' : 'notRevertible';
 }
 
+/** An undo refused because the row is stale: the dialog closes, the list is read again. */
+const STALE_ROW_STATUSES: ReadonlySet<number> = new Set([404, 409]);
+
 /**
  * **Recent imports** on the SEO screen (`specs/216-seo-metadata-import-export/` US5, FR-030 –
  * FR-032; `contracts/admin-api.md` §2, §3): the 20 most recent SEO metadata sheet imports, newest
@@ -85,8 +88,8 @@ function undoStateOf(entry: SeoMetaImport): SeoImportUndoState {
  * `seo_meta_override.import.revert` Command. Overrides changed since the import are left as they
  * are and listed afterwards, each opening the SEO editor on its page. An undo that restored nothing
  * keeps the import undoable (FR-031), so its button stays. A refusal — `409
- * SEO_META_IMPORT_NOT_REVERTIBLE` once the import was undone elsewhere or fell out of the 20 — is
- * the backend's own translated sentence: the dialog closes, the sentence is said in the section's
+ * SEO_META_IMPORT_NOT_REVERTIBLE` once the import was undone elsewhere or fell out of the 20, or a
+ * `404` once it is gone — is the backend's own translated sentence: the dialog closes, the sentence is said in the section's
  * status line and the list is read again.
  *
  * The list and undo are `seo`'s, so they keep working while `import_export` is off (research
@@ -156,8 +159,9 @@ export function RecentImports(): ReactNode {
     status.clear();
     let outcome: SeoMetaImportRevertResult | null = null;
     // The backend's sentence of a `409 SEO_META_IMPORT_NOT_REVERTIBLE` (undone elsewhere, or out of
-    // the 20). Caught inside the action so the dialog closes rather than offering a retry that can
-    // only fail again (design audit T099, B2).
+    // the 20) or of a `404` (the import is gone). Caught inside the action so the dialog closes
+    // rather than offering a retry that can only fail again (design audit T099, B2; code review,
+    // round 3).
     let refusal: string | null = null;
     const file = entry.fileName ?? t('recentImports.noFileName');
     const ok = await confirm({
@@ -185,7 +189,7 @@ export function RecentImports(): ReactNode {
             )
           ).data;
         } catch (error) {
-          if (!(error instanceof ApiError) || error.status !== 409) throw error;
+          if (!(error instanceof ApiError) || !STALE_ROW_STATUSES.has(error.status)) throw error;
           refusal = error.envelope.error.message;
         }
       },
@@ -385,13 +389,6 @@ export function RecentImports(): ReactNode {
 }
 
 /** The overrides an undo left as they are, each opening the SEO editor on its page. */
-/**
- * A conflict as the screen reads it: the sheet's `key` (the category's URL key, the CMS page's own
- * slug) is optional — the backend adds it (coordinator, round 2) — and the type and id stand in
- * without it.
- */
-type ConflictRow = SeoMetaImportRevertResult['conflicts'][number] & { readonly key?: string };
-
 function Conflicts({ result }: { readonly result: SeoMetaImportRevertResult }): ReactNode {
   const t = useTranslation('seo');
   const unlisted = result.conflictCount - result.conflicts.length;
@@ -399,7 +396,7 @@ function Conflicts({ result }: { readonly result: SeoMetaImportRevertResult }): 
     <Alert variant="warning">
       <AlertDescription className="space-y-2">
         <ul aria-label={t('recentImports.conflicts.label')} className="space-y-1">
-          {(result.conflicts as readonly ConflictRow[]).map((conflict) => (
+          {result.conflicts.map((conflict) => (
             <li
               key={`${conflict.entityType}:${conflict.entityId}:${conflict.language}`}
               className="flex flex-wrap items-baseline gap-x-2"
@@ -408,7 +405,8 @@ function Conflicts({ result }: { readonly result: SeoMetaImportRevertResult }): 
                 to={`/seo?entityType=${encodeURIComponent(conflict.entityType)}&entityId=${encodeURIComponent(conflict.entityId)}&language=${encodeURIComponent(conflict.language)}`}
                 className="text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {conflict.key !== undefined ? (
+                {/* The sheet's key names the page; `null` once the page is gone, so its type and id do. */}
+                {conflict.key ? (
                   <span className="font-mono text-xs">{conflict.key}</span>
                 ) : (
                   <>

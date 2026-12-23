@@ -159,13 +159,13 @@ describe('planIntegrationCells / planImport — SEO cells on the import path (sp
   });
 
   it('recognises exactly the families of the column table: another seo:<x> is not_supported, an added row is accepted', () => {
-    const cells = [seoCell('seo:robots', G), seoCell('seo:testOnly', G)];
+    const cells = [seoCell('seo:keywords', G), seoCell('seo:testOnly', G)];
     const answers = accept({ op: 'set', value: 'Value' }, { op: 'set', value: 'Value' });
     expect(planIntegrationCells(state, cells, undefined, 'import', { answers }).refused.map((r) => [r.index, r.code])).toEqual([
       [0, 'not_supported'],
       [1, 'not_supported'],
     ]);
-    const columns: readonly SeoFileColumn[] = [...SEO_PRODUCT_FILE_COLUMNS, { field: 'testOnly', column: 'seo:testOnly', position: 6, nullCell: 'not_emptyable' }];
+    const columns: readonly SeoFileColumn[] = [...SEO_PRODUCT_FILE_COLUMNS, { field: 'testOnly', column: 'seo:testOnly', position: 8, nullCell: 'not_emptyable' }];
     const planned = planIntegrationCells(state, cells, undefined, 'import', { answers, columns });
     expect(planned.refused.map((r) => [r.index, r.code])).toEqual([[0, 'not_supported']]);
     expect(planned.seo).toEqual([{ scope: G, changes: { testOnly: { op: 'set', value: 'Value' } }, indexes: { testOnly: 1 } }]);

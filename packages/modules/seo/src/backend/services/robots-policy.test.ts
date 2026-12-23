@@ -81,3 +81,29 @@ describe('robotsPolicyForToken', () => {
     }
   });
 });
+
+/**
+ * `specs/220-page-robots-canonical/` T008 — a page's own robots directive is stored in the same four
+ * spellings and read by the same map: one vocabulary, one interpreter (research R-2).
+ */
+describe('pageRobotsForToken (220 T008)', () => {
+  it.each([
+    ['INDEX, FOLLOW', { index: true, follow: true }],
+    ['NOINDEX, FOLLOW', { index: false, follow: true }],
+    ['INDEX, NOFOLLOW', { index: true, follow: false }],
+    ['NOINDEX, NOFOLLOW', { index: false, follow: false }],
+  ])('maps %s', async (token, policy) => {
+    const { pageRobotsForToken } = await import('./robots-policy.js');
+    expect(pageRobotsForToken(token)).toEqual(policy);
+  });
+
+  it('knows exactly the page tokens the contracts declare', async () => {
+    const { SEO_PAGE_ROBOTS_TOKENS } = await import('@endora-commerce/contracts');
+    expect([...SEO_PAGE_ROBOTS_TOKENS]).toEqual([...DEFAULT_ROBOTS_TOKENS]);
+  });
+
+  it.each(['noindex, follow', 'NONE', '', null, 7])('throws for the stored value %j, as the default does', async (token) => {
+    const { UnknownPageRobotsTokenError, pageRobotsForToken } = await import('./robots-policy.js');
+    expect(() => pageRobotsForToken(token)).toThrow(UnknownPageRobotsTokenError);
+  });
+});

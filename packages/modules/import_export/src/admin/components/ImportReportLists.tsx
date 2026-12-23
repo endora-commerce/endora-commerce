@@ -1,5 +1,4 @@
 import { useId, type ReactNode } from 'react';
-import type { BulkImportWarning } from '@endora-commerce/contracts';
 import {
   Alert,
   AlertDescription,
@@ -12,7 +11,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { useModulePresence } from '@endora-commerce/admin-kit/lib';
-import { fieldErrorLabels, rowErrorReason, warningLabel } from '../lib/import-report.js';
+import { fieldErrorLabels, rowErrorReason, warningLabel, type ReportWarning } from '../lib/import-report.js';
 
 /**
  * The lists every import report can carry besides its count (`specs/214-category-url-keys/`): the
@@ -136,7 +135,7 @@ export function RefusedCellsTable({
 }
 
 /** A warning refuses nothing: the list says what to check, in a warning banner, by row where it names one. */
-export function ImportWarningsList({ warnings, as = 'h3' }: { warnings: readonly BulkImportWarning[]; as?: HeadingLevel }): ReactNode {
+export function ImportWarningsList({ warnings, as = 'h3' }: { warnings: readonly ReportWarning[]; as?: HeadingLevel }): ReactNode {
   const Heading = as;
   const t = useTranslation('import_export');
   const seoPresent = useModulePresence().isPresent('seo');

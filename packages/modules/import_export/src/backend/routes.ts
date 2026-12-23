@@ -7,6 +7,7 @@ import {
   importProfileListQuerySchema,
   productsImportQuerySchema,
   updateImportProfileRequestSchema,
+  seoMetaImportQuerySchema,
   urlRedirectImportQuerySchema,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -252,7 +253,8 @@ export async function registerImportExportRoutes(
     await refuseNarrowed(entity, request);
     const body = decodeCsvBody(request.body);
     // Feature 174 (FR-048) — `profileId` / `dryRun` for products; spec 213 — `dryRun`,
-    // `flattenChains` and `fileName` for URL redirects; other entities take none.
+    // `flattenChains` and `fileName` for URL redirects; spec 216 — `dryRun` and `fileName` for the SEO
+    // metadata sheet; other entities take none.
     const query: {
       profileId?: string | undefined;
       dryRun?: 'true' | 'false' | undefined;
@@ -263,7 +265,9 @@ export async function registerImportExportRoutes(
         ? productsImportQuerySchema.parse(request.query ?? {})
         : entity === 'url-redirects'
           ? urlRedirectImportQuerySchema.parse(request.query ?? {})
-          : {};
+          : entity === 'seo-meta'
+            ? seoMetaImportQuerySchema.parse(request.query ?? {})
+            : {};
     const report = await service.importFromCsv(entity, body, {
       profileId: query.profileId,
       dryRun: query.dryRun === 'true',
@@ -301,6 +305,16 @@ export async function registerImportExportRoutes(
       bodyLimit: URL_REDIRECTS_BODY_LIMIT,
     },
     async (request, reply) => importCsv('url-redirects', request, reply),
+  );
+
+  // Spec 216 — the SEO metadata sheet takes the products file's cap.
+  app.post<{ Body: string }>(
+    '/api/v1/admin/import/seo-meta',
+    {
+      preHandler: [anyImportExportCode, entityGate((entity) => service.importPermissionFor(entity), 'seo-meta')],
+      bodyLimit: IMPORT_BODY_LIMIT,
+    },
+    async (request, reply) => importCsv('seo-meta', request, reply),
   );
 
   app.post<{ Params: { entity: string }; Body: string }>(

@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { permanentRedirect, redirect } from 'next/navigation';
 import { Breadcrumbs } from '../../../../components/Breadcrumbs';
 import { FilterPanel } from '../../../../components/FilterPanel';
 import { ProductGrid } from '../../../../components/ProductGrid';
 import { moduleActionPresence } from '../../../../lib/module-action-presence';
 import { Pagination } from '../../../../components/Pagination';
+import { NumberedListingPagination } from '../../../../components/NumberedListingPagination';
 import { CatalogToolbar } from '../../../../components/CatalogToolbar';
 import { CategoryContent } from '../../../../components/CategoryContent';
 import { MobileFilterSheet } from '../../../../components/mobile/MobileFilterSheet';
@@ -13,15 +15,19 @@ import { JsonLd } from '../../../../lib/seo/JsonLd';
 import { absoluteUrl } from '../../../../lib/seo/site-url';
 import { withSeoMetaOverrides } from '../../../../lib/seo/seo-meta-overrides';
 import { getSeoMetaOverrides } from '../../../../lib/api/seo-meta';
+import { getPageDirectives } from '../../../../lib/api/seo-directives';
+import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import {
   getCategoryPageContent,
   getCategoryTree,
   getFilters,
+  getProductCount,
   listProducts,
   resolveCategoryKey,
 } from '../../../../lib/api/catalog';
 import {
   categoryLogicalPath,
+  LISTING_DEFAULT_PAGE_SIZE,
   type CategoryKeyResolution,
   type CategoryNode,
   type ProductListSort,
@@ -35,6 +41,13 @@ import {
   parseSortParam,
   priceControlsActive,
 } from '../../../../lib/catalog-price-query';
+import { localizedPath } from '../../../../lib/i18n/navigation';
+import {
+  listingPageCanonical,
+  listingPageHeadFields,
+  readListingPageRequest,
+  withListingQuery,
+} from '../../../../lib/catalog/listing-page';
 import { categoryAlternateLanguages, categoryForKey } from './resolution';
 
 interface PageProps {
@@ -62,14 +75,38 @@ interface PageProps {
  * SEO overrides for this category in the request language, where `seo` holds
  * them; every other field, and the whole head while `seo` is off, is the
  * category's own.
+ *
+ * `specs/221-numbered-pagination/` (`contracts/listing-pages.md` §3) — page N ≥ 2 of the plain series
+ * (no filter, the default order, the default page size; any view) names itself canonical at
+ * `<canonical>?page=N`; at another page size it names the bare listing (FR-020, FR-021). From page 2
+ * there are no language alternates — another language may hold fewer products (FR-022) — and the
+ * title, the description if there is one and the sharing card end in " – page N", after the SEO
+ * overrides (FR-023).
+ * That is page N's own head (S); spec 220's `resolvePageHead` then applies the category's own robots
+ * directive and canonical override to it, as to every state of the listing (below). The channel's
+ * default robots stays the middleware's, as on page 1 (FR-024). Whether page N
+ * exists is never decided here — the page component reads it for the visitor (FR-003); a `page` that
+ * is malformed is not found whatever the listing holds, so its head is `missing`.
+ *
+ * `specs/220-page-robots-canonical/` (`contracts/storefront-head.md`, `page-head-resolution.md` §3a,
+ * FR-015) — every state of the listing (filters, sort, page size, view, cursor, page number) reads the
+ * category's directives: its `noindex` makes the state `noindex` with no canonical and no alternates,
+ * its active canonical override names the target with no alternates, page N included; otherwise
+ * the state's own head, minus the excluded language versions. No directives (`seo` off, an older
+ * backend, a failure) is the head as it was.
  */
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const { ctx, locale, modules } = await getServerContext();
+  const t = tForLocale(locale);
   const missing: Metadata = {
-    title: tForLocale(locale)('commerce.listing.categoryNotFound'),
+    title: t('commerce.listing.categoryNotFound'),
     robots: { index: false, follow: false },
   };
+  // A caller that passes no query (a test, a tool) asks for page 1.
+  const pageRequest = readListingPageRequest((await searchParams) ?? {}, { textQuery: false });
+  if (pageRequest.param.kind === 'not-found') return missing;
+  const { page } = pageRequest;
   let resolution: CategoryKeyResolution;
   try {
     resolution = await resolveCategoryKey(slug, ctx);
@@ -77,23 +114,42 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return missing;
   }
   if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
+  // Spec 220 — the category's own robots directive and canonical override, the same for every state
+  // of its listing (FR-015). Started beside the tree; it never rejects, and `null` is today's head.
+  const directivesRead = getPageDirectives({ entityType: 'category', entityId: resolution.categoryId }, ctx, modules);
   const node = categoryNodeById(await getCategoryTree(ctx), resolution.categoryId);
   if (!node) return missing;
-  const languages = categoryAlternateLanguages(resolution.paths);
-  const overrides = await getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules);
-  const head = withSeoMetaOverrides({ title: node.name }, overrides, {
-    title: node.name,
-    url: resolution.paths.canonical,
-  });
+  const languages = page === 1 ? categoryAlternateLanguages(resolution.paths) : undefined;
+  const [overrides, directives] = await Promise.all([
+    getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules),
+    directivesRead,
+  ]);
+  const ownCanonical = listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical);
+  // `listingNoindex` is spec 218's filter threshold (`listingIsNoindex`), which is not on this
+  // route's base yet: `false` until spec 218 PR-9 lands and folds `listingMetadata` in here.
+  const pageHead = pageHeadMetadata({ canonical: ownCanonical, languages }, { listingNoindex: false, directives });
+  // A category has a description only when an override gives it one, on every page number: `null`
+  // keeps the layout's general sentence about the shop off a page about one category (issue #2955).
+  const head = listingPageHeadFields(
+    withSeoMetaOverrides({ title: node.name, description: null }, overrides, {
+      title: node.name,
+      url: ownCanonical,
+    }),
+    page,
+    t,
+  );
   return {
     title: head.title,
-    // Only when an override holds one: a `description` key set to `undefined` would replace
-    // the layout's default with nothing (issue #2781).
-    ...(head.description !== undefined ? { description: head.description } : {}),
+    description: head.description,
     openGraph: head.openGraph,
+    // Spec 220 — `resolvePageHead` over this state's own canonical and alternates
+    // (`page-head-resolution.md` §3a): the category's `noindex` drops both on every page number, its
+    // active canonical override replaces page N's own canonical too, and otherwise page N keeps
+    // spec 221's (FR-020 – FR-022).
+    ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
     alternates: {
-      canonical: resolution.paths.canonical,
-      ...(languages ? { languages } : {}),
+      canonical: pageHead.alternates.canonical,
+      ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
     },
   };
 }
@@ -104,6 +160,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  * `filter[category]` knows (feature 214, FR-014), whatever key the page was
  * opened by. The resolve and the tree are cached for 5 minutes; every category
  * write flushes `catalog:categories`.
+ *
+ * `specs/221-numbered-pagination/` (`contracts/listing-pages.md` §2, §5) — the plain listing (no
+ * filter, the default order) is numbered: page N at `?page=N`, read by position with the count read
+ * beside it. `page` is read first, before the key: a malformed one is not found, and every
+ * respelling — with the key's own redirect when there is one — is **one** redirect. Page N ≥ 2 that
+ * holds nothing for this visitor is not found, decided here from the page read and before anything
+ * is returned, so before the boundary that waits for the count and before the status line is sent.
+ * Filtered, re-ordered and price-bounded listings keep "Next" by cursor.
  */
 export default async function CategoryPage({ params, searchParams }: PageProps): Promise<ReactNode> {
   const { slug } = await params;
@@ -111,15 +175,37 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   const t = tForLocale(locale);
   const sp = await searchParams;
 
+  // Spec 221 (FR-002 – FR-004) — `page` before the key, on the raw query.
+  const pageRequest = readListingPageRequest(sp, { textQuery: false });
+  // Spec 213 — like every 404 of this route, a redirect rule for the address may still answer it.
+  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
+  const pageRedirect = pageRequest.param.kind === 'redirect' ? pageRequest.param : null;
+
   // Feature 214 — the category this key names at this channel and language (or its redirect):
   // the tree no longer decides which category a key shows. A redirect keeps the request's
-  // filters, sort and cursor; a key of no category falls through to spec 213's redirects.
-  const resolution = await categoryForKey(slug, ctx, sp);
+  // filters, sort and cursor — or carries the query `page` asks for, in the same hop; a key of no
+  // category falls through to spec 213's redirects.
+  const resolution = await categoryForKey(slug, ctx, sp, pageRedirect);
+  if (pageRedirect) {
+    const target = withListingQuery(await localizedPath(categoryLogicalPath(resolution.key)), pageRedirect.query);
+    if (pageRedirect.permanent) permanentRedirect(target);
+    redirect(target);
+  }
 
   const parsed = parseChromeQuery(sp);
   const priceQuery = parseCatalogPriceQuery(sp);
   const attributeFilters = collectAttributeFilters(sp);
   const hasAttributeFilters = Object.keys(attributeFilters).length > 0;
+  // A cursor alone is today's listing (FR-005); `page` with a cursor was redirected above.
+  const numbered = pageRequest.numbered && parsed.cursor === undefined;
+  const { page } = pageRequest;
+  // The query every link starts from: a view switch keeps `page` (FR-032); the control, the sort,
+  // the page size and the filters drop it.
+  if (page >= 2) parsed.baseQuery['page'] = String(page);
+  const pageSize = parsed.limit ?? LISTING_DEFAULT_PAGE_SIZE;
+  // Spec 221 (FR-033) — the count, beside the page and never before it: the products do not wait
+  // for it, and the control waits for it inside its own boundary. It never rejects.
+  const countRead = numbered ? getProductCount({ categorySlug: resolution.globalKey }, ctx).catch(() => null) : null;
 
   // Issue #1380 — the counts of this category's listing under the selected
   // filters, not the whole catalogue's. Started before the tree is read: the
@@ -140,23 +226,34 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // The operator's content belongs to the category's landing view — the first
   // page of the listing. Past it, the visitor is paging through products and
   // the same introduction above every page is what pushes the grid out of
-  // sight, so a request carrying a cursor does not read it at all.
+  // sight, so a request carrying a cursor, or for page 2 or more, does not read
+  // it at all (spec 221 FR-014).
   const [products, pageContent, filters] = await Promise.all([
     listProducts(
       {
         categorySlug: resolution.globalKey,
         ...(hasAttributeFilters ? { attributeFilters } : {}),
         ...(parsed.sort ? { sort: parsed.sort } : {}),
-        ...(parsed.limit ? { limit: parsed.limit } : {}),
+        // Always at the page size the toolbar shows, never the API's own default (FR-005). A
+        // numbered page is read by position, page 1 included, so its "next" is page 2's address
+        // rather than a cursor.
+        limit: pageSize,
+        ...(numbered ? { page } : {}),
         ...(parsed.cursor ? { cursor: parsed.cursor } : {}),
         ...(priceQuery.minPrice !== undefined ? { minPrice: priceQuery.minPrice } : {}),
         ...(priceQuery.maxPrice !== undefined ? { maxPrice: priceQuery.maxPrice } : {}),
       },
       ctx,
     ),
-    parsed.cursor ? null : getCategoryPageContent(node.id, ctx),
+    parsed.cursor || page >= 2 ? null : getCategoryPageContent(node.id, ctx),
     filtersRead,
   ]);
+  // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
+  // never from the count, and here — before the count's boundary is returned — so the status is 404.
+  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  // An older backend ignores `page` and sends no `pageInfo`: today's page, cursor and all.
+  const pageInfo = numbered ? products.pageInfo : undefined;
+  const firstPosition = pageInfo ? (pageInfo.page - 1) * pageInfo.pageSize + 1 : 1;
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
 
@@ -164,7 +261,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   const basePath = categoryLogicalPath(resolution.key);
   const activeFilterCount = Object.values(attributeFilters).reduce((n, vs) => n + vs.length, 0);
   const clearParams = new URLSearchParams(
-    Object.entries(parsed.baseQuery).filter(([k]) => k !== 'cursor'),
+    Object.entries(parsed.baseQuery).filter(([k]) => k !== 'cursor' && k !== 'page'),
   );
   const clearHref = clearParams.toString() ? `${basePath}?${clearParams.toString()}` : basePath;
   const filterLabels = {
@@ -190,7 +287,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
           numberOfItems: products.data.length,
           itemListElement: products.data.map((product, index) => ({
             '@type': 'ListItem',
-            position: index + 1,
+            position: firstPosition + index,
             url: absoluteUrl(`/p/${product.slug}`),
             name: product.name,
           })),
@@ -234,8 +331,9 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
           <CategoryContent content={pageContent?.content} language={pageContent?.language} />
           <CatalogToolbar
             shown={products.data.length}
+            {...(pageInfo ? { page: pageInfo.page } : {})}
             sort={parsed.sort ?? 'relevance'}
-            limit={parsed.limit ?? 24}
+            limit={pageSize}
             view={parsed.view}
             baseQuery={parsed.baseQuery}
             locale={locale}
@@ -272,13 +370,25 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
             more={products.pagination.hasMore}
             presence={moduleActionPresence(modules)}
           />
-          <Pagination
-            basePath={basePath}
-            baseQuery={parsed.baseQuery}
-            nextCursor={products.pagination.cursor}
-            hasMore={products.pagination.hasMore}
-            locale={locale}
-          />
+          {pageInfo && countRead ? (
+            <NumberedListingPagination
+              basePath={basePath}
+              baseQuery={parsed.baseQuery}
+              page={pageInfo.page}
+              hasMore={products.pagination.hasMore}
+              count={countRead}
+              pageSize={pageInfo.pageSize}
+              locale={locale}
+            />
+          ) : (
+            <Pagination
+              basePath={basePath}
+              baseQuery={parsed.baseQuery}
+              nextCursor={products.pagination.cursor}
+              hasMore={products.pagination.hasMore}
+              locale={locale}
+            />
+          )}
         </div>
       </div>
       <Hook code="category.bottom" />

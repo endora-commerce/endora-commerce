@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
 import { categoryKeyResolutionSchema, categoryNodeSchema, type CategoryKeyResolution, type CategoryNode } from '@endora-commerce/contracts';
+import { readSitemap } from './sitemap.js';
 import type { BackendServerHandle } from './test-server.js';
 
 /**
@@ -120,32 +121,14 @@ export class CategoryEmitterFixture {
     return categoryKeyResolutionSchema.parse((res.json() as { data: unknown }).data);
   }
 
+  /** Every file of the channel's sitemap, rebuilt first. */
   async sitemap(channel: EmitterChannel): Promise<string> {
-    const cradle = this.h.container.cradle as unknown as Record<string, unknown>;
-    const service = cradle['seoSitemapService'] as {
-      regenerateForChannel: (code: string) => Promise<{ payload: string }>;
-      getOrGenerateForChannel: (code: string) => Promise<{ payload: string }>;
-    };
-    return (await service.regenerateForChannel(channel.code)).payload;
+    return readSitemap(this.h.app, channel.code, { rebuild: true });
   }
 
-  /** The sitemap as served: the cached document while it is fresh, a regenerated one once stale. */
+  /** The sitemap as served; the harness refreshes it on every read (`staleAfterMs: 0`). */
   async servedSitemap(channel: EmitterChannel): Promise<string> {
-    const cradle = this.h.container.cradle as unknown as Record<string, unknown>;
-    const service = cradle['seoSitemapService'] as { getOrGenerateForChannel: (code: string) => Promise<{ payload: string }> };
-    return (await service.getOrGenerateForChannel(channel.code)).payload;
-  }
-
-  /**
-   * When the channel's cached sitemap was generated — the epoch once `markAllStale` ran. The harness
-   * pins `staleAfterMs: 0`, so a served sitemap regenerates whatever this says; the stamp is what
-   * shows whether an event marked the cache stale.
-   */
-  async sitemapGeneratedAt(channel: EmitterChannel): Promise<number | null> {
-    const cradle = this.h.container.cradle as unknown as Record<string, unknown>;
-    const service = cradle['seoSitemapService'] as { getStatusForChannel: (code: string) => Promise<{ generatedAt: Date | null }> };
-    const { generatedAt } = await service.getStatusForChannel(channel.code);
-    return generatedAt === null ? null : new Date(generatedAt).getTime();
+    return readSitemap(this.h.app, channel.code);
   }
 
   /** A megamenu on the channel, bound and active in each of its languages, holding the tree under `rootCategoryId`. */
@@ -194,7 +177,6 @@ export class CategoryEmitterFixture {
     for (const id of this.menus) await this.sql(`delete from "megamenus" where "id" = ?`, [id]);
     for (const id of [...this.categories].reverse()) await this.sql(`delete from "categories" where "id" = ?`, [id]);
     for (const channel of this.channels) {
-      await this.sql(`delete from "sitemap_cache" where "key" = ?`, [channel.code]).catch(() => undefined);
       await this.sql(`delete from "sales_channels" where "id" = ?`, [channel.id]);
     }
   }

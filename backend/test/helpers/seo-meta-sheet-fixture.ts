@@ -13,6 +13,11 @@ export interface OverrideRow {
   og_title: string | null;
   og_description: string | null;
   og_image_url: string | null;
+  robots: string | null;
+  canonical_kind: string | null;
+  canonical_entity_type: string | null;
+  canonical_entity_id: string | null;
+  canonical_path: string | null;
 }
 
 export const set = (value: string): SeoSheetCellOp => ({ op: 'set', value });
@@ -49,16 +54,19 @@ export class SeoMetaSheetFixture {
     const id = values.id ?? randomUUID();
     await this.sql(
       `insert into seo_meta_overrides
-         (id, entity_type, entity_id, locale, title, description, og_title, og_description, og_image_url, created_at, updated_at)
-       values (?, 'category', ?, ?, ?, ?, ?, ?, ?, now(), now())`,
-      [id, entityId, locale, values.title ?? null, values.description ?? null, values.og_title ?? null, values.og_description ?? null, values.og_image_url ?? null],
+         (id, entity_type, entity_id, locale, title, description, og_title, og_description, og_image_url,
+          robots, canonical_kind, canonical_entity_type, canonical_entity_id, canonical_path, created_at, updated_at)
+       values (?, 'category', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())`,
+      [id, entityId, locale, values.title ?? null, values.description ?? null, values.og_title ?? null, values.og_description ?? null, values.og_image_url ?? null,
+        values.robots ?? null, values.canonical_kind ?? null, values.canonical_entity_type ?? null, values.canonical_entity_id ?? null, values.canonical_path ?? null],
     );
     return id;
   }
 
   async overridesOf(entityId: string): Promise<OverrideRow[]> {
     return this.sql<OverrideRow>(
-      `select id, entity_id, locale, title, description, og_title, og_description, og_image_url
+      `select id, entity_id, locale, title, description, og_title, og_description, og_image_url,
+              robots, canonical_kind, canonical_entity_type, canonical_entity_id::text, canonical_path
          from seo_meta_overrides where entity_id = ? order by locale`,
       [entityId],
     );

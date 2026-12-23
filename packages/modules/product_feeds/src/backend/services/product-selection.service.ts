@@ -34,9 +34,7 @@ import {
  *
  * **2. Channel membership comes from the sanctioned accessor only**
  * (Principle XII). `SalesChannelMembershipService.listEntityIdsForChannel` is
- * injected as a port; this module never queries `sales_channel_products`. The
- * raw-SQL bridge read in `seo/services/sitemap-generator.service.ts:260-288`
- * predates the rule and is explicitly **not** the model here.
+ * injected as a port; this module never queries `sales_channel_products`.
  *
  * **3. There is no fail-open branch.** An unresolvable channel throws
  * `ChannelUnavailableError`, which the run records as `channel_unavailable`; a

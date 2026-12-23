@@ -15,7 +15,7 @@ the products import maps source languages with.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | admin (any entity code below) | The entities this caller may use, with `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | admin (the entity's export code) | Streaming CSV download with attachment headers |
-| `POST /api/v1/admin/import/:entity` | admin (the entity's import code) | Apply a `text/csv` body (the products file at most 10 MiB, the URL redirects file at most 20 MiB; other entities the server's default limit) |
+| `POST /api/v1/admin/import/:entity` | admin (the entity's import code) | Apply a `text/csv` body (the products file and the SEO metadata sheet at most 10 MiB, the URL redirects file at most 20 MiB; other entities the server's default limit) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | admin (`catalog:write`) | List the import profiles |
 | `GET /api/v1/admin/import-export/profiles/:id` | admin (`catalog:write`) | One import profile |
 | `POST /api/v1/admin/import-export/profiles` | admin (`catalog:write`) | Create an import profile |
@@ -38,6 +38,7 @@ code they hold.
 | `customers` | ✓ | — | `customers:read` | — | Import is intentionally unsupported — bulk account provisioning needs a password story that doesn't fit a CSV upload |
 | `orders` | ✓ | — | `orders:read` | — | Orders are produced by the checkout flow; importing historical orders would bypass stock, payment, and credit-limit lifecycles |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Offered while `url_redirects` is on; checked first, and a refused row does not stop the others (below) |
+| `seo-meta` | ✓ | ✓ | `catalog:write` | `catalog:write` | The SEO metadata of categories and CMS pages. Offered while `seo` is on; a refused row does not stop the others ([below](#the-seo-metadata-sheet)) |
 
 An import of an export-only entity is answered `405 IMPORT_NOT_SUPPORTED` with
 `details.entity`, and the operator reads the sentence in their own language. The permission is
@@ -55,7 +56,7 @@ English label for the predefined *Administrator* and *Member* roles, a custom ro
 `organization_role_kind` is `administrator`, `member` or `custom`. They replace the `role` column
 (`organization_admin` / `regular_user`) of earlier releases.
 
-## Import semantics (every entity except products and URL redirects)
+## Import semantics (every entity except products, URL redirects and the SEO metadata sheet)
 
 The import runs inside one transaction. If any single row fails validation, the entire batch
 rolls back and the response lists the errors by row number, the header line being row 1, which
@@ -118,6 +119,11 @@ saved. A large file that cannot start in that time is refused as a whole with
 refusal of the whole file. Import it again in a moment, and import large categories files one at a
 time.
 
+A file with a `parent_slug` column, whatever its size, waits in the same way for another such file or
+for a category being moved, and is refused with the same code after 30 seconds. While it imports, a
+category cannot be moved: a move waits for up to 30 seconds and is then refused with
+`409 CATEGORY_TREE_BUSY`, and nothing is changed.
+
 A file that changes the keys of a category while another save of that category or of the same key is
 in progress waits for it for up to 5 seconds. A file still waiting is refused as a whole with
 `409 CATEGORY_URL_KEY_WRITE_CONTENDED`: nothing is imported and there is no report. Import it again
@@ -143,26 +149,132 @@ the codes the same in every language), `rowsTruncated` past
 screen. The export takes the rule list's `channelId`, `languageCode`, `origin` and `enabled`
 filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`.
 
-## Importing the SEO metadata sheet in the admin
+## The SEO metadata sheet
+
+`GET /api/v1/admin/export/seo-meta.csv` and `POST /api/v1/admin/import/seo-meta` carry the SEO
+overrides of categories and CMS pages, one row per page and language. Products are not here: their
+SEO metadata travels in the products file ([SEO columns](#seo-columns)). The import/export centre
+checks and applies the file in two steps ([In the admin](#sheet-in-the-admin)); over the API, send it with
+`?dryRun=true` first.
+
+| Column | Import | Meaning |
+| --- | --- | --- |
+| `entity_type` | required | `category` or `cms_page` |
+| `id` | optional | The page's id. With it the row is matched by it, and `key` is only compared |
+| `key` | required without `id` | The category's Global URL key, or the CMS page's own slug (not a translated one). A category key is compared after normalisation (Unicode NFC, lower case) |
+| `language` | required | The language of the override, for example `pl-PL`. An existing override is found whatever the case of its spelling |
+| `title`, `ogTitle` | optional | At most 160 characters |
+| `description`, `ogDescription` | optional | At most 400 characters |
+| `ogImageUrl` | optional | An `http(s)` address without a user name or password, or a path starting with a single `/`; at most 2 048 characters |
+| `robots` | optional | `INDEX, FOLLOW`, `NOINDEX, FOLLOW`, `INDEX, NOFOLLOW` or `NOINDEX, NOFOLLOW`, in any letter case; exported in upper case |
+| `canonical` | optional | `self` (the page itself), a page as `<type>:<id>` with the type `product`, `category` or `cms_page`, or a storefront path with its language prefix, such as `/en/c/drills`; at most 2 048 characters |
+
+A column the file lacks is left alone. An unknown column, a missing required one or the same column
+twice refuses the whole file, with one `{ path: 'header', issue, code, column }` per column; `code` is
+`unknown_column`, `missing_column` or `duplicate_column`. So does a file over 10 MiB or 50 000 rows,
+and one that is not UTF-8.
+
+| Cell of a value column | Meaning |
+| --- | --- |
+| empty | No change. |
+| `INHERIT` | Remove the value, so the page's own applies. A row that leaves an override with no value removes the override. |
+| `NULL` | Refused (`not_emptyable`): a category or a CMS page has no deliberately empty value. |
+| `\NULL`, `\INHERIT` | The texts `NULL` and `INHERIT`. |
+| anything else | The value. The formula guard is that of the products file. |
+
+**Inactive categories are accepted**, so a migration can set their SEO before they go live. The SEO
+editor does not open an inactive category: until it is activated, use the export, the sheet or the
+undo to see and change its overrides.
+
+**A refused row or cell does not stop the rest.** The report says what became of every row:
+
+```json
+{
+  "data": {
+    "dryRun": true,
+    "imported": 1180,
+    "outcomes": { "created": 400, "updated": 780, "removed": 0, "unchanged": 312, "refused": 2 },
+    "importId": null,
+    "errors": [{ "rowNumber": 14, "reason": "not_found", "code": "not_found" }],
+    "fieldErrors": [{ "rowNumber": 22, "column": "ogImageUrl", "code": "unsafe_url" }],
+    "warnings": [{ "kind": "language_not_offered", "language": "de-DE", "rows": 12 }]
+  }
+}
+```
+
+`imported` is created, updated and removed together. `importId` names the applied import, and is `null`
+on a dry run or when nothing changed. A row is refused with:
+
+| Code | Meaning |
+| --- | --- |
+| `missing_identity` | The row has neither an `id` nor a `key`. |
+| `not_found` | No page of this type has the id or key. |
+| `ambiguous_key` | Several CMS pages have this slug; give the `id`. |
+| `ambiguous_language` | The page has overrides in several spellings of the language; use one of them exactly. |
+| `invalid_entity_type`, `invalid_language` | The cell is not one the column takes. |
+| `product_in_products_file` | A `product` row: use the products file. |
+| `DUPLICATE_IN_FILE` | Two rows name the same page and language; both are refused. |
+
+A refused cell is `too_long`, `unsafe_url`, `not_emptyable` or a [directive's code](#directive-cells), and the
+row's other cells are written.
+The warnings refuse nothing: `seo_display_length` as in the products file, `language_not_offered` (no
+sales channel offers the language) and `key_differs { rowNumber }` (the `key` names another page than
+the `id`, which was used). At most 1 000 refused rows and 1 000 refused cells are listed; with more,
+`truncated` counts them all.
+
+An applied file is one audited change, and `?fileName=` names it in the list of recent imports, where
+it can be undone: see *Undoing an import* on the SEO module's page.
+
+The export writes one row per override, by page type, key and language, starts with a UTF-8 byte order
+mark, and holds no override of a deleted page. An exported file imports back unchanged.
+
+**From Magento 2.** One row per category and store view: `meta_title` is `title`, `meta_description` is
+`description`, and `language` is the store view's locale. Use the category's `id` here, or as `key` its
+`url_key` at `store_id = 0`; a store view's own `url_key` does not identify the category. A
+`cms_page` row takes the page's slug here as `key`.
+
+### Robots directive and canonical page cells {#directive-cells}
+
+The columns `robots` and `canonical` here, and `seo:robots` and `seo:canonical` in the products file,
+hold the two settings described under
+*Robots directive and canonical page of a single page* on the SEO module's page. Their cells are
+checked in the dry run as when they are applied:
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_robots` | Not one of the four robots values. |
+| `canonical_malformed` | Neither `self`, a page as `<type>:<id>`, nor a path. A full address such as `https://…` is refused too. |
+| `canonical_unsafe_path` | A path that could lead out of the shop, or that is not a plain path. |
+| `canonical_has_query` | The path has a `?` or a `#`. |
+| `canonical_protected_path` | The path is reserved by the system. |
+| `canonical_too_long` | Longer than 2 048 characters. |
+| `canonical_target_self` | The page names itself by its id; use `self`. |
+| `canonical_target_missing` | No such page exists, or the product is archived. |
+
+A path is stored as written, and is never turned into the page it leads to; whether a canonical page
+applies is shown in the SEO editor, not in the report. An exported cell whose page was deleted since, or
+whose product was archived, is refused with `canonical_target_missing` when the file is imported again. The stored value stays; write
+`INHERIT`, or another page, to replace it.
+
+### In the admin {#sheet-in-the-admin}
 
 The *SEO metadata* card, offered while `seo` is on and to an administrator holding `catalog:write`,
-imports the category and CMS page overrides of the sheet in two steps, as the products import does.
+imports the sheet in two steps, as the products import does.
 
-1. Choose **Check CSV** and pick the file. The screen sends its bytes as they are
-   (`POST /api/v1/admin/import/seo-meta?dryRun=true`, the file's name as `fileName`); nothing is
-   saved. A file that is not UTF-8 is refused with its row and the remedy: save it as "CSV UTF-8"
-   and upload it again. A header with an unknown column, without a required one or with a column
-   named twice is refused as a whole, and the message names those columns.
-2. Read the report: the overrides to create, change and remove, the unchanged ones and the refused
-   rows; the refused rows by row number and reason; the refused cells, whose row's other cells still
-   apply; and the warnings.
+1. Choose **Check CSV** and pick the file. The screen sends its bytes as they are, with
+   `?dryRun=true` and the file's name as `fileName`; nothing is saved. A refused file is said with
+   its reason: the header's columns by name, or, for a file that is not UTF-8, its row and the remedy
+   — save it as "CSV UTF-8" and upload it again.
+2. Read the report under the heading that names the checked file: the overrides to create, change
+   and remove, the unchanged ones and the refused rows; the refused rows by row number and reason;
+   the refused cells; and the warnings.
 3. Choose **Apply import** to post the same file for real, or **Discard**. Refused rows and cells
    are left out, so uploading the corrected refused rows alone afterwards is safe.
 
 After an apply that changed anything, the link *Undo is available on the SEO screen* opens **Recent
 imports** on the SEO screen, where the whole import can be undone. An apply that changed nothing
-says so and records no import. **Export CSV** downloads the sheet as one file, UTF-8 with a byte
-order mark; it has no choice of columns.
+says so, and there is nothing to undo. **Export CSV** downloads the sheet as one file; it has no
+choice of columns.
 
 ## The products import
 
@@ -273,7 +385,7 @@ use the same scope grammar as the other columns:
 
 | Column | Meaning |
 | --- | --- |
-| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl` | The **Global** SEO value. |
+| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl`, `seo:robots`, `seo:canonical` | The **Global** SEO value. |
 | `seo:<field>@<channel code>` | The **Channel** value, for example `seo:title@pl_b2b_vip`. |
 | `seo:<field>@<channel code>/<language>` | The **Channel × language** value, for example `seo:description@pl_retail/en-US`. |
 | `seo:<field>[<locale>]`, `seo:<field>[<locale>\|<source channel>]` | A source-locale value, written where the profile maps that locale. |
@@ -303,6 +415,11 @@ imported:
 | `unsafe_url` | `seo:ogImageUrl` that is neither an `http`/`https` address without a user name or password nor a path starting with a single `/`. |
 | `inherit_at_global` | `INHERIT` in a Global column. |
 | `not_supported` | SEO was switched off between the check and the write. |
+| `not_emptyable` | `NULL` in `seo:robots` or `seo:canonical`, which have no deliberately empty value. |
+| `invalid_robots`, `canonical_*` | See [robots directive and canonical page cells](#directive-cells). |
+
+At Global there is nothing to inherit from, so `INHERIT` cannot clear a directive there. Write
+`INDEX, FOLLOW` in `seo:robots`, or `self` in `seo:canonical`: each behaves exactly as no value.
 
 A title longer than 60 characters, or a description longer than 160, is imported, and the report
 warns with `seo_display_length`: search results usually shorten such texts. The warning names the

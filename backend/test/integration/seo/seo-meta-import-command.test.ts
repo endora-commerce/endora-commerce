@@ -70,7 +70,7 @@ describe('seo_meta_override.import', () => {
     // Each item holds the override's whole state, its address included.
     const state = (entityId: string, values: Record<string, unknown>) => ({
       entityType: 'category', entityId, channelId: null, locale: 'pl-PL',
-      title: null, description: null, ogTitle: null, ogDescription: null, ogImageUrl: null, ...values,
+      title: null, description: null, ogTitle: null, ogDescription: null, ogImageUrl: null, robots: null, canonical: null, ...values,
     });
     const items = await f.items(importId);
     expect(items.map((item) => item.ordinal)).toEqual([0, 1, 2, 3]);

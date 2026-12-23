@@ -18,7 +18,7 @@ const ABOUT = uuid(11);
 const ABOUT_CHILD = uuid(12);
 const CONTACT = uuid(13);
 
-const blank = { title: null, description: null, ogTitle: null, ogDescription: null, ogImageUrl: null };
+const blank = { title: null, description: null, ogTitle: null, ogDescription: null, ogImageUrl: null, robots: null, canonical: null };
 const stored = (entityId: string, locale: string, values: Record<string, unknown> = {}): StoredOverride => ({
   entityId,
   locale,
@@ -45,7 +45,10 @@ function world(input: World = {}) {
         return { importId: uuid(99), outcomes: { created: 1, updated: 0, removed: 0, unchanged: 0, refused: 0 } } as never;
       },
     },
-    categories: { listAll: async (options) => (calls.listAll.push(options), categories as unknown as CatalogCategoryRecord[]) },
+    categories: {
+      listAll: async (options) => (calls.listAll.push(options), categories as unknown as CatalogCategoryRecord[]),
+      findByIds: async (ids) => categories.filter((c) => ids.includes(c.id)) as unknown as CatalogCategoryRecord[],
+    },
     pages: {
       findByIds: async (ids) => (calls.findByIds.push([...ids]), pages.filter((p) => ids.includes(p.id)) as unknown as CmsPageRecord[]),
       listBySlugs: async (slugs) => (calls.listBySlugs.push([...slugs]), pages.filter((p) => slugs.includes(p.slug)) as unknown as CmsPageRecord[]),
@@ -60,6 +63,7 @@ function world(input: World = {}) {
     lookup: async () => new Set<string>(),
     announcers: [],
     adminNames: async () => new Map(),
+    cmsPresent: () => true,
     readOverrides: async (_type, ids) => (input.overrides ?? []).filter((o) => ids.includes(o.entityId)),
     ...input.deps,
   });
@@ -73,6 +77,29 @@ const row = (over: Partial<SeoMetaSheetRow> = {}): SeoMetaSheetRow => ({
   language: 'pl-PL',
   cells: { title: { op: 'set', value: 'Zawory' } },
   ...over,
+});
+
+describe('the conflicts of an undo', () => {
+  it('name a CMS page by its id alone while CMS is off, whose port is not asked then', async () => {
+    const conflicts = [{ entityType: 'cms_page', entityId: ABOUT, language: 'pl-PL', reason: 'changed_since_operation' }];
+    const { service, calls } = world({
+      deps: { cmsPresent: () => false, commandBus: { run: async () => ({ reverted: 0, conflictCount: 1, conflicts, undoStatus: 'none' }) as never } },
+    });
+    expect((await service.revertImport(uuid(99))).conflicts.map((c) => c.key)).toEqual([null]);
+    expect(calls.findByIds).toEqual([]);
+  });
+
+  it('name each page by the key the export writes, null where the page is gone', async () => {
+    const gone = uuid(98);
+    const conflict = (entityType: string, entityId: string, language = 'pl-PL') => ({ entityType, entityId, language, reason: 'changed_since_operation' });
+    const conflicts = [conflict('category', LODZ), conflict('category', LODZ, 'en-US'), conflict('cms_page', ABOUT), conflict('category', gone), conflict('cms_page', gone)];
+    const { service, calls } = world({
+      deps: { commandBus: { run: async () => ({ reverted: 0, conflictCount: 5, conflicts, undoStatus: 'none' }) as never } },
+    });
+    const result = await service.revertImport(uuid(99));
+    expect(result.conflicts.map((c) => c.key)).toEqual(['łódź', 'łódź', 'about', null, null]);
+    expect(calls.findByIds).toEqual([[ABOUT, gone]]);
+  });
 });
 
 describe('which page a row names', () => {
@@ -109,7 +136,7 @@ describe('which page a row names', () => {
     expect(report.errors).toEqual([
       { index: 1, code: 'ambiguous_key' },
       { index: 3, code: 'not_found' },
-      { index: 4, code: 'not_found' },
+      { index: 4, code: 'missing_identity' },
     ]);
     expect(report.warnings).toEqual([]);
   });
@@ -219,6 +246,35 @@ describe('what a row does', () => {
     expect(report.outcomes).toEqual({ created: 1, updated: 0, removed: 0, unchanged: 1, refused: 0 });
   });
 
+  it('checks the robots directive and the canonical page, and leaves one stored in its own form unchanged (220)', async () => {
+    const gone = uuid(77);
+    const { dry } = world({
+      overrides: [stored(VALVES, 'pl-PL', { robots: 'NOINDEX, FOLLOW', canonical: `category:${LODZ}` })],
+      deps: { lookup: async (_type, ids) => new Set(ids.filter((id) => id === LODZ)) },
+    });
+    const outcome = async (cells: SeoMetaSheetRow['cells']) => (await dry([row({ cells })])).outcomes;
+    expect(await outcome({ robots: set('noindex, follow'), canonical: set(`category:${LODZ.toUpperCase()}`) })).toMatchObject({ unchanged: 1 });
+    expect(await outcome({ robots: set('index, nofollow') })).toMatchObject({ updated: 1 });
+    expect(await outcome({ robots: inherit })).toMatchObject({ updated: 1 });
+    expect(await outcome({ robots: inherit, canonical: inherit })).toMatchObject({ removed: 1 });
+    // A path is taken as written: which page it leads to is not asked here.
+    expect(await outcome({ canonical: set('/en/c/drills') })).toMatchObject({ updated: 1 });
+
+    const refusal = async (cells: SeoMetaSheetRow['cells']) => (await dry([row({ cells: { title: set('New'), ...cells } })])).fieldErrors.map(({ column, code }) => [column, code]);
+    expect(await refusal({ robots: set('noindex') })).toEqual([['robots', 'invalid_robots']]);
+    for (const [cell, code] of [
+      ['https://shop.test/c/drills', 'canonical_malformed'],
+      ['//evil.test', 'canonical_unsafe_path'],
+      ['/en/c/drills?page=2', 'canonical_has_query'],
+      ['/api/v1/x', 'canonical_protected_path'],
+      [`/${'a'.repeat(2_048)}`, 'canonical_too_long'],
+      [`category:${VALVES}`, 'canonical_target_self'],
+      [`category:${gone}`, 'canonical_target_missing'],
+    ] as const) {
+      expect(await refusal({ canonical: set(cell) }), cell.slice(0, 40)).toEqual([['canonical', code]]);
+    }
+  });
+
   it('warns once per column about texts longer than they are displayed', async () => {
     const report = await world().dry([
       row({ cells: { title: set('x'.repeat(61)), description: set('x'.repeat(160)) } }),
@@ -229,11 +285,18 @@ describe('what a row does', () => {
 });
 
 describe('the run', () => {
-  it('a dry run runs no Command, nor does a file that changes nothing', async () => {
-    const { service, calls } = world({ overrides: [stored(VALVES, 'pl-PL', { title: 'Zawory' })] });
+  it('a dry run runs no Command, nor does a file without an accepted row', async () => {
+    const { service, calls } = world();
     expect(await service.importOverrides([row({ key: 'łódź' })], { dryRun: true })).toMatchObject({ dryRun: true, importId: null });
-    expect(await service.importOverrides([row()], { dryRun: false })).toMatchObject({ dryRun: false, importId: null, outcomes: { unchanged: 1 } });
+    expect(await service.importOverrides([row({ key: 'none' })], { dryRun: false })).toMatchObject({ dryRun: false, importId: null, outcomes: { refused: 1 } });
     expect(calls.commands).toEqual([]);
+  });
+
+  it('a row found unchanged is still the Command’s to decide', async () => {
+    const { service } = world({ overrides: [stored(VALVES, 'pl-PL', { title: 'Zawory' })] });
+    expect((await service.importOverrides([row()], { dryRun: true })).outcomes).toMatchObject({ unchanged: 1 });
+    // The Command here answers that the override was gone by then.
+    expect((await service.importOverrides([row()], { dryRun: false })).outcomes).toMatchObject({ created: 1, unchanged: 0 });
   });
 
   it('refuses more rows than a file may hold, before it reads anything', async () => {

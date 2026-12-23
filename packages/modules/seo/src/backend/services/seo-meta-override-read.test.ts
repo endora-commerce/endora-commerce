@@ -49,6 +49,9 @@ const P1 = '00000000-0000-4000-8000-000000000001';
 const P2 = '00000000-0000-4000-8000-000000000002';
 const CH = '00000000-0000-4000-8000-0000000000c1';
 
+/** `listProductOverrides` asks no other module; `exportSheetRows` is `seo-meta-sheet-export.test.ts`'s. */
+const NO_OWNERS = { categories: { findByIds: async () => [] }, pages: { findByIds: async () => [] } };
+
 describe('seoMetaOverrideReadPort.listProductOverrides (216 T040)', () => {
   it('maps own values, empty overrides and a row holding nothing, in the keyset order', async () => {
     const rows = [
@@ -66,7 +69,7 @@ describe('seoMetaOverrideReadPort.listProductOverrides (216 T040)', () => {
       ],
       rows,
     );
-    const port = createSeoMetaOverrideReadPort(() => em);
+    const port = createSeoMetaOverrideReadPort(() => em, NO_OWNERS);
     const page = await port.listProductOverrides(null, 10);
     expect(page).toEqual({
       rows: [
@@ -93,7 +96,7 @@ describe('seoMetaOverrideReadPort.listProductOverrides (216 T040)', () => {
       ],
       rows,
     );
-    const port = createSeoMetaOverrideReadPort(() => em);
+    const port = createSeoMetaOverrideReadPort(() => em, NO_OWNERS);
     const first = await port.listProductOverrides(null, 1);
     expect(first.rows.map((r) => r.productId)).toEqual([P1]);
     expect(first.next).toEqual(expect.any(String));
@@ -111,7 +114,7 @@ describe('seoMetaOverrideReadPort.listProductOverrides (216 T040)', () => {
       { id: 'b', entity_id: P2, channel: '', locale: '' },
     ];
     const { em, statements } = stand([keys, keys.slice(1)], [row({ id: 'a', entityId: P1 }), row({ id: 'b', entityId: P2 })]);
-    const port = createSeoMetaOverrideReadPort(() => em);
+    const port = createSeoMetaOverrideReadPort(() => em, NO_OWNERS);
     const first = await port.listProductOverrides(null, 1);
     expect(first.next).toEqual(expect.any(String));
     await port.listProductOverrides(first.next, 1);
@@ -124,7 +127,7 @@ describe('seoMetaOverrideReadPort.listProductOverrides (216 T040)', () => {
 
   it('refuses a limit outside 1 – 1 000 and a cursor it did not write, before touching the database', async () => {
     const { em, statements } = stand([], []);
-    const port = createSeoMetaOverrideReadPort(() => em);
+    const port = createSeoMetaOverrideReadPort(() => em, NO_OWNERS);
     await expect(port.listProductOverrides(null, 0)).rejects.toThrow(/limit/);
     await expect(port.listProductOverrides(null, 1001)).rejects.toThrow(/limit/);
     await expect(port.listProductOverrides('not-a-cursor', 10)).rejects.toThrow(/cursor/);
