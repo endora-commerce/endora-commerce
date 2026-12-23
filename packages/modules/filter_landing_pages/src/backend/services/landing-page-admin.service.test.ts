@@ -36,6 +36,7 @@ function service(options: { paths?: Map<string, string> | null; filtered?: numbe
   const catalog: LandingCatalog = {
     attributes: async () => [],
     categories: async () => [],
+    allCategories: async () => [],
     reachablePaths: async () => (paths === null ? new Map() : new Map([[CATEGORY, paths]])),
     productIdsInSubtree: async () => {
       reads.subtree += 1;
@@ -48,6 +49,8 @@ function service(options: { paths?: Map<string, string> | null; filtered?: numbe
     },
   };
   const channels: LandingChannels = {
+    listAll: async () => [],
+    storefrontOrigin: async () => null,
     getById: async (id) => (id === CHANNEL ? channel : null),
     productsInChannel: async (_channelId, ids) => {
       reads.membership += 1;

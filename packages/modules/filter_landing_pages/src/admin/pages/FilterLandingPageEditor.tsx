@@ -6,7 +6,6 @@ import { readReturnTo, useAuth, useDerivedKey, useDetailResource, useUnsavedChan
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, DetailSkeleton, EditorSection, FormField, Input, PageHeader, Select, Switch, TabPanel } from '@endora-commerce/admin-kit/ui';
 import {
-  CategorySelect,
   ContentLanguageTabs,
   DetailHeaderActions,
   RowActionMenuItem,
@@ -17,8 +16,9 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { useAdminZone } from '@endora-commerce/admin-kit/zones';
 import { FilterRows } from '../components/FilterRows.js';
+import { LandingCategorySelect } from '../components/LandingCategorySelect.js';
 import { VersionPanel, type ContentSlot, type VersionContent } from '../components/VersionPanel.js';
-import { createLandingPage, deleteLandingPage, getChannel, getLandingPage, updateLandingPage, validateLandingPage } from '../lib/api.js';
+import { createLandingPage, deleteLandingPage, getLandingPage, updateLandingPage, validateLandingPage } from '../lib/api.js';
 import {
   EMPTY_DRAFT,
   checkRequest,
@@ -123,13 +123,6 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   const [refusedSave, setRefusedSave] = useState<{ readonly refusal: PlacedRefusal; readonly draft: LandingDraft } | null>(null);
   const [saveFailed, setSaveFailed] = useState<string | null>(null);
   const [refusedForm, setRefusedForm] = useState<{ readonly problems: readonly ClientProblem[]; readonly draft: LandingDraft } | null>(null);
-  const [channelLanguages, setChannelLanguages] = useState<{ channelId: string; languages: string[]; defaultLanguage: string } | null>(null);
-  const [languagesFailed, setLanguagesFailed] = useState<string | null>(null);
-  const [languagesRead, setLanguagesRead] = useState(0);
-  // The channel being chosen while its languages are read; only the last choice counts.
-  const channelChoice = useRef(0);
-  const [pendingChannel, setPendingChannel] = useState<string | null>(null);
-  const [channelChangeFailed, setChannelChangeFailed] = useState(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const formRef = useRef<HTMLDivElement>(null);
@@ -170,22 +163,9 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   const title = editing ? (canWrite ? t('pages.edit.title') : t('pages.view.title')) : t('pages.new.title');
   useBreadcrumbTrail([{ label: editing ? (stored?.code ?? title) : title }]);
 
-  // The channel's languages, in its order: what a version may be written in.
+  // The channel, with its languages in its order: what a version may be written in.
   const channel = references.channels.find((candidate) => candidate.id === draft.salesChannelId);
-  const channelCode = channel?.code ?? null;
-  useEffect(() => {
-    if (channelCode === null || draft.salesChannelId === '') return undefined;
-    let live = true;
-    const channelId = draft.salesChannelId;
-    setLanguagesFailed(null);
-    getChannel(channelCode)
-      .then((detail) => live && setChannelLanguages({ channelId, languages: detail.languages, defaultLanguage: detail.defaultLanguage }))
-      .catch(() => live && setLanguagesFailed(channelId));
-    return () => {
-      live = false;
-    };
-  }, [channelCode, draft.salesChannelId, languagesRead]);
-  const offered = channelLanguages !== null && channelLanguages.channelId === draft.salesChannelId ? channelLanguages : null;
+  const offered = channel ?? null;
 
   // A new page opens with a version in the channel's default language.
   useEffect(() => {
@@ -354,32 +334,8 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   // the editor asks before any other work is dropped (T038 S6).
   const changeChannel = async (salesChannelId: string): Promise<void> => {
     if (editing) return;
-    channelChoice.current += 1;
-    const choice = channelChoice.current;
-    setChannelChangeFailed(false);
-    if (salesChannelId === draftRef.current.salesChannelId) {
-      setPendingChannel(null);
-      return;
-    }
-    let languages: string[] = [];
-    const target = references.channels.find((candidate) => candidate.id === salesChannelId);
-    if (target !== undefined && draftRef.current.versions.length > 0) {
-      setPendingChannel(salesChannelId);
-      const read = await getChannel(target.code).then(
-        (detail) => detail.languages,
-        () => null,
-      );
-      // A later choice was made meanwhile: this answer is not the one to act on.
-      if (choice !== channelChoice.current) return;
-      setPendingChannel(null);
-      if (read === null) {
-        // Without its languages nobody can say what the change would drop, so nothing changes.
-        setChannelChangeFailed(true);
-        return;
-      }
-      languages = read;
-    }
-    // The draft as it is now, not as it was when the channel was chosen.
+    if (salesChannelId === draftRef.current.salesChannelId) return;
+    const languages = references.channels.find((candidate) => candidate.id === salesChannelId)?.languages ?? [];
     const { versions } = draftRef.current;
     const kept = new Set(offeredVersions(versions, languages).map((version) => version.languageCode));
     const lost = versions.filter((version) => !kept.has(version.languageCode) && versionHasContent(version, documents.current.get(version.languageCode)));
@@ -409,7 +365,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   };
 
   const save = async (): Promise<void> => {
-    if (!canWrite || saving || pendingChannel !== null) return;
+    if (!canWrite || saving) return;
     setRefusedSave(null);
     setSaveFailed(null);
     const found = clientProblems(draft);
@@ -533,8 +489,8 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     return shownCheck.answer.paths.find((entry) => entry.languageCode === languageCode)?.path ?? null;
   };
   const channelUnknown = draft.salesChannelId !== '' && channel === undefined && references.read.channels === 'ready';
-  const channelError = joinErrors(pageError('salesChannelId'), channelChangeFailed ? t('form.channelChange.failed') : undefined, !editing && references.read.channels === 'failed' ? t('form.channelsUnread') : undefined);
-  const languagesUnread = draft.salesChannelId !== '' && offered === null && (languagesFailed === draft.salesChannelId || references.read.channels === 'failed');
+  const channelError = joinErrors(pageError('salesChannelId'), !editing && references.read.channels === 'failed' ? t('form.channelsUnread') : undefined);
+  const languagesUnread = draft.salesChannelId !== '' && references.read.channels === 'failed';
   const saveMessage = saveRefusal !== null && saveRefusal.place === null ? refusalMessage(t, saveRefusal, names) : saveFailed;
   const canRemove = draft.versions.length > 1;
   const removeHintId = `${formId}-remove-hint`;
@@ -606,7 +562,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
               </FormField>
             ) : (
               <FormField label={t('form.field.channel')} required error={channelError} hint={t('form.hint.fixed')}>
-                <Select value={pendingChannel ?? draft.salesChannelId} disabled={disabled} aria-busy={pendingChannel !== null || undefined} onChange={(event) => void changeChannel(event.target.value)}>
+                <Select value={draft.salesChannelId} disabled={disabled} onChange={(event) => void changeChannel(event.target.value)}>
                   <option value="">{t('form.field.channel.placeholder')}</option>
                   {references.channels.map((option) => (
                     <option key={option.id} value={option.id}>
@@ -624,15 +580,16 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
             ) : (
               <FormField label={t('form.field.category')} required error={pageError('categoryId')} hint={t('form.hint.fixed')}>
                 {(control) => (
-                  <CategorySelect
+                  <LandingCategorySelect
+                    references={references}
                     id={control.id}
-                    value={draft.categoryId === '' ? null : draft.categoryId}
-                    onChange={(categoryId) => setDraft((d) => ({ ...d, categoryId: categoryId ?? '' }))}
-                    ariaLabel={t('form.field.category')}
-                    ariaDescribedBy={control['aria-describedby']}
-                    invalid={control['aria-invalid'] === true}
-                    ariaRequired
+                    value={draft.categoryId}
+                    onChange={(categoryId) => setDraft((d) => ({ ...d, categoryId }))}
+                    label={t('form.field.category')}
                     placeholder={t('form.field.category.placeholder')}
+                    describedBy={control['aria-describedby']}
+                    invalid={control['aria-invalid'] === true}
+                    required
                     disabled={disabled}
                   />
                 )}
@@ -706,12 +663,10 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
             {languagesUnread ? (
               <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="status">
                 <span>{t('version.languagesUnread')}</span>
-                {languagesFailed === null ? null : (
-                  <Button type="button" variant="outline" size="sm" onClick={() => setLanguagesRead((n) => n + 1)}>
-                    <RotateCw size={14} aria-hidden="true" />
-                    {tc('common.action.retry')}
-                  </Button>
-                )}
+                <Button type="button" variant="outline" size="sm" onClick={references.rereadChannels}>
+                  <RotateCw size={14} aria-hidden="true" />
+                  {tc('common.action.retry')}
+                </Button>
               </p>
             ) : null}
             {tabLanguages.length === 0 ? (
@@ -765,6 +720,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
                       isNew={storedVersion === null}
                       storedSlug={storedVersion?.slug ?? null}
                       storedPath={storedVersion !== null && storedVersion.servable ? storedVersion.path : null}
+                      storefrontOrigin={channel?.storefrontOrigin ?? null}
                       checkedPath={checkedPath(shownVersion.languageCode)}
                       checkStale={checkStale}
                       products={shownCheck?.answer.matchingProducts?.find((entry) => entry.languageCode === shownVersion.languageCode)}
@@ -802,7 +758,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
             desktop="sticky"
             dirty={dirty}
             primary={
-              <Button type="submit" form={formId} disabled={saving || pendingChannel !== null} aria-busy={saving || undefined}>
+              <Button type="submit" form={formId} disabled={saving} aria-busy={saving || undefined}>
                 {saving ? tc('common.state.saving') : t('form.save')}
               </Button>
             }

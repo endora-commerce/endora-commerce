@@ -55,10 +55,10 @@ export const manifest = defineModuleManifest({
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   permissions: [
-    // Advisory (D-175): the editor's category and attribute pickers read catalogue data, and the
-    // screens name a page's sales channel and offer its languages from the sales-channel reads.
-    { code: 'filter_landing_pages:read', label: 'View filter landing pages', requires: ['catalog:read', 'sales_channels:read'] },
-    { code: 'filter_landing_pages:write', label: 'Manage filter landing pages', requires: ['catalog:read', 'sales_channels:read'] },
+    // No `requires`: the screens read channels, categories and attributes through this module's own
+    // routes, so these two codes are enough to work with landing pages.
+    { code: 'filter_landing_pages:read', label: 'View filter landing pages' },
+    { code: 'filter_landing_pages:write', label: 'Manage filter landing pages' },
   ],
   // Constitution XVI: the list and a new page are reachable under the command palette.
   actions: [
