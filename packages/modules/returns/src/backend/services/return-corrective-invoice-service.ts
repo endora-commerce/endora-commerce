@@ -18,7 +18,7 @@ import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { approvedAmount, returnedLineDiscount } from '../domain/refund-math.js';
-import { withheldOnReturnLines } from '../domain/deduction-split.js';
+import { storedDeduction, withheldOnReturnLines } from '../domain/deduction-split.js';
 import { planPreInvoiceCorrections, type PlanAbsorbed, type PlanCase } from '../domain/pre-invoice-corrections.js';
 import {
   makeRecordCorrectiveInvoiceCommand,
@@ -285,17 +285,25 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       const rc = order.cases.get(refund.returnCaseId)!;
       if (refusedBefore.has(rc.id)) continue;
       const pending = isPending(rc, refund, invoice, mode);
-      const withheld = rc.kind === 'return' ? withheldOf(rc) : new Map<string, string>();
+      // Issue #2787 (PR 3) — what the settlement stored of a deduction beats
+      // the replay, which only a line settled before 0.117.0 needs: a fee.
+      let replayed: Map<string, string> | undefined;
+      const replay = (id: string) => (replayed ??= withheldOf(rc)).get(id) ?? '0.00';
       const lines = items
         .filter((it) => it.returnCaseId === rc.id)
-        .map((it) => ({
-          orderItemId: it.orderItemId,
-          productName: it.productName,
-          quantity: it.quantity,
-          approved: approvedAmount(it.approvedRefundAmount),
-          discount: rc.kind === 'return' ? returnedLineDiscount(it.defaultDiscountAmount) : '0.00',
-          withheld: withheld.get(it.id) ?? '0.00',
-        }));
+        .map((it) => {
+          const deduction = rc.kind === 'return' ? storedDeduction(it, () => replay(it.id)) : null;
+          return {
+            orderItemId: it.orderItemId,
+            productName: it.productName,
+            quantity: it.quantity,
+            approved: approvedAmount(it.approvedRefundAmount),
+            discount: rc.kind === 'return' ? returnedLineDiscount(it.defaultDiscountAmount) : '0.00',
+            withheld: deduction?.amount ?? '0.00',
+            ...(deduction ? { deductionKind: deduction.kind } : {}),
+            ...(rc.kind === 'return' && it.deductionReason ? { deductionReason: it.deductionReason } : {}),
+          };
+        });
       if (before(refund)) {
         planCases.push({
           id: rc.id,

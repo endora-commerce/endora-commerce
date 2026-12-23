@@ -10,12 +10,13 @@ import {
   findNumberPatternCollisions,
   patternSequenceDefect,
 } from './invoice-number-collisions.js';
-import { effectivePattern, type InvoiceKind } from './invoice-number-generator.js';
+import { effectivePattern, type NumberSeries } from './invoice-number-generator.js';
 
-const KIND_BY_SETTING_CODE: Record<string, InvoiceKind> = {
+const KIND_BY_SETTING_CODE: Record<string, NumberSeries> = {
   [INVOICES_SETTING_CODES.NUMBERING_INVOICE_PATTERN]: 'invoice',
   [INVOICES_SETTING_CODES.NUMBERING_PROFORMA_PATTERN]: 'proforma',
   [INVOICES_SETTING_CODES.NUMBERING_CORRECTION_PATTERN]: 'correction',
+  [INVOICES_SETTING_CODES.NUMBERING_DEBIT_NOTE_PATTERN]: 'debit_note',
 };
 
 /**

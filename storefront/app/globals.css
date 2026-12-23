@@ -91,6 +91,10 @@
   /* Brand / accent */
   --color-accent: var(--brand-700);
   --color-accent-hover: var(--brand-900);
+  /* Accent as text on `bg`, `surface` or `surface-alt` → text-accent-text. On `accent-soft`,
+     which stays light in dark mode, text is `text-accent`. */
+  --color-accent-text: var(--accent-text);
+  --color-accent-text-hover: var(--accent-text-hover);
   --color-accent-soft: var(--brand-50);
 
   /* Status (foreground + soft background) */
@@ -130,6 +134,11 @@
   --brand-600: #2563eb;
   --brand-700: #1d4ed8;
   --brand-900: #1e3a8a;
+
+  /* The accent as a text colour. A value of its own, because the accent that carries
+     white text is too dark to read on a dark surface (see `:root.is-dark`). */
+  --accent-text: var(--brand-700);
+  --accent-text-hover: var(--brand-900);
 
   /* Ink / neutrals */
   --ink-50:  #fafafa;
@@ -335,6 +344,8 @@
   --ink-700: #e5e7eb;
   --ink-800: #f4f4f5;
   --ink-900: #fafafa;
+  --accent-text: var(--brand-200);
+  --accent-text-hover: var(--brand-100);
 }
 
 /* Industria base reset — kept in @layer base so component (@apply) classes and
@@ -409,7 +420,9 @@
   .btn--primary { @apply border-accent bg-accent text-white; }
   .btn--primary:hover { @apply border-[color:var(--brand-600)] bg-[color:var(--brand-600)]; }
 
-  .btn--dark { @apply border-[color:var(--ink-900)] bg-[color:var(--ink-900)] text-white; }
+  /* `--ink-900` turns light in dark mode, so what sits on it is `text-surface`,
+     never `text-white` (issue #2907). */
+  .btn--dark { @apply border-[color:var(--ink-900)] bg-[color:var(--ink-900)] text-surface; }
   .btn--dark:hover { @apply border-[color:var(--ink-800)] bg-[color:var(--ink-800)]; }
 
   .btn--outline { @apply border-line-strong bg-transparent text-[color:var(--ink-900)]; }
@@ -533,7 +546,7 @@
   .industria-header { @apply sticky top-0 z-50 border-b border-line bg-surface; }
   .industria-header__inner { @apply grid h-[72px] grid-cols-[auto_1fr_auto] items-center gap-8; }
   .industria-header__brand { @apply inline-flex items-center gap-[10px] text-[18px] font-bold tracking-[-0.01em] text-fg; }
-  .industria-header__mark { @apply inline-grid h-[32px] w-[32px] place-items-center rounded-[6px] bg-[color:var(--ink-900)] font-mono text-[14px] font-semibold tracking-[-0.04em] text-white; }
+  .industria-header__mark { @apply inline-grid h-[32px] w-[32px] place-items-center rounded-[6px] bg-[color:var(--ink-900)] font-mono text-[14px] font-semibold tracking-[-0.04em] text-surface; }
   .industria-header__brand__name { @apply flex flex-col leading-none; }
   .industria-header__brand small { @apply mt-[3px] block text-[10px] font-medium uppercase tracking-[0.12em] text-muted; }
 
@@ -573,15 +586,15 @@
   .industria-nav { @apply sticky top-[72px] z-30 border-b border-line bg-surface; }
   .industria-nav__inner { @apply flex h-[48px] items-stretch gap-1; }
   .industria-nav__btn { @apply inline-flex h-full items-center gap-2 border-0 border-b-2 border-b-transparent bg-transparent px-[14px] text-[13px] font-medium text-fg-soft transition-[color,border-color] duration-100; }
-  .industria-nav__btn:hover { @apply text-accent; }
+  .industria-nav__btn:hover { @apply text-accent-text; }
   .industria-nav__btn[aria-current="page"],
-  .industria-nav__btn.is-active { @apply border-b-accent text-accent; }
+  .industria-nav__btn.is-active { @apply border-b-accent-text text-accent-text; }
   .industria-nav__sep { @apply mx-[6px] my-3 inline-block w-px bg-line; }
   .industria-nav__right { @apply ml-auto flex items-stretch gap-1; }
   .industria-nav__pill { @apply inline-flex items-center gap-[6px] rounded-full bg-ok-soft px-[10px] py-1 font-mono text-[11px] font-medium text-ok; }
   .industria-nav__pill__dot { @apply h-[6px] w-[6px] rounded-full bg-current; }
-  .industria-nav__btn--primary { @apply ml-1 h-[32px] self-center rounded-sm border-b-0 bg-[color:var(--ink-900)] px-[14px] text-white; }
-  .industria-nav__btn--primary:hover { @apply bg-[color:var(--ink-800)] text-white; }
+  .industria-nav__btn--primary { @apply ml-1 h-[32px] self-center rounded-sm border-b-0 bg-[color:var(--ink-900)] px-[14px] text-surface; }
+  .industria-nav__btn--primary:hover { @apply bg-[color:var(--ink-800)] text-surface; }
 }
 
 /* ------------------------------------------------------------------ */
@@ -599,13 +612,13 @@
   .industria-mega__list { @apply m-0 flex list-none flex-col gap-[2px] p-0; }
   .industria-mega__list a { @apply flex items-center justify-between rounded-[6px] px-[12px] py-[8px] text-[13px] text-fg-soft transition-[background] duration-100; }
   .industria-mega__list a:hover,
-  .industria-mega__list a[aria-current="true"] { @apply bg-surface-alt text-accent; }
+  .industria-mega__list a[aria-current="true"] { @apply bg-surface-alt text-accent-text; }
   .industria-mega__heading { @apply mx-[12px] mb-[10px] block text-[11px] font-semibold uppercase tracking-[0.12em] text-muted; }
   .industria-mega__cols { @apply grid grid-cols-3 gap-6; }
   .industria-mega__promo { @apply flex flex-col gap-[10px] rounded-md border border-line bg-surface-alt p-[18px]; }
   .industria-mega__promo h4 { @apply m-0 text-[14px]; }
   .industria-mega__promo p { @apply m-0 text-[12px] text-muted; }
-  .industria-mega__promo__cta { @apply inline-flex items-center gap-[6px] text-[12px] font-medium text-accent; }
+  .industria-mega__promo__cta { @apply inline-flex items-center gap-[6px] text-[12px] font-medium text-accent-text; }
   /* Feature 168 — a `dropdown` tab's narrow list, anchored under its tab. */
   .industria-dropdown { @apply absolute left-0 top-full z-40 hidden min-w-[240px] rounded-b-md border border-line bg-surface p-[8px] shadow-lg; }
   .industria-dropdown.is-open { @apply block; }
@@ -679,7 +692,6 @@
   .b2b-pricing-block__amount--sale { @apply text-[#b91c1c]; }
   .b2b-pricing-block__amount-alt { @apply font-mono text-[0.85em] font-normal text-muted; }
   .b2b-pricing-block__suffix { @apply font-mono text-[10px] uppercase tracking-[0.04em] text-subtle; }
-  .b2b-pricing-block__suffix--alt { @apply text-line-strong; }
 }
 
 /* .industria-stock* (inline dot variant, reused across card/PDP) → @apply (feature 041) */
@@ -767,7 +779,7 @@
   .industria-cmp-card__placeholder { @apply h-[60%] w-[60%]; }
   .industria-cmp-card__sku { @apply font-mono text-[11px] text-subtle; }
   .industria-cmp-card__name { @apply text-[13px] font-semibold text-fg no-underline; }
-  .industria-cmp-card__name:hover { @apply text-accent; }
+  .industria-cmp-card__name:hover { @apply text-accent-text; }
   .industria-cmp-card__price { @apply font-mono text-[13px] text-fg; }
   .industria-cmp-card__remove { @apply absolute right-0 top-0 grid h-[24px] w-[24px] cursor-pointer place-items-center rounded border border-line bg-surface text-subtle transition-[background-color,color,border-color] duration-100; }
   .industria-cmp-card__remove:hover { @apply border-[color:var(--bad-700)] bg-bad-soft text-bad; }
@@ -876,7 +888,7 @@
   }
   .b2b-auth__row { @apply grid grid-cols-2 gap-3 max-[480px]:grid-cols-1; }
   .b2b-auth__actions { @apply mt-2 flex gap-2; }
-  .b2b-auth__actions button { @apply rounded-sm border-0 bg-[color:var(--ink-900)] px-[16px] py-[10px] font-medium text-white; }
+  .b2b-auth__actions button { @apply rounded-sm border-0 bg-[color:var(--ink-900)] px-[16px] py-[10px] font-medium text-surface; }
   .b2b-auth__actions button:hover { @apply bg-[color:var(--ink-800)]; }
   /* Issue #193 — federated sign-in block. Rendered only when at least one
      provider can actually complete a sign-in, so the rule below never
@@ -1033,7 +1045,7 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
 .b2b-auth__field:has(select) label { top: 6px; transform: translateY(0) scale(0.82); }
 .b2b-auth__field:has(input:focus) label,
 .b2b-auth__field:has(textarea:focus) label,
-.b2b-auth__field:has(select:focus) label { color: var(--brand-700); }
+.b2b-auth__field:has(select:focus) label { color: var(--accent-text); }
 /* A checkbox or a radio inside a field is not a text box: it keeps its own size instead of the
    full-width bordered input above, and its label sits beside it in the line instead of floating
    over a box that is not there — the custom fields' yes/no and choice controls on registration
@@ -1137,7 +1149,7 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
 .b2b-stacked summary { cursor: pointer; list-style: none; }
 .b2b-stacked summary::-webkit-details-marker { display: none; }
 .b2b-stacked__add {
-  display: inline-flex; min-height: 44px; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--color-accent);
+  display: inline-flex; min-height: 44px; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--accent-text);
 }
 .b2b-stacked__add:hover { text-decoration: underline; }
 button.b2b-stacked__add { border: 0; background: transparent; padding: 0; cursor: pointer; font-family: inherit; }
@@ -1213,7 +1225,7 @@ button.b2b-stacked__add { border: 0; background: transparent; padding: 0; cursor
 /* .b2b-cta — shared dark CTA atom (used in 5 files) → @apply (feature 041) */
 @layer components{
   .b2b-cta {
-    @apply inline-flex items-center gap-2 rounded-md bg-[color:var(--ink-900)] px-[16px] py-[10px] text-[13px] font-medium text-white;
+    @apply inline-flex items-center gap-2 rounded-md bg-[color:var(--ink-900)] px-[16px] py-[10px] text-[13px] font-medium text-surface;
   }
   .b2b-cta:hover { @apply bg-[color:var(--ink-800)] no-underline; }
 }
@@ -1713,7 +1725,7 @@ select:focus-visible {
     @apply relative flex min-h-[52px] flex-col items-center justify-center gap-[3px]
       px-1 pt-[6px] pb-[4px] text-[10px] font-medium text-subtle;
   }
-  .m-tabbar__item.is-active { @apply text-accent; }
+  .m-tabbar__item.is-active { @apply text-accent-text; }
   .m-tabbar__badge {
     @apply absolute right-[calc(50%-22px)] top-[5px] inline-flex h-[16px] min-w-[16px]
       items-center justify-center rounded-full border-2 border-surface bg-accent px-[4px]
@@ -1791,16 +1803,17 @@ select:focus-visible {
   .mm__row__main b { display: block; font-size: 14px; font-weight: 500; color: var(--ink-900); }
   .mm__row__main span { display: block; font-size: 11px; color: var(--ink-400); font-family: var(--font-mono); }
   .mm__row__chev { display: inline-flex; color: var(--ink-300); }
-  .mm__row.feat { background: var(--ink-900); color: #fff; border-radius: 12px; margin: 14px 16px; border: 0; padding: 16px; }
-  .mm__row.feat:hover, .mm__row.feat:active { background: var(--ink-800); }
+  /* Fixed colours: the row is a dark card in both modes, and its texts are light. */
+  .mm__row.feat { background: #18181b; color: #fff; border-radius: 12px; margin: 14px 16px; border: 0; padding: 16px; }
+  .mm__row.feat:hover, .mm__row.feat:active { background: #27272a; }
   .mm__row.feat .mm__row__ic { background: rgba(255, 255, 255, 0.12); color: #fff; }
   .mm__row.feat .mm__row__main b { color: #fff; }
   .mm__row.feat .mm__row__main span { color: #9fb4f5; }
   .mm__promo { margin: 14px 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-alt); display: flex; flex-direction: column; gap: 9px; }
-  .mm__promo__head { display: inline-flex; align-items: center; gap: 8px; color: var(--brand-700); }
+  .mm__promo__head { display: inline-flex; align-items: center; gap: 8px; color: var(--accent-text); }
   .mm__promo b { font-size: 14px; color: var(--ink-900); }
   .mm__promo p { margin: 0; font-size: 12px; color: var(--ink-500); line-height: 1.5; }
-  .mm__promo__cta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--brand-700); }
+  .mm__promo__cta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--accent-text); }
   .mm__foot { padding: 14px 16px; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
   /* Issue #2144 — language + currency when the topbar is gone. Reuse
      `.industria-topbar__switcher` so list reset, aria-current and the

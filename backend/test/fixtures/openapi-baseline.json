@@ -3264,6 +3264,33 @@
         }
       }
     },
+    "/api/v1/admin/debit-notes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/debit-notes/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/debit-notes/{id}/pdf": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/delivery-methods": {
       "get": {
         "responses": {
@@ -8543,6 +8570,15 @@
       }
     },
     "/api/v1/admin/returns/{id}/corrective-invoice": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/debit-note": {
       "post": {
         "responses": {
           "200": {

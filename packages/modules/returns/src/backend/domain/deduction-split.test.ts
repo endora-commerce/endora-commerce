@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { returnLineCredit, withheldAmount, withheldOnReturnLines, type WithheldReplayInput } from './deduction-split.js';
+import {
+  allowedDeductionKinds,
+  returnLineCredit,
+  storedDeduction,
+  withheldAmount,
+  withheldOnReturnLines,
+  type WithheldReplayInput,
+} from './deduction-split.js';
 import type { RefundOrder } from './refund-math.js';
 
 /**
@@ -28,6 +35,60 @@ describe('returnLineCredit (#2787)', () => {
   it('names no fee when nothing was withheld', () => {
     expect(returnLineCredit({ approved: '100.00', deduction: { kind: 'fee', amount: '0.00' } })).toEqual({ creditAmount: '100.00' });
     expect(returnLineCredit({ approved: '100.00' })).toEqual({ creditAmount: '100.00' });
+  });
+});
+
+/**
+ * Issue #2787 (PR 3) — the operator declares what was withheld: a fee stays in
+ * the goods' value, with VAT, and the correction names it; damages are outside
+ * VAT, so the correction credits the goods in full and a debit note documents
+ * the amount.
+ */
+describe('returnLineCredit — fee or damages (#2787, PR 3)', () => {
+  it('credits approved + withheld + complaint money for damages, and names no fee', () => {
+    expect(returnLineCredit({ approved: '80.00', deduction: { kind: 'damages', amount: '20.00' }, complaintMoney: '0' })).toEqual({
+      creditAmount: '100.00',
+      damages: '20.00',
+    });
+    expect(returnLineCredit({ approved: '57.00', deduction: { kind: 'damages', amount: '20.00' }, complaintMoney: '23.00' })).toEqual({
+      creditAmount: '100.00',
+      damages: '20.00',
+    });
+  });
+
+  it('leaves a fee as it was: credited at what was approved, and named', () => {
+    expect(returnLineCredit({ approved: '80.00', deduction: { kind: 'fee', amount: '20.00' } })).toEqual({ creditAmount: '80.00', fee: '20.00' });
+  });
+
+  it('names neither when nothing was withheld', () => {
+    expect(returnLineCredit({ approved: '100.00', deduction: { kind: 'damages', amount: '0.00' } })).toEqual({ creditAmount: '100.00' });
+  });
+});
+
+describe('storedDeduction — a legacy line is a fee (#2787, PR 3, D-3)', () => {
+  it('reads the kind and the amount the settlement stored', () => {
+    expect(storedDeduction({ deductionKind: 'damages', deductionAmount: '20.00' }, () => '99.00')).toEqual({ kind: 'damages', amount: '20.00' });
+    expect(storedDeduction({ deductionKind: 'fee', deductionAmount: '5.00' }, () => '99.00')).toEqual({ kind: 'fee', amount: '5.00' });
+  });
+
+  it('replays the amount of a line settled before 0.117.0, and calls it a fee', () => {
+    expect(storedDeduction({ deductionKind: null, deductionAmount: null }, () => '7.04')).toEqual({ kind: 'fee', amount: '7.04' });
+    expect(storedDeduction({}, () => '0.00')).toEqual({ kind: 'fee', amount: '0.00' });
+  });
+});
+
+/**
+ * Accountant's ruling of 2026-12-21 — anything withheld after a refused parcel
+ * is damages or a penalty for not taking delivery (art. 535 KC), never a
+ * taxable service: a refused parcel allows damages only.
+ */
+describe('allowedDeductionKinds (#2787, PR 3)', () => {
+  it('allows a fee or damages on a delivered parcel', () => {
+    expect(allowedDeductionKinds({ deliveryRefused: false })).toEqual(['fee', 'damages']);
+  });
+
+  it('allows damages only on a refused parcel', () => {
+    expect(allowedDeductionKinds({ deliveryRefused: true })).toEqual(['damages']);
   });
 });
 

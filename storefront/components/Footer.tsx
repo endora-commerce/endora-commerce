@@ -88,7 +88,7 @@ export function Footer(props: {
         <div className="grid grid-cols-[2fr_repeat(4,1fr)] gap-8 border-b border-white/8 pb-9 max-[920px]:grid-cols-2">
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="industria-header__mark bg-white text-[var(--ink-900)]">{REFERENCE_BRAND_MARK}</span>
+              <span className="industria-header__mark bg-white text-[#18181b]">{REFERENCE_BRAND_MARK}</span>
               <strong className="text-[16px] text-white">{REFERENCE_BRAND_NAME}</strong>
             </div>
             <p className="mt-[14px] max-w-[280px] leading-[1.5] text-[#a1a1aa]">
