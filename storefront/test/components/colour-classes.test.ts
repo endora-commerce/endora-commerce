@@ -8,6 +8,9 @@ import { describe, expect, it } from 'vitest';
  * - `text-[--ink-400]` is Tailwind 3's shorthand. Tailwind 4 writes it out as `color: --ink-400`,
  *   which is no colour, and the browser drops it.
  * - white text on `--ink-900`, which is near-black in light mode and near-white in dark mode.
+ *
+ * Issue #2914 — `text-accent` is for the soft accent background, which stays light in dark mode.
+ * On a page surface the accent as text is `text-accent-text`.
  */
 const ROOT = resolve(__dirname, '../..');
 const FILES = globSync(['app/**/*.{ts,tsx,css}', 'components/**/*.{ts,tsx,css}', 'lib/**/*.{ts,tsx}'], { cwd: ROOT });
@@ -19,6 +22,14 @@ const FLIPPING = /(?<![\w:-])bg-(?:\[(?:color:)?var\(--ink-[789]00\)\]|fg(?:-sof
 /** One class list, or one `@apply`, at a time. */
 const whiteOnFlipping = (source: string): string[] =>
   source.split(/["'`;\n]/).filter((classes) => WHITE.test(classes) && FLIPPING.test(classes));
+
+const SOFT_ACCENT = /(?<![\w-])bg-(?:accent-soft|\[(?:color:)?var\(--brand-(?:50|100)\)\])(?![\w/-])/;
+/** `.b2b-account__link` names its own dark colour (issue #1178). */
+const accentOnSurface = (source: string): string[] =>
+  source
+    .split(/["'`;\n]/)
+    .filter((classes) => /(?<![\w-])text-accent(?:-hover)?(?![\w-])/.test(classes))
+    .filter((classes) => !SOFT_ACCENT.test(classes) && !classes.includes('dark:text-') && classes.includes(' '));
 
 const found = (find: (source: string) => string[]): string[] =>
   FILES.flatMap((file) => find(readFileSync(resolve(ROOT, file), 'utf8')).map((hit) => `${file}: ${hit.trim()}`));
@@ -34,6 +45,18 @@ describe('storefront colour classes give the colour they name (#2907)', () => {
 
   it('puts no white text on a background that turns light in dark mode: use `text-surface`', () => {
     expect(found(whiteOnFlipping)).toEqual([]);
+  });
+
+  it('puts `text-accent` on the soft accent background only: elsewhere use `text-accent-text`', () => {
+    expect(found(accentOnSurface)).toEqual([]);
+  });
+
+  it.each(['font-medium text-accent', 'text-fg hover:text-accent', 'bg-surface text-accent'])('would refuse `%s`', (names) => {
+    expect(accentOnSurface(`<a className="${names}">`)).toHaveLength(1);
+  });
+
+  it.each(['bg-accent-soft text-accent', 'font-medium text-accent-text'])('leaves `%s` alone', (names) => {
+    expect(accentOnSurface(`<a className="${names}">`)).toEqual([]);
   });
 
   it.each(['text-[--ink-400]', 'hover:bg-[--surface-alt]', 'border-[--line]'])('would refuse `%s`', (name) => {

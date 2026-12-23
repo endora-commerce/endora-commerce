@@ -642,8 +642,11 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   which `orders` assigns from the payment method's classification — trade credit, invoice terms);
   an order awaiting payment or whose payment failed does not count (ruling S2), (e) is not refunded
   in full, and (f) of whose lines for that product at least one unit was not returned through a
-  settled return (owner ruling OQ-4). A complaint settled with money while the goods are kept, and a
-  partial return, do not disqualify (ruling OQ-7). Evaluated when the author writes or edits, stored
+  settled return (owner ruling OQ-4). A complaint settled with money, in part or in full, and a
+  partial return, do not disqualify (ruling OQ-7). The answer MUST NOT depend on how the money went
+  back: a gateway that reports the whole payment refunded marks the order refunded, a bank transfer
+  does not, so an order refunded in full still counts for a line with complaint money of which at
+  least one unit was not returned. Evaluated when the author writes or edits, stored
   with the order that qualified, and never set from the request.
 - **FR-013**: Under `verified_buyers`, a submission without a qualifying order MUST be refused with
   `PRODUCT_REVIEW_PURCHASE_REQUIRED`.
@@ -664,18 +667,27 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-019**: A stored verification MUST be re-evaluated, in both directions, when something happens
   to an order that can decide it: its payment status changes (paid grants; failed revokes), it is
   cancelled (which is also how an unpaid order that expires ends), refunded in full, or has a return
-  settled. Paid grants by re-checking the unverified storefront reviews of that order's organisation
+  settled. A settled case also restores a marker it had removed, because a gateway can report the refund
+  before the complaint it belongs to is recorded — only for the stored order that had earned the
+  marker, never by looking for another; the order therefore stays recorded, unshown, on a review whose
+  marker was removed. Paid grants by re-checking the unverified storefront reviews of that order's organisation
   for the order's products written after it was placed; the others revoke by re-checking the reviews
   it verifies. The daily maintenance run additionally re-checks order-verified reviews whose last
   check could not read returns or is older than 30 days, and unverified storefront reviews written in
   the last 90 days (orders stuck awaiting payment and then paid or cancelled while an event was
-  missed). Re-evaluation resolves the author's **current** customer context — the account and the
-  organisation it belongs to now — and asks the order read inside it, with today's order-visibility
-  rule; an account or membership that no longer resolves does not confirm the purchase. So an author
-  who moved from organisation A to B can lose the marker on a review written under A (the review
-  stays, attributed to A), and an author who lost the role to see organisation orders keeps only
-  their own orders (research R-5a; *coordinator ruling of 2026-12-22*, superseding review S14's
-  "stored attribution" rule). It changes only the verification marker and the summary's verified
+  missed). Re-evaluation reads the author's account as it is now: a missing, deleted, blocked or
+  anonymised account does not confirm the purchase. It then asks for a qualifying order in the
+  organisation the account belongs to **now**, under today's order-visibility rule; only that grants
+  a marker or moves it to another order. When it finds none and the stored verifying order belongs to
+  **another** organisation, that one order is asked: the marker stays while the order itself still
+  meets (c) – (f), and is removed otherwise. So a customer who moved to another organisation keeps the
+  marker while the verifying order is still good. Losing access removes a marker that rests on an
+  order of the author's own organisation; a marker that rests on another organisation's order — a
+  subsidiary's, or a former organisation's — follows that order alone, and no other order of that
+  organisation is looked for when it stops qualifying; the author's next edit does (research R-5a;
+  *coordinator ruling of 2026-12-22*, superseding review S14 and the "current context" ruling). When
+  returns cannot be asked, nothing is granted, and a marker is removed only for what the order alone
+  shows: cancelled, or not paid. It changes only the verification marker and the summary's verified
   counts, never the moderation status. A change is one audited system write.
 
 #### Moderation
@@ -1068,7 +1080,9 @@ No photos, helpful votes, Q&A, rating sort or Google Merchant ratings feed in v1
 
 A complaint settled with money where the buyer keeps the goods (`returns`'
 `listPriceReductions`) does **not** remove the verified-purchase badge; only a full return or a full
-refund of that product's lines does (FR-012 (d), (e)). A buyer compensated for a defect bought and
+refund of that product's lines does (FR-012 (d), (e)). *Clarified on 2026-12-22:* complaint money keeps the badge
+whether it covers part of the price or all of it, and whether it went back by bank transfer or through a
+gateway; "a full refund" above is one made without a complaint. A buyer compensated for a defect bought and
 used the product, which is what the Directive's verification is about, and treating them as
 unverified would systematically strip the badge from critical reviews. The default verification
 statement says this in English and Polish, so the shop's published description matches what the
