@@ -77,8 +77,11 @@ off". Unknown channel ⇒ `404`.
 `generation_requested_at` request if it is not set and wakes the worker (`research.md` R-3) — no job
 with a fixed id. A second call while one is queued changes nothing and returns the same state; a call
 while a build is **running** leaves a request that the next pass honours after it (FR-047). With no
-queue in the composition the build runs inline and answers `200` with `state: 'built'` (tests).
-Unknown channel ⇒ `404`.
+queue in the composition the build runs inline and answers `200` with the state it ended in — `built`,
+or `failed` with the row's failure (tests). A channel that lists no sitemap (`advertised` is not `yes`)
+is refused with `409 SITEMAP_NOT_ADVERTISED`, `details: { advertised }`, and nothing is asked for: its
+pass would build nothing and leave the served generation, so the call would report the old one as new
+(declared in the manifest `errorCodes`, sentences in `i18n/{en,pl}.json`). Unknown channel ⇒ `404`.
 
 ## 4. `GET /api/v1/admin/seo/sitemap/:channelCode/status` (existing, extended as §1's row)
 

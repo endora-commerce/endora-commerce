@@ -63,6 +63,14 @@ interface AdminStateRow {
   readonly match_at: Date | string | null;
 }
 
+/** A rebuild asked of a channel that lists no sitemap; `advertised` says why. */
+export class SitemapNotAdvertisedError extends Error {
+  constructor(readonly advertised: string) {
+    super(`The sales channel lists no sitemap (${advertised}).`);
+    this.name = 'SitemapNotAdvertisedError';
+  }
+}
+
 const HOST_CHECK_WRITE_EVERY_MS = 60_000;
 const HOST_CHECK_WINDOW_MS = 24 * 60 * 60_000;
 const HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?)*\.?|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?$/;
@@ -158,9 +166,13 @@ export class SitemapServeService {
     return this.statusOf(context, await Promise.all(active.map((channel) => this.deps.channels.describe(channel))));
   }
 
-  /** Ask for a new generation; without a queue it is built before the answer. Derived data, so no Command. */
+  /**
+   * Ask for a new generation; without a queue it is built before the answer. Derived data, so no Command.
+   * A channel that lists no sitemap is refused: its pass builds nothing and would report the old one.
+   */
   async rebuild(channelCode: string): Promise<SitemapChannelStatus> {
     const context = await this.deps.channels.describeByCode(channelCode);
+    if (context.advertised !== 'yes') throw new SitemapNotAdvertisedError(context.advertised);
     await this.deps.work.requestGeneration(context.channel.id);
     if (!this.deps.work.queued) await this.deps.work.ensureFresh(context);
     return this.status(channelCode);

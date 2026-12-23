@@ -245,6 +245,28 @@ describe('the sitemap admin API (217)', () => {
     expect((await status(code)).state).toBe('built');
   });
 
+  it('refuses a rebuild of a channel that lists no sitemap, and asks for nothing', async () => {
+    const refused = async (code: string, advertised: string): Promise<void> => {
+      const res = await admin('POST', `/${code}/regenerate`);
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { error: { code: string; details?: unknown } }).error).toMatchObject({
+        code: 'SITEMAP_NOT_ADVERTISED',
+        details: { advertised },
+      });
+    };
+    const closed = await newChannel();
+    await sql(`update sales_channels set anonymous_access = false where id = ?`, [closed.id]);
+    await h.salesChannels.cache.invalidateAll();
+    await refused(closed.code, 'closed');
+    await withQueue(() => refused(closed.code, 'closed'));
+    expect(await stateOf(closed.id)).toBeUndefined();
+
+    vi.stubEnv('STOREFRONT_BASE_URL', '');
+    const unset = await newChannel();
+    await refused(unset.code, 'origin_unconfigured');
+    expect(await stateOf(unset.id)).toBeUndefined();
+  });
+
   it('previews the index or one file, and says when there is nothing built yet', async () => {
     expect((await admin('POST', `/${RETAIL}/regenerate`)).statusCode).toBe(200);
     const [file] = await files(RETAIL);

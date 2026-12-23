@@ -145,6 +145,7 @@
   "sitemap.type.blog": "Blog",
   "errors.SEO_CRAWLER_TEXT_TOO_LARGE": "Rozmiar tekstu to {actualBytes} B. Można zapisać najwyżej {maxBytes} B (64 KiB).",
   "errors.SITEMAP_NOT_BUILT": "Mapa witryny nie została jeszcze wygenerowana. Zlecono jej wygenerowanie; spróbuj ponownie za kilka minut.",
+  "errors.SITEMAP_NOT_ADVERTISED": "Ten kanał sprzedaży nie udostępnia mapy witryny, więc nie ma czego generować: jest zamknięty dla odwiedzających, wyszukiwarki mają go nie indeksować albo nie ustawiono adresu jego sklepu.",
   "metaScope.language": "Język",
   "metaScope.effectiveHeading": "Obowiązujące wartości",
   "metaScope.column.field": "Pole",
