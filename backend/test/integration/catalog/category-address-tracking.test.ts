@@ -22,6 +22,8 @@ describe('catalog category address tracking (213 T084, T041b)', () => {
   const tag = randomUUID().slice(0, 8);
   const channelX = randomUUID();
   const channelY = randomUUID();
+  /** Inactive: the reconcile never reads it, so the source answers nothing there. */
+  const channelZ = randomUUID();
   const ids = { root: randomUUID(), child: randomUUID(), grandchild: randomUUID(), off: randomUUID(), underOff: randomUUID(), keyed: randomUUID(), member: randomUUID() };
   const slug = (name: string) => `uct-${name}-${tag}`;
   const path = (name: string) => `/c/${slug(name)}`;
@@ -36,14 +38,15 @@ describe('catalog category address tracking (213 T084, T041b)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    for (const [id, languages] of [
-      [channelX, '["en-US","pl-PL"]'],
-      [channelY, '["en-US"]'],
+    for (const [id, languages, active] of [
+      [channelX, '["en-US","pl-PL"]', true],
+      [channelY, '["en-US"]', true],
+      [channelZ, '["en-US"]', false],
     ] as const) {
       await sql(
         `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency, active, created_at, updated_at)
-         values (?, ?, '{"en-US":"213 category tracking"}'::jsonb, 'en-US', ?::jsonb, '["PLN"]'::jsonb, 'PLN', true, now(), now())`,
-        [id, `uct-${id.slice(0, 8)}`, languages],
+         values (?, ?, '{"en-US":"213 category tracking"}'::jsonb, 'en-US', ?::jsonb, '["PLN"]'::jsonb, 'PLN', ?, now(), now())`,
+        [id, `uct-${id.slice(0, 8)}`, languages, active],
       );
     }
     const category = async (id: string, name: string, extra: { parent?: string; active?: boolean } = {}) => {
@@ -79,7 +82,7 @@ describe('catalog category address tracking (213 T084, T041b)', () => {
       await sql(`delete from category_url_keys where category_id in (${list})`, all);
       await sql(`update categories set parent_category_id = null where id in (${list})`, all);
       await sql(`delete from categories where id in (${list})`, all);
-      await sql(`delete from sales_channels where id in (?, ?)`, [channelX, channelY]);
+      await sql(`delete from sales_channels where id in (?, ?, ?)`, [channelX, channelY, channelZ]);
       await teardownBackendServer(h);
     }
   });
@@ -107,6 +110,12 @@ describe('catalog category address tracking (213 T084, T041b)', () => {
       ].sort(),
     );
     expect(await source.addressesOf!([], { includeDependents: true })).toEqual([]);
+  });
+
+  it('answers no address on an inactive channel', async () => {
+    const answer = await source.addressesOf!([ids.root, ids.keyed], { includeDependents: true });
+    expect(answer.filter((a) => a.salesChannelId === channelZ)).toEqual([]);
+    expect(ours(answer)).toContain(row('Y', 'en-US', ids.child, 'child'));
   });
 
   it('adds the live descendants with includeDependents, and none of an unreachable subtree', async () => {

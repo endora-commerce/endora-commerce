@@ -19,7 +19,13 @@ import {
 } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { SYSTEM_PRODUCT_SCOPE, type CatalogAdminProductVisibility } from './admin-product-visibility.js';
-import { categoryStorefrontPaths, classifyCategoryPaths, listCategoryStorefrontPaths, type CategoryPathsChannel } from './category-storefront-paths.js';
+import {
+  classifyCategoryPaths,
+  listCategoryStorefrontPaths,
+  reachableCategories,
+  storefrontPathsOfReachable,
+  type CategoryPathsChannel,
+} from './category-storefront-paths.js';
 import type { ProductAvailabilityService } from './product-availability.service.js';
 import { inIdChunks, uuidArrayLiteral } from './sql-id-arrays.js';
 import { loadEffectiveKeys } from './url-key-resolution.service.js';
@@ -282,7 +288,8 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
  *   Global — and never `former`: categories keep no former keys, and `formerAddresses` is empty.
  * - Spec 214 chose spec 213's observed rules over reserved former keys (214 research R-5), so the
  *   source tracks moves (`tracksMoves: true`, 214 §7.6): `addressesOf` and `listAddresses` answer one
- *   `TrackedAddress` per (category, channel, language).
+ *   `TrackedAddress` per (category, channel, language). `addressesOf` reads the **active** channels
+ *   only, as the reconcile does, and walks the category tree once for all of them.
  * - `changeEvents`: a Global key change emits `category.updated.v1` and
  *   `category.url_keys.updated.v1`, a Channel or Channel × language key change only the second, and
  *   an activation or parent change the first (214 §5); creation and deletion complete the set. Every
@@ -292,8 +299,9 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
  *   category, with `catalog:read`. `visibleToAdmin`, `resolveKeys` and `labels` apply that rule;
  *   `labels` answers the category's name in the language asked for (`pickLocalized`), else its slug.
  * - `resolveKeys` takes the URL redirects file's category keys (`contracts/csv-format.md`): a slug
- *   path (`tools/drills`) or a bare Global key (`drills`, unique among live categories since 214); a
- *   key without `/` is tried as a Global key first, then as a one-segment slug path.
+ *   path (`tools/drills`) or a bare Global key (`drills`, unique among live categories since 214). A
+ *   key without `/` is looked up as a Global key only: a one-segment slug path is a root's slug, which
+ *   that lookup already covers.
  *
  * Addresses are **logical** paths (`/c/<key>`); `url_redirects` adds the language prefix.
  */
@@ -323,8 +331,12 @@ export interface CategoryAddressSourceDeps {
   readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
 }
 
+/** Category id → language → path. */
+type CategoryPaths = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
 /** Category id → language → path, flattened into tracked addresses in the map's order, each category's languages sorted. */
-function trackedCategories(channelId: string, addresses: ReadonlyMap<string, ReadonlyMap<string, string>>): TrackedAddress[] {
+function trackedCategories(channelId: string, addresses: CategoryPaths | undefined): TrackedAddress[] {
+  if (addresses === undefined) return [];
   const out: TrackedAddress[] = [];
   for (const [categoryId, paths] of addresses) {
     for (const languageCode of [...paths.keys()].sort()) {
@@ -341,21 +353,35 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
   };
 
   /**
-   * The one read of category addresses on a channel: per category, its path per language, for the
-   * named ids or for the next page of the channel's categories by id. Every method that answers an
-   * address goes through here, so a rule that narrows which categories a channel shows (issue #2680:
-   * a channel with category assignments shows only assigned categories whose parents are assigned)
-   * is applied to the (category, channel) pairs in this one place, with `classifyPaths` beside it.
+   * The one read of category addresses: per channel, per category, its path per language — for the
+   * named ids on the channels given, or for the next page of one channel's categories by id. Every
+   * method that answers an address goes through here, so a rule that narrows which categories a
+   * channel shows (issue #2680: a channel with category assignments shows only assigned categories
+   * whose parents are assigned) is applied to the (category, channel) pairs in this one place, with
+   * `classifyPaths` beside it. Reachability is the tree's rule and the same on every channel, so the
+   * named ids' walk runs once, whatever the number of channels; each channel then reads its keys.
    */
   const addressesOn = async (
     em: EntityManager,
-    channel: CategoryPathsChannel,
-    scope: { readonly ids: readonly string[] } | { readonly cursor: string | null; readonly limit: number },
-  ): Promise<{ readonly paths: ReadonlyMap<string, ReadonlyMap<string, string>>; readonly next: string | null }> => {
-    if ('ids' in scope) return { paths: await categoryStorefrontPaths(em, scope.ids, channel), next: null };
-    const page = await listCategoryStorefrontPaths(em, channel, scope.cursor, scope.limit);
-    return { paths: new Map(page.items.map((item) => [item.categoryId, item.paths])), next: page.next };
+    scope:
+      | { readonly channels: readonly CategoryPathsChannel[]; readonly ids: readonly string[] }
+      | { readonly channel: CategoryPathsChannel; readonly cursor: string | null; readonly limit: number },
+  ): Promise<{ readonly byChannel: ReadonlyMap<string, CategoryPaths>; readonly next: string | null }> => {
+    const byChannel = new Map<string, CategoryPaths>();
+    if ('ids' in scope) {
+      if (scope.channels.length === 0 || scope.ids.length === 0) return { byChannel, next: null };
+      const reachable = await reachableCategories(em, scope.ids);
+      for (const channel of scope.channels) byChannel.set(channel.id, await storefrontPathsOfReachable(em, reachable, channel));
+      return { byChannel, next: null };
+    }
+    const page = await listCategoryStorefrontPaths(em, scope.channel, scope.cursor, scope.limit);
+    byChannel.set(scope.channel.id, new Map(page.items.map((item) => [item.categoryId, item.paths])));
+    return { byChannel, next: page.next };
   };
+
+  /** The named categories' paths on one channel. */
+  const pathsOn = async (channel: CategoryPathsChannel, ids: readonly string[]): Promise<CategoryPaths> =>
+    (await addressesOn(deps.emFactory(), { channels: [channel], ids })).byChannel.get(channel.id) ?? new Map();
 
   /** Whether the administrator may read the catalogue; the system caller may. */
   const mayRead = async (viewer: AdminViewerContext): Promise<boolean> =>
@@ -402,15 +428,14 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
       const out = new Map<string, CompiledEntityAddresses>();
       const channel = await pathsChannel(channelId);
       if (channel === null || ids.length === 0) return out;
-      const { paths } = await addressesOn(deps.emFactory(), channel, { ids });
-      for (const [id, own] of paths) out.set(id, { visibility: 'public', paths: own });
+      for (const [id, own] of await pathsOn(channel, ids)) out.set(id, { visibility: 'public', paths: own });
       return out;
     },
 
     async visibleAddress(request, id, languageCode) {
       const channel = await pathsChannel(request.salesChannelId);
       if (channel === null) return null;
-      const own = (await addressesOn(deps.emFactory(), channel, { ids: [id] })).paths.get(id);
+      const own = (await pathsOn(channel, [id])).get(id);
       if (own === undefined) return null;
       for (const [language, path] of own) if (sameLanguage(language, languageCode)) return path;
       return null;
@@ -434,7 +459,9 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
       const wanted = [...new Set(keys)].filter((key) => segmentsOf(key).length > 0);
       if (wanted.length === 0) return out;
       const em = deps.emFactory();
-      // A key without `/`: a Global key first (unique among live categories since 214).
+      // A key without `/`: a Global key (unique among live categories since 214). A one-segment slug
+      // path names a root whose slug is that key, which this lookup finds too, so the slug-path read
+      // below would add nothing for it.
       const bare = wanted.filter((key) => !key.includes('/'));
       if (bare.length > 0) {
         const rows = await em.execute<Array<{ id: string; slug: string }>>(
@@ -444,7 +471,7 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
         for (const row of rows) out.set(row.slug, row.id);
       }
       // A slug path: the live category whose ancestry, root first, spells it.
-      const paths = wanted.filter((key) => !out.has(key));
+      const paths = wanted.filter((key) => key.includes('/'));
       if (paths.length === 0) return out;
       const lastSegments = [...new Set(paths.map((key) => segmentsOf(key).at(-1)!))];
       const rows = await em.execute<Array<{ id: string; path: string }>>(
@@ -499,12 +526,10 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
       if (ids.length === 0) return [];
       const em = deps.emFactory();
       const wanted = await withDescendants(em, ids, options.includeDependents);
-      const out: TrackedAddress[] = [];
-      // Every channel: the reconcile keeps the active ones.
-      for (const channel of await deps.channels.listAll()) {
-        out.push(...trackedCategories(channel.id, (await addressesOn(em, toScopeChannel(channel), { ids: wanted })).paths));
-      }
-      return out;
+      // The active channels only: the reconcile reads no other (and would drop their addresses).
+      const channels = (await deps.channels.listAll()).filter((channel) => channel.active).map((channel) => toScopeChannel(channel));
+      const { byChannel } = await addressesOn(em, { channels, ids: wanted });
+      return channels.flatMap((channel) => trackedCategories(channel.id, byChannel.get(channel.id)));
     },
 
     async listAddresses(channelId, cursor, limit) {
@@ -513,8 +538,8 @@ export function createCategoryAddressSource(deps: CategoryAddressSourceDeps): Ur
       // Whole categories, in id order: a category's languages never split across two answers, and
       // at least one category per answer, so a limit below the channel's language count moves on.
       const categories = Math.max(1, Math.floor(limit / Math.max(1, channel.languages.length)));
-      const page = await addressesOn(deps.emFactory(), channel, { cursor, limit: categories });
-      return { items: trackedCategories(channel.id, page.paths), next: page.next };
+      const page = await addressesOn(deps.emFactory(), { channel, cursor, limit: categories });
+      return { items: trackedCategories(channel.id, page.byChannel.get(channel.id)), next: page.next };
     },
   };
 }
