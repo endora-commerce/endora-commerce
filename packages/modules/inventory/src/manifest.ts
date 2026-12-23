@@ -361,6 +361,20 @@ export const manifest = defineModuleManifest({
       ],
     },
     {
+      code: 'low_stock_digest',
+      name: 'Low stock after a stock synchronisation',
+      group: 'inventory',
+      variables: [
+        { key: 'digest.productCount', label: 'Number of products', sampleValue: '2' },
+        {
+          key: 'digest.productList',
+          label: 'The products, one per line: name (SKU): on-hand / threshold',
+          sampleValue: 'Widget (WID-001): 0 / 5\nGadget (GAD-002): 3 / 10',
+        },
+        { key: 'digest.moreCount', label: 'Products left out of the list (empty when none)', sampleValue: '12' },
+      ],
+    },
+    {
       code: 'availability_back_in_stock',
       name: 'Back in stock notification',
       group: 'inventory',

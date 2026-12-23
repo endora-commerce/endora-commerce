@@ -215,7 +215,7 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T035)', () => {
   /** The port, called under the customer's own tenant context (roll-up: their subtree). */
   async function purchasesOf(
     key: keyof typeof accounts,
-    options: { limit?: number; placedAtOrBefore?: Date; includeRefunded?: boolean } = {},
+    options: { limit?: number; placedAtOrBefore?: Date; includeRefunded?: boolean; orderId?: string } = {},
   ): Promise<Awaited<ReturnType<OrderReadPort['listPurchasesOfProductForCustomer']>>> {
     const organizationId = key.startsWith('head') ? ids.head : key.startsWith('branch') ? ids.branch : key.startsWith('other') ? ids.other : ids.org;
     const rollup = key === 'headViewer' || key === 'headPlain';
@@ -230,11 +230,12 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T035)', () => {
         placedAtOrBefore: options.placedAtOrBefore ?? CUT_OFF,
         limit: options.limit ?? 20,
         ...(options.includeRefunded ? { includeRefunded: true } : {}),
+        ...(options.orderId ? { orderId: options.orderId } : {}),
       }),
     );
   }
 
-  const keysOf = async (key: keyof typeof accounts, options?: { limit?: number; placedAtOrBefore?: Date }) => {
+  const keysOf = async (key: keyof typeof accounts, options?: { limit?: number; placedAtOrBefore?: Date; orderId?: string }) => {
     const byId = new Map(Object.entries(orders).map(([k, id]) => [id, k]));
     return (await purchasesOf(key, options)).map((p) => byId.get(p.orderId) ?? p.orderId);
   };
@@ -288,6 +289,16 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T035)', () => {
   it('answers the roll-up subtree’s order with orders.view_organization, and not without it', async () => {
     expect(await keysOf('headViewer')).toEqual(['branch']);
     expect(await keysOf('headPlain')).toEqual([]);
+  });
+
+  it('answers one named order by the same terms: readable, placed in time, good, whatever is newer', async () => {
+    expect(await keysOf('placer', { limit: 1, orderId: orders['paid']! })).toEqual(['paid']);
+    for (const key of ['cancelled', 'awaiting', 'failed', 'refunded', 'afterCutOff', 'otherProduct', 'colleague', 'other', 'branch']) {
+      expect(orders[key], key).toBeDefined();
+      expect(await keysOf('placer', { orderId: orders[key]! }), key).toEqual([]);
+    }
+    expect(await keysOf('viewer', { orderId: orders['colleague']! })).toEqual(['colleague']);
+    expect(await keysOf('viewer', { orderId: orders['other']! })).toEqual([]);
   });
 
   it('honours the limit', async () => {

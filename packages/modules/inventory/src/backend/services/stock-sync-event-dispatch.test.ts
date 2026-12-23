@@ -31,11 +31,23 @@ describe('dispatchAdjustedEvents', () => {
       inFlight -= 1;
     });
 
-    await dispatchAdjustedEvents(bus, changes(50));
+    await dispatchAdjustedEvents(bus, changes(50), 'sync');
 
     expect(seen).toHaveLength(50);
     expect(new Set(seen).size).toBe(50);
     expect(peak).toBe(STOCK_SYNC_EVENT_DISPATCH_CONCURRENCY);
+  });
+
+  it('names the run on every event', async () => {
+    const bus = new EventBus();
+    const runs: unknown[] = [];
+    bus.on(INVENTORY_ADJUSTED_EVENT, async (event) => {
+      runs.push((event as unknown as { syncId?: string }).syncId);
+    });
+
+    await dispatchAdjustedEvents(bus, changes(2), 'run-7');
+
+    expect(runs).toEqual(['run-7', 'run-7']);
   });
 
   it('carries on past a handler that throws', async () => {
@@ -48,7 +60,7 @@ describe('dispatchAdjustedEvents', () => {
       seen.push(productId);
     });
 
-    await expect(dispatchAdjustedEvents(bus, changes(10))).resolves.toBeUndefined();
+    await expect(dispatchAdjustedEvents(bus, changes(10), 'sync')).resolves.toBeUndefined();
 
     expect(seen).toHaveLength(9);
     expect(seen).not.toContain('product-3');
@@ -70,7 +82,7 @@ describe('dispatchAdjustedEvents', () => {
       },
     } as unknown as Pick<EventBus, 'emit' | 'run'>;
 
-    await dispatchAdjustedEvents(bus, changes(5), 2);
+    await dispatchAdjustedEvents(bus, changes(5), 'sync', 2);
 
     expect(calls).toBe(5);
     expect(emitted).toHaveLength(4);
@@ -80,7 +92,7 @@ describe('dispatchAdjustedEvents', () => {
 
   it('does nothing for no change', async () => {
     const run = vi.fn();
-    await dispatchAdjustedEvents({ emit: vi.fn(), run } as unknown as Pick<EventBus, 'emit' | 'run'>, []);
+    await dispatchAdjustedEvents({ emit: vi.fn(), run } as unknown as Pick<EventBus, 'emit' | 'run'>, [], 'sync');
     expect(run).not.toHaveBeenCalled();
   });
 });
