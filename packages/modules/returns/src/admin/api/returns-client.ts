@@ -95,6 +95,9 @@ export const returnsClient = {
   /** Issue #2754 — issue a complaint's corrective invoice that failed after the order's VAT invoice. */
   issueCorrectiveInvoice: (id: string): Promise<ReturnCaseCorrectiveInvoice> =>
     unwrap(apiClient.post<Wrap<ReturnCaseCorrectiveInvoice>>(`/api/v1/admin/returns/${id}/corrective-invoice`, {})),
+  /** Issue #2787 (PR 3) — issue a debit note the settlement could not: it failed, or invoices was off. */
+  issueDebitNote: (id: string): Promise<NonNullable<ReturnCaseDetail['debitNote']>> =>
+    unwrap(apiClient.post<Wrap<NonNullable<ReturnCaseDetail['debitNote']>>>(`/api/v1/admin/returns/${id}/debit-note`, {})),
 
   /** Issue #2787 — mark a return's parcel refused and never delivered, or clear the mark, before settlement. */
   setDeliveryRefused: (id: string, deliveryRefused: boolean): Promise<ReturnCaseDetail> =>

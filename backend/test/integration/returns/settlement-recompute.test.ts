@@ -12,7 +12,7 @@ import {
 } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from './helpers.js';
 
 let CH: string;
 
@@ -167,22 +167,25 @@ describe('returns — the default refund recomputed at settlement (#874, #875)',
   }
 
   /** Settle with each line approved at `amounts[i]`, or at the default the case was created with. */
-  function settle(
+  async function settle(
     c: OpenCase,
     opts: { amounts?: number[]; resolutionType?: 'refund' | 'credit' | 'replacement' | 'repair' } = {},
   ) {
     const resolutionType = opts.resolutionType ?? 'refund';
     const movesMoney = resolutionType === 'refund' || resolutionType === 'credit';
+    const lines = c.items.map((it, i) => ({
+      returnCaseItemId: it.id,
+      approvedRefundAmount: movesMoney ? (opts.amounts?.[i] ?? it.defaultRefundAmount) : 0,
+    }));
     return h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/returns/${c.id}/settlement`,
       cookies: ADMIN_COOKIE,
       payload: {
         resolutionType,
-        lines: c.items.map((it, i) => ({
-          returnCaseItemId: it.id,
-          approvedRefundAmount: movesMoney ? (opts.amounts?.[i] ?? it.defaultRefundAmount) : 0,
-        })),
+        // Issue #2787 (PR 3) — a line the operator lowered says what it withheld;
+        // one approved at a default, even one the recompute moved, withholds nothing.
+        lines: movesMoney && opts.amounts ? await withDeductionReasons(h, c.id, lines) : lines,
         ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
       },
     });

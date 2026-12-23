@@ -57,7 +57,11 @@ export interface InvoicePaidPosition {
  *   is the larger of the refunds already recorded and what was received, never
  *   added to them, so nothing is counted twice.
  *
- * **Paid** is received less refunded, and never below 0: a credit-limit top-up
+ * **Damages** withheld on a settled return (issue #2787, ruling Q-2) are paid
+ * toward the debit note that documents them, outside VAT, and are left out of
+ * what a VAT document states paid.
+ *
+ * **Paid** is received less refunded less those damages, and never below 0: a credit-limit top-up
  * for an order on credit terms reduces nothing that was paid.
  *
  * **A VAT invoice a correction follows** (issues #2754, #2787): the refund
@@ -134,16 +138,26 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
   // first invoice then leaves the invoice issued at full value and paid, and
   // its corrections take it to zero. A failed refund moved no money.
   if (input.paymentStatus === 'refunded') {
+    // Issue #2787 (PR 3) — a deferred refund's damages too: the correction
+    // credits them with the goods.
     const deferredTotal = moneySum(
       input.returnRefunds
         .filter((refund) => deferred(refund) && refund.settlementState !== 'failed')
-        .map((refund) => refund.amount),
+        .flatMap((refund) => [refund.amount, refund.damages ?? '0.00']),
     );
     const marked = atLeastZero(moneyDifference(received, deferredTotal));
     if (compareDecimals(refunded, marked) < 0) refunded = marked;
   }
 
-  const kept = moneyDifference(received, refunded);
+  // Issue #2787 (PR 3, ruling Q-2) — damages withheld on a settled return were
+  // set off against the refund and are documented by a debit note, outside
+  // VAT: paid toward the note, never toward the VAT documents. A deferred
+  // refund's are left in, with the refund, for the correction to credit; a
+  // refund that failed withheld nothing.
+  const damages = moneySum(
+    counted.filter((refund) => refund.settlementState !== 'failed').map((refund) => refund.damages ?? '0.00'),
+  );
+  const kept = moneyDifference(moneyDifference(received, refunded), damages);
   return {
     paid: compareDecimals(kept, 0) > 0 ? kept : '0.00',
     refunded,

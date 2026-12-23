@@ -1,14 +1,25 @@
 import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, compareDecimals, isUuidShape, returnCaseOrderLockKey, roundHalfUp } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  RETURN_REFUND_SETTLED_EVENT,
+  compareDecimals,
+  isUuidShape,
+  returnCaseOrderLockKey,
+  roundHalfUp,
+} from '@endora-commerce/contracts';
 import type {
   CorrectiveInvoiceBasis,
   CorrectiveInvoiceInput,
   CorrectiveInvoicePort,
   CreditTopupPort,
+  DebitNoteOutcome,
+  DebitNotePort,
+  DeductionKind,
   OrderReturnContext,
   OrderReturnContextPort,
   PaymentRefundPort,
+  ReturnRefundSettledEventV1,
   SettlementPrefill,
   SettlementRequest,
   SettlementResult,
@@ -16,13 +27,15 @@ import type {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
-import { buildCorrectionInput } from './correction-input.js';
-import { withheldAmount } from '../domain/deduction-split.js';
+import { buildCorrectionInput, isoDay } from './correction-input.js';
+import { debitNoteInputOf } from './return-debit-note-service.js';
+import { allowedDeductionKinds, withheldAmount } from '../domain/deduction-split.js';
 import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
@@ -91,6 +104,16 @@ export interface ReturnSettlementServiceDeps {
    * `resolved` its child Command `return.status_changed` (issue #2474).
    */
   commandBus: Pick<CommandBus, 'run'>;
+  /**
+   * Issue #2787 (PR 3) — whether `invoices`, which issues the debit note
+   * damages are documented on, is present. Absent: never.
+   */
+  debitNoteAvailable?: () => boolean;
+  /**
+   * Issue #2787 (PR 3) — `invoices`' debit notes (`degrades-without`): asked
+   * only while {@link debitNoteAvailable} says `invoices` is present.
+   */
+  debitNote?: DebitNotePort;
 }
 
 /** The order's two charges as recomputed for this case (issue #876). */
@@ -173,18 +196,6 @@ export function creditTopupOrganizationId(
 export class ReturnSettlementService {
   constructor(private readonly deps: ReturnSettlementServiceDeps) {}
 
-  /**
-   * Issue #2787 — the lines of an open case on which an amount is withheld
-   * below the effective default, read as the prefill maps the stored approved
-   * amounts. A refused parcel may not carry one (`ReturnDeliveryRefusedService`).
-   */
-  async withheldItemIds(id: string): Promise<string[]> {
-    const prefill = await this.getPrefill(id);
-    return prefill.items
-      .filter((it) => compareDecimals(withheldAmount(it.defaultRefundAmount, it.approvedRefundAmount), 0) > 0)
-      .map((it) => it.returnCaseItemId);
-  }
-
   async getPrefill(id: string): Promise<SettlementPrefill> {
     const em = this.deps.emFactory();
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
@@ -202,6 +213,7 @@ export class ReturnSettlementService {
     const history = context ? await loadOrderCases(em, orderIdOf(rc)) : null;
     const defaults = context && history ? await this.#recompute(em, rc, items, context, history) : null;
     const charges = context && history ? await this.#charges(rc, items, context, history) : null;
+    const deductible = rc.kind === 'return' && rc.resolutionType == null;
     return {
       currency: rc.currency,
       ...this.#prefillCharges(rc, charges),
@@ -216,7 +228,12 @@ export class ReturnSettlementService {
       // platform issued, nor before the order's first VAT invoice, which its
       // correction follows, mandatorily.
       ...(rc.resolutionType == null ? await this.#correctionRule(rc) : {}),
+      // Issue #2787 (PR 3) — on an open return: what an amount withheld on a
+      // line may be declared as, and whether the debit note damages need can
+      // be issued now.
+      ...(deductible ? { debitNoteAvailable: this.deps.debitNoteAvailable?.() ?? false } : {}),
       items: items.map((it) => {
+        const kinds = deductible ? { allowedDeductionKinds: allowedDeductionKinds({ deliveryRefused: rc.deliveryRefused === true }) } : {};
         const d = defaults?.get(it.id);
         if (!d) {
           return {
@@ -225,6 +242,7 @@ export class ReturnSettlementService {
             quantity: it.quantity,
             defaultRefundAmount: Number(it.defaultRefundAmount),
             approvedRefundAmount: Number(it.approvedRefundAmount),
+            ...kinds,
           };
         }
         const mapped = this.#approved(rc, it, d, it.approvedRefundAmount);
@@ -235,6 +253,7 @@ export class ReturnSettlementService {
           // The most the operator may approve.
           defaultRefundAmount: Number(d.effective),
           approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.effective),
+          ...kinds,
         };
       }),
     };
@@ -464,6 +483,7 @@ export class ReturnSettlementService {
     const items = await em.find(ReturnCaseItem, { returnCaseId: id });
     const byId = new Map(items.map((it) => [it.id, it]));
     const requestedByItemId = new Map<string, number>();
+    const declaredByItemId = new Map<string, { kind?: DeductionKind; reason?: string }>();
     for (const line of input.lines) {
       if (!byId.has(line.returnCaseItemId)) {
         throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Unknown return line.', {
@@ -471,6 +491,12 @@ export class ReturnSettlementService {
         });
       }
       requestedByItemId.set(line.returnCaseItemId, line.approvedRefundAmount);
+      if (line.deductionKind !== undefined || line.deductionReason !== undefined) {
+        declaredByItemId.set(line.returnCaseItemId, {
+          ...(line.deductionKind !== undefined ? { kind: line.deductionKind } : {}),
+          ...(line.deductionReason !== undefined ? { reason: line.deductionReason } : {}),
+        });
+      }
     }
     // The default, recomputed under the lock from the cases settled by now
     // (issue #875): a case settled out of creation order, or after an earlier
@@ -516,13 +542,12 @@ export class ReturnSettlementService {
       approvedByItemId.set(it.id, Number(outcome.approved));
     }
     const approvedOf = (it: ReturnCaseItem): number => approvedByItemId.get(it.id)!;
-    // Coordinator's ruling on PR 2 (issue #2787) — a refused parcel was never
-    // delivered: nothing may be withheld on it as a fee with VAT until a
-    // deduction can be declared as damages (PR 3). Refused before any money moves.
-    if (rc.deliveryRefused === true && (input.resolutionType === 'refund' || input.resolutionType === 'credit')) {
-      const withheld = items.find((it) => compareDecimals(withheldAmount(defaultOf(it).effective, approvedOf(it)), 0) > 0);
-      if (withheld) throw withheldOnRefusedParcel(withheld.id);
-    }
+    // Issue #2787 (PR 3) — what was withheld on each line, and what the
+    // operator declared it as, judged against the effective default
+    // recomputed under the lock. Refused before any money moves.
+    const deductions = this.#deductions(rc, items, input.resolutionType, declaredByItemId, (it) =>
+      withheldAmount(defaultOf(it).effective, approvedOf(it)),
+    );
     // Issue #876 — the order's delivery cost and payment surcharge, recomputed
     // under the lock from the cases settled by now: only a consumer's
     // withdrawal that completes the order has a cap above 0, and within the
@@ -602,6 +627,7 @@ export class ReturnSettlementService {
     // The settlement's moment: the case is resolved at it, and a complaint's
     // price reduction is agreed at it (issue #2754), which its correction names.
     const resolvedAt = new Date();
+    const timeZone = await this.deps.resolveTimeZone(rc.salesChannelId);
     // One builder for every correction a case asks for (issue #2754): this
     // settlement's, and the one issued straight after the order's first VAT
     // invoice for a complaint settled before it.
@@ -625,17 +651,32 @@ export class ReturnSettlementService {
         quantity: it.quantity,
         amount: approvedOf(it),
         discount: returnedLineDiscount(defaultOf(it).discount),
-        // Issue #2787 — what the operator withheld below the effective default,
-        // named on a return line as a fee; the ceiling's cut is not one.
-        withheld: withheldAmount(defaultOf(it).effective, approvedOf(it)),
+        // Issue #2787 — what the operator withheld below the effective default
+        // (the ceiling's cut is not withheld), and what it is: a fee named on
+        // a return line, or damages credited on it (PR 3).
+        withheld: deductions.get(it.id)?.amount ?? '0.00',
+        ...(deductions.has(it.id) ? { deductionKind: deductions.get(it.id)!.kind, deductionReason: deductions.get(it.id)!.reason } : {}),
       })),
       total,
       deliveryRefund,
       surchargeRefund,
       agreedAt: resolvedAt,
-      timeZone: await this.deps.resolveTimeZone(rc.salesChannelId),
+      timeZone,
     });
     if (wantsCorrection) await this.deps.correctiveInvoice.validateCorrection(correctionInput);
+    // Issue #2787 (PR 3) — the debit note the damages are documented by,
+    // validated before any money moves as the correction is: damages are
+    // never withheld without their note. With `invoices` off the settlement
+    // stands and the note is recorded `unavailable`, for an operator to issue.
+    const debitNoteInput = debitNoteInputOf(
+      rc,
+      items
+        .filter((it) => deductions.has(it.id))
+        .map((it) => ({ orderItemId: orderItemIdOf(it), productName: it.productName, ...deductions.get(it.id)! })),
+      isoDay(resolvedAt, timeZone),
+    );
+    const debitNote = debitNoteInput && this.deps.debitNoteAvailable?.() === true ? this.deps.debitNote : undefined;
+    if (debitNoteInput && debitNote) await debitNote.validateForReturn(debitNoteInput);
 
     // Step 2 — every external effect, money first, then the document. A refusal
     // from any of them propagates with the case still in `received` and nothing
@@ -680,6 +721,26 @@ export class ReturnSettlementService {
       }
 
       if (wantsCorrection) correction = await this.deps.correctiveInvoice.createCorrection(correctionInput);
+    }
+
+    // Issue #2787 (PR 3) — the note, after the money and the correction it
+    // refers to. Money has moved by now, so a refusal leaves the settlement
+    // standing and the note `failed`, for an operator to issue again; the note
+    // is keyed by the case, so a retry never issues a second one.
+    let debitNoteOutcome: { outcome: DebitNoteOutcome; id: string | null; number: string | null } | null = null;
+    if (debitNoteInput) {
+      if (!debitNote) {
+        debitNoteOutcome = { outcome: 'unavailable', id: null, number: null };
+      } else {
+        try {
+          const note = await debitNote.issueForReturn(debitNoteInput);
+          debitNoteOutcome = { outcome: 'issued', id: note.id, number: note.number };
+        } catch (error) {
+          // A switched-off `invoices` is a presence answer, never a failed note.
+          rethrowIfModuleDisabled(error);
+          debitNoteOutcome = { outcome: 'failed', id: null, number: null };
+        }
+      }
     }
 
     // Step 3 — the outcomes, as the values the row and the response carry.
@@ -773,10 +834,22 @@ export class ReturnSettlementService {
           target.defaultSurchargeRefund = charges.surcharge.default;
           target.approvedSurchargeRefund = surchargeRefund;
           target.resolvedAt = resolvedAt;
+          if (debitNoteOutcome) {
+            target.debitNoteOutcome = debitNoteOutcome.outcome;
+            target.debitNoteId = debitNoteOutcome.id;
+            target.debitNoteNumber = debitNoteOutcome.number;
+          }
 
           for (const it of await tx.find(ReturnCaseItem, { returnCaseId: id })) {
             const approved = approvedByItemId.get(it.id);
             if (approved !== undefined) it.approvedRefundAmount = approvedAmount(approved);
+            // Issue #2787 (PR 3) — what was withheld, as the operator declared it.
+            const deduction = deductions.get(it.id);
+            if (deduction) {
+              it.deductionKind = deduction.kind;
+              it.deductionAmount = deduction.amount;
+              it.deductionReason = deduction.reason;
+            }
             // The recomputed default of the goods, which the next case of the
             // order reads as `earlier` (issue #875).
             const original = byId.get(it.id);
@@ -811,6 +884,13 @@ export class ReturnSettlementService {
       ...(recomputedDefaultItemIds.length > 0 ? { recomputedDefaultItemIds } : {}),
       ...(ceilingBoundItemIds.length > 0 ? { ceilingBoundItemIds } : {}),
       ...chargesAudited,
+      // Issue #2787 (PR 3) — the kind of each deduction, by line; never its
+      // amount or the operator's reason (#470).
+      ...(deductions.size > 0 ? { deductions: [...deductions].map(([itemId, d]) => ({ itemId, kind: d.kind })) } : {}),
+      // The note's outcome and id, never its number.
+      ...(debitNoteOutcome
+        ? { debitNote: debitNoteOutcome.outcome, ...(debitNoteOutcome.id ? { debitNoteId: debitNoteOutcome.id } : {}) }
+        : {}),
     });
 
     // Step 5 — after commit.
@@ -912,6 +992,50 @@ export class ReturnSettlementService {
    * after-commit work (the `.after` events, the entered status's e-mail) follows the
    * commit. `after` is the settlement's names-only state (#470).
    */
+  /**
+   * Issue #2787 (PR 3) — the deduction on each line of a return settled with
+   * money: what was withheld below the effective default (`withheld`), the
+   * kind the operator declared it as (absent: a fee) and their reason, which
+   * is required. A kind or a reason on a line nothing is withheld on, on a
+   * complaint's line, or on a settlement that moves no money, is refused; so
+   * is anything but damages on a refused parcel, which was never delivered
+   * (accountant's ruling of 2026-12-21).
+   */
+  #deductions(
+    rc: ReturnCase,
+    items: readonly ReturnCaseItem[],
+    resolutionType: SettlementRequest['resolutionType'],
+    declared: ReadonlyMap<string, { kind?: DeductionKind; reason?: string }>,
+    withheld: (it: ReturnCaseItem) => string,
+  ): Map<string, { kind: DeductionKind; amount: string; reason: string }> {
+    const out = new Map<string, { kind: DeductionKind; amount: string; reason: string }>();
+    const movesMoney = resolutionType === 'refund' || resolutionType === 'credit';
+    for (const it of items) {
+      const said = declared.get(it.id);
+      if (!movesMoney || rc.kind !== 'return') {
+        if (said) throw deductionNotApplicable(it.id);
+        continue;
+      }
+      const amount = withheld(it);
+      if (compareDecimals(amount, 0) <= 0) {
+        if (said) throw deductionNotApplicable(it.id);
+        continue;
+      }
+      const kind = said?.kind ?? 'fee';
+      if (!allowedDeductionKinds({ deliveryRefused: rc.deliveryRefused === true }).includes(kind)) {
+        throw withheldOnRefusedParcel(it.id);
+      }
+      if (!said?.reason) {
+        throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Say what was withheld on this line.', {
+          code: 'deduction_reason_required',
+          returnCaseItemId: it.id,
+        });
+      }
+      out.set(it.id, { kind, amount, reason: said.reason });
+    }
+    return out;
+  }
+
   async #commit(rc: ReturnCase, transition: PreparedReturnTransition, after: Record<string, unknown>): Promise<ReturnCase> {
     // The graph check above refused a case that cannot move, so the case is not
     // already `resolved` here; refused rather than settled without a write.
@@ -949,17 +1073,19 @@ export class ReturnSettlementService {
   }
 
   private emitSettled(rc: ReturnCase, refund: Refund | null, total: number): void {
-    const payload = {
+    const payload: ReturnRefundSettledEventV1 = {
       eventId: randomUUID(),
       occurredAt: new Date().toISOString(),
       returnCaseId: rc.id,
+      // `specs/215-product-reviews/` §1b — additive; `null` for a case without a platform order.
+      orderId: rc.orderId ?? null,
       refundId: refund?.id ?? null,
-      resolutionType: rc.resolutionType,
+      resolutionType: rc.resolutionType ?? null,
       amount: total,
       currency: rc.currency,
       settlementState: refund?.settlementState ?? null,
     };
-    this.deps.events.emit('return.refund.settled.v1', payload);
+    this.deps.events.emit(RETURN_REFUND_SETTLED_EVENT, payload);
   }
 }
 
@@ -997,6 +1123,14 @@ function unavailableOffPlatform(resolution: string): HttpError {
       : 'A case without a platform order is settled by repair, replacement or outside the platform.',
     { resolution },
   );
+}
+
+/** Issue #2787 (PR 3) — a deduction declared where nothing is withheld, or where nothing can be. */
+function deductionNotApplicable(returnCaseItemId: string): HttpError {
+  return new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Nothing is withheld on this line, so it takes no deduction kind.', {
+    code: 'deduction_not_applicable',
+    returnCaseItemId,
+  });
 }
 
 /**

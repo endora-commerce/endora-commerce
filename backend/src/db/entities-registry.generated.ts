@@ -73,6 +73,7 @@ import { entities as customFieldsEntities } from '@endora-commerce/mod-custom-fi
 import { entities as customerAccountsEntities } from '@endora-commerce/mod-customer-accounts/backend';
 import { entities as customersEntities } from '@endora-commerce/mod-customers/backend';
 import { entities as customerNotificationsEntities } from '@endora-commerce/mod-customer-notifications/backend';
+import { entities as invoicesEntities } from '@endora-commerce/mod-invoices/backend';
 import { entities as deliveryMethodsEntities } from '@endora-commerce/mod-delivery-methods/backend';
 import { entities as documentTemplatesEntities } from '@endora-commerce/mod-document-templates/backend';
 import { entities as transactionalEmailsEntities } from '@endora-commerce/mod-transactional-emails/backend';
@@ -84,7 +85,6 @@ import { entities as filterLandingPagesEntities } from '@endora-commerce/mod-fil
 import { entities as formsEntities } from '@endora-commerce/mod-forms/backend';
 import { entities as googleAnalyticsEntities } from '@endora-commerce/mod-google-analytics/backend';
 import { entities as importExportEntities } from '@endora-commerce/mod-import-export/backend';
-import { entities as invoicesEntities } from '@endora-commerce/mod-invoices/backend';
 import { entities as invoiceLedgerEntities } from '@endora-commerce/mod-invoice-ledger/backend';
 import { entities as languagesEntities } from '@endora-commerce/mod-languages/backend';
 import { entities as linkedinAdsEntities } from '@endora-commerce/mod-linkedin-ads/backend';
@@ -98,6 +98,7 @@ import { entities as paymentMethodsEntities } from '@endora-commerce/mod-payment
 import { entities as paymentsEntities } from '@endora-commerce/mod-payments/backend';
 import { entities as pimConnectorEntities } from '@endora-commerce/mod-pim-connector/backend';
 import { entities as priceListsEntities } from '@endora-commerce/mod-price-lists/backend';
+import { entities as productReviewsEntities } from '@endora-commerce/mod-product-reviews/backend';
 import { entities as projectsEntities } from '@endora-commerce/mod-projects/backend';
 import { entities as promptActionsEntities } from '@endora-commerce/mod-prompt-actions/backend';
 import { entities as pwaEntities } from '@endora-commerce/mod-pwa/backend';
@@ -153,6 +154,7 @@ export const ALL_ENTITIES = [
   ...(customerAccountsEntities as readonly EntityClassLike[]),
   ...(customersEntities as readonly EntityClassLike[]),
   ...(customerNotificationsEntities as readonly EntityClassLike[]),
+  ...(invoicesEntities as readonly EntityClassLike[]),
   ...(deliveryMethodsEntities as readonly EntityClassLike[]),
   ...(documentTemplatesEntities as readonly EntityClassLike[]),
   ...(transactionalEmailsEntities as readonly EntityClassLike[]),
@@ -164,7 +166,6 @@ export const ALL_ENTITIES = [
   ...(formsEntities as readonly EntityClassLike[]),
   ...(googleAnalyticsEntities as readonly EntityClassLike[]),
   ...(importExportEntities as readonly EntityClassLike[]),
-  ...(invoicesEntities as readonly EntityClassLike[]),
   ...(invoiceLedgerEntities as readonly EntityClassLike[]),
   ...(languagesEntities as readonly EntityClassLike[]),
   ...(linkedinAdsEntities as readonly EntityClassLike[]),
@@ -178,6 +179,7 @@ export const ALL_ENTITIES = [
   ...(paymentsEntities as readonly EntityClassLike[]),
   ...(pimConnectorEntities as readonly EntityClassLike[]),
   ...(priceListsEntities as readonly EntityClassLike[]),
+  ...(productReviewsEntities as readonly EntityClassLike[]),
   ...(projectsEntities as readonly EntityClassLike[]),
   ...(promptActionsEntities as readonly EntityClassLike[]),
   ...(pwaEntities as readonly EntityClassLike[]),
@@ -228,6 +230,7 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['customer_accounts', customerAccountsEntities as readonly EntityClassLike[]],
   ['customers', customersEntities as readonly EntityClassLike[]],
   ['customer_notifications', customerNotificationsEntities as readonly EntityClassLike[]],
+  ['invoices', invoicesEntities as readonly EntityClassLike[]],
   ['delivery_methods', deliveryMethodsEntities as readonly EntityClassLike[]],
   ['document_templates', documentTemplatesEntities as readonly EntityClassLike[]],
   ['transactional_emails', transactionalEmailsEntities as readonly EntityClassLike[]],
@@ -239,7 +242,6 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['forms', formsEntities as readonly EntityClassLike[]],
   ['google_analytics', googleAnalyticsEntities as readonly EntityClassLike[]],
   ['import_export', importExportEntities as readonly EntityClassLike[]],
-  ['invoices', invoicesEntities as readonly EntityClassLike[]],
   ['invoice_ledger', invoiceLedgerEntities as readonly EntityClassLike[]],
   ['languages', languagesEntities as readonly EntityClassLike[]],
   ['linkedin_ads', linkedinAdsEntities as readonly EntityClassLike[]],
@@ -253,6 +255,7 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['payments', paymentsEntities as readonly EntityClassLike[]],
   ['pim_connector', pimConnectorEntities as readonly EntityClassLike[]],
   ['price_lists', priceListsEntities as readonly EntityClassLike[]],
+  ['product_reviews', productReviewsEntities as readonly EntityClassLike[]],
   ['projects', projectsEntities as readonly EntityClassLike[]],
   ['prompt_actions', promptActionsEntities as readonly EntityClassLike[]],
   ['pwa', pwaEntities as readonly EntityClassLike[]],

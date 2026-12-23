@@ -24,6 +24,7 @@ import type {
   ReturnCaseCreatedEventV1,
   TransactionalEmailStatePort,
   CorrectiveInvoicePort,
+  DebitNotePort,
   CreditTopupPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -327,6 +328,10 @@ export function registerModule(ctx: ModuleContext): void {
           // Issue #2787 — when the first VAT invoice was issued, for the operator's
           // correction; read only where `invoices` is asked to correct anything.
           firstInvoice: createFirstInvoiceReader({ invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') }),
+          // Issue #2787 (PR 3) — the debit note damages are documented by;
+          // asked only while `invoices` is present (`degrades-without`).
+          debitNote: lazyPort<DebitNotePort>(ctx, 'debitNotePort'),
+          debitNoteAvailable: () => effectiveState.isPresent('invoices'),
           notifier,
           // `specs/180-off-platform-complaints/` research R-2: filing, a notifying
           // comment and a transition into a marked status each enqueue a job.

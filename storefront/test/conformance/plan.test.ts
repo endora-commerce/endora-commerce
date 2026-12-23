@@ -7,6 +7,8 @@ import {
   planRefusal,
   readSeoDeclaration,
   ROUTE_TYPES_WITHOUT_A_SUBJECT,
+  servedAt,
+  servingLanguage,
   SUBJECT_KIND_BY_ROUTE,
   type ConformancePlanInput,
   type FixtureManifest,
@@ -376,5 +378,38 @@ describe('reading a declaration', () => {
       fixtures: fixtures(),
     });
     expect(planRefusal(plan)?.kind).toBe('unreadable-declaration');
+  });
+});
+
+/**
+ * Issue #2781 — where the channel serves a page. With spec 167's "prefix the default
+ * language" on, every page is served under its language's prefix and an unprefixed document
+ * request is a 307 (`specs/167-storefront-locale-path/contracts/url-shape.md` §8: `url(p, L)`),
+ * so the suite addresses each page where it is served, read from the public channel read
+ * (FR-004) rather than re-derived.
+ */
+describe('the address a page is served at', () => {
+  const pl = { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true };
+  const en = { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false };
+
+  it('puts a prefixed language in front of the logical path, the root without a trailing slash', () => {
+    expect(servedAt('/catalog', pl)).toBe('/pl/catalog');
+    expect(servedAt('/p/demo-bolts-0001', pl)).toBe('/pl/p/demo-bolts-0001');
+    expect(servedAt('/', pl)).toBe('/pl');
+  });
+
+  it('leaves the logical path alone for a language that is not prefixed', () => {
+    expect(servedAt('/catalog', { ...pl, prefixed: false })).toBe('/catalog');
+    expect(servedAt('/', { ...pl, prefixed: false })).toBe('/');
+  });
+
+  it('serves the run in the channel default language, which has to be the fixtures\' language', () => {
+    expect(servingLanguage([en, pl], 'pl-PL')).toEqual({ language: pl });
+    expect(servingLanguage([en, pl], 'PL-pl')).toEqual({ language: pl });
+  });
+
+  it('refuses when the channel default is not the language the fixtures were seeded in', () => {
+    expect(servingLanguage([en, pl], 'en-US')).toMatchObject({ refusal: expect.stringContaining('pl-PL') });
+    expect(servingLanguage([], 'pl-PL')).toMatchObject({ refusal: expect.stringContaining('no default') });
   });
 });

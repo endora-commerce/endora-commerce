@@ -65,7 +65,7 @@ export function ProductRow(props: {
           <span className="font-medium text-fg-soft">{product.sku}</span>
         </div>
         <h3 className="mt-[4px] mb-[6px] text-[14px] font-semibold text-fg">
-          <LocalizedLink href={`/p/${product.slug}`} className="text-inherit hover:text-accent">
+          <LocalizedLink href={`/p/${product.slug}`} className="text-inherit hover:text-accent-text">
             {product.name}
           </LocalizedLink>
         </h3>

@@ -56,6 +56,13 @@ interface LineProse {
    * in complaints lists fewer of them in each, never dropping the return.
    */
   shorter?: ProseParams[];
+  /**
+   * Issue #2787 (PR 3) — what fills `{feeReason}` in the reason, in place of
+   * the line's: the generic fee wording. The operator's reason for a fee is
+   * free text; it names the fee on the line only, never in the document-level
+   * reason a structured e-invoice states, nor in `invoice.corrected.v1`.
+   */
+  reasonFeeReason?: string;
 }
 
 /** The smaller of two decimals. */
@@ -866,8 +873,9 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
   /** A line's reason without the product, in its full form and then its shorter ones. */
   async #reasonForms(prose: LineProse): Promise<string[]> {
     const forms: string[] = [];
+    const generic = prose.reasonFeeReason === undefined ? {} : { feeReason: prose.reasonFeeReason };
     for (const params of [prose.params, ...(prose.shorter ?? [])]) {
-      forms.push(reasonWithoutProduct(await this.#fill({ key: prose.key, params }, PRODUCT_SLOT)));
+      forms.push(reasonWithoutProduct(await this.#fill({ key: prose.key, params: { ...params, ...generic } }, PRODUCT_SLOT)));
     }
     return forms;
   }
@@ -929,12 +937,15 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     }
     if (named.length > 0) params['complaints'] = named.join(', ');
     const fee = line.fee && line.fee.amount > 0 ? line.fee : null;
+    let reasonFeeReason: string | undefined;
     if (fee) {
       // Two places, the document language's decimal mark, no grouping.
       const amount = roundHalfUp(fee.amount);
       params['amount'] = language === 'pl' ? amount.replace('.', ',') : amount;
       params['currency'] = input.currency;
-      params['feeReason'] = fee.reason ?? (await prose('lines.returnFeeReason', {}));
+      const generic = await prose('lines.returnFeeReason', {});
+      params['feeReason'] = fee.reason ?? generic;
+      if (fee.reason !== undefined) reasonFeeReason = generic;
     }
     // Issue #2820 — the reason's shorter forms list fewer complaints, down to
     // none but "…", so a long list never pushes the return out of it.
@@ -943,7 +954,13 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       shorter.push({ ...params, complaints: [...named.slice(0, k), REASON_ELLIPSIS].join(', ') });
     }
     const key = `lines.returnedGoods${complaints.length > 0 ? 'AfterComplaint' : ''}${fee ? 'Fee' : ''}${undated}${rma ? '' : 'Unreferenced'}` as InvoicesProseKey;
-    return { key, params, names: !!date, ...(shorter.length > 0 ? { shorter } : {}) };
+    return {
+      key,
+      params,
+      names: !!date,
+      ...(shorter.length > 0 ? { shorter } : {}),
+      ...(reasonFeeReason === undefined ? {} : { reasonFeeReason }),
+    };
   }
 
   async createCorrection(input: CorrectiveInvoiceInput): Promise<CorrectiveInvoiceResult> {

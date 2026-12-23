@@ -58,7 +58,7 @@ export function FilterPanel(props: {
       <div className="mb-[14px] flex items-center justify-between">
         <h3 className="text-[14px]">{t('catalog.filters')}</h3>
         {activeChips.length > 0 ? (
-          <LocalizedLink className="text-[12px] text-accent hover:text-accent-hover" href={clearAllHref}>
+          <LocalizedLink className="text-[12px] text-accent-text hover:text-accent-text-hover" href={clearAllHref}>
             {t('commerce.listing.clearFilters')}
           </LocalizedLink>
         ) : null}
@@ -66,6 +66,9 @@ export function FilterPanel(props: {
 
       <form action="" method="GET">
         {Object.entries(props.baseQuery)
+          // A filter change leads to page 1 (`specs/221-numbered-pagination/`
+          // FR-032), so `page` is not replayed.
+          .filter(([k]) => k !== 'page')
           // The two price bounds have real inputs below when the control is
           // shown; replaying them as hidden fields too would submit each name
           // twice and let the stale value win.
@@ -120,7 +123,7 @@ export function FilterPanel(props: {
                   name="minPrice"
                   aria-label={t('catalog.price.min')}
                   defaultValue={props.selectedPriceRange?.min ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px]"
+                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
                 />
               </label>
               <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
@@ -133,7 +136,7 @@ export function FilterPanel(props: {
                   name="maxPrice"
                   aria-label={t('catalog.price.max')}
                   defaultValue={props.selectedPriceRange?.max ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px]"
+                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
                 />
               </label>
             </div>
@@ -237,9 +240,9 @@ function buildHref(
 ): string {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(baseQuery)) {
-    // `cursor` is paging state — discard it when filters change so the
-    // listing rewinds to page 1.
-    if (k === 'cursor') continue;
+    // `cursor` and `page` are paging state — discard them when filters change
+    // so the listing rewinds to page 1 (`specs/221-numbered-pagination/` FR-032).
+    if (k === 'cursor' || k === 'page') continue;
     params.set(k, v);
   }
   for (const [key, values] of Object.entries(selected)) {

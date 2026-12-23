@@ -47,7 +47,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  * Issue #663 — the row controls in the storefront's own classes, the ones the
  * roles screen and the shopping lists already use: `industria-select` (the
  * catalogue toolbar's select) and `btn btn--outline btn--sm`, each grown to a
- * 44px target with `h-11` / `min-h-11` (Fitts's Law, WCAG 2.5.8). Save and
+ * 44px target with `h-touch` / `min-h-touch` (Fitts's Law, WCAG 2.5.8). Save and
  * Remove look alike in size but not in tone: the destructive one takes the
  * role-deletion button's `border-bad text-bad`, its label still naming it, and
  * sits in its own column, away from Save.
@@ -58,8 +58,8 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  * Issue #1214 — revoking a pending invitation is the same kind of step and
  * takes the same confirmation (`RevokeInvitationButton`), naming the address.
  */
-const ROW_SELECT_CLASS = 'industria-select h-11 text-[13px]';
-const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-11';
+const ROW_SELECT_CLASS = 'industria-select h-touch text-[13px]';
+const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-touch';
 const ROW_DESTRUCTIVE_CLASS = `${ROW_ACTION_CLASS} border-bad text-bad`;
 
 export default async function MembersPage({
@@ -105,14 +105,14 @@ export default async function MembersPage({
     <nav aria-label={t('account.members.heading')} className="flex flex-wrap gap-2 mb-[16px]">
       <LocalizedLink
         href="/organization/members"
-        className="btn btn--outline btn--sm min-h-11"
+        className="btn btn--outline btn--sm min-h-touch"
         aria-current={onJoinRequests ? undefined : 'page'}
       >
         {t('account.members.tab.members')}
       </LocalizedLink>
       <LocalizedLink
         href="/organization/members?tab=join-requests"
-        className="btn btn--outline btn--sm min-h-11"
+        className="btn btn--outline btn--sm min-h-touch"
         aria-current={onJoinRequests ? 'page' : undefined}
       >
         {pendingJoinRequestCount > 0
@@ -177,7 +177,7 @@ export default async function MembersPage({
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2>{t('account.members.heading')}</h2>
-        <LocalizedLink href="/organization/roles" className="btn btn--outline btn--sm min-h-11">
+        <LocalizedLink href="/organization/roles" className="btn btn--outline btn--sm min-h-touch">
           {t('account.members.manageRoles')}
         </LocalizedLink>
       </div>

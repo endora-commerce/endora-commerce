@@ -1,0 +1,99 @@
+import type { BulkImportWarning } from '@endora-commerce/contracts';
+import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
+import { warningRowNumber } from './warning-row-number.js';
+
+/**
+ * How the import screen reads an import report, for every entity (`specs/214-category-url-keys/`).
+ *
+ * Row numbers: the server hands `errors` and `fieldErrors` over with a `rowNumber` counted the way
+ * a spreadsheet shows it — 1-based, the header being row 1, so the first data row is 2 — and hands
+ * `warnings` over as the owner wrote them, with a **0-based** `index` over the data rows
+ * (`BulkImportWarning.index`). `warningRowNumber` (`warning-row-number.ts`) is the one place that converts it, so one
+ * row carries one number in every list the screen shows.
+ */
+
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+export { warningRowNumber };
+
+/**
+ * One run warning's sentence. `BulkImportWarningKind` is `@extensible` (D-302): a kind without a
+ * sentence here names the row and column it carries, otherwise it is a generic warning, and a
+ * field the screen does not know is ignored. Every field is optional, so a known kind missing one
+ * of the fields its sentence needs falls back the same way.
+ */
+export function warningLabel(warning: BulkImportWarning, t: Translate): string {
+  const row = warningRowNumber(warning);
+  const column = typeof warning.column === 'string' ? warning.column : undefined;
+  if (warning.kind === 'unmapped_locale' && typeof warning.locale === 'string') {
+    return t('products.warning.unmappedLocale', {
+      locale: warning.locale,
+      sourceChannel: warning.sourceChannel ?? t('importProfiles.mapping.anySourceChannel'),
+      products: warning.products ?? 0,
+    });
+  }
+  if (
+    warning.kind === 'url_key_shadows_redirect' &&
+    row !== undefined &&
+    column !== undefined &&
+    typeof warning.key === 'string' &&
+    Array.isArray(warning.ruleIds)
+  ) {
+    return t('report.warning.urlKeyShadowsRedirect', { row, column, key: warning.key, rules: warning.ruleIds.length });
+  }
+  const kind = String(warning.kind);
+  if (row !== undefined && column !== undefined) return t('report.warning.genericAt', { row, column, kind });
+  if (row !== undefined) return t('report.warning.genericRow', { row, kind });
+  if (column !== undefined) return t('report.warning.genericColumn', { column, kind });
+  return t('report.warning.generic', { kind });
+}
+
+/**
+ * Every field-error code an import can return, each with an operator-facing label: the products
+ * file's grammar refusals, the locale mapping's skips and catalog's write refusals (feature 174),
+ * and the categories file's URL key refusals (feature 214). A code outside the list is shown as
+ * it came.
+ */
+export const fieldErrorLabels = defineEnumLabels({
+  invalid: 'fieldError.invalid',
+  inherit_at_global: 'fieldError.inherit_at_global',
+  not_a_member: 'fieldError.not_a_member',
+  not_emptyable: 'fieldError.not_emptyable',
+  required_empty: 'fieldError.required_empty',
+  too_long: 'fieldError.too_long',
+  language_not_offered: 'fieldError.language_not_offered',
+  not_supported: 'fieldError.not_supported',
+  subject_not_found: 'fieldError.subject_not_found',
+  FIELD_NOT_AT_SCOPE: 'fieldError.FIELD_NOT_AT_SCOPE',
+  SCOPE_INVALID: 'fieldError.SCOPE_INVALID',
+  URL_KEY_TAKEN: 'fieldError.URL_KEY_TAKEN',
+  // Feature 172 (FR-041) — a cell under a Page Builder content attribute's column.
+  content_attribute: 'fieldError.content_attribute',
+  // Feature 214 — a category URL key that was not written; the rest of its row applied.
+  CATEGORY_URL_KEY_TAKEN: 'fieldError.CATEGORY_URL_KEY_TAKEN',
+  CATEGORY_SLUG_TAKEN: 'fieldError.CATEGORY_SLUG_TAKEN',
+  limit_reached: 'fieldError.limit_reached',
+});
+
+/** What a one-step import's report comes to, for the sentence beside its trigger. */
+export type ImportOutcome = 'imported' | 'partial' | 'empty' | 'rolledBack';
+
+export interface ImportReportCounts {
+  imported: number;
+  errors: readonly unknown[];
+  fieldErrors?: readonly unknown[];
+  warnings?: readonly unknown[];
+}
+
+/**
+ * A refused row rolls the whole file back (`BulkImportReport`: `imported` is 0 whenever `errors`
+ * is not empty); a refused cell does not — the rest of its row applied, so the import went through
+ * in part. A file that refused nothing and imported nothing held no data row. Warnings refuse
+ * nothing, so they do not change the outcome.
+ */
+export function importOutcome(report: ImportReportCounts): ImportOutcome {
+  if (report.errors.length > 0) return 'rolledBack';
+  if ((report.fieldErrors?.length ?? 0) > 0) return 'partial';
+  if (report.imported === 0) return 'empty';
+  return 'imported';
+}
