@@ -332,6 +332,23 @@ All four:
 - return `404 BLOG_DISABLED` (or `BLOG_POST_NOT_FOUND` / `BLOG_TAG_NOT_FOUND`) when the resolved scope has no matching content — except `/posts`, which answers an empty list;
 - ride the [`BlogCacheService`](#cache-strategy) Redis read-through.
 
+## The sitemap
+
+While the SEO module is on, a channel with the blog on (`blog.enabled`) lists in its sitemap, in
+`sitemap-blog-N.xml`, the blog index, every enabled category and every published, active post
+assigned to it: each in the channel languages it is in, at its address under that language's blog
+prefix, with its other languages as alternates. Tag pages and the further pages of a list
+(`?page=2`) are not listed.
+
+`lastmod` is the later of a post's last edit and its publication, a category's last edit, and for the
+index the newest post it lists; the index has none while it lists no post.
+
+A write to a post, a category, a URL key or a `blog.*` setting reaches the sitemap within 2 minutes.
+Once the write has committed, the blog publishes `blog.content_changed.v1` on the in-process bus with
+the channels it changed (`null` for every channel), and its own sitemap source reports them. The
+event is internal: no webhook is offered it. With the blog switched off, its files leave the index at
+once and are kept; switched back on, they are served again and only they are rendered anew.
+
 ## Cache strategy
 
 Keys live under `blog:v1:<channelCode>:<language>:` with five shapes:
