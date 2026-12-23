@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { PRODUCT_REVIEWS_SETTING_CODES } from '@endora-commerce/contracts';
+import { manifest } from '../manifest.js';
+
+/** `specs/215-product-reviews/` T003 — what the module declares to the platform. */
+describe('the product_reviews manifest', () => {
+  it('is switchable and off on a fresh install (FR-001, FR-002)', () => {
+    expect(manifest.id).toBe('product_reviews');
+    expect(manifest.activation).toEqual({ settingCode: PRODUCT_REVIEWS_SETTING_CODES.ENABLED, default: false });
+  });
+
+  it('binds only owners no operator can switch off (research R-2)', () => {
+    expect(manifest.dependencies).toEqual([
+      'auth',
+      'catalog',
+      'customer_accounts',
+      'orders',
+      'organizations',
+      'sales_channels',
+      'settings',
+      'transactional_emails',
+    ]);
+    expect(manifest.nonBindingDependencies).toEqual([
+      {
+        moduleId: 'returns',
+        name: 'returnRefundReadPort',
+        kind: 'degrades-without',
+        whenAbsent: expect.any(String),
+        reason: expect.any(String),
+      },
+    ]);
+  });
+
+  /**
+   * The exact list, so a setting nobody looked at fails here: none may make a decision about a review
+   * depend on its rating (FR-005, FR-094).
+   */
+  it('has exactly these settings, none of them about the rating', () => {
+    const settings = manifest.settings!.settings;
+    expect(
+      settings.map(({ code, valueType, defaultValue, enumOptions }) => ({
+        code,
+        valueType,
+        defaultValue,
+        enumOptions,
+      })),
+    ).toEqual([
+      { code: 'product_reviews.enabled', valueType: 'boolean', defaultValue: false, enumOptions: undefined },
+      { code: 'product_reviews.channel_enabled', valueType: 'boolean', defaultValue: true, enumOptions: undefined },
+      { code: 'product_reviews.submission_policy', valueType: 'string', defaultValue: 'signed_in', enumOptions: ['signed_in', 'verified_buyers'] },
+      {
+        code: 'product_reviews.moderation_mode',
+        valueType: 'string',
+        defaultValue: 'manual',
+        enumOptions: ['manual', 'auto_approve_verified', 'auto_approve_all'],
+      },
+      { code: 'product_reviews.channel_pool', valueType: 'string', defaultValue: 'own', enumOptions: ['own', 'shared'] },
+      { code: 'product_reviews.language_display', valueType: 'string', defaultValue: 'all', enumOptions: ['all', 'page_language'] },
+      { code: 'product_reviews.page_size', valueType: 'number', defaultValue: 10, enumOptions: undefined },
+      { code: 'product_reviews.listing_stars', valueType: 'boolean', defaultValue: true, enumOptions: undefined },
+      { code: 'product_reviews.blocked_terms', valueType: 'string_list', defaultValue: [], enumOptions: undefined },
+    ]);
+    for (const setting of settings) expect(setting.groupCode, setting.code).toBe('product_reviews');
+    expect(manifest.settings!.groups.map((group) => group.code)).toEqual(['product_reviews']);
+  });
+
+  it('declares no permission or palette action before the admin surface that needs one', () => {
+    expect(manifest.permissions ?? []).toEqual([]);
+    expect(manifest.actions ?? []).toEqual([]);
+  });
+
+  it('declares the error codes its storefront routes raise', () => {
+    expect((manifest.errorCodes ?? []).map((entry) => entry.code)).toEqual([
+      'PRODUCT_REVIEW_NOT_FOUND',
+      'PRODUCT_REVIEW_ALREADY_EXISTS',
+      'PRODUCT_REVIEW_PURCHASE_REQUIRED',
+      'PRODUCT_REVIEW_RATE_LIMITED',
+      'PRODUCT_REVIEWS_NOT_OFFERED',
+      'PRODUCT_REVIEW_ON_BEHALF_REFUSED',
+    ]);
+  });
+
+  it('lists its erasure', () => {
+    expect(manifest.erasureActions).toEqual(['product_review.erase_personal_data']);
+  });
+
+  it('takes part in an Organization merge with every organisation reference it holds', () => {
+    expect(manifest.merge?.participates).toEqual([
+      {
+        host: 'organization',
+        key: 'product-reviews',
+        phase: 'records',
+        references: [
+          { entity: 'ProductReview', property: 'organizationId', disposition: 're_point' },
+          { entity: 'ProductReviewReport', property: 'organizationId', disposition: 're_point' },
+        ],
+      },
+    ]);
+  });
+
+  it('ships its bundles and its pages from the package root', () => {
+    expect(manifest.i18n).toEqual({ bundlesDir: 'i18n' });
+    expect(manifest.docs).toEqual({ dir: 'docs' });
+  });
+});

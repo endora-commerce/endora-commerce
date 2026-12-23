@@ -93,12 +93,18 @@ All refuse an anonymous request with `401`. The customer and organisation come f
 `customerAccountReadPort.findById` when the actor's is empty (the forms precedent,
 `specs/170-forms-module/tasks.md` T001(c)).
 
+A session an administrator opened on the customer's behalf (`request.actor.impersonatorAdminUserId`)
+may read. `POST`, `PATCH` and `DELETE` of a review answer it `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`
+before the body is read, and nothing is written or counted (FR-010a, ruling of 2026-12-22).
+
 ### `GET /api/v1/product-reviews/products/:productId/eligibility`
 
 ```ts
 export const productReviewEligibilitySchema = z.object({
   canReview: z.boolean(),
-  reason: z.enum(['ok', 'already_reviewed', 'purchase_required', 'not_offered']),
+  // 'on_behalf': opened by an administrator on the customer's behalf (FR-010a); answered before the
+  // existing review and the purchase are looked at
+  reason: z.enum(['ok', 'already_reviewed', 'purchase_required', 'not_offered', 'on_behalf']),
   existingReviewId: z.string().uuid().nullable(),
   wouldBeVerified: z.boolean().nullable(), // the R-5 evaluation with cut-off = now — computed only
                                   // on a verified_buyers channel; null elsewhere (review S13,
@@ -208,7 +214,7 @@ e-mail link and the account consent list are the register's own routes.
 ## 3. Error codes (declared in `packages/contracts/src/errors.ts`, the manifest `errorCodes`, and `errors.<CODE>` in both bundles, each in the PR adding its first raise site)
 
 `PRODUCT_REVIEW_NOT_FOUND`, `PRODUCT_REVIEW_ALREADY_EXISTS`, `PRODUCT_REVIEW_PURCHASE_REQUIRED`,
-`PRODUCT_REVIEW_RATE_LIMITED`, `PRODUCT_REVIEWS_NOT_OFFERED`, `PRODUCT_REVIEW_OWN_REVIEW`,
+`PRODUCT_REVIEW_RATE_LIMITED`, `PRODUCT_REVIEWS_NOT_OFFERED`, `PRODUCT_REVIEW_ON_BEHALF_REFUSED`, `PRODUCT_REVIEW_OWN_REVIEW`,
 `PRODUCT_REVIEW_INVALID_TRANSITION`, `PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`,
 `PRODUCT_REVIEW_REQUESTS_NOT_OFFERED`, `PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY` (admin import,
 contracts/import-csv.md). `ORDER_NOT_FOUND` is `orders`' and `COMMUNICATION_CONSENT_TEXT_CHANGED` /

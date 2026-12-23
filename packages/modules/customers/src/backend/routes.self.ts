@@ -315,13 +315,6 @@ export async function registerCustomersSelfRoutes(
           paymentMethodId: body.paymentMethodId,
           deliveryMethodId: body.deliveryMethodId,
         },
-        {
-          customerAccountId: actor.customerAccountId,
-          ...(typeof request.headers['user-agent'] === 'string'
-            ? { userAgent: request.headers['user-agent'] }
-            : {}),
-          ipAddress: request.ip,
-        },
       );
       return { data: updated };
     },

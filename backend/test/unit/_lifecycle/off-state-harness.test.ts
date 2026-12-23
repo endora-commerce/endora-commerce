@@ -109,6 +109,45 @@ describe('expectModuleAbsent', () => {
     );
   });
 
+  describe("a module that declares `routes: 'none'`", () => {
+    /** The two platform surfaces the declaration is measured on, answered for {@link GATED}. */
+    const serving = (paths: string[], present = () => effectiveState.isPresent(GATED)) => ({
+      app: {
+        inject: async (request: { url?: unknown }) => {
+          const body =
+            request.url === '/api/v1/_openapi.json'
+              ? { paths: Object.fromEntries(paths.map((path) => [path, {}])) }
+              : { modules: [{ id: GATED, present: present() }] };
+          return { statusCode: 200, headers: {}, body: JSON.stringify(body), json: () => body as never };
+        },
+      },
+    });
+    const declared = { routes: 'none', adminPresence: { cookies: {} } } as const;
+
+    it('is measured on the presence projection', async () => {
+      registryCache.__setEnabledForTesting([GATED]);
+      await expectModuleAbsent(serving(['/api/v1/other']), GATED, declared);
+      await expect(expectModuleAbsent(serving(['/api/v1/other'], () => true), GATED, declared)).rejects.toThrow(
+        /must resolve "fixture_gated" as absent/,
+      );
+    });
+
+    it('fails once the module serves a route, and against a document that lists none at all', async () => {
+      registryCache.__setEnabledForTesting([GATED]);
+      await expect(
+        expectModuleAbsent(serving(['/api/v1/admin/fixture-gated/{id}']), GATED, declared),
+      ).rejects.toThrow(/probe them instead/);
+      await expect(expectModuleAbsent(serving([]), GATED, declared)).rejects.toThrow(/must list the platform's routes/);
+    });
+
+    it('is refused without a presence projection to measure', async () => {
+      registryCache.__setEnabledForTesting([GATED]);
+      await expect(expectModuleAbsent(serving(['/api/v1/other']), GATED, { routes: 'none' })).rejects.toThrow(
+        /passes vacuously/,
+      );
+    });
+  });
+
   it('refuses to run against a module that was never on', async () => {
     registryCache.__setEnabledForTesting([]);
     await expect(

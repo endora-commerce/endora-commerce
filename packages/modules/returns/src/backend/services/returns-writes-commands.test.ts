@@ -18,6 +18,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { ReturnRefundSettledEventV1Schema } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
@@ -553,5 +554,17 @@ describe('a settlement is a Command (#2474)', () => {
     ]);
     expect(rc).toMatchObject({ statusCode: 'resolved', resolutionType: 'repair' });
     expect(h.events.emit.mock.calls.map(([name]) => name)).toContain('return.refund.settled.v1');
+  });
+
+  it('announces the settlement with the case\'s order id, null for a case without a platform order (215 T035a)', async () => {
+    const rc = storedCase({ statusCode: 'received', authorizedAt: new Date() });
+    const h = harness([[ReturnCase, [rc]]]);
+
+    await asAdmin(() => h.settlement.settle(rc.id as string, ADMIN_USER, { resolutionType: 'repair', lines: [] }));
+
+    const settled = h.events.emit.mock.calls.filter(([name]) => name === 'return.refund.settled.v1').map(([, payload]) => payload);
+    expect(settled).toHaveLength(1);
+    expect(ReturnRefundSettledEventV1Schema.parse(settled[0])).toEqual(settled[0]);
+    expect(settled[0]).toMatchObject({ returnCaseId: rc.id, orderId: null, refundId: null, resolutionType: 'repair', amount: 0 });
   });
 });
