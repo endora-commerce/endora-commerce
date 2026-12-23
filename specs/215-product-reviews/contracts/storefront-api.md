@@ -198,6 +198,9 @@ Body: `productReviewUpdateInputSchema` = `{ rating?, title?, body?, displayName?
 Body `{ reason: 'spam' | 'offensive' | 'off_topic' | 'personal_data' | 'other' }`. `204` (also when
 already reported by this shopper — idempotent, nothing written the second time). `404` unless the
 review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_REVIEW` for the author.
+`403 PRODUCT_REVIEW_ON_BEHALF_REFUSED` from a session an administrator opened on the customer's behalf,
+before the body is validated, as for the review writes (FR-010a; eligibility answers `canReport: false`
+there). Not in the author-write bucket.
 
 ### Review-request consent (PR E) — over the register's port
 

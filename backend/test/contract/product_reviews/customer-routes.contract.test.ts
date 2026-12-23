@@ -167,8 +167,8 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
         const res = await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 }, onBehalf, { ...ON_A, 'accept-language': language } as typeof ON_A);
         return (res.json() as { error: { message: string } }).error.message;
       };
-      expect(await message('en')).toBe('Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf.');
-      expect(await message('pl')).toBe('Opinie może pisać, zmieniać i usuwać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu.');
+      expect(await message('en')).toBe('Only the customer can write, edit, delete or report reviews. It cannot be done from a session opened on their behalf.');
+      expect(await message('pl')).toBe('Opinie może pisać, zmieniać, usuwać i zgłaszać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu.');
     });
 
     it('still reads the customer’s reviews, and eligibility says why the form is unavailable', async () => {
@@ -197,8 +197,8 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
       existingReviewId: null,
       wouldBeVerified: null,
       defaultDisplayName: 'Stub C.',
-      // Reporting arrives with its route (PR C); nothing offers it before then.
-      canReport: false,
+      // A signed-in shopper may report the reviews on the page (User Story 5).
+      canReport: true,
     });
     const created = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 })).json().data as { id: string };
     expect(productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_101_ID)).json().data)).toMatchObject({

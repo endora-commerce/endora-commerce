@@ -27,6 +27,8 @@ export const PRODUCT_REVIEW_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'rejectionReason',
   'verificationBasis',
   'redactionReason',
+  // The reason a shopper gave for a report; never who reported.
+  'reportReason',
   'source',
   // Booleans, dates and counts.
   'verified',

@@ -204,6 +204,7 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_REVIEW_RATE_LIMITED' },
     { code: 'PRODUCT_REVIEWS_NOT_OFFERED' },
     { code: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED' },
+    { code: 'PRODUCT_REVIEW_OWN_REVIEW' },
     { code: 'PRODUCT_REVIEW_INVALID_TRANSITION' },
     { code: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED' },
   ],
