@@ -77,8 +77,11 @@ off". Unknown channel ⇒ `404`.
 `generation_requested_at` request if it is not set and wakes the worker (`research.md` R-3) — no job
 with a fixed id. A second call while one is queued changes nothing and returns the same state; a call
 while a build is **running** leaves a request that the next pass honours after it (FR-047). With no
-queue in the composition the build runs inline and answers `200` with `state: 'built'` (tests).
-Unknown channel ⇒ `404`.
+queue in the composition the build runs inline and answers `200` with the state it ended in — `built`,
+or `failed` with the row's failure (tests). A channel that lists no sitemap (`advertised` is not `yes`)
+is refused with `409 SITEMAP_NOT_ADVERTISED`, `details: { advertised }`, and nothing is asked for: its
+pass would build nothing and leave the served generation, so the call would report the old one as new
+(declared in the manifest `errorCodes`, sentences in `i18n/{en,pl}.json`). Unknown channel ⇒ `404`.
 
 ## 4. `GET /api/v1/admin/seo/sitemap/:channelCode/status` (existing, extended as §1's row)
 
@@ -95,6 +98,12 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
   configured), state badge, last built, files, URLs, size, actions (rebuild, named for its channel; preview
   index and download index in the row's action menu, named for its channel). Rebuild is unavailable
   while the row is `queued`; while `building` it stays available, and the rebuild it asks for runs after.
+  It is unavailable too while `advertised` is not `yes` (§3 refuses it): `aria-disabled`, so it keeps
+  focus, and described by the row's own notice of why no sitemap is listed.
+- Narrower than the card's `@3xl` container width, files and size leave the table for the opened row;
+  the actions cell sticks to the table's right edge, so it stays in view while the table scrolls
+  sideways; the address wraps after its origin, else anywhere (`overflow-wrap: anywhere`), in a column
+  with a minimum width.
 - Row expands (`Collapsible`) into a file table: file name, type label, URLs, size, last modified,
   preview, download.
 - `Alert` (warning) on a row with `sharedHostWith` non-empty, naming the other channels by name; `Alert`
@@ -113,9 +122,13 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
   | `failureCode: 'render_error'` / `'error'` | "Sitemap rebuild failed" | "Server message: “{lastError}.” Rebuild, or check the server log for `seo.sitemap.build_failed`. The sitemap built {servedAge} ago is still served." — `lastError` is the server's untranslated sentence, so it is framed as quoted |
   | unknown code (D-302) | the code as text | "See the server log." |
 
-  `hostCheck.state: 'unchecked'` is not a problem state: the row shows an `Alert` (info) "Host not
-  checked" — "No sitemap request reported its host in the last 24 hours. A storefront that does not
-  send the `x-sitemap-request-host` header is never checked." — and no badge (final review D4).
+  `hostCheck.state: 'unchecked'` is not a problem state, and a healthy shop nobody asked for a sitemap
+  in 24 h is in it too: no alert and no badge on the row (final review D4), but a muted line in the
+  opened row of a channel that lists a sitemap — "Host not checked. No sitemap request in the last 24
+  hours said which address it came in on, so this screen cannot confirm the storefront address. That is
+  normal when nobody has asked for the sitemap; if this stays after you open the sitemap address, see
+  Sitemap in the SEO documentation." The header a storefront sends (`x-sitemap-request-host`) is named
+  in the documentation, not on the screen.
 
   `servedAge` is formatted from `servedAgeSeconds` with the screen's relative-time formatter; with no
   served sitemap the sentence reads "No sitemap is served yet."
@@ -126,11 +139,17 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
   `….body`; `seo.sitemap.problem.unknown.body`; `seo.sitemap.servedAge`, `seo.sitemap.notServedYet`;
   `seo.sitemap.state.{notBuilt,queued,building,built,failed}`;
   `seo.sitemap.advertised.{yes,closed,noindex,originUnconfigured}`.
-- Polls `GET …/status` every 5 s while a row is `queued` or `building`; stops on unmount. When a polled
-  row leaves those states, the card header's live region says so: the rebuilt figures, or "The sitemap of
-  {channel} could not be rebuilt. The reason is shown under its row." as an error.
+- Polls `GET …/status` every 5 s while a row is `queued` or `building`; stops on unmount, and for a row
+  whose status read failed three times in a row, which then says so in its own live region
+  (`seo.sitemap.error.poll`). When a polled row leaves those states, the card header's live region says
+  so: the rebuilt figures only when it is `built` and still listed; "The sitemap of {channel} could not
+  be rebuilt. The reason is shown under its row." as an error when `failed`; otherwise "The sitemap of
+  {channel} was not rebuilt. Its row says why." as a warning (`seo.sitemap.rebuildEnded`). A `200`
+  answer of §3 is said the same way, so a `failed` one is never announced as rebuilt.
 - A preview, download or rebuild that fails is said in the channel's own live region under its row; a
-  refused XML read shows the module's sentence for the envelope's code (`errors.SITEMAP_NOT_BUILT`).
+  refused XML read or rebuild shows the module's sentence for the envelope's code
+  (`errors.SITEMAP_NOT_BUILT`, `errors.SITEMAP_NOT_ADVERTISED`); after the latter the rows are read
+  again, so the row's notice says why.
 - States: loading skeleton, empty (no active channel), error with retry, per-row busy.
 - Every string under `seo.sitemap.*` in `packages/modules/seo/i18n/{en,pl}.json`; type labels through
   `defineEnumLabels` (`products`, `categories`, `cms`, `blog`). This map is copy, not a list of types

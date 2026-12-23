@@ -3317,6 +3317,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'before the channel’s first build. The noun is a channel’s sitemap, `seo` rows; both raise ' +
       'sites are `seo` routes.',
   },
+  SITEMAP_NOT_ADVERTISED: {
+    to: 'seo',
+    reason:
+      'Minted by feature 217 (`contracts/admin-api.md` §3) for a rebuild asked of a channel that ' +
+      'lists no sitemap, which would build nothing. The noun is a channel’s sitemap, `seo` rows; ' +
+      'the one raise site is the `seo` rebuild route.',
+  },
   // `specs/214-category-url-keys/` — category URL keys per channel and language.
   CATEGORY_URL_KEY_TAKEN: {
     to: 'catalog',

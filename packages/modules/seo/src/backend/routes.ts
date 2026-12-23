@@ -15,7 +15,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
-import type { SitemapDocument, SitemapIndexAnswer, SitemapServeService } from './services/sitemap-serve.service.js';
+import { SitemapNotAdvertisedError, type SitemapDocument, type SitemapIndexAnswer, type SitemapServeService } from './services/sitemap-serve.service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
@@ -321,14 +321,22 @@ export async function registerSeoRoutes(
   );
 
   // `202`: asked for, and built by a worker. `200`: this composition has no
-  // queue, and the sitemap is what the answer says.
+  // queue, and the sitemap is what the answer says. `409`: the channel lists
+  // no sitemap, so nothing is asked for.
   app.post<{ Params: { channelCode: string } }>(
     '/api/v1/admin/seo/sitemap/:channelCode/regenerate',
     { preHandler: requireAdmin('catalog:write') },
     async (request, reply) => {
       const { salesChannelCode, state, generatedAt, urlCount, byteSize } = await sitemap
         .rebuild(request.params.channelCode)
-        .catch(rethrowUnknownChannelAsNotFound);
+        .catch((error: unknown) => {
+          if (error instanceof SitemapNotAdvertisedError) {
+            throw new HttpError(409, ERROR_CODES.SITEMAP_NOT_ADVERTISED, 'This sales channel lists no sitemap, so there is nothing to rebuild.', {
+              advertised: error.advertised,
+            });
+          }
+          return rethrowUnknownChannelAsNotFound(error);
+        });
       reply.status(state === 'queued' || state === 'building' ? 202 : 200);
       return { data: { salesChannelCode, state, generatedAt, urlCount: urlCount ?? 0, byteSize: byteSize ?? 0 } };
     },

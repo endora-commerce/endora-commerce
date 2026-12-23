@@ -36,16 +36,6 @@ const { sitemapTypeLabels } = await import('../lib/labels.js');
 const enBundle = en as Record<string, string>;
 const plBundle = pl as Record<string, string>;
 
-/** Every `sitemap.*` key the card asked either bundle for, over every case of this file. */
-const asked = new Set<string>();
-function recording(bundle: Record<string, string>): Record<string, string> {
-  return new Proxy(bundle, {
-    get(target, key, receiver) {
-      if (typeof key === 'string' && key.startsWith('sitemap.')) asked.add(key);
-      return Reflect.get(target, key, receiver) as unknown;
-    },
-  });
-}
 const LIST = '/api/v1/admin/seo/sitemap';
 
 function tr(key: string, values: Record<string, string | number> = {}, bundle: Record<string, string> = enBundle): string {
@@ -112,7 +102,7 @@ function serve(rows: SitemapChannelStatus[], files: SitemapChannelFile[] = FILES
 
 function renderCard(language: 'en' | 'pl' = 'en', pollMs?: number): ReturnType<typeof render> {
   return render(
-    <TranslationProvider language={language} initialBundle={{ seo: recording(language === 'pl' ? plBundle : enBundle) }}>
+    <TranslationProvider language={language} initialBundle={{ seo: language === 'pl' ? plBundle : enBundle }}>
       <SitemapCard {...(pollMs === undefined ? {} : { pollMs })} />
     </TranslationProvider>,
   );
@@ -374,14 +364,29 @@ describe('the problem states of the sitemap card (217 T063b)', () => {
     expect(within(await rowOf('retail')).getByText(tr('sitemap.problem.hostMismatch.title'))).toBeTruthy();
   });
 
-  it('says the host was not checked, never that it is fine', async () => {
+  it('says the host was not checked quietly, in the opened row, never that it is fine', async () => {
     serve([row({ hostCheck: { state: 'unchecked', configuredHost: 'shop.example', seenHost: null, lastMismatchAt: null, lastMatchAt: null } })]);
     renderCard();
     const region = await regionOf('retail');
-    const alert = within(region).getByText(tr('sitemap.hostUnchecked.title')).closest('[data-slot="alert"]')!;
-    expect(alert.getAttribute('data-variant')).toBe('default');
-    expect(alert.textContent).toContain('x-sitemap-request-host');
-    expect(within(await rowOf('retail')).queryByText(tr('sitemap.hostUnchecked.title'))).toBeNull();
+    // A healthy shop nobody asked for a sitemap is unchecked too: no alert, no badge on the row.
+    expect(within(region).queryByText(new RegExp(tr('sitemap.hostUnchecked.title')))).toBeNull();
+    expect(region.querySelector('[data-slot="alert"]')).toBeNull();
+    fireEvent.click(within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.expand', { channel: 'Retail' }) }));
+    const line = within(region).getByText(tr('sitemap.hostUnchecked.body'), { exact: false });
+    expect(line.closest('[data-slot="alert"]')).toBeNull();
+    expect(line.className).toContain('text-muted-foreground');
+    expect(line.textContent).toContain(tr('sitemap.hostUnchecked.title'));
+    // What it means for the operator and what to do; the header's name is the documentation's.
+    expect(line.textContent).not.toContain('x-sitemap-request-host');
+    for (const language of [enBundle, plBundle]) expect(language['sitemap.hostUnchecked.body']).not.toContain('x-sitemap-request-host');
+  });
+
+  it('says nothing about the host of a checked row, opened or not', async () => {
+    serve([row()]);
+    renderCard();
+    fireEvent.click(within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.expand', { channel: 'Retail' }) }));
+    await screen.findByRole('table', { name: tr('sitemap.files.caption', { channel: 'Retail' }) });
+    expect(within(await regionOf('retail')).queryByText(new RegExp(tr('sitemap.hostUnchecked.title')))).toBeNull();
   });
 
   it('names the missing type and module, and how old the served sitemap is', async () => {
@@ -603,9 +608,108 @@ describe('the design review of the sitemap card (217 T063a)', () => {
   });
 });
 
+describe('the code and UX review of the sitemap card (217 PR-5)', () => {
+  it.each([
+    ['closed', 'sitemap.notAdvertised.closed.body'],
+    ['noindex', 'sitemap.notAdvertised.noindex.body'],
+    ['origin_unconfigured', 'sitemap.problem.originUnconfigured.body'],
+    ['embargoed', null],
+  ] as const)('offers no rebuild of a %s channel, and the row’s notice says why', async (advertised, body) => {
+    serve([row({ advertised: advertised as SitemapChannelStatus['advertised'] })]);
+    renderCard();
+    const rebuild = within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'Retail' }) }) as HTMLButtonElement;
+    // Unavailable, and still focusable so its description is read (the kit's `aria-disabled`).
+    expect(rebuild.getAttribute('aria-disabled')).toBe('true');
+    expect(rebuild.disabled).toBe(false);
+    const described = rebuild.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(described).toContain(body === null ? tr('sitemap.notAdvertised.unknown.body', { reason: advertised }) : tr(body));
+    fireEvent.click(rebuild);
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('says a rebuild that answered as failed, never that it was rebuilt', async () => {
+    serve([row()]);
+    postSpy.mockResolvedValue({ data: { salesChannelCode: 'retail', state: 'failed', urlCount: 0, byteSize: 0 } });
+    renderCard();
+    fireEvent.click(within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'Retail' }) }));
+    await waitFor(() => expect(headerStatus().textContent).toBe(tr('sitemap.rebuildFailed', { channel: 'Retail' })));
+    expect(headerStatus().getAttribute('data-tone')).toBe('error');
+    // The row is read again, so its failure is shown under it.
+    await waitFor(() => expect(getSpy.mock.calls.filter(([path]) => path === LIST)).toHaveLength(2));
+  });
+
+  it('says a rebuild the server refused because the channel lists no sitemap, and reads the rows again', async () => {
+    serve([row()]);
+    const { ApiError } = await import('@endora-commerce/admin-kit/lib');
+    postSpy.mockRejectedValue(new ApiError(409, { error: { code: 'SITEMAP_NOT_ADVERTISED', message: 'refused' } }));
+    renderCard();
+    fireEvent.click(within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'Retail' }) }));
+    await waitFor(async () => expect((await rowStatus('retail')).textContent).toBe(tr('errors.SITEMAP_NOT_ADVERTISED')));
+    await waitFor(() => expect(getSpy.mock.calls.filter(([path]) => path === LIST)).toHaveLength(2));
+  });
+
+  it.each([
+    ['built, but the channel now lists no sitemap', { state: 'built', advertised: 'closed' }],
+    ['not built', { state: 'not_built', urlCount: null, byteSize: null, fileCount: 0, generatedAt: null }],
+  ] as const)('says a polled rebuild that ended %s, as a warning', async (_case, after) => {
+    let current = row({ state: 'building' });
+    getSpy.mockImplementation((path: string) => Promise.resolve({ data: path === LIST ? [current] : current }));
+    renderCard('en', 20);
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/seo/sitemap/retail/status'));
+    current = row(after as Partial<SitemapChannelStatus>);
+    await waitFor(() => expect(headerStatus().textContent).toBe(tr('sitemap.rebuildEnded', { channel: 'Retail' })));
+    expect(headerStatus().getAttribute('data-tone')).toBe('warning');
+  });
+
+  it('stops following a row whose state cannot be read after three tries, and says so on the row', async () => {
+    getSpy.mockImplementation((path: string) =>
+      path === LIST ? Promise.resolve({ data: [row({ state: 'queued' })] }) : Promise.reject(new Error('gone')),
+    );
+    renderCard('en', 20);
+    await waitFor(async () => expect((await rowStatus('retail')).textContent).toBe(tr('sitemap.error.poll')));
+    const statusCalls = (): number => getSpy.mock.calls.filter(([path]) => String(path).endsWith('/status')).length;
+    expect(statusCalls()).toBe(3);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(statusCalls()).toBe(3);
+  });
+
+  it('keeps the actions in view and moves files and size into the opened row on a narrow card', async () => {
+    serve([row()]);
+    renderCard();
+    const main = await rowOf('retail');
+    const headers = screen.getAllByRole('columnheader');
+    const header = (key: string): HTMLElement => headers.find((cell) => cell.textContent === tr(key))!;
+    // Hidden below the container's `@3xl` width, shown above it.
+    for (const key of ['sitemap.column.files', 'sitemap.column.size']) expect(header(key).className).toMatch(/(^| )hidden( |$).*@3xl:table-cell|@3xl:table-cell.*(^| )hidden( |$)/);
+    expect(header('sitemap.column.urls').className).not.toContain('hidden');
+    // The actions cell sticks to the right edge of the scrolled table, over an opaque background.
+    const actions = within(main).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'Retail' }) }).closest('td')!;
+    expect(actions.className).toContain('sticky');
+    expect(actions.className).toContain('right-0');
+    expect(actions.className).toContain('bg-card');
+    expect(header('sitemap.column.actions').className).toContain('sticky');
+    // An address wraps where it must, not letter by letter, in a column that keeps a width.
+    const address = within(main).getByText('https://shop.example/sitemap.xml');
+    expect(address.className).not.toContain('break-all');
+    expect(address.className).toContain('[overflow-wrap:anywhere]');
+    expect(address.closest('td')!.className).toMatch(/min-w-/);
+
+    fireEvent.click(within(main).getByRole('button', { name: tr('sitemap.expand', { channel: 'Retail' }) }));
+    const figures = await within(await regionOf('retail')).findByTestId('sitemap-figures-retail');
+    expect(figures.className).toContain('@3xl:hidden');
+    expect(figures.textContent).toContain(`${tr('sitemap.column.files')}3`);
+    expect(figures.textContent).toContain(`${tr('sitemap.column.size')}200.0 KiB`);
+  });
+});
+
 describe('the keys the card reads (217 T063)', () => {
-  // Last in the file, after every case above has rendered through the recording bundles.
-  it('finds every one of them in both bundles, non-empty', () => {
+  // Read from the sources, so the case stands alone: a key only one interaction reaches is here too.
+  it('finds every one of them in both bundles, non-empty', async () => {
+    // Named at run time: the UI type-check has no Node types.
+    const { readFileSync } = (await import(/* @vite-ignore */ String('node:fs'))) as { readFileSync: (path: URL, encoding: 'utf8') => string };
+    const asked = new Set(
+      ['./SeoPage.tsx', '../lib/labels.ts'].flatMap((path) => [...readFileSync(new URL(path, import.meta.url), 'utf8').matchAll(/'(sitemap\.[A-Za-z0-9_.]+)'/g)].map(([, key]) => key!)),
+    );
     expect(asked.size).toBeGreaterThan(40);
     for (const key of asked) {
       expect(enBundle[key]?.trim(), `en ${key}`).toBeTruthy();

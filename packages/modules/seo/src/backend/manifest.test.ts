@@ -92,6 +92,12 @@ describe('seo manifest — custom robots.txt instructions', () => {
   it('declares the refusal for a text over the limit', () => {
     expect(manifest.errorCodes).toContainEqual({ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' });
   });
+
+  it('declares the refusals of the sitemap admin routes (spec 217)', () => {
+    expect(manifest.errorCodes).toContainEqual({ code: 'SITEMAP_NOT_BUILT' });
+    // A rebuild of a channel that lists no sitemap would build nothing.
+    expect(manifest.errorCodes).toContainEqual({ code: 'SITEMAP_NOT_ADVERTISED' });
+  });
 });
 
 describe('seo manifest — additional llms.txt content', () => {
