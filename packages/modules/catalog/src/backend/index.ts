@@ -81,7 +81,7 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
-import { createProductAddressSource } from './services/url-address-sources.js';
+import { createCategoryAddressSource, createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
 import { AttributeSetAttribute } from './entities/attribute-set-attribute.entity.js';
 import { AttributeSet } from './entities/attribute-set.entity.js';
@@ -1590,10 +1590,10 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
-   * `specs/213-url-redirects/` T041 — the `product` address source for `url_redirects`' entity
-   * targets. A **contribution** hook: it pushes an inert source into the ungated registry and does
-   * nothing else, so it carries no presence probe; the registry enumerates only sources whose
-   * contributor is present. The category source waits for spec 214 (tasks.md T041b).
+   * `specs/213-url-redirects/` T041 and T041b — the `product` and `category` address sources for
+   * `url_redirects`' entity targets and, for categories, its automatic redirects. A **contribution**
+   * hook: it pushes inert sources into the ungated registry and does nothing else, so it carries no
+   * presence probe; the registry lists only sources whose contributor is present.
    */
   ctx.onBoot(() => {
     const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
@@ -1603,6 +1603,14 @@ export function registerModule(ctx: ModuleContext): void {
         availability: lazyPort<ProductAvailabilityService>(ctx, 'catalogProductAvailabilityPort'),
         channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
         visibility: adminProductVisibility,
+        permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+      }),
+      'catalog',
+    );
+    registry.register(
+      createCategoryAddressSource({
+        emFactory: () => cradle().emFactory(),
+        channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
         permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
       }),
       'catalog',

@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import {
   SCHEDULE_PRESETS,
@@ -66,6 +67,74 @@ describe('cron expression [unit]', () => {
       ]) {
         expect(isValidCronExpression(expression), expression).toBe(false);
       }
+    });
+
+    it('rejects a date that can never run', () => {
+      for (const expression of [
+        '0 0 30 2 *',
+        '0 0 30,31 2 *',
+        '0 0 30-31 2 *',
+        '0 0 30/1 2 *',
+        '0 0 31 4,6 *',
+        '0 0 31 4-6/2 *',
+        '0 0 30 2 1',
+      ]) {
+        expect(isValidCronExpression(expression), expression).toBe(false);
+      }
+    });
+
+    it('accepts a date that some chosen month has, or a weekday beside it', () => {
+      for (const expression of [
+        '0 0 29 2 *',
+        '0 0 29,30 2 *',
+        '0 0 31 4,5 *',
+        '0 0 31 */2 *',
+        '0 0 31 2/2 *',
+        '0 0 31 * *',
+        '0 0 */30 2 *',
+        '0 0 * 2 1',
+        '0 0 31 4,6 1',
+      ]) {
+        expect(isValidCronExpression(expression), expression).toBe(true);
+      }
+    });
+
+    it('agrees with the installed scheduler parser on which dates ever run', () => {
+      // The parser BullMQ itself loads; a test may reach it, the module may not.
+      const fromModule = createRequire(import.meta.url);
+      const parser = createRequire(fromModule.resolve('bullmq'))('cron-parser') as {
+        parseExpression(
+          expression: string,
+          options: { tz: string; currentDate: Date },
+        ): { next(): unknown };
+      };
+      const runs = (expression: string): boolean => {
+        try {
+          parser
+            .parseExpression(expression, { tz: 'UTC', currentDate: new Date('2026-12-23T00:00:00Z') })
+            .next();
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const days = ['*', '1', '29', '30', '31', '29,30', '30-31', '30/1', '*/30'];
+      const months = ['*', '2', '4', '2-2', '2,2', '2,4', '4,6', '4,5', '4-6/2', '*/2'];
+      const weekdays = ['*', '1', '0', '7', '1-5', '1,3', '*/2'];
+      const verdicts = { accepted: 0, refused: 0 };
+      for (const day of days) {
+        for (const month of months) {
+          for (const weekday of weekdays) {
+            const expression = `0 0 ${day} ${month} ${weekday}`;
+            const accepted = isValidCronExpression(expression);
+            expect(accepted, expression).toBe(runs(expression));
+            verdicts[accepted ? 'accepted' : 'refused'] += 1;
+          }
+        }
+      }
+      // Both answers occur, so the comparison cannot pass by being vacuous.
+      expect(verdicts.accepted).toBeGreaterThan(0);
+      expect(verdicts.refused).toBeGreaterThan(0);
     });
 
     it('accepts the timezones the scheduler will accept, and no others', () => {

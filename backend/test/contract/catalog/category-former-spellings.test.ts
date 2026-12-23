@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, categoryFormerSpellingUndoResponseSchema, categoryUrlKeysResponseSchema } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import type { CategoryAdminService } from '../../../../packages/modules/catalog/src/backend/services/category-admin.service.js';
@@ -17,6 +17,11 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
  * is kept in the row (audit-state §4's operation row), and its undo restores the row from it — the
  * audit entry's state is emptied first to prove it is not read — and both announce `category.url_keys.updated.v1`. (That the 308 answers again is the
  * resolve's, PR-2.)
+ *
+ * FR-030 — `POST …/former-spellings/:renameId/disable/undo` runs `category.former_spelling.disable.undo`
+ * behind the same `catalog:write`: 200 with the undo result, the row redirecting again and one entry;
+ * 404 `NOT_FOUND` when there is nothing to undo (never disabled, already undone, another category's
+ * row, an unknown id); 409 `VERSION_CONFLICT` when the row changed since the disable, writing nothing.
  */
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
 const READER = { cookies: { b2b_session: 'stub-product-scopes-reader-session' } };
@@ -57,6 +62,12 @@ describe('214 T071 — disabling a former spelling', () => {
 
   const disable = (categoryId: string, renameId: string, who = ADMIN) =>
     h.app.inject({ method: 'POST', url: `${URL}/${categoryId}/former-spellings/${renameId}/disable`, ...who });
+
+  const undo = (categoryId: string, renameId: string, who = ADMIN) =>
+    h.app.inject({ method: 'POST', url: `${URL}/${categoryId}/former-spellings/${renameId}/disable/undo`, ...who });
+
+  const auditCount = async (categoryId: string, action: string) =>
+    (await h.em().fork().find(AuditLogEntry, { objectType: 'category', objectId: categoryId, action })).length;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -133,6 +144,82 @@ describe('214 T071 — disabling a former spelling', () => {
     expect(restored.legacy_redirect_revert).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(keyEvents).toContain(id);
+  });
+
+  it('FR-030 — the undo route restores the redirect with catalog:write (200), records one entry and announces the key event', async () => {
+    const id = await category(`t214f-${stamp}-u`);
+    const renameId = await rename(id, `T214F_${stamp}_U`);
+    expect((await disable(id, renameId)).statusCode).toBe(204);
+    expect((await undo(id, renameId, READER)).statusCode).toBe(403);
+    expect((await row(renameId))!.legacy_redirect).toBe(false);
+
+    keyEvents.length = 0;
+    const res = await undo(id, renameId);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(categoryFormerSpellingUndoResponseSchema.parse(res.json())).toEqual({
+      data: { undoStatus: 'reverted', reverted: 1, conflicts: [] },
+    });
+    const restored = (await row(renameId))!;
+    expect(restored.legacy_redirect).toBe(true);
+    expect(restored.legacy_redirect_disabled_at).toBeNull();
+    expect(restored.legacy_redirect_revert).toBeNull();
+    const entries = await h.em().fork().find(AuditLogEntry, { objectType: 'category', objectId: id, action: 'category.former_spelling.disable.undo' });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.stateBefore).toMatchObject({ renameId, categoryId: id, legacyRedirect: false, disabledAt: expect.any(String) });
+    expect(entries[0]!.stateAfter).toEqual({ renameId, categoryId: id, legacyRedirect: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(keyEvents).toContain(id);
+
+    // Spent: a second undo has nothing to undo, and records nothing.
+    const again = await undo(id, renameId);
+    expect([again.statusCode, again.json().error.code]).toEqual([404, ERROR_CODES.NOT_FOUND]);
+    expect(await auditCount(id, 'category.former_spelling.disable.undo')).toBe(1);
+  });
+
+  it('FR-030 — the url-keys read says which switched-off spelling can be undone, and when it was switched off', async () => {
+    const id = await category(`t214f-${stamp}-r`);
+    const renameId = await rename(id, `T214F_${stamp}_R`);
+    const read = async () =>
+      categoryUrlKeysResponseSchema.parse((await h.app.inject({ method: 'GET', url: `${URL}/${id}/url-keys`, ...READER })).json()).data.upgradeRenames[0]!;
+    expect(await read()).toMatchObject({ legacyRedirect: true, legacyRedirectDisabledAt: null, legacyRedirectUndoable: false });
+    expect((await disable(id, renameId)).statusCode).toBe(204);
+    expect(await read()).toMatchObject({ legacyRedirect: false, legacyRedirectDisabledAt: expect.any(String), legacyRedirectUndoable: true });
+    expect((await undo(id, renameId)).statusCode).toBe(200);
+    expect(await read()).toMatchObject({ legacyRedirect: true, legacyRedirectDisabledAt: null, legacyRedirectUndoable: false });
+  });
+
+  it('FR-030 — the undo route answers 404 NOT_FOUND when there is nothing to undo, and writes nothing', async () => {
+    const id = await category(`t214f-${stamp}-n`);
+    const other = await category(`t214f-${stamp}-o`);
+    const active = await rename(id, `T214F_${stamp}_N`);
+    // Switched off by the upgrade itself, with no disable to undo.
+    const upgradeOff = await rename(id, `T214F_${stamp}_M`, false);
+    const foreign = await rename(other, `T214F_${stamp}_O`);
+    expect((await disable(other, foreign)).statusCode).toBe(204);
+    for (const renameId of [active, upgradeOff, foreign, randomUUID(), 'not-a-uuid']) {
+      const res = await undo(id, renameId);
+      expect([res.statusCode, res.json().error.code], renameId).toEqual([404, ERROR_CODES.NOT_FOUND]);
+    }
+    const unknownCategory = await undo(randomUUID(), foreign);
+    expect([unknownCategory.statusCode, unknownCategory.json().error.code]).toEqual([404, ERROR_CODES.NOT_FOUND]);
+    expect((await row(active))!.legacy_redirect).toBe(true);
+    expect((await row(upgradeOff))!.legacy_redirect).toBe(false);
+    expect((await row(foreign))!.legacy_redirect).toBe(false);
+    expect(await auditCount(id, 'category.former_spelling.disable.undo')).toBe(0);
+    expect(await auditCount(other, 'category.former_spelling.disable.undo')).toBe(0);
+  });
+
+  it('FR-030 — the undo route answers 409 VERSION_CONFLICT for a row changed since the disable, and writes nothing', async () => {
+    const id = await category(`t214f-${stamp}-x`);
+    const renameId = await rename(id, `T214F_${stamp}_X`);
+    expect((await disable(id, renameId)).statusCode).toBe(204);
+    await sql(`update "category_upgrade_slug_renames" set "legacy_redirect_disabled_at" = '2030-01-01T00:00:00Z' where "id" = ?`, [renameId]);
+    const res = await undo(id, renameId);
+    expect([res.statusCode, res.json().error.code]).toEqual([409, ERROR_CODES.VERSION_CONFLICT]);
+    const kept = (await row(renameId))!;
+    expect(kept.legacy_redirect).toBe(false);
+    expect(kept.legacy_redirect_revert).not.toBeNull();
+    expect(await auditCount(id, 'category.former_spelling.disable.undo')).toBe(0);
   });
 
   it('no route creates or edits a record row', async () => {
