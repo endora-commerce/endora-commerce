@@ -4,8 +4,9 @@ import {
   FILTER_LANDING_PAGES_CATEGORY_EVENTS,
   LANDING_CHANGED_EVENT_MAX_IDS,
   affectedCategoryIds,
-  createCategoryChangeHandler,
+  CategoryChangeBatch,
   createLandingChangedHandler,
+  type LandingCategoryEventName,
   type LandingCategoryNode,
   type LandingPageRef,
 } from './subscribers.js';
@@ -53,29 +54,34 @@ const TREE: LandingCategoryNode[] = [
 ];
 
 describe('affectedCategoryIds', () => {
-  it('category.updated.v1: the category and every descendant, by parent links', () => {
-    expect(affectedCategoryIds('category.updated.v1', PARENT, TREE).sort()).toEqual([PARENT, CHILD, GRANDCHILD].sort());
-    expect(affectedCategoryIds('category.updated.v1', GRANDCHILD, TREE)).toEqual([GRANDCHILD]);
-    expect(affectedCategoryIds('category.updated.v1', ROOT, TREE).sort()).toEqual([ROOT, PARENT, CHILD, GRANDCHILD, SIBLING].sort());
+  const affected = (changes: { own?: string[]; subtrees?: string[] }, tree = TREE) =>
+    affectedCategoryIds({ own: new Set(changes.own ?? []), subtrees: new Set(changes.subtrees ?? []) }, tree).sort();
+
+  it('a subtree change: the category and every descendant, by parent links', () => {
+    expect(affected({ subtrees: [PARENT] })).toEqual([PARENT, CHILD, GRANDCHILD].sort());
+    expect(affected({ subtrees: [GRANDCHILD] })).toEqual([GRANDCHILD]);
+    expect(affected({ subtrees: [ROOT] })).toEqual([ROOT, PARENT, CHILD, GRANDCHILD, SIBLING].sort());
   });
 
-  it('category.updated.v1 for a category the read does not show: that category only', () => {
-    expect(affectedCategoryIds('category.updated.v1', id(98), TREE)).toEqual([id(98)]);
-    // Its children by parent links still follow it.
-    expect(affectedCategoryIds('category.updated.v1', GONE, TREE).sort()).toEqual([GONE, ORPHAN].sort());
+  it('a subtree change of a category the read does not show: that category, and its children by parent links', () => {
+    expect(affected({ subtrees: [id(98)] })).toEqual([id(98)]);
+    expect(affected({ subtrees: [GONE] })).toEqual([GONE, ORPHAN].sort());
   });
 
-  it('category.url_keys.updated.v1: the category only — a key change moves no descendant', () => {
-    expect(affectedCategoryIds('category.url_keys.updated.v1', PARENT, TREE)).toEqual([PARENT]);
+  it('a deleted category carries no subtree on', () => {
+    expect(affected({ subtrees: [ROOT] }, [node(ROOT, null), node(PARENT, ROOT, new Date()), node(CHILD, PARENT)])).toEqual([ROOT]);
   });
 
-  it('category.deleted.v1: the category only — catalog refuses to delete one with live children', () => {
-    expect(affectedCategoryIds('category.deleted.v1', GRANDCHILD, TREE)).toEqual([GRANDCHILD]);
+  it('an own change: the category only', () => {
+    expect(affected({ own: [PARENT] })).toEqual([PARENT]);
+  });
+
+  it('several changes: their union, each category once, and no descendant of an own change', () => {
+    expect(affected({ own: [CHILD, DORMANT], subtrees: [CHILD, SIBLING] })).toEqual([CHILD, GRANDCHILD, SIBLING, DORMANT].sort());
   });
 
   it('survives a corrupt parent cycle', () => {
-    const tree = [node(ROOT, PARENT), node(PARENT, ROOT)];
-    expect(affectedCategoryIds('category.updated.v1', ROOT, tree).sort()).toEqual([ROOT, PARENT].sort());
+    expect(affected({ subtrees: [ROOT] }, [node(ROOT, PARENT), node(PARENT, ROOT)])).toEqual([ROOT, PARENT].sort());
   });
 });
 
@@ -86,9 +92,15 @@ function pagesOn(categoryIds: readonly string[], all: readonly LandingPageRef[])
 function harness(pages: LandingPageRef[], tree: LandingCategoryNode[] = TREE) {
   const emitted: FilterLandingPagesChangedEvent[] = [];
   const listCategories = vi.fn(async () => tree);
+  const hasLandingPages = vi.fn(async () => pages.length > 0);
   const landingPagesOf = vi.fn(async (categoryIds: readonly string[]) => pagesOn(categoryIds, pages));
-  const deps = { listCategories, hasLandingPages: async () => pages.length > 0, landingPagesOf, emit: (event: FilterLandingPagesChangedEvent) => void emitted.push(event) };
-  return { emitted, listCategories, landingPagesOf, deps };
+  const deps = { listCategories, hasLandingPages, landingPagesOf, emit: (event: FilterLandingPagesChangedEvent) => void emitted.push(event) };
+  const batch = new CategoryChangeBatch();
+  const announce = async (...changes: Array<[LandingCategoryEventName, unknown]>) => {
+    for (const [eventName, payload] of changes) batch.collect(eventName, payload);
+    await batch.flush(deps);
+  };
+  return { emitted, listCategories, hasLandingPages, landingPagesOf, deps, batch, announce };
 }
 
 describe('the category subscribers re-announce the landing pages they affect', () => {
@@ -105,7 +117,7 @@ describe('the category subscribers re-announce the landing pages they affect', (
 
   it('category.updated.v1 on a parent: the parent\'s pages and every descendant\'s, cause category', async () => {
     const h = harness(pages);
-    await createCategoryChangeHandler('category.updated.v1', h.deps)({ categoryId: PARENT, eventId: 'x', occurredAt: new Date().toISOString() });
+    await h.announce(['category.updated.v1', { categoryId: PARENT, eventId: 'x', occurredAt: new Date().toISOString() }]);
     expect(h.emitted).toHaveLength(1);
     const event = filterLandingPagesChangedEventSchema.parse(h.emitted[0]);
     expect(event.cause).toBe('category');
@@ -117,37 +129,39 @@ describe('the category subscribers re-announce the landing pages they affect', (
 
   it('category.url_keys.updated.v1: the category\'s own pages, with no tree read', async () => {
     const h = harness(pages);
-    await createCategoryChangeHandler('category.url_keys.updated.v1', h.deps)({ categoryId: PARENT });
+    await h.announce(['category.url_keys.updated.v1', { categoryId: PARENT }]);
     expect(h.emitted.map((event) => event.landingPageIds)).toEqual([[id(101)]]);
     expect(h.listCategories).not.toHaveBeenCalled();
   });
 
   it('category.deleted.v1: its own pages, not those under some other missing or inactive ancestor, with no tree read', async () => {
     const h = harness([...pages, { id: id(105), salesChannelId: CHANNEL_B, categoryId: SLEEPER }, { id: id(106), salesChannelId: CHANNEL_B, categoryId: ORPHAN }]);
-    await createCategoryChangeHandler('category.deleted.v1', h.deps)({ categoryId: GRANDCHILD });
+    await h.announce(['category.deleted.v1', { categoryId: GRANDCHILD }]);
     expect(h.emitted.map((event) => event.landingPageIds)).toEqual([[id(103)]]);
     expect(h.listCategories).not.toHaveBeenCalled();
   });
 
   it('nothing is announced when no landing page is affected', async () => {
     const h = harness(pages);
-    await createCategoryChangeHandler('category.updated.v1', h.deps)({ categoryId: DORMANT });
-    await createCategoryChangeHandler('category.url_keys.updated.v1', h.deps)({ categoryId: ROOT });
+    await h.announce(['category.updated.v1', { categoryId: DORMANT }], ['category.url_keys.updated.v1', { categoryId: ROOT }]);
     expect(h.emitted).toEqual([]);
   });
 
-  it('reads no category tree while there is no landing page', async () => {
+  it('reads nothing but the existence check while there is no landing page', async () => {
     const h = harness([]);
-    await createCategoryChangeHandler('category.updated.v1', h.deps)({ categoryId: PARENT });
+    await h.announce(['category.updated.v1', { categoryId: PARENT }]);
     expect(h.emitted).toEqual([]);
     expect(h.listCategories).not.toHaveBeenCalled();
+    expect(h.landingPagesOf).not.toHaveBeenCalled();
   });
 
   it('a payload without a category id announces nothing and reads nothing', async () => {
     const h = harness(pages);
-    await createCategoryChangeHandler('category.updated.v1', h.deps)({ nope: true });
+    expect(h.batch.collect('category.updated.v1', { nope: true })).toBe(false);
+    expect(h.batch.collect('category.updated.v1', null)).toBe(false);
+    await h.batch.flush(h.deps);
     expect(h.emitted).toEqual([]);
-    expect(h.landingPagesOf).not.toHaveBeenCalled();
+    expect(h.hasLandingPages).not.toHaveBeenCalled();
   });
 
   it('more than 1 000 ids are split into several events, each naming its own channels and categories', async () => {
@@ -157,7 +171,7 @@ describe('the category subscribers re-announce the landing pages they affect', (
       categoryId: i % 2 === 0 ? PARENT : CHILD,
     }));
     const h = harness(many);
-    await createCategoryChangeHandler('category.updated.v1', h.deps)({ categoryId: PARENT });
+    await h.announce(['category.updated.v1', { categoryId: PARENT }]);
     expect(LANDING_CHANGED_EVENT_MAX_IDS).toBe(1_000);
     expect(h.emitted.map((event) => event.landingPageIds.length)).toEqual([1_000, 1_000, 345]);
     expect(new Set(h.emitted.flatMap((event) => event.landingPageIds)).size).toBe(2_345);
@@ -167,6 +181,69 @@ describe('the category subscribers re-announce the landing pages they affect', (
       filterLandingPagesChangedEventSchema.parse(event);
     }
     expect(new Set(h.emitted.map((event) => event.eventId)).size).toBe(3);
+  });
+});
+
+describe('category events are collected: one tree read and one announcement for a batch', () => {
+  const pages: LandingPageRef[] = [
+    { id: id(101), salesChannelId: CHANNEL_A, categoryId: PARENT },
+    { id: id(103), salesChannelId: CHANNEL_A, categoryId: GRANDCHILD },
+    { id: id(104), salesChannelId: CHANNEL_B, categoryId: SIBLING },
+    { id: id(105), salesChannelId: CHANNEL_B, categoryId: SLEEPER },
+  ];
+
+  it('a batch of the three events reads the tree and the pages once and names the union once', async () => {
+    const h = harness(pages);
+    await h.announce(
+      ['category.updated.v1', { categoryId: PARENT }],
+      ['category.updated.v1', { categoryId: CHILD }],
+      ['category.url_keys.updated.v1', { categoryId: PARENT }],
+      ['category.url_keys.updated.v1', { categoryId: DORMANT }],
+      ['category.deleted.v1', { categoryId: SIBLING }],
+    );
+    expect(h.listCategories).toHaveBeenCalledTimes(1);
+    expect(h.landingPagesOf).toHaveBeenCalledTimes(1);
+    // DORMANT's keys changed, not its activation: SLEEPER below it is not affected.
+    expect(h.emitted.map((event) => event.landingPageIds)).toEqual([[id(101), id(103), id(104)]]);
+  });
+
+  it('flushes asked for in one tick make one pass, and each resolves once its own changes are announced', async () => {
+    const h = harness(pages);
+    const flushes = [PARENT, SIBLING, SLEEPER].map((categoryId) => {
+      h.batch.collect('category.updated.v1', { categoryId });
+      return h.batch.flush(h.deps);
+    });
+    await Promise.all(flushes);
+    expect(h.listCategories).toHaveBeenCalledTimes(1);
+    expect(h.emitted).toHaveLength(1);
+    expect(h.emitted[0]!.landingPageIds).toEqual([id(101), id(103), id(104), id(105)]);
+  });
+
+  it('a change collected while a pass reads goes to the next pass, never lost', async () => {
+    const h = harness(pages);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    h.landingPagesOf.mockImplementationOnce(async (categoryIds) => {
+      await gate;
+      return pagesOn(categoryIds, pages);
+    });
+    h.batch.collect('category.deleted.v1', { categoryId: PARENT });
+    const first = h.batch.flush(h.deps);
+    await vi.waitFor(() => expect(h.landingPagesOf).toHaveBeenCalledTimes(1));
+    h.batch.collect('category.deleted.v1', { categoryId: SIBLING });
+    const second = h.batch.flush(h.deps);
+    release();
+    await Promise.all([first, second]);
+    expect(h.emitted.map((event) => event.landingPageIds)).toEqual([[id(101)], [id(104)]]);
+  });
+
+  it('a failed pass is reported to its caller and does not stop the next one', async () => {
+    const h = harness(pages);
+    h.landingPagesOf.mockRejectedValueOnce(new Error('database down'));
+    await expect(h.announce(['category.deleted.v1', { categoryId: PARENT }])).rejects.toThrow('database down');
+    await h.announce(['category.deleted.v1', { categoryId: SIBLING }]);
+    // What the failed pass took is announced with the next one.
+    expect(h.emitted.map((event) => event.landingPageIds)).toEqual([[id(101), id(104)]]);
   });
 });
 
@@ -185,7 +262,7 @@ describe('the module\'s own change event: every index dropped, the storefront re
     const publishDrop = vi.fn(async () => undefined);
     const revalidate = vi.fn(async () => undefined);
     await createLandingChangedHandler({ index: { publishDrop }, revalidate })(event({ cause }));
-    expect(publishDrop).toHaveBeenCalledWith([CHANNEL_A]);
+    expect(publishDrop).toHaveBeenCalledWith([CHANNEL_A], [PARENT, CHILD]);
     expect(revalidate).toHaveBeenCalledWith([
       FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all,
       FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.category(PARENT),

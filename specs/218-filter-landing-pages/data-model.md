@@ -105,7 +105,7 @@ Settings module stores it). There is no search-results setting (ruling C). See r
 
 | Key / channel | Purpose |
 | --- | --- |
-| `b2b:filter_landing_pages:changed` (pub/sub) | `{ salesChannelIds: uuid[] \| null }` — every API process drops its in-process per-channel index (research R-7) |
+| `b2b:filter_landing_pages:changed` (pub/sub) | `{ salesChannelIds: uuid[] \| null, categoryIds?: uuid[] }` — every API process drops its in-process per-channel index, and the emptiness records of the categories named, or of all when absent (research R-7, R-20) |
 
 ## 7. Limits
 

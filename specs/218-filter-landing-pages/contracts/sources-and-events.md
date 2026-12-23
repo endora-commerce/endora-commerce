@@ -29,6 +29,14 @@ activation or the parent changed; `category.url_keys.updated.v1` — the categor
 (`409 CATEGORY_HAS_CHILDREN`), so no descendant is left to announce. Internal: not offered to webhooks; added to the internal
 list in `webhook-offered-events.test.ts`.
 
+The category events are **collected**, not answered one by one (follow-up of PR-2). Each subscriber
+adds the category to a batch and emits the module's private signal
+`filter_landing_pages.category_changes_collected.v1`; the bus queues that signal behind the remaining
+events of the same commit, so the first one announces the whole commit — one tree read, one
+landing-page read, one `changed` event (more only past 1 000 ids) — and the rest find nothing. Events
+emitted outside a commit are collected per tick, and while a pass runs. The signal is not a contract:
+nothing outside this module subscribes to it, and webhooks never offer it.
+
 Subscribers: this module only — in-process index drop, `b2b:filter_landing_pages:changed` publish,
 storefront revalidation, and the sitemap relay's `notify` (§3). `url_redirects` names it in the address
 source's `changeEvents` and reads its ids through `entityIdsFrom` (§4). `seo` subscribes to nothing of

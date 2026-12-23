@@ -5,7 +5,9 @@ import {
   FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS,
   FILTER_LANDING_PAGES_CHANGED_EVENT,
   filterLandingPagesChangedEventSchema,
+  type CatalogBulkImportPort,
   type CatalogCategoryCommandPort,
+  type CatalogCategoryReadPort,
   type FilterLandingPagesChangedEvent,
 } from '@endora-commerce/contracts';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
@@ -15,6 +17,7 @@ import {
   LandingPageIndex,
 } from '../../../../packages/modules/filter_landing_pages/src/backend/services/landing-page-index.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 
 /**
@@ -25,11 +28,13 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
  *   landing pages it affects: deactivating a parent, re-activating it, and moving a child under an
  *   inactive parent each name the grandchild's pages; a key change names the category's own pages;
  *   a delete names the deleted category's pages; a write that affects none announces nothing;
+ * - an import that changes many categories announces once, for one read of the category tree;
  * - every landing Command announces it after commit (`cause: 'write'`);
  * - either drops this process's index — the storefront answer follows at once — publishes the drop
  *   on `b2b:filter_landing_pages:changed`, where another process's index hears it, and revalidates
  *   the storefront's `all` + `category(id)` tags;
- * - a drop another process publishes drops this process's index.
+ * - a drop another process publishes drops this process's index;
+ * - a process whose module comes on listens for those drops from then on.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -212,6 +217,36 @@ describe('filter_landing_pages subscribers (218 T024)', () => {
     expect(events).toEqual([]);
   });
 
+  it('an import of many categories announces their pages once, for one read of the tree', async () => {
+    const names = Array.from({ length: 30 }, (_, i) => `bulk${i}`);
+    for (const name of names) await category(name);
+    await landing('bulk-first', categories['bulk0']!);
+    await landing('bulk-last', categories['bulk29']!);
+    events.length = 0;
+    const listAll = vi.spyOn(h.container.resolve<CatalogCategoryReadPort>('catalogCategoryReadPort'), 'listAll');
+    try {
+      // A renamed Global key and a language key per row: two events a category, sixty in one commit.
+      const report = await withSystemScopeActingFor(TEST_ADMIN_ID, 'test: 218 category import', () =>
+        h.container.resolve<CatalogBulkImportPort>('catalogBulkImportPort').importCategories(
+          names.map((name) => ({
+            id: categories[name]!,
+            slug: `flpe-${name}-new-${tag}`,
+            urlKeys: [{ channelId: channel.id, languageCode: 'pl-PL', key: `flpe-${name}-pl-${tag}` }],
+          })),
+        ),
+      );
+      expect(report).toMatchObject({ imported: 30, errors: [] });
+      expect(report.fieldErrors ?? []).toEqual([]);
+      await until(() => categoryEventsNaming(pages['bulk-last']!), (found) => found.length > 0, 'the imported categories re-announced');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(events.map((event) => event.landingPageIds.sort())).toEqual([[pages['bulk-first']!, pages['bulk-last']!].sort()]);
+      expect(listAll).toHaveBeenCalledTimes(1);
+    } finally {
+      listAll.mockRestore();
+    }
+    expect(await resolveStatus('bulk-last', categories['bulk29']!)).toBe(200);
+  }, 60_000);
+
   it('a landing write announces cause write, publishes the drop on Redis, and revalidates all + category(id)', async () => {
     events.length = 0;
     heard.length = 0;
@@ -232,7 +267,7 @@ describe('filter_landing_pages subscribers (218 T024)', () => {
     // The Redis server is shared with the other test files of the run: only this channel's drop is ours.
     const ours = () => heard.map((message) => JSON.parse(message) as { salesChannelIds: string[] | null }).filter((message) => message.salesChannelIds?.includes(channel.id));
     await until(ours, (messages) => messages.length > 0, 'the drop on the Redis channel');
-    expect(ours()).toEqual([{ salesChannelIds: [channel.id] }]);
+    expect(ours()).toEqual([{ salesChannelIds: [channel.id], categoryIds: [categories['parent']] }]);
     expect(revalidate).toHaveBeenCalledWith([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all, FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.category(categories['parent']!)]);
   });
 
@@ -260,6 +295,19 @@ describe('filter_landing_pages subscribers (218 T024)', () => {
     await h.redis.publish(FILTER_LANDING_PAGES_CHANGED_CHANNEL, JSON.stringify({ salesChannelIds: [channel.id] }));
     await until(() => resolveStatus('deep', categories['grandchild']!), (status) => status === 404, 'the index dropped by the publish');
     expect(await resolveStatus('deep', categories['grandchild']!, `deep-moved-${tag}`)).toBe(200);
+  });
+
+  it('the subscriber is armed by the presence install that switches the module on', async () => {
+    const { filterLandingPageIndex } = h.container.cradle as unknown as FilterLandingPagesCradle;
+    const start = vi.spyOn(filterLandingPageIndex, 'start');
+    try {
+      await withModuleOff('filter_landing_pages', 'deactivated', async () => {
+        expect(start).not.toHaveBeenCalled();
+      });
+      expect(start).toHaveBeenCalled();
+    } finally {
+      start.mockRestore();
+    }
   });
 
   it('another process\'s index drops on this process\'s publish', async () => {
