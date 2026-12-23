@@ -731,9 +731,17 @@ process; 500 000 products with an image each, in three languages, and a second c
 | FR-067 | a change on the second channel served after 3.6 s while the first was built |
 | Storage | 968 MB of XML in a 28 MB table, 57 MB during a rebuild |
 
-Memory is what the build holds, read after a forced collection each second. Without one the process
-grew by 1.7 GB under Node's default heap limit on that machine, and by 385 MB under
-`--max-old-space-size=1024`, where the build took 182 s: the difference is garbage V8 had no reason to
+SC-002's two limits come from two runs of `sitemap-500k.test.ts`, each asserting its own:
+
+| Run | Asserted | First build | Live memory | Process |
+| --- | --- | --- | --- | --- |
+| default: a forced collection each second | live ≤ 256 MB | 270 s | +60 MB | +178 MB, not asserted |
+| `NODE_OPTIONS=--max-old-space-size=1024 PERF_SITEMAP_COLLECT=false` | process ≤ 512 MB, heap limited | 196 s | not measured | +373 MB |
+
+(Both of 2026-12-23, beside other work on the machine.) The 385 MB in the table above is an earlier run
+of the second kind, on 2026-12-22, which took 182 s; it was printed and not asserted then. Without a
+forced collection and under Node's default heap limit the process grew by 1.7 GB: the difference is
+garbage V8 had no reason to
 collect. The seeded addresses differ only in a number, so real data compresses less than the storage
 figure shows. The first run answered the index in 139 ms at the 95th percentile, because a file was
 rendered in one synchronous step; it is now rendered in slices.
