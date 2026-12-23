@@ -150,7 +150,7 @@ export const AdminSearchGroupSchema = z.object({
 export type AdminSearchGroup = z.infer<typeof AdminSearchGroupSchema>;
 
 export const AdminSearchResultSchema = z.object({
-  /** The trimmed text actually searched. */
+  /** The trimmed text asked for (with the `#` of a number search). */
   query: z.string(),
   groups: z.array(AdminSearchGroupSchema),
 });
@@ -274,7 +274,11 @@ export interface AdminSearchAbortSignal {
 }
 
 export interface AdminSearchProviderQuery {
-  /** Trimmed, 1..100 chars, already at or above the minimum length. Not escaped. */
+  /**
+   * Trimmed, 1..100 chars, not escaped. At or above the minimum length, except
+   * for a `#` number (`#1`): then it is the number without the `#`, and
+   * `fields` is `['number']`.
+   */
   readonly text: string;
   /** `text` escaped for `ILIKE … ESCAPE '\'` — use this in patterns, never `text`. */
   readonly likeEscaped: string;
