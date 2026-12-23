@@ -409,7 +409,9 @@
   .btn--primary { @apply border-accent bg-accent text-white; }
   .btn--primary:hover { @apply border-[color:var(--brand-600)] bg-[color:var(--brand-600)]; }
 
-  .btn--dark { @apply border-[color:var(--ink-900)] bg-[color:var(--ink-900)] text-white; }
+  /* `--ink-900` turns light in dark mode, so what sits on it is `text-surface`,
+     never `text-white` (issue #2907). */
+  .btn--dark { @apply border-[color:var(--ink-900)] bg-[color:var(--ink-900)] text-surface; }
   .btn--dark:hover { @apply border-[color:var(--ink-800)] bg-[color:var(--ink-800)]; }
 
   .btn--outline { @apply border-line-strong bg-transparent text-[color:var(--ink-900)]; }
@@ -533,7 +535,7 @@
   .industria-header { @apply sticky top-0 z-50 border-b border-line bg-surface; }
   .industria-header__inner { @apply grid h-[72px] grid-cols-[auto_1fr_auto] items-center gap-8; }
   .industria-header__brand { @apply inline-flex items-center gap-[10px] text-[18px] font-bold tracking-[-0.01em] text-fg; }
-  .industria-header__mark { @apply inline-grid h-[32px] w-[32px] place-items-center rounded-[6px] bg-[color:var(--ink-900)] font-mono text-[14px] font-semibold tracking-[-0.04em] text-white; }
+  .industria-header__mark { @apply inline-grid h-[32px] w-[32px] place-items-center rounded-[6px] bg-[color:var(--ink-900)] font-mono text-[14px] font-semibold tracking-[-0.04em] text-surface; }
   .industria-header__brand__name { @apply flex flex-col leading-none; }
   .industria-header__brand small { @apply mt-[3px] block text-[10px] font-medium uppercase tracking-[0.12em] text-muted; }
 
@@ -580,8 +582,8 @@
   .industria-nav__right { @apply ml-auto flex items-stretch gap-1; }
   .industria-nav__pill { @apply inline-flex items-center gap-[6px] rounded-full bg-ok-soft px-[10px] py-1 font-mono text-[11px] font-medium text-ok; }
   .industria-nav__pill__dot { @apply h-[6px] w-[6px] rounded-full bg-current; }
-  .industria-nav__btn--primary { @apply ml-1 h-[32px] self-center rounded-sm border-b-0 bg-[color:var(--ink-900)] px-[14px] text-white; }
-  .industria-nav__btn--primary:hover { @apply bg-[color:var(--ink-800)] text-white; }
+  .industria-nav__btn--primary { @apply ml-1 h-[32px] self-center rounded-sm border-b-0 bg-[color:var(--ink-900)] px-[14px] text-surface; }
+  .industria-nav__btn--primary:hover { @apply bg-[color:var(--ink-800)] text-surface; }
 }
 
 /* ------------------------------------------------------------------ */
@@ -679,7 +681,6 @@
   .b2b-pricing-block__amount--sale { @apply text-[#b91c1c]; }
   .b2b-pricing-block__amount-alt { @apply font-mono text-[0.85em] font-normal text-muted; }
   .b2b-pricing-block__suffix { @apply font-mono text-[10px] uppercase tracking-[0.04em] text-subtle; }
-  .b2b-pricing-block__suffix--alt { @apply text-line-strong; }
 }
 
 /* .industria-stock* (inline dot variant, reused across card/PDP) → @apply (feature 041) */
@@ -876,7 +877,7 @@
   }
   .b2b-auth__row { @apply grid grid-cols-2 gap-3 max-[480px]:grid-cols-1; }
   .b2b-auth__actions { @apply mt-2 flex gap-2; }
-  .b2b-auth__actions button { @apply rounded-sm border-0 bg-[color:var(--ink-900)] px-[16px] py-[10px] font-medium text-white; }
+  .b2b-auth__actions button { @apply rounded-sm border-0 bg-[color:var(--ink-900)] px-[16px] py-[10px] font-medium text-surface; }
   .b2b-auth__actions button:hover { @apply bg-[color:var(--ink-800)]; }
   /* Issue #193 — federated sign-in block. Rendered only when at least one
      provider can actually complete a sign-in, so the rule below never
@@ -1213,7 +1214,7 @@ button.b2b-stacked__add { border: 0; background: transparent; padding: 0; cursor
 /* .b2b-cta — shared dark CTA atom (used in 5 files) → @apply (feature 041) */
 @layer components{
   .b2b-cta {
-    @apply inline-flex items-center gap-2 rounded-md bg-[color:var(--ink-900)] px-[16px] py-[10px] text-[13px] font-medium text-white;
+    @apply inline-flex items-center gap-2 rounded-md bg-[color:var(--ink-900)] px-[16px] py-[10px] text-[13px] font-medium text-surface;
   }
   .b2b-cta:hover { @apply bg-[color:var(--ink-800)] no-underline; }
 }
