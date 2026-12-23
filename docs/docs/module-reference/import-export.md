@@ -36,6 +36,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `catalog` | no | degrades-without `catalogProductAvailabilityPort` — The import/export centre stops offering the Products import; every other entity is unaffected. |
 | `catalog` | no | degrades-without `catalogProductReadPort` — The import/export centre stops offering the Products and Stock entities; every other entity is unaffected. |
 | `customer_accounts` | no | degrades-without `customerAccountReadPort` — The import/export centre stops offering the Customers export; every other entity is unaffected. |
+| `filter_landing_pages` | no | degrades-without `filterLandingPageCommandPort` — The import/export centre stops offering the filter landing pages entity; every other entity is unaffected. |
+| `filter_landing_pages` | no | degrades-without `filterLandingPageReadPort` — The import/export centre stops offering the filter landing pages entity; every other entity is unaffected. |
 | `inventory` | no | degrades-without `inventoryStockImportPort` — The import/export centre stops offering the Stock import; every other entity is unaffected. |
 | `inventory` | no | degrades-without `inventoryStockReadPort` — The import/export centre stops offering the Stock entity; every other entity is unaffected. |
 | `orders` | no | degrades-without `orderReadPort` — The import/export centre stops offering the Orders export; every other entity is unaffected. |
