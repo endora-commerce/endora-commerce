@@ -98,7 +98,7 @@
     "@fastify/type-provider-zod": "^1.0.4",
     "argon2": "^0.45.2",
     "awilix": "^14.0.2",
-    "bullmq": "^5.76.1",
+    "bullmq": "^6.9.0",
     "fastify-plugin": "^6.0.1",
     "ioredis": "^5.10.1",
     "openapi-types": "^12.1.3",
