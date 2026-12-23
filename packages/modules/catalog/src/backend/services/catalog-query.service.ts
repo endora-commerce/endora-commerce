@@ -103,7 +103,8 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
-import { countFacets, type FacetResult } from './facet-counts.js';
+import { facetResults, type FacetResult } from './facet-counts.js';
+import { facetCountsStatement, type FacetCountsRow, type FacetSqlAttribute } from './facet-counts.sql.js';
 import { productSummaryText } from './product-summary-text.js';
 import { resolvePageBuilderLanguage, type PageBuilderEnvelope } from './page-builder-content.js';
 import { contentAttributeMembers, type SetMemberRow } from './product-content.service.js';
@@ -291,7 +292,7 @@ export interface FilterNarrowing {
   categorySlug?: string | undefined;
   /**
    * Issue #1380 — the listing's `filter[attr.<key>]` selection. Each facet is
-   * counted under every selected filter **but its own** (see `countFacets`);
+   * counted under every selected filter **but its own** (see `facetResults`);
    * a key that is not filterable is refused as `listProducts` refuses it.
    */
   attributeFilters?: Record<string, string[]> | undefined;
@@ -2895,7 +2896,7 @@ export class CatalogQueryService {
    *  - issue #1380 — `categorySlug`, the category and its active subtree, by
    *    the listing's own narrowing (`#listingNarrowing`), and
    *    `attributeFilters`, the selection: each facet is counted under every
-   *    selected filter **but its own** (`countFacets`), so an option's count is
+   *    selected filter **but its own** (`facetResults`), so an option's count is
    *    what the listing shows once that option is added. A selected option
    *    nothing carries any more is still returned, at `0`.
    *
@@ -2903,8 +2904,8 @@ export class CatalogQueryService {
    * channel. The price range does not narrow the counts: resolving every
    * candidate's price for this viewer is the walk the listing budgets (FR-019).
    *
-   * The statements are the same whatever is selected: the selection is applied
-   * in memory, over the one product read the counts are taken from.
+   * The number of statements is the same whatever is selected: the selection
+   * is part of the one statement the counts come from.
    */
   async getFilterDefinitions(
     ctx: CatalogQueryContext,
@@ -2935,8 +2936,8 @@ export class CatalogQueryService {
     // channel. Issue #227 — a facet count is a disclosure too. "Brass (3)" on a
     // catalogue holding two brass products the caller may see is the third
     // one, named by arithmetic; feature 163 extends that to a product off at
-    // (C, L) or outside its window. Availability is in the statement and then
-    // the rule's own word on each row.
+    // (C, L) or outside its window. Availability is in the statement, and no
+    // product row leaves it (issue #2853).
     //
     // Issue #1380 — the listing's own narrowing: availability, and the category
     // subtree when one is named. `null` is a category naming nothing a
@@ -2947,28 +2948,15 @@ export class CatalogQueryService {
       narrowing.categorySlug ? { categorySlug: narrowing.categorySlug } : {},
       scope,
     );
-    const products =
-      listing === null
-        ? []
-        : await this.#everyProductMeeting(em, listing[0], [...listing.slice(1), ...matched]);
-    const visibleIds = await this.#availableAmong(em, products, scope, true);
-    const visible = products.filter((p) => visibleIds.has(p.id));
     // Feature 163 (FR-017 b) — counts over the effective values a card shows at
-    // (channel, language): #384's walk over this channel's override rows.
-    const scopeOf = new Map(attrs.map((a) => [a.key, a.scopeLevels]));
-    const overrides = await loadChannelOverridesByProduct(em, visible.map((p) => p.id), channel.id);
-    const values: Array<Record<string, unknown>> = [];
-    for (const p of visible) {
-      values.push(
-        await effectiveAttributeValues(p.attributeValues ?? {}, overrides.get(p.id), effective, async () => scopeOf),
-      );
-    }
-
-    // Feature 012 / FR-029 — a facet with no value across the counted products
-    // is omitted (an option facet with no hit, a range with no min/max), unless
-    // something in it is selected (issue #1380). No product facet at all when
-    // the category names nothing.
-    const counted = listing === null ? new Map<string, FacetResult>() : countFacets(attrs, values, selected);
+    // (channel, language). Feature 012 / FR-029 — a facet with no value across the
+    // counted products is omitted (an option facet with no hit, a range with no
+    // min/max), unless something in it is selected (issue #1380). No product facet
+    // at all when the category names nothing.
+    const counted =
+      listing === null
+        ? new Map<string, FacetResult>()
+        : await this.#countFacets(em, attrs, selected, effective, listing[0], [...listing.slice(1), ...matched]);
     const nonEmpty: FilterDefinition[] = [];
     for (const a of attrs) {
       const facet = counted.get(a.key);
@@ -3007,24 +2995,35 @@ export class CatalogQueryService {
   }
 
   /**
-   * Every product meeting `availability` and `conditions`, with the columns the facet counts and
-   * the page-side rule read. All of them are wanted, so the condition's joined form (issue #2845):
-   * over a catalogue of 300 000 the row-by-row filter takes several times as long.
+   * Issue #2853 — the facets of `attributes` over every product meeting `availability` and
+   * `conditions`, counted by the database: no product row reaches the process, so there is none for
+   * the rule's TypeScript form to judge again. All matching products are wanted, so the condition's
+   * joined form (issue #2845): over a catalogue of 300 000 the row-by-row filter takes several
+   * times as long.
    */
-  async #everyProductMeeting(
+  async #countFacets(
     em: EntityManager,
+    attributes: readonly FacetSqlAttribute[],
+    selected: Readonly<Record<string, readonly string[]>>,
+    effective: EffectiveValueScope,
     availability: AvailabilityCondition,
     conditions: readonly ListingCondition[],
-  ): Promise<Product[]> {
+  ): Promise<Map<string, FacetResult>> {
     const { joins, where } = availability.joined('p');
-    const rows = await em.execute<Array<Record<string, unknown>>>(
-      `select p.id, p.status, p.deleted_at, p.archived_at, p.publish_from, p.publish_until, p.visibility, ` +
-        `p.allowed_organization_ids, p.min_order_quantity, p.returnable, p.attribute_values ` +
-        `from products p ${joins.sql} ` +
-        `where ${[where.sql, ...conditions.map((c) => c.sql('p'))].join(' and ')}`,
-      [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
-    );
-    return rows.map((row) => em.map(Product, row));
+    const statement = facetCountsStatement({
+      attributes,
+      selected,
+      scope: effective,
+      joins,
+      where: {
+        sql: [where.sql, ...conditions.map((c) => c.sql('p'))].join(' and '),
+        params: [...where.params, ...conditions.flatMap((c) => c.params)],
+      },
+      matches: (value, wanted) => this.#attributeCondition(value, wanted),
+    });
+    if (statement === null) return new Map();
+    const rows = await em.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    return facetResults(attributes, statement.tally(rows), selected);
   }
 
   /**
