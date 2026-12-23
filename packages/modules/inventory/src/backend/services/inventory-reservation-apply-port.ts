@@ -2,6 +2,7 @@ import { LockMode, QueryOrder } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
+import { lockStockLevels } from './stock-level-locks.js';
 import type {
   InventoryReservationApplyPort,
   PlacementLineStockSnapshot,
@@ -128,18 +129,10 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     this.#lockedForPlacement.set(em, locked);
     for (let start = 0; start < lines.length; start += LINES_PER_LOCK_READ) {
       const chunk = lines.slice(start, start + LINES_PER_LOCK_READ);
-      const rows = await em.find(
-        StockLevel,
-        {
-          warehouseId: { $in: warehouseIds },
-          $or: chunk.map((line) => ({ productId: line.productId, variantId: line.variantId })),
-        },
-        {
-          lockMode: LockMode.PESSIMISTIC_WRITE,
-          orderBy: { productId: QueryOrder.ASC, variantId: QueryOrder.ASC_NULLS_FIRST, warehouseId: QueryOrder.ASC },
-          refresh: true,
-        },
-      );
+      const rows = await lockStockLevels(em, {
+        warehouseId: { $in: warehouseIds },
+        $or: chunk.map((line) => ({ productId: line.productId, variantId: line.variantId })),
+      });
       for (const line of chunk) {
         for (const warehouseId of warehouseIds) locked.set(levelKey(line.productId, line.variantId, warehouseId), null);
       }
