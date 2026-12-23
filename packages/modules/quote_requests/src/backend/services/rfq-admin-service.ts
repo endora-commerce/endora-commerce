@@ -572,6 +572,7 @@ export class RfqAdminService {
         organizationName: orgName.get(r.organizationId) ?? null,
         submittedAt: (r.submittedAt ?? r.createdAt).toISOString(),
         status: r.status,
+        sharedWithCustomer: r.sharedWithCustomer,
       })),
     };
   }
