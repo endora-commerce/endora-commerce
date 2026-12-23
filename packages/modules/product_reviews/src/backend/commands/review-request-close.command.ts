@@ -19,8 +19,10 @@ export type ReviewRequestCloseOutcome = ReviewRequestDecision['status'] | 'taken
  *
  * The row is claimed `for update skip locked` for as long as `deliver` runs, so of two sweeps one sends
  * and the other finds it `taken`. The e-mail goes out inside the claim: a send that fails throws, the
- * claim is rolled back and the request stays due. Its message id is the request's id, the same on every
- * try. The entry holds ids and codes, not whose order it was.
+ * claim is rolled back and the request stays due. It is therefore at least once: a process that dies
+ * after the mail server took the message and before the claim is committed sends it again. The message id
+ * is the request's id on every try, which a mail client may use to fold the two together; nothing here
+ * prevents the second. The entry holds ids and codes, not whose order it was.
  */
 export function closeReviewRequestCommand(
   id: string,

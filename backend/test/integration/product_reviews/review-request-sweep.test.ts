@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   PRODUCT_REVIEWS_SETTING_CODES as CODES,
   PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE as PURPOSE,
   type CommunicationConsentPort,
+  type TransactionalEmailSender,
+  type TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
@@ -19,6 +21,7 @@ import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-cat
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import {
   PR_CHANNEL_A,
+  PR_CHANNEL_B,
   channelIdOf,
   clearProductReviews,
   deletePurchases,
@@ -103,7 +106,7 @@ describe('product_reviews — review requests', () => {
 
   const agree = (who: ReviewAuthor) =>
     inSystem(async () => {
-      const { textHash } = await consents().state(who.customerAccountId, PURPOSE, 'pl-PL');
+      const { textHash } = await consents().state(who.customerAccountId, PURPOSE, { language: 'pl-PL', salesChannelId: channelId });
       await consents().grant({
         customerAccountId: who.customerAccountId,
         purposeCode: PURPOSE,
@@ -271,6 +274,11 @@ describe('product_reviews — review requests', () => {
     expect(mailer.sent).toEqual([]);
   });
 
+  it('a delay outside 0 – 90 days is refused when it is set', async () => {
+    await expect(setReviewSetting(h, CODES.REQUEST_DELAY_DAYS, 500)).rejects.toThrow(/refused: 400/);
+    await setReviewSetting(h, CODES.REQUEST_DELAY_DAYS, 90);
+  });
+
   it('a blocked account gets no e-mail', async () => {
     await switchOn();
     const who = await customer();
@@ -309,6 +317,54 @@ describe('product_reviews — review requests', () => {
     expect(await outcome(id)).toEqual(['sent', null]);
     expect(mailer.sent).toHaveLength(1);
   });
+
+  const answering = async (status: TransactionalSendOutcome['status'], work: (send: ReturnType<typeof vi.spyOn>) => Promise<void>) => {
+    const sender = h.container.resolve<() => TransactionalEmailSender>('transactionalEmailSenderAccessor')();
+    const send = vi.spyOn(sender, 'send').mockResolvedValue({ status });
+    try {
+      await work(send);
+    } finally {
+      send.mockRestore();
+    }
+  };
+
+  it.each(['no_transport', 'deactivated'] as const)('an e-mail answered `%s` was not sent: the requests wait, and one attempt is enough', async (status) => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    const ids = [await due(who, await purchase(who)), await due(who, await purchase(who))];
+    await answering(status, async (send) => {
+      await sweep();
+      expect(send).toHaveBeenCalledOnce();
+    });
+    for (const id of ids) expect(await outcome(id)).toEqual(['scheduled', null]);
+    await sweep();
+    for (const id of ids) expect(await outcome(id)).toEqual(['sent', null]);
+  });
+
+  it('an e-mail that only reached the process log is closed as that, not as sent', async () => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    const id = await due(who, await purchase(who));
+    await answering('logged', () => sweep().then(() => undefined));
+    expect(await outcome(id)).toEqual(['skipped', 'logged']);
+  });
+
+  it('requests that wait on one channel do not hold back those of another', async () => {
+    const other = await channelIdOf(h, PR_CHANNEL_B);
+    await setReviewSetting(h, CODES.REQUESTS_ENABLED, true, [PR_CHANNEL_A, PR_CHANNEL_B]);
+    const who = await customer();
+    await agree(who);
+    // More than one sweep's worth, all older, on a channel without a storefront address.
+    for (let n = 0; n < 201; n += 1) {
+      await due(who, await purchase(who), { sales_channel_id: other, due_at: new Date(Date.now() - 2 * DAY) });
+    }
+    const id = await due(who, await purchase(who));
+    await sweep();
+    expect(await outcome(id)).toEqual(['sent', null]);
+    expect(await readRows(h, `select count(*)::int as "n" from "product_review_requests" where "status" = 'scheduled'`)).toEqual([{ n: 201 }]);
+  }, 60_000);
 
   it('a failed send leaves the request for the next sweep and does not stop the others', async () => {
     await switchOn();

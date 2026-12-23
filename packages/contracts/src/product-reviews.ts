@@ -611,6 +611,7 @@ export const PRODUCT_REVIEW_REQUEST_SKIP_REASONS = [
   'nothing_to_review',
   'disabled',
   'no_recipient',
+  'logged',
 ] as const;
 export type ProductReviewRequestSkipReason = (typeof PRODUCT_REVIEW_REQUEST_SKIP_REASONS)[number];
 

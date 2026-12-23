@@ -28,7 +28,7 @@ export class Migration20261223T155405ProductReviewsRequests extends Migration {
         constraint "product_review_requests_status_chk"
           check ("status" in ('scheduled', 'sent', 'skipped', 'cancelled')),
         constraint "product_review_requests_skip_reason_chk"
-          check ("skip_reason" in ('no_consent', 'order_cancelled', 'late', 'nothing_to_review', 'disabled', 'no_recipient')),
+          check ("skip_reason" in ('no_consent', 'order_cancelled', 'late', 'nothing_to_review', 'disabled', 'no_recipient', 'logged')),
         constraint "product_review_requests_skip_state_chk"
           check (("status" in ('skipped', 'cancelled')) = ("skip_reason" is not null)),
         constraint "product_review_requests_sent_chk"

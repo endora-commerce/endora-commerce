@@ -453,7 +453,7 @@ describe('product_reviews schema (data-model §§1–4)', () => {
     ['a scheduled request', {}],
     ['a sent request', { status: 'sent', sent_at: NOW }],
     ['a cancelled request', { status: 'cancelled', skip_reason: 'order_cancelled' }],
-    ...['no_consent', 'late', 'nothing_to_review', 'disabled', 'no_recipient'].map(
+    ...['no_consent', 'late', 'nothing_to_review', 'disabled', 'no_recipient', 'logged'].map(
       (reason): [string, Record<string, unknown>] => [`a request skipped for ${reason}`, { status: 'skipped', skip_reason: reason }],
     ),
   ])('accepts %s', async (_name, overrides) => {

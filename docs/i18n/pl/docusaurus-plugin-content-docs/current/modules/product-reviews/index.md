@@ -418,15 +418,16 @@ Sprawdzenie odbywa się co 15 minut i tuż przed wysłaniem ocenia wszystko jesz
 
 - w kanale wyłączono prośby albo opinie, lub klient wycofał zgodę;
 - zamówienie zostało anulowane;
-- klient ocenił już wszystkie produkty z zamówienia albo żadnego z nich nie widać już w kanale;
+- każdy produkt z zamówienia klient już ocenił, zwrócił albo nie widzi go już w kanale;
 - konto klienta jest zablokowane lub usunięte;
 - prośba jest spóźniona o ponad 14 dni, na przykład dlatego, że moduł był wyłączony.
 
-Zamówienie dostaje najwyżej jeden e-mail. Wymienia on do 20 produktów z zamówienia, których klient jeszcze nie
-ocenił, każdy z linkiem do jego opinii, w preferowanym języku klienta, jeśli kanał go ma. Temat i treść
+Zamówienie dostaje jeden e-mail. Tylko gdy proces serwera zatrzyma się dokładnie między wysłaniem go
+a zapisaniem tego, klient dostanie go ponownie. E-mail wymienia do 20 produktów z zamówienia, które klient
+zatrzymał i których jeszcze nie ocenił, każdy z linkiem do jego opinii, w preferowanym języku klienta, jeśli kanał go ma. Temat i treść
 zmienisz na ekranie **Maile transakcyjne** (*Prośba o opinię*). Zostaw w niej link do wycofania zgody. Dopóki
-szablon jest dezaktywowany, prośby czekają, a dziennik serwera o tym informuje. Gdy znów go aktywujesz,
-zostaną wysłane te, które są spóźnione o nie więcej niż 14 dni.
+szablon jest dezaktywowany albo nie skonfigurowano serwera poczty, prośby czekają, a dziennik serwera o tym
+informuje. Potem zostaną wysłane te, które są spóźnione o nie więcej niż 14 dni.
 
 :::note
 

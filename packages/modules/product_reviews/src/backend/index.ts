@@ -22,7 +22,7 @@ import {
   type OrderReadPort,
   type ReturnRefundReadPort,
   type SettingWriteValidatorRegistryPort,
-  type TemplateEmailPort,
+  type TransactionalEmailSender,
   type TransactionalEmailStatePort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -62,6 +62,7 @@ import {
   createReviewRequestScheduler,
   type ReviewRequestScheduler,
 } from './services/review-request-scheduler.js';
+import { createRequestDelayValidator } from './services/request-delay.js';
 import { ReviewRequestService } from './services/review-request.service.js';
 import { createVerificationStatementValidator } from './services/verification-statement.js';
 import { ReviewRetentionService } from './services/review-retention.service.js';
@@ -99,7 +100,6 @@ interface ProductReviewsPorts {
   readonly productUrlKeys: CatalogProductUrlKeyReadPort;
   readonly settings: SettingsReadPort;
   readonly salesChannels: SalesChannelResolutionPort;
-  readonly templateEmail: TemplateEmailPort;
   readonly emailState: TransactionalEmailStatePort;
   /** `degrades-without`: resolved only after `effectiveState.isPresent('returns')` answered yes. */
   readonly returns: ReturnRefundReadPort;
@@ -109,6 +109,8 @@ interface ProductReviewsPorts {
 
 /** What this module reads from the container: the platform's services and its own. */
 interface ProductReviewsCradle {
+  /** An accessor, called and not read through `lazyPort`, which forwards methods only. */
+  readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly emFactory: () => EntityManager;
   readonly commandBus: CommandBus;
   readonly processRunsWorkers: boolean;
@@ -164,7 +166,6 @@ export function registerModule(ctx: ModuleContext): void {
           productUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
           settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
-          templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
           emailState: lazyPort<TransactionalEmailStatePort>(ctx, 'transactionalEmailStatePort'),
           returns: lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort'),
           adminNotifications: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
@@ -221,7 +222,9 @@ export function registerModule(ctx: ModuleContext): void {
   // A contribution hook into `settings`' validator registry (the `blog` precedent): the registry skips
   // a contributor that is off, and `settings` refuses a write to an absent module's settings anyway.
   ctx.onBoot(() => {
-    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createVerificationStatementValidator());
+    const validators = lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry');
+    validators.register(createVerificationStatementValidator());
+    validators.register(createRequestDelayValidator());
   });
   // --- end of Settings validation ------------------------------------------------------------------
 
@@ -457,7 +460,9 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: () => productReviewsPorts.customerAccounts,
             availability: () => productReviewsPorts.productAvailability,
             urlKeys: () => productReviewsPorts.productUrlKeys,
-            templateEmail: () => productReviewsPorts.templateEmail,
+            returnsPresent: () => effectiveState.isPresent('returns'),
+            returns: () => productReviewsPorts.returns,
+            emailSender: () => ctx.cradle<ProductReviewsCradle>().transactionalEmailSenderAccessor(),
             emailState: () => productReviewsPorts.emailState,
             log: ctx.log,
           }),

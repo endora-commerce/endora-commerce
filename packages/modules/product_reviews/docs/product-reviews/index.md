@@ -412,16 +412,17 @@ every 15 minutes and looks at everything again just before sending. Nothing is s
 
 - requests or reviews were switched off for the channel, or the customer withdrew the consent;
 - the order was cancelled;
-- the customer has reviewed every product of the order, or none of them can be seen on the channel any
+- the customer has reviewed every product of the order, sent it back, or cannot see it on the channel any
   more;
 - the customer's account is blocked or deleted;
 - the request is more than 14 days overdue, for example because the module was off.
 
-An order gets at most one e-mail. It lists up to 20 products of the order the customer has not
+An order gets one e-mail. Only if a server process stops in the moment between sending it and noting that it
+was sent, the customer gets it again. It lists up to 20 products of the order the customer has kept and not
 reviewed, each with a link to its reviews, in the customer's preferred language if the channel has it. Change its
 subject and content on the **Transactional emails** screen (*Review request*). Keep the withdrawal link in
-it. While you have the template deactivated, the requests wait and the log says so. Once you activate it
-again, those not more than 14 days overdue are sent.
+it. While you have the template deactivated, or no mail server is configured, the requests wait and the log
+says so. After that, those not more than 14 days overdue are sent.
 
 :::note
 

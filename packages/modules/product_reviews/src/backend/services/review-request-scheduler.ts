@@ -6,6 +6,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { REQUEST_DELAY_MAX_DAYS } from './request-delay.js';
 import { scheduleReviewRequestCommand } from '../commands/review-request-schedule.command.js';
 
 /**
@@ -20,8 +21,6 @@ export const ORDER_STATUS_CHANGED_EVENT = 'order.status_changed.v1';
 export const PRODUCT_REVIEWS_SCHEDULE_REQUEST_REASON =
   'product_reviews: read the order whose status may ask its customer for a review';
 
-/** The longest delay an operator can set. */
-export const REQUEST_DELAY_MAX_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ScheduleOutcome = 'scheduled' | 'already-scheduled' | 'no-consent' | 'off' | 'ignored';
@@ -43,6 +42,7 @@ export interface ReviewRequestScheduler {
   onOrderStatusChanged(payload: unknown): Promise<ScheduleOutcome>;
 }
 
+/** The stored delay, held to what can be written. */
 export function clampDelayDays(value: number): number {
   return Math.min(REQUEST_DELAY_MAX_DAYS, Math.max(0, Math.trunc(value)));
 }
