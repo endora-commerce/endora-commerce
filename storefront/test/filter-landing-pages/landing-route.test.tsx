@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LANDING_REDIRECT_COMPOSITION_VECTORS } from '@endora-commerce/contracts/filter-landing-pages.vectors';
 import { StorefrontApiError } from '../../lib/api/client';
+import { tForLocale } from '../../lib/i18n/messages';
 import { BOSCH, DRILLS_ID, hrefs, html, indexEntry, landing, resetShop, shop, status } from './harness';
 
 /**
@@ -97,6 +98,30 @@ describe('what the address answers', () => {
   });
 });
 
+describe('filters in the query of the landing address (spec.md § Edge Cases)', () => {
+  const VOLTAGE = 'filter[attr.voltage]';
+  it('lead in one temporary redirect to the category with both, keeping the rest', async () => {
+    expect(await status(open({ utm_source: 'x', [VOLTAGE]: '18v', sort: 'name', cursor: 'abc', page: '2' }))).toBe(
+      '307 /c/wiertarki?utm_source=x&sort=name&filter%5Battr.brand%5D=bosch&filter%5Battr.voltage%5D=18v',
+    );
+    expect(await status(open({ 'filter[attr.brand]': 'makita' }))).toBe('307 /c/wiertarki?filter%5Battr.brand%5D=bosch&filter%5Battr.brand%5D=makita');
+    expect(shop.listProducts).not.toHaveBeenCalled();
+  });
+
+  it('count a price bound', async () => {
+    expect(await status(open({ maxPrice: '100' }))).toBe('307 /c/wiertarki?maxPrice=100&filter%5Battr.brand%5D=bosch');
+  });
+
+  it('lead straight to the landing page of the state they make', async () => {
+    shop.getCategoryLandingPages.mockResolvedValue([BOSCH, indexEntry(3, { signature: 'brand=bosch;voltage=18v' })]);
+    expect(await status(open({ [VOLTAGE]: '18v', sort: 'name' }))).toBe('307 /c/wiertarki/b3?sort=name');
+  });
+
+  it('change nothing where they repeat the page\'s own', async () => {
+    expect(await status(open({ 'filter[attr.brand]': ['bosch', 'bosch'], [VOLTAGE]: '' }))).toBe('200');
+  });
+});
+
 describe('the head', () => {
   it('is the operator\'s, indexable, with the page\'s own canonical and languages', async () => {
     expect(await head()).toEqual({
@@ -119,7 +144,7 @@ describe('the head', () => {
     expect(metadata).not.toHaveProperty('description');
   });
 
-  const PARAMETERS: Search = { sort: 'name', limit: '48', view: 'list', cursor: 'abc', utm_source: 'x', gclid: 'y', whatever: 'z', page: '2', 'filter[attr.voltage]': '18v', minPrice: '5' };
+  const PARAMETERS: Search = { sort: 'name', limit: '48', view: 'list', cursor: 'abc', utm_source: 'x', gclid: 'y', whatever: 'z', page: '2', 'filter[attr.brand]': 'bosch' };
   it.each([...Object.entries(PARAMETERS).map(([name, value]) => [name, { [name]: value }] as const), ['all of them', PARAMETERS] as const])(
     'keeps the bare canonical with %s (FR-018)',
     async (_name, search) => {
@@ -158,8 +183,8 @@ describe('the head', () => {
 });
 
 describe('what it renders', () => {
-  it('lists the category narrowed by its own filters, whatever filters the query holds', async () => {
-    await open({ 'filter[attr.voltage]': '18v', minPrice: '5', page: '3', sort: 'name', limit: '48', cursor: 'abc' });
+  it('lists the category narrowed by its own filters, whatever the query repeats of them', async () => {
+    await open({ 'filter[attr.brand]': 'bosch', minPrice: 'x', page: '3', sort: 'name', limit: '48', cursor: 'abc' });
     expect(shop.listProducts.mock.calls.map(([query]) => query)).toEqual([
       { categorySlug: 'drills', attributeFilters: { brand: ['bosch'] }, sort: 'name', limit: 48, cursor: 'abc' },
     ]);
@@ -176,6 +201,12 @@ describe('what it renders', () => {
     const data = [...markup.matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)].map((match) => JSON.parse((match[1] ?? '').replaceAll('\\u003c', '<')));
     expect(data.map((one) => one['@type']).sort()).toEqual(['BreadcrumbList', 'ItemList']);
     expect(data.find((one) => one['@type'] === 'BreadcrumbList').itemListElement.map((item: { name: string }) => item.name).slice(-2)).toEqual(['Wiertarki', 'Wiertarki Bosch']);
+  });
+
+  it('says the figures are unit prices while sorted by price, as the category does', async () => {
+    const note = tForLocale('pl-PL')('catalog.price.unitNote');
+    expect(html(await open({ sort: 'price' }))).toContain(note);
+    expect(html(await open({ sort: 'name' }))).not.toContain(note);
   });
 
   it('shows the content on the first page only', async () => {

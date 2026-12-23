@@ -1,9 +1,11 @@
-import { requestLandingSignature } from '@endora-commerce/contracts/filter-landing-page-signature';
+import { canonicalLandingFilters, landingFilterSignature, requestLandingSignature } from '@endora-commerce/contracts/filter-landing-page-signature';
 import type { CategoryKeyResolution } from '@endora-commerce/contracts';
 import { getCategoryLandingPages, type CategoryLandingPage } from '../api/filter-landing-pages';
 import { resolveCategoryKey } from '../api/catalog';
 import type { RequestContext } from '../api/client';
 import type { ModulePresenceSet } from '../api/module-presence';
+import { parseCatalogPriceQuery } from '../catalog-price-query';
+import { collectAttributeFilters } from './listing-query';
 import { listingSearchParams, withListingQuery, type ListingSearchParams } from './listing-page';
 
 /**
@@ -36,6 +38,28 @@ function withoutAttributeFilters(query: URLSearchParams): URLSearchParams {
   const kept = new URLSearchParams();
   for (const [name, value] of query) if (!/^filter\[attr\.[^\]]+\]$/.test(name)) kept.append(name, value);
   return kept;
+}
+
+/**
+ * The query of the category state a landing address with filters of its own in the query asks for, or
+ * `null` where it asks for nothing beyond the landing page (spec.md § Edge Cases): the page's filters
+ * plus the request's. A price bound counts, as a landing page has none. Everything else is kept,
+ * except `cursor` and `page`: they name a place in the landing page's listing.
+ */
+export function narrowedLandingState(
+  own: Readonly<Record<string, readonly string[]>>,
+  search: ListingSearchParams,
+): { readonly filters: Record<string, string[]>; readonly hasPriceBound: boolean; readonly query: URLSearchParams } | null {
+  const { minPrice, maxPrice } = parseCatalogPriceQuery(search);
+  const hasPriceBound = minPrice !== undefined || maxPrice !== undefined;
+  const asked = [...Object.entries(own), ...Object.entries(collectAttributeFilters(search))].map(([attributeKey, values]) => ({ attributeKey, values }));
+  const combined = canonicalLandingFilters(asked);
+  const ownFilters = Object.entries(own).map(([attributeKey, values]) => ({ attributeKey, values }));
+  if (!hasPriceBound && landingFilterSignature(combined) === landingFilterSignature(ownFilters)) return null;
+  const query = withoutAttributeFilters(listingSearchParams(search));
+  query.delete('cursor');
+  query.delete('page');
+  return { filters: Object.fromEntries(combined.map(({ attributeKey, values }) => [attributeKey, [...values]])), hasPriceBound, query };
 }
 
 /**

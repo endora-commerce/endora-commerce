@@ -9,7 +9,7 @@ import { getCategoryTree, getFilters, listProducts } from '../../../../../lib/ap
 import type { RequestContext } from '../../../../../lib/api/client';
 import { getCategoryLandingPages } from '../../../../../lib/api/filter-landing-pages';
 import { categoryNodeById } from '../../../../../lib/catalog/category-tree';
-import { landingHrefOf } from '../../../../../lib/catalog/landing-pages';
+import { landingHrefOf, narrowedLandingState } from '../../../../../lib/catalog/landing-pages';
 import { listingSearchParams, withListingQuery, type ListingSearchParams } from '../../../../../lib/catalog/listing-page';
 import { parseChromeQuery, type ListingChrome } from '../../../../../lib/catalog/listing-query';
 import { localizedPath } from '../../../../../lib/i18n/navigation';
@@ -71,8 +71,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
  *
  * Sort, page size, view and the next page stay on this address. The filter form and the links that
  * remove a filter lead to the category, whose page sends a state with a landing page of its own there.
- * A filter or a price bound in this address's query changes nothing: the page is what the operator
- * chose. `page` is ignored too until the numbered listings of
+ * A filter or a price bound in this address's own query leads there too, added to the page's filters:
+ * the page itself is always what the operator chose. `page` is ignored until the numbered listings of
  * `specs/221-numbered-pagination/` cover filtered states.
  *
  * Every status is decided before anything is returned.
@@ -95,6 +95,16 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   const { category, landing } = address;
   const chrome = listingChrome(search);
   const selected = landingAttributeFilters(landing);
+  const categoryPath = categoryLogicalPath(category.key);
+  const narrowed = narrowedLandingState(selected, search);
+  if (narrowed) {
+    // One hop: a state with a landing page of its own is answered with that page's address. Temporary,
+    // because which state this is changes when the operator edits the page's filters.
+    const other = narrowed.hasPriceBound ? null : landingHrefOf(await getCategoryLandingPages(category.categoryId, ctx, modules))(narrowed.filters);
+    if (other !== null) redirect(withListingQuery(other, narrowed.query));
+    for (const [key, values] of Object.entries(narrowed.filters)) for (const value of values) narrowed.query.append(`filter[attr.${key}]`, value);
+    redirect(withListingQuery(await localizedPath(categoryPath), narrowed.query));
+  }
   const [tree, products, filters, siblings] = await Promise.all([
     getCategoryTree(ctx),
     landingProducts(category, landing, chrome, ctx),
@@ -104,7 +114,6 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   const node = categoryNodeById(tree, category.categoryId);
   if (!node) return await notFoundOrRedirect();
 
-  const categoryPath = categoryLogicalPath(category.key);
   // As on a category page: past the first page the visitor is paging through products.
   const firstPage = chrome.cursor === undefined;
   return (
@@ -122,7 +131,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
       filters={filters}
       selected={selected}
       chrome={chrome}
-      price={{}}
+      price={chrome.sort ? { sort: chrome.sort } : {}}
       basePath={landing.paths.canonical}
       filterPath={categoryPath}
       formAction={await localizedPath(categoryPath)}
