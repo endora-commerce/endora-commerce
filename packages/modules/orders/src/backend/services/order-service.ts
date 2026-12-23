@@ -2535,6 +2535,29 @@ export class OrderService {
             ]),
           );
 
+          // Lock order (`specs/219-erp-stock-sync/`): every stock row this
+          // placement can take is locked first, ascending by (product, variant,
+          // warehouse) — the order a stock synchronisation's completion and a
+          // cancellation's release take `stock_levels` rows in. The loop below
+          // then locks per line, in basket order, rows this transaction already
+          // holds, so it waits for nothing. Without this, a basket's lines in an
+          // order opposite to those rows' could deadlock with either.
+          const managedLines = new Map<string, { productId: string; variantId: string | null }>();
+          for (const item of items) {
+            const flags = productFlagsById.get(item.productId);
+            if (flags && !flags.manageStock) continue;
+            const variantId = item.variantId ?? null;
+            managedLines.set(`${item.productId}|${variantId ?? ''}`, { productId: item.productId, variantId });
+          }
+          const warehouseIdsAscending = candidateWarehouses.map((row) => row.warehouseId).sort();
+          for (const [, line] of [...managedLines].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+            await inventory.reservationApply.lockAvailabilityForPlacement(tx, {
+              productId: line.productId,
+              variantId: line.variantId,
+              warehouseIds: warehouseIdsAscending,
+            });
+          }
+
           for (const item of items) {
             const flags = productFlagsById.get(item.productId);
             if (flags && !flags.manageStock) {
