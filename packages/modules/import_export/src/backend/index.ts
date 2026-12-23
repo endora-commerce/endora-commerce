@@ -10,6 +10,8 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  FilterLandingPageCommandPort,
+  FilterLandingPageReadPort,
   UrlRedirectRuleCommandPort,
   UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
@@ -91,6 +93,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Spec 213 — the URL redirects file, read and written through `url_redirects`' ports.
             urlRedirectRules: lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
             urlRedirectRuleCommands: lazyPort<UrlRedirectRuleCommandPort>(ctx, 'urlRedirectRuleCommandPort'),
+            // Spec 218 — the filter landing pages file.
+            filterLandingPages: lazyPort<FilterLandingPageReadPort>(ctx, 'filterLandingPageReadPort'),
+            filterLandingPageCommands: lazyPort<FilterLandingPageCommandPort>(ctx, 'filterLandingPageCommandPort'),
           }),
       )
       .singleton(),
