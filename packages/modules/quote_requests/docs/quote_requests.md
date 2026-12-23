@@ -522,7 +522,8 @@ currency, agreement }`, or `null` for a request the caller cannot see.
 Each row of the admin list also answers `statusName`, the status's name in the
 response language beside its `status` code, and other modules name a status
 through `quoteRequestReadPort.statusName(status, language)` — the same wording
-global search uses, so no module keeps a copy of it.
+global search uses, so no module keeps a copy of it. (Global search alone shows
+the sharing state in place of *Created from admin*.)
 
 ## History
 
@@ -2385,7 +2386,7 @@ The admin's global search (the command palette, ⌘K / Ctrl+K) finds quote reque
 | Customer name or e-mail | yes |
 | Customer's note | no |
 
-A result shows the number, the organization, the date submitted and the status, and opens the quote request. Quote requests appear for a role holding `rfqs:handle`, with the same organization visibility as the Quote Requests list.
+A result shows the number, the organization, the date submitted and the status, and opens the quote request. A quote request made in the admin shows *Shared* or *Not shared* in place of *Created from admin*. Quote requests appear for a role holding `rfqs:handle`, with the same organization visibility as the Quote Requests list.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

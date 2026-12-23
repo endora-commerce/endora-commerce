@@ -486,7 +486,8 @@ zapytania, którego wywołujący nie widzi.
 Każdy wiersz listy w panelu administracyjnym podaje też `statusName`, czyli nazwę statusu w języku
 odpowiedzi obok kodu `status`, a inne moduły nazywają status przez
 `quoteRequestReadPort.statusName(status, language)` — tymi samymi słowami, których używa
-wyszukiwanie globalne, więc żaden moduł nie trzyma ich kopii.
+wyszukiwanie globalne, więc żaden moduł nie trzyma ich kopii. (Tylko wyszukiwanie globalne
+pokazuje stan udostępnienia zamiast *Utworzone przez admina*.)
 
 ## Historia
 
@@ -2243,7 +2244,7 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 | Imię i nazwisko lub e-mail klienta | tak |
 | Uwagi klienta | nie |
 
-Wynik pokazuje numer, organizację, datę złożenia i status, a jego wybranie otwiera zapytanie ofertowe. Zapytania ofertowe pojawiają się dla roli z uprawnieniem `rfqs:handle`, z taką samą widocznością organizacji jak na liście zapytań ofertowych.
+Wynik pokazuje numer, organizację, datę złożenia i status, a jego wybranie otwiera zapytanie ofertowe. Zapytanie utworzone w panelu ma *Udostępnione* albo *Nieudostępnione* zamiast *Utworzone przez admina*. Zapytania ofertowe pojawiają się dla roli z uprawnieniem `rfqs:handle`, z taką samą widocznością organizacji jak na liście zapytań ofertowych.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

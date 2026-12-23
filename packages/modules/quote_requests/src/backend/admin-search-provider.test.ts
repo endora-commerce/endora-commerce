@@ -30,6 +30,7 @@ const row: QuoteRequestAdminSearchRow = {
   organizationName: 'ACME',
   submittedAt: '2026-10-02T10:00:00.000Z',
   status: 'Created from admin',
+  sharedWithCustomer: false,
 };
 
 describe('quote_requests admin search provider — descriptor', () => {
@@ -70,7 +71,7 @@ describe('quote_requests admin search provider — descriptor', () => {
 });
 
 describe('quote_requests admin search provider — mapping', () => {
-  it('maps a row to a hit with a localized status', async () => {
+  it('maps a row to a hit that reads as the quote request list does', async () => {
     const translate = vi.fn(async (key: string, language: string) => `${language}:${key}`);
     const search = vi.fn(async () => ({ rows: [row], hasMore: false }));
     const provider = createQuoteRequestAdminSearchProvider({ search, translate });
@@ -82,12 +83,25 @@ describe('quote_requests admin search provider — mapping', () => {
     expect(result.hits).toEqual([
       {
         id: 'r1',
-        title: 'QR-2026-0007',
-        subtitle: 'ACME · 2026-10-02',
-        status: { code: 'Created from admin', label: 'pl:adminSearch.status.createdFromAdmin' },
+        title: '#QR-2026-0007',
+        subtitle: 'ACME · 2 paź 2026',
+        status: { code: 'Created from admin', label: 'pl:list.sharing.unshared' },
         targetRoute: '/quote-requests/r1',
       },
     ]);
+  });
+
+  it.each([
+    ['Created from admin', true, 'list.sharing.shared'],
+    ['Pending', true, 'adminSearch.status.pending'],
+    ['Canceled', false, 'adminSearch.status.canceled'],
+  ])('labels %s (shared: %s) with %s', async (status, sharedWithCustomer, label) => {
+    const provider = createQuoteRequestAdminSearchProvider({
+      search: async () => ({ rows: [{ ...row, status, sharedWithCustomer }], hasMore: false }),
+      translate: async (key) => key,
+    });
+    const { hits } = await provider.search(query());
+    expect(hits[0]?.status).toEqual({ code: status, label });
   });
 
   it('shows an unknown status by its code', async () => {
