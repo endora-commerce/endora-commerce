@@ -119,6 +119,11 @@ w tym czasie nie może się rozpocząć, jest odrzucany w całości z `409 CATEG
 nic nie zostaje zaimportowane i nie ma raportu, jak przy każdym innym odrzuceniu całego pliku.
 Zaimportuj go ponownie za chwilę, a duże pliki kategorii importuj po jednym.
 
+Plik z kolumną `parent_slug`, niezależnie od wielkości, czeka tak samo na inny taki plik albo na
+kategorię, która jest właśnie przenoszona, i po 30 sekundach jest odrzucany z tym samym kodem. Podczas
+jego importu nie można przenieść kategorii: przeniesienie czeka do 30 sekund, a potem jest odrzucane z
+`409 CATEGORY_TREE_BUSY` i nic nie zostaje zmienione.
+
 Plik, który zmienia klucze kategorii, gdy trwa inny zapis tej kategorii albo tego samego klucza,
 czeka na niego do 5 sekund. Plik, który nadal czeka, jest odrzucany w całości z
 `409 CATEGORY_URL_KEY_WRITE_CONTENDED`: nic nie zostaje zaimportowane i nie ma raportu. Zaimportuj go

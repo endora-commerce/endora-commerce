@@ -52,13 +52,32 @@ export interface PlacementStockSnapshot {
 }
 
 /**
+ * What one candidate warehouse holds for one product (and variant) of a
+ * basket, under the write lock
+ * {@link InventoryReservationApplyPort.lockStockForPlacement} took — the same
+ * published record as {@link PlacementStockSnapshot}, keyed by the line it
+ * answers, and never the managed `stock_levels` row (D-77's first narrowing).
+ *
+ * `available` is `onHand - reserved` as the locking read returned it, and `0`
+ * for a warehouse that holds no row for the line: an absent row and a row at
+ * zero are the same answer to *"how many can I promise"*.
+ */
+export interface PlacementLineStockSnapshot {
+  readonly productId: string;
+  readonly variantId: string | null;
+  readonly warehouseId: string;
+  readonly available: number;
+}
+
+/**
  * Container name: `inventoryReservationApplyPort`. Owner: `inventory`.
  *
  * The stock reservation order placement performs, run on the **caller's**
- * `EntityManager` (D-169). `orders` is the one consumer, and the four methods
- * are the four steps of one protocol: lock the candidates, apply the plan,
- * record the allocations once the order items exist, and release them if the
- * order is later cancelled.
+ * `EntityManager` (D-169). `orders` is the one consumer, and the methods are
+ * the four steps of one protocol: lock the candidates of the whole basket
+ * ({@link InventoryReservationApplyPort.lockStockForPlacement}), apply each
+ * line's plan, record the allocations once the order items exist, and release
+ * them if the order is later cancelled.
  *
  * **The seam is not a defect in the design, it *is* the design.**
  * `stock_allocations_order_item_fk` (`stock_allocations.order_item_id` ->
@@ -105,11 +124,48 @@ export interface PlacementStockSnapshot {
  */
 export interface InventoryReservationApplyPort {
   /**
+   * Lock the row of every basket line in every candidate warehouse under
+   * `PESSIMISTIC_WRITE`, with **one** ordered read, and answer what each holds
+   * (issue #2898).
+   *
+   * The rows are locked ascending by (product, variant with no variant first,
+   * warehouse) — the order a stock synchronisation's completion and
+   * {@link InventoryReservationApplyPort.releaseForOrderItems} take
+   * `stock_levels` rows in, so none of the three waits for a row another holds
+   * while holding one that other needs. Every candidate row of every line is
+   * locked, whether or not the plan ends up touching it: the lock order has to
+   * be fixed before the plan exists. The values are the ones read under the
+   * lock, never an earlier read the identity map still holds.
+   *
+   * One entry per distinct `(productId, variantId)` of `lines` and warehouse of
+   * `warehouseIds`, in that lock order; a warehouse with no row for the line
+   * answers `available: 0`, and no row is created here. A line listed twice is
+   * answered once: what the first of two lines of the same product reserves is
+   * the caller's to take off before it plans the second, as the figure is read
+   * once. `em` is required and must be inside the caller's open transaction
+   * (D-169): the lock is held until the order commits, and
+   * {@link InventoryReservationApplyPort.reserveForPlacement} on the same `em`
+   * writes to the rows read here without reading them again. Called again on an
+   * `em` that has reserved since, it flushes that `em` first, so the answer
+   * includes the reservation.
+   *
+   * A very large basket is read in several statements of at most 1000 lines,
+   * issued in the same order, so the bind parameters stay far below
+   * PostgreSQL's limit and the lock order holds across them.
+   */
+  lockStockForPlacement(
+    em: EntityManager,
+    input: {
+      lines: ReadonlyArray<{ productId: string; variantId: string | null }>;
+      warehouseIds: readonly string[];
+    },
+  ): Promise<PlacementLineStockSnapshot[]>;
+  /**
    * Lock the line's row in each candidate warehouse under
    * `PESSIMISTIC_WRITE` and answer what each holds.
    *
-   * `em` is **required** (D-169). Its one caller is `placeOrder`, which always
-   * passes the `EntityManager` its own transaction runs on; an optional
+   * `em` is **required** (D-169). Its one caller was `placeOrder`, which always
+   * passed the `EntityManager` its own transaction runs on; an optional
    * parameter is what lets the same method double as a standalone read, and
    * that is a lie about a lock whose whole content is that it is held until the
    * order commits. The standalone read is a different method on a different
@@ -117,6 +173,13 @@ export interface InventoryReservationApplyPort {
    *
    * One entry per requested warehouse, in the order requested, so the caller
    * can zip it against the channel binding it already holds.
+   *
+   * Placement no longer calls it: locked one line at a time, a basket's rows
+   * are not taken in one order. It stays for the deprecation release a stable
+   * port method is removed after (`specs/conventions/contract-surface.md`), and
+   * answers through the same ordered read as `lockStockForPlacement`.
+   *
+   * @deprecated since 0.117.0; use {@link InventoryReservationApplyPort.lockStockForPlacement} instead.
    */
   lockAvailabilityForPlacement(
     em: EntityManager,
@@ -131,9 +194,11 @@ export interface InventoryReservationApplyPort {
    * named warehouse, opening a row at `onHand = 0` where the line has none.
    *
    * Runs on the same `em` as the lock above, and is the write that lock exists
-   * to protect. It is not flushed here: the caller's transaction flushes it
-   * beside the order items whose foreign key holds the allocation rows, which
-   * is the statement order the reservation has always had.
+   * to protect: a row that lock read is written without being read again, and
+   * a row it found absent is opened here. It is not flushed here: the caller's
+   * transaction flushes it beside the order items whose foreign key holds the
+   * allocation rows, which is the statement order the reservation has always
+   * had.
    */
   reserveForPlacement(
     em: EntityManager,
