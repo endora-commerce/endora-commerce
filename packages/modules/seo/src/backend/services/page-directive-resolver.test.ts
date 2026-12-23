@@ -743,3 +743,105 @@ describe('statusWhereServed (review of PR-1 — one evaluation per channel)', ()
     ]);
   });
 });
+
+describe('excludedVersions — one sitemap part at once (PR-5, `sitemap-indexability.md` §2)', () => {
+  const X = id(7);
+  const Y = id(8);
+  const Z = id(9);
+
+  /** Four products in one part, three of them holding a directive of a different kind. */
+  function part() {
+    const w = world();
+    for (const [pid, name] of [[A, 'a'], [B, 'b'], [X, 'x'], [Y, 'y'], [Z, 'z']] as const) product(w, pid, name);
+    w.categories.set(C, { live: true, paths: { [RETAIL.id]: { 'pl-PL': '/c/wiertarki', 'en-US': '/c/drills' } } });
+    // A names B (in the part, no row of its own); X names a category; Y names a path Z holds; Z names nothing.
+    w.row({ entityType: 'product', entityId: A, ...canonicalTo('product', B) });
+    w.row({ entityType: 'product', entityId: X, ...canonicalTo('category', C) });
+    w.row({ entityType: 'product', entityId: Y, salesChannelId: RETAIL.id, locale: 'en-US', canonicalKind: 'path', canonicalPath: '/en/p/z-en' });
+    w.holders.set(`${RETAIL.id}|en-US|/p/z-en`, { entityType: 'product', entityId: Z, class: 'live' });
+    return w;
+  }
+
+  it('answers every page of the part as its own evaluation does, and nothing for a page with none excluded', async () => {
+    const w = part();
+    const excluded = await w.resolver.excludedVersions('product', [A, B, X, Y, Z], RETAIL);
+    expect([...excluded.entries()].sort()).toEqual([
+      [A, ['pl-PL', 'en-US']],
+      [X, ['pl-PL', 'en-US']],
+      [Y, ['en-US']],
+    ]);
+    for (const pid of [A, B, X, Y, Z]) {
+      const single = await part().resolver.evaluate({ entityType: 'product', entityId: pid }, RETAIL);
+      expect(excluded.get(pid) ?? [], pid).toEqual(single.excludedLanguages);
+    }
+  });
+
+  it('reads the part once for rows, each owner once per target type, each source once and the redirects once', async () => {
+    const w = part();
+    await w.resolver.excludedVersions('product', [A, B, X, Y], RETAIL);
+    expect(w.calls).toEqual({
+      // The part's rows, then those of the one product target outside it (Z, named through its path).
+      'rows:product': 2,
+      'rows:category': 1,
+      'products.findByIds': 1,
+      'products.effectiveKeys': 1,
+      'products.describeChannelAvailability': 1,
+      'categories.findByIds': 1,
+      'categories.reachableStorefrontPaths:member': 1,
+      pathSources: 1,
+      'entitiesAtPaths:product': 1,
+      'entitiesAtPaths:category': 1,
+      'entitiesAtPaths:cms_page': 1,
+      'redirects.resolve': 1,
+      'redirects.redirectSources': 1,
+    });
+  });
+
+  it('a part with no directive stored costs one rows read and nothing else', async () => {
+    const w = world();
+    product(w, A, 'a');
+    product(w, B, 'b');
+    w.cms.set(D, { slug: 'o-nas', links: { [RETAIL.id]: { 'pl-PL': '/o-nas' } } });
+    w.homeSlug[RETAIL.id] = 'o-nas';
+    expect((await w.resolver.excludedVersions('product', [A, B], RETAIL)).size).toBe(0);
+    expect((await w.resolver.excludedVersions('cms_page', [D], RETAIL)).size).toBe(0);
+    expect(w.calls).toEqual({ 'rows:product': 1, 'rows:cms_page': 1 });
+    expect((await w.resolver.excludedVersions('product', [], RETAIL)).size).toBe(0);
+    expect(w.calls).toEqual({ 'rows:product': 1, 'rows:cms_page': 1 });
+  });
+
+  it('a path a source answers as a page kept out of search is not active: the version stays listed', async () => {
+    const w = part();
+    w.row({ entityType: 'product', entityId: Z, robots: 'NOINDEX, FOLLOW' });
+    expect((await w.resolver.excludedVersions('product', [Y], RETAIL)).has(Y)).toBe(false);
+    // With Z in the same part, its value is read from the part's rows, with the same answer.
+    const inPart = part();
+    inPart.row({ entityType: 'product', entityId: Z, robots: 'NOINDEX, FOLLOW' });
+    const both = await inPart.resolver.excludedVersions('product', [Y, Z], RETAIL);
+    expect([...both.entries()]).toEqual([[Z, ['pl-PL', 'en-US']]]);
+    expect(inPart.calls['rows:product']).toBe(1);
+    // Without the value, Y's English version is excluded.
+    expect((await part().resolver.excludedVersions('product', [Y], RETAIL)).get(Y)).toEqual(['en-US']);
+  });
+
+  it('a page of the part kept out of search by its own value is not a target another page of it can name', async () => {
+    const w = part();
+    w.row({ entityType: 'product', entityId: B, robots: 'NOINDEX, FOLLOW' });
+    const excluded = await w.resolver.excludedVersions('product', [A, B], RETAIL);
+    expect(excluded.get(B)).toEqual(['pl-PL', 'en-US']);
+    expect(excluded.has(A)).toBe(false);
+    expect(w.calls['rows:product']).toBe(1);
+  });
+
+  it('the home CMS page stays listed whatever its directives say', async () => {
+    const w = world();
+    w.cms.set(HOME, { slug: 'start', links: { [RETAIL.id]: { 'pl-PL': '/start' } } });
+    w.cms.set(D, { slug: 'o-nas', links: { [RETAIL.id]: { 'pl-PL': '/o-nas', 'en-US': '/about' } } });
+    w.homeSlug[RETAIL.id] = 'start';
+    w.row({ entityType: 'cms_page', entityId: HOME, locale: 'pl-PL', robots: 'NOINDEX, FOLLOW' });
+    w.row({ entityType: 'cms_page', entityId: D, locale: 'en-US', robots: 'NOINDEX, FOLLOW' });
+    const excluded = await w.resolver.excludedVersions('cms_page', [HOME, D], RETAIL);
+    expect([...excluded.entries()]).toEqual([[D, ['en-US']]]);
+    expect(w.calls['cms.findByIds']).toBe(1);
+  });
+});

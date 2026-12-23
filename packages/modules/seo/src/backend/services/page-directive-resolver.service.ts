@@ -37,7 +37,9 @@ import { pageRobotsForToken } from './robots-policy.js';
  * identity target type named in some language one lookup of existence, availability and address, one
  * read of those targets' own rows, and at the end one `redirectSources` call over every candidate.
  * The one exception is a CMS page target's link, which `cmsPageReadPort.findStorefrontLinks` answers
- * per language: one call per language a CMS target is named in.
+ * per language: one call per language a CMS target is named in. **A sitemap part is one evaluation**
+ * (`excludedVersions`, `contracts/sitemap-indexability.md` §2): the same reads, once for all its pages,
+ * so the storefront read, the admin status and the sitemap answer by one rule.
  *
  * **A path target** is active only in its own language (step 3.1). The page address lookup of step
  * 3.2 asks every present sitemap source with a `seoEntityType` and `entitiesAtPaths` once per
@@ -78,7 +80,10 @@ export type DirectiveRow = Pick<
 >;
 
 export interface PageDirectiveResolverDeps {
-  /** The override rows of these pages, every scope. */
+  /**
+   * The override rows of these pages, every scope. Rows holding neither a robots nor a canonical value
+   * may be left out: the walk reads nothing else.
+   */
   rows(entityType: SeoEntityType, entityIds: readonly string[]): Promise<DirectiveRow[]>;
   readonly products: Pick<CatalogProductReadPort, 'findByIds'> &
     Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'> &
@@ -248,36 +253,73 @@ export class PageDirectiveResolver {
    * channel serves the page in — the page joins the same owner read as its targets of its type.
    */
   async evaluate(page: DirectivePage, channel: DirectiveChannel, options: { readonly served?: boolean } = {}): Promise<PageDirectiveEvaluation> {
-    const languages = channelUrlLanguages(channel).map((language) => language.languageCode);
     const rows = await this.deps.rows(page.entityType, [page.entityId]);
+    const evaluations = await this.evaluateMany(page.entityType, [page.entityId], rows, channel, options);
+    return evaluations.get(page.entityId)!;
+  }
+
+  /**
+   * `sitemap-indexability.md` §2 — the excluded language versions of every page of one sitemap part,
+   * by the channel's spelling of each language; a page with none excluded is absent. One read of the
+   * part's override rows; a part where no page holds a directive costs nothing more. The pages that do
+   * are evaluated together, under the same rule as {@link evaluate}: one owner read per target type,
+   * one `entitiesAtPaths` call per answering source and one `redirectSources` call for the whole part.
+   */
+  async excludedVersions(entityType: SeoEntityType, entityIds: readonly string[], channel: DirectiveChannel): Promise<ReadonlyMap<string, readonly string[]>> {
+    const out = new Map<string, readonly string[]>();
+    if (entityIds.length === 0) return out;
+    const rows = await this.deps.rows(entityType, entityIds);
+    const asked = new Set(entityIds);
+    const holding = [...new Set(rows.map((row) => row.entityId))].filter((entityId) => asked.has(entityId));
+    if (holding.length === 0) return out;
+    // Every page of the part had its rows read: a target among them needs no second read.
+    const evaluations = await this.evaluateMany(entityType, holding, rows, channel, {}, entityIds);
+    for (const [entityId, evaluation] of evaluations) {
+      if (evaluation.excludedLanguages.length > 0) out.set(entityId, evaluation.excludedLanguages);
+    }
+    return out;
+  }
+
+  /**
+   * The evaluation of several pages of one type at once, from their rows (`rows`, every row of every
+   * id of `rowsRead` — the pages themselves when not given). Every owner is read once per target type
+   * for all of them, every source asked once, and the redirects once.
+   */
+  private async evaluateMany(
+    entityType: SeoEntityType,
+    entityIds: readonly string[],
+    rows: readonly DirectiveRow[],
+    channel: DirectiveChannel,
+    options: { readonly served?: boolean },
+    rowsRead: readonly string[] = entityIds,
+  ): Promise<Map<string, PageDirectiveEvaluation>> {
+    const languages = channelUrlLanguages(channel).map((language) => language.languageCode);
+    const pages = entityIds.map((entityId): DirectivePage => ({ entityType, entityId }));
+    const read = new Set(rowsRead);
     const homeSlug = new Lazy(() => this.deps.homePageSlug(channel.id));
-    const isHome = page.entityType === 'cms_page' && (await this.isHomeCmsPage(page.entityId, homeSlug));
-    const servedOf = (facts: ReadonlyMap<string, ReadonlyMap<string, TargetFacts>>): { servedLanguages?: string[] } =>
-      options.served === true
-        ? { servedLanguages: languages.filter((language) => inLanguage(facts.get(pageKey(page)), language)?.logicalPath != null) }
-        : {};
+    const homes = entityType === 'cms_page' ? await this.homeCmsPages(entityIds, homeSlug) : new Set<string>();
 
-    const walked = new Map<string, { robots: StorefrontRobotsPolicy | null; canonical: StoredCanonical | null }>();
-    for (const language of languages) {
-      const chain = chainOf(rows, page, channel.id, language);
-      walked.set(language, { robots: walkedRobots(chain), canonical: walkedCanonical(chain) });
+    const walkedOf = new Map<string, Map<string, { robots: StorefrontRobotsPolicy | null; canonical: StoredCanonical | null }>>();
+    for (const page of pages) {
+      if (homes.has(page.entityId)) continue;
+      const walked = new Map<string, { robots: StorefrontRobotsPolicy | null; canonical: StoredCanonical | null }>();
+      for (const language of languages) {
+        const chain = chainOf(rows, page, channel.id, language);
+        walked.set(language, { robots: walkedRobots(chain), canonical: walkedCanonical(chain) });
+      }
+      walkedOf.set(page.entityId, walked);
     }
 
-    const out = new Map<string, DirectiveLanguageState>();
-    if (isHome) {
-      for (const language of languages) out.set(language, { robots: null, canonical: { state: 'none' }, excluded: false });
-      const facts = options.served === true ? await this.describe(page.entityType, new Map([[page.entityId, new Set(languages)]]), channel, homeSlug) : new Map();
-      return { isHome, languages: out, excludedLanguages: [], ...servedOf(facts) };
-    }
-
-    // §4 step 3.2: who holds each language's path, asked of every source once for all of them.
+    // §4 step 3.2: who holds each language's path, asked of every source once for every page.
     const pathItems = new Map<string, { languageCode: string; logicalPath: string }>();
-    for (const [language, { canonical }] of walked) {
-      if (canonical?.kind !== 'path') continue;
-      const denoted = pathLanguage(canonical.path, channel);
-      if (!sameLanguage(denoted.languageCode, language)) continue;
-      const item = { languageCode: language, logicalPath: routedPath(denoted.logicalPath, false) };
-      pathItems.set(addressClassKey(item.languageCode, item.logicalPath), item);
+    for (const walked of walkedOf.values()) {
+      for (const [language, { canonical }] of walked) {
+        if (canonical?.kind !== 'path') continue;
+        const denoted = pathLanguage(canonical.path, channel);
+        if (!sameLanguage(denoted.languageCode, language)) continue;
+        const item = { languageCode: language, logicalPath: routedPath(denoted.logicalPath, false) };
+        pathItems.set(addressClassKey(item.languageCode, item.logicalPath), item);
+      }
     }
     const holders = await this.pathHolders(channel, [...pathItems.values()]);
     const holderIn = (language: string, canonical: StoredCanonical | null): PathHolder | undefined => {
@@ -297,45 +339,57 @@ export class PageDirectiveResolver {
       ids.set(target.entityId, set);
       targetsByType.set(target.entityType, ids);
     };
-    for (const [language, { canonical }] of walked) {
-      if (canonical?.kind === 'entity' && !(canonical.entityType === page.entityType && canonical.entityId === page.entityId)) {
-        ask(canonical, [language]);
+    for (const page of pages) {
+      for (const [language, { canonical }] of walkedOf.get(page.entityId) ?? []) {
+        if (canonical?.kind === 'entity' && !(canonical.entityType === page.entityType && canonical.entityId === page.entityId)) {
+          ask(canonical, [language]);
+        }
+        if (canonical?.kind === 'path' && sameLanguage(pathLanguage(canonical.path, channel).languageCode, language)) {
+          const holder = holderIn(language, canonical);
+          if (holder === undefined) ask(page, languages);
+          else if (holder.class === 'live' && pageKey(holder.target) !== pageKey(page)) ask(holder.target, [language]);
+        }
       }
-      if (canonical?.kind === 'path' && sameLanguage(pathLanguage(canonical.path, channel).languageCode, language)) {
-        const holder = holderIn(language, canonical);
-        if (holder === undefined) ask(page, languages);
-        else if (holder.class === 'live' && pageKey(holder.target) !== pageKey(page)) ask(holder.target, [language]);
-      }
+      if (options.served === true) ask(page, languages);
     }
-    if (options.served === true) ask(page, languages);
 
     const facts = new Map<string, Map<string, TargetFacts>>();
-    const targetRows: DirectiveRow[] = [];
-    for (const [entityType, ids] of targetsByType) {
-      const described = await this.describe(entityType, ids, channel, homeSlug);
+    const consultedRows: DirectiveRow[] = [...rows];
+    for (const [targetType, ids] of targetsByType) {
+      const described = await this.describe(targetType, ids, channel, homeSlug);
       for (const [key, value] of described) facts.set(key, value);
       const consulted = [...ids.keys()].filter((entityId) => {
-        if (entityId === page.entityId && entityType === page.entityType) return false;
-        const perLanguage = described.get(pageKey({ entityType, entityId }));
+        if (targetType === entityType && read.has(entityId)) return false;
+        const perLanguage = described.get(pageKey({ entityType: targetType, entityId }));
         return perLanguage !== undefined && ![...perLanguage.values()].some((fact) => fact.isHome);
       });
-      if (consulted.length > 0) targetRows.push(...(await this.deps.rows(entityType, consulted)));
+      if (consulted.length > 0) consultedRows.push(...(await this.deps.rows(targetType, consulted)));
     }
 
     // Each language's state before the redirect question.
-    const pending: Array<{ language: string; candidate: SitemapCandidate; target: DirectivePage | null; path: string }> = [];
-    for (const [language, { robots, canonical }] of walked) {
-      const decided = this.decide(page, channel, language, canonical, holderIn(language, canonical), facts, targetRows);
-      if (decided.state === 'candidate') {
-        pending.push({ language, candidate: decided.candidate, target: decided.target, path: decided.candidate.rawPath });
-        out.set(language, { robots, canonical: { state: 'none' }, excluded: false });
-      } else {
-        out.set(language, { robots, canonical: decided.canonical, excluded: false });
+    const states = new Map<string, Map<string, DirectiveLanguageState>>();
+    const pending: Array<{ page: string; language: string; candidate: SitemapCandidate; target: DirectivePage | null; path: string }> = [];
+    for (const page of pages) {
+      const out = new Map<string, DirectiveLanguageState>();
+      states.set(page.entityId, out);
+      if (homes.has(page.entityId)) {
+        for (const language of languages) out.set(language, { robots: null, canonical: { state: 'none' }, excluded: false });
+        continue;
+      }
+      for (const [language, { robots, canonical }] of walkedOf.get(page.entityId)!) {
+        const decided = this.decide(page, channel, language, canonical, holderIn(language, canonical), facts, consultedRows);
+        if (decided.state === 'candidate') {
+          pending.push({ page: page.entityId, language, candidate: decided.candidate, target: decided.target, path: decided.candidate.rawPath });
+          out.set(language, { robots, canonical: { state: 'none' }, excluded: false });
+        } else {
+          out.set(language, { robots, canonical: decided.canonical, excluded: false });
+        }
       }
     }
 
     const redirected = await this.redirectedSources(channel.id, pending.map((item) => item.candidate));
     pending.forEach((item, index) => {
+      const out = states.get(item.page)!;
       const previous = out.get(item.language)!;
       const canonical: DirectiveCanonicalState = redirected[index]
         ? { state: 'inactive', reason: 'target_redirected', target: item.target }
@@ -343,14 +397,23 @@ export class PageDirectiveResolver {
       out.set(item.language, { ...previous, canonical });
     });
 
-    const excludedLanguages: string[] = [];
-    for (const language of languages) {
-      const state = out.get(language)!;
-      const excluded = state.robots?.index === false || state.canonical.state === 'active';
-      if (excluded) excludedLanguages.push(language);
-      out.set(language, { ...state, excluded });
+    const evaluations = new Map<string, PageDirectiveEvaluation>();
+    for (const page of pages) {
+      const out = states.get(page.entityId)!;
+      const excludedLanguages: string[] = [];
+      for (const language of languages) {
+        const state = out.get(language)!;
+        const excluded = state.robots?.index === false || state.canonical.state === 'active';
+        if (excluded) excludedLanguages.push(language);
+        out.set(language, { ...state, excluded });
+      }
+      const served =
+        options.served === true
+          ? { servedLanguages: languages.filter((language) => inLanguage(facts.get(pageKey(page)), language)?.logicalPath != null) }
+          : {};
+      evaluations.set(page.entityId, { isHome: homes.has(page.entityId), languages: out, excludedLanguages, ...served });
     }
-    return { isHome, languages: out, excludedLanguages, ...servedOf(facts) };
+    return evaluations;
   }
 
   /** The storefront read at the request's language (`directives-api.md` §4). */
@@ -593,12 +656,13 @@ export class PageDirectiveResolver {
     return out;
   }
 
-  private async isHomeCmsPage(entityId: string, homeSlug: Lazy<string>): Promise<boolean> {
-    if (!this.deps.isPresent('cms')) return false;
+  /** Which of these CMS pages the channel shows at `/`: its directives have no effect (§3). */
+  private async homeCmsPages(entityIds: readonly string[], homeSlug: Lazy<string>): Promise<Set<string>> {
+    if (!this.deps.isPresent('cms')) return new Set();
     const home = normaliseSlug(await homeSlug.get());
-    if (home === '') return false;
-    const [page] = await this.deps.cmsPages().findByIds([entityId]);
-    return page !== undefined && normaliseSlug(page.slug) === home;
+    if (home === '') return new Set();
+    const pages = await this.deps.cmsPages().findByIds([...entityIds]);
+    return new Set(pages.filter((page) => normaliseSlug(page.slug) === home).map((page) => page.id));
   }
 
   /** One `redirectSources` call for every candidate, only when `url_redirects` is present. */
