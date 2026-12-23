@@ -10,7 +10,6 @@ import {
   type ScopedValueInvalidDetails,
   type ScopedWriteOp,
   type SeoCanonicalOverride,
-  type SeoCanonicalProblem,
   type SeoEntityType,
   type SeoPageRobotsToken,
   type SeoProductDirectiveField,
@@ -20,6 +19,7 @@ import {
   type SeoProductWritableField,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { readCanonicalCell, type CanonicalRefusal } from './canonical-cell.js';
 import { SEO_COLUMN_BINDINGS, checkSeoCells, type SeoColumnBinding, type SeoPageExistenceLookup } from './seo-file-columns.js';
 import { seoMetaValueRefusal } from './seo-meta-value-rules.js';
 
@@ -119,7 +119,7 @@ function refuseDirective(
   field: SeoProductDirectiveField,
   scope: ScopeRef,
   reason: ScopedValueInvalidDetails['fields'][number]['reason'],
-  specific?: SeoCanonicalProblem | 'target_self' | 'target_missing',
+  specific?: CanonicalRefusal,
 ): HttpError {
   const details: ScopedValueInvalidDetails & { code?: string } = {
     fields: [{ field: `seo:${field}`, scope, reason }],
@@ -220,13 +220,9 @@ function validateDirective(
     if (!ROBOTS.has(op.value)) throw refuseDirective(field, scope, 'invalid');
     return null;
   }
-  const parsed = parseSeoCanonicalOverride(op.value);
-  if (!parsed.ok) throw refuseDirective(field, scope, 'invalid', parsed.problem);
-  const value = parsed.value;
-  if (value.kind === 'entity' && value.entityType === 'product' && value.entityId === productId.toLowerCase()) {
-    throw refuseDirective(field, scope, 'invalid', 'target_self');
-  }
-  return value;
+  const read = readCanonicalCell({ entityType: 'product', entityId: productId }, op.value);
+  if (!read.ok) throw refuseDirective(field, scope, 'invalid', read.reason);
+  return read.value;
 }
 
 /** What {@link planSeoProductRowWrite} decided: the row's next values, the named fields' own values, and the statement. */

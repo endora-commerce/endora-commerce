@@ -672,13 +672,15 @@ describe('sitemap members (spec 217)', () => {
  * the per-cell check of `seo`'s write port is a method of its own.
  */
 describe('SEO_PRODUCT_FILE_COLUMNS (spec 216, FR-060)', () => {
-  it('holds exactly the five columns of products-csv-seo.md §1a, by position', () => {
+  it('holds the five columns of products-csv-seo.md §1a and the two of spec 220, by position', () => {
     expect(SEO_PRODUCT_FILE_COLUMNS).toEqual([
       { field: 'title', column: 'seo:title', position: 1, nullCell: 'empty_value', displayLength: SEO_TITLE_DISPLAY_LENGTH },
       { field: 'description', column: 'seo:description', position: 2, nullCell: 'empty_value', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
       { field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' },
       { field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' },
       { field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' },
+      { field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' },
+      { field: 'canonical', column: 'seo:canonical', position: 7, nullCell: 'not_emptyable' },
     ]);
     expect(SEO_TITLE_DISPLAY_LENGTH).toBe(60);
     expect(SEO_DESCRIPTION_DISPLAY_LENGTH).toBe(160);
@@ -699,8 +701,8 @@ describe('SEO_PRODUCT_FILE_COLUMNS (spec 216, FR-060)', () => {
   it('is typed as rows, not as a literal tuple, so a row added later changes no type', () => {
     expectTypeOf(SEO_PRODUCT_FILE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
     expectTypeOf<(typeof SEO_PRODUCT_FILE_COLUMNS)[number]['field']>().toEqualTypeOf<string>();
-    const later: SeoFileColumn = { field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' };
-    expect([...SEO_PRODUCT_FILE_COLUMNS, later]).toHaveLength(6);
+    const later: SeoFileColumn = { field: 'later', column: 'seo:later', position: 8, nullCell: 'not_emptyable' };
+    expect([...SEO_PRODUCT_FILE_COLUMNS, later]).toHaveLength(8);
   });
 
   it('SeoColumnFamily is open: any seo:<x> is one, a bare field is not', () => {

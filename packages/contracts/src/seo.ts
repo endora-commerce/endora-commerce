@@ -718,6 +718,8 @@ export const SEO_PRODUCT_FILE_COLUMNS: readonly SeoFileColumn[] = Object.freeze(
   Object.freeze({ field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' }),
   Object.freeze({ field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' }),
   Object.freeze({ field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'canonical', column: 'seo:canonical', position: 7, nullCell: 'not_emptyable' }),
 ] satisfies SeoFileColumn[]);
 
 /**
