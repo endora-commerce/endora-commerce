@@ -370,7 +370,9 @@ licząc razem własne zmiany kategorii i tryb prezentacji.
 ### Kategorie w kanale sprzedaży {#category-sales-channels}
 
 Kanał sprzedaży bez żadnej przypisanej kategorii pokazuje wszystkie kategorie. Gdy kanał ma choć jedną, pokazuje
-kategorię tylko wtedy, gdy ona **i każda kategoria nadrzędna nad nią** są przypisane do kanału i aktywne. Reguła
+kategorię tylko wtedy, gdy ona **i każda kategoria nadrzędna nad nią** są przypisane do kanału i aktywne.
+Przypisania usuniętych kategorii się nie liczą: kanał, którego wszystkie przypisane kategorie usunięto, znowu
+pokazuje wszystkie kategorie. Reguła
 obowiązuje w każdym odczycie sklepu: w drzewie, na stronie kategorii i pod jej adresem `/c/`, w `filter[category]`
 listingu i jego facetach, w kategoriach wymienionych na kartach produktów i na stronie produktu, w megamenu, indeksie
 wyszukiwarki, mapach witryny i w `GET /api/v1/external/catalog/categories`. Kategoria, której kanał nie pokazuje,
@@ -378,7 +380,7 @@ odpowiada `404 CATEGORY_NOT_FOUND`; jej adres nie dostaje przekierowania.
 
 Sekcja **Kanały sprzedaży** edytora, dostarczana przez moduł Kanały sprzedaży, jest pod przyciskiem Zapisz, razem
 z obrazem głównym, i zmienia się od razu. Wymienia kanały kategorii, dodaje je i usuwa oraz wymienia kanały, które
-kategorii nie pokazują. Pod kanałem, do którego kategoria jest przypisana, ale jej kategoria nadrzędna nie, podaje te
+kategorii nie pokazują („Nieprzypisana w kanałach: …”). Pod kanałem, do którego kategoria jest przypisana, ale jej kategoria nadrzędna nie, podaje te
 kategorie nadrzędne, od głównej, najwyżej trzy, a dalej „i N innych”; każda nazwa otwiera tę kategorię w edytorze,
 najpierw pytając o niezapisane zmiany. Dwie zmiany wymagają potwierdzenia, z nazwą kanału:
 
@@ -386,13 +388,14 @@ najpierw pytając o niezapisane zmiany. Dwie zmiany wymagają potwierdzenia, z n
   tylko przypisane kategorie;
 - usunięcie jedynej kategorii przypisanej do kanału, bo kanał pokazuje wtedy znowu wszystkie kategorie.
 
-Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie. Nowa podkategoria, utworzona w edytorze albo
+Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie, chyba że była jedyną kategorią przypisaną do
+tego kanału. Nowa podkategoria, utworzona w edytorze albo
 importem zbiorczym, trafia do tych samych kanałów co jej kategoria nadrzędna; nowa kategoria główna trafia do
 systemowego kanału domyślnego. Usuniętych kategorii nie da się przywrócić; żeby ukryć kategorię we wszystkich
 kanałach, dezaktywuj ją.
 
 `GET /api/v1/admin/catalog/categories/:id/channel-visibility` (`catalog:read`) zwraca to, co pokazuje sekcja: dla
-każdego kanału, czy kategoria jest do niego przypisana, czy i ile kategorii kanał ma przypisanych oraz których
+każdego kanału, czy kategoria jest do niego przypisana, czy i ile nieusuniętych kategorii kanał ma przypisanych oraz których
 kategorii nadrzędnych w nim brakuje. Jest rejestrowany tylko wtedy, gdy moduł Kanały sprzedaży jest włączony.
 
 ## Encje

@@ -360,14 +360,15 @@ counting the category's own changes and the display mode together.
 
 A sales channel with no category assigned shows every category. Once a channel has at least one, it shows a
 category only when that category **and every parent category above it** are assigned to the channel, and are
-active. The rule applies to every storefront read: the tree, the category page and its `/c/` address, the listing's
+active. Assignments of deleted categories do not count: a channel whose assigned categories have all been deleted
+shows every category again. The rule applies to every storefront read: the tree, the category page and its `/c/` address, the listing's
 `filter[category]` and facets, the categories named on product cards and the product page, the megamenu, the search
 index, the sitemaps and `GET /api/v1/external/catalog/categories`. A category the channel does not show answers
 `404 CATEGORY_NOT_FOUND`; its address gets no redirect.
 
 The editor's **Sales channels** section, contributed by the Sales channels module, sits below Save with the main
 image and applies at once. It lists the category's channels, adds and removes them, and lists the channels that do
-not show the category. Under a channel where the category is assigned but a parent category is not, it names those
+not show the category ("Not assigned on: …"). Under a channel where the category is assigned but a parent category is not, it names those
 parent categories, root first, at most three and then "and N more"; each name opens that category in the editor,
 asking first about unsaved changes. Two changes ask before they are made, naming the channel:
 
@@ -375,13 +376,14 @@ asking first about unsaved changes. Two changes ask before they are made, naming
   its assigned categories;
 - removing the channel's only assigned category, because the channel then shows every category again.
 
-Removing a category from a channel also hides its subcategories there. A new subcategory, created in the editor or
+Removing a category from a channel also hides its subcategories there, unless it was the channel's only assigned
+category. A new subcategory, created in the editor or
 by the bulk import, is assigned to the same channels as its parent; a new root category is assigned to the
 system-default channel. Deleted categories cannot be restored; to hide a category on every channel, deactivate it.
 
 `GET /api/v1/admin/catalog/categories/:id/channel-visibility` (`catalog:read`) answers what the section shows: per
-channel, whether the category is assigned, whether and how many categories the channel has assigned, and the parent
-categories missing there. It is registered only while the Sales channels module is on.
+channel, whether the category is assigned, whether and how many live categories the channel has assigned, and the
+parent categories missing there. It is registered only while the Sales channels module is on.
 
 ## Entities
 

@@ -137,8 +137,9 @@ A channel with no category assigned shows every category. Assigning the first ca
 restricts it: from then on it shows only the categories assigned to it whose parent categories are all
 assigned to it too. The category editor asks before that first assignment, and before the removal of a
 channel's only assigned category, which makes the channel show every category again. Removing a category
-from a channel also hides its subcategories there. The section lists the channels that do not show the
-category, and names the parent categories that keep it hidden where it is assigned.
+from a channel also hides its subcategories there, unless it was the channel's only assigned category.
+Assignments of deleted categories do not count. The section lists the channels the category is not
+assigned to ("Not assigned on: …"), and names the parent categories that keep it hidden where it is assigned.
 
 The Catalog module page describes the rule in full, under *Categories on a sales channel*.
 

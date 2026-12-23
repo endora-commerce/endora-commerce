@@ -197,8 +197,9 @@ Kanał bez żadnej przypisanej kategorii pokazuje wszystkie kategorie. Przypisan
 kategorii go ogranicza: od tej chwili pokazuje tylko przypisane do niego kategorie, których wszystkie
 kategorie nadrzędne również są do niego przypisane. Edytor kategorii pyta przed tym pierwszym
 przypisaniem oraz przed usunięciem jedynej kategorii przypisanej do kanału, po którym kanał znowu
-pokazuje wszystkie kategorie. Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie. Sekcja
-wymienia kanały, które kategorii nie pokazują, i podaje kategorie nadrzędne, które ją ukrywają tam, gdzie
+pokazuje wszystkie kategorie. Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie, chyba że
+była jedyną kategorią przypisaną do tego kanału. Przypisania usuniętych kategorii się nie liczą. Sekcja
+wymienia kanały, do których kategoria nie jest przypisana („Nieprzypisana w kanałach: …”), i podaje kategorie nadrzędne, które ją ukrywają tam, gdzie
 jest przypisana.
 
 Strona modułu Catalog opisuje regułę w pełni, w części *Kategorie w kanale sprzedaży*.
