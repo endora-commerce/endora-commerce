@@ -68,6 +68,35 @@ describe('cron expression [unit]', () => {
       }
     });
 
+    it('rejects a day that none of the chosen months has', () => {
+      for (const expression of [
+        '0 0 30 2 *',
+        '0 0 30,31 2 *',
+        '0 0 30-31 2 *',
+        '0 0 30/1 2 *',
+        '0 0 31 4,6 *',
+        '0 0 31 4-6/2 *',
+        '0 0 30 2 1',
+      ]) {
+        expect(isValidCronExpression(expression), expression).toBe(false);
+      }
+    });
+
+    it('accepts a day that at least one chosen month has', () => {
+      for (const expression of [
+        '0 0 29 2 *',
+        '0 0 29,30 2 *',
+        '0 0 31 4,5 *',
+        '0 0 31 */2 *',
+        '0 0 31 2/2 *',
+        '0 0 31 * *',
+        '0 0 */30 2 *',
+        '0 0 * 2 1',
+      ]) {
+        expect(isValidCronExpression(expression), expression).toBe(true);
+      }
+    });
+
     it('accepts the timezones the scheduler will accept, and no others', () => {
       expect(isValidTimezone('Europe/Warsaw')).toBe(true);
       expect(isValidTimezone('UTC')).toBe(true);
