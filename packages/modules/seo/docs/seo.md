@@ -670,6 +670,18 @@ switch; the rules of *URL redirects* do not. Switching `seo` off does not stop
 those rules, and switching URL redirects off does not stop the redirects from former keys: the two
 switches are independent.
 
+### Pages kept out of search
+
+A language version of a page is not listed when the page's own robots directive says *no index* in
+that language, or when its canonical page points at another page and is in force there. That
+version is also not named as another language version of the page, and when it is the version in
+the default language the others name no `x-default`. The other language versions stay listed. This
+applies to products, categories and CMS pages, whichever module lists them. The CMS page chosen as
+the home page is always listed: its robots directive and canonical page have no effect.
+
+A canonical page that is not in force — it is missing, cannot be opened on the channel, is itself
+kept out of search or points further, or is redirected — keeps the page listed.
+
 ### When it is built
 
 The files are built in the background, by the process that runs the workers, and stored; a request
@@ -680,6 +692,7 @@ changed page are rendered again, and only those whose content changed are writte
 | What changed | In the sitemap within |
 | --- | --- |
 | A product, a category or a CMS page, a category's or product's place in a channel, the page chosen as home, a bulk import | 2 minutes |
+| A page's robots directive or canonical page, for that page and every page that names it as its canonical page | 2 minutes |
 | A product's publication window opens or closes | 7 minutes |
 | A redirect rule, or *URL redirects* switched on or off | 2 minutes and one refresh of the channel |
 | A change that touches more than ten files of a type, such as a large import | 2 minutes and one refresh of each channel it touches, one channel at a time |
@@ -689,6 +702,11 @@ Every channel is also refreshed whole every 6 hours, which repairs a change that
 example one written to the database directly. A failed build leaves the previous files in service and
 is tried again after five minutes.
 
+When the page chosen as a canonical page changes its address or stops being available — its URL key
+changes, it leaves the channel, it is unpublished — only that page is updated in the sitemap within
+2 minutes. The pages that name it follow at the next full build or the 6-hour refresh. On the
+storefront itself, a page that names it by a typed path follows within five minutes.
+
 Without a queue, as in a single-process development setup, the request that finds the sitemap
 missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds it.
 
@@ -696,7 +714,8 @@ missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds 
 
 The files of a module that is off are left out of the index at once and answer `404`; they are kept,
 and return as soon as the module is on. With `cms` off, the metadata of CMS pages answers `404` too.
-With `seo` off there is no sitemap, and nothing is built.
+With `seo` off there is no sitemap, and nothing is built. Once it is on again, the robots directives
+and canonical pages stored meanwhile apply to the sitemap as before.
 
 ## Entities
 
