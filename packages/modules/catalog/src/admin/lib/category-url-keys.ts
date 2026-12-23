@@ -11,8 +11,9 @@ import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 
 /**
  * Feature 214 (`specs/214-category-url-keys/contracts/admin-api.md` §2, §3, §3a) — the category
- * panel's URL keys: the read of `GET …/categories/:id/url-keys`, the former-spelling switch, the
- * staged key edits as the request's `channelUrlKeys`, and a refused key in the operator's words.
+ * panel's URL keys: the read of `GET …/categories/:id/url-keys`, the former-spelling switch and its
+ * undo (FR-030), the staged key edits as the request's `channelUrlKeys`, and a refused key in the
+ * operator's words.
  *
  * The keys are written by the panel's one Save (`PATCH …/categories/:id`), never here.
  */
@@ -50,6 +51,27 @@ export async function getCategoryUrlKeys(categoryId: string): Promise<CategoryUr
 /** `category.former_spelling.disable` — applies at once, outside the panel's Save (§3a). */
 export async function disableFormerSpelling(categoryId: string, renameId: string): Promise<void> {
   await apiClient.post(`${categoryPath(categoryId)}/former-spellings/${encodeURIComponent(renameId)}/disable`, {});
+}
+
+/**
+ * FR-030 — `category.former_spelling.disable.undo`: the old spelling redirects again, at once.
+ * Refused `404 NOT_FOUND` when there is nothing to undo, `409 VERSION_CONFLICT` when the row
+ * changed since the disable ({@link formerSpellingUndoRefusal}).
+ */
+export async function undoDisableFormerSpelling(categoryId: string, renameId: string): Promise<void> {
+  await apiClient.post(`${categoryPath(categoryId)}/former-spellings/${encodeURIComponent(renameId)}/disable/undo`, {});
+}
+
+/**
+ * Why an undo of a former spelling's switch-off was refused, when the answer says: `gone` — nothing
+ * to undo any more (`404`), `changed` — the row changed since the disable (`409`). `null` for any
+ * other failure, which the panel reports as one it can retry.
+ */
+export function formerSpellingUndoRefusal(err: unknown): 'gone' | 'changed' | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status === 404) return 'gone';
+  if (err.status === 409) return 'changed';
+  return null;
 }
 
 /**

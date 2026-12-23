@@ -428,6 +428,7 @@
   "panel.closed": "Zamknięty",
   "panel.deadline": "Termin {date}",
   "panel.error": "Nie udało się wczytać projektu tego dokumentu.",
+  "createOrigin.quoteRequest": "Tworzone z projektu {number} · {title}. Zostanie z nim powiązane, jeśli wybrany oddział należy do organizacji projektu.",
   "errors.PROJECT_NOTE_NOT_AUTHOR": "Notatkę może edytować lub usunąć tylko jej autor.",
   "errors.PROJECT_MESSAGE_IMMUTABLE": "Wysłanej wiadomości nie można edytować ani usunąć.",
   "errors.PROJECT_ATTACHMENT_TOO_LARGE": "Plik jest za duży: załącznik może mieć najwyżej {maxMb} MB.",
