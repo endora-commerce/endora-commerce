@@ -89,6 +89,17 @@ interface CatalogEvents extends Record<string, EventBase> {
   };
 }
 
+/**
+ * Spec 216 (FR-047; OQ-7 ruled B on 2026-12-23) — whether a `product.updated.v1` names SEO values
+ * only: every changed field is `seo` (what every product SEO write names) or `seo:<field>` (each SEO
+ * field it changed). `search` indexes no SEO value, so such an event needs no re-index. No
+ * `changedFields`, or an empty list, is not SEO-only: it re-indexes as it always has.
+ */
+export function isSeoOnlyProductChange(changedFields: readonly string[] | undefined): boolean {
+  if (changedFields === undefined || changedFields.length === 0) return false;
+  return changedFields.every((field) => field === 'seo' || field.startsWith('seo:'));
+}
+
 /** The `settings.value_changed` payload this module reacts to. */
 export type SettingChangedPayload = CatalogEvents['settings.value_changed'];
 
@@ -169,6 +180,15 @@ export class SearchEventSubscriber {
   /** `product.created.v1` / `product.updated.v1`. */
   async onProductUpserted(productId: string, eventName: string): Promise<void> {
     await this.markProducts([productId], eventName);
+  }
+
+  /**
+   * `product.updated.v1` — marks the product, unless the write changed only SEO values
+   * ({@link isSeoOnlyProductChange}): no index document holds one, so the re-index would be waste.
+   */
+  async onProductUpdated(payload: { productId: string; changedFields?: readonly string[] }): Promise<void> {
+    if (isSeoOnlyProductChange(payload.changedFields)) return;
+    await this.onProductUpserted(payload.productId, 'product.updated.v1');
   }
 
   /**
