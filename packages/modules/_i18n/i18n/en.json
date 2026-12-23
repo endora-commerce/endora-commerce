@@ -184,7 +184,7 @@
   "apiKeys.create.restricted.hint": "Limited product visibility: this role cannot create API keys.",
   "apiKeys.create.kind.label": "Key type",
   "apiKeys.create.kind.platform.label": "Platform key",
-  "apiKeys.create.kind.platform.hint": "Catalog sync and reads at channel-default prices.",
+  "apiKeys.create.kind.platform.hint": "Catalog sync and reads at channel-default prices; stock sync from an ERP.",
   "apiKeys.create.kind.organization.label": "Organization key",
   "apiKeys.create.kind.organization.hint": "Acts for one organization, at its prices and limits. Cannot be rebound.",
   "apiKeys.create.scopes.hint": "Pick the smallest set that lets the integration work.",

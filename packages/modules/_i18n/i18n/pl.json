@@ -184,7 +184,7 @@
   "apiKeys.create.restricted.hint": "Ograniczona widoczność produktów: ta rola nie może tworzyć kluczy API.",
   "apiKeys.create.kind.label": "Typ klucza",
   "apiKeys.create.kind.platform.label": "Klucz platformowy",
-  "apiKeys.create.kind.platform.hint": "Synchronizacja i odczyt katalogu w cenach domyślnych kanału.",
+  "apiKeys.create.kind.platform.hint": "Synchronizacja i odczyt katalogu w cenach domyślnych kanału; stany z ERP.",
   "apiKeys.create.kind.organization.label": "Klucz organizacji",
   "apiKeys.create.kind.organization.hint": "Działa w imieniu jednej organizacji, z jej cenami i limitami. Bez zmiany powiązania.",
   "apiKeys.create.scopes.hint": "Wybierz najmniejszy zestaw, który pozwoli integracji działać.",
