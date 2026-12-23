@@ -23,3 +23,15 @@ New shapes for a quote based on another one:
 - `QuoteRequestDetailSidebarZoneProps` (the sidebar zone's props with optional `baseQuoteRequestId`);
 - error codes `RFQ_SUPERSEDED`, `RFQ_BASE_QUOTE_ACCEPTED`, `RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH`,
   `RFQ_BASE_QUOTE_ORGANIZATION_FIXED`, `RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE`.
+
+Checked against the contract surface (`specs/conventions/contract-surface.md`); neither of these two is a
+break there, and `check:release-intent` reports none:
+
+- `quoteCommitmentRefusalSchema` gains `superseded` without an `@extensible` marker. It is not a
+  contract-surface entry: no port, hook data or outbox data reaches it; it is the checkout preview reply's
+  `quoteCommitmentRefusal`. An API client or a typed consumer that switches over that value must add a
+  branch for `superseded`: the quote was replaced by a newer one, order from that one.
+- `OrderQuoteSourcePort` gains the required method `lockForSupersession`. A new port method is a new
+  entry, compatible for every caller; the surface publishes ports to be called, not implemented, so no
+  supported consumer has to change. Code outside this repository that implements the interface itself
+  must add the method.
