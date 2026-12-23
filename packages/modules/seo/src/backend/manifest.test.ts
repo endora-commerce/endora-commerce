@@ -104,10 +104,11 @@ describe('seo manifest — additional llms.txt content', () => {
     expect(setting?.description?.length).toBeLessThanOrEqual(120);
   });
 
-  it('declares the three settings of the feature beside the activation control, and no other', () => {
+  it('declares the settings beside the activation control, and no other', () => {
     expect(manifest.settings?.settings.map((s) => s.code)).toEqual([
       'seo.enabled',
       'seo.default_robots',
+      'seo.noindex_filtered_listings',
       'seo.robots_txt_custom',
       'seo.llms_txt_additional',
     ]);
@@ -166,6 +167,16 @@ describe('seo manifest — what switching the module off withdraws (FR-033)', ()
   it('says so beside the switch on the platform modules screen', () => {
     expect(manifest.description).toMatch(/Switching it off withdraws the default robots directive/);
     expect(manifest.description).toMatch(CONSEQUENCE);
+  });
+
+  // Spec 218 FR-073. Search pages are not mentioned: they stay out of search whether `seo` is on or off.
+  it('says that filtered listings lose their directive too, and nothing about search pages', () => {
+    expect(manifest.description).toMatch(/withdraws .*"do not index" directive from filtered listings/);
+    expect(manifest.description).not.toMatch(/search (page|result)/i);
+    for (const [language, said] of [['en', /directive from filtered listings/], ['pl', /z filtrowanych list/]] as const) {
+      const text = readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8');
+      expect((JSON.parse(text) as Record<string, string>)['module.description']).toMatch(said);
+    }
   });
 
   it('says so on the activation setting', () => {
@@ -242,6 +253,17 @@ describe('seo bundles', () => {
     expect(bundle('en')['settingLabels.seo.default_robots.description']).toBe(
       declared?.description,
     );
+  });
+
+  it('keeps the English name and description of the filtered-listings setting in step with the manifest, and labels its choices', () => {
+    const declared = manifest.settings?.settings.find((s) => s.code === 'seo.noindex_filtered_listings');
+    const prefix = 'settingLabels.seo.noindex_filtered_listings';
+    expect(bundle('en')[`${prefix}.name`]).toBe(declared?.name);
+    expect(bundle('en')[`${prefix}.description`]).toBe(declared?.description);
+    for (const option of declared?.enumOptions ?? []) {
+      expect(bundle('en')[`${prefix}.options.${option}`], option).toMatch(/\S/);
+      expect(bundle('pl')[`${prefix}.options.${option}`], option).not.toBe(bundle('en')[`${prefix}.options.${option}`]);
+    }
   });
 
   it('keeps the English name and description of the custom instructions in step with the manifest', () => {

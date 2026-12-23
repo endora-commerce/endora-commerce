@@ -27,7 +27,8 @@ import {
  *
  *  * `index` and `follow` must be present booleans (the schema; a storefront
  *    treats anything else as unreadable rather than guessing);
- *  * **this** backend sends exactly those two and nothing else — held below,
+ *  * **this** backend sends exactly those two and `listings`
+ *    (`specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §2) and nothing else — held below,
  *    because "consumers tolerate extras" is not a licence to send any, and the
  *    stored token in particular is the module's own spelling;
  *  * a value outside the four choices is refused when it is **written**
@@ -71,7 +72,7 @@ describe('GET /api/v1/storefront/seo/robots-policy', () => {
   it('answers no restriction on an instance nobody configured', async () => {
     const res = await h.app.inject({ method: 'GET', url: URL });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ data: { index: true, follow: true } });
+    expect(res.json()).toEqual({ data: { index: true, follow: true, listings: { noindexFromFilterCount: 2 } } });
   });
 
   it.each([
@@ -84,13 +85,14 @@ describe('GET /api/v1/storefront/seo/robots-policy', () => {
     const res = await h.app.inject({ method: 'GET', url: URL });
     expect(res.statusCode).toBe(200);
     const body = storefrontRobotsPolicyResponseSchema.parse(res.json());
-    expect(body).toEqual({ data: policy });
+    expect(body).toEqual({ data: { ...policy, listings: { noindexFromFilterCount: 2 } } });
     // The schema would drop an unknown member, so it cannot see one. The raw
-    // body is what says this backend sends the two booleans and nothing else —
+    // body is what says this backend sends the two booleans, the rule for filtered listings and nothing else —
     // the stored spelling least of all.
     const raw = res.json() as { data: Record<string, unknown> };
     expect(Object.keys(raw)).toEqual(['data']);
-    expect(Object.keys(raw.data).sort()).toEqual(['follow', 'index']);
+    expect(Object.keys(raw.data).sort()).toEqual(['follow', 'index', 'listings']);
+    expect(raw.data['listings']).toEqual({ noindexFromFilterCount: 2 });
     expect(res.body).not.toContain('INDEX');
   });
 

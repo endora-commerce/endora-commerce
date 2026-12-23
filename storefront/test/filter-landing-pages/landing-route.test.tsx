@@ -13,6 +13,8 @@ import { BOSCH, DRILLS_ID, hrefs, html, indexEntry, landing, resetShop, shop, st
 vi.mock('../../lib/server-context', async () => ({ getServerContext: async () => (await import('./harness')).serverContext() }));
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => undefined }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
+const request = vi.hoisted(() => ({ headers: {} as Record<string, string> }));
+vi.mock('next/headers', () => ({ headers: async () => new Headers(request.headers), cookies: async () => ({ get: () => undefined }) }));
 vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
 vi.mock('../../lib/redirects/lazy-resolve', () => ({
   notFoundOrRedirect: async () => {
@@ -44,7 +46,10 @@ const props = (slug: string, segment: string, search: Search) =>
 const open = (search: Search = {}, slug = 'wiertarki', segment = 'bosch') => route.default(props(slug, segment, search));
 const head = (search: Search = {}, slug = 'wiertarki', segment = 'bosch') => route.generateMetadata(props(slug, segment, search));
 
-beforeEach(resetShop);
+beforeEach(() => {
+  request.headers = {};
+  return resetShop();
+});
 
 describe('what the address answers', () => {
   it.each(LANDING_REDIRECT_COMPOSITION_VECTORS)('category key $category, slug $resolve: $answer', async ({ category, resolve, answer }) => {
@@ -169,6 +174,13 @@ describe('the head', () => {
   it.each([2, 3, 8])('is indexable with %i filter values (FR-019)', async (count) => {
     shop.resolveLandingPage.mockResolvedValue(landing({ filters: [{ attributeKey: 'brand', values: Array.from({ length: count }, (_, i) => `v${i}`) }] }));
     expect((await head()).robots).toEqual({ index: true, follow: true });
+  });
+
+  it('is indexable whatever threshold the channel has for filtered listings (FR-019)', async () => {
+    const own = await head();
+    request.headers = { 'x-robots-filtered-listings': '1' };
+    shop.resolveLandingPage.mockResolvedValue(landing({ filters: [{ attributeKey: 'brand', values: ['a', 'b', 'c'] }] }));
+    expect(await head()).toEqual(own);
   });
 
   it('asks not to be indexed while it lists no product, naming no canonical and no language (FR-023)', async () => {

@@ -1,4 +1,4 @@
-import type { StorefrontRobotsPolicy } from '@endora-commerce/contracts';
+import type { StorefrontListingRobotsPolicy, StorefrontRobotsPolicy } from '@endora-commerce/contracts';
 
 /**
  * *Default robots* — the stored token and what it means
@@ -67,4 +67,40 @@ export function robotsPolicyForToken(token: unknown): StorefrontRobotsPolicy {
     return { ...POLICY_BY_TOKEN[token as DefaultRobotsToken] };
   }
   throw new UnknownRobotsTokenError(token);
+}
+
+/** Whether filtered listings are kept out of search, per sales channel (`specs/218-filter-landing-pages/`, FR-071). */
+export const FILTERED_LISTINGS_SETTING_CODE = 'seo.noindex_filtered_listings';
+
+const LISTINGS_BY_TOKEN = {
+  never: { noindexFromFilterCount: null },
+  two_or_more_filters: { noindexFromFilterCount: 2 },
+} as const satisfies Record<string, StorefrontListingRobotsPolicy>;
+
+export type FilteredListingsToken = keyof typeof LISTINGS_BY_TOKEN;
+
+/** The choices, in the order the Settings screen offers them. */
+export const FILTERED_LISTINGS_TOKENS = Object.keys(LISTINGS_BY_TOKEN) as readonly FilteredListingsToken[];
+
+/** The stored value is not one of the choices: a row written around the settings API. */
+export class UnknownFilteredListingsTokenError extends Error {
+  constructor(readonly token: unknown) {
+    super(
+      `"${FILTERED_LISTINGS_SETTING_CODE}" holds ${JSON.stringify(token) ?? String(token)}, which is ` +
+        `not one of ${FILTERED_LISTINGS_TOKENS.map((known) => `"${known}"`).join(', ')}.`,
+    );
+    this.name = 'UnknownFilteredListingsTokenError';
+  }
+}
+
+/**
+ * The listing rule a stored value stands for. Throws for a value outside the list, and the route
+ * then answers `null` and logs it: unlike the default robots, a listing rule nobody can read must
+ * not cost the channel its `index` and `follow`.
+ */
+export function filteredListingPolicyForToken(token: unknown): StorefrontListingRobotsPolicy {
+  if (typeof token === 'string' && Object.hasOwn(LISTINGS_BY_TOKEN, token)) {
+    return { ...LISTINGS_BY_TOKEN[token as FilteredListingsToken] };
+  }
+  throw new UnknownFilteredListingsTokenError(token);
 }

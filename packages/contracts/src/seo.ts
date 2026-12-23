@@ -203,6 +203,16 @@ export const sitemapChannelListResponseSchema = z.object({
 });
 export type SitemapChannelListResponse = z.infer<typeof sitemapChannelListResponseSchema>;
 
+/** The channel's rule for category and catalogue listings narrowed by filters. */
+export const storefrontListingRobotsPolicySchema = z.object({
+  /**
+   * The number of filters ({@link listingFilterCount}) from which a listing state is
+   * `noindex, follow`; `null` = never.
+   */
+  noindexFromFilterCount: z.number().int().min(1).nullable(),
+});
+export type StorefrontListingRobotsPolicy = z.infer<typeof storefrontListingRobotsPolicySchema>;
+
 /**
  * A sales channel's default robots policy, as the storefront reads it from
  * `GET /api/v1/storefront/seo/robots-policy`.
@@ -231,6 +241,8 @@ export const storefrontRobotsPolicySchema = z.object({
   index: z.boolean(),
   /** `false` asks search engines not to follow the links on its pages. */
   follow: z.boolean(),
+  /** The rule for filtered listings. Absent from an older backend: no filter-threshold rule. */
+  listings: storefrontListingRobotsPolicySchema.optional(),
 });
 export type StorefrontRobotsPolicy = z.infer<typeof storefrontRobotsPolicySchema>;
 
@@ -238,6 +250,54 @@ export const storefrontRobotsPolicyResponseSchema = z.object({
   data: storefrontRobotsPolicySchema,
 });
 export type StorefrontRobotsPolicyResponse = z.infer<typeof storefrontRobotsPolicyResponseSchema>;
+
+/** A listing whose states the rule for filtered listings covers. */
+export type ListingSurface = 'category' | 'catalog';
+
+/**
+ * How many filters a listing state has: its attribute filter values, each counted once per
+ * attribute, plus one when it has a price bound. The order, the page size, the view, the page and
+ * the cursor are not filters.
+ */
+export function listingFilterCount(input: {
+  readonly attributeFilters: Readonly<Record<string, readonly string[]>>;
+  readonly hasPriceBound: boolean;
+}): number {
+  const values = Object.values(input.attributeFilters).reduce((count, list) => count + new Set(list).size, 0);
+  return values + (input.hasPriceBound ? 1 : 0);
+}
+
+/** Whether a request's `q` is a text query: present and not only blanks, in any of its repetitions. */
+export function listingHasQuery(q: string | readonly string[] | undefined): boolean {
+  if (q === undefined) return false;
+  return (typeof q === 'string' ? [q] : q).some((one) => one.trim() !== '');
+}
+
+/**
+ * Whether a listing state is `noindex, follow`, with no canonical link and no language alternates
+ * (`specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §3):
+ *
+ *  - `/catalog` with a text query always is, whatever the policy and without one: it shows the
+ *    search page's results and follows the search page's rule (FR-075);
+ *  - a category or `/catalog` with at least `noindexFromFilterCount` filters is (FR-070);
+ *  - nothing else is; without a policy only the query rule applies (FR-074).
+ *
+ * A filter landing page is not a listing state: it is indexed whatever its number of filter values,
+ * so a storefront never asks this about one (FR-019).
+ */
+export function listingIsNoindex(
+  input: {
+    readonly surface: ListingSurface;
+    readonly attributeFilters: Readonly<Record<string, readonly string[]>>;
+    readonly hasPriceBound: boolean;
+    readonly q: string | readonly string[] | undefined;
+  },
+  policy: { readonly noindexFromFilterCount: number | null } | undefined,
+): boolean {
+  if (input.surface === 'catalog' && listingHasQuery(input.q)) return true;
+  const threshold = policy?.noindexFromFilterCount ?? null;
+  return threshold !== null && listingFilterCount(input) >= threshold;
+}
 
 /**
  * The most an operator may save as custom `robots.txt` instructions or as
@@ -300,7 +360,7 @@ export const CRAWLER_FILES_UNREADABLE_LLMS_TXT = 'llmsTxtAdditional';
  * through the door that enforces the limit, and a storefront treats the answer
  * as unreadable rather than serve it.
  */
-export const storefrontCrawlerFilesSchema = storefrontRobotsPolicySchema.extend({
+export const storefrontCrawlerFilesSchema = storefrontRobotsPolicySchema.omit({ listings: true }).extend({
   /** The operator's `robots.txt` instructions, or `''`. */
   robotsTxtCustom: z.string().max(CRAWLER_TEXT_MAX_BYTES),
   /** The operator's additional `llms.txt` content, or `''`. */

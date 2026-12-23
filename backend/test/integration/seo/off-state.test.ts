@@ -170,7 +170,7 @@ describe('seo off-state (Constitution XVII)', () => {
       // Positive control.
       const on = await policy();
       expect(on.statusCode).toBe(200);
-      expect(on.json()).toEqual({ data: { index: false, follow: false } });
+      expect(on.json()).toEqual({ data: { index: false, follow: false, listings: { noindexFromFilterCount: 2 } } });
       expect((await detail()).editable).toBe(true);
       const valuesWhileOn = (await detail()).values;
       expect(valuesWhileOn.global).toBeNull();
@@ -216,7 +216,7 @@ describe('seo off-state (Constitution XVII)', () => {
       const back = await policy();
       expect(back.statusCode).toBe(200);
       expect(back.json(), 'the stored value must be served again, unchanged').toEqual({
-        data: { index: false, follow: false },
+        data: { index: false, follow: false, listings: { noindexFromFilterCount: 2 } },
       });
       expect((await detail()).editable).toBe(true);
     } finally {

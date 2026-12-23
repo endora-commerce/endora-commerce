@@ -95,16 +95,36 @@ export interface RobotsPolicy {
   readonly index: boolean;
   /** `false` asks search engines not to follow the links on its pages. */
   readonly follow: boolean;
+  /** The rule for filtered listings. Absent from an older backend: no filter-threshold rule. */
+  readonly listings?: ListingRobotsPolicy;
+}
+
+/** From how many filters a category or catalogue listing is `noindex, follow`; `null` = never. */
+export interface ListingRobotsPolicy {
+  readonly noindexFromFilterCount: number | null;
+}
+
+/** Whether `value` is a {@link ListingRobotsPolicy}: `null`, or a whole number from 1. */
+function isListingRobotsPolicy(value: unknown): value is ListingRobotsPolicy {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const count = (value as { noindexFromFilterCount?: unknown }).noindexFromFilterCount;
+  return count === null || (Number.isSafeInteger(count) && (count as number) >= 1);
 }
 
 /**
- * Whether `body` is `{ data: { index: boolean, follow: boolean } }`.
+ * Whether `body` is `{ data: { index: boolean, follow: boolean, listings? } }`.
  *
- * Strict about the two members it reads and tolerant of any it does not know,
+ * Strict about the members it reads and tolerant of any it does not know,
  * exactly as the schema is: a backend that later adds a field must not make
  * this storefront read the answer as unreadable.
  */
 export function isRobotsPolicyResponse(body: unknown): body is { data: RobotsPolicy } {
+  if (!hasIndexAndFollow(body)) return false;
+  const { listings } = body.data as { listings?: unknown };
+  return listings === undefined || isListingRobotsPolicy(listings);
+}
+
+function hasIndexAndFollow(body: unknown): body is { data: { index: boolean; follow: boolean } } {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
   const data = (body as { data?: unknown }).data;
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return false;
@@ -124,7 +144,7 @@ export const ROBOTS_POLICY_PATH = '/api/v1/storefront/seo/robots-policy';
  * file is in the middleware bundle. The two texts are the operator's, exactly
  * as stored; `lib/seo/robots-txt.ts` says what a served file does with them.
  */
-export interface CrawlerFiles extends RobotsPolicy {
+export interface CrawlerFiles extends Omit<RobotsPolicy, 'listings'> {
   /** The operator's custom `robots.txt` instructions, or `''`. */
   readonly robotsTxtCustom: string;
   /** The operator's additional `llms.txt` content, or `''`. */
@@ -183,7 +203,7 @@ function isCrawlerText(value: unknown): value is string {
  * {@link isRobotsPolicyResponse} is, and for the same reason.
  */
 export function isCrawlerFilesResponse(body: unknown): body is { data: CrawlerFiles } {
-  if (!isRobotsPolicyResponse(body)) return false;
+  if (!hasIndexAndFollow(body)) return false;
   const { robotsTxtCustom, llmsTxtAdditional, shop, unreadable, anonymousAccess } = body.data as {
     robotsTxtCustom?: unknown;
     llmsTxtAdditional?: unknown;
@@ -514,7 +534,15 @@ export function createCrawlerPolicyReader(deps: CrawlerPolicyReaderDeps): Crawle
   const policies = createChannelCache<RobotsPolicy>(deps, {
     path: ROBOTS_POLICY_PATH,
     parse: (body) =>
-      isRobotsPolicyResponse(body) ? { index: body.data.index, follow: body.data.follow } : null,
+      isRobotsPolicyResponse(body)
+        ? {
+            index: body.data.index,
+            follow: body.data.follow,
+            ...(body.data.listings !== undefined
+              ? { listings: { noindexFromFilterCount: body.data.listings.noindexFromFilterCount } }
+              : {}),
+          }
+        : null,
   });
   const files = createChannelCache<CrawlerFiles>(deps, {
     path: CRAWLER_FILES_PATH,

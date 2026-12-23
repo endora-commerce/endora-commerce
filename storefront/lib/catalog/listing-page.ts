@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import {
   isCanonicalListingState,
   isNumberedListing,
+  listingHasQuery,
   readListingPageParam,
   type ListingPageParam,
 } from '@endora-commerce/contracts';
@@ -70,8 +71,7 @@ export function readListingPageRequest(
 
 /** Whether `/catalog`'s `q` is a text query: present and not only blanks. */
 export function hasTextQuery(raw: ListingSearchParams): boolean {
-  const q = raw['q'];
-  return (Array.isArray(q) ? q : q === undefined ? [] : [q]).some((one) => one.trim() !== '');
+  return listingHasQuery(raw['q']);
 }
 
 /** `path` with `query` appended, or `path` alone when the query is empty. */
