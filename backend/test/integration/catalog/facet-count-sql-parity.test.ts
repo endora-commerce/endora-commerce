@@ -6,6 +6,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 import { createMinimumProduct, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
 import {
   clearProductScopes,
@@ -135,6 +136,8 @@ describe('filter counts in SQL against the in-memory rule and the listing [integ
        values (gen_random_uuid(), ?, ?::jsonb, 0, true, now(), now()) returning id`,
       [CATEGORY, JSON.stringify({ 'en-US': CATEGORY })],
     );
+    // `pl_retail` shows only the categories assigned to it (issue #2680).
+    await assignCategoriesToRestrictedChannels(em, [category.id]);
 
     const random = sequence(2853);
     const pick = <T,>(pool: readonly T[]): T => pool[Math.floor(random() * pool.length)]!;
