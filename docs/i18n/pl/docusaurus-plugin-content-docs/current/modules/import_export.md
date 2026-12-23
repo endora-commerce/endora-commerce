@@ -145,6 +145,28 @@ zastosowanego pliku, który cofa się na ekranie *Importy* przekierowań URL. Ek
 listy reguł `channelId`, `languageCode`, `origin` i `enabled`, a liczbę pominiętych reguł podaje w
 nagłówku `X-Export-Omitted-Not-Visible`.
 
+## Import arkusza metadanych SEO w panelu
+
+Karta *Metadane SEO*, dostępna przy włączonym `seo` dla administratora z uprawnieniem
+`catalog:write`, importuje nadpisania kategorii i stron CMS z arkusza w dwóch krokach, tak jak import
+produktów.
+
+1. Wybierz **Sprawdź CSV** i wskaż plik. Ekran wysyła jego bajty bez zmian
+   (`POST /api/v1/admin/import/seo_meta?dryRun=true`, nazwa pliku jako `fileName`); nic nie jest
+   zapisywane. Plik, który nie jest w UTF-8, zostaje odrzucony z numerem wiersza i wskazówką: zapisz
+   go jako „CSV UTF-8” i wgraj ponownie.
+2. Przeczytaj raport: nadpisania do utworzenia, zmiany i usunięcia, te bez zmian oraz odrzucone
+   wiersze; odrzucone wiersze z numerem i powodem; odrzucone komórki, przy których pozostałe komórki
+   wiersza i tak są stosowane; oraz ostrzeżenia.
+3. Wybierz **Zastosuj import**, aby wysłać ten sam plik naprawdę, albo **Odrzuć**. Odrzucone wiersze
+   i komórki są pomijane, więc późniejsze wgranie samych poprawionych odrzuconych wierszy jest
+   bezpieczne.
+
+Po zastosowaniu, które cokolwiek zmieniło, odnośnik *Cofnięcie jest dostępne na ekranie SEO*
+otwiera sekcję **Ostatnie importy** na ekranie SEO, gdzie cały import można cofnąć. Zastosowanie,
+które niczego nie zmieniło, mówi o tym i nie zapisuje importu. **Eksportuj CSV** pobiera arkusz jako
+jeden plik w UTF-8 ze znacznikiem kolejności bajtów; nie ma wyboru kolumn.
+
 ## Import produktów
 
 ### Profile importu

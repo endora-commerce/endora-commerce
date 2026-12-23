@@ -16,7 +16,9 @@ import { manifest } from '../manifest.js';
 describe('import_export manifest — palette keywords', () => {
   const action = manifest.actions?.find((a) => a.id === 'open-import-export-center');
   const bundle = (language: 'en' | 'pl'): Record<string, string> =>
-    JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    JSON.parse(
+      readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8'),
+    ) as Record<string, string>;
 
   it('opens the centre for the words of an SEO import or export', () => {
     for (const word of ['seo import', 'seo export', 'meta']) {

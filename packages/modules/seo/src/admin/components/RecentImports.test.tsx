@@ -4,8 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import axe from 'axe-core';
-import type { AdminModulePresenceResponse, SeoMetaImport, SeoMetaImportRevertResult } from '@endora-commerce/contracts';
-import { ApiError, AuthProvider, ModulePresenceProvider, type AdminMe } from '@endora-commerce/admin-kit/lib';
+import type {
+  AdminModulePresenceResponse,
+  SeoMetaImport,
+  SeoMetaImportRevertResult,
+} from '@endora-commerce/contracts';
+import {
+  ApiError,
+  AuthProvider,
+  ModulePresenceProvider,
+  type AdminMe,
+} from '@endora-commerce/admin-kit/lib';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import en from '../../../i18n/en.json' with { type: 'json' };
 import pl from '../../../i18n/pl.json' with { type: 'json' };
@@ -33,7 +42,11 @@ const PAGE = '00000000-0000-4000-8000-0000000216d1';
 const enBundle = en as Record<string, string>;
 const plBundle = pl as Record<string, string>;
 
-function tr(key: string, values: Record<string, string | number> = {}, bundle: Record<string, string> = enBundle): string {
+function tr(
+  key: string,
+  values: Record<string, string | number> = {},
+  bundle: Record<string, string> = enBundle,
+): string {
   const raw = bundle[key];
   if (raw === undefined) throw new Error(`missing seo key ${key}`);
   return raw.replace(/\{(\w+)\}/g, (_m, name: string) => String(values[name] ?? `{${name}}`));
@@ -83,7 +96,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
-  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
+    '@endora-commerce/admin-kit/lib',
+  );
   return {
     ...actual,
     apiClient: {
@@ -116,12 +131,20 @@ function session(permissions: readonly string[]): AdminMe {
       status: 'active',
       preferredLanguage: 'en',
     },
-    role: { id: '00000000-0000-4000-8000-00000000ad02', code: 'test_role', name: 'Admin', permissions: [...permissions] },
+    role: {
+      id: '00000000-0000-4000-8000-00000000ad02',
+      code: 'test_role',
+      name: 'Admin',
+      permissions: [...permissions],
+    },
     permissions: [...permissions],
   };
 }
 
-function presence(present: readonly string[], absent: readonly string[] = []): AdminModulePresenceResponse {
+function presence(
+  present: readonly string[],
+  absent: readonly string[] = [],
+): AdminModulePresenceResponse {
   const row = (id: string, on: boolean) => ({
     id,
     present: on,
@@ -130,7 +153,10 @@ function presence(present: readonly string[], absent: readonly string[] = []): A
     deactivatable: true,
     nonDeactivatableReason: null,
   });
-  return { modules: [...present.map((id) => row(id, true)), ...absent.map((id) => row(id, false))], degraded: false };
+  return {
+    modules: [...present.map((id) => row(id, true)), ...absent.map((id) => row(id, false))],
+    degraded: false,
+  };
 }
 
 interface RenderOptions {
@@ -144,9 +170,14 @@ function renderSection(options: RenderOptions = {}): ReturnType<typeof render> {
   const language = options.language ?? 'en';
   const ui: ReactNode = (
     <MemoryRouter initialEntries={['/seo']}>
-      <TranslationProvider language={language} initialBundle={{ seo: language === 'pl' ? plBundle : enBundle }}>
+      <TranslationProvider
+        language={language}
+        initialBundle={{ seo: language === 'pl' ? plBundle : enBundle }}
+      >
         <AuthProvider initial={session(options.permissions ?? ['catalog:read', 'catalog:write'])}>
-          <ModulePresenceProvider initial={presence(options.present ?? ['seo', 'import_export'], options.absent)}>
+          <ModulePresenceProvider
+            initial={presence(options.present ?? ['seo', 'import_export'], options.absent)}
+          >
             <RecentImports />
           </ModulePresenceProvider>
         </AuthProvider>
@@ -156,8 +187,10 @@ function renderSection(options: RenderOptions = {}): ReturnType<typeof render> {
   return render(ui);
 }
 
-const rowOf = async (text: string): Promise<HTMLElement> => (await screen.findByText(text)).closest('tr') as HTMLElement;
-const undoButtonIn = (row: HTMLElement): HTMLElement => within(row).getByRole('button', { name: new RegExp(tr('recentImports.undo')) });
+const rowOf = async (text: string): Promise<HTMLElement> =>
+  (await screen.findByText(text)).closest('tr') as HTMLElement;
+const undoButtonIn = (row: HTMLElement): HTMLElement =>
+  within(row).getByRole('button', { name: new RegExp(tr('recentImports.undo')) });
 const dialog = (): HTMLElement => screen.getByRole('dialog');
 
 function apiError(status: number, code: string, message: string): ApiError {
@@ -198,8 +231,18 @@ describe('RecentImports — the list (FR-030)', () => {
     expect(within(row).getByTestId('seo-import-time').textContent).not.toBe('');
     expect(within(row).getByText('Ada Min')).toBeTruthy();
     expect(within(row).getByText(tr('recentImports.status.revertible'))).toBeTruthy();
-    for (const header of ['column.time', 'column.file', 'column.importedBy', 'column.created', 'column.updated', 'column.removed', 'column.status']) {
-      expect(screen.getByRole('columnheader', { name: tr(`recentImports.${header}`) })).toBeTruthy();
+    for (const header of [
+      'column.time',
+      'column.file',
+      'column.importedBy',
+      'column.created',
+      'column.updated',
+      'column.removed',
+      'column.status',
+    ]) {
+      expect(
+        screen.getByRole('columnheader', { name: tr(`recentImports.${header}`) }),
+      ).toBeTruthy();
     }
   });
 
@@ -214,7 +257,10 @@ describe('RecentImports — the list (FR-030)', () => {
   });
 
   it('says when an import can no longer be undone though it was never undone', async () => {
-    state.list = () => Promise.resolve({ data: [importOf({ id: IMPORT_A, fileName: 'old.csv', revertible: false })] });
+    state.list = () =>
+      Promise.resolve({
+        data: [importOf({ id: IMPORT_A, fileName: 'old.csv', revertible: false })],
+      });
     renderSection();
     const row = await rowOf('old.csv');
     expect(within(row).getByText(tr('recentImports.status.notRevertible'))).toBeTruthy();
@@ -224,26 +270,51 @@ describe('RecentImports — the list (FR-030)', () => {
 
 describe('RecentImports — undo (FR-031)', () => {
   it('asks with the counts it is about to undo, then posts the revert and says what it restored', async () => {
-    const result: SeoMetaImportRevertResult = { reverted: 1183, conflictCount: 0, conflicts: [], undoStatus: 'reverted' };
+    const result: SeoMetaImportRevertResult = {
+      reverted: 1183,
+      conflictCount: 0,
+      conflicts: [],
+      undoStatus: 'reverted',
+    };
     state.revert = () => Promise.resolve({ data: result });
     renderSection();
     const row = await rowOf('wrong-tab.csv');
     fireEvent.click(undoButtonIn(row));
     const question = within(dialog());
-    expect(question.getByText(tr('recentImports.confirm.message', { file: 'wrong-tab.csv' }))).toBeTruthy();
+    expect(
+      question.getByText(tr('recentImports.confirm.message', { file: 'wrong-tab.csv' })),
+    ).toBeTruthy();
     expect(question.getByText(tr('recentImports.confirm.created', { count: 400 }))).toBeTruthy();
     expect(question.getByText(tr('recentImports.confirm.updated', { count: 780 }))).toBeTruthy();
     expect(question.getByText(tr('recentImports.confirm.removed', { count: 3 }))).toBeTruthy();
     expect(state.calls.filter((c) => c.method === 'POST')).toEqual([]);
 
     state.list = () =>
-      Promise.resolve({ data: [{ ...IMPORTS[0]!, revertible: false, undoStatus: 'reverted', revertedAt: '2026-12-23T10:00:00.000Z' }, ...IMPORTS.slice(1)] });
+      Promise.resolve({
+        data: [
+          {
+            ...IMPORTS[0]!,
+            revertible: false,
+            undoStatus: 'reverted',
+            revertedAt: '2026-12-23T10:00:00.000Z',
+          },
+          ...IMPORTS.slice(1),
+        ],
+      });
     fireEvent.click(question.getByRole('button', { name: tr('recentImports.confirm.action') }));
-    await waitFor(() => expect(state.calls).toContainEqual({ method: 'POST', url: `${LIST}/${IMPORT_A}/revert` }));
-    expect(await screen.findByText(tr('recentImports.result.reverted', { count: 1183 }))).toBeTruthy();
-    await waitFor(() => expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2));
+    await waitFor(() =>
+      expect(state.calls).toContainEqual({ method: 'POST', url: `${LIST}/${IMPORT_A}/revert` }),
+    );
+    expect(
+      await screen.findByText(tr('recentImports.result.reverted', { count: 1183 })),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2),
+    );
     const after = await rowOf('wrong-tab.csv');
-    await waitFor(() => expect(within(after).getByText(tr('recentImports.status.reverted'))).toBeTruthy());
+    await waitFor(() =>
+      expect(within(after).getByText(tr('recentImports.status.reverted'))).toBeTruthy(),
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -252,7 +323,12 @@ describe('RecentImports — undo (FR-031)', () => {
       reverted: 1180,
       conflictCount: 3,
       conflicts: [
-        { entityType: 'category', entityId: CATEGORY, language: 'pl-PL', reason: 'changed_since_operation' },
+        {
+          entityType: 'category',
+          entityId: CATEGORY,
+          language: 'pl-PL',
+          reason: 'changed_since_operation',
+        },
         { entityType: 'cms_page', entityId: PAGE, language: 'en-US', reason: 'missing' },
       ],
       undoStatus: 'partially_reverted',
@@ -260,16 +336,28 @@ describe('RecentImports — undo (FR-031)', () => {
     state.revert = () => Promise.resolve({ data: result });
     renderSection();
     fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
-    fireEvent.click(within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }));
-    expect(await screen.findByText(tr('recentImports.result.partiallyReverted', { count: 1180, conflicts: 3 }))).toBeTruthy();
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
+    expect(
+      await screen.findByText(
+        tr('recentImports.result.partiallyReverted', { count: 1180, conflicts: 3 }),
+      ),
+    ).toBeTruthy();
     const list = screen.getByRole('list', { name: tr('recentImports.conflicts.label') });
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(2);
-    expect(within(items[0]!).getByText(tr('recentImports.conflicts.reason.changed_since_operation'))).toBeTruthy();
+    expect(
+      within(items[0]!).getByText(tr('recentImports.conflicts.reason.changed_since_operation')),
+    ).toBeTruthy();
     expect(within(items[0]!).getByText('pl-PL')).toBeTruthy();
-    expect(within(items[0]!).getByRole('link').getAttribute('href')).toBe(`/seo?entityType=category&entityId=${CATEGORY}`);
+    expect(within(items[0]!).getByRole('link').getAttribute('href')).toBe(
+      `/seo?entityType=category&entityId=${CATEGORY}`,
+    );
     expect(within(items[1]!).getByText(tr('recentImports.conflicts.reason.missing'))).toBeTruthy();
-    expect(within(items[1]!).getByRole('link').getAttribute('href')).toBe(`/seo?entityType=cms_page&entityId=${PAGE}`);
+    expect(within(items[1]!).getByRole('link').getAttribute('href')).toBe(
+      `/seo?entityType=cms_page&entityId=${PAGE}`,
+    );
     expect(screen.getByText(tr('recentImports.conflicts.more', { count: 1 }))).toBeTruthy();
   });
 
@@ -277,16 +365,27 @@ describe('RecentImports — undo (FR-031)', () => {
     const result: SeoMetaImportRevertResult = {
       reverted: 0,
       conflictCount: 1,
-      conflicts: [{ entityType: 'category', entityId: CATEGORY, language: 'pl-PL', reason: 'changed_since_operation' }],
+      conflicts: [
+        {
+          entityType: 'category',
+          entityId: CATEGORY,
+          language: 'pl-PL',
+          reason: 'changed_since_operation',
+        },
+      ],
       undoStatus: 'none',
     };
     state.revert = () => Promise.resolve({ data: result });
     renderSection();
     fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
-    fireEvent.click(within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
     expect(await screen.findByText(tr('recentImports.result.nothingRestored'))).toBeTruthy();
     // The list read again answers the import as it stands: still revertible, still `none`.
-    await waitFor(() => expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2));
+    await waitFor(() =>
+      expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2),
+    );
     const row = await rowOf('wrong-tab.csv');
     expect(undoButtonIn(row)).toBeTruthy();
     expect(within(row).getByText(tr('recentImports.status.revertible'))).toBeTruthy();
@@ -298,19 +397,29 @@ describe('RecentImports — undo (FR-031)', () => {
     state.revert = () => Promise.reject(apiError(409, 'SEO_META_IMPORT_NOT_REVERTIBLE', sentence));
     renderSection();
     fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
-    fireEvent.click(within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
     await waitFor(() => expect(within(dialog()).getByRole('alert').textContent).toBe(sentence));
     expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(1);
-    fireEvent.click(within(dialog()).getByRole('button', { name: tr('recentImports.confirm.cancel') }));
-    await waitFor(() => expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.cancel') }),
+    );
+    await waitFor(() =>
+      expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2),
+    );
   });
 
   it('words a failure the server did not explain in the module’s own sentence', async () => {
     state.revert = () => Promise.reject(new Error('network'));
     renderSection();
     fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
-    fireEvent.click(within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }));
-    await waitFor(() => expect(within(dialog()).getByRole('alert').textContent).toBe(tr('recentImports.error.undo')));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
+    await waitFor(() =>
+      expect(within(dialog()).getByRole('alert').textContent).toBe(tr('recentImports.error.undo')),
+    );
   });
 
   it('names the row on the undo button', async () => {
@@ -334,7 +443,9 @@ describe('RecentImports — states', () => {
     renderSection();
     expect(await screen.findByText(tr('recentImports.empty.title'))).toBeTruthy();
     expect(screen.getByText(tr('recentImports.empty.description'))).toBeTruthy();
-    expect(screen.getByRole('link', { name: tr('recentImports.empty.action') }).getAttribute('href')).toBe('/import-export');
+    expect(
+      screen.getByRole('link', { name: tr('recentImports.empty.action') }).getAttribute('href'),
+    ).toBe('/import-export');
   });
 
   it('offers no link to the import centre while import_export is off, and still lists the imports (research R-11)', async () => {
@@ -368,9 +479,13 @@ describe('RecentImports — states', () => {
   it('speaks Polish to a Polish administrator', async () => {
     renderSection({ language: 'pl' });
     const row = await rowOf('wrong-tab.csv');
-    expect(screen.getByRole('heading', { name: tr('recentImports.title', {}, plBundle) })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: tr('recentImports.title', {}, plBundle) }),
+    ).toBeTruthy();
     expect(within(row).getByText(tr('recentImports.status.revertible', {}, plBundle))).toBeTruthy();
-    expect(within(row).getByRole('button', { name: new RegExp(tr('recentImports.undo', {}, plBundle)) })).toBeTruthy();
+    expect(
+      within(row).getByRole('button', { name: new RegExp(tr('recentImports.undo', {}, plBundle)) }),
+    ).toBeTruthy();
   });
 
   it('mounts its live region before it has text', async () => {
@@ -383,7 +498,10 @@ describe('RecentImports — states', () => {
 
 describe('RecentImports — accessibility', () => {
   const RULES = {
-    runOnly: { type: 'tag' as const, values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+    runOnly: {
+      type: 'tag' as const,
+      values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+    },
     rules: { 'color-contrast': { enabled: false } },
   };
   const violations = (result: axe.AxeResults): string[] =>
@@ -401,13 +519,22 @@ describe('RecentImports — accessibility', () => {
         data: {
           reverted: 2,
           conflictCount: 1,
-          conflicts: [{ entityType: 'category', entityId: CATEGORY, language: 'pl-PL', reason: 'changed_since_operation' }],
+          conflicts: [
+            {
+              entityType: 'category',
+              entityId: CATEGORY,
+              language: 'pl-PL',
+              reason: 'changed_since_operation',
+            },
+          ],
           undoStatus: 'partially_reverted',
         } satisfies SeoMetaImportRevertResult,
       });
     const { container } = renderSection();
     fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
-    fireEvent.click(within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
     await screen.findByRole('list', { name: tr('recentImports.conflicts.label') });
     expect(violations(await axe.run(container, RULES))).toEqual([]);
   });

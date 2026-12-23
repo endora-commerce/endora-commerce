@@ -17,7 +17,9 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
 const getSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
-  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
+    '@endora-commerce/admin-kit/lib',
+  );
   return {
     ...actual,
     apiClient: {
@@ -65,7 +67,13 @@ function renderAt(url: string): void {
     <StrictMode>
       <MemoryRouter initialEntries={[url]}>
         <AppLanguageContext.Provider value={{ language: 'en', setLanguage: (): void => undefined }}>
-          <TranslationProvider language="en" initialBundle={{ seo: seoEn as Record<string, string>, core: coreEn as Record<string, string> }}>
+          <TranslationProvider
+            language="en"
+            initialBundle={{
+              seo: seoEn as Record<string, string>,
+              core: coreEn as Record<string, string>,
+            }}
+          >
             {withSession(<SeoPage />, {
               session: adminSession({ permissions: ['catalog:read', 'catalog:write'] }),
               presence: modulePresence({ present: ['seo', 'import_export'] }),

@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { FileUp, RotateCcw, Undo2 } from 'lucide-react';
-import type { SeoMetaImport, SeoMetaImportListResponse, SeoMetaImportRevertResponse, SeoMetaImportRevertResult } from '@endora-commerce/contracts';
-import { ApiError, apiClient, formatDateTime, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import type {
+  SeoMetaImport,
+  SeoMetaImportListResponse,
+  SeoMetaImportRevertResponse,
+  SeoMetaImportRevertResult,
+} from '@endora-commerce/contracts';
+import {
+  ApiError,
+  apiClient,
+  formatDateTime,
+  useAuth,
+  useModulePresence,
+} from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -20,8 +31,17 @@ import {
   useInlineStatus,
   type BadgeProps,
 } from '@endora-commerce/admin-kit/ui';
-import { ResponsiveTable, useConfirmDialog, type ResponsiveColumn } from '@endora-commerce/admin-kit/components';
-import { seoEntityTypeLabels, seoImportConflictReasonLabels, seoImportUndoStateLabels, type SeoImportUndoState } from '../lib/labels.js';
+import {
+  ResponsiveTable,
+  useConfirmDialog,
+  type ResponsiveColumn,
+} from '@endora-commerce/admin-kit/components';
+import {
+  seoEntityTypeLabels,
+  seoImportConflictReasonLabels,
+  seoImportUndoStateLabels,
+  type SeoImportUndoState,
+} from '../lib/labels.js';
 
 /** The anchor the import centre links to after an SEO metadata sheet is applied (spec 216, T092). */
 export const RECENT_IMPORTS_ANCHOR = 'recent-imports';
@@ -114,11 +134,17 @@ export function RecentImports(): ReactNode {
   // `/seo#recent-imports` — the import centre's link after an apply. The router does not scroll to
   // a fragment, so the section does, once, when it has its rows.
   useEffect(() => {
-    if (scrolledRef.current || load.kind === 'loading' || location.hash !== `#${RECENT_IMPORTS_ANCHOR}`) return;
+    if (
+      scrolledRef.current ||
+      load.kind === 'loading' ||
+      location.hash !== `#${RECENT_IMPORTS_ANCHOR}`
+    )
+      return;
     scrolledRef.current = true;
     // `scrollIntoView` is absent from some non-browser DOMs (jsdom).
     const section = sectionRef.current;
-    if (section && typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
+    if (section && typeof section.scrollIntoView === 'function')
+      section.scrollIntoView({ block: 'start' });
   }, [load.kind, location.hash]);
 
   const reload = useCallback((): void => setReloadKey((key) => key + 1), []);
@@ -146,13 +172,20 @@ export function RecentImports(): ReactNode {
       cancelLabel: t('recentImports.confirm.cancel'),
       destructive: true,
       action: async () => {
-        outcome = (await apiClient.post<SeoMetaImportRevertResponse>(`${LIST_ROUTE}/${encodeURIComponent(entry.id)}/revert`, {})).data;
+        outcome = (
+          await apiClient.post<SeoMetaImportRevertResponse>(
+            `${LIST_ROUTE}/${encodeURIComponent(entry.id)}/revert`,
+            {},
+          )
+        ).data;
       },
       describeError: (error) => {
         // The import changed under the operator (undone elsewhere, or out of the 20): the row is
         // stale, so the list is read again once the dialog closes.
         if (error instanceof ApiError && error.status === 409) refused = true;
-        return error instanceof ApiError ? error.envelope.error.message : t('recentImports.error.undo');
+        return error instanceof ApiError
+          ? error.envelope.error.message
+          : t('recentImports.error.undo');
       },
       returnFocusTo: sectionRef,
     });
@@ -165,7 +198,13 @@ export function RecentImports(): ReactNode {
     if (done.undoStatus === 'reverted') {
       status.show(t('recentImports.result.reverted', { count: done.reverted }), 'success');
     } else if (done.undoStatus === 'partially_reverted') {
-      status.show(t('recentImports.result.partiallyReverted', { count: done.reverted, conflicts: done.conflictCount }), 'warning');
+      status.show(
+        t('recentImports.result.partiallyReverted', {
+          count: done.reverted,
+          conflicts: done.conflictCount,
+        }),
+        'warning',
+      );
     } else {
       status.show(t('recentImports.result.nothingRestored'), 'warning');
     }
@@ -222,7 +261,9 @@ export function RecentImports(): ReactNode {
       header: t('recentImports.column.status'),
       render: (entry) => {
         const state = undoStateOf(entry);
-        return <Badge variant={UNDO_BADGE[state]}>{seoImportUndoStateLabels.label(t, state)}</Badge>;
+        return (
+          <Badge variant={UNDO_BADGE[state]}>{seoImportUndoStateLabels.label(t, state)}</Badge>
+        );
       },
     },
     {
@@ -253,7 +294,13 @@ export function RecentImports(): ReactNode {
 
   return (
     // The section is where focus goes after a confirmed undo, whose row may lose its button.
-    <section ref={sectionRef} id={RECENT_IMPORTS_ANCHOR} tabIndex={-1} aria-labelledby={titleId} className="scroll-mt-4 focus:outline-none">
+    <section
+      ref={sectionRef}
+      id={RECENT_IMPORTS_ANCHOR}
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      className="scroll-mt-4 focus:outline-none"
+    >
       <Card>
         <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0">
           <div className="space-y-1.5">
@@ -268,7 +315,9 @@ export function RecentImports(): ReactNode {
             <p className="text-sm text-muted-foreground">{t('recentImports.readOnly')}</p>
           ) : (
             <>
-              {result !== null && result.conflicts.length > 0 ? <Conflicts result={result} /> : null}
+              {result !== null && result.conflicts.length > 0 ? (
+                <Conflicts result={result} />
+              ) : null}
               {load.kind === 'loading' ? (
                 <div aria-busy="true" className="space-y-2">
                   <p role="status" className="sr-only">
@@ -282,7 +331,13 @@ export function RecentImports(): ReactNode {
                 <Alert variant="destructive">
                   <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
                     <span>{t('recentImports.error.load')}</span>
-                    <Button type="button" variant="outline" size="sm" className="max-lg:min-h-11" onClick={reload}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="max-lg:min-h-11"
+                      onClick={reload}
+                    >
                       <RotateCcw size={14} aria-hidden="true" />
                       {t('recentImports.retry')}
                     </Button>
@@ -331,12 +386,16 @@ function Conflicts({ result }: { readonly result: SeoMetaImportRevertResult }): 
       <AlertDescription className="space-y-2">
         <ul aria-label={t('recentImports.conflicts.label')} className="space-y-1">
           {result.conflicts.map((conflict) => (
-            <li key={`${conflict.entityType}:${conflict.entityId}:${conflict.language}`} className="flex flex-wrap items-baseline gap-x-2">
+            <li
+              key={`${conflict.entityType}:${conflict.entityId}:${conflict.language}`}
+              className="flex flex-wrap items-baseline gap-x-2"
+            >
               <Link
                 to={`/seo?entityType=${encodeURIComponent(conflict.entityType)}&entityId=${encodeURIComponent(conflict.entityId)}`}
                 className="text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {seoEntityTypeLabels.label(t, conflict.entityType)} <span className="font-mono text-xs">{conflict.entityId}</span>
+                {seoEntityTypeLabels.label(t, conflict.entityType)}{' '}
+                <span className="font-mono text-xs">{conflict.entityId}</span>
               </Link>
               <span className="font-mono text-xs">{conflict.language}</span>
               <span>{seoImportConflictReasonLabels.label(t, conflict.reason)}</span>

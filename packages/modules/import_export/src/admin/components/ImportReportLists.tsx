@@ -12,7 +12,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { useModulePresence } from '@endora-commerce/admin-kit/lib';
-import { fieldErrorLabels, warningLabel } from '../lib/import-report.js';
+import { fieldErrorLabels, rowErrorReason, warningLabel } from '../lib/import-report.js';
 
 /**
  * The lists every import report can carry besides its count (`specs/214-category-url-keys/`): the
@@ -54,7 +54,8 @@ export function RowErrorsTable({
   errors,
   as = 'h3',
 }: {
-  errors: ReadonlyArray<{ rowNumber: number; reason: string }>;
+  /** `code` — spec 216: a refused row's code, worded by `rowErrorReason` when it has a sentence. */
+  errors: ReadonlyArray<{ rowNumber: number; reason: string; code?: string | undefined }>;
   as?: HeadingLevel;
 }): ReactNode {
   const Heading = as;
@@ -78,7 +79,7 @@ export function RowErrorsTable({
             // A row can repeat a reason; the list is never reordered, so its position is a stable key.
             <TableRow key={position}>
               <TableCell className="tabular-nums">{err.rowNumber}</TableCell>
-              <TableCell>{err.reason}</TableCell>
+              <TableCell>{rowErrorReason(err, t)}</TableCell>
             </TableRow>
           ))}
         </TableBody>

@@ -69,6 +69,15 @@ export function warningLabel(
   ) {
     return t('report.warning.seoDisplayLength', { column, limit: fields['limit'], rows: fields['rows'], firstRows: firstRows.join(', ') });
   }
+  // Spec 216 — the SEO metadata sheet's warnings (`contracts/seo-meta-sheet.md` §6). `key_differs`
+  // names its row as the centre maps it, a spreadsheet `rowNumber`, or a 0-based `index`.
+  if (String(warning.kind) === 'language_not_offered' && typeof fields['language'] === 'string' && typeof fields['rows'] === 'number') {
+    return t('report.warning.languageNotOffered', { language: fields['language'], rows: fields['rows'] });
+  }
+  const sheetRow = typeof fields['rowNumber'] === 'number' ? fields['rowNumber'] : row;
+  if (String(warning.kind) === 'key_differs' && sheetRow !== undefined) {
+    return t('report.warning.keyDiffers', { row: sheetRow });
+  }
   const kind = String(warning.kind);
   if (row !== undefined && column !== undefined) return t('report.warning.genericAt', { row, column, kind });
   if (row !== undefined) return t('report.warning.genericRow', { row, kind });
@@ -104,6 +113,26 @@ export const fieldErrorLabels = defineEnumLabels({
   CATEGORY_SLUG_TAKEN: 'fieldError.CATEGORY_SLUG_TAKEN',
   limit_reached: 'fieldError.limit_reached',
 });
+
+/**
+ * Spec 216 — the codes of a refused row that carry their own sentence: the SEO metadata sheet's
+ * (`contracts/seo-meta-sheet.md` §2, §4, §5). A row whose code is not here is shown by its reason,
+ * as it came.
+ */
+export const rowErrorCodeLabels = defineEnumLabels({
+  not_found: 'rowError.code.not_found',
+  ambiguous_key: 'rowError.code.ambiguous_key',
+  invalid_entity_type: 'rowError.code.invalid_entity_type',
+  product_in_products_file: 'rowError.code.product_in_products_file',
+  invalid_language: 'rowError.code.invalid_language',
+  ambiguous_language: 'rowError.code.ambiguous_language',
+  DUPLICATE_IN_FILE: 'rowError.code.DUPLICATE_IN_FILE',
+});
+
+/** A refused row's sentence: its code's label when it has one, else the reason as it came. */
+export function rowErrorReason(error: { reason: string; code?: string | undefined }, t: Translate): string {
+  return rowErrorCodeLabels.has(error.code) ? rowErrorCodeLabels.label(t, error.code) : error.reason;
+}
 
 /** What a one-step import's report comes to, for the sentence beside its trigger. */
 export type ImportOutcome = 'imported' | 'partial' | 'empty' | 'rolledBack';

@@ -143,6 +143,26 @@ the codes the same in every language), `rowsTruncated` past
 screen. The export takes the rule list's `channelId`, `languageCode`, `origin` and `enabled`
 filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`.
 
+## Importing the SEO metadata sheet in the admin
+
+The *SEO metadata* card, offered while `seo` is on and to an administrator holding `catalog:write`,
+imports the category and CMS page overrides of the sheet in two steps, as the products import does.
+
+1. Choose **Check CSV** and pick the file. The screen sends its bytes as they are
+   (`POST /api/v1/admin/import/seo_meta?dryRun=true`, the file's name as `fileName`); nothing is
+   saved. A file that is not UTF-8 is refused with its row and the remedy: save it as "CSV UTF-8"
+   and upload it again.
+2. Read the report: the overrides to create, change and remove, the unchanged ones and the refused
+   rows; the refused rows by row number and reason; the refused cells, whose row's other cells still
+   apply; and the warnings.
+3. Choose **Apply import** to post the same file for real, or **Discard**. Refused rows and cells
+   are left out, so uploading the corrected refused rows alone afterwards is safe.
+
+After an apply that changed anything, the link *Undo is available on the SEO screen* opens **Recent
+imports** on the SEO screen, where the whole import can be undone. An apply that changed nothing
+says so and records no import. **Export CSV** downloads the sheet as one file, UTF-8 with a byte
+order mark; it has no choice of columns.
+
 ## The products import
 
 ### Import profiles
