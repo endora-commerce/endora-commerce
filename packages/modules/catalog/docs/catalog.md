@@ -58,6 +58,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `DELETE /api/v1/admin/catalog/categories/:id` | admin | Soft-delete; rejects with `409 CATEGORY_HAS_CHILDREN` (`details.categoryId`, `childCount`) if any active child still references the row |
 | `GET /api/v1/admin/catalog/categories/:id/content` | admin | The category's page content — one Page Builder document per language ([Category page content](./catalog/category-content.md)) |
 | `PUT /api/v1/admin/catalog/categories/:id/content` | admin | Replace the category's page content; `null` clears it |
+| `GET /api/v1/admin/catalog/categories/:id/channel-visibility` | admin | The category on each sales channel — see [Categories on a sales channel](#category-sales-channels) |
 | `GET /api/v1/admin/catalog/products/:id/content` | admin | The product's content attributes with a per-language summary ([Product content](./catalog/product-content.md)) |
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | One content attribute's envelope — one Page Builder document per language |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | Replace one content attribute's envelope; `null` clears it |
@@ -321,7 +322,8 @@ for confirmation. The row shows the category's main image as a small thumbnail.
 
 The editor holds the category's own fields — its names, slug, parent and custom fields — and, while the Price lists
 module is on, the category's **Price display mode**, contributed by that module and shown above the Save and Cancel
-buttons. The **Main image** sits below them and applies at once, outside Save. In the new-category form the slug is
+buttons. The **Main image** and, while the Sales channels module is on, the **Sales channels** section sit below
+them and apply at once, outside Save — see [Categories on a sales channel](#category-sales-channels). In the new-category form the slug is
 made from the name as you type it; type your own to stop that.
 
 The slug field is called **URL key**: it is the category's Global key, the last segment of its storefront address
@@ -353,6 +355,35 @@ counting the category's own changes and the display mode together.
 - Opening another category, a new-category form or closing the panel with unsaved changes asks first: **Save and
   continue**, **Discard changes** or **Stay here**. Following a link elsewhere in the admin, or closing or reloading the browser tab, asks too. The
   open category is not part of the page address, so the browser's Back button leaves the page without asking.
+
+### Categories on a sales channel {#category-sales-channels}
+
+A sales channel with no category assigned shows every category. Once a channel has at least one, it shows a
+category only when that category **and every parent category above it** are assigned to the channel, and are
+active. Assignments of deleted categories do not count: a channel whose assigned categories have all been deleted
+shows every category again. The rule applies to every storefront read: the tree, the category page and its `/c/` address, the listing's
+`filter[category]` and facets, the categories named on product cards and the product page, the megamenu, the search
+index, the sitemaps and `GET /api/v1/external/catalog/categories`. A category the channel does not show answers
+`404 CATEGORY_NOT_FOUND`; its address gets no redirect.
+
+The editor's **Sales channels** section, contributed by the Sales channels module, sits below Save with the main
+image and applies at once. It lists the category's channels, adds and removes them, and lists the channels that do
+not show the category ("Not assigned on: …"). Under a channel where the category is assigned but a parent category is not, it names those
+parent categories, root first, at most three and then "and N more"; each name opens that category in the editor,
+asking first about unsaved changes. Two changes ask before they are made, naming the channel:
+
+- adding the category to a channel that has no category assigned yet, because from then on that channel shows only
+  its assigned categories;
+- removing the channel's only assigned category, because the channel then shows every category again.
+
+Removing a category from a channel also hides its subcategories there, unless it was the channel's only assigned
+category. A new subcategory, created in the editor or
+by the bulk import, is assigned to the same channels as its parent; a new root category is assigned to the
+system-default channel. Deleted categories cannot be restored; to hide a category on every channel, deactivate it.
+
+`GET /api/v1/admin/catalog/categories/:id/channel-visibility` (`catalog:read`) answers what the section shows: per
+channel, whether the category is assigned, whether and how many live categories the channel has assigned, and the
+parent categories missing there. It is registered only while the Sales channels module is on.
 
 ## Entities
 
