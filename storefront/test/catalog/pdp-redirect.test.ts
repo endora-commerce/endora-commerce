@@ -200,6 +200,16 @@ describe('alternateLanguages', () => {
   it('lists no alternates when the product has none for the anonymous audience', () => {
     expect(alternateLanguages({ canonical: '/p/drill', alternates: [], xDefault: '/p/drill' })).toBeUndefined();
   });
+
+  it('declares no x-default when the backend sends none — the default language is not open to anonymous visitors (217)', () => {
+    const languages = alternateLanguages({
+      canonical: '/en/p/drill',
+      alternates: [{ languageCode: 'en-US', path: '/en/p/drill' }],
+      xDefault: null,
+    });
+    expect(languages).toEqual({ 'en-US': '/en/p/drill' });
+    expect(languages).not.toHaveProperty('x-default');
+  });
 });
 
 describe('the product page composes no product URL of its own', () => {
