@@ -141,7 +141,7 @@ Administrator z uprawnieniem **Moderowanie opinii o produktach** może:
   Nie ma działania, które rozstrzyga wszystkie opinie pasujące do filtra;
 - **odpowiedzieć** publicznie na opinię w imieniu sklepu (do 2000 znaków, jedna odpowiedź na opinię),
   zmienić odpowiedź lub ją usunąć;
-- **odrzucić zgłoszenia nadużyć** dotyczące opinii, zostawiając opinię bez zmian;
+- **zamknąć zgłoszenia nadużyć** dotyczące opinii, zostawiając opinię bez zmian;
 - **zredagować** opinię ([Redagowanie](#redaction));
 - **usunąć** opinię. Usuniętej opinii nie można przywrócić.
 
@@ -182,9 +182,10 @@ też filtrować i sortować według oceny; *Oczekujące* nie oferuje ani jednego
 nie da się przeglądać według oceny.
 
 Kliknięcie opinii otwiera ją w panelu bocznym: ocena, tekst, produkt, kanał sprzedaży i język, nazwa
-publiczna, konto klienta, weryfikacja zakupu, zmiana wprowadzona przez sklep, zgłoszenia nadużyć
+publiczna, konto klienta (gdy administrator ma uprawnienie **Wyświetlanie klientów**), weryfikacja
+zakupu, zmiana wprowadzona przez sklep, zgłoszenia nadużyć
 policzone według powodu (nigdy kto je wysłał), notatka wewnętrzna i odpowiedź sklepu. Administrator z
-uprawnieniem **Moderowanie opinii o produktach** zatwierdza, odrzuca, odpowiada, redaguje, odrzuca
+uprawnieniem **Moderowanie opinii o produktach** zatwierdza, odrzuca, odpowiada, redaguje, zamyka
 zgłoszenia i usuwa właśnie tam. Każda z tych zmian zapisuje się od razu.
 
 Zakup jest pokazany jako:
@@ -201,8 +202,8 @@ Zakup jest pokazany jako:
 
 **Decyzja o wielu opiniach naraz.** Zaznacz opinie na stronie i wybierz **Zatwierdź zaznaczone** albo
 **Odrzuć zaznaczone**; odrzucenie wymaga jednego powodu dla wszystkich. Decyzja dotyczy tylko
-zaznaczonych wierszy — nie ma polecenia, które rozstrzyga każdą opinię pasującą do filtrów. *Odrzuć
-zaznaczone* jest niedostępne, gdy lista jest filtrowana lub sortowana według oceny, bo odrzucanie grupy
+zaznaczonych wierszy — nie ma polecenia, które rozstrzyga każdą opinię pasującą do filtrów. Oba
+polecenia są niedostępne, gdy lista jest filtrowana lub sortowana według oceny, bo decydowanie o grupie
 wybranej według oceny to praktyka, przed którą ostrzega [uwaga](#moderation). Po decyzji lista podaje,
 ile opinii rozstrzygnięto, i przy każdej nierozstrzygniętej pokazuje powód.
 
@@ -251,12 +252,13 @@ wyłącza powiadomienie dla całej platformy.
 | Uprawnienie | Pozwala na |
 | --- | --- |
 | Przeglądanie opinii o produktach (`product_reviews:read`) | Otwieranie ekranów **Opinie** i **Zgłoszone opinie** oraz zakładek **Opinie**, a także czytanie opinii, zgłoszeń i podsumowań przez API administracyjne |
-| Moderowanie opinii o produktach (`product_reviews:moderate`) | Wszystko powyżej oraz zatwierdzanie, odrzucanie, odpowiadanie, redagowanie, odrzucanie zgłoszeń i usuwanie, na tych ekranach albo przez API. Obejmuje *Przeglądanie opinii o produktach*. Bez niego ekrany pokazują opinie i nie oferują żadnych działań |
+| Moderowanie opinii o produktach (`product_reviews:moderate`) | Wszystko powyżej oraz zatwierdzanie, odrzucanie, odpowiadanie, redagowanie, zamykanie zgłoszeń i usuwanie, na tych ekranach albo przez API. Obejmuje *Przeglądanie opinii o produktach*. Bez niego ekrany pokazują opinie i nie oferują żadnych działań |
 
 Administrator ograniczony do wybranych organizacji widzi i moderuje tylko opinie napisane przez
 klientów tych organizacji. Opinii o produkcie, którego administrator nie może zobaczyć, także nie
 widzi. Zamówienie, które potwierdziło zakup, jest pokazywane tylko administratorowi, który może otworzyć
-to zamówienie.
+to zamówienie, a imię i nazwisko z konta klienta tylko temu, który ma też uprawnienie **Wyświetlanie
+klientów**.
 
 ## Co widzą kupujący {#what-shoppers-see}
 
@@ -316,7 +318,7 @@ nigdy nie jest przechowywana. Zmiana opinii lub ustawienia każe sklepowi odczyt
 | `PUT /api/v1/admin/product-reviews/:id/content` | Moderowanie | Redaguje opinię |
 | `PUT /api/v1/admin/product-reviews/:id/reply` | Moderowanie | Ustawia odpowiedź sklepu |
 | `DELETE /api/v1/admin/product-reviews/:id/reply` | Moderowanie | Usuwa odpowiedź sklepu |
-| `POST /api/v1/admin/product-reviews/:id/reports/dismiss` | Moderowanie | Odrzuca otwarte zgłoszenia nadużyć |
+| `POST /api/v1/admin/product-reviews/:id/reports/dismiss` | Moderowanie | Zamyka otwarte zgłoszenia nadużyć |
 | `DELETE /api/v1/admin/product-reviews/:id` | Moderowanie | Usuwa opinię |
 
 Każda zmiana podaje wersję opinii, na której została wykonana. Gdy moduł jest wyłączony, każde żądanie

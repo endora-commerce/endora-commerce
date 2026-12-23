@@ -10,6 +10,7 @@ import {
   REVIEW_B,
   REVIEW_C,
   apiError,
+  detail,
   en,
   page,
   pl,
@@ -210,24 +211,25 @@ describe('ProductReviewsPage — bulk decisions (FR-022, FR-094)', () => {
     );
   });
 
-  it('withholds bulk reject while a rating filter or a rating sort is active, and gives it back when both are cleared (review S7)', async () => {
+  it('withholds both bulk decisions while a rating filter or a rating sort is active, and gives it back when both are cleared (review S7)', async () => {
     renderReviews(<ProductReviewsPage />);
     await screen.findByText('Sturdy chair');
     await userEvent.click(screen.getByRole('tab', { name: en('list.tab.all') }));
     await waitFor(() => expect(lastQuery().get('status')).toBe('all'));
     await selectRows('Sturdy chair');
     const reject = (): HTMLButtonElement => screen.getByRole('button', { name: en('bulk.reject') });
+    const approve = (): HTMLButtonElement => screen.getByRole('button', { name: en('bulk.approve') });
     expect(reject().disabled).toBe(false);
-    expect(screen.queryByText(en('bulk.rejectBlocked'))).toBeNull();
+    expect(screen.queryByText(en('bulk.decisionBlocked'))).toBeNull();
 
     await userEvent.selectOptions(screen.getByLabelText(en('list.filter.rating')), '1');
     await waitFor(() => expect(lastQuery().get('rating')).toBe('1'));
     await selectRows('Sturdy chair');
     expect(reject().disabled).toBe(true);
-    expect(screen.getByText(en('bulk.rejectBlocked'))).toBeTruthy();
-    expect(reject().getAttribute('aria-describedby')).toBe(screen.getByText(en('bulk.rejectBlocked')).id);
-    // Approve stays offered: only rejecting by rating is the risk.
-    expect((screen.getByRole('button', { name: en('bulk.approve') }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText(en('bulk.decisionBlocked'))).toBeTruthy();
+    expect(reject().getAttribute('aria-describedby')).toBe(screen.getByText(en('bulk.decisionBlocked')).id);
+    expect(approve().disabled).toBe(true);
+    expect(approve().getAttribute('aria-describedby')).toBe(reject().getAttribute('aria-describedby'));
 
     await userEvent.selectOptions(screen.getByLabelText(en('list.filter.rating')), '');
     await userEvent.selectOptions(screen.getByLabelText(en('list.filter.sort')), 'rating_desc');
@@ -239,7 +241,7 @@ describe('ProductReviewsPage — bulk decisions (FR-022, FR-094)', () => {
     await waitFor(() => expect(lastQuery().get('sort')).toBe('newest'));
     await selectRows('Sturdy chair');
     expect(reject().disabled).toBe(false);
-    expect(screen.queryByText(en('bulk.rejectBlocked'))).toBeNull();
+    expect(screen.queryByText(en('bulk.decisionBlocked'))).toBeNull();
   });
 
   it('offers no "select all matching": selecting every row selects the page', async () => {
@@ -311,6 +313,105 @@ describe('ProductReviewsPage — bulk decisions (FR-022, FR-094)', () => {
   });
 });
 
+describe('ProductReviewsPage — where focus goes after a decision', () => {
+  /** Answers the drawer, and drops a decided review from the *Pending* list. */
+  function decideFromDrawer(remaining: typeof ROWS): void {
+    const byDefault = getSpy.getMockImplementation()!;
+    let decided = false;
+    postSpy.mockImplementation(async () => {
+      decided = true;
+      return { data: row({ status: 'approved', version: 4 }) };
+    });
+    getSpy.mockImplementation((path: string) => {
+      const opened = ROWS.find((review) => path === `${API}/${review.id}`);
+      if (opened) return Promise.resolve({ data: detail({ ...opened, status: decided ? 'approved' : 'pending' }) });
+      if (path.startsWith(`${API}?`) && decided) return Promise.resolve({ data: page(remaining) });
+      return byDefault(path);
+    });
+  }
+  const approveFromDrawer = async (title: string): Promise<void> => {
+    await userEvent.click(await screen.findByText(title));
+    const drawer = await screen.findByRole('dialog', { name: new RegExp(en('detail.title')) });
+    await userEvent.click(await within(drawer).findByRole('button', { name: en('action.approve') }));
+  };
+
+  it('closes the panel of a review that left the tab, opens no other, and focuses the next row', async () => {
+    decideFromDrawer([ROWS[0]!, ROWS[2]!]);
+    renderReviews(<ProductReviewsPage />);
+    await approveFromDrawer('Wobbly legs');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Fine'));
+    expect(screen.getByText(en('action.approved'))).toBeTruthy();
+  });
+
+  it('focuses the list itself when no row follows', async () => {
+    decideFromDrawer([]);
+    renderReviews(<ProductReviewsPage />);
+    await approveFromDrawer('Fine');
+    await screen.findByText(en('list.empty.pending.title'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('group', { name: en('page.title') })));
+  });
+
+  it('keeps the panel open on a tab that still lists the review', async () => {
+    decideFromDrawer(ROWS);
+    renderReviews(<ProductReviewsPage />);
+    await screen.findByText('Sturdy chair');
+    await userEvent.click(screen.getByRole('tab', { name: en('list.tab.all') }));
+    await waitFor(() => expect(lastQuery().get('status')).toBe('all'));
+    await approveFromDrawer('Fine');
+    const drawer = screen.getByRole('dialog', { name: new RegExp(en('detail.title')) });
+    expect(await within(drawer).findByText(en('action.approved'))).toBeTruthy();
+    await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
+  });
+
+  it('focuses the select-all checkbox after a bulk decision', async () => {
+    postSpy.mockResolvedValue({ data: { succeeded: [REVIEW_A], failed: [] } });
+    renderReviews(<ProductReviewsPage />);
+    await userEvent.click(within((await screen.findByText('Sturdy chair')).closest('tr')!).getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', { name: en('bulk.approve') }));
+    await screen.findByText(en('bulk.done', { succeeded: 1, failed: 0 }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(en('list.selectAll'))));
+  });
+});
+
+describe('ProductReviewsPage — a filter changed while a bulk decision runs', () => {
+  it('reads the list by the filters of now, and offers no decision until its answer is on screen', async () => {
+    let decide: (value: unknown) => void = () => {};
+    postSpy.mockReturnValue(new Promise((resolve) => (decide = resolve)));
+    renderReviews(<ProductReviewsPage />);
+    await userEvent.click(within((await screen.findByText('Sturdy chair')).closest('tr')!).getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', { name: en('bulk.approve') }));
+    listAnswer = (): unknown => ({ data: page([row({ id: REVIEW_C, title: 'Approved one', status: 'approved' })]) });
+    await userEvent.click(screen.getByRole('tab', { name: en('list.tab.approved') }));
+    await screen.findByText('Approved one');
+    const before = listCalls().length;
+    decide({ data: { succeeded: [REVIEW_A], failed: [] } });
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
+    expect(lastQuery().get('status')).toBe('approved');
+
+    // Old rows under a new filter: nothing is decided until the new answer.
+    let answer: (value: unknown) => void = () => {};
+    listAnswer = (): unknown => new Promise((resolve) => (answer = resolve));
+    await userEvent.click(screen.getByRole('tab', { name: en('list.tab.all') }));
+    await waitFor(() => expect(lastQuery().get('status')).toBe('all'));
+    await userEvent.click(within(screen.getByText('Approved one').closest('tr')!).getByRole('checkbox'));
+    const approve = (): HTMLButtonElement => screen.getByRole('button', { name: en('bulk.approve') });
+    expect(approve().disabled).toBe(true);
+    answer({ data: page([row({ id: REVIEW_C, title: 'Approved one', status: 'approved' })]) });
+    await waitFor(() => expect(approve().disabled).toBe(false));
+  });
+
+  it('asks for a typed language once, not at every letter', async () => {
+    renderReviews(<ProductReviewsPage />);
+    await screen.findByText('Sturdy chair');
+    await userEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    const before = listCalls().length;
+    await userEvent.type(screen.getByLabelText(en('list.filter.language')), 'pl-PL');
+    await waitFor(() => expect(lastQuery().get('language')).toBe('pl-PL'));
+    expect(listCalls().slice(before).filter((path) => /language=(p|pl|pl-|pl-P)(&|$)/.test(path))).toEqual([]);
+  });
+});
+
 describe('ProductReviewsPage — cards on a narrow screen', () => {
   it('gives a card one checkbox, its own, and says the reports and the purchase check', async () => {
     setMobileViewport(true);
@@ -322,6 +423,17 @@ describe('ProductReviewsPage — cards on a narrow screen', () => {
     ]);
     expect(within(card).getByText(en('detail.reportsOpen', { count: 2 }))).toBeTruthy();
     expect(within(card).getByText(en('verification.order'))).toBeTruthy();
+  });
+
+  it('names the purchase in full on a card, where no column says what is not confirmed', async () => {
+    setMobileViewport(true);
+    const none = { verification: 'none', verificationBasis: null, verifiedOrderId: null } as const;
+    listAnswer = (): unknown => ({
+      data: page([row({ id: REVIEW_A, title: 'Never', ...none }), row({ id: REVIEW_B, title: 'Lost', ...none, verificationLost: true })]),
+    });
+    renderReviews(<ProductReviewsPage />, { language: 'pl' });
+    expect(await screen.findByText('Zakup niepotwierdzony')).toBeTruthy();
+    expect(screen.getByText('Zakup już niepotwierdzony')).toBeTruthy();
   });
 });
 

@@ -180,7 +180,8 @@ verification, source and open reports. On every tab except *Pending* they can al
 rating and sorted by rating; *Pending* offers neither, so the queue cannot be worked through by rating.
 
 Clicking a review opens it in a side panel: the rating, the text, the product, the sales channel and
-language, the public name, the customer account, the purchase verification, the shop's edit, the
+language, the public name, the customer account (for an administrator with **View customers**), the purchase
+verification, the shop's edit, the
 abuse reports counted by reason (never who sent them), the internal note and the shop's answer. An
 administrator with **Moderate product reviews** approves, rejects, answers, redacts, dismisses reports
 and deletes from there. Each of these is saved at once.
@@ -198,8 +199,8 @@ The purchase is shown as:
 
 **Deciding many reviews at once.** Select reviews on the page and choose **Approve selected** or
 **Reject selected**; a rejection asks for one reason for all of them. Only the selected rows are
-decided — there is no choice that decides every review matching the filters. *Reject selected* is not
-offered while the list is filtered or sorted by rating, because rejecting a group chosen by its rating
+decided — there is no choice that decides every review matching the filters. Neither is
+available while the list is filtered or sorted by rating, because deciding a group chosen by its rating
 is the practice the [warning](#moderation) describes. After the decision the list says how many were
 decided and marks each review that was not, with the reason.
 
@@ -254,7 +255,7 @@ notification off for the whole platform.
 An administrator limited to chosen organizations sees and moderates only the reviews written by
 customers of those organizations. A review of a product the administrator may not see is not shown to
 them either. The order that verified a purchase is shown only to an administrator who can open that
-order.
+order, and the name on the customer's account only to one who also has **View customers**.
 
 ## What shoppers see {#what-shoppers-see}
 

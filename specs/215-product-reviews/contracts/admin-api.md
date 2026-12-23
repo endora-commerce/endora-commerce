@@ -58,6 +58,10 @@ review whose mark was dropped answers only that it is not confirmed (`verificati
 was last checked (`verifiedCheckedAt`): no order, no organisation, no reason. An author's edit without a
 qualifying order answers `verificationLost: false`, because the new text was never confirmed.
 
+**The customer's name** *(PR B4)*. `customerName` is answered only to an administrator who also holds
+`customers:read`; otherwise it is `null`. `q` never matches it: the search reads the title, the text and
+the public name.
+
 Detail adds `reports: Array<{ id, reason, status, createdAt }>` (no reporter identity beyond a count
 per reason — reporters are not shown to operators in v1).
 
@@ -72,8 +76,8 @@ per reason — reporters are not shown to operators in v1).
   reason? (required for reject), internalNote? (required with other) }` → `{ succeeded: uuid[], failed: Array<{ id, code }> }`.
   Each id is its own Command and transaction (FR-022); an out-of-reach id fails as
   `PRODUCT_REVIEW_NOT_FOUND`, and one changed since `expectedVersion` as `VERSION_CONFLICT`, so a text
-  edited after the queue was read is never published unread *(PR B3b)*. Ids only: there is no filter-addressed variant. The admin disables bulk
-  reject while a rating filter or a rating sort is active (admin-surfaces.md); the API cannot know the screen's
+  edited after the queue was read is never published unread *(PR B3b)*. Ids only: there is no filter-addressed variant. The admin disables both bulk
+  decisions while a rating filter or a rating sort is active (admin-surfaces.md); the API cannot know the screen's
   filter, so this is a UI rule with its own component test (review S7).
 - `content` PUT (redaction, FR-027) body `{ expectedVersion, reason: 'personal_data' | 'offensive' |
   'other', internalNote? (required with other), title?: string | null, body?: string | null,

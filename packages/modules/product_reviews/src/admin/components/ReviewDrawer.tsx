@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { ProductReviewAdminDetail, ProductReviewReportReason } from '@endora-commerce/contracts';
 import {
@@ -10,7 +10,7 @@ import {
   useConfirmDialog,
 } from '@endora-commerce/admin-kit/components';
 import { formatDateTime } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, FormField, InlineStatus, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, FormField, InlineStatus, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { productReviewsClient } from '../api/product-reviews-client.js';
 import {
@@ -20,11 +20,12 @@ import {
   rejectionReasonLabels,
   reportReasonLabels,
   reviewSourceLabels,
-  reviewStatusLabels,
 } from '../lib/labels.js';
+import { useRecordLinks } from '../lib/use-record-links.js';
 import { RatingStars } from './RatingStars.js';
 import { RedactDialog, type RedactChange } from './RedactDialog.js';
 import { RejectDialog, type RejectDecision } from './RejectDialog.js';
+import { ReviewStatusBadge } from './ReviewStatusBadge.js';
 import { VerificationFact } from './VerificationFact.js';
 
 type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; review: ProductReviewAdminDetail };
@@ -35,8 +36,13 @@ export interface ReviewDrawerProps {
   readonly canModerate: boolean;
   readonly channelName: (salesChannelId: string) => string;
   readonly onClose: () => void;
-  /** A write landed, or the review changed under the operator: the list reads again. */
-  readonly onChanged: () => void;
+  /**
+   * A write landed, or the review changed under the operator: the list reads again, and answers
+   * whether it still shows the review.
+   */
+  readonly onChanged: () => Promise<boolean>;
+  /** The list no longer shows the review, or it was deleted: closes the drawer and says what was done. */
+  readonly onLeft: (message: string, tone: 'success' | 'warning') => void;
 }
 
 /**
@@ -47,8 +53,11 @@ export interface ReviewDrawerProps {
  *
  * Every write names the version the drawer read. A `409 VERSION_CONFLICT` says the review changed
  * since, reads it again and has the list read again, so the operator decides on what it says now.
+ *
+ * A decided review that left the list closes the drawer, and no other review opens in its place: a second
+ * press would decide one nobody read. An answer not saved yet keeps the drawer open, and closing asks.
  */
-export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onChanged }: ReviewDrawerProps): ReactNode {
+export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onChanged, onLeft }: ReviewDrawerProps): ReactNode {
   const t = useTranslation('product_reviews');
   const core = useTranslation('core');
   const { language } = useTranslationContext();
@@ -63,6 +72,11 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
   const [replyError, setReplyError] = useState<string | null>(null);
   const status = useInlineStatus();
   const { confirm, confirmDialog } = useConfirmDialog();
+  const links = useRecordLinks();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  /** A live region says what changes in it, so it is mounted empty and filled after. */
+  const [announcing, setAnnouncing] = useState(false);
+  useEffect(() => setAnnouncing(true), []);
 
   const read = useCallback(async (): Promise<void> => {
     try {
@@ -80,6 +94,25 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
 
   const review = load.kind === 'ready' ? load.review : null;
   const reply = draft ?? review?.reply?.body ?? '';
+  const unsaved = draft !== null && draft !== (review?.reply?.body ?? '');
+
+  // A decision can take away the button that held focus: it moves to *Close*, still in the drawer.
+  useEffect(() => {
+    if (!busy && dialog === null && document.activeElement === document.body) closeRef.current?.focus();
+  }, [busy, dialog, review?.status]);
+
+  const requestClose = async (): Promise<void> => {
+    if (unsaved) {
+      const discard = await confirm({
+        title: t('reply.discard.title'),
+        message: t('reply.discard.message'),
+        confirmLabel: t('reply.discard.confirm'),
+        destructive: true,
+      });
+      if (!discard) return;
+    }
+    onClose();
+  };
   /** A dismissed or closed report no longer counts against the review. */
   const openReports = review?.reports.filter((report) => report.status === 'open') ?? [];
 
@@ -95,15 +128,19 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
     try {
       await action();
       status.show(done);
+      const listed = await onChanged();
+      if (!listed && !unsaved) {
+        onLeft(done, 'success');
+        return true;
+      }
       await read();
-      onChanged();
       return true;
     } catch (err) {
       if (errorCodeOf(err) === 'VERSION_CONFLICT') {
         setDialog(null);
         setProblem({ tone: 'warning', text: t('conflict.single') });
         await read();
-        onChanged();
+        await onChanged();
         return false;
       }
       const message = errorMessage(err, t('action.failed'));
@@ -177,9 +214,14 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
     setBusy(true);
     try {
       await productReviewsClient.remove(review.id);
-      onChanged();
-      onClose();
+      await onChanged();
+      onLeft(t('action.deleted'), 'success');
     } catch (err) {
+      if (errorCodeOf(err) === 'PRODUCT_REVIEW_NOT_FOUND') {
+        await onChanged();
+        onLeft(t('action.alreadyDeleted'), 'warning');
+        return;
+      }
       setProblem({ tone: 'error', text: errorMessage(err, t('action.failed')) });
     } finally {
       setBusy(false);
@@ -191,7 +233,7 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
       <InlineStatus {...status.props} className="mr-auto max-w-xs" />
-      <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+      <Button ref={closeRef} type="button" variant="ghost" onClick={(): void => void requestClose()} disabled={busy}>
         {core('common.action.close')}
       </Button>
       {review && canModerate ? (
@@ -230,18 +272,16 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
             {canModerate ? <ImmediateBadge /> : null}
           </span>
         }
-        onClose={onClose}
+        onClose={(): void => void requestClose()}
         placement="end"
         widthClassName="max-w-xl"
         busy={busy}
-        dismissOnScrim={draft === null}
+        dismissOnScrim={!unsaved}
         footer={actions}
       >
-        {load.kind === 'loading' ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {core('common.state.loading')}
-          </p>
-        ) : null}
+        <p role="status" aria-live="polite" data-review-loading="" className="text-sm text-muted-foreground">
+          {announcing && load.kind === 'loading' ? core('common.state.loading') : null}
+        </p>
         {load.kind === 'error' ? (
           <Alert variant="destructive">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
@@ -263,7 +303,7 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <RatingStars rating={review.rating} />
-                <Badge variant="outline">{reviewStatusLabels.label(t, review.status)}</Badge>
+                <ReviewStatusBadge status={review.status} />
               </div>
               <div>
                 <h3 className="font-medium">{review.title ?? t('list.untitled')}</h3>
@@ -280,6 +320,8 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
               <dd>
                 {review.productName === null ? (
                   t('list.productGone')
+                ) : !links.product ? (
+                  review.productName
                 ) : (
                   <Link className="underline underline-offset-2" to={`/catalog/products/${review.productId}`}>
                     {review.productName}
@@ -293,16 +335,20 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
               <dd className="font-mono text-xs">{review.language}</dd>
               <dt className="text-muted-foreground">{t('detail.displayName')}</dt>
               <dd>{review.displayName ?? t('list.anonymous')}</dd>
-              <dt className="text-muted-foreground">{t('detail.customer')}</dt>
-              <dd>
-                {review.customerAccountId ? (
-                  <Link className="underline underline-offset-2" to={`/customers/${review.customerAccountId}`}>
-                    {review.customerName ?? t('detail.customerUnnamed')}
-                  </Link>
-                ) : (
-                  t('detail.customerNone')
-                )}
-              </dd>
+              {links.customer ? (
+                <>
+                  <dt className="text-muted-foreground">{t('detail.customer')}</dt>
+                  <dd>
+                    {review.customerAccountId ? (
+                      <Link className="underline underline-offset-2" to={`/customers/${review.customerAccountId}`}>
+                        {review.customerName ?? t('detail.customerUnnamed')}
+                      </Link>
+                    ) : (
+                      t('detail.customerNone')
+                    )}
+                  </dd>
+                </>
+              ) : null}
               <dt className="text-muted-foreground">{t('detail.written')}</dt>
               <dd>{date(review.createdAt)}</dd>
               <dt className="text-muted-foreground">{t('detail.source')}</dt>

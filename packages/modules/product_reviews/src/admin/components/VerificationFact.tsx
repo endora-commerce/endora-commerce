@@ -4,6 +4,12 @@ import type { ProductReviewAdminRow } from '@endora-commerce/contracts';
 import { formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { verificationLabels } from '../lib/labels.js';
+import { useRecordLinks } from '../lib/use-record-links.js';
+
+function notConfirmedKey(lost: boolean, standalone: boolean): string {
+  if (standalone) return lost ? 'verification.purchaseNoLongerConfirmed' : 'verification.purchaseNotConfirmed';
+  return lost ? 'verification.noLongerConfirmed' : 'verification.notConfirmed';
+}
 
 /**
  * Whether a review's purchase is confirmed (`specs/215-product-reviews/contracts/admin-api.md`, *The
@@ -15,20 +21,24 @@ import { verificationLabels } from '../lib/labels.js';
  * - not confirmed: an imported review is *Not verified*; a storefront review is *Not confirmed*, or *No
  *   longer confirmed* when it lost the mark, and the date of the last check — no reason and no order.
  *
- * `compact` is the list's cell: the label alone.
+ * The order's link also needs the permission of the order screen. `compact` is the list's cell: the
+ * label alone. `standalone` says what is not confirmed, where no heading or column does.
  */
 export function VerificationFact({
   review,
   compact = false,
+  standalone = false,
 }: {
   readonly review: Pick<ProductReviewAdminRow, 'verification' | 'verifiedOrderId' | 'verifiedCheckedAt' | 'verificationLost' | 'source'>;
   readonly compact?: boolean;
+  readonly standalone?: boolean;
 }): ReactNode {
   const t = useTranslation('product_reviews');
   const { language } = useTranslationContext();
+  const links = useRecordLinks();
   const label =
     review.verification === 'none' && review.source === 'storefront'
-      ? t(review.verificationLost ? 'verification.noLongerConfirmed' : 'verification.notConfirmed')
+      ? t(notConfirmedKey(review.verificationLost, standalone))
       : verificationLabels.label(t, review.verification);
   if (compact) return <span>{label}</span>;
   const checked =
@@ -40,7 +50,7 @@ export function VerificationFact({
   return (
     <span className="block">
       <span>{label}</span>
-      {review.verification === 'order' && review.verifiedOrderId !== null ? (
+      {review.verification === 'order' && review.verifiedOrderId !== null && links.order ? (
         <Link className="ml-2 underline underline-offset-2" to={`/orders/${review.verifiedOrderId}`}>
           {t('verification.openOrder')}
         </Link>

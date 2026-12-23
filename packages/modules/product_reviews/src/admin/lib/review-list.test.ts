@@ -3,7 +3,7 @@ import { productReviewAdminListQuerySchema, type ProductReviewAdminRow } from '@
 import {
   DEFAULT_REVIEW_FILTERS,
   bulkIdsOf,
-  bulkRejectBlocked,
+  bulkDecisionBlocked,
   pendingAge,
   ratingControlsOffered,
   reviewListQuery,
@@ -102,13 +102,13 @@ describe('the rating controls (review S7)', () => {
   });
 
   it('block bulk reject while a rating filter or a rating sort is active, and only then', () => {
-    expect(bulkRejectBlocked(filters({ status: 'approved' }))).toBe(false);
-    expect(bulkRejectBlocked(filters({ status: 'approved', rating: 1 }))).toBe(true);
-    expect(bulkRejectBlocked(filters({ status: 'all', sort: 'rating_asc' }))).toBe(true);
-    expect(bulkRejectBlocked(filters({ status: 'rejected', sort: 'rating_desc' }))).toBe(true);
-    expect(bulkRejectBlocked(filters({ status: 'all', sort: 'reports_desc' }))).toBe(false);
+    expect(bulkDecisionBlocked(filters({ status: 'approved' }))).toBe(false);
+    expect(bulkDecisionBlocked(filters({ status: 'approved', rating: 1 }))).toBe(true);
+    expect(bulkDecisionBlocked(filters({ status: 'all', sort: 'rating_asc' }))).toBe(true);
+    expect(bulkDecisionBlocked(filters({ status: 'rejected', sort: 'rating_desc' }))).toBe(true);
+    expect(bulkDecisionBlocked(filters({ status: 'all', sort: 'reports_desc' }))).toBe(false);
     // Pending sends neither, so nothing there blocks it.
-    expect(bulkRejectBlocked(filters({ status: 'pending', rating: 1, sort: 'rating_asc' }))).toBe(false);
+    expect(bulkDecisionBlocked(filters({ status: 'pending', rating: 1, sort: 'rating_asc' }))).toBe(false);
   });
 });
 

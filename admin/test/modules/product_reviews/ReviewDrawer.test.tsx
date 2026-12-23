@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setMobileViewport } from '../../setup';
-import { ACCOUNT_ID, MODERATE, ORDER_ID, PRODUCT_ID, READ, REVIEW_A, apiError, detail, en, renderReviews, row } from './fixtures';
+import { ACCOUNT_ID, LINKED, MODERATE, ORDER_ID, PRODUCT_ID, READ, REVIEW_A, apiError, detail, en, renderReviews, row } from './fixtures';
 
 /**
  * The review drawer (`specs/215-product-reviews/` T055; FR-021, FR-027; contracts/admin-surfaces.md §2):
@@ -36,10 +36,13 @@ const API = '/api/v1/admin/product-reviews';
 let current = detail();
 const onChanged = vi.fn();
 const onClose = vi.fn();
+const onLeft = vi.fn();
 
 beforeEach(() => {
   setMobileViewport(false);
-  for (const spy of [getSpy, postSpy, putSpy, deleteSpy, onChanged, onClose]) spy.mockReset();
+  for (const spy of [getSpy, postSpy, putSpy, deleteSpy, onChanged, onClose, onLeft]) spy.mockReset();
+  // The list still shows the review, unless a test says it left.
+  onChanged.mockResolvedValue(true);
   current = detail();
   getSpy.mockImplementation((path: string) =>
     path === `${API}/${REVIEW_A}` ? Promise.resolve({ data: current }) : Promise.reject(new Error(`unexpected GET ${path}`)),
@@ -54,8 +57,9 @@ function mount(options: { permissions?: readonly string[] } = {}): void {
       channelName={(id): string => (id === row().salesChannelId ? 'Retail PL' : id)}
       onClose={onClose}
       onChanged={onChanged}
+      onLeft={onLeft}
     />,
-    { permissions: options.permissions ?? MODERATE },
+    { permissions: options.permissions ?? [...MODERATE, ...LINKED] },
   );
 }
 
@@ -74,6 +78,19 @@ describe('ReviewDrawer — what it shows', () => {
     expect(within(view).getByRole('link', { name: 'Anna Kowalska' }).getAttribute('href')).toBe(`/customers/${ACCOUNT_ID}`);
     expect(within(view).getByText(en('verification.order'))).toBeTruthy();
     expect(within(view).getByRole('link', { name: en('verification.openOrder') }).getAttribute('href')).toBe(`/orders/${ORDER_ID}`);
+  });
+
+  it('links to the product, the customer and the order only for a reader of those screens', async () => {
+    current = detail({ customerName: null });
+    mount({ permissions: MODERATE });
+    const view = await drawer();
+    expect(await within(view).findByText('Oak chair')).toBeTruthy();
+    expect(within(view).getByText(en('verification.order'))).toBeTruthy();
+    expect(within(view).queryAllByRole('link')).toEqual([]);
+    // Who wrote it is the name shown publicly, and nothing about an account.
+    expect(within(view).getByText('Anna K.')).toBeTruthy();
+    expect(within(view).queryByText(en('detail.customer'))).toBeNull();
+    expect(within(view).queryByText(en('detail.customerUnnamed'))).toBeNull();
   });
 
   it('names a verified purchase without a link when the API withholds the order', async () => {
@@ -173,8 +190,39 @@ describe('ReviewDrawer — what it shows', () => {
     mount();
     const mine = await drawer();
     await userEvent.type(await within(mine).findByLabelText(new RegExp(en('reply.label'))), 'Thank you');
+    await userEvent.clear(within(mine).getByLabelText(new RegExp(en('reply.label'))));
     await userEvent.click(within(mine).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['Close', async (view: HTMLElement) => userEvent.click(within(view).getByRole('button', { name: 'Close' }))],
+    ['Escape', async () => userEvent.keyboard('{Escape}')],
+  ])('asks before %s drops an answer that was not saved', async (_how, close) => {
+    mount();
+    const view = await drawer();
+    await userEvent.type(await within(view).findByLabelText(new RegExp(en('reply.label'))), 'Thank you');
+    await close(view);
+    const question = await screen.findByRole('dialog', { name: en('reply.discard.title') });
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect((within(view).getByLabelText(new RegExp(en('reply.label'))) as HTMLTextAreaElement).value).toBe('Thank you');
+    await close(view);
+    await userEvent.click(within(await screen.findByRole('dialog', { name: en('reply.discard.title') })).getByRole('button', { name: en('reply.discard.confirm') }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('announces the load in a live region that stays mounted', async () => {
+    let answer: (value: unknown) => void = () => {};
+    getSpy.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    mount();
+    const region = (await drawer()).querySelector('[data-review-loading]')!;
+    expect(region.getAttribute('role')).toBe('status');
+    await waitFor(() => expect(region.textContent).not.toBe(''));
+    answer({ data: current });
+    await waitFor(() => expect(region.textContent).toBe(''));
+    expect(region.isConnected).toBe(true);
   });
 
   it('says a failed load in words and reads again on request', async () => {
@@ -196,6 +244,40 @@ describe('ReviewDrawer — actions (FR-021, FR-094)', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledWith(`${API}/${REVIEW_A}/approve`, { expectedVersion: 3 }));
     expect(await within(view).findByText(en('action.approved'))).toBeTruthy();
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('hands a decided review that left the list back to the list, with what was done', async () => {
+    postSpy.mockResolvedValue({ data: row({ status: 'approved', version: 4 }) });
+    onChanged.mockResolvedValue(false);
+    mount();
+    const view = await drawer();
+    await userEvent.click(await within(view).findByRole('button', { name: en('action.approve') }));
+    await waitFor(() => expect(onLeft).toHaveBeenCalledWith(en('action.approved'), 'success'));
+  });
+
+  it('stays open on a decided review while an answer is not saved', async () => {
+    postSpy.mockResolvedValue({ data: row({ status: 'approved', version: 4 }) });
+    onChanged.mockResolvedValue(false);
+    mount();
+    const view = await drawer();
+    await userEvent.type(await within(view).findByLabelText(new RegExp(en('reply.label'))), 'Thank you');
+    await userEvent.click(within(view).getByRole('button', { name: en('action.approve') }));
+    expect(await within(view).findByText(en('action.approved'))).toBeTruthy();
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(onLeft).not.toHaveBeenCalled();
+    expect((within(view).getByLabelText(new RegExp(en('reply.label'))) as HTMLTextAreaElement).value).toBe('Thank you');
+  });
+
+  it('keeps focus in the panel when the pressed button goes with the decision', async () => {
+    postSpy.mockImplementation(async () => {
+      current = detail({ status: 'approved', version: 4 });
+      return { data: current };
+    });
+    mount();
+    const view = await drawer();
+    await userEvent.click(await within(view).findByRole('button', { name: en('action.approve') }));
+    await waitFor(() => expect(within(view).queryByRole('button', { name: en('action.approve') })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(view).getByRole('button', { name: 'Close' })));
   });
 
   it('on a version conflict says the review changed, reads it again and tells the list', async () => {
@@ -313,7 +395,18 @@ describe('ReviewDrawer — actions (FR-021, FR-094)', () => {
     const confirm = await screen.findByRole('dialog', { name: en('confirmDelete.title') });
     await userEvent.click(within(confirm).getByRole('button', { name: en('confirmDelete.confirm') }));
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(`${API}/${REVIEW_A}`));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(onLeft).toHaveBeenCalledWith(en('action.deleted'), 'success'));
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('a review deleted by somebody else closes the panel and reads the list again', async () => {
+    deleteSpy.mockRejectedValue(apiError(404, 'PRODUCT_REVIEW_NOT_FOUND', 'Gone.'));
+    mount();
+    const view = await drawer();
+    await userEvent.click(await within(view).findByRole('button', { name: en('action.more') }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: en('action.delete') }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: en('confirmDelete.title') })).getByRole('button', { name: en('confirmDelete.confirm') }));
+    await waitFor(() => expect(onLeft).toHaveBeenCalledWith(en('action.alreadyDeleted'), 'warning'));
     expect(onChanged).toHaveBeenCalled();
   });
 });

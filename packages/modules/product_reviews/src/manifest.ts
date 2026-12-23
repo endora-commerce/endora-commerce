@@ -127,6 +127,7 @@ export const manifest = defineModuleManifest({
   // `settings` the store the activation control lives in; `transactional_emails` the template of a
   // review request.
   dependencies: [
+    'admin_roles',
     'auth',
     'catalog',
     'customer_accounts',

@@ -95,6 +95,32 @@ describe('ProductReviewsTab', () => {
     expect(screen.getByRole('columnheader', { name: en('summary.col.rejectedRatings') })).toBeTruthy();
   });
 
+  it('puts the verified and pending counts before the ratings, in a scroll area a keyboard reaches', async () => {
+    productTab();
+    await screen.findByText('Retail PL', { selector: 'td' });
+    const scroller = screen.getByRole('region', { name: new RegExp(en('summary.title')) });
+    expect(scroller.tabIndex).toBe(0);
+    expect(within(scroller).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(
+      ['channel', 'approved', 'average', 'verified', 'pending', 'approvedRatings', 'rejectedRatings'].map((column) => en(`summary.col.${column}`)),
+    );
+  });
+
+  it('keeps the counts of the last question when an earlier answer arrives later', async () => {
+    let answerSlow: (value: unknown) => void = () => {};
+    summaryAnswer = () => new Promise((resolve) => (answerSlow = resolve));
+    postSpy.mockResolvedValue({ data: { succeeded: [REVIEW_A], failed: [] } });
+    productTab();
+    const tr = (await screen.findByText('Sturdy chair')).closest('tr')!;
+    await waitFor(() => expect(summaryCalls()).toHaveLength(1));
+    summaryAnswer = () => Promise.resolve({ data: SUMMARY });
+    await userEvent.click(within(tr).getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('button', { name: en('bulk.approve') }));
+    await screen.findByText('Retail PL', { selector: 'td' });
+    answerSlow({ data: summaries([]) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText('Retail PL', { selector: 'td' })).toBeTruthy();
+  });
+
   it('shows an empty answer as a plain empty state, not as an error', async () => {
     summaryAnswer = () => Promise.resolve({ data: summaries([]) });
     productTab();

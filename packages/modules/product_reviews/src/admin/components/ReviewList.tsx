@@ -38,7 +38,6 @@ import {
   errorMessage,
   reviewSortLabels,
   reviewSourceLabels,
-  reviewStatusLabels,
   reviewStatusTabLabels,
   verificationLabels,
 } from '../lib/labels.js';
@@ -46,7 +45,7 @@ import {
   DEFAULT_REVIEW_FILTERS,
   REVIEW_STATUS_TABS,
   bulkIdsOf,
-  bulkRejectBlocked,
+  bulkDecisionBlocked,
   effectiveSort,
   pendingAge,
   ratingControlsOffered,
@@ -60,6 +59,7 @@ import { useSalesChannelNames } from '../lib/use-sales-channels.js';
 import { RatingStars } from './RatingStars.js';
 import { RejectDialog, type RejectDecision } from './RejectDialog.js';
 import { ReviewDrawer } from './ReviewDrawer.js';
+import { ReviewStatusBadge } from './ReviewStatusBadge.js';
 import { VerificationFact } from './VerificationFact.js';
 
 /** `GET /api/v1/admin/product-reviews` serves at most 100 rows a page. */
@@ -90,13 +90,16 @@ export interface ReviewListProps {
 type Bulk = { rejecting: boolean; running: boolean };
 const IDLE: Bulk = { rejecting: false, running: false };
 
+/** Where focus goes once the list was read again: the select-all box, or the row after the opened one. */
+type FocusNext = 'select-all' | { readonly following: readonly string[] };
+
 /**
  * The reviews list every surface of the module shows — the queue, the Reported page and the two record
  * tabs (`specs/215-product-reviews/contracts/admin-surfaces.md` §2; FR-020 – FR-023, FR-094).
  *
  * - The *Pending* tab is the queue: oldest first, the age of its oldest review in its header, and
  *   **no rating filter and no rating sort** (review S7). The other tabs offer both, and while either is
- *   active bulk *Reject* is withheld with its reason on screen.
+ *   active both bulk decisions are withheld with the reason on screen.
  * - Selection is the rows on the page. A bulk request names each with the version this list loaded;
  *   a review that failed shows why on its row, and a version conflict reads the list again so the
  *   operator reads what changed before deciding.
@@ -117,6 +120,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
 
   const [filters, setFilters] = useState<ReviewListFilters>({ ...DEFAULT_REVIEW_FILTERS, status: initialStatus, sort: initialSort ?? null });
   const debouncedQ = useDebouncedValue(filters.q);
+  const debouncedLanguage = useDebouncedValue(filters.language);
   const [rows, setRows] = useState<ProductReviewAdminRow[]>([]);
   const [total, setTotal] = useState(0);
   const [oldestPendingAt, setOldestPendingAt] = useState<string | null>(null);
@@ -131,39 +135,76 @@ export function ReviewList(props: ReviewListProps): ReactNode {
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const bulkStatus = useInlineStatus();
+  const listRef = useRef<HTMLDivElement>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  /** The rows under the opened one when it was opened. */
+  const following = useRef<readonly string[]>([]);
+  const [focusNext, setFocusNext] = useState<FocusNext | null>(null);
 
   const query = useMemo(
-    () => reviewListQuery({ ...filters, q: debouncedQ }, scope, pager.query),
+    () => reviewListQuery({ ...filters, q: debouncedQ, language: debouncedLanguage }, scope, pager.query),
     // `scope` is a literal at every call site; its values are what matter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filters, debouncedQ, scope.productId, scope.customerAccountId, scope.reported, pager.query.page, pager.query.pageSize],
+    [filters, debouncedQ, debouncedLanguage, scope.productId, scope.customerAccountId, scope.reported, pager.query.page, pager.query.pageSize],
   );
 
   /** The last list asked for: an earlier answer that arrives later is dropped. */
   const asked = useRef(0);
-  const reload = useCallback(async (): Promise<void> => {
+  /** The query of now, for a reload that was started by an action and runs after a filter changed. */
+  const latestQuery = useRef(query);
+  latestQuery.current = query;
+  /** Reads the list; answers its rows, or `null` when it could not be read or was asked again. */
+  const reload = useCallback(async (): Promise<ProductReviewAdminRow[] | null> => {
     asked.current += 1;
     const mine = asked.current;
     setLoading(true);
     setLoadError(null);
     try {
-      const page = await productReviewsClient.list(query);
-      if (mine !== asked.current) return;
+      const page = await productReviewsClient.list(latestQuery.current);
+      if (mine !== asked.current) return null;
       setRows(page.reviews);
       setTotal(page.total);
       setOldestPendingAt(page.oldestPendingAt);
       syncTotal(page.total);
       setLoaded(true);
+      return page.reviews;
     } catch (err) {
       if (mine === asked.current) setLoadError(errorMessage(err, t('list.loadError')));
+      return null;
     } finally {
       if (mine === asked.current) setLoading(false);
     }
-  }, [query, syncTotal, t]);
+  }, [syncTotal, t]);
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, query]);
+
+  // A decision takes its row, its button or its panel away. Focus that was on one of them would be on
+  // the page's body; focus the operator has moved since stays where it is.
+  useEffect(() => {
+    if (focusNext === null || loading || openId !== null) return;
+    setFocusNext(null);
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const next = focusNext === 'select-all' ? undefined : focusNext.following.find((id) => rows.some((row) => row.id === id));
+    const target =
+      focusNext === 'select-all'
+        ? selectAllRef.current
+        : next === undefined
+          ? null
+          : listRef.current?.querySelector<HTMLElement>(`[data-review-open="${next}"]`);
+    (target ?? listRef.current)?.focus();
+  }, [focusNext, loading, openId, rows]);
+
+  const open = (id: string): void => {
+    following.current = rows.slice(rows.findIndex((row) => row.id === id) + 1).map((row) => row.id);
+    setOpenId(id);
+  };
+  const close = (): void => {
+    setOpenId(null);
+    // Set even when the row is still there: the drawer has then given focus back to it.
+    setFocusNext({ following: following.current });
+  };
 
   /** A changed filter starts on page 1 with nothing selected. */
   const update = (patch: Partial<ReviewListFilters>): void => {
@@ -174,7 +215,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
   };
 
   const offerRating = ratingControlsOffered(filters.status);
-  const rejectBlocked = bulkRejectBlocked(filters);
+  const decisionBlocked = bulkDecisionBlocked(filters);
   const sort = effectiveSort(filters);
 
   const toggleOne = (id: string): void =>
@@ -209,6 +250,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       }
       onChanged?.();
       await reload();
+      setFocusNext('select-all');
     } catch (err) {
       const message = errorMessage(err, t('bulk.error'));
       if (decision) {
@@ -235,7 +277,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
           {
             id: 'select',
             header: (
-              <Checkbox aria-label={t('list.selectAll')} checked={allSelected} onChange={toggleAll} />
+              <Checkbox ref={selectAllRef} aria-label={t('list.selectAll')} checked={allSelected} onChange={toggleAll} />
             ),
             // Primary, so a narrow screen's card keeps the row's own checkbox beside the title.
             primary: true,
@@ -261,7 +303,8 @@ export function ReviewList(props: ReviewListProps): ReactNode {
             variant="link"
             className="h-auto justify-start whitespace-normal p-0 text-left"
             aria-label={t('list.openRow', { product: productLabel(row) })}
-            onClick={(): void => setOpenId(row.id)}
+            data-review-open={row.id}
+            onClick={(): void => open(row.id)}
           >
             {row.title ?? t('list.untitled')}
           </Button>
@@ -280,7 +323,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       meta: (row) => (
         <span className="flex flex-wrap items-center gap-2">
           <RatingStars rating={row.rating} />
-          <VerificationFact review={row} compact />
+          <VerificationFact review={row} compact standalone />
           {row.openReportCount > 0 ? <Badge variant="outline">{t('detail.reportsOpen', { count: row.openReportCount })}</Badge> : null}
         </span>
       ),
@@ -327,7 +370,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
     {
       id: 'status',
       header: t('list.col.status'),
-      render: (row) => <Badge variant="outline">{reviewStatusLabels.label(t, row.status)}</Badge>,
+      render: (row) => <ReviewStatusBadge status={row.status} />,
     },
     {
       id: 'reports',
@@ -502,7 +545,9 @@ export function ReviewList(props: ReviewListProps): ReactNode {
     statusTabs && filters.status === 'pending'
       ? { title: t('list.empty.pending.title'), description: t('list.empty.pending.description') }
       : empty;
-  const hintId = `${idBase}-reject-hint`;
+  const hintId = `${idBase}-decision-hint`;
+  /** Rows of the previous filters stay on screen while the next ones load; they are not decided then. */
+  const decisionOff = decisionBlocked || bulk.running || loading;
   const noticeNode =
     notice || (canModerate && ids.length > 0) ? (
       <>
@@ -514,14 +559,19 @@ export function ReviewList(props: ReviewListProps): ReactNode {
         {canModerate && ids.length > 0 ? (
           <div className="flex flex-wrap items-center gap-3 border-b pb-3">
             <span className="text-sm text-muted-foreground">{t('bulk.selected', { count: ids.length })}</span>
-            <Button size="sm" disabled={bulk.running} onClick={(): void => void runBulk('approve')}>
+            <Button
+              size="sm"
+              disabled={decisionOff}
+              aria-describedby={decisionBlocked ? hintId : undefined}
+              onClick={(): void => void runBulk('approve')}
+            >
               {t('bulk.approve')}
             </Button>
             <Button
               size="sm"
               variant="outline"
-              disabled={rejectBlocked || bulk.running}
-              aria-describedby={rejectBlocked ? hintId : undefined}
+              disabled={decisionOff}
+              aria-describedby={decisionBlocked ? hintId : undefined}
               onClick={(): void => {
                 setBulkError(null);
                 setBulk({ rejecting: true, running: false });
@@ -529,9 +579,9 @@ export function ReviewList(props: ReviewListProps): ReactNode {
             >
               {t('bulk.reject')}
             </Button>
-            {rejectBlocked ? (
+            {decisionBlocked ? (
               <span id={hintId} className="text-xs text-muted-foreground">
-                {t('bulk.rejectBlocked')}
+                {t('bulk.decisionBlocked')}
               </span>
             ) : null}
           </div>
@@ -540,20 +590,22 @@ export function ReviewList(props: ReviewListProps): ReactNode {
     ) : null;
 
   const table = (
-    <ResponsiveTable
-      label={title}
-      data={rows}
-      keyExtractor={(row) => row.id}
-      columns={columns}
-      isRowSelected={(row) => selected.has(row.id)}
-      emptyState={
-        filtersActive ? (
-          <EmptyState variant="no-results" title={t('list.emptyFiltered')} onClearFilters={clearFilters} focusAfterClear={searchRef} />
-        ) : (
-          <EmptyState icon={<MessageSquareText size={20} />} title={emptyNow.title} description={emptyNow.description} />
-        )
-      }
-    />
+    <div ref={listRef} role="group" aria-label={title} tabIndex={-1} className="outline-none">
+      <ResponsiveTable
+        label={title}
+        data={rows}
+        keyExtractor={(row) => row.id}
+        columns={columns}
+        isRowSelected={(row) => selected.has(row.id)}
+        emptyState={
+          filtersActive ? (
+            <EmptyState variant="no-results" title={t('list.emptyFiltered')} onClearFilters={clearFilters} focusAfterClear={searchRef} />
+          ) : (
+            <EmptyState icon={<MessageSquareText size={20} />} title={emptyNow.title} description={emptyNow.description} />
+          )
+        }
+      />
+    </div>
   );
 
   const load: ListPageLoad = !loaded && loading ? { kind: 'loading' } : loadError !== null ? { kind: 'error', message: loadError } : { kind: 'ready' };
@@ -566,10 +618,15 @@ export function ReviewList(props: ReviewListProps): ReactNode {
           reviewId={openId}
           canModerate={canModerate}
           channelName={channels.nameOf}
-          onClose={(): void => setOpenId(null)}
-          onChanged={(): void => {
+          onClose={close}
+          onChanged={async (): Promise<boolean> => {
             onChanged?.();
-            void reload();
+            const listed = await reload();
+            return listed === null || listed.some((row) => row.id === openId);
+          }}
+          onLeft={(message, tone): void => {
+            bulkStatus.show(message, tone);
+            close();
           }}
         />
       ) : null}

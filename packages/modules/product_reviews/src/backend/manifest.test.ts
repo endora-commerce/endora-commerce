@@ -11,6 +11,7 @@ describe('the product_reviews manifest', () => {
 
   it('binds only owners no operator can switch off (research R-2)', () => {
     expect(manifest.dependencies).toEqual([
+      'admin_roles',
       'auth',
       'catalog',
       'customer_accounts',

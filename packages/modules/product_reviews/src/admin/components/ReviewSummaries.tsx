@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { BarChart3 } from 'lucide-react';
 import type { ProductReviewAdminSummariesResponse } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, Button, EmptyState, HelpTip, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
@@ -35,12 +35,16 @@ export function ReviewSummaries({
   const headingId = useId();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
 
+  /** The last question asked: an earlier answer that arrives later is dropped. */
+  const asked = useRef(0);
   const read = useCallback(async (): Promise<void> => {
+    asked.current += 1;
+    const mine = asked.current;
     try {
       const summaries = await productReviewsClient.summaries(productId);
-      setLoad({ kind: 'ready', channels: summaries.channels });
+      if (mine === asked.current) setLoad({ kind: 'ready', channels: summaries.channels });
     } catch (err) {
-      setLoad({ kind: 'error', message: errorMessage(err, t('summary.loadError')) });
+      if (mine === asked.current) setLoad({ kind: 'error', message: errorMessage(err, t('summary.loadError')) });
     }
   }, [productId, t]);
 
@@ -61,7 +65,7 @@ export function ReviewSummaries({
   );
 
   return (
-    <section aria-labelledby={headingId} className="space-y-3" aria-busy={load.kind === 'loading' || undefined}>
+    <section className="space-y-3" aria-busy={load.kind === 'loading' || undefined}>
       <h3 id={headingId} className="inline-flex items-center gap-1 text-base font-semibold">
         {t('summary.title')}
         <HelpTip>{t('summary.help')}</HelpTip>
@@ -81,17 +85,17 @@ export function ReviewSummaries({
         <EmptyState icon={<BarChart3 size={20} />} title={t('summary.empty.title')} description={t('summary.empty.description')} />
       ) : null}
       {load.kind === 'ready' && load.channels.length > 0 ? (
-        <div className="b2b-table-scroll">
+        <div className="b2b-table-scroll" role="region" aria-labelledby={headingId} tabIndex={0}>
           <Table aria-labelledby={headingId}>
             <TableHeader>
               <TableRow>
                 <TableHead>{t('summary.col.channel')}</TableHead>
                 <TableHead>{t('summary.col.approved')}</TableHead>
                 <TableHead>{t('summary.col.average')}</TableHead>
-                <TableHead>{t('summary.col.approvedRatings')}</TableHead>
-                <TableHead>{t('summary.col.rejectedRatings')}</TableHead>
                 <TableHead>{t('summary.col.verified')}</TableHead>
                 <TableHead>{t('summary.col.pending')}</TableHead>
+                <TableHead>{t('summary.col.approvedRatings')}</TableHead>
+                <TableHead>{t('summary.col.rejectedRatings')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -111,10 +115,10 @@ export function ReviewSummaries({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell data-column="approved-ratings">{distribution(channel.distribution)}</TableCell>
-                  <TableCell data-column="rejected-ratings">{distribution(channel.rejectedDistribution)}</TableCell>
                   <TableCell>{channel.verifiedCount}</TableCell>
                   <TableCell>{channel.pendingCount}</TableCell>
+                  <TableCell data-column="approved-ratings">{distribution(channel.distribution)}</TableCell>
+                  <TableCell data-column="rejected-ratings">{distribution(channel.rejectedDistribution)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

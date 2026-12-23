@@ -375,6 +375,7 @@ export const productReviewAdminRowSchema = productReviewPublicSchema
     externalId: z.string().nullable(),
     /** Null for an imported or an anonymised review. */
     customerAccountId: z.string().uuid().nullable(),
+    /** The account's name, for an administrator who also holds `customers:read`; null for anybody else. */
     customerName: z.string().nullable(),
     openReportCount: z.number().int().nonnegative(),
     moderatedByAdminUserId: z.string().uuid().nullable(),

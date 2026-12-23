@@ -80,10 +80,10 @@ export function effectiveSort(filters: ReviewListFilters): ProductReviewAdminSor
 }
 
 /**
- * Whether bulk reject is withheld: while the rows were narrowed or ordered by rating, selecting the page
- * and rejecting it would reject by rating in two clicks (review S7, re-review).
+ * Whether both bulk decisions are withheld: while the rows are narrowed or ordered by rating, selecting
+ * the page and deciding it would approve or reject by rating in two clicks (FR-094).
  */
-export function bulkRejectBlocked(filters: ReviewListFilters): boolean {
+export function bulkDecisionBlocked(filters: ReviewListFilters): boolean {
   if (!ratingControlsOffered(filters.status)) return false;
   return filters.rating !== null || isRatingSort(effectiveSort(filters));
 }

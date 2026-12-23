@@ -49,6 +49,8 @@ export function pl(key: string, params: Record<string, string | number> = {}): s
 
 export const READ = ['product_reviews:read'];
 export const MODERATE = ['product_reviews:read', 'product_reviews:moderate'];
+/** The codes of the screens a review links to: the product, the customer and the order. */
+export const LINKED = ['catalog:read', 'customers:read', 'orders:read'];
 
 export const CHANNEL_ID = '00000000-0000-4000-8000-0000000c0001';
 export const PRODUCT_ID = '00000000-0000-4000-8000-0000000b0001';
@@ -136,8 +138,8 @@ export function renderReviews(
         <MemoryRouter initialEntries={[options.path ?? '/product-reviews']}>{ui}</MemoryRouter>
       </AppLanguageContext.Provider>,
       {
-        session: adminSession({ permissions: options.permissions ?? MODERATE, preferredLanguage: language }),
-        presence: modulePresence({ present: ['product_reviews'] }),
+        session: adminSession({ permissions: options.permissions ?? [...MODERATE, ...LINKED], preferredLanguage: language }),
+        presence: modulePresence({ present: ['product_reviews', 'catalog', 'customers', 'orders'] }),
         registry: [],
       },
     ),

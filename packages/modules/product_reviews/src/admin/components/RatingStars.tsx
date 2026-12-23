@@ -17,7 +17,7 @@ export function RatingStars({ rating, className }: { readonly rating: number; re
         <Star
           key={position}
           aria-hidden="true"
-          className={cn('size-3.5', position <= whole ? 'fill-current text-[var(--warn)]' : 'text-muted-foreground/50')}
+          className={cn('size-3.5', position <= whole ? 'fill-current text-[var(--warn)]' : 'text-muted-foreground')}
         />
       ))}
     </span>
