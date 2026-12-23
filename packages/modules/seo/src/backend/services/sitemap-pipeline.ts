@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import type { SeoEntityType, SitemapEntity, SitemapEntry, SitemapSourceChannel } from '@endora-commerce/contracts';
+import { sameLanguage, type SeoEntityType, type SitemapEntity, type SitemapEntry, type SitemapSourceChannel } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapRedirectFilter } from './sitemap-redirect-filter.js';
 import { sitemapLoc } from './sitemap-renderer.js';
@@ -156,7 +156,7 @@ export class SitemapPipeline {
   /** `x-default` goes with the default language's version: an alternate never names an omitted address. */
   private xDefault(input: SitemapPipelineInput, entity: SitemapEntity, kept: ReadonlySet<SitemapEntry>): string | null {
     const omitted = entity.entries.some(
-      (entry) => !kept.has(entry) && (entry.languageCode === input.channel.defaultLanguage || entry.path === entity.xDefaultPath),
+      (entry) => !kept.has(entry) && (sameLanguage(entry.languageCode, input.channel.defaultLanguage) || entry.path === entity.xDefaultPath),
     );
     return omitted ? null : entity.xDefaultPath;
   }

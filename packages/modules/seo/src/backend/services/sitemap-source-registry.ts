@@ -4,7 +4,7 @@ import {
   type SitemapChange,
   type SitemapSource,
 } from '@endora-commerce/contracts';
-import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 
 /**
  * `seoSitemapSourceRegistry` — the one place sitemap types come from
@@ -41,8 +41,6 @@ export class SitemapSourceRegistry implements SeoSitemapSourceRegistry {
     try {
       source.connect((change) => this.deps.onChange(type, change));
     } catch (error) {
-      // Connecting only binds `notify`; what it reaches answers a module that is off by throwing.
-      rethrowIfModuleDisabled(error);
       return this.refuse(source, 'the source could not be connected', error);
     }
     this.sources.set(type, source);

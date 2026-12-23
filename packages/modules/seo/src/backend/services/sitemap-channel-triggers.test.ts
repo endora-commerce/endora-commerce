@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SalesChannel } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, type SalesChannel } from '@endora-commerce/platform/kernel';
 import { createSitemapChannelTriggers, watchSitemapPresence } from './sitemap-channel-triggers.js';
 
 /**
@@ -60,6 +60,13 @@ describe('createSitemapChannelTriggers', () => {
     expect(log.error).toHaveBeenCalledTimes(1);
   });
 
+  it('logs before it hands a module that is off back to the bus', async () => {
+    const { work, log, triggers } = setup();
+    work.requestRefresh.mockRejectedValueOnce(new ModuleDisabledError('url_redirects'));
+    await expect(triggers.redirectRulesChanged({ eventId: 'e', occurredAt: 'now', salesChannelIds: null })).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(log.error).toHaveBeenCalledWith(expect.objectContaining({ event: 'seo.sitemap.trigger_failed' }), expect.any(String));
+  });
+
   it('without a queue only marks channels stale', async () => {
     const { work, triggers } = setup(false);
     await triggers.channelChanged({ channelCode: 'a' });
@@ -112,6 +119,21 @@ describe('watchSitemapPresence', () => {
     await flip(['url_redirects', true]);
     expect(work.requestRefresh.mock.calls).toEqual([[null], [null]]);
     expect(work.requestOutdated).not.toHaveBeenCalled();
+  });
+
+  it.each([new Error('database is away'), new ModuleDisabledError('cms')])('logs %s and lets nothing out: nobody waits for it', async (failure) => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const { flip, log, work } = watch(['seo', 'url_redirects']);
+      work.requestRefresh.mockRejectedValueOnce(failure);
+      await flip(['url_redirects', false]);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(log.error).toHaveBeenCalledWith(expect.objectContaining({ event: 'seo.sitemap.trigger_failed', err: failure }), expect.any(String));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 
   it('catches up when seo comes back on, and asks for nothing while it is off', async () => {
