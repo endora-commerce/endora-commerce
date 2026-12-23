@@ -11,10 +11,9 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * `filter_landing_page` address source — only on a channel that shows its category.
  *
  * The module does not state the rule: it asks `catalogCategoryReadPort.reachableStorefrontPaths`
- * (without `memberOnly`) and takes the categories it answers. Until that read applies #2680's
- * `categoriesShownInChannel` — on the day spec 218 takes `master` with #2680 in it — the restricted
- * channel's case is skipped: remove `.skip` from it in the same change that makes the read apply
- * the rule. The open channel's case holds today and must hold after.
+ * with no option and takes the categories it answers. Until 218 PR-5 makes that read follow the
+ * channel's category rule, the restricted channel's case is skipped: remove `.skip` from it in the
+ * same change. The open channel's case holds today and must hold after.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -141,7 +140,7 @@ describe('filter landing pages follow the categories a channel shows (#2680)', (
     expect(await tracked(restricted.id, [id])).toEqual([id]);
   });
 
-  // Turns on when `reachableStorefrontPaths` applies #2680's `categoriesShownInChannel` (218 meets #2680 on master).
+  // Turns on with 218 PR-5 (reachableStorefrontPaths follows the channel rule): flip `it.skip` to `it`.
   it.skip('a landing page under a category the channel does not show (its parent unassigned) has no address and is not listed', async () => {
     const id = pages['restricted-drills']!;
     expect(await listed(restricted.code, categories['drills']!)).toEqual([]);
