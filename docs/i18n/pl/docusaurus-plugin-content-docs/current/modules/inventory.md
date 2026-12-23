@@ -263,13 +263,14 @@ Referencje zapisuje integracja przekazująca zamówienia do ERP przez
 
 **Co jest zapisywane.** Zatwierdzenie, które zmieniło stan albo zwolniło alokację, zapisuje jeden wpis
 audytu, `stock_sync.complete`, z licznikami, bez pozycji, i po zatwierdzeniu transakcji emituje
-`inventory.adjusted.v1` raz dla każdego zmienionego stanu, więc powiadomienia o dostępności i alerty
-o niskim stanie reagują jak na każdą zmianę stanu. Sama synchronizacja zostaje zachowana — jej
+`inventory.adjusted.v1` raz dla każdego zmienionego stanu, więc powiadomienia o dostępności reagują
+jak na każdą zmianę stanu. Każde z tych zdarzeń wskazuje synchronizację w polu `syncId`, którego nie
+ustawia żadna inna zmiana. Sama synchronizacja zostaje zachowana — jej
 liczniki i najwyżej 100 nieznanych SKU — a ekran Magazyn pokazuje ostatnią zatwierdzoną; zakończone
 synchronizacje starsze niż 30 dni są usuwane, gdy zaczyna się nowa, z wyjątkiem ostatniej
 zatwierdzonej synchronizacji każdego magazynu. Zdarzenia wychodzą po kilka naraz, a zatwierdzenie na
-nie nie czeka; alert o niskim stanie to jeden e-mail na każdy produkt, który przekroczył swój próg,
-więc synchronizacja, która opróżnia wiele takich produktów, wysyła tyle samo alertów.
+nie nie czeka. Produkty, których stan spadł w synchronizacji do progu niskiego stanu, trafiają do
+jednego e-maila (patrz *Alerty o niskim stanie*).
 
 **Wyłączenie.** Gdy ten moduł albo `api_keys` jest wyłączony, cztery trasy odpowiadają
 `503 MODULE_DISABLED`. Dokładne kształty żądań i odpowiedzi opisuje przewodnik integracji partnerskiej.
@@ -326,9 +327,17 @@ powyżej `lowStockThreshold` produktu do tej wartości albo poniżej, wysyłany 
 odbiorcy z `inventory.low_stock_alert_recipient_email`. Wykrywanie działa dla całej platformy, a nie
 osobno dla kanałów.
 
-Alert jest pisany w domyślnym języku domyślnego kanału systemu. Tego samego języka używa jego
+Synchronizacja stanów wysyła zamiast tego jeden e-mail na cały przebieg: e-mail transakcyjny
+**Niskie stany po synchronizacji** (`low_stock_digest`), do tego samego odbiorcy. Wymienia produkty,
+których stan spadł w synchronizacji do progu lub poniżej, od najniższego stanu, ze stanem i progiem:
+najwyżej 50, a potem liczbę pozostałych. Synchronizacja, w której żaden produkt nie spadł do progu,
+nie wysyła nic. To osobny e-mail transakcyjny, więc operator edytuje go oraz włącza i wyłącza
+niezależnie od pojedynczego alertu (`low_stock_alert`), który nadal wysyła każda inna zmiana stanu.
+
+Oba są pisane w domyślnym języku domyślnego kanału systemu. Tego samego języka używa ich
 szablon e-maila transakcyjnego i zwykła wiadomość tekstowa wysyłana, gdy szablon jest
-niedostępny. Zwykły tekst pochodzi z pakietu tłumaczeń tego modułu (`lowStockAlert.email.*`);
+niedostępny. Zwykły tekst pochodzi z pakietu tłumaczeń tego modułu (`lowStockAlert.email.*`,
+`lowStockDigest.email.*`);
 jest po angielsku, gdy język kanału nie jest włączony na ekranie Języki.
 
 ## Uzgadnianie przy starcie
