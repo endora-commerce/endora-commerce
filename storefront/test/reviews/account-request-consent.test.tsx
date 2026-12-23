@@ -93,6 +93,7 @@ beforeEach(() => {
   sent.length = 0;
 });
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null;
 afterEach(() => {
   act(() => root?.unmount());
