@@ -1,7 +1,7 @@
 /**
- * `sales_channels`' admin surface — three routes, one sidebar entry and one
- * zone contribution (feature 091, P7a and P7b for the zones, Phase 4 batch 14
- * for the registrations;
+ * `sales_channels`' admin surface — three routes, one sidebar entry and two
+ * zone contributions (feature 091, P7a and P7b for the zones, Phase 4 batch 14
+ * for the registrations, issue #2680 for the category editor's;
  * `specs/091-module-owned-admin-surfaces/contracts/admin-component-contribution.md`
  * §10).
  *
@@ -33,6 +33,10 @@
  * **P7b added a second contribution**, over the same component, to
  * `organization.detail.after`; feature 154 withdrew it when `organizations`
  * took the assignment into a panel of its own.
+ *
+ * **Issue #2680 added the category editor's**, over the same component, to
+ * `category.editor.after`: a category's channels decide which storefronts show
+ * it, and the panel says how.
  *
  * **This entry exports data and nothing else** (R2); every component is a
  * dynamic-import factory (R6).
@@ -143,6 +147,16 @@ export const contributions: AdminContributions = {
         // today. Declared rather than defaulted so a second contributor arrives
         // beside it rather than ahead of it by accident.
         weight: 100,
+        requiredPermission: READ_PERMISSION,
+      },
+    ),
+    zoneComponent(
+      'category.editor.after',
+      () => import('./zones/CategoryChannelMembership.js'),
+      {
+        // After `price_lists`' display-mode row (100): the editor's own
+        // fields, then how the category is priced, then where it is shown.
+        weight: 200,
         requiredPermission: READ_PERMISSION,
       },
     ),

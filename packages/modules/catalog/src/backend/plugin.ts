@@ -91,6 +91,7 @@ import {
 } from './services/catalog-org-price-decorator.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
+import { CategoryChannelVisibilityService } from './services/category-channel-visibility.service.js';
 
 /**
  * Composition root for the catalog module. Wires the ORM's per-request EM into
@@ -760,6 +761,14 @@ export function catalogModule(options: CatalogModuleOptions) {
       adminService,
       requestVisibility,
       categoryAdminService,
+      ...(options.salesChannelMembership
+        ? {
+            categoryChannelVisibilityService: new CategoryChannelVisibilityService(
+              options.emFactory,
+              options.salesChannelMembership,
+            ),
+          }
+        : {}),
       ...(productContentService ? { productContentService } : {}),
       attributeSetService,
       galleryService,
