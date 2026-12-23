@@ -167,8 +167,8 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
         const res = await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 }, onBehalf, { ...ON_A, 'accept-language': language } as typeof ON_A);
         return (res.json() as { error: { message: string } }).error.message;
       };
-      expect(await message('en')).toBe('Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf.');
-      expect(await message('pl')).toBe('Opinie może pisać, zmieniać i usuwać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu.');
+      expect(await message('en')).toBe('Only the customer can write, edit, delete or report reviews. It cannot be done from a session opened on their behalf.');
+      expect(await message('pl')).toBe('Opinie może pisać, zmieniać, usuwać i zgłaszać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu.');
     });
 
     it('still reads the customer’s reviews, and eligibility says why the form is unavailable', async () => {
@@ -197,8 +197,8 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
       existingReviewId: null,
       wouldBeVerified: null,
       defaultDisplayName: 'Stub C.',
-      // Reporting arrives with its route (PR C); nothing offers it before then.
-      canReport: false,
+      // A signed-in shopper may report the reviews on the page (User Story 5).
+      canReport: true,
     });
     const created = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 })).json().data as { id: string };
     expect(productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_101_ID)).json().data)).toMatchObject({
@@ -226,6 +226,15 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
     } finally {
       await readRows(h, `update "customer_accounts" set "first_name" = ?, "last_name" = ? where "id" = ?`, [before!.first_name, before!.last_name, account.id]);
     }
+  });
+
+  it('stores no name when the author empties the field, on a new review and on an edit (FR-011)', async () => {
+    const own = async (res: Awaited<ReturnType<typeof submit>>) => productReviewOwnSchema.parse((res.json() as { data: unknown }).data);
+    expect((await own(await submit({ productId: SEED_PRODUCT_101_ID, rating: 5, displayName: '' }))).displayName).toBeNull();
+    const named = await own(await submit({ productId: SEED_PRODUCT_102_ID, rating: 5 }));
+    expect(named.displayName).toBe('Stub C.');
+    const edited = await own(await edit(named.id, { displayName: ' ', expectedVersion: named.version }));
+    expect(edited).toMatchObject({ displayName: null, version: named.version + 1 });
   });
 
   it('eligibility computes wouldBeVerified only on a verified-buyers channel (review S13)', async () => {

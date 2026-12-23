@@ -280,8 +280,25 @@ export const AdminZoneNameSchema = z.enum([
    * `backend/scripts/ledgers/cross-module-imports/catalog.ts`. A host cannot
    * hand copy to a contributor it does not know, so the two `catalog` strings
    * go with the import and the control renders `price_lists`' own.
+   *
+   * `price_lists`' display-mode row is its contributor. Issue #2680 had
+   * `sales_channels`' channel membership here too until part 3b moved it to
+   * `category.editor.immediate`: it writes at once, so it sits after the Save
+   * row rather than among what the Save covers.
    */
   'category.editor.after',
+  /**
+   * The category editor's sections that write at once, after its Save row.
+   *
+   * Mounted **once** per open category, after the editor's form and its main
+   * image, outside what the Save covers (issue #2680, part 3b). A contribution
+   * here writes through its own module's routes the moment the operator acts and
+   * shows `ImmediateBadge`; it joins no save session, so the props carry none.
+   * Props: {@link CategoryEditorImmediateZoneProps}.
+   *
+   * `sales_channels`' channel membership is its contributor.
+   */
+  'category.editor.immediate',
   /**
    * The end of the product editor's Pricing tab.
    *
@@ -603,6 +620,21 @@ export const AdminZoneNameSchema = z.enum([
    * `quote_requests` names no contributor and gains no edge.
    */
   'quote_request.detail.tabs',
+  /**
+   * The record a quote request being created comes from — the one that
+   * opened its create screen — named on that screen.
+   *
+   * Mounted **once**, at the top of the create screen, and only while the
+   * screen was opened from another record (`?originType=&originId=`,
+   * `specs/143-crm-sales-opportunities/` US10). `quote_requests` hands the
+   * origin on unread, as it does on the create request, so the module that
+   * owns the origin type is the one that can name the record, and say whether
+   * a link follows: `projects` answers `projects_project`. A contribution
+   * renders nothing for an origin type that is not its own, and nothing when
+   * it cannot read the record. Props: {@link QuoteRequestCreateOriginZoneProps}.
+   * `quote_requests` names no contributor and gains no edge.
+   */
+  'quote_request.create.origin',
   /**
    * The stack of panels an Opportunity's detail screen ends with.
    *
@@ -1299,16 +1331,33 @@ export interface InvoiceDetailZoneProps {
  * A zone mounted once at the end of the category editor's form, before its save
  * row (feature 180, FR-052).
  *
- * The entity's own id and nothing else, which is what the one contribution
- * reads: `DisplayModeOverrideRow` takes a scope and a target id, and the scope
- * is the contributor's constant — `catalog`'s editor is always editing a
- * category.
+ * The category's id, the editor's Save, and a way to open another category in
+ * the editor. `price_lists`' `DisplayModeOverrideRow` takes a scope and a target
+ * id, and the scope is the contributor's constant — `catalog`'s editor is always
+ * editing a category. `openCategory` serves a contributor that links to other
+ * categories, as `sales_channels`' channel membership does from
+ * `category.editor.immediate` (issue #2680).
  */
 export interface CategoryEditorZoneProps {
   readonly categoryId: string;
   /** Feature 180 — the category editor's Save (FR-002, FR-050). */
   readonly saveSession: EditorSaveSessionHandle;
+  /**
+   * Issue #2680 — opens that category in the editor, through the editor's unsaved-changes
+   * guard. A link a contributor renders to another category calls this instead of navigating,
+   * and carries `data-own-unsaved-guard` so the operator is asked once, by the editor. Optional:
+   * a host that cannot open a category in place leaves it out, and the contributor links to the
+   * category tree instead.
+   */
+  readonly openCategory?: (categoryId: string) => void;
 }
+
+/**
+ * A zone mounted once after the category editor's Save row, for the sections that write at once
+ * (issue #2680, part 3b): the category editor's props without the save session, which such a
+ * section never joins.
+ */
+export type CategoryEditorImmediateZoneProps = Omit<CategoryEditorZoneProps, 'saveSession'>;
 
 /**
  * A zone mounted once on the category content screen, around one language's
@@ -1458,6 +1507,27 @@ export interface OrderDetailZoneProps {
  */
 export interface QuoteRequestDetailZoneProps {
   readonly quoteRequestId: string;
+}
+
+/**
+ * `quote_request.detail.sidebar` alone (`specs/219-quote-base-document/`, research
+ * R-10): beside the request's id, the id of the quote it is based on — passed
+ * only when the reader may read that quote, absent otherwise. The other two
+ * quote zones keep {@link QuoteRequestDetailZoneProps}.
+ */
+export interface QuoteRequestDetailSidebarZoneProps extends QuoteRequestDetailZoneProps {
+  readonly baseQuoteRequestId?: string;
+}
+
+/**
+ * The create screen of a quote request opened from another record
+ * (`quote_request.create.origin`): the origin's type and id, exactly as the
+ * screen was handed them and as it will send them on the create request. No
+ * request id exists yet, and the host reads neither value.
+ */
+export interface QuoteRequestCreateOriginZoneProps {
+  readonly originType: string;
+  readonly originId: string;
 }
 
 /**
@@ -1678,6 +1748,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.list.actions': ProductListActionsZoneProps;
   'invoice.detail.after': InvoiceDetailZoneProps;
   'category.editor.after': CategoryEditorZoneProps;
+  'category.editor.immediate': CategoryEditorImmediateZoneProps;
   // Reused, not aliased: a props type is the shape the mount carries, and two
   // places in one editor that both carry a product id carry the same shape.
   'product.editor.pricing.after': ProductEditorZoneProps;
@@ -1698,8 +1769,9 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'order.detail.sidebar': OrderDetailZoneProps;
   'order.detail.tabs': OrderDetailZoneProps;
   'quote_request.detail.after': QuoteRequestDetailZoneProps;
-  'quote_request.detail.sidebar': QuoteRequestDetailZoneProps;
+  'quote_request.detail.sidebar': QuoteRequestDetailSidebarZoneProps;
   'quote_request.detail.tabs': QuoteRequestDetailZoneProps;
+  'quote_request.create.origin': QuoteRequestCreateOriginZoneProps;
   'opportunity.detail.after': OpportunityDetailZoneProps;
   'opportunity.detail.sidebar': OpportunityDetailZoneProps;
   'opportunity.detail.tabs': OpportunityDetailZoneProps;

@@ -1,5 +1,6 @@
 import {
   QUOTE_REQUEST_HOOKABLE_ACTIONS,
+  QUOTE_REQUEST_VISIBILITY_SETTING_CODE,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
@@ -21,6 +22,7 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
  *   - quote_requests.consolidate_lines_on_conversion (boolean, default false, per sales channel)
  *   - quote_requests.line_attribute_columns (string_list of catalog.attribute keys, default [], all channels)
  *   - quote_requests.kind_attribute (string, one single-select catalog.attribute key, default '', all channels)
+ *   - quote_requests.visibility (string enum everyone | own, default everyone, all channels)
  */
 
 export const QUOTE_REQUESTS_SETTING_CODES = {
@@ -33,6 +35,7 @@ export const QUOTE_REQUESTS_SETTING_CODES = {
   CONSOLIDATE_LINES_ON_CONVERSION: 'quote_requests.consolidate_lines_on_conversion',
   LINE_ATTRIBUTE_COLUMNS: 'quote_requests.line_attribute_columns',
   KIND_ATTRIBUTE: 'quote_requests.kind_attribute',
+  VISIBILITY: QUOTE_REQUEST_VISIBILITY_SETTING_CODE,
 } as const;
 
 export const DEFAULT_QUOTE_REQUESTS_EXPIRY_DAYS = 0;
@@ -55,6 +58,17 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'quote_requests',
       valueType: 'boolean',
       defaultValue: true,
+    },
+    {
+      // `specs/222-quote-request-visibility/` — read by `services/quote-visibility.ts`, platform-wide.
+      code: QUOTE_REQUESTS_SETTING_CODES.VISIBILITY,
+      name: 'Who sees a quote request',
+      description:
+        'Which quote requests an administrator sees: "everyone" — every administrator who handles quote requests sees all of them; "own" — only those they created, those assigned to them and those of the organizations they are assigned to. Holders of "See every quote request" see all of them either way. A sales representative never sees more than the organizations they reach.',
+      groupCode: 'quote_requests',
+      valueType: 'string',
+      enumOptions: ['everyone', 'own'],
+      defaultValue: 'everyone',
     },
     {
       code: QUOTE_REQUESTS_SETTING_CODES.EXPIRY_DAYS,
@@ -382,6 +396,16 @@ export const manifest = defineModuleManifest({
         'the event that triggers it cannot be emitted by an absent orders module, so the ' +
         'acknowledged edge adds no refusal that was reachable before.',
     },
+    {
+      moduleId: 'orders',
+      port: 'orderQuoteSourcePort',
+      reason:
+        'specs/219-quote-base-document/ (research R-06): sharing a quote based on another one closes the ' +
+        'base under the lock order placement takes before it relies on a quote, so the share asks orders ' +
+        'for that lock on its own transaction. Declaring it closes a cycle through carts, as for ' +
+        'orderReadPort. The seam fails closed: with orders absent, a share that would close its base ' +
+        'fails and writes nothing rather than closing it without the lock; a share that keeps it open never asks.',
+    },
   ],
   // This module offers two of its events to outbound webhooks by pushing their
   // names into `webhooks`' registry from a contribution-only boot hook. A push,
@@ -603,7 +627,7 @@ export const manifest = defineModuleManifest({
     // `specs/192-quote-request-draft-share/` (research R-8) — `share`: a share
     // refused while a line has no agreed price; `details.lines` names them.
     { code: 'QUOTE_INCOMPLETE', tokens: ['share'] },
-    { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable'] },
+    { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable', 'superseded'] },
     { code: 'RFQ_ALREADY_CLAIMED' },
     { code: 'RFQ_EMPTY' },
     { code: 'RFQ_EXPIRED' },
@@ -646,6 +670,13 @@ export const manifest = defineModuleManifest({
       tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact', 'head_office_contact_basket'],
     },
     { code: 'RFQ_CHANNEL_MISMATCH', tokens: ['unnamed'] },
+    // `specs/219-quote-base-document/` — the base-document chain. Minted by this feature;
+    // owner and reason in `MINTED_ERROR_CODES`.
+    { code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' },
+    { code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' },
+    { code: 'RFQ_SUPERSEDED' },
+    { code: 'RFQ_BASE_QUOTE_ACCEPTED' },
+    { code: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries
@@ -685,6 +716,13 @@ export const manifest = defineModuleManifest({
       // `customers:read`, and the product pickers on the create and detail
       // screens through `catalog:read`.
       requires: ['price_lists:read', 'customers:read', 'catalog:read'],
+    },
+    {
+      // `specs/222-quote-request-visibility/` — lifts the module setting `quote_requests.visibility`,
+      // never the Organization reach. No route asks for it: `services/quote-visibility.ts` reads it.
+      code: 'rfqs:see_all',
+      label: 'See every quote request regardless of the visibility setting',
+      requires: ['rfqs:handle'],
     },
   ],
   /**

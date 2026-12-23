@@ -30,6 +30,14 @@ describe('quote request status names (issue #455)', () => {
     expect(await quoteRequestStatusName(bundleTranslate, 'Pending', 'pl')).toBe('Oczekujące');
   });
 
+  it('has a bundle key for every status of the closed set, so none answers by its code', async () => {
+    const translate = vi.fn(bundleTranslate);
+    for (const status of rfqStatusSchema.options) {
+      await quoteRequestStatusName(translate, status, 'pl');
+      expect(translate, status).toHaveBeenCalledTimes(rfqStatusSchema.options.indexOf(status) + 1);
+    }
+  });
+
   it('answers a code outside the set as it is', async () => {
     const translate = vi.fn(bundleTranslate);
     expect(await quoteRequestStatusName(translate, 'Archived', 'pl')).toBe('Archived');
@@ -37,7 +45,10 @@ describe('quote request status names (issue #455)', () => {
   });
 
   it('is what the read port answers', async () => {
-    const port = new QuoteRequestReadService((() => ({})) as unknown as () => EntityManager, bundleTranslate);
+    const port = new QuoteRequestReadService((() => ({})) as unknown as () => EntityManager, bundleTranslate, {
+      current: async () => null,
+      sees: async () => true,
+    });
     expect(await port.statusName('Pending', 'pl')).toBe('Oczekujące');
     expect(await port.statusName('Pending', 'en')).toBe('Pending');
   });

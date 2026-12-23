@@ -103,6 +103,8 @@ const INTERNAL_EVENT_TYPES = [
   // `specs/213-url-redirects/contracts/events-and-ports.md` §1 — `seo` and the compile trigger read them.
   contracts.URL_REDIRECTS_RULES_CHANGED_EVENT,
   contracts.URL_REDIRECTS_MAP_COMPILED_EVENT,
+  // `specs/217-sitemap-index/contracts/sitemap-sources.md` §3 — the blog's own sitemap source reads it.
+  contracts.BLOG_CONTENT_CHANGED_EVENT,
 ] as const;
 
 describe('internal events, offered to no webhook', () => {

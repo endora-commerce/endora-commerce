@@ -325,8 +325,8 @@ describe('the host and the module’s declarations (FR-018, FR-020, FR-022)', ()
     expect(organizationsManifest.activation).toEqual(expect.objectContaining({ nonDeactivatable: true }));
   });
 
-  it('declares the permission codes it declared before this feature', () => {
-    expect(manifest.permissions?.map((permission) => permission.code)).toEqual(['rfqs:handle']);
+  it('declares no permission code of its own: the module’s are rfqs:handle and rfqs:see_all (spec 222)', () => {
+    expect(manifest.permissions?.map((permission) => permission.code)).toEqual(['rfqs:handle', 'rfqs:see_all']);
   });
 
   it('declares the palette actions it declared before this feature, and the panel asks for a declared code', () => {

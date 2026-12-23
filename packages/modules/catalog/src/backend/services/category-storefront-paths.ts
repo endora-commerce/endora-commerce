@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { categoryLogicalPath, sameLanguage, toScopeChannel } from '@endora-commerce/contracts';
+import type { ListingCondition } from './product-availability.sql.js';
 import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
 
 /**
@@ -156,9 +157,10 @@ const MAX_ANCESTRY = 1_000;
  * walking **up** from the candidates rather than down from every root. A missing, deleted or
  * inactive ancestor ends the walk short of a root; a parent cycle never reaches one.
  */
-const REACHABLE_AFTER = `with recursive "candidate" as (
+const reachableAfter = (scope: ListingCondition | undefined): string => `with recursive "candidate" as (
     select c."id", c."slug", c."parent_category_id" from "categories" c
-     where c."deleted_at" is null and c."is_active" and (?::uuid is null or c."id" > ?::uuid)
+     where c."deleted_at" is null and c."is_active" and (?::uuid is null or c."id" > ?::uuid) and (?::uuid is null or c."id" < ?::uuid)
+      ${scope === undefined ? '' : `and ${scope.sql('c')}`}
      order by c."id" asc limit ?
   ), "up" ("start", "parent", "depth") as (
     select k."id", k."parent_category_id", 0 from "candidate" k
@@ -182,12 +184,23 @@ export async function listCategoryStorefrontPaths(
   channel: CategoryPathsChannel,
   cursor: string | null,
   limit: number,
+  /** `before`: only ids below it. `scope`: only the candidates it admits; ancestors are not asked. */
+  options: { readonly before?: string | null; readonly scope?: ListingCondition } = {},
 ): Promise<{ items: Array<{ categoryId: string; paths: Map<string, string> }>; next: string | null }> {
   const scan = Math.max(limit + 1, 200);
+  const before = options.before ?? null;
+  const statement = reachableAfter(options.scope);
   const page: ReachableRow[] = [];
   let after = cursor;
   for (;;) {
-    const batch = await em.execute<Array<ReachableRow & { reachable: boolean }>>(REACHABLE_AFTER, [after, after, scan]);
+    const batch = await em.execute<Array<ReachableRow & { reachable: boolean }>>(statement, [
+      after,
+      after,
+      before,
+      before,
+      ...(options.scope?.params ?? []),
+      scan,
+    ]);
     for (const row of batch) if (row.reachable && page.length <= limit) page.push({ id: row.id, slug: row.slug });
     if (page.length > limit || batch.length < scan) break;
     after = batch[batch.length - 1]!.id;
@@ -210,17 +223,23 @@ export async function classifyCategoryPaths(
   em: EntityManager,
   channel: { id: string; languages: readonly string[] },
   items: readonly { languageCode: string; logicalPath: string }[],
+  /** `scope`: only the categories it admits hold a key (issue #2680's `categoriesShownInChannel`). */
+  options: { readonly scope?: ListingCondition } = {},
 ): Promise<Set<number>> {
   const live = new Set<number>();
   const keys = [...new Set(items.map((item) => categoryKeyOfLogicalPath(item.logicalPath)).filter((key): key is string => key !== null))];
   if (keys.length === 0) return live;
+  const scope = options.scope;
   // The reachable holders of any of the keys: by their Global key or by a key row on the channel.
   const holders = await em.execute<ReachableRow[]>(
     `${REACHABLE} select r."id"::text as "id", r."slug" from "reach" r
-      where r."slug" = any(array[?]::text[])
+      where (r."slug" = any(array[?]::text[])
          or exists (select 1 from "category_url_keys" k
-                     where k."category_id" = r."id" and k."sales_channel_id" = ? and k."key" = any(array[?]::text[]))`,
-    [keys, channel.id, keys],
+                     where k."category_id" = r."id" and k."sales_channel_id" = ? and k."key" = any(array[?]::text[])))${
+           scope === undefined ? '' : `
+        and ${scope.sql('r')}`
+         }`,
+    [keys, channel.id, keys, ...(scope?.params ?? [])],
   );
   const rows = await keyRows(em, channel.id, holders.map((row) => row.id));
   items.forEach((item, index) => {

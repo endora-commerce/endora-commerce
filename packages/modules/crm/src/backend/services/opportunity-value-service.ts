@@ -7,6 +7,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
   calculateOpportunityValue,
   type OpportunityValueResult,
@@ -20,6 +21,8 @@ import { isUuid, loadOpportunity } from './opportunity-access.js';
 import type { OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityValueServiceDeps {
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/222-quote-request-visibility/` FR-014). */
+  quotesNarrowed: () => Promise<boolean>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /** `orders`' read port — lazy, resolved per call. */
@@ -227,10 +230,17 @@ export class OpportunityValueService {
       this.deps.mayRead.orders(),
       this.deps.mayRead.quoteRequests(),
     ]);
-    return {
-      value,
-      excludedDocuments: excludedDocuments.filter((document) => (document.kind === 'order' ? orders : quoteRequests)),
-    };
+    // Asked once, and only when a quote is left out: with the setting off nothing more is read (FR-014).
+    const narrowed =
+      quoteRequests && excludedDocuments.some((document) => document.kind === 'quote_request') && (await this.deps.quotesNarrowed());
+    const shown: OpportunityExcludedDocument[] = [];
+    for (const document of excludedDocuments) {
+      if (document.kind === 'order' ? !orders : !quoteRequests) continue;
+      // Under the reader's own scope: a quote hidden from them is not named (`quote_requests.visibility`).
+      if (narrowed && document.kind === 'quote_request' && !(await this.deps.quoteRequests.findRecord(document.id))) continue;
+      shown.push(document);
+    }
+    return { value, excludedDocuments: shown };
   }
 
   /**
@@ -258,7 +268,19 @@ export class OpportunityValueService {
     const quoteRequests: ValueQuoteRequestDocument[] = [];
     if (quoteRequestIds.length > 0 && this.deps.quoteRequests.isPresent()) {
       for (const id of quoteRequestIds) {
-        const document = await this.deps.quoteRequests.load(id);
+        // `quote_requests.visibility` may hide a linked quote from whoever's request asked, and the
+        // figure — stored for everybody — must not depend on that: a quote the caller does not get
+        // is read again as the system, and kept only while it is of the Opportunity's own
+        // Organization: a quote moved to another branch since may be beyond the caller's reach.
+        // Asked second, so an ordinary read opens (and audits) no system scope.
+        // Only while the setting is on, so with it off the figure is what it was.
+        let document = await this.deps.quoteRequests.load(id);
+        if (!document && (await this.deps.quotesNarrowed())) {
+          document = await withSystemScope('crm: a quote an opportunity is valued by', async () => {
+            const linked = await this.deps.quoteRequests.load(id);
+            return linked?.record.organizationId === opportunity.organizationId ? linked : null;
+          });
+        }
         if (!document) continue;
         quoteRequests.push({
           id: document.record.id,

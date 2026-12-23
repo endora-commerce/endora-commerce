@@ -29,7 +29,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
 | `GET /api/v1/catalog/product-count?filter[category]&filter[attr.<key>]` | storefront | Ile produktów ma dla wywołującego lista zawężona tymi samymi `filter[category]` i `filter[attr.<key>]`, wynik sprzed najwyżej pięciu minut: `{ totalItems }`, `null`, gdy nie dało się go policzyć na czas — zob. [Liczba produktów](#product-count) |
-| `GET /api/v1/catalog/sitemap.xml` | roboty wyszukiwarek | Mapa witryny dla SEO |
+| `GET /api/v1/catalog/sitemap.xml` | sklep, roboty wyszukiwarek | Indeks map witryny, serwowany przez `seo` |
 | `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | administrator | Lista produktów w panelu. `status` to `active` albo `inactive` (każda inna wartość: `400 VALIDATION_FAILED`); `archived` to `exclude` (domyślnie), `include` albo `only` — dawne `includeArchived=1` oznacza `include`. `counts` to `{ all, active, inactive, archived }` — zob. *Status produktu i archiwizacja*. `categoryId`, `salesChannelId`, `stock` i `filter[attr.<key>]` zawężają listę — zob. *Filtrowanie listy produktów* |
 | `GET /api/v1/admin/catalog/products/:id` | administrator | Szczegóły produktu |
 | `POST /api/v1/admin/catalog/products` | administrator | Utworzenie produktu (`type` nie można zmienić po utworzeniu; `sku` można edytować) |
@@ -58,6 +58,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `DELETE /api/v1/admin/catalog/categories/:id` | administrator | Usunięcie miękkie; odrzucane z `409 CATEGORY_HAS_CHILDREN` (`details.categoryId`, `childCount`), gdy odwołuje się do niej aktywna kategoria podrzędna |
 | `GET /api/v1/admin/catalog/categories/:id/content` | administrator | Treść strony kategorii — jeden dokument Page Buildera na język ([Treść strony kategorii](./catalog/category-content.md)) |
 | `PUT /api/v1/admin/catalog/categories/:id/content` | administrator | Zastąpienie treści strony kategorii; `null` ją czyści |
+| `GET /api/v1/admin/catalog/categories/:id/channel-visibility` | administrator | Kategoria w każdym kanale sprzedaży — zobacz [Kategorie w kanale sprzedaży](#category-sales-channels) |
 | `GET /api/v1/admin/catalog/products/:id/content` | administrator | Atrybuty treści produktu z podsumowaniem dla każdego języka ([Treść produktu](./catalog/product-content.md)) |
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | administrator | Koperta jednego atrybutu treści — jeden dokument Page Buildera na język |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | administrator | Zastąpienie koperty jednego atrybutu treści; `null` ją czyści |
@@ -100,7 +101,8 @@ wybraną wartością atrybutu.
   zmieniają miejsc, gdy zmienia się wybór.
 - Atrybut jest pomijany, gdy żadna z jego opcji nie ma produktu i żadna nie jest wybrana. Atrybut
   liczbowy, cenowy lub datowy (`range`) jest pomijany, gdy żaden liczony produkt nie ma jego
-  wartości.
+  wartości. Wartość opróżniona dla kanału lub języka to brak wartości, tak w opcjach, jak i w
+  zakresach.
 - Zakres cen (`minPrice`, `maxPrice`) nie zawęża liczników.
 - `filter[attr.<key>]` wskazujący atrybut, który nie jest filtrowalny, jest odrzucany z
   `400 FILTER_NOT_ALLOWED`, tak samo jak na liście.
@@ -109,10 +111,10 @@ wybraną wartością atrybutu.
 
 **Dla programistów.** Obie trasy odczytują parametry funkcją `parseListingFilterQuery`
 (`src/backend/listing-filter-query.ts` w tym module). Liczeniem zajmuje się
-`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` i czysta funkcja `countFacets`
-(`src/backend/services/facet-counts.ts`): kategoria i zapytanie tekstowe
-zawężają jeden odczyt produktów w PostgreSQL, a wybrane filtry są stosowane w pamięci, więc liczba
-zapytań SQL nie rośnie z liczbą wybranych filtrów. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. Liczy PostgreSQL, jednym zapytaniem
+(`src/backend/services/facet-counts.sql.ts`) niezależnie od wybranych filtrów, i zwraca każdą różną
+wartość z jej licznikiem, więc zużycie pamięci zależy od liczby opcji, a nie produktów. Funkcja
+`facetResults` (`src/backend/services/facet-counts.ts`) zamienia to na opcje i zakresy. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
 o ile nie ustawiono `CATALOG_SEARCH_BACKEND=postgres` — trasa prosi moduł `search` o identyfikatory
 pasujących produktów w kategorii (`matchingProductIds({ q, categorySlug })`, najwyżej
 `SEARCH_MATCHING_IDS_MAX`) i liczy je w PostgreSQL. Filtry atrybutów nigdy nie trafiają do indeksu,
@@ -455,7 +457,8 @@ o potwierdzenie. Wiersz pokazuje obraz główny kategorii jako małą miniaturę
 
 Edytor zawiera własne pola kategorii — nazwy, slug, rodzica i pola niestandardowe — a gdy moduł Cenniki jest włączony,
 także **tryb prezentacji ceny** kategorii, dostarczany przez ten moduł i pokazywany nad przyciskami Zapisz i Anuluj.
-Pod nimi jest **obraz główny**, który zmienia się od razu, poza przyciskiem Zapisz. W formularzu nowej kategorii slug
+Pod nimi są **obraz główny** i, gdy moduł Kanały sprzedaży jest włączony, sekcja **Kanały sprzedaży**; obie
+zmieniają się od razu, poza przyciskiem Zapisz — zobacz [Kategorie w kanale sprzedaży](#category-sales-channels). W formularzu nowej kategorii slug
 powstaje z nazwy w trakcie jej wpisywania; wpisanie własnego to wyłącza.
 
 Pole slug nosi nazwę **Klucz URL**: to klucz globalny kategorii, ostatni segment jej adresu w sklepie `/c/<klucz>`,
@@ -488,6 +491,38 @@ licząc razem własne zmiany kategorii i tryb prezentacji.
   pyta: **Zapisz i kontynuuj**, **Odrzuć zmiany** albo **Zostań tutaj**. Przejście linkiem w inne miejsce panelu albo zamknięcie lub odświeżenie karty przeglądarki
   też pyta. Otwarta kategoria nie jest częścią adresu strony, więc przycisk „Wstecz” przeglądarki opuszcza stronę bez
   pytania.
+
+### Kategorie w kanale sprzedaży {#category-sales-channels}
+
+Kanał sprzedaży bez żadnej przypisanej kategorii pokazuje wszystkie kategorie. Gdy kanał ma choć jedną, pokazuje
+kategorię tylko wtedy, gdy ona **i każda kategoria nadrzędna nad nią** są przypisane do kanału i aktywne.
+Przypisania usuniętych kategorii się nie liczą: kanał, którego wszystkie przypisane kategorie usunięto, znowu
+pokazuje wszystkie kategorie. Reguła
+obowiązuje w każdym odczycie sklepu: w drzewie, na stronie kategorii i pod jej adresem `/c/`, w `filter[category]`
+listingu i jego facetach, w kategoriach wymienionych na kartach produktów i na stronie produktu, w megamenu, indeksie
+wyszukiwarki, mapach witryny i w `GET /api/v1/external/catalog/categories`. Kategoria, której kanał nie pokazuje,
+odpowiada `404 CATEGORY_NOT_FOUND`; jej adres nie dostaje automatycznego przekierowania, a reguła dodana dla
+niego w module Przekierowania URL działa.
+
+Sekcja **Kanały sprzedaży** edytora, dostarczana przez moduł Kanały sprzedaży, jest pod przyciskiem Zapisz, razem
+z obrazem głównym, i zmienia się od razu. Wymienia kanały kategorii, dodaje je i usuwa oraz wymienia kanały z
+przypisanymi kategoriami, do których ta kategoria nie jest przypisana („Nieprzypisana w kanałach: …”). Pod kanałem, do którego kategoria jest przypisana, ale jej kategoria nadrzędna nie, podaje te
+kategorie nadrzędne, od głównej, najwyżej trzy, a dalej „i N innych”; każda nazwa otwiera tę kategorię w edytorze,
+najpierw pytając o niezapisane zmiany. Dwie zmiany wymagają potwierdzenia, z nazwą kanału:
+
+- dodanie kategorii do kanału, który nie ma jeszcze żadnej przypisanej kategorii, bo od tej chwili kanał pokazuje
+  tylko przypisane kategorie;
+- usunięcie jedynej kategorii przypisanej do kanału, bo kanał pokazuje wtedy znowu wszystkie kategorie.
+
+Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie, chyba że była jedyną kategorią przypisaną do
+tego kanału. Nowa podkategoria, utworzona w edytorze albo
+importem zbiorczym, trafia do tych samych kanałów co jej kategoria nadrzędna; nowa kategoria główna trafia do
+systemowego kanału domyślnego. Usuniętych kategorii nie da się przywrócić; żeby ukryć kategorię we wszystkich
+kanałach, dezaktywuj ją.
+
+`GET /api/v1/admin/catalog/categories/:id/channel-visibility` (`catalog:read`) zwraca to, co pokazuje sekcja: dla
+każdego kanału, czy kategoria jest do niego przypisana, czy i ile nieusuniętych kategorii kanał ma przypisanych oraz których
+kategorii nadrzędnych w nim brakuje. Jest rejestrowany tylko wtedy, gdy moduł Kanały sprzedaży jest włączony.
 
 ## Encje
 

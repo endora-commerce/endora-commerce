@@ -85,7 +85,8 @@ parameter is carried, and a parameter the target names itself wins.
 
 A source may not be a technical storefront address or anything below one: `/api`, `/_next`,
 `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, `/auth/federated`,
-`/service-unavailable` and `/gone`. The first segments listed in `cms.reserved_slug_segments`
+`/service-unavailable`, `/gone` and `/seo-sitemaps`, and a sitemap file at the root, such as
+`/sitemap-products-3.xml` or `/sitemap-pages.xml`. The first segments listed in `cms.reserved_slug_segments`
 (for example `cart`, `checkout`) are refused as well, except the product and category segments
 `p` and `c` and the blog's URL prefixes, whose old addresses are exactly what a migration
 redirects.
@@ -140,9 +141,13 @@ served in. A child page whose address includes its parent's moves with it and ge
 
 When a category gets a new address — its Global key, a sales channel's key or a language's key
 changes — the module leaves a rule from the former address, in every sales channel and language
-where that address was the category's. A category has an address on every sales channel, so its
-rules are on every channel too. Where the former key is still one of the category's keys at that
-channel and language, the rule does not apply: catalog serves or redirects that address itself.
+where that address was the category's. A category has an address on every sales channel that shows
+it: on a channel with no category assigned, every category; on one with categories assigned, a
+category assigned there with all its parent categories. Where the former key is still one of the
+category's keys at that channel and language, the rule does not apply: catalog serves or redirects
+that address itself. A category that a channel stops showing, or shows again, has not moved: it
+leaves no rule there, and a rule you add for its address on that channel applies while the channel
+does not show it.
 
 An automatic rule is an exact `308` rule that applies `if_not_found`, and its target is the CMS page
 or category itself. The list shows it with the origin *Automatic (page moved)*, a category's rule
@@ -212,15 +217,16 @@ at 1 000 000 per rule, per path and for the dropped count, and a stored count st
 
 ## Sitemaps
 
-Neither the backend sitemap (`seo`) nor the storefront's own `/sitemap.xml` lists an address that a
-rule in force on the channel would redirect or answer `410` for — in that language only: a rule on
-`/en/old` leaves out the English address, not the Polish one. Both sitemaps ask the same matcher as
-the storefront, over the channel's public rules. A rule whose target only some signed-in buyers may
-see is not one of them: it never applies to a live page, so a live page that is such a rule's
-source stays listed in both sitemaps, and saving the rule answers the warning
-`LAZY_RULE_OVER_LIVE_PAGE`. A rule change, and every change to a channel's compiled map, marks every
-cached backend sitemap stale; the storefront reads the map afresh each time it builds its sitemap.
-While URL redirects is off, both sitemaps list every address as before.
+The sitemap (`seo`) lists no address that a rule in force on the channel would redirect or answer
+`410` for — in that language only: a rule on `/en/old` leaves out the English address, not the
+Polish one. The storefront's fixed pages are checked the same way. The sitemap asks the same matcher
+as the storefront, over the channel's public rules. A rule whose target only some signed-in buyers
+may see is not one of them: it never applies to a live page, so a live page that is such a rule's
+source stays listed, and saving the rule answers the warning `LAZY_RULE_OVER_LIVE_PAGE`. A rule
+change, and switching URL redirects on or off, reaches the sitemap within 2 minutes and one refresh
+of the channel. When the rules cannot be read, the sitemap is not rebuilt: the one built before stays
+served, and the build is tried again by itself. While URL redirects is off, the sitemap lists every
+address.
 
 ## On the storefront
 

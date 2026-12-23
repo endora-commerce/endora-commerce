@@ -81,7 +81,7 @@ function categoryRow(overrides: Partial<Category> = {}): Category {
 
 function contextFor(row: Category): { ctx: CommandContext; flush: ReturnType<typeof vi.fn> } {
   const flush = vi.fn(async () => undefined);
-  const em = { findOne: vi.fn(async () => row), count: vi.fn(async () => 0), flush } as unknown as EntityManager;
+  const em = { findOne: vi.fn(async () => row), count: vi.fn(async () => 0), execute: vi.fn(async () => []), flush } as unknown as EntityManager;
   return {
     ctx: { em, actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' } },
     flush,
@@ -96,7 +96,8 @@ describe('category.inventory_thresholds.set', () => {
     expect(outcome.skipAudit).toBeUndefined();
     expect(outcome.before).toEqual({ inventoryThresholdHigh: 10, inventoryThresholdMedium: null, inventoryThresholdLow: 1 });
     expect(outcome.after).toEqual({ inventoryThresholdHigh: 20, inventoryThresholdMedium: 5, inventoryThresholdLow: 1 });
-    expect(flush).toHaveBeenCalledOnce();
+    // The Command's own, and the one that ends its bounded wait (issue #2949).
+    expect(flush).toHaveBeenCalledTimes(2);
   });
 
   it('writes and records nothing for a patch that changes nothing', async () => {
@@ -158,20 +159,23 @@ describe('category.update — the custom-field merge', () => {
       { categoryId: ID, patch: { parentCategoryId: parent.id } },
     ).run(ctx);
     // The wait is bounded, and the bound is the lock's alone (issue #2811).
-    expect(calls.slice(0, 4)).toEqual([
+    // The Command's own bound comes first (issue #2949); the lock then puts back what it found.
+    expect(calls.slice(0, 6)).toEqual([
+      'execute select current_setting(\'lock_timeout\') as "value" undefined',
+      `execute select set_config('lock_timeout', ?, true) ["30s"]`,
       'execute select current_setting(\'lock_timeout\') as "value" undefined',
       `execute select set_config('lock_timeout', ?, true) ["30s"]`,
       'execute select pg_advisory_xact_lock(hashtextextended(?, 0)) ["catalog.category-tree"]',
       `execute select set_config('lock_timeout', ?, true) ["0"]`,
     ]);
-    expect(calls.filter((c) => c.startsWith('execute'))).toHaveLength(4);
+    expect(calls.filter((c) => c.startsWith('execute'))).toHaveLength(7);
 
     // A write that does not move the category under a parent takes no lock.
     calls.length = 0;
     for (const patch of [{ sortOrder: 2 }, { parentCategoryId: null }]) {
       await makeUpdateCategoryCommand({ linkableAssets: () => ({}) as never }, { categoryId: ID, patch }).run(ctx);
     }
-    expect(calls.filter((c) => c.startsWith('execute'))).toEqual([]);
+    expect(calls.filter((c) => c.includes('pg_advisory_xact_lock'))).toEqual([]);
   });
 
   it.each([
@@ -206,7 +210,7 @@ describe('category.update — the custom-field merge', () => {
 describe('category.create — the default-channel bind and the event (issues #1970, #1971)', () => {
   function createContext(): { ctx: CommandContext; calls: string[] } {
     const calls: string[] = [];
-    const em = {} as unknown as EntityManager;
+    const em = { execute: vi.fn(async () => []), flush: vi.fn(async () => undefined) } as unknown as EntityManager;
     return {
       ctx: { em, actor: { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' } },
       calls,
@@ -222,7 +226,7 @@ describe('category.create — the default-channel bind and the event (issues #19
       return { changed: true };
     });
     const command = makeCreateCategoryCommand(
-      { mergeCustomFields: async (current) => current, salesChannelMembership: { bindToDefaultIfEmpty }, urlKeys: writerFor(calls) },
+      { mergeCustomFields: async (current) => current, salesChannelMembership: { bindToDefaultIfEmpty, copyMemberships: vi.fn() }, urlKeys: writerFor(calls) },
       { name: { en: 'Bolts' }, slug: 'bolts' },
     );
     const outcome = await command.run(ctx);
@@ -233,6 +237,45 @@ describe('category.create — the default-channel bind and the event (issues #19
     expect(calls).toEqual(['flush', 'bind']);
   });
 
+  // Issue #2680 (ruling (a)) — a new child category copies its parent's channel
+  // assignments, so a subcategory created on a channel that lists its categories is on that
+  // channel at once. The default-channel bind follows and binds only when the copy left none.
+  it('a new child copies its parent’s channels, then the default bind runs; a root copies nothing', async () => {
+    const parentId = '00000000-0000-4000-8000-0000000c0002';
+    const { ctx, calls } = createContext();
+    (ctx as { em: unknown }).em = {
+      findOne: vi.fn(async () => categoryRow({ id: parentId })),
+      count: vi.fn(async () => 1),
+    };
+    const copyMemberships = vi.fn(async () => {
+      calls.push('copy');
+      return { copied: 2 };
+    });
+    const bindToDefaultIfEmpty = vi.fn(async () => {
+      calls.push('bind');
+      return { changed: false };
+    });
+    const membership = { bindToDefaultIfEmpty, copyMemberships };
+    const child = await makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current, salesChannelMembership: membership, urlKeys: writerFor(calls) },
+      { name: { en: 'Hex bolts' }, slug: 'hex-bolts', parentCategoryId: parentId },
+    ).run(ctx);
+    expect(copyMemberships).toHaveBeenCalledWith('category', parentId, child.result.id, {
+      em: ctx.em,
+      actorAdminUserId: 'admin-1',
+    });
+    expect(calls).toEqual(['flush', 'copy', 'bind']);
+
+    calls.length = 0;
+    copyMemberships.mockClear();
+    await makeCreateCategoryCommand(
+      { mergeCustomFields: async (current) => current, salesChannelMembership: membership, urlKeys: writerFor(calls) },
+      { name: { en: 'Bolts' }, slug: 'bolts' },
+    ).run(ctx);
+    expect(copyMemberships).not.toHaveBeenCalled();
+    expect(calls).toEqual(['flush', 'bind']);
+  });
+
   it('fails the create when the bind fails, so the transaction rolls back', async () => {
     const { ctx, calls } = createContext();
     const command = makeCreateCategoryCommand(
@@ -240,6 +283,7 @@ describe('category.create — the default-channel bind and the event (issues #19
         mergeCustomFields: async (current) => current,
         urlKeys: writerFor(calls),
         salesChannelMembership: {
+          copyMemberships: vi.fn(),
           bindToDefaultIfEmpty: async () => {
             throw new Error('bind refused');
           },
@@ -302,7 +346,7 @@ describe('214 T017 — the Commands write keys through the one writer', () => {
       },
       { language: 'pl' },
     );
-    const outcome = await command.run({ em: {} as EntityManager, actor });
+    const outcome = await command.run({ em: { execute: vi.fn(async () => []), flush: vi.fn(async () => undefined) } as unknown as EntityManager, actor });
     expect(writer.createCategory).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ id: command.objectId, name: { en: 'Bolts' } }),
@@ -324,7 +368,7 @@ describe('214 T017 — the Commands write keys through the one writer', () => {
       { mergeCustomFields: async (current) => current, urlKeys: fakeWriter(), emit },
       { name: { en: 'Bolts' }, slug: 'bolts' },
     );
-    const outcome = await command.run({ em: {} as EntityManager, actor });
+    const outcome = await command.run({ em: { execute: vi.fn(async () => []), flush: vi.fn(async () => undefined) } as unknown as EntityManager, actor });
     expect(outcome.after).not.toHaveProperty('urlKeys');
     expect(emit).not.toHaveBeenCalled();
   });
@@ -332,10 +376,10 @@ describe('214 T017 — the Commands write keys through the one writer', () => {
   it('category.create refused by the writer binds nothing', async () => {
     const bindToDefaultIfEmpty = vi.fn(async () => ({ changed: true }));
     const command = makeCreateCategoryCommand(
-      { mergeCustomFields: async (current) => current, urlKeys: fakeWriter({ refuse: taken }), salesChannelMembership: { bindToDefaultIfEmpty } },
+      { mergeCustomFields: async (current) => current, urlKeys: fakeWriter({ refuse: taken }), salesChannelMembership: { bindToDefaultIfEmpty, copyMemberships: vi.fn() } },
       { name: { en: 'Bolts' }, slug: 'bolts', channelUrlKeys: [{ channelId: WEB, key: 'x' }] },
     );
-    await expect(command.run({ em: {} as EntityManager, actor })).rejects.toBe(taken);
+    await expect(command.run({ em: { execute: vi.fn(async () => []), flush: vi.fn(async () => undefined) } as unknown as EntityManager, actor })).rejects.toBe(taken);
     expect(bindToDefaultIfEmpty).not.toHaveBeenCalled();
   });
 
@@ -398,7 +442,7 @@ describe('214 T017 — the Commands write keys through the one writer', () => {
   it('a category.update whose keys change nothing and which carries nothing else records and announces nothing', async () => {
     const row = categoryRow();
     const flush = vi.fn(async () => undefined);
-    const ctx = { ...updateContext(row), em: { findOne: vi.fn(async () => row), flush } as unknown as EntityManager };
+    const ctx = { ...updateContext(row), em: { findOne: vi.fn(async () => row), execute: vi.fn(async () => []), flush } as unknown as EntityManager };
     const command = makeUpdateCategoryCommand(
       { linkableAssets: () => ({}) as never, urlKeys: fakeWriter(), emit: vi.fn() },
       { categoryId: ID, patch: { slug: 'bolts', channelUrlKeys: [{ channelId: WEB, key: { inherit: true } }] } },
@@ -474,7 +518,7 @@ describe('214 T017 — the Commands write keys through the one writer', () => {
 
   it('category.url_keys.set refuses an unknown category 404 NOT_FOUND before the writer', async () => {
     const writer = fakeWriter();
-    const ctx = { em: { findOne: vi.fn(async () => null) } as unknown as EntityManager, actor };
+    const ctx = { em: { findOne: vi.fn(async () => null), execute: vi.fn(async () => []) } as unknown as EntityManager, actor };
     await expect(makeSetCategoryUrlKeysCommand({ urlKeys: writer }, { categoryId: ID, writes: [] }).run(ctx)).rejects.toMatchObject({
       statusCode: 404,
       code: ERROR_CODES.NOT_FOUND,
@@ -507,6 +551,7 @@ describe('214 T071 — category.former_spelling.disable and its undo', () => {
     const flush = vi.fn(async () => undefined);
     const em = {
       findOne: vi.fn(async (entity: unknown) => (entity === Category ? category : rename)),
+      execute: vi.fn(async () => []),
       flush,
     } as unknown as EntityManager;
     return { ctx: { em, actor } as CommandContext, flush };

@@ -15,6 +15,7 @@ import {
   productReviewOwnPageSchema,
   productReviewOwnSchema,
   productReviewPublicSchema,
+  productReviewReportInputSchema,
   productReviewsPageQuerySchema,
   productReviewsPageSchema,
   productReviewSummariesQuerySchema,
@@ -216,9 +217,13 @@ describe('customer inputs (storefront-api.md §2, data-model §7)', () => {
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, body: 'x'.repeat(5001) }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, body: 'x'.repeat(5000) }).success).toBe(true);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, displayName: 'x'.repeat(61) }).success).toBe(false);
-    expect(productReviewCreateInputSchema.safeParse({ ...CREATE, displayName: '   ' }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, productId: 'p-1' }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, rating: undefined }).success).toBe(false);
+  });
+
+  it('an emptied display name is accepted as such: the review is shown without one (FR-011)', () => {
+    expect(productReviewCreateInputSchema.parse({ ...CREATE, displayName: '   ' }).displayName).toBe('');
+    expect(productReviewUpdateInputSchema.parse({ displayName: '', expectedVersion: 1 })).toEqual({ displayName: '', expectedVersion: 1 });
   });
 
   it('a display name holding an e-mail sign is refused', () => {
@@ -297,6 +302,18 @@ describe('customer inputs (storefront-api.md §2, data-model §7)', () => {
   });
 });
 
+describe('the abuse report input (storefront-api.md §2, User Story 5)', () => {
+  it('takes one reason of the closed set', () => {
+    for (const reason of PRODUCT_REVIEW_REPORT_REASONS) expect(productReviewReportInputSchema.parse({ reason })).toEqual({ reason });
+  });
+
+  it('refuses no reason, another reason, and a body naming the reporter', () => {
+    for (const body of [{}, { reason: 'rating' }, { reason: 'not_a_product_review' }, { reason: 'spam', customerAccountId: BASE.eventId }]) {
+      expect(productReviewReportInputSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
+  });
+});
+
 describe('PRODUCT_REVIEW_VERIFICATION_RULE (FR-091, rulings OQ-7, S2; review S1)', () => {
   it('lists what removes or withholds the badge and what keeps or grants it', () => {
     expect(PRODUCT_REVIEW_VERIFICATION_RULE.excludes).toEqual([
@@ -337,6 +354,7 @@ describe('PRODUCT_REVIEWS_SETTING_CODES (data-model §6)', () => {
       LANGUAGE_DISPLAY: 'product_reviews.language_display',
       PAGE_SIZE: 'product_reviews.page_size',
       LISTING_STARS: 'product_reviews.listing_stars',
+      VERIFICATION_STATEMENT: 'product_reviews.verification_statement',
       BLOCKED_TERMS: 'product_reviews.blocked_terms',
       NOTIFY_PENDING: 'product_reviews.notify_pending',
     });

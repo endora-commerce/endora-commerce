@@ -252,6 +252,8 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
        * collects them and posts the tag once (`withDeferredCategoryRevalidation`).
        */
       categoryRevalidator?: CategoryRevalidator;
+      /** Spec 217 — called once after a file that wrote is committed. */
+      onImported?: () => void;
     },
     /**
      * Feature 172 (FR-041) — the attribute read that says which keys are Page
@@ -313,6 +315,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       if (error instanceof CategoryImportRefusal) return error.report;
       throw error;
     }
+    if (report.imported > 0) this.scoped?.onImported?.();
     const warnings = shadowWarnings(report, candidates, rules);
     return warnings.length === 0 ? report : { ...report, warnings: [...(report.warnings ?? []), ...warnings] };
   }
@@ -589,12 +592,28 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // binds again. An existing category the file names is bound too when it
         // is in no channel (a category an earlier, post-commit bind missed);
         // `bindToDefaultIfEmpty` leaves one that has a channel as it is.
+        //
+        // Issue #2680 (ruling (a)) — a category this run creates under a parent first takes
+        // the parent's channels, as `category.create` does. Parents go first, so a child of a
+        // category created earlier in the file copies what that parent was just given.
         if (this.salesChannelMembership) {
+          const membershipOptions = { em, actorAdminUserId: actor.actorAdminUserId };
+          const bound = new Set<string>();
+          const bindCreated = async (id: string): Promise<void> => {
+            if (bound.has(id)) return;
+            bound.add(id);
+            const parentId = created.get(id)?.parentCategoryId ?? null;
+            if (parentId !== null) {
+              if (created.has(parentId)) await bindCreated(parentId);
+              await this.salesChannelMembership!.copyMemberships('category', parentId, id, membershipOptions);
+            }
+            await this.salesChannelMembership!.bindToDefaultIfEmpty('category', id, membershipOptions);
+          };
+          for (const id of createdIds) await bindCreated(id);
           for (const id of [...new Set(rowIds)]) {
-            await this.salesChannelMembership.bindToDefaultIfEmpty('category', id, {
-              em,
-              actorAdminUserId: actor.actorAdminUserId,
-            });
+            if (bound.has(id)) continue;
+            bound.add(id);
+            await this.salesChannelMembership.bindToDefaultIfEmpty('category', id, membershipOptions);
           }
         }
 
@@ -713,7 +732,10 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         );
       }
     }
-    if (!options.dryRun && imported > 0) await this.scoped?.requestTableMaintenance?.();
+    if (!options.dryRun && imported > 0) {
+      this.scoped?.onImported?.();
+      await this.scoped?.requestTableMaintenance?.();
+    }
     return { imported, errors, ...(fieldErrors.length > 0 ? { fieldErrors } : {}) };
   }
 

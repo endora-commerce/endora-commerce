@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -9,6 +13,8 @@ import {
   vacuousReason,
   readStatusDecisions,
   boundariesAbove,
+  walkRoutes,
+  SITEMAP_ROUTES_FILE,
   type RouteFile,
   type SegmentWalk,
   type StorefrontIndexabilityFindingKind,
@@ -730,5 +736,38 @@ describe('check-storefront-indexability — the sitemap reader', () => {
          export const SITEMAP_DYNAMIC_ROUTES: readonly string[] = [];`,
       ),
     ).toBeNull();
+  });
+});
+
+/**
+ * `specs/217-sitemap-index/` T050: the storefront's own sitemap is gone, its two route lists live in
+ * `storefront/lib/seo/sitemap-routes.ts`, the blog index is listed by the backend under its prefix,
+ * and search pages are never listed (owner ruling OQ-13), so the search page must be `noindex`.
+ */
+describe('check-storefront-indexability — the tree as it ships (217)', () => {
+  const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+
+  it('reads the route lists from `storefront/lib/seo/sitemap-routes.ts`', () => {
+    expect(SITEMAP_ROUTES_FILE).toBe('storefront/lib/seo/sitemap-routes.ts');
+    expect(walkRoutes(repoRoot).sitemapText).toBe(readFileSync(join(repoRoot, SITEMAP_ROUTES_FILE), 'utf8'));
+  });
+
+  it('lists `/blog/[[...slug]]` as a pattern, and `/search` and `/blog` in neither list', () => {
+    const declaration = readSitemapDeclaration(walkRoutes(repoRoot).sitemapText);
+    expect(declaration?.staticRoutes).toEqual(['/', '/catalog', '/kontakt']);
+    expect(declaration?.dynamicRoutes).toContain('/blog/[[...slug]]');
+    for (const list of [declaration?.staticRoutes ?? [], declaration?.dynamicRoutes ?? []]) {
+      expect(list).not.toContain('/search');
+      expect(list).not.toContain('/blog');
+    }
+  });
+
+  it('classifies the search page `noindex` and finds nothing on the tree', () => {
+    const walked = walkRoutes(repoRoot);
+    const result = checkStorefrontIndexability({ appRoot: APP_ROOT, ...walked });
+    expect(vacuousReason(result)).toBeNull();
+    expect(result.nonIndexable).toContain('/search');
+    expect(result.indexable).not.toContain('/search');
+    expect(result.findings).toEqual([]);
   });
 });

@@ -1465,8 +1465,10 @@ configuration.
 | `PUT /api/v1/admin/crm/value-counting-statuses` | `crm:configure` | Replace the set: `{ "order": ["paid", "completed"], "quoteRequest": ["Approved"] }`. |
 
 `order` holds order status codes; `quoteRequest` holds any of `Created from
-admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`. The current
-set is `valueCountingStatuses` on `GET /api/v1/admin/crm/workflow`.
+admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`, `Superseded`.
+A `Superseded` quote counts only when that status is selected; a saved set is not
+changed by its arrival. The current set is `valueCountingStatuses` on
+`GET /api/v1/admin/crm/workflow`.
 
 The endpoint answers **202**: the set is saved, and every computed opportunity
 is then recalculated in the background (queue `crm-value-recalculation`). Until
@@ -1655,6 +1657,7 @@ triggers* tab of **CRM → Configuration** (`crm:configure`):
 | `rejected` | the customer rejects the quote | *Lost* |
 | `canceled` | an operator cancels a quote the customer has seen | *Lost* |
 | `draft_discarded` | an operator cancels a draft never shared | *Draft discarded* (closed) |
+| `superseded` | the quote is closed as *Superseded* by the share of a newer quote based on it | *Superseded* (closed) |
 | `expired` | the quote expires | *Quote expired* (lost) |
 
 Another module may add a trigger of its own. A trigger with no stage moves nothing. Each move
@@ -1667,6 +1670,19 @@ reached — by a trigger or by the order-status mapping — is final.
 every open stage that the mapping needs. A stage that already exists under the same code is used
 and not changed. Switching the mode off and on again seeds nothing, even if a seeded stage was
 deleted. A stage a trigger maps to cannot be deleted (`409 CRM_STATUS_IN_TRIGGER_MAPPING`).
+
+**`superseded` on an installation that switched the mode on before it existed: map it by hand.**
+Only a first switch-on maps `superseded` to the *Superseded* stage. Where the mode was already
+switched on once — before this trigger came — the stage exists but the trigger stays unmapped, and
+a superseded quote's opportunity does not move until an administrator maps it on the *Quote
+triggers* tab. The same holds where a stage coded `superseded` exists with a kind other than
+*closed*: the seed leaves the trigger unmapped.
+
+**A quote based on another one** (see the Quote Requests module's page) gets an opportunity of its
+own, like any new quote, and never joins its base quote's. When its share closes the base quote,
+the `superseded` trigger moves the base quote's opportunity, once; a missed one is applied later by
+the background catch-up, from the quote's status. An opportunity already closed — won included, for
+a quote the customer had accepted — is not moved.
 
 **Closed (no outcome)** is a fourth stage kind, beside open, won and lost: it closes the
 opportunity neither won nor lost (*Superseded*, *Draft discarded*). A stage of this kind can be

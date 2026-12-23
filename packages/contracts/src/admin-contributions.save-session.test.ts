@@ -66,6 +66,13 @@ describe('the save-session handle in the zone contract', () => {
     expectTypeOf<SessionOf<'product.editor.seo'>>().toBeNever();
   });
 
+  it('is absent on the category editor\'s sections after its Save row, which write at once (issue #2680)', () => {
+    expectTypeOf<SessionOf<'category.editor.immediate'>>().toBeNever();
+    expectTypeOf<AdminZoneProps<'category.editor.immediate'>>().toEqualTypeOf<
+      Omit<AdminZoneProps<'category.editor.after'>, 'saveSession'>
+    >();
+  });
+
   it('is absent on every zone whose host does not adopt', () => {
     type NonAdopting = Exclude<AdminZoneName, AdoptingZone | 'product.editor.seo'>;
     expectTypeOf<SessionOf<NonAdopting>>().toBeNever();

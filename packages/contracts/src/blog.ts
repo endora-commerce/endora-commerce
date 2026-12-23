@@ -782,3 +782,24 @@ export const BLOG_RESERVED_URL_PREFIXES = new Set<string>([
   'robots.txt',
   'sitemap.xml',
 ]);
+
+// ────────────────────────────────────────────────────────────────────
+// Events — `specs/217-sitemap-index/contracts/sitemap-sources.md` §3
+// ────────────────────────────────────────────────────────────────────
+
+/**
+ * `blog` publishes it on the in-process bus after a committed write that changes what the
+ * storefront blog shows: a post, a category, a URL key or a blog setting. Internal: offered to no
+ * webhook. `blog`'s own sitemap source reads it.
+ */
+export const BLOG_CONTENT_CHANGED_EVENT = 'blog.content_changed.v1';
+
+/** `salesChannelIds`: the channels whose blog changed; `null` = every channel. */
+export const blogContentChangedEventSchema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: z.string().min(1),
+    salesChannelIds: z.array(uuidSchema).nullable(),
+  })
+  .strict();
+export type BlogContentChangedEvent = z.infer<typeof blogContentChangedEventSchema>;
