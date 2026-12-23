@@ -74,12 +74,20 @@ still answers 214's own 308 (a current key) — no automatic rule fires there. S
 
 ## 6. Redirect-shadow warning (ruling OQ-4a)
 
-1. URL redirects on: create a rule *Retail*, source `/en/c/cordless`, target any page.
+A rule is compared as the storefront matches it at request time: a rule with no language with the
+address the browser asks for, language prefix included (`/en/c/<key>`); a rule with a language with
+the address after the prefix is stripped (`/c/<key>`).
+
+1. URL redirects on: create a rule *Retail*, any language, source `/en/c/cordless`, target any page.
 2. Admin: give *Wiertarki* the *Retail* / English key `cordless`, save → a confirmation names
    `/en/c/cordless` and says the category page will replace the redirect there. Cancel → nothing
    saved. Confirm → saved; the audit entry carries `confirmedRedirectShadows`.
-3. File: the same cell on another category's row → the key is written, the report carries a
-   `url_key_shadows_redirect` warning for that row.
+   A rule *Retail*, English, source `/c/cordless` is named the same way. A rule *Retail*, any
+   language, source `/c/cordless` is not: English is served under `/en`, so that rule never meets
+   the category page.
+3. File: create a second rule *Retail*, any language, source `/en/c/cordless-kit`, and put
+   `cordless-kit` in another category's `urlKey@pl_retail/en-US` cell → the key is written, the
+   report carries a `url_key_shadows_redirect` warning for that row.
 4. Switch URL redirects off and repeat step 2 with another rule's address → saved with no question.
 
 ## 7. Off-states
