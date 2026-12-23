@@ -98,6 +98,12 @@ const LEGEND = 'detail.settlement.deductionKind.legend';
 const FEE = 'detail.settlement.deductionKind.fee';
 const DAMAGES = 'detail.settlement.deductionKind.damages';
 const REASON = 'detail.settlement.deductionReason';
+const REASON_FEE = 'detail.settlement.deductionReasonFee';
+const REASON_DAMAGES = 'detail.settlement.deductionReasonDamages';
+const REASON_REFUSED = 'detail.settlement.deductionReasonRefused';
+const FEE_HINT = 'detail.settlement.deductionKind.feeHint';
+const DAMAGES_HINT = 'detail.settlement.deductionKind.damagesHint';
+const KIND_REQUIRED_DAMAGES = 'detail.settlement.deductionKind.requiredDamages';
 const KIND_REQUIRED = 'detail.settlement.deductionKind.required';
 const REASON_REQUIRED = 'detail.settlement.deductionReasonRequired';
 const REFUSED_ONLY = 'detail.settlement.deductionKind.refusedDamagesOnly';
@@ -125,7 +131,13 @@ const BUNDLE = {
     FEE,
     DAMAGES,
     REASON,
+    REASON_FEE,
+    REASON_DAMAGES,
+    REASON_REFUSED,
+    FEE_HINT,
+    DAMAGES_HINT,
     KIND_REQUIRED,
+    KIND_REQUIRED_DAMAGES,
     REASON_REQUIRED,
     REFUSED_ONLY,
     UNAVAILABLE,
@@ -140,6 +152,8 @@ const BUNDLE = {
     'detail.debitNote.issue',
     'detail.debitNote.download',
     'detail.debitNote.issuedInfo',
+    'detail.debitNote.invoicesOffDownload',
+    'detail.debitNote.invoicesOffIssue',
     'settlement.approvedFor',
   ]),
 };
@@ -155,7 +169,10 @@ function stub(detail: Record<string, unknown>, prefill: Record<string, unknown> 
   });
 }
 
-function render(permissions: readonly string[] = ['returns:read', 'returns:write', 'invoices:read']): void {
+function render(
+  permissions: readonly string[] = ['returns:read', 'returns:write', 'invoices:read'],
+  options: { present?: readonly string[]; bundle?: typeof BUNDLE } = {},
+): void {
   renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={['/returns/r1']}>
@@ -163,9 +180,12 @@ function render(permissions: readonly string[] = ['returns:read', 'returns:write
           <Route path="/returns/:id" element={<ReturnDetail />} />
         </Routes>
       </MemoryRouter>,
-      { session: adminSession({ permissions }), presence: modulePresence({ present: ['returns', 'invoices'] }) },
+      {
+        session: adminSession({ permissions }),
+        presence: modulePresence({ present: [...(options.present ?? ['returns', 'invoices'])] }),
+      },
     ),
-    BUNDLE,
+    options.bundle ?? BUNDLE,
   );
 }
 
@@ -201,6 +221,9 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     expect(options[1]).toBe(within(group).getByRole('radio', { name: DAMAGES }));
     for (const option of options) expect(option).not.toBeChecked();
     expect(screen.getByRole('textbox', { name: REASON })).toBeRequired();
+    // Each option says, in one line, what it does to the documents.
+    expect(options[0]).toHaveAccessibleDescription(FEE_HINT);
+    expect(options[1]).toHaveAccessibleDescription(DAMAGES_HINT);
     await expectNoAxeViolations(document.body);
   });
 
@@ -216,10 +239,10 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     await userEvent.click(screen.getByRole('radio', { name: DAMAGES }));
     await userEvent.click(settleButton());
     expect(await screen.findByText(REASON_REQUIRED)).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: REASON })).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('textbox', { name: REASON_DAMAGES })).toHaveAttribute('aria-invalid', 'true');
     expect(api.post).not.toHaveBeenCalled();
 
-    await userEvent.type(screen.getByRole('textbox', { name: REASON }), 'Scratched housing');
+    await userEvent.type(screen.getByRole('textbox', { name: REASON_DAMAGES }), 'Scratched housing');
     await userEvent.click(settleButton());
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
@@ -231,14 +254,83 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     );
   });
 
-  it('offers only damages on a refused parcel, and says why', async () => {
-    stub({ ...RECEIVED, deliveryRefused: true }, { ...PREFILL, items: [{ ...PREFILL.items[0], allowedDeductionKinds: ['damages'] }] });
+  it('names the product and the amount withheld in the question', async () => {
+    stub(RECEIVED);
+    const bundle = { ...BUNDLE, returns: { ...BUNDLE['returns'], [LEGEND]: 'Withheld {amount} on {product}' } };
+    render(undefined, { bundle });
+    await reduceTo('10');
+    expect(await screen.findByRole('radiogroup', { name: /^Withheld .*2[.,]30.* on Bolt$/ })).toBeInTheDocument();
+  });
+
+  it('says on the reason which document prints it, for the kind chosen', async () => {
+    stub(RECEIVED);
+    render();
+    await reduceTo('10');
+    expect(await screen.findByRole('textbox', { name: REASON })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: FEE }));
+    expect(screen.getByRole('textbox', { name: REASON_FEE })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: DAMAGES }));
+    expect(screen.getByRole('textbox', { name: REASON_DAMAGES })).toBeInTheDocument();
+  });
+
+  const REFUSED_PREFILL = { ...PREFILL, items: [{ ...PREFILL.items[0], allowedDeductionKinds: ['damages'] }] };
+
+  it('offers only damages on a refused parcel, chosen already, and says why', async () => {
+    stub({ ...RECEIVED, deliveryRefused: true }, REFUSED_PREFILL);
+    api.post.mockResolvedValue({ data: { totalRefundAmount: 10 } });
     render();
     await reduceTo('10');
     const group = await screen.findByRole('radiogroup', { name: LEGEND });
     expect(within(group).getAllByRole('radio')).toHaveLength(1);
-    expect(within(group).getByRole('radio', { name: DAMAGES })).toBeInTheDocument();
+    expect(within(group).getByRole('radio', { name: DAMAGES })).toBeChecked();
     expect(screen.getByText(REFUSED_ONLY)).toBeInTheDocument();
+    // The debit note prints a fixed wording on a refused parcel, not the reason.
+    await userEvent.type(screen.getByRole('textbox', { name: REASON_REFUSED }), 'Not collected');
+    await userEvent.click(settleButton());
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith(
+        '/api/v1/admin/returns/r1/settlement',
+        expect.objectContaining({
+          lines: [{ returnCaseItemId: 'i1', approvedRefundAmount: 10, deductionKind: 'damages', deductionReason: 'Not collected' }],
+        }),
+      ),
+    );
+    expect(screen.queryByText(KIND_REQUIRED)).not.toBeInTheDocument();
+  });
+
+  it('marks the line a refused parcel’s refusal names, in words that fit its one kind', async () => {
+    stub({ ...RECEIVED, deliveryRefused: true }, REFUSED_PREFILL);
+    api.post.mockRejectedValue(
+      new ApiError(422, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'Thrower English',
+          details: { code: 'delivery_refused_withheld', returnCaseItemId: 'i1', allowedKinds: ['damages'] },
+        },
+      } as never),
+    );
+    render();
+    await reduceTo('10');
+    await userEvent.type(await screen.findByRole('textbox', { name: REASON_REFUSED }), 'Not collected');
+    await userEvent.click(settleButton());
+    expect(await screen.findByText(KIND_REQUIRED_DAMAGES)).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: LEGEND })).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText(KIND_REQUIRED)).not.toBeInTheDocument();
+  });
+
+  it('marks the reason of the line a refusal names', async () => {
+    stub(RECEIVED);
+    api.post.mockRejectedValue(
+      new ApiError(422, {
+        error: { code: 'VALIDATION_FAILED', message: 'Thrower English', details: { code: 'deduction_reason_required', returnCaseItemId: 'i1' } },
+      } as never),
+    );
+    render();
+    await reduceTo('10');
+    await userEvent.click(await screen.findByRole('radio', { name: FEE }));
+    await userEvent.type(screen.getByRole('textbox', { name: REASON_FEE }), 'x');
+    await userEvent.click(settleButton());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: REASON_FEE })).toHaveAttribute('aria-invalid', 'true'));
   });
 
   it('warns that the debit note will not be issued now while invoices is off, once damages are chosen', async () => {
@@ -258,9 +350,9 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     render();
     await reduceTo('10');
     await userEvent.click(await screen.findByRole('radio', { name: FEE }));
-    await userEvent.type(screen.getByRole('textbox', { name: REASON }), 'x');
+    await userEvent.type(screen.getByRole('textbox', { name: REASON_FEE }), 'x');
     await userEvent.click(settleButton());
-    expect(await screen.findByText(REASON_REQUIRED)).toBeInTheDocument();
+    expect((await screen.findAllByText(REASON_REQUIRED)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
   });
 });
@@ -307,6 +399,50 @@ describe('ReturnDetail — a settled return’s deductions and debit note (#2787
     await userEvent.click(screen.getByRole('button', { name: 'detail.debitNote.issue' }));
     expect(api.post).toHaveBeenCalledWith('/api/v1/admin/returns/r1/debit-note', {});
     expect(await screen.findByText('detail.debitNote.issuedInfo')).toBeInTheDocument();
+  });
+
+  it('offers no download while invoices is off, and says why', async () => {
+    stub({ ...SETTLED, debitNote: { outcome: 'issued', id: NOTE_ID, number: 'NK 1/2026' } }, null);
+    render(undefined, { present: ['returns'] });
+    expect(await screen.findByText('detail.debitNote.issued')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /detail\.debitNote\.download/ })).not.toBeInTheDocument();
+    expect(screen.getByText('detail.debitNote.invoicesOffDownload')).toBeInTheDocument();
+  });
+
+  it('offers no retry while invoices is off, and says why', async () => {
+    stub({ ...SETTLED, debitNote: { outcome: 'unavailable', id: null, number: null } }, null);
+    render(undefined, { present: ['returns'] });
+    expect(await screen.findByText('detail.debitNote.unavailable')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'detail.debitNote.issue' })).not.toBeInTheDocument();
+    expect(screen.getByText('detail.debitNote.invoicesOffIssue')).toBeInTheDocument();
+  });
+
+  it('holds the button busy while the note is issued, then says it was issued once', async () => {
+    stub({ ...SETTLED, debitNote: { outcome: 'failed', id: null, number: null } }, null);
+    let resolve: (value: unknown) => void = () => {};
+    api.post.mockReturnValue(new Promise((r) => (resolve = r)));
+    render();
+    const button = await screen.findByRole('button', { name: 'detail.debitNote.issue' });
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    stub({ ...SETTLED, debitNote: { outcome: 'issued', id: NOTE_ID, number: 'NK 1/2026' } }, null);
+    resolve({ data: { outcome: 'issued', id: NOTE_ID, number: 'NK 1/2026' } });
+    expect(await screen.findByText('detail.debitNote.issued')).toBeVisible();
+    // Announced to a screen reader, not shown a second time.
+    expect(screen.getByText('detail.debitNote.issuedInfo').closest('[role="status"]')).toHaveClass('sr-only');
+  });
+
+  it('shows a refused retry inside the card', async () => {
+    stub({ ...SETTLED, debitNote: { outcome: 'failed', id: null, number: null } }, null);
+    api.post.mockRejectedValue(
+      new ApiError(422, { error: { code: 'DEBIT_NOTE_EMPTY', message: 'The debit note has no line.' } } as never),
+    );
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: 'detail.debitNote.issue' }));
+    const card = screen.getByText('detail.debitNote.title').closest('[data-debit-note-card]') as HTMLElement;
+    expect(await within(card).findByText('The debit note has no line.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'detail.debitNote.issue' })).toBeEnabled();
   });
 
   it('offers no retry without returns:write', async () => {

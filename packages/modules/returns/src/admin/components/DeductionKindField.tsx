@@ -17,7 +17,13 @@ export interface DeclaredDeduction {
 export interface DeductionKindFieldProps {
   itemId: string;
   productName: string;
-  /** The kinds the prefill allows on the line: both, or damages alone on a refused parcel. */
+  /** The amount withheld on the line, formatted in the case's currency. */
+  withheldAmount: string;
+  /**
+   * The kinds the prefill allows on the line: both, or damages alone on a
+   * refused parcel. The caller passes a single allowed kind as already chosen
+   * (`declaredWithOnlyKind`).
+   */
   allowed: readonly DeductionKind[];
   value: DeclaredDeduction;
   onChange: (next: DeclaredDeduction) => void;
@@ -32,13 +38,16 @@ export interface DeductionKindFieldProps {
  * Issue #2787 (PR 3) — what was withheld on a return line refunded below its
  * default, declared at settlement: a fee, which stays in the sale with its VAT
  * on the invoice or its correction, or damages, which a debit note documents
- * outside VAT. Nothing is chosen for the operator: the two are settled
- * differently, and a default would decide for them. The reason is required
- * and is printed on the document. A refused parcel offers damages alone, and
- * says why.
+ * outside VAT. Where both are allowed nothing is chosen for the operator: the
+ * two are settled differently, and a default would decide for them. Each
+ * option says in one line what it does to the documents. The reason is
+ * required, and its label names the document that prints it: the corrective
+ * invoice's line for a fee, the debit note for damages — except on a refused
+ * parcel, whose note prints a fixed wording, so the reason stays on the case.
+ * A refused parcel offers damages alone, chosen already, and says why.
  */
 export function DeductionKindField(props: DeductionKindFieldProps): ReactNode {
-  const { itemId, productName, allowed, value, onChange, missing, kindRef, reasonRef } = props;
+  const { itemId, productName, withheldAmount, allowed, value, onChange, missing, kindRef, reasonRef } = props;
   const tr = useTranslation('returns');
   const id = useId();
   const hintId = `${id}-hint`;
@@ -51,11 +60,12 @@ export function DeductionKindField(props: DeductionKindFieldProps): ReactNode {
     <div className="space-y-2">
       <ResolutionRadioGroup<DeductionKind>
         name={`deduction-${itemId}`}
-        legend={tr('detail.settlement.deductionKind.legend', { product: productName })}
+        legend={tr('detail.settlement.deductionKind.legend', { product: productName, amount: withheldAmount })}
         options={allowed}
         value={value.kind ?? null}
         onChange={(kind) => onChange({ ...value, kind })}
         label={(kind) => tr(`detail.settlement.deductionKind.${kind}`)}
+        hint={(kind) => tr(`detail.settlement.deductionKind.${kind}Hint`)}
         required
         invalid={missing === 'kind'}
         {...(describedBy ? { describedBy } : {})}
@@ -68,11 +78,11 @@ export function DeductionKindField(props: DeductionKindFieldProps): ReactNode {
       )}
       {missing === 'kind' && (
         <p id={kindErrorId} className="text-sm text-destructive">
-          {tr('detail.settlement.deductionKind.required')}
+          {refusedOnly ? tr('detail.settlement.deductionKind.requiredDamages') : tr('detail.settlement.deductionKind.required')}
         </p>
       )}
       <div className="space-y-1">
-        <Label htmlFor={reasonId}>{tr('detail.settlement.deductionReason')}</Label>
+        <Label htmlFor={reasonId}>{tr(reasonLabelKey(value.kind, refusedOnly))}</Label>
         <Input
           id={reasonId}
           ref={reasonRef}
@@ -92,6 +102,36 @@ export function DeductionKindField(props: DeductionKindFieldProps): ReactNode {
       </div>
     </div>
   );
+}
+
+/** Which document prints the reason, as the reason's label says it. */
+function reasonLabelKey(kind: DeductionKind | undefined, refusedOnly: boolean): string {
+  if (refusedOnly) return 'detail.settlement.deductionReasonRefused';
+  if (kind === 'fee') return 'detail.settlement.deductionReasonFee';
+  if (kind === 'damages') return 'detail.settlement.deductionReasonDamages';
+  return 'detail.settlement.deductionReason';
+}
+
+/**
+ * What the operator declared of a line, with its one allowed kind chosen
+ * already: there is nothing to decide when only one kind is allowed.
+ */
+export function declaredWithOnlyKind(said: DeclaredDeduction, allowed: readonly DeductionKind[]): DeclaredDeduction {
+  const only = allowed.length === 1 ? allowed[0] : undefined;
+  return said.kind || only === undefined ? said : { ...said, kind: only };
+}
+
+/**
+ * The line a settlement refusal over a deduction names, and the part of it
+ * to mark; `null` when the refusal names no line.
+ */
+export function deductionRefusalTarget(err: unknown): { itemId: string; part: 'kind' | 'reason' } | null {
+  if (!(err instanceof ApiError)) return null;
+  const details = err.envelope.error.details as { code?: unknown; returnCaseItemId?: unknown } | undefined;
+  if (typeof details?.returnCaseItemId !== 'string') return null;
+  if (details.code === 'deduction_reason_required') return { itemId: details.returnCaseItemId, part: 'reason' };
+  if (details.code === 'delivery_refused_withheld') return { itemId: details.returnCaseItemId, part: 'kind' };
+  return null;
 }
 
 /**

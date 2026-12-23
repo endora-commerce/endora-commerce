@@ -639,7 +639,7 @@ Gdy operator zatwierdza pozycję zwrotu poniżej domyślnej kwoty zwrotu, potrą
 częścią sprzedaży, albo należnością poza nią, a obie dokumentuje się inaczej. Od 0.117.0 (issue
 #2787) operator określa to przy rozliczeniu, dla każdej pozycji:
 
-- **Opłata** — *Opłata / rozliczenie sprzedaży (z VAT)*: opłata związana ze zwrotem, na przykład za
+- **Opłata** — *Opłata wliczona w sprzedaż (z VAT)*: opłata związana ze zwrotem, na przykład za
   otwarte opakowanie. Zostaje w wartości towaru na fakturze VAT, według stawki VAT pozycji, a pozycja
   faktury korygującej podaje ją brutto, z powodem wpisanym przez operatora: *…; potrącono 5,00 PLN
   brutto: Otwarte opakowanie): produkt*. Żaden inny dokument nie jest wystawiany.
@@ -647,17 +647,23 @@ częścią sprzedaży, albo należnością poza nią, a obie dokumentuje się in
   przykład uszkodzonego towaru albo przesyłki, której kupujący nie odebrał. Jest poza VAT, więc
   faktura korygująca uznaje zwrócony towar w całości, a kwotę dokumentuje **nota księgowa**
   wystawiona przez moduł `invoices`, rozliczona potrąceniem ze zwrotem. Nota wskazuje sprawę,
-  zamówienie oraz — jeśli istnieją — fakturę VAT i fakturę korygującą. Przy odmowie przyjęcia
-  przesyłki jej pozycja brzmi *Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: produkt*, w
-  pozostałych przypadkach *Odszkodowanie (powód) — zwrot RMA-…: produkt*.
+  zamówienie oraz — jeśli istnieją — fakturę VAT i fakturę korygującą. Jest drukowana po polsku,
+  jak faktury: jej pozycja brzmi *Odszkodowanie (powód) — zwrot RMA-…: produkt*, a przy odmowie
+  przyjęcia przesyłki *Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: produkt*, bez powodu
+  wpisanego przez operatora.
 
 Czego wymagają ekran i API:
 
-- **Powód na każdej obniżonej pozycji.** Pole *Co potrącono* jest wymagane, do 200 znaków,
-  niezależnie od rodzaju; bez niego rozliczenie jest odrzucane z `422 VALIDATION_FAILED`,
+- **Powód na każdej obniżonej pozycji.** Pole *Powód* jest wymagane, do 200 znaków,
+  niezależnie od rodzaju, a jego etykieta mówi, który dokument go drukuje: pozycja faktury
+  korygującej przy opłacie, nota księgowa przy odszkodowaniu; przy odmowie przyjęcia przesyłki
+  zostaje tylko w sprawie; bez niego rozliczenie jest odrzucane z `422 VALIDATION_FAILED`,
   `details.code` `deduction_reason_required` i `returnCaseItemId` pozycji. Rozliczenie wysyła na
   pozycji `deductionKind` (`fee` albo `damages`) i `deductionReason`. Brak rodzaju oznacza opłatę,
-  jak przed 0.117.0. Ekran nie zaznacza z góry żadnego rodzaju.
+  jak przed 0.117.0. Gdy dopuszczalne są oba rodzaje, ekran nie zaznacza z góry żadnego, a każda
+  opcja mówi w jednym wierszu, co robi: opłata zmniejsza korektę, odszkodowanie uznaje towar w
+  całości i wystawia notę księgową. Jedyny rodzaj przy odmowie przyjęcia przesyłki,
+  *Odszkodowanie*, jest zaznaczony z góry.
 - **Tylko tam, gdzie coś potrącono.** Rodzaj na pozycji zwracanej w kwocie domyślnej albo na
   pozycji reklamacji jest odrzucany z `details.code` `deduction_not_applicable`. Dane do rozliczenia
   (`GET /api/v1/admin/returns/:id/settlement`) podają w `allowedDeductionKinds` rodzaje dopuszczalne

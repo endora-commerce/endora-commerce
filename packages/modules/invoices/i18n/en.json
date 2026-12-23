@@ -181,7 +181,7 @@
   "debitNotes.emptyState.body": "A debit note is issued when a return is settled with damages withheld.",
   "debitNotes.error.load": "The debit notes could not be loaded.",
   "actions.openDebitNotes.label": "Debit notes",
-  "actions.openDebitNotes.description": "Accounting notes for damages withheld on returns",
+  "actions.openDebitNotes.description": "Debit notes for damages withheld on returns",
   "actions.openDebitNotes.keywords": "debit note, damages, penalty",
   "errors.DEBIT_NOTE_EMPTY": "The debit note has no line with an amount, so nothing was issued."
 }

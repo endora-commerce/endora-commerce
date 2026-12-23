@@ -730,19 +730,25 @@ line, at settlement:
   It is outside VAT, so the corrective invoice credits the returned goods in
   full, and a **debit note** issued by the `invoices` module documents the
   amount, settled by set-off against the refund. The note names the case, the
-  order and, when there is one, the VAT invoice and the corrective invoice. On
-  a refused parcel its line reads *Damages for not taking delivery, return
-  RMA-…: product* on an English note, and the Polish equivalent on a Polish
-  one; otherwise *Damages (reason), return RMA-…: product*.
+  order and, when there is one, the VAT invoice and the corrective invoice. It
+  is printed in Polish, as invoices are: its line reads
+  *Odszkodowanie (reason) — zwrot RMA-…: product*, and on a refused parcel
+  *Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: product* (damages
+  for not taking delivery), which does not print the operator's reason.
 
 What the screen and the API ask for:
 
-- **A reason on every reduced line.** *What was withheld* is required, up to
-  200 characters, whichever the kind; it is refused without one with
+- **A reason on every reduced line.** *Reason* is required, up to
+  200 characters, whichever the kind, and its label says which document
+  prints it: the corrective invoice's line for a fee, the debit note for
+  damages; on a refused parcel it is kept on the case only; it is refused without one with
   `422 VALIDATION_FAILED`, `details.code` `deduction_reason_required` and the
   line's `returnCaseItemId`. The settlement sends `deductionKind` (`fee` or
   `damages`) and `deductionReason` on the line. No kind is a fee, as before
-  0.117.0. The screen preselects neither kind.
+  0.117.0. Where both kinds are allowed the screen preselects neither, and
+  each option says in one line what it does: a fee lowers the correction;
+  damages credit the goods in full and issue a debit note. A refused
+  parcel's one kind, *Damages*, is chosen already.
 - **Only where something is withheld.** A kind on a line refunded at its
   default, or on a complaint's line, is refused with `details.code`
   `deduction_not_applicable`. The prefill

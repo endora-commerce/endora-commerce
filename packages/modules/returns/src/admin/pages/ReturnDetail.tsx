@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
-import { ApiError, apiBaseUrl, formatDateTime, formatMoney, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, formatDateTime, formatMoney, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -10,7 +10,13 @@ import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
-import { DeductionKindField, deductionRefusal, type DeclaredDeduction } from '../components/DeductionKindField.js';
+import {
+  DeductionKindField,
+  declaredWithOnlyKind,
+  deductionRefusal,
+  deductionRefusalTarget,
+  type DeclaredDeduction,
+} from '../components/DeductionKindField.js';
 import { CONSUMER_WITHDRAWAL_PANEL_ID, ConsumerWithdrawalPanel } from './ConsumerWithdrawalPanel.js';
 
 import type {
@@ -151,6 +157,7 @@ export function ReturnDetail(): ReactNode {
   const deductionKindRef = useRef<HTMLInputElement>(null);
   const deductionReasonRef = useRef<HTMLInputElement>(null);
   const debitNoteStatus = useInlineStatus();
+  const [debitNoteBusy, setDebitNoteBusy] = useState(false);
   const [settlement, setSettlement] = useState<SettlementResult | null>(null);
   // 180 FR-B33a — how an off-platform case was settled outside the platform.
   const [resolutionNote, setResolutionNote] = useState('');
@@ -298,24 +305,31 @@ export function ReturnDetail(): ReactNode {
       )
     : [];
   const reducedIds = new Set(reducedLines.map((it) => it.returnCaseItemId));
+  // What a line declares, with a refused parcel's one kind chosen already.
+  const declaredOf = (it: (typeof reducedLines)[number]): DeclaredDeduction =>
+    declaredWithOnlyKind(declared[it.returnCaseItemId] ?? {}, it.allowedDeductionKinds ?? []);
   // The debit note cannot be issued now: said once damages are chosen.
   const debitNoteUnavailable =
-    prefill?.debitNoteAvailable === false && reducedLines.some((it) => declared[it.returnCaseItemId]?.kind === 'damages');
+    prefill?.debitNoteAvailable === false && reducedLines.some((it) => declaredOf(it).kind === 'damages');
   const declare = (itemId: string, next: DeclaredDeduction): void => {
     setDeclared((prev) => ({ ...prev, [itemId]: next }));
     if (deductionMissing?.itemId === itemId) setDeductionMissing(null);
   };
   // Issue #2787 (PR 3) — a debit note the settlement could not issue, issued from here.
+  // Its outcome, and a refusal, are said in the card.
   const issueDebitNote = (): void => {
+    if (debitNoteBusy) return;
     void (async () => {
-      setError(null);
+      setDebitNoteBusy(true);
       debitNoteStatus.clear();
       try {
         const note = await returnsClient.issueDebitNote(id);
         await refresh();
         debitNoteStatus.show(tr('detail.debitNote.issuedInfo', { number: note.number ?? '' }));
       } catch (err) {
-        setError(err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed'));
+        debitNoteStatus.show(err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed'), 'error');
+      } finally {
+        setDebitNoteBusy(false);
       }
     })();
   };
@@ -735,8 +749,12 @@ export function ReturnDetail(): ReactNode {
                         <DeductionKindField
                           itemId={it.returnCaseItemId}
                           productName={it.productName}
+                          withheldAmount={formatMoney(
+                            Math.max(0, it.defaultRefundAmount - (approved[it.returnCaseItemId] ?? it.defaultRefundAmount)),
+                            prefill.currency,
+                          )}
                           allowed={it.allowedDeductionKinds ?? []}
-                          value={declared[it.returnCaseItemId] ?? {}}
+                          value={declaredOf(it)}
                           onChange={(next) => declare(it.returnCaseItemId, next)}
                           missing={deductionMissing?.itemId === it.returnCaseItemId ? deductionMissing.part : null}
                           {...(deductionMissing?.itemId === it.returnCaseItemId
@@ -846,7 +864,7 @@ export function ReturnDetail(): ReactNode {
                   // and why before anything is sent; the first that does not is
                   // pointed out, and focus goes to what it lacks.
                   for (const it of reducedLines) {
-                    const said = declared[it.returnCaseItemId] ?? {};
+                    const said = declaredOf(it);
                     const part = !said.kind ? 'kind' : !said.reason?.trim() ? 'reason' : null;
                     if (part) {
                       setDeductionMissing({ itemId: it.returnCaseItemId, part });
@@ -859,7 +877,7 @@ export function ReturnDetail(): ReactNode {
                     const settled = await returnsClient.settle(id, {
                       resolutionType: resolution,
                       lines: prefill.items.map((it) => {
-                        const said = reducedIds.has(it.returnCaseItemId) ? declared[it.returnCaseItemId] : undefined;
+                        const said = reducedIds.has(it.returnCaseItemId) ? declaredOf(it) : undefined;
                         return {
                           returnCaseItemId: it.returnCaseItemId,
                           approvedRefundAmount: approved[it.returnCaseItemId] ?? 0,
@@ -899,6 +917,9 @@ export function ReturnDetail(): ReactNode {
                         ? err.envelope.error.message
                         : t('returns.detail.actionFailed')),
                     );
+                    // A refusal that names a line marks that line's field.
+                    const target = deductionRefusalTarget(err);
+                    if (target && reducedIds.has(target.itemId)) setDeductionMissing(target);
                   }
                 })()
               }
@@ -995,7 +1016,9 @@ export function ReturnDetail(): ReactNode {
         </Card>
       )}
 
-      {rc.debitNote && <DebitNoteCard note={rc.debitNote} onIssue={issueDebitNote} status={debitNoteStatus.props} />}
+      {rc.debitNote && (
+        <DebitNoteCard note={rc.debitNote} onIssue={issueDebitNote} busy={debitNoteBusy} status={debitNoteStatus.props} />
+      )}
 
       {/* Shipments */}
       <Card data-shipments-card="">
@@ -1266,21 +1289,28 @@ function IssueCorrectiveInvoiceAction({ label, onIssue }: { label: string; onIss
  * Issue #2787 (PR 3) — the debit note the case's damages are documented by,
  * as the case recorded it: issued, with its PDF for a reader of invoices; or
  * not issued — it failed, or invoices was off — with *Issue debit note* for a
- * holder of `returns:write`.
+ * holder of `returns:write`. Both actions are the `invoices` module's: while
+ * it is off neither is offered, and a sentence says why (Principle XVII).
+ * The outcome of *Issue debit note*, or its refusal, is said here; a note
+ * issued is announced, not shown twice, since the card then names it.
  */
 function DebitNoteCard({
   note,
   onIssue,
+  busy,
   status,
 }: {
   note: NonNullable<ReturnCaseDetail['debitNote']>;
   onIssue: () => void;
+  busy: boolean;
   status: Parameters<typeof InlineStatus>[0];
 }): ReactNode {
   const tr = useTranslation('returns');
   const { hasPermission } = useAuth();
+  const { isPresent } = useModulePresence();
+  const invoicesOn = isPresent('invoices');
   return (
-    <Card>
+    <Card data-debit-note-card="">
       <CardHeader>
         <CardTitle>{tr('detail.debitNote.title')}</CardTitle>
       </CardHeader>
@@ -1288,7 +1318,7 @@ function DebitNoteCard({
         {note.outcome === 'issued' ? (
           <div className="flex flex-wrap items-center gap-2">
             <span>{tr('detail.debitNote.issued', { number: note.number ?? '' })}</span>
-            {note.id && hasPermission('invoices:read') && (
+            {note.id && hasPermission('invoices:read') && invoicesOn && (
               <Button asChild variant="outline" size="sm">
                 <a href={`${apiBaseUrl}/api/v1/admin/debit-notes/${note.id}/pdf`} target="_blank" rel="noreferrer">
                   <FileText className="size-4" aria-hidden="true" />
@@ -1296,18 +1326,24 @@ function DebitNoteCard({
                 </a>
               </Button>
             )}
+            {note.id && hasPermission('invoices:read') && !invoicesOn && (
+              <span className="text-muted-foreground">{tr('detail.debitNote.invoicesOffDownload')}</span>
+            )}
           </div>
         ) : (
           <>
             <p>{note.outcome === 'failed' ? tr('detail.debitNote.failed') : tr('detail.debitNote.unavailable')}</p>
-            {hasPermission('returns:write') && (
-              <Button size="sm" onClick={onIssue}>
-                {tr('detail.debitNote.issue')}
-              </Button>
-            )}
+            {hasPermission('returns:write') &&
+              (invoicesOn ? (
+                <Button size="sm" onClick={onIssue} disabled={busy} aria-busy={busy}>
+                  {tr('detail.debitNote.issue')}
+                </Button>
+              ) : (
+                <p className="text-muted-foreground">{tr('detail.debitNote.invoicesOffIssue')}</p>
+              ))}
           </>
         )}
-        <InlineStatus {...status} />
+        <InlineStatus {...status} visuallyHidden={status.tone === 'success'} />
       </CardContent>
     </Card>
   );
