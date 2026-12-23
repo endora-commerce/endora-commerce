@@ -1312,6 +1312,14 @@ export interface CategoryEditorZoneProps {
   readonly categoryId: string;
   /** Feature 180 — the category editor's Save (FR-002, FR-050). */
   readonly saveSession: EditorSaveSessionHandle;
+  /**
+   * Issue #2680 — opens that category in the editor, through the editor's unsaved-changes
+   * guard. A link a contributor renders to another category calls this instead of navigating,
+   * and carries `data-own-unsaved-guard` so the operator is asked once, by the editor. Optional:
+   * a host that cannot open a category in place leaves it out, and the contributor links to the
+   * category tree instead.
+   */
+  readonly openCategory?: (categoryId: string) => void;
 }
 
 /**

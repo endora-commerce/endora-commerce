@@ -434,8 +434,14 @@ describe('sales_channels contributes the category editor channels zone (issue #2
     });
     const list = document.querySelector('ul')!;
     await waitFor(() => expect(list.contains(document.activeElement)).toBe(true));
-    // Focused by script, so the ring is on `:focus`, not only `:focus-visible` (review of PR #2905).
-    expect(list.className.split(/\s+/)).toEqual(expect.arrayContaining(['focus:ring-2', 'focus:ring-ring']));
+    // Focused by script, where `:focus-visible` need not match, so the ring follows a marker the
+    // write sets and the next blur clears (review of PR #2905).
+    await waitFor(() => expect(list.hasAttribute('data-focused-by-write')).toBe(true));
+    expect(list.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['data-[focused-by-write]:ring-2', 'data-[focused-by-write]:ring-ring', 'focus-visible:ring-2']),
+    );
+    act(() => list.blur());
+    expect(list.hasAttribute('data-focused-by-write')).toBe(false);
 
     await act(async () => {
       fireEvent.click(within(rowOf('b2b')).getByRole('button', { name: 'membership.action.remove' }));

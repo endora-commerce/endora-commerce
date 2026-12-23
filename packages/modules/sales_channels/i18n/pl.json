@@ -123,6 +123,7 @@
   "membership.announce.added": "Dodano do kanału {code}.",
   "membership.announce.removed": "Usunięto z kanału {code}.",
   "categoryChannels.description": "Kanał bez żadnej przypisanej kategorii pokazuje wszystkie kategorie. Gdy kanał ma choć jedną, pokazuje tylko przypisane do niego kategorie, których wszystkie kategorie nadrzędne również są do niego przypisane.",
+  "categoryChannels.empty": "Kategoria nie jest przypisana do żadnego kanału. Widać ją w każdym kanale, do którego nie przypisano żadnej kategorii.",
   "categoryChannels.hiddenByParents": "Niewidoczna w kanale {channel}, bo te kategorie nadrzędne nie są do niego przypisane:",
   "categoryChannels.moreParents.one": "i {count} inna",
   "categoryChannels.moreParents.few": "i {count} inne",

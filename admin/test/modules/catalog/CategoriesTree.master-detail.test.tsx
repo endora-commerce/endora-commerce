@@ -256,6 +256,7 @@ describe('CategoriesTree — a zone opens another category (issue #2680)', () =>
           },
         };
       }
+      if (url.endsWith('/channel-visibility')) return { data: { categoryId: FURNITURE, channels: [] } };
       if (url.includes('/sales-channels/by-entity/category/')) {
         return { entityType: 'category', entityId: url.split('/').at(-1), channels: [retail] };
       }

@@ -123,6 +123,7 @@
   "membership.announce.added": "Added to {code}.",
   "membership.announce.removed": "Removed from {code}.",
   "categoryChannels.description": "A channel with no category assigned shows every category. Once a channel has at least one, it shows only the categories assigned to it whose parent categories are all assigned to it too.",
+  "categoryChannels.empty": "Not assigned to any channel. Shown on every channel that has no category assigned.",
   "categoryChannels.hiddenByParents": "Not visible on {channel}, because these parent categories are not assigned there:",
   "categoryChannels.moreParents.one": "and {count} more",
   "categoryChannels.moreParents.other": "and {count} more",

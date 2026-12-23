@@ -837,7 +837,8 @@ function CategoriesTreeScreen({
                     urlKeyErrors={urlKeyErrors}
                     urlKeysRevision={urlKeysRevision}
                     onOpenCategory={(id): void => {
-                      // Ruling Q1 — the tie warning's link; through the unsaved-changes guard, as a row's name.
+                      // Ruling Q1 — the tie warning's link, and a zone's (issue #2680); through the
+                      // unsaved-changes guard, as a row's name.
                       if (categoryById.has(id)) requestEdit(id);
                     }}
                     saveSession={session.handle}
@@ -1060,7 +1061,10 @@ function EditForm({
   urlKeyErrors: Readonly<Record<string, string>>;
   /** Feature 214 — changes after each category write: the URL-key section reads again. */
   urlKeysRevision: number;
-  /** Feature 214 (ruling Q1) — opens another category in the panel: the URL-key tie warning's link. */
+  /**
+   * Feature 214 (ruling Q1) — opens another category in the panel: the URL-key tie warning's link,
+   * and `category.editor.after`'s `openCategory` (issue #2680).
+   */
   onOpenCategory: (categoryId: string) => void;
   /** The editor's save session, handed to `category.editor.after` (FR-050). */
   saveSession: EditorSaveSessionHandle;
@@ -1078,7 +1082,9 @@ function EditForm({
   const { language, tPlural } = useTranslationContext();
   const adminName = useAdminName();
   const fieldId = useId();
-  const contributions = useAdminZone('category.editor.after', { categoryId: category.id, saveSession });
+  // Issue #2680 — a contributor's link to another category opens it here, through the guard.
+  const zoneProps = { categoryId: category.id, saveSession, openCategory: onOpenCategory };
+  const contributions = useAdminZone('category.editor.after', zoneProps);
   const inert = changeCount === 0 || saving;
   const saveLabel = saving
     ? tc('saveSession.action.saving')
@@ -1168,7 +1174,7 @@ function EditForm({
           integrations card, applied to a rule instead of a panel. */}
       {contributions.length > 0 ? (
         <div className="space-y-2 pt-3 border-t mt-2">
-          <AdminZone name="category.editor.after" props={{ categoryId: category.id, saveSession }} />
+          <AdminZone name="category.editor.after" props={zoneProps} />
         </div>
       ) : null}
       <div className="flex gap-2">
