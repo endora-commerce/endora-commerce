@@ -1051,23 +1051,14 @@ export function registerModule(ctx: ModuleContext): void {
     'catalogCategoryReadPort',
     ctx
       .asFunction(
+        // Issue #2680 — the membership port is a gate, read at the point of use rather than captured.
         ({ emFactory }: CatalogCradle) =>
-          new CatalogCategoryReadService(emFactory, extensionReads(), {
-            // Feature 218 — `reachableStorefrontPaths` reads the channel's languages and the
-            // category membership through the kernel's ports, resolved per call.
-            channel: async (channelId) => {
-              const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(channelId);
-              return channel === null
-                ? null
-                : { id: channel.id, languages: channel.languages, defaultLanguage: channel.defaultLanguage };
-            },
-            membersOf: (channelId, categoryIds) =>
-              lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').filterEntityIdsAvailableInChannel(
-                channelId,
-                'category',
-                categoryIds,
-              ),
-          }),
+          new CatalogCategoryReadService(
+            emFactory,
+            extensionReads(),
+            lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+            lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          ),
       )
       .singleton(),
   );

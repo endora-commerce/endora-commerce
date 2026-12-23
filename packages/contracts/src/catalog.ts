@@ -3272,19 +3272,16 @@ export interface CatalogCategoryReadPort {
   effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
   /**
    * Feature 218 (`specs/218-filter-landing-pages/contracts/sources-and-events.md` §6) — for each
-   * **reachable** category among the ids (live, active, every ancestor the same — the tree's rule),
-   * its effective logical path (`/c/<key>`) per language of the channel; with `memberOnly`, only
-   * the categories that are members of the channel (spec 217 ruling OQ-6). Unreachable ids, and
-   * every id on an unknown channel, are absent. Spec 214's `categoryStorefrontPaths`, wrapped: the
-   * paths are exactly the ones the category route and its address source answer.
+   * category among the ids that the channel's storefront serves, its effective logical path
+   * (`/c/<key>`) per language of the channel. Served means **reachable** (live, active, every
+   * ancestor the same) and **shown on the channel** (issue #2680): on a channel with category
+   * assignments, the category and every ancestor are assigned; on a channel with none, every
+   * category is shown. Any other id, and every id on an unknown channel, is absent. The paths are
+   * exactly the ones the category route answers (spec 214's `categoryStorefrontPaths`).
    *
    * categoryId → languageCode (the channel's spelling) → logical path.
    */
-  reachableStorefrontPaths(
-    categoryIds: readonly string[],
-    channelId: string,
-    options?: { memberOnly?: boolean },
-  ): Promise<Map<string, Map<string, string>>>;
+  reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
 }
 
 /** One category's live product count — see `countLiveProductsByCategory`. */
