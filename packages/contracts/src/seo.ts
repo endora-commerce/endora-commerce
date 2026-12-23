@@ -888,6 +888,8 @@ export const seoMetaImportRevertResultSchema = z.object({
     z.object({
       entityType: storefrontSeoMetaEntityTypeSchema,
       entityId: uuidSchema,
+      /** What the export writes into the sheet's `key` column; `null` when the page is gone. */
+      key: z.string().nullable(),
       language: z.string(),
       reason: z.enum(['changed_since_operation', 'missing']),
     }),

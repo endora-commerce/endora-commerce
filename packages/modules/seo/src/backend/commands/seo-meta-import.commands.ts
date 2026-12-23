@@ -268,6 +268,11 @@ export interface RevertSeoMetaImportInput {
   readonly announcers: readonly SeoMetaRowChangeAnnouncer[];
 }
 
+/** The undo as its Command answers it: a conflict's page by id only, its key being another module's. */
+export type SeoMetaImportRevertOutcome = Omit<SeoMetaImportRevertResult, 'conflicts'> & {
+  conflicts: Array<Omit<SeoMetaImportRevertResult['conflicts'][number], 'key'>>;
+};
+
 /** An override as `applyUndo` compares it: its absence is a state too, never `null`. */
 const undoState = (state: SeoMetaOverrideState | null): Record<string, unknown> => (state === null ? { exists: false } : { ...state, exists: true });
 
@@ -285,7 +290,7 @@ function sameUndoState(a: Record<string, unknown>, b: Record<string, unknown>): 
  * An undo that wrote anything, or met no conflict, is final. One that met conflicts and wrote
  * nothing changed nothing, so the import can be undone again once the conflicts are resolved.
  */
-export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput): Command<SeoMetaImportRevertResult> {
+export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput): Command<SeoMetaImportRevertOutcome> {
   const { importId } = input;
   return {
     action: 'seo_meta_override.import.revert',
@@ -302,7 +307,7 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
 
       let reverted = 0;
       let conflictCount = 0;
-      const conflicts: SeoMetaImportRevertResult['conflicts'] = [];
+      const conflicts: SeoMetaImportRevertOutcome['conflicts'] = [];
       const changes: SeoMetaRowChange[] = [];
       for (let from = 0; ; from += BATCH) {
         const items = await em.find(SeoMetaImportItem, { importId, ordinal: { $gte: from, $lt: from + BATCH } }, { orderBy: { ordinal: 'asc' } });
