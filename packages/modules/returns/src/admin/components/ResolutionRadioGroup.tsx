@@ -21,6 +21,8 @@ export interface ResolutionRadioGroupProps<T extends string> {
   /** Options that cannot be chosen, with the short reason shown beside them. */
   closed?: ReadonlySet<string>;
   closedReason?: string;
+  /** One line under an option saying what choosing it does; it describes the radio. */
+  hint?: (option: T) => string | undefined;
   /** Element ids that describe the group (a hint, an error). */
   describedBy?: string;
   required?: boolean;
@@ -30,7 +32,7 @@ export interface ResolutionRadioGroupProps<T extends string> {
 }
 
 export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGroupProps<T>): ReactNode {
-  const { name, legend, options, value, onChange, label, closed, closedReason, describedBy, required, invalid, focusRef } =
+  const { name, legend, options, value, onChange, label, closed, closedReason, hint, describedBy, required, invalid, focusRef } =
     props;
   return (
     <fieldset
@@ -44,7 +46,9 @@ export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGro
       <legend id={`${name}-legend`} className="mb-1 text-sm font-medium leading-none">{legend}</legend>
       {options.map((option, index) => {
         const isClosed = closed?.has(option) === true;
-        return (
+        const hintText = hint?.(option);
+        const hintId = `${name}-${option}-hint`;
+        const row = (
           <label
             key={option}
             htmlFor={`${name}-${option}`}
@@ -60,12 +64,24 @@ export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGro
               checked={value === option}
               disabled={isClosed}
               onChange={() => onChange(option)}
+              {...(hintText ? { 'aria-describedby': hintId } : {})}
             />
             <span>
               {label(option)}
               {isClosed && closedReason ? <span className="text-xs"> ({closedReason})</span> : null}
             </span>
           </label>
+        );
+        if (!hintText) return row;
+        // The hint sits outside the label, so it describes the radio without
+        // becoming part of its name; indented under the label's text.
+        return (
+          <div key={option}>
+            {row}
+            <p id={hintId} className="pl-6 text-xs text-muted-foreground">
+              {hintText}
+            </p>
+          </div>
         );
       })}
     </fieldset>

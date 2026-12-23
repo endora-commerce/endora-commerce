@@ -19,7 +19,7 @@ import {
   TranslationBundle,
 } from '../../helpers/package-entities.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
-import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
+import { ADMIN_COOKIE, resetReturnGraph, withDeductionReasons } from './helpers.js';
 import {
   fileCase,
   makeMember,
@@ -128,9 +128,12 @@ describe('returns — consumer withdrawal: classification and recorded consent (
 
   async function settle(id: string, resolutionType: string, extra: Record<string, unknown> = {}) {
     const rc = await detail(id);
+    const lines = [{ returnCaseItemId: rc.items[0]!.id, approvedRefundAmount: 10 }];
+    // Issue #2787 (PR 3) — a reduced return line says what it withheld.
+    const money = resolutionType === 'refund' || resolutionType === 'credit';
     return admin('POST', `/api/v1/admin/returns/${id}/settlement`, {
       resolutionType,
-      lines: [{ returnCaseItemId: rc.items[0]!.id, approvedRefundAmount: 10 }],
+      lines: money ? await withDeductionReasons(h, id, lines) : lines,
       createCorrectiveInvoice: false,
       ...extra,
     });

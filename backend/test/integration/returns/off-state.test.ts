@@ -109,6 +109,8 @@ describe('returns off-state (Constitution XVII)', () => {
           cookies: admin,
           payload: { deliveryRefused: true },
         },
+        // Issue #2787 (PR 3) — issuing a case's debit note goes with the module too.
+        { method: 'POST', url: `/api/v1/admin/returns/${ABSENT_CASE_ID}/debit-note`, cookies: admin },
         // `specs/180-off-platform-complaints/` T038 — the writes that produce a
         // notification job, and the recipients health read, go with the module.
         {

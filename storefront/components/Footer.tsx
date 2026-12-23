@@ -88,7 +88,7 @@ export function Footer(props: {
         <div className="grid grid-cols-[2fr_repeat(4,1fr)] gap-8 border-b border-white/8 pb-9 max-[920px]:grid-cols-2">
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="industria-header__mark bg-white text-[var(--ink-900)]">{REFERENCE_BRAND_MARK}</span>
+              <span className="industria-header__mark bg-white text-[#18181b]">{REFERENCE_BRAND_MARK}</span>
               <strong className="text-[16px] text-white">{REFERENCE_BRAND_NAME}</strong>
             </div>
             <p className="mt-[14px] max-w-[280px] leading-[1.5] text-[#a1a1aa]">
@@ -156,7 +156,7 @@ export function Footer(props: {
         </div>
 
         {props.bottom}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-[22px] text-[12px] text-[#71717a]">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-[22px] text-[12px] text-[#a1a1aa]">
           <span>{format(t('chrome.footer.legal'), { year: String(new Date().getFullYear()) })}</span>
           {props.copyright}
           <span className="inline-flex gap-4">
@@ -172,7 +172,7 @@ export function Footer(props: {
           </span>
         </div>
 
-        <p className="mt-[22px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 border-t border-white/8 pt-[22px] text-[12px] text-[#71717a]">
+        <p className="mt-[22px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 border-t border-white/8 pt-[22px] text-[12px] text-[#a1a1aa]">
           <span>
             {builtWithBefore}
             <span aria-hidden="true">❤️</span>

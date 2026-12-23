@@ -131,11 +131,16 @@ describe('the committed platform’s transitive tenancy chains', () => {
     // **One more since `specs/208-quote-line-editing/`** (data-model §1.2):
     // `QuoteRequestSeparator` -> `QuoteRequest`, a titled heading row among a
     // quote's lines, one hop to a parent owned by the same module, as the groups.
+    // **One more since issue #2787 (PR 3)**: `DebitNote` -> `Order`, the note
+    // documenting damages withheld on a return, scoped by the order it bills as
+    // an `Invoice` is — one hop to a parent owned by `orders`, a hard dependency
+    // of `invoices`. Its lines are `@GlobalEntity` children read through it.
     expect(transitive.map((meta) => meta.className).sort()).toEqual(
       [
         ...CRM_OPPORTUNITY_CHILDREN,
         'CartAuditEntry',
         'CartItem',
+        'DebitNote',
         'FormEntryNote',
         'Invoice',
         'InvoiceExternalAttachment',
@@ -185,6 +190,9 @@ describe('the committed platform’s transitive tenancy chains', () => {
         key: 'organizationId',
       });
     }
+    const debitNote = transitive.find((meta) => meta.className === 'DebitNote');
+    expect(debitNote).toMatchObject({ parentClassName: 'Order', fk: 'orderId' });
+    expect(resolveTransitiveParent(debitNote!)).toMatchObject({ className: 'Order', scope: 'org', key: 'organizationId' });
     const subscriberConsent = transitive.find((meta) => meta.className === 'NewsletterSubscriberConsent');
     expect(subscriberConsent).toMatchObject({ parentClassName: 'NewsletterSubscriber', fk: 'subscriberId' });
     expect(resolveTransitiveParent(subscriberConsent!)).toMatchObject({

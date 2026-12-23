@@ -43,6 +43,7 @@ Trasy administracyjne są chronione przez `returns:read` (odczyt) i `returns:wri
 | `POST /api/v1/admin/returns/:id/transition` | administrator | Kontrolowana zmiana statusu |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
+| `POST /api/v1/admin/returns/:id/debit-note` | administrator (`returns:write`) | Wystawienie noty księgowej odszkodowania rozliczonej sprawy, której wystawienie się nie udało albo która czekała na moduł `invoices` (zob. *Opłata albo odszkodowanie potrącone na pozycji zwrotu*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
 | `GET /api/v1/admin/returns/notification-health` | administrator | Gdzie wiadomość o nowym zgłoszeniu nie trafia do nikogo (zob. *Powiadomienia*) |
@@ -309,7 +310,7 @@ zwrotny i pliki po określonym czasie od jej **zamknięcia** — od wejścia w s
 (*Closed*, *Rejected* albo *Cancelled*). Ten czas to **Przechowywanie danych gości (dni)**
 (`returns.guest_data_retention_days`), domyślnie 90; wartość poniżej 30 jest traktowana jako 30, a
 powyżej 3650 jako 3650. Produkty, dane zakupu, statusy, komentarze i rozstrzygnięcie zostają w
-dokumentacji sklepu; sprawa pokazuje, kiedy usunięto jej dane, a jej link do śledzenia przestaje
+dokumentacji sklepu, bez powodu, który operator wpisał przy kwocie potrąconej na pozycji; sprawa pokazuje, kiedy usunięto jej dane, a jej link do śledzenia przestaje
 działać.
 
 - **Zamykaj rozliczone sprawy.** Czas liczy się od zamknięcia, nie od rozliczenia: sprawa
@@ -395,7 +396,9 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 ## Usuwanie danych osobowych
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
-a tracą dane kontaktowe, adres zwrotny i wszystkie pliki. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
+a tracą dane kontaktowe, adres zwrotny, wszystkie pliki i powód, który operator wpisał przy kwocie
+potrąconej na pozycji. Wystawiona już nota księgowa zachowuje własną kopię tego powodu: jest
+dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
 moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance` nadrabia to po jego
 ponownym włączeniu. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
 zmieniane; zob. *Usuwanie danych osobowych gościa*.
@@ -470,18 +473,18 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   wyłączone, z podpowiedzią wyjaśniającą dlaczego. Rozliczenie po niej opisuje sekcja *Faktura
   korygująca po fakturze VAT* niżej. Pozycja korekty podaje zwrot i dzień kalendarzowy
   jego rozliczenia w strefie czasowej sklepu (`returns.time_zone`). To, co zatrzymano — efektywna
-  kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą wliczoną w sprzedaż: zostaje na
-  fakturze według stawki VAT pozycji, a pozycja korekty ją podaje, brutto. Rozliczenie mówi o tym,
-  gdy tylko pozycja zwrotu zostanie zatwierdzona poniżej kwoty domyślnej, i że odszkodowanie lub kara
-  umowna wymagają noty księgowej wystawionej poza systemem. Gdy pozycja wróciła w całości przed
+  kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą albo odszkodowaniem, zależnie od
+  tego, jak operator określi je na pozycji (zob. *Opłata albo odszkodowanie potrącone na pozycji
+  zwrotu*). Gdy pozycja wróciła w całości przed
   fakturą po reklamacji na nią, sprawa zwrotu, która ją dopełnia, uwzględnia pieniądze z reklamacji
   w tej samej korekcie, a reklamacja nie dostaje własnej korekty dla tej pozycji; jej sprawa pokazuje
   korektę jako wystawioną z tym dokumentem. Na zamówieniu, które
   zostało zafakturowane, korekta zwrotu uznaje zwrócone towary i zostawia na fakturze VAT dla każdej
   stawki od wartości netto, które kupujący zatrzymał. Zwrócone towary oddają całą swoją część rabatu
   zamówienia, niezależnie od zatwierdzonej kwoty: korekta uznaje towary w wysokości zatwierdzonej
-  kwoty powiększonej o tę część, a tę część w pozycji rabatu, więc to, co zatrzymano, zostaje według
-  stawki VAT towarów, tak jak na fakturze wystawionej po zwrocie.
+  kwoty powiększonej o tę część, a tę część w pozycji rabatu, więc zatrzymana opłata zostaje według
+  stawki VAT towarów, tak jak na fakturze wystawionej po zwrocie; odszkodowanie jest uznawane razem
+  z towarem.
 - **Zwrot pieniędzy z reklamacji jest obniżką ceny** — reklamacja rozliczona zwrotem pieniędzy albo
   środkami na koncie zostawia towary u kupującego, więc na zafakturowanym zamówieniu jej korekta
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
@@ -614,14 +617,14 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   jest wystawiana, niezależnie od *Wystaw fakturę korygującą*. Korekta sprawy jest *niewymagana* i taka
   pozostaje; *Wystaw fakturę korygującą* nie jest oferowane. Zwrot pieniędzy nie czeka na korektę.
   Zamówienie, którego przyjęcia odmówiono w całości, nie jest fakturowane.
-- **Zwrot w całości.** Przesyłka, której przyjęcia odmówiono, nie została doręczona, więc w 0.117.0
-  niczego nie można na niej zatrzymać jako opłaty: każda pozycja jest zwracana w kwocie domyślnej.
-  Oznaczenie sprawy, której pozycja jest zatwierdzona poniżej kwoty domyślnej, i rozliczenie
-  oznaczonej sprawy zwrotem pieniędzy albo kredytem poniżej kwoty domyślnej pozycji są odrzucane z
-  `422 VALIDATION_FAILED`, `details.code` `delivery_refused_withheld` i `returnCaseItemId` pozycji,
-  zanim zostaną przekazane jakiekolwiek pieniądze. Strona sprawy podaje wyjście: zwróć każdą pozycję w
-  pełnej kwocie albo nie oznaczaj odmowy przyjęcia. Mówi to, gdy tylko pozycja przesyłki z odmową
-  zostanie zatwierdzona poniżej kwoty domyślnej.
+- **Tylko odszkodowanie.** Przesyłka, której przyjęcia odmówiono, nie została doręczona, więc nie ma
+  dostawy, od której można pobrać opłatę z VAT. To, co zatrzymano na pozycji takiej przesyłki,
+  jest odszkodowaniem za nieodebranie przesyłki, dokumentowanym notą księgową (zob.
+  *Opłata albo odszkodowanie potrącone na pozycji zwrotu*); rozliczenie oferuje dla niej tylko
+  *Odszkodowanie* i wyjaśnia dlaczego. Rozliczenie oznaczonej sprawy poniżej kwoty domyślnej pozycji
+  jako opłaty albo bez rodzaju jest odrzucane z `422 VALIDATION_FAILED`, `details.code`
+  `delivery_refused_withheld`, `returnCaseItemId` pozycji i `allowedKinds: ["damages"]`, zanim
+  zostaną przekazane jakiekolwiek pieniądze.
 - **Po pierwszej fakturze VAT zamówienia** towar jest na niej, więc odmowa jest korygowana jak każdy
   zwrot, a korekta jest obowiązkowa: towar niedoręczony nie może zostać na fakturze. Rozliczenie
   pokazuje *Wystaw fakturę korygującą* jako zaznaczone i wyłączone, z podpowiedzią wyjaśniającą
@@ -629,6 +632,78 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   przez platformę (zob. *Faktura korygująca po fakturze VAT*). Pozycja korekty
   wskazuje odmowę: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia 2026-12-12): produkt*, gdzie datą
   jest dzień rozliczenia sprawy w `returns.time_zone`.
+
+## Opłata albo odszkodowanie potrącone na pozycji zwrotu {#fee-or-damages}
+
+Gdy operator zatwierdza pozycję zwrotu poniżej domyślnej kwoty zwrotu, potrącona kwota jest albo
+częścią sprzedaży, albo należnością poza nią, a obie dokumentuje się inaczej. Od 0.117.0 (issue
+#2787) operator określa to przy rozliczeniu, dla każdej pozycji:
+
+- **Opłata** — *Opłata wliczona w sprzedaż (z VAT)*: opłata związana ze zwrotem, na przykład za
+  otwarte opakowanie. Zostaje w wartości towaru na fakturze VAT, według stawki VAT pozycji, a pozycja
+  faktury korygującej podaje ją brutto, z powodem wpisanym przez operatora: *…; potrącono 5,00 PLN
+  brutto: Otwarte opakowanie): produkt*. Żaden inny dokument nie jest wystawiany.
+- **Odszkodowanie** — *Odszkodowanie / kara umowna (nota księgowa, bez VAT)*: naprawienie szkody, na
+  przykład uszkodzonego towaru albo przesyłki, której kupujący nie odebrał. Jest poza VAT, więc
+  faktura korygująca uznaje zwrócony towar w całości, a kwotę dokumentuje **nota księgowa**
+  wystawiona przez moduł `invoices`, rozliczona potrąceniem ze zwrotem. Nota wskazuje sprawę,
+  zamówienie oraz — jeśli istnieją — fakturę VAT i fakturę korygującą. Jest drukowana po polsku,
+  jak faktury: jej pozycja brzmi *Odszkodowanie (powód) — zwrot RMA-…: produkt*, a przy odmowie
+  przyjęcia przesyłki *Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: produkt*, bez powodu
+  wpisanego przez operatora.
+
+Czego wymagają ekran i API:
+
+- **Powód na każdej obniżonej pozycji.** Pole *Powód* jest wymagane, do 200 znaków,
+  niezależnie od rodzaju, a jego etykieta mówi, który dokument go drukuje: pozycja faktury
+  korygującej przy opłacie, nota księgowa przy odszkodowaniu; przy odmowie przyjęcia przesyłki
+  zostaje tylko w sprawie; bez niego rozliczenie jest odrzucane z `422 VALIDATION_FAILED`,
+  `details.code` `deduction_reason_required` i `returnCaseItemId` pozycji. Rozliczenie wysyła na
+  pozycji `deductionKind` (`fee` albo `damages`) i `deductionReason`. Brak rodzaju oznacza opłatę,
+  jak przed 0.117.0. Gdy dopuszczalne są oba rodzaje, ekran nie zaznacza z góry żadnego, a każda
+  opcja mówi w jednym wierszu, co robi: opłata zmniejsza korektę, odszkodowanie uznaje towar w
+  całości i wystawia notę księgową. Jedyny rodzaj przy odmowie przyjęcia przesyłki,
+  *Odszkodowanie*, jest zaznaczony z góry.
+- **Tylko tam, gdzie coś potrącono.** Rodzaj na pozycji zwracanej w kwocie domyślnej albo na
+  pozycji reklamacji jest odrzucany z `details.code` `deduction_not_applicable`. Dane do rozliczenia
+  (`GET /api/v1/admin/returns/:id/settlement`) podają w `allowedDeductionKinds` rodzaje dopuszczalne
+  dla pozycji zwrotu, `["damages"]` przy odmowie przyjęcia przesyłki.
+- **Odszkodowanie wymaga noty księgowej.** Gdy moduł `invoices` jest włączony, nota jest sprawdzana
+  przed jakimkolwiek ruchem pieniędzy, razem z korektą: nota, której nie da się wystawić — na przykład
+  z powodu braku danych firmy sprzedawcy — blokuje rozliczenie. Nota jest wystawiana po zwrocie
+  pieniędzy i po korekcie. Jeśli wtedy się nie uda, rozliczenie pozostaje, a sprawa pokazuje notę
+  jako nieudaną. Gdy moduł `invoices` jest wyłączony, rozliczenie ostrzega, przechodzi mimo to i
+  zapisuje notę jako *Nie wystawiono: faktury były wyłączone*.
+- **Wystawienie później.** Na sprawie, której nota się nie udała albo czekała na moduł `invoices`,
+  operator z `returns:write` wybiera na stronie sprawy *Wystaw notę księgową*
+  (`POST /api/v1/admin/returns/:id/debit-note`). Odpowiedź podaje identyfikator i numer noty. Dopóki
+  moduł `invoices` jest wyłączony, odpowiada `503`; na sprawie, której nota jest wystawiona albo która
+  nie zatrzymała odszkodowania, `409 INVALID_TRANSITION` z `details.code` `debit_note_not_pending`.
+  Nota nigdy nie jest wystawiana dwa razy dla jednej sprawy.
+- **Na sprawie.** Każda rozliczona pozycja, która zatrzymała kwotę, pokazuje ją z rodzajem i
+  powodem, a sprawa pokazuje swoją notę księgową z numerem; posiadacze `invoices:read` pobierają ją
+  stamtąd. Odczyt administracyjny zawiera `items[].deduction` i `debitNote`; odczyt sprawy w
+  storefroncie nie zawiera żadnego z nich.
+
+Odszkodowanie nie jest zapłatą na poczet dokumentów VAT zamówienia: kupujący je zapłacił i nie
+dostał go z powrotem, ale faktura korygująca uznaje towar w całości, a odszkodowanie rozlicza nota
+księgowa. Faktura wykazuje więc jako zapłacone to, co kupujący zapłacił, pomniejszone o zwroty i o
+odszkodowania (zob. *Faktury*).
+
+Pozycja rozliczona przed 0.117.0 nie ma zapisanego rodzaju ani powodu; jest odczytywana jako opłata,
+a jej korekta nazywa opłatę tak jak wtedy. Sprawa rozliczona przed 0.117.0 nie dostaje noty
+księgowej.
+
+### Regulamin
+
+Nota księgowa dokumentuje odszkodowanie albo karę umowną, które kupujący jest winien na podstawie
+regulaminu sklepu; platforma nie tworzy tego roszczenia. Zanim potrącisz odszkodowanie — zwłaszcza
+przy odmowie przyjęcia przesyłki — sprawdź, czy regulamin je przewiduje, i opisz w nim potrącenie
+jako odszkodowanie albo karę umowną za nieodebranie przesyłki, nigdy jako opłatę manipulacyjną,
+koszt ponownego przyjęcia na magazyn ani usługę transportową, bo te byłyby dostawą z VAT.
+Przykładowe postanowienie (nie jest poradą prawną; daj je do sprawdzenia dla swojego sklepu):
+
+> W przypadku nieuzasadnionej odmowy przyjęcia przesyłki przez Kupującego, Sprzedawca jest uprawniony do obciążenia Kupującego karą umowną / zryczałtowanym odszkodowaniem w wysokości `[kwota]` tytułem naprawienia szkody wynikłej z niewykonania obowiązku odbioru towaru. Kwota ta podlega potrąceniu z kwoty podlegającej zwrotowi i jest dokumentowana notą księgową.
 
 ## Faktura korygująca po fakturze VAT {#corrective-invoice-after-invoice}
 
@@ -842,10 +917,12 @@ Sprawa zwrotu to rekord organizacji, a dziennik audytu całej platformy czyta ka
 `audit_log:read`, bez względu na to, które organizacje widzi. Dlatego wpisy sprawy nazywają i
 liczą, a nie zawierają żadnej kwoty ani wolnego tekstu: `return.settled` zapisuje sposób
 rozliczenia, walutę, stan rozliczenia i wynik korekty, a pozycje i opłaty, których dotyczy, przez
-identyfikator albo rodzaj; `return.status_changed` zapisuje status i to, czy podano powód;
+identyfikator albo rodzaj, rodzaj potrącenia każdej obniżonej pozycji oraz wynik i identyfikator
+noty księgowej; `return.status_changed` zapisuje status i to, czy podano powód;
 `return_case.corrective_invoice.record` zapisuje wynik, do którego przeszła oczekująca, nieudana albo
 pozostawiona przez 0.115.0 jako `not_due` korekta reklamacji, zwrot pieniędzy i korektę przez identyfikator oraz to, czy wystawiła ją faktura
-zamówienia, czy operator. Kwoty
+zamówienia, czy operator; `return_case.debit_note.record` zapisuje notę księgową wystawioną ze
+sprawy: wynik przed zmianą i identyfikator noty. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
 ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Oznaczenie odmowy przyjęcia przesyłki albo
 jego usunięcie (`return_case.delivery_refused.set`) zapisuje oznaczenie przed zmianą i po niej; żądanie,
@@ -898,6 +975,9 @@ importy wnętrza innych modułów:
 - `CorrectiveInvoicePort` (invoices) — utworzenie faktury `correction` albo odpowiedź, że korekta nie
   jest potrzebna, bo zamówienie nie ma faktury. Odstąpienie konsumenta zamykające zamówienie
   podaje też zwracaną dostawę i dopłatę (`charges`).
+- `DebitNotePort` (invoices) — sprawdzenie i wystawienie noty księgowej odszkodowania sprawy;
+  opcjonalny: bez modułu `invoices` nota czeka (zob. *Opłata albo odszkodowanie potrącone na
+  pozycji zwrotu*).
 - `CreditTopupPort` (credit_limits) — zasilenie limitu kredytowego organizacji.
 - `ShipmentService` (shipments) — opcjonalna przesyłka z towarem na wymianę.
 - `TransactionalEmailSender` (transactional_emails) — wszystkie wiadomości tego modułu.
@@ -987,6 +1067,13 @@ skrót tokenu sesji. Jej wycofanie jest odrzucane, dopóki istnieje sprawa gośc
 Migracja `20261221T093810_returns_case_delivery_refused.ts` dodaje `return_cases.delivery_refused`,
 `false` dla każdej istniejącej sprawy (zob. *Odmowa przyjęcia przesyłki*). Jej wycofanie usuwa kolumnę
 i oznaczenia.
+
+Migracja `20261221T133825_returns_deduction_kind_and_debit_note.ts` dodaje
+`return_case_items.deduction_kind` (`fee` albo `damages`), `deduction_amount` i `deduction_reason`
+oraz `return_cases.debit_note_outcome`, `debit_note_id` i `debit_note_number`, wszystkie `null` dla
+każdego istniejącego wiersza (zob. *Opłata albo odszkodowanie potrącone na pozycji zwrotu*). Jej
+wycofanie usuwa sześć kolumn wraz z zapisanymi rodzajami, powodami i wynikami; noty księgowe
+zostają w module `invoices`.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

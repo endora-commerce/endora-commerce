@@ -4,6 +4,7 @@ import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platfor
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
+import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 
 /**
  * Erasing a customer's personal data from their return cases
@@ -12,7 +13,9 @@ import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.
  * Feature 180 is what makes `returns` hold personal data — the contact data, the
  * ship-back address and the files of a case — so it is what makes it take part in the
  * customer anonymisation: on every case **filed by** the account the contact and the
- * address are nulled and `personal_data_erased_at` stamped, and every file of those cases
+ * address are nulled, the operator's reason for an amount withheld on a line cleared (issue
+ * #2787, ruling Q-7 — an issued debit note keeps its own snapshot), and
+ * `personal_data_erased_at` stamped, and every file of those cases
  * and every pending upload of the account goes, bytes first, then the row. Lines,
  * purchase data and comments stay, so the case remains workable. One audited Command per
  * account run, names and counts only. The event erases at once; the maintenance sweep
@@ -190,12 +193,13 @@ export function eraseReturnPersonalDataCommand(
           { id: { $in: caseIds } },
           { contact: null, returnAddress: null, personalDataErasedAt: at },
         );
+        await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
       }
       if (fileIds.length > 0) await em.nativeDelete(ReturnCaseAttachment, { id: { $in: fileIds } });
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress'] },
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason'] },
       };
     },
   };

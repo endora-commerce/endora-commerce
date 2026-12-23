@@ -53,4 +53,15 @@ export interface SanctionedContractBreak {
 }
 
 /** Keyed by contract-surface entry id, e.g. `port:organizationWritePort#create`. */
-export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContractBreak>> = {};
+export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContractBreak>> = {
+  'port:defaultPreferencePort#upsert': {
+    base: 'v0.116.0',
+    finding: 'contract-changed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-117-0-preference-upsert',
+    why:
+      '0.116.0 shipped the third parameter `@deprecated` and ignored (issue #2536), but on the parameter: a marker ' +
+      'on the method would have told every caller to leave `upsert` itself, so the surface reads the method as not ' +
+      'deprecated. A parameter that does nothing would otherwise stay on the port for good.',
+  },
+};

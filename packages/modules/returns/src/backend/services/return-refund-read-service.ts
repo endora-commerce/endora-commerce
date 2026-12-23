@@ -76,13 +76,27 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       beforeInvoice ??= await this.awaitingFirstInvoice(orderId);
       return beforeInvoice;
     };
+    // Issue #2787 (PR 3, Q-2) — the damages each refund withheld: money the
+    // buyer paid that no refund returns and no VAT document accounts for (a
+    // debit note documents it), so an invoice reconciling what was paid
+    // subtracts it. Read only for returns, whose lines carry a kind.
+    const returns = cases.filter((c) => c.kind === 'return').map((c) => c.id);
+    const damagesByCase = new Map<string, string>();
+    if (returns.length > 0) {
+      for (const item of await em.find(ReturnCaseItem, { returnCaseId: { $in: returns } })) {
+        if (item.deductionKind !== 'damages' || item.deductionAmount == null) continue;
+        damagesByCase.set(item.returnCaseId, moneySum([damagesByCase.get(item.returnCaseId) ?? '0', item.deductionAmount]));
+      }
+    }
     const out: OrderReturnRefund[] = [];
     for (const refund of refunds) {
+      const damages = damagesByCase.get(refund.returnCaseId);
       out.push({
         resolutionType: refund.resolutionType,
         amount: refund.amount,
         settlementState: refund.settlementState,
         ...((await waits(refund)) ? { awaitingCorrection: true } : {}),
+        ...(damages && compareDecimals(damages, 0) > 0 ? { damages } : {}),
       });
     }
     return out;
@@ -130,7 +144,10 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       // #854), from what the case line recorded.
       const settled = settledReturnLine(item);
       line.discounts.push(settled.discount);
-      line.retained.push(settled.retained);
+      // Issue #2787 (PR 3) — only a fee stays in the goods' value; damages
+      // are outside VAT, documented on a debit note. A line settled before
+      // 0.117.0 has no kind: a fee.
+      if (item.deductionKind !== 'damages') line.retained.push(settled.retained);
       byLine.set(key, line);
     }
     return [...byLine.values()]

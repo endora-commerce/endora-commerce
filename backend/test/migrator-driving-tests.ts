@@ -79,6 +79,13 @@ export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
       'replayed directly rather than through migrator.down().',
   },
   {
+    path: 'test/integration/product_reviews/migration.test.ts',
+    reason:
+      'Feature 215 T008: runs the product_reviews init migration down — asserting the four ' +
+      'tables are gone — and up again in place. Nothing references them, so the class is ' +
+      'replayed directly rather than through migrator.down().',
+  },
+  {
     path: 'test/integration/_lifecycle/overlay-tables.integration.test.ts',
     reason:
       'Feature 190 T090: reverts example\'s overlay_notes_fixture migration on the deployment\'s ' +

@@ -302,6 +302,44 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
     await expectAbsent(k('mlotek-1'), c1, 'en-US');
   });
 
+  // -- Issue #2686: a case variant of a key (parity with spec 214's category resolve) ----------
+
+  // Keys are stored in their canonical lower-case form (`productSlugSchema`, `normaliseUrlKey`), so
+  // a key that differs from one only in letter case names that key's product and can collide with
+  // no other. It is never served: it answers what its canonical spelling answers, as a redirect.
+  it('redirects a case variant of a current key permanently to the effective key at (C, L)', async () => {
+    const p = await insertProduct(k('spanner'));
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('klucz-nasadowy')) });
+
+    // The effective key itself, in another case.
+    await expectRedirect(k('spanner').toUpperCase(), c1, 'en-US', k('spanner'));
+    await expectRedirect(k('Klucz-Nasadowy'), c1, 'pl-PL', k('klucz-nasadowy'));
+    await expectRedirect(k('Klucz-Nasadowy'), c2, 'pl-PL', k('klucz-nasadowy'));
+    // The exact spelling is unchanged.
+    await expectServed(k('klucz-nasadowy'), c1, 'pl-PL', p);
+  });
+
+  it('a case variant answers what its canonical spelling answers: a former key 308, another language 307', async () => {
+    const p = await insertProduct(k('chisel'));
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('dluto-1')) });
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('dluto-2')) });
+
+    // A former key, in another case: straight to the current key, permanently.
+    await expectRedirect(k('DLUTO-1'), c1, 'pl-PL', k('dluto-2'));
+    // A key of another channel language, in another case: the temporary redirect it has anyway.
+    await expectCrossLanguageRedirect(k('Dluto-2'), c1, 'en-US', k('chisel'));
+  });
+
+  it('a case variant of no key, or of an unavailable product, answers the absent body', async () => {
+    await expectAbsent(k('Nobody-Holds-This-Either'), c1, 'en-US');
+
+    const p = await insertProduct(k('file'));
+    await putKeys(p, { channelKeys: inBoth('pl-PL', k('pilnik')) });
+    await setChannelStatus(h.em(), p, [c2.id], 'inactive');
+    await expectAbsent(k('Pilnik'), c2, 'pl-PL');
+    await expectRedirect(k('Pilnik'), c1, 'pl-PL', k('pilnik'));
+  });
+
   it('answers the absent body, never a redirect, for a product unavailable at (C, L)', async () => {
     const p = await insertProduct(k('level'));
     await putKeys(p, { channelKeys: inBoth('pl-PL', k('poziomica-1')) });

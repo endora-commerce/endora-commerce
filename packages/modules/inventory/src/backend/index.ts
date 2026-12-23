@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DictionaryValidator,
   CatalogProductAvailabilityPort,
   DictionaryReferenceRegistryPort,
@@ -19,6 +19,7 @@ import type {
   InventoryProductThresholdWritePort,
   InventoryStockImportPort,
   InventoryStockReadPort,
+  OrderExternalReferencePort,
   PromptActionToolRegistryPort,
 } from '@endora-commerce/contracts';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
@@ -63,6 +64,8 @@ import { StockAllocation } from './entities/stock-allocation.entity.js';
 import { StockLevel } from './entities/stock-level.entity.js';
 import { WarehouseChannelAssignment } from './entities/warehouse-channel-assignment.entity.js';
 import { Warehouse } from './entities/warehouse.entity.js';
+import { StockSync } from './entities/stock-sync.entity.js';
+import { StockSyncItem } from './entities/stock-sync-item.entity.js';
 
 /**
  * `inventory` — three capabilities the test harness never had (feature 072,
@@ -157,6 +160,15 @@ export interface InventoryCradle {
    * way.
    */
   readonly inventoryAvailabilityPort: InventoryAvailabilityPort;
+  /**
+   * Owned by `api_keys`: the gate on `/api/v1/external/inventory/stock-syncs`
+   * (`specs/219-erp-stock-sync/`). Declared `refuses-without` in the manifest,
+   * so it is resolved per request and never probed: with `api_keys` off the
+   * resolution throws and the route answers 503 `MODULE_DISABLED` (FR-024).
+   */
+  readonly requireApiKey: (
+    scope: string,
+  ) => (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -234,6 +246,17 @@ export function registerModule(ctx: ModuleContext): void {
           // Composed from the two halves, without a `catch` — the root closure
           // this replaces had one, which would have read a disabled-module
           // throw as "every warehouse is allowed" (T138).
+          // `specs/219-erp-stock-sync/` FR-016 — `orders` is a declared dependency.
+          orderReferences: lazyPort<OrderExternalReferencePort>(ctx, 'orderExternalReferencePort'),
+          // FR-020, FR-024 — `api_keys`' gate, resolved per request: the
+          // manifest declares it `refuses-without`, so with `api_keys` off the
+          // resolution throws and the stock synchronisation answers 503. Not
+          // probed, unlike `catalog`'s `degrades-without` gate: a full stock
+          // push refused with 401 would read to an ERP as a revoked key.
+          requireApiKey:
+            (scope: string) =>
+            async (request: FastifyRequest, reply: FastifyReply): Promise<void> =>
+              ctx.cradle<InventoryCradle>().requireApiKey(scope)(request, reply),
           resolveOrganizationWarehouseAllowList: async (req: FastifyRequest) => {
             const cradle = ctx.cradle<InventoryCradle>();
             const organizationId = cradle.customerOrganizationIdResolver(req);
@@ -576,6 +599,8 @@ export const entities = [
   StockLevel,
   WarehouseChannelAssignment,
   Warehouse,
+  StockSync,
+  StockSyncItem,
 ];
 
 /**

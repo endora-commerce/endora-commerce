@@ -86,6 +86,25 @@ export const productReviewSummariesResponseSchema = z.object({
 
 Cache tags: `product_reviews:summaries`, `product_reviews:all`.
 
+### HTTP caching of the two public reads *(PR B3a)*
+
+Both answers depend on the resolved channel (the `X-Sales-Channel` header or the host), the content
+language (`Accept-Language`) and the reader's audience (signed in or not, and the organisation): a
+product another audience may not see is absent, and the counts are those of the products this audience
+sees. So nothing is shared across them:
+
+- an **anonymous** reader's answer is `Cache-Control: public, max-age=60` with
+  `Vary: X-Sales-Channel, Host, Accept-Language, Cookie, Authorization`, added to the `Origin` CORS writes — one answer per channel and language, the
+  anonymous audience being one audience;
+- an **identified** reader's answer (a customer session, or a bound API key) is
+  `Cache-Control: private, no-store`, as the catalogue's audience-dependent answers are
+  (`markPersonalisedPricing`, `@endora-commerce/platform/http`), so it never enters a shared cache;
+- a refusal carries neither.
+
+The backend sends no tag header: the cache tags above are the storefront's, set on its own fetches
+(`PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS`) and dropped through the storefront's revalidation endpoint
+(research R-19).
+
 ## 2. Customer reads and writes (signed-in customer session; `no-store`)
 
 All refuse an anonymous request with `401`. The customer and organisation come from
@@ -93,17 +112,35 @@ All refuse an anonymous request with `401`. The customer and organisation come f
 `customerAccountReadPort.findById` when the actor's is empty (the forms precedent,
 `specs/170-forms-module/tasks.md` T001(c)).
 
+A session an administrator opened on the customer's behalf (`request.actor.impersonatorAdminUserId`)
+may read. `POST`, `PATCH` and `DELETE` of a review answer it `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`
+before anything is validated or written, and nothing is written or counted (FR-010a, ruling of
+2026-12-22).
+
+**A bound on write attempts** *(PR B3a)*. `POST /api/v1/product-reviews`, `PATCH` and `DELETE
+/api/v1/me/product-reviews/:id` share one bucket per customer account: **60 requests per hour**,
+refused or not, counted after the session check and before validation, answered
+`429 RATE_LIMITED` with `Retry-After` past it. It is the platform's own limiter (`@fastify/rate-limit`,
+registered by the host; `config.rateLimit` on the route, the `quote_requests` draft-edit precedent),
+kept in each process's memory. It is separate from FR-016's `PRODUCT_REVIEW_RATE_LIMITED` cap (30
+accepted writes per 24 hours, counted in the write's own transaction), which stays as it is: a
+refused write rolls its transaction back, so only a bound outside it can count a refusal.
+
 ### `GET /api/v1/product-reviews/products/:productId/eligibility`
 
 ```ts
 export const productReviewEligibilitySchema = z.object({
   canReview: z.boolean(),
-  reason: z.enum(['ok', 'already_reviewed', 'purchase_required', 'not_offered']),
+  // 'on_behalf': opened by an administrator on the customer's behalf (FR-010a); answered before the
+  // existing review and the purchase are looked at
+  reason: z.enum(['ok', 'already_reviewed', 'purchase_required', 'not_offered', 'on_behalf']),
   existingReviewId: z.string().uuid().nullable(),
   wouldBeVerified: z.boolean().nullable(), // the R-5 evaluation with cut-off = now — computed only
                                   // on a verified_buyers channel; null elsewhere (review S13,
                                   // SC-005's budget)
-  defaultDisplayName: z.string(),
+  defaultDisplayName: z.string().nullable(), // "First L."; null for an account without a name (PR B3a):
+                                  // the review is then stored without one and shown as "Anonymous
+                                  // customer" in the reader's language
   canReport: z.boolean(),   // a signed-in shopper may report reviews on this page (US5)
 }).strict();
 ```
@@ -208,7 +245,7 @@ e-mail link and the account consent list are the register's own routes.
 ## 3. Error codes (declared in `packages/contracts/src/errors.ts`, the manifest `errorCodes`, and `errors.<CODE>` in both bundles, each in the PR adding its first raise site)
 
 `PRODUCT_REVIEW_NOT_FOUND`, `PRODUCT_REVIEW_ALREADY_EXISTS`, `PRODUCT_REVIEW_PURCHASE_REQUIRED`,
-`PRODUCT_REVIEW_RATE_LIMITED`, `PRODUCT_REVIEWS_NOT_OFFERED`, `PRODUCT_REVIEW_OWN_REVIEW`,
+`PRODUCT_REVIEW_RATE_LIMITED`, `PRODUCT_REVIEWS_NOT_OFFERED`, `PRODUCT_REVIEW_ON_BEHALF_REFUSED`, `PRODUCT_REVIEW_OWN_REVIEW`,
 `PRODUCT_REVIEW_INVALID_TRANSITION`, `PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`,
 `PRODUCT_REVIEW_REQUESTS_NOT_OFFERED`, `PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY` (admin import,
 contracts/import-csv.md). `ORDER_NOT_FOUND` is `orders`' and `COMMUNICATION_CONSENT_TEXT_CHANGED` /

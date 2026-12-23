@@ -24,6 +24,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle, EmptyState } from '@e
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { cn } from '@endora-commerce/admin-kit/lib';
 import { productInventoryHref, stockDisplayBandLabels, stockDisplayBandTone } from '../lib/labels.js';
+import { LastStockSync } from '../components/LastStockSync.js';
 interface RosterResponse {
   items: StockLevelRow[];
   page: number;
@@ -208,6 +209,8 @@ export function InventoryPage(): ReactNode {
                 </CardContent>
               </Card>
             ) : null}
+            {/* `specs/219-erp-stock-sync/` FR-023 — absent until an ERP has completed one. */}
+            <LastStockSync />
           </>
         }
         toolbar={

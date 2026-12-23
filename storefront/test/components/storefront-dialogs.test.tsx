@@ -67,7 +67,7 @@ const renders = {
         memberName="Piotr Kowalski"
         memberEmail="piotr@acme.example"
         locale="en-US"
-        triggerClassName="btn btn--outline btn--sm min-h-11 border-bad text-bad"
+        triggerClassName="btn btn--outline btn--sm min-h-touch border-bad text-bad"
         removeAction={noop}
       />,
     ),
@@ -77,7 +77,7 @@ const renders = {
         invitationId="inv-7"
         email="anna@acme.example"
         locale="en-US"
-        triggerClassName="btn btn--outline btn--sm min-h-11 border-bad text-bad"
+        triggerClassName="btn btn--outline btn--sm min-h-touch border-bad text-bad"
         revokeAction={noop}
       />,
     ),
@@ -220,7 +220,7 @@ describe('RemoveMemberButton — whom the confirmation is about (issue #1178)', 
   it('keeps the row’s destructive button as its trigger', () => {
     const html = renders.removeMember();
     expect(html).toMatch(
-      /<button type="button"[^>]*aria-haspopup="dialog"[^>]*class="btn btn--outline btn--sm min-h-11 border-bad text-bad"[^>]*>Remove<\/button>/,
+      /<button type="button"[^>]*aria-haspopup="dialog"[^>]*class="btn btn--outline btn--sm min-h-touch border-bad text-bad"[^>]*>Remove<\/button>/,
     );
   });
 
@@ -252,7 +252,7 @@ describe('RevokeInvitationButton — which invitation the confirmation is about 
 
   it('keeps the row’s destructive button as its trigger', () => {
     expect(renders.revokeInvitation()).toMatch(
-      /<button type="button"[^>]*aria-haspopup="dialog"[^>]*class="btn btn--outline btn--sm min-h-11 border-bad text-bad"[^>]*>Revoke<\/button>/,
+      /<button type="button"[^>]*aria-haspopup="dialog"[^>]*class="btn btn--outline btn--sm min-h-touch border-bad text-bad"[^>]*>Revoke<\/button>/,
     );
   });
 

@@ -241,7 +241,9 @@ stored `order` verification when something happens to the verifying order:
   the subscriber reads the order (`orderReadPort.findById`, `listItems`) and re-runs R-5 for the
   **unverified storefront** reviews of that order's organisation (stored `organization_id`) whose
   product is one of the order's products and whose `authored_at` is not before the order was placed —
-  a bounded, indexed set (`product_reviews_public_idx` plus the organisation). R-5 itself decides:
+  a bounded, indexed set (`product_reviews_public_idx` plus the organisation). The stored
+  organisation only *selects candidates*; R-5 is asked in the author's current context (below), and
+  a candidate the selection misses — an author who moved — is reached by the daily run. R-5 itself decides:
   if the order is now `paid` or `deferred`, the badge is granted;
 - **`order.payment_status_changed.v1` is new and additive** *(review S3)*: an operator's or a
   settlement's payment-status move announced nothing in `orders` — `OrderService.transitionPaymentStatus`
@@ -269,15 +271,22 @@ stored `order` verification when something happens to the verifying order:
   cancelled, while an event was missed — ruling S2) — the net under missed events (module off at the
   time, a publisher off, a lost in-process event). SC-011 states these windows as the bound for a
   missed event; the event path is the bound otherwise.
-- **Which context re-verification uses** *(review S14)*: the review's **stored** attribution — the
-  author account and the organisation it was written under — passed to
-  `listPurchasesOfProductForCustomer`, which applies **today's** visibility rule. So an author who
-  moved to another organisation is judged against the orders of the organisation they wrote under
-  that the rule still lets them read (their own placed orders stay readable to them), and an author
-  who lost `orders.view_organization` keeps only their own orders. Rejected: the author's *current*
-  organisation — a review written about a purchase in organisation A would be re-judged against
-  organisation B's orders, which says nothing about the review; and freezing the role at writing —
-  the badge would keep relying on access the organisation has since withdrawn.
+- **Which context re-verification uses** — *coordinator ruling of 2026-12-22, superseding review
+  S14.* Review S14 had re-verification pass the review's **stored** attribution (the author account
+  and the organisation it was written under) to `listPurchasesOfProductForCustomer`. That cannot
+  hold: `orders` pins the read to one Organization under any scope that is not the customer's own
+  (PR B1), so a stored organisation the author no longer belongs to answers nothing useful, and a
+  background run has no customer scope of its own. **Ruling:** re-verification and the daily run
+  resolve the author's **current** customer `TenantContext` — the account and the organisation it
+  belongs to now — and call the port inside it, with **today's** visibility rule. An account or a
+  membership that no longer resolves does not confirm the purchase. Consequences, accepted: a buyer
+  who moves from organisation A to B can lose the *Verified purchase* marker on a review written
+  under A, while the review stays, still attributed to A; an author who lost
+  `orders.view_organization` keeps only their own orders; a roll-up author keeps a subsidiary's
+  order while their role reaches it. The superseded rejection of "the author's current
+  organisation" (a review about a purchase in A re-judged against B's orders) is the accepted
+  consequence above. Freezing the role at writing stays rejected: the badge would keep relying on
+  access the organisation has since withdrawn.
 
 Imported verifications (`source`) are an attestation of the previous shop and are never re-evaluated.
 An anonymised review's `verified_order_id` is cleared (R-15) and its marker frozen.

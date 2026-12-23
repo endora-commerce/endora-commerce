@@ -56,7 +56,9 @@ export async function generateMetadata(): Promise<Metadata> {
   );
   return {
     title: head.title,
-    description: head.description,
+    // Absent rather than `undefined`: a key present with `undefined` replaces the layout's
+    // default description with nothing (#2836 review).
+    ...(head.description !== undefined ? { description: head.description } : {}),
     keywords: cmsPage.meta.keywords ?? undefined,
     alternates: { ...alternates, canonical: alternates.canonical },
     openGraph: head.openGraph,
@@ -176,7 +178,7 @@ export default async function HomePage({
                 makers: n(DEMO_MANUFACTURERS),
               })}
             </span>
-            <h1 className="text-[56px] leading-[1.04] tracking-[-0.03em] max-[720px]:text-[38px] [&_em]:not-italic [&_em]:text-accent">
+            <h1 className="text-[56px] leading-[1.04] tracking-[-0.03em] max-[720px]:text-[38px] [&_em]:not-italic [&_em]:text-accent-text">
               {t('chrome.home.hero.titleLine1')}
               <br />
               {titleBefore}
@@ -215,7 +217,7 @@ export default async function HomePage({
               ))}
             </div>
           </div>
-          <div className="relative overflow-hidden rounded-xl bg-[var(--ink-900)] p-[24px] text-[#f4f4f5]">
+          <div className="relative overflow-hidden rounded-xl bg-[#18181b] p-[24px] text-[#f4f4f5] dark:border dark:border-line">
             <div className="mb-[18px] flex items-baseline justify-between font-mono text-[12px] text-[#a1a1aa]">
               <span className="font-medium text-white">
                 {format(t('chrome.home.demo.sku'), { sku: DEMO_SKU, brand: DEMO_BRAND })}
@@ -309,7 +311,7 @@ export default async function HomePage({
       <section className="mx-auto max-w-[1360px] px-[24px] section pt-0">
         <div className="grid grid-cols-4 gap-[16px] max-[920px]:grid-cols-2 max-[600px]:grid-cols-1">
           <div className="flex gap-[14px] rounded-lg border border-line bg-surface-alt p-[20px]">
-            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent">
+            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent-text">
               <TruckIcon size={20} />
             </div>
             <div>
@@ -318,7 +320,7 @@ export default async function HomePage({
             </div>
           </div>
           <div className="flex gap-[14px] rounded-lg border border-line bg-surface-alt p-[20px]">
-            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent">
+            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent-text">
               <WalletIcon size={20} />
             </div>
             <div>
@@ -327,7 +329,7 @@ export default async function HomePage({
             </div>
           </div>
           <div className="flex gap-[14px] rounded-lg border border-line bg-surface-alt p-[20px]">
-            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent">
+            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent-text">
               <DocIcon size={20} />
             </div>
             <div>
@@ -336,7 +338,7 @@ export default async function HomePage({
             </div>
           </div>
           <div className="flex gap-[14px] rounded-lg border border-line bg-surface-alt p-[20px]">
-            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent">
+            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent-text">
               <SettingsIcon size={20} />
             </div>
             <div>
