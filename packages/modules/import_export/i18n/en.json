@@ -206,7 +206,7 @@
   "seoMeta.checkFile": "Check CSV",
   "seoMeta.checking": "Checking…",
   "seoMeta.checked": "Checked, nothing saved yet. Overrides to change: {count}. Rows refused: {refused}.",
-  "seoMeta.review.title": "Review and apply",
+  "seoMeta.review.title": "Review and apply: {file}",
   "seoMeta.review.scope": "Nothing has changed yet. Apply writes the overrides below; refused rows and cells are left out.",
   "seoMeta.counts": "Overrides by outcome",
   "seoMeta.count.created": "To create",

@@ -435,6 +435,49 @@ describe('RecentImports — undo (FR-031)', () => {
     );
   });
 
+  it('treats a 404 like a 409: closes the dialog, says the sentence in the section, reloads, returns focus (code review, round 3)', async () => {
+    const sentence = 'This import no longer exists.';
+    state.revert = () => Promise.reject(apiError(404, 'NOT_FOUND', sentence));
+    renderSection();
+    fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const statusLine = screen.getByTestId('seo-recent-imports-status');
+    await waitFor(() => expect(statusLine.textContent).toContain(sentence));
+    expect(statusLine.getAttribute('data-tone')).toBe('warning');
+    await waitFor(() =>
+      expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: tr('recentImports.title') })),
+    );
+  });
+
+  it('keeps the undo result when the list cannot be read again afterwards, and says the reload failed', async () => {
+    const result: SeoMetaImportRevertResult = {
+      reverted: 1180,
+      conflictCount: 1,
+      conflicts: [
+        { entityType: 'category', entityId: CATEGORY, language: 'pl-PL', reason: 'missing' },
+      ],
+      undoStatus: 'partially_reverted',
+    };
+    state.revert = () => Promise.resolve({ data: result });
+    renderSection();
+    fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
+    state.list = () => Promise.reject(new Error('down'));
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
+    expect(await screen.findByText(tr('recentImports.error.load'))).toBeTruthy();
+    expect(
+      screen.getByText(tr('recentImports.result.partiallyReverted', { count: 1180, conflicts: 1 })),
+    ).toBeTruthy();
+    expect(screen.getByRole('list', { name: tr('recentImports.conflicts.label') })).toBeTruthy();
+  });
+
   it('words a failure the server did not explain in the module’s own sentence', async () => {
     state.revert = () => Promise.reject(new Error('network'));
     renderSection();

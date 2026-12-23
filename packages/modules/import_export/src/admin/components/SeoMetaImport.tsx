@@ -214,7 +214,13 @@ export function SeoMetaImport(): ReactNode {
       ) : null}
 
       {pending !== null ? (
-        <EditorSection as="h3" title={t('seoMeta.review.title')} className="border-t pt-3">
+        // The heading names the file the report belongs to: a file picked while a check runs is
+        // ignored, so the operator must be able to see which one Apply will post (code review, round 3).
+        <EditorSection
+          as="h3"
+          title={t('seoMeta.review.title', { file: pending.file.name })}
+          className="border-t pt-3"
+        >
           <p className="text-sm text-muted-foreground">{t('seoMeta.review.scope')}</p>
           <Report report={pending.report} dryRun />
           {requestError?.step === 'apply' ? (

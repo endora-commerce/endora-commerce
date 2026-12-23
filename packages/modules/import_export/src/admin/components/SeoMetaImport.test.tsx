@@ -367,6 +367,69 @@ describe('the SEO metadata sheet import (T092)', () => {
     ).toBeTruthy();
   });
 
+  it('names the checked file in the review heading (code review, round 3)', async () => {
+    renderImport();
+    await check();
+    expect(
+      await screen.findByRole('heading', { name: tr('seoMeta.review.title', { file: 'seo-meta.csv' }) }),
+    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /seo-meta\.csv/ })).toBeTruthy();
+  });
+
+  it('names the file the report belongs to when another is dropped while the check runs', async () => {
+    let release: (value: unknown) => void = () => undefined;
+    postSpy.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    renderImport();
+    await check();
+    // A second file while the first is checked is ignored: the report and its heading stay the first's.
+    await userEvent.upload(
+      screen.getByLabelText(tr('seoMeta.checking')) as HTMLInputElement,
+      new File(['entity_type,language\n'], 'other.csv', { type: 'text/csv' }),
+    );
+    release({ data: report() });
+    expect(
+      await screen.findByRole('heading', { name: tr('seoMeta.review.title', { file: 'seo-meta.csv' }) }),
+    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /seo-meta\.csv/ })).toBeTruthy();
+    expect(screen.queryByText(/other\.csv/)).toBeNull();
+  });
+
+  it('replaces the report when another file is chosen while one is shown', async () => {
+    renderImport();
+    await check();
+    await screen.findByRole('heading', { name: tr('seoMeta.review.title', { file: 'seo-meta.csv' }) });
+    postSpy.mockResolvedValueOnce({
+      data: report({ outcomes: { created: 9, updated: 0, removed: 0, unchanged: 0, refused: 0 }, errors: [], fieldErrors: [], warnings: [] }),
+    });
+    await userEvent.upload(
+      screen.getByLabelText(tr('seoMeta.checkFile')) as HTMLInputElement,
+      new File(['entity_type,language\n'], 'second.csv', { type: 'text/csv' }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: tr('seoMeta.review.title', { file: 'second.csv' }) }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: tr('seoMeta.review.title', { file: 'seo-meta.csv' }) })).toBeNull();
+    expect(screen.getByRole('heading', { name: /second\.csv/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /seo-meta\.csv/ })).toBeNull();
+    expect(screen.getByTestId('seo-meta-count-created').textContent).toBe('9');
+    expect(screen.queryByRole('table', { name: tr('seoMeta.rowErrors.title.check') })).toBeNull();
+  });
+
+  it('clears the earlier report when a later check fails', async () => {
+    renderImport();
+    await check();
+    await screen.findByRole('group', { name: tr('seoMeta.counts') });
+    postSpy.mockRejectedValueOnce(new Error('network'));
+    await userEvent.upload(
+      screen.getByLabelText(tr('seoMeta.checkFile')) as HTMLInputElement,
+      new File(['x'], 'broken.csv', { type: 'text/csv' }),
+    );
+    expect(await screen.findByText(tr('error.import'))).toBeTruthy();
+    expect(screen.queryByRole('group', { name: tr('seoMeta.counts') })).toBeNull();
+    expect(screen.queryByRole('button', { name: tr('seoMeta.apply') })).toBeNull();
+    expect(screen.getByTestId('seo-meta-import-status').textContent).toBe('');
+  });
+
   it('words a file that is not UTF-8 as every import does', async () => {
     postSpy.mockRejectedValue(
       new ApiError(400, {
@@ -407,6 +470,24 @@ describe('the SEO metadata sheet import (T092)', () => {
     expect(tr('seoMeta.fieldErrors.title.check', {}, plBundle)).not.toMatch(/zapisan/);
     expect(screen.getByRole('button', { name: tr('seoMeta.apply', {}, plBundle) })).toBeTruthy();
     expect(screen.getByRole('button', { name: tr('seoMeta.cancel', {}, plBundle) }).textContent).toBe('Porzuć sprawdzenie');
+  });
+
+  // Code review, round 3: from five rows on Polish takes a singular verb and a genitive plural
+  // ("5 wierszy jest … widocznych"); a fraction (the `other` form) a singular verb and a neuter
+  // singular participle ("1,5 wiersza jest … widoczne").
+  it('agrees the Polish forms of the language warning with each count', () => {
+    expect(trPlural('report.warning.languageNotOffered', 1, { language: 'de-DE', rows: 1 }, 'pl')).toMatch(
+      /1 wiersz jest importowany, ale nie jest jeszcze widoczny/,
+    );
+    expect(trPlural('report.warning.languageNotOffered', 3, { language: 'de-DE', rows: 3 }, 'pl')).toMatch(
+      /3 wiersze są importowane, ale nie są jeszcze widoczne/,
+    );
+    expect(trPlural('report.warning.languageNotOffered', 12, { language: 'de-DE', rows: 12 }, 'pl')).toMatch(
+      /12 wierszy jest importowanych, ale nie jest jeszcze widocznych/,
+    );
+    expect(trPlural('report.warning.languageNotOffered', 1.5, { language: 'de-DE', rows: 1.5 }, 'pl')).toMatch(
+      /1\.5 wiersza jest importowane, ale nie jest jeszcze widoczne /,
+    );
   });
 
   it('has no axe violations with the review and after the apply', async () => {
