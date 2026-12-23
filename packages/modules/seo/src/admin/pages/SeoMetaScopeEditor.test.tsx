@@ -163,7 +163,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(item.closest('li')?.textContent).toContain(tr('directives.status.inactiveReason', { reason: tr('directives.reason.target_noindex') }));
   });
 
-  it('saves a changed robots directive with the metadata, and leaves an unchanged canonical out', async () => {
+  it('saves a changed robots directive alone: unchanged metadata and an unchanged canonical are left out', async () => {
     serve({ 'en-US': { title: TITLE, canonical: `product:${TARGET}` } });
     const user = userEvent.setup();
     renderEditor();
@@ -173,8 +173,8 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
     expect(putSpy.mock.calls[0]![0]).toBe(`/api/v1/admin/seo/meta/category/${CATEGORY}`);
     const body = lastPutBody();
-    expect(body).toMatchObject({ locale: 'en-US', title: TITLE, robots: NOINDEX_FOLLOW });
-    expect(body).not.toHaveProperty('canonical');
+    // Nothing else: an unchanged title sent back would undo a colleague's newer one.
+    expect(body).toEqual({ locale: 'en-US', robots: NOINDEX_FOLLOW });
   });
 
   it('a metadata save sends no directive, so stored directives are kept', async () => {
@@ -188,12 +188,21 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
     const body = lastPutBody();
-    expect(body).toMatchObject({ title: NEW_TITLE });
-    expect(body).not.toHaveProperty('robots');
-    expect(body).not.toHaveProperty('canonical');
+    expect(body).toEqual({ locale: 'en-US', title: NEW_TITLE });
   });
 
-  it('a directive save keeps the metadata and inherit sends null', async () => {
+  it('a cleared text is sent as null', async () => {
+    serve({ 'en-US': { title: TITLE } });
+    const user = userEvent.setup();
+    renderEditor();
+    await section();
+    await user.clear(screen.getByLabelText(CORE['seo.meta.field.title']));
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    expect(lastPutBody()).toEqual({ locale: 'en-US', title: null });
+  });
+
+  it('a directive save leaves the metadata out and inherit sends null', async () => {
     serve({ 'en-US': { title: TITLE, robots: NOINDEX_FOLLOW, canonical: 'self' } });
     const user = userEvent.setup();
     renderEditor();
@@ -202,7 +211,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await user.selectOptions(canonicalKind(region), tr('directives.canonical.kind.inherit'));
     await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
-    expect(lastPutBody()).toMatchObject({ title: TITLE, robots: null, canonical: null });
+    expect(lastPutBody()).toEqual({ locale: 'en-US', robots: null, canonical: null });
   });
 
   it('an unfinished canonical choice neither overwrites nor clears the stored value', async () => {
@@ -212,7 +221,11 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     const region = await section();
     // A category with no page picked yet, then an empty path: nothing chosen.
     await user.selectOptions(canonicalKind(region), tr('directives.canonical.kind.category'));
+    expect(within(region).getByText(tr('directives.canonical.pending'))).toBeTruthy();
     await user.selectOptions(canonicalKind(region), tr('directives.canonical.kind.path'));
+    const note = within(region).getByText(tr('directives.canonical.pending'));
+    const path = within(region).getByLabelText(tr('directives.canonical.path.label'));
+    expect(path.getAttribute('aria-describedby')?.split(' ')).toContain(note.id);
     await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.noindexNofollow'));
     await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
@@ -250,10 +263,21 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
     expect(await within(region).findByText(tr('directives.problem.target_missing', {}, bundle))).toBeTruthy();
     expect(path.getAttribute('aria-invalid')).toBe('true');
+    expect(within(region).queryByText(tr('directives.canonical.pending', {}, bundle))).toBeNull();
+    // The screen says that nothing was saved, and the focus is on what to correct.
+    const refused = tr('directives.screen.refused', {}, bundle);
+    expect(screen.getByText(refused).closest('[role="status"][aria-live="polite"]')).not.toBeNull();
+    expect(document.activeElement).toBe(path);
+    // Refused again without a change: the focus comes back.
+    const save = screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] });
+    await user.click(save);
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.activeElement).toBe(path));
     // The typed path stays for correcting; the reason goes once it is changed.
     expect((path as HTMLInputElement).value).toBe('/en/c/gone');
     await user.type(path, 's');
     expect(within(region).queryByText(tr('directives.problem.target_missing', {}, bundle))).toBeNull();
+    expect(screen.queryByText(refused)).toBeNull();
   });
 
   it('an unknown refusal reason is shown as refused, without a reason (@extensible)', async () => {
@@ -327,6 +351,15 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(await within(region).findByText(tr('directives.status.home'))).toBeTruthy();
   });
 
+  it('says on which sales channels the CMS page is the home page when it is not on all of them', async () => {
+    const other = { channelId: '11111111-1111-4111-8111-111111111102', languageCode: 'en-US', canonical: { state: 'none' as const }, excluded: false, isHome: false };
+    serve({ 'en-US': { robots: NOINDEX_FOLLOW } }, [...statusOf({ state: 'none' }, true), other]);
+    renderEditor('en', 'cms_page');
+    const region = await section();
+    expect(await within(region).findByText(tr('directives.screen.homeOn', { channels: 'Retail' }))).toBeTruthy();
+    expect(within(region).queryByText(tr('directives.screen.home'))).toBeNull();
+  });
+
   it('names the page a stored path resolves to', async () => {
     serve(
       { 'en-US': { canonical: '/en/p/drill' } },
@@ -358,6 +391,8 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await user.type(language, 'pl-PL{Enter}');
     region = await section();
     await waitFor(() => expect(canonicalKind(region).value).toBe('category'));
+    // The channel names are read once, not again for every language.
+    expect(getSpy.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/admin/sales-channels'))).toHaveLength(1);
     expect(within(region).queryByLabelText(tr('directives.canonical.path.label'))).toBeNull();
   });
 
@@ -422,6 +457,8 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(robots.getAttribute('aria-invalid')).toBe('true');
     expect(robots.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(tr('directives.screen.refused'))).toBeTruthy();
+    expect(document.activeElement).toBe(robots);
     // The server's own wording is not shown: the field says what to do.
     expect(screen.queryByText(SERVER_REFUSAL)).toBeNull();
     await user.selectOptions(robots, tr('directives.robots.choice.indexNofollow'));

@@ -123,6 +123,7 @@
   "directives.canonical.target.category": "Canonical category",
   "directives.canonical.target.cms_page": "Canonical CMS page",
   "directives.canonical.target.hint": "Keeps working when the address of the chosen page changes.",
+  "directives.canonical.pending": "Nothing chosen yet. Until you choose a page, the saved setting stays.",
   "directives.canonical.named": "{type} “{name}”",
   "directives.problem.malformed": "Enter a path that starts with a single /, without the shop address.",
   "directives.problem.unsafe_path": "This path cannot be used. Enter a plain path such as /en/c/drills.",
@@ -134,7 +135,7 @@
   "directives.problem.unknown": "This canonical page cannot be saved.",
   "directives.problem.robots_invalid": "This choice cannot be saved. Pick another one.",
   "directives.status.title": "Where the canonical page applies",
-  "directives.status.unsaved": "Shows the saved settings. Save to update it.",
+  "directives.status.unsaved": "This list shows the saved settings. Save to update it.",
   "directives.status.empty": "No sales channel shows this page in this language.",
   "directives.status.active": "Applies: {path}",
   "directives.status.activeUnverified": "Applies, not checked against a page: {path}",
@@ -160,6 +161,8 @@
   "directives.productTab.globalNeutral": "For all sales channels nothing is inherited: “Not set” means search engines may list this page, and it is its own canonical page.",
   "directives.screen.title": "Indexing",
   "directives.screen.hint": "For this language on every sales channel. Saved with the fields above.",
-  "directives.screen.home": "This CMS page is the home page: its robots directive and canonical page have no effect while it is.",
+  "directives.screen.home": "This CMS page is the home page: its robots directive and canonical page have no effect while it is the home page.",
+  "directives.screen.homeOn": "This CMS page is the home page on: {channels}. Its robots directive and canonical page have no effect there.",
+  "directives.screen.refused": "Not saved. Correct the setting marked below.",
   "directives.screen.readOnly": "You can view these settings. Changing them takes permission to edit the catalogue."
 }

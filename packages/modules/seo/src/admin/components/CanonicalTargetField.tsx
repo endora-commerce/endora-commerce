@@ -73,6 +73,10 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
   const pick = (entityType: SeoEntityType) => (id: string | null) => onChange(id === null ? undefined : `${entityType}:${id}`);
   // A picker shows the stored target only when it is of the picker's kind.
   const targetId = pickerTargetId(value, kind);
+  // A kind without its page yet is not saved: said here, or the choice would vanish without a word.
+  const pendingId = useId();
+  const pending = hasInput && (kind === 'path' ? pathText === '' : targetId === null);
+  const pendingNote = pending ? { describedBy: pendingId } : {};
 
   return (
     <div className="space-y-4">
@@ -101,7 +105,7 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
       </FormField>
 
       {kind === 'path' ? (
-        <FormField label={t('directives.canonical.path.label')} hint={t('directives.canonical.path.hint')} {...inputError}>
+        <FormField label={t('directives.canonical.path.label')} hint={t('directives.canonical.path.hint')} {...pendingNote} {...inputError}>
           <Input
             value={pathText}
             disabled={disabled}
@@ -122,7 +126,7 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
       ) : null}
 
       {kind === 'product' || kind === 'category' || (kind === 'cms_page' && cmsPages) ? (
-        <FormField label={t(`directives.canonical.target.${kind}`)} hint={t('directives.canonical.target.hint')} {...inputError}>
+        <FormField label={t(`directives.canonical.target.${kind}`)} hint={t('directives.canonical.target.hint')} {...pendingNote} {...inputError}>
           {(control) => {
             const marked = {
               invalid: control['aria-invalid'] === true,
@@ -144,6 +148,12 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
             );
           }}
         </FormField>
+      ) : null}
+
+      {pending ? (
+        <p id={pendingId} className="text-sm text-muted-foreground">
+          {t('directives.canonical.pending')}
+        </p>
       ) : null}
     </div>
   );

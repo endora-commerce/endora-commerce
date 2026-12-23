@@ -660,7 +660,7 @@ ją tak, jak wygląda w pasku adresu po adresie sklepu, razem z prefiksem język
   wszystkich językach działa więc tylko w jednym z nich; lepiej wybrać stronę.
 - **Ścieżka jest sprawdzana jako strona, której jest adresem.** W każdym kanale sprzedaży, w języku
   ścieżki, ścieżka będąca bieżącym adresem produktu, kategorii albo strony CMS jest traktowana
-  dokładnie tak, jakby wybrano tę stronę, a lista pokazuje *Wskazuje stronę:* z jej typem i nazwą.
+  dokładnie tak, jakby wybrano tę stronę, a lista pokazuje *Wskazuje stronę typu:* i podaje ten typ.
   Używany jest wtedy własny adres tej strony, więc wielkość liter i ukośnik na końcu wpisanej ścieżki
   nie mają znaczenia. Ta sama ścieżka może być adresem strony w jednym kanale sprzedaży, a w innym
   nie, a strona, która przejmie ten adres później, zostanie rozpoznana bez ponownego zapisu.
@@ -675,8 +675,9 @@ ją tak, jak wygląda w pasku adresu po adresie sklepu, razem z prefiksem język
 
 Strona główna nie ma własnej dyrektywy dla robotów ani strony kanonicznej. Strona CMS wybrana jako
 strona główna zachowuje swoje ustawienia, ale dopóki jest stroną główną, nie działają one: jej własny
-adres prowadzi na stronę główną. Ekran SEO to sygnalizuje, a ustawienia znów zaczynają działać, gdy
-stroną główną zostanie inna strona.
+adres prowadzi na stronę główną. Każdy kanał sprzedaży wybiera własną stronę główną, więc w
+pozostałych kanałach ustawienia nadal obowiązują. Ekran SEO pokazuje, gdzie nie działają, a zaczynają
+tam znów działać, gdy stroną główną zostanie inna strona.
 
 Jako strona kanoniczna strona CMS wybrana jako główna oznacza stronę główną w języku danej strony,
 na przykład `/` albo `/en`. Można też wpisać `/` lub `/en` jako ścieżkę.

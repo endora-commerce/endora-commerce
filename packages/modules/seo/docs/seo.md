@@ -637,8 +637,8 @@ appears in the address bar after the shop address, language prefix included: `/e
   languages therefore works in one language only; choose the page instead.
 - **A path is checked as the page whose address it is.** On each sales channel, in the path's
   language, a path that is the current address of a product, a category or a CMS page is treated
-  exactly as if that page had been chosen, and the list says *Resolves to* with the page's type and
-  name. Its own address is then used, so letter case and a trailing slash in what you typed do not
+  exactly as if that page had been chosen, and the list says *Resolves to a page of type*
+  and names the type. Its own address is then used, so letter case and a trailing slash in what you typed do not
   matter. The same path can be a page's address on one sales channel and not on another, and a page
   that takes the address later is recognised without a new save.
 - **A path is never rewritten.** When the page's address changes, the path becomes its former
@@ -652,8 +652,9 @@ appears in the address bar after the shop address, language prefix included: `/e
 
 The home page has no robots directive and no canonical page of its own. A CMS page chosen as the
 home page keeps its settings, but they have no effect while it is the home page: its own address
-leads to the home page. The SEO screen says so, and the settings apply again once another page
-becomes the home page.
+leads to the home page. Each sales channel chooses its own home page, so on the other channels the
+settings still apply. The SEO screen says where they have no effect, and they apply there again once
+another page becomes the home page.
 
 As a canonical page, the CMS page chosen as the home page stands for the home page in the page's
 language, such as `/` or `/en`. You can also type `/` or `/en` as a path.
