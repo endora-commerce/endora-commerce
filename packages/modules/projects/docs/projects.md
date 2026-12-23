@@ -162,6 +162,11 @@ its number, a link to it, its title, its state and its current stage with the
 stage's deadline. A record in no project, or in a project you may not see,
 shows no panel at all.
 
+**On the create screen of a quote request opened from a project** (*New quote
+request* on the project's **Linked records** tab) a line above the form says
+which project the new request will be linked to: its number and its title. The
+line is not shown when you may not see the project; the link is made either way.
+
 **On an Organization's screen** a **Projects** section on the **Sales** tab lists the projects of that
 Organization you may see, newest first — the ten newest, saying how many there
 are and linking *All projects* to the projects list, filtered to that Organization, when there are more — each with

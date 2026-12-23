@@ -168,6 +168,11 @@ do którego dokument należy: jego numer jako odnośnik, tytuł, stan oraz bież
 etap z terminem. Dokument spoza projektów albo z projektu, którego nie możesz
 zobaczyć, nie pokazuje żadnego panelu.
 
+**Na ekranie tworzenia zapytania ofertowego otwartym z projektu** (*Nowe zapytanie
+ofertowe* na karcie **Powiązane dokumenty** projektu) wiersz nad formularzem mówi, z
+którym projektem nowe zapytanie zostanie powiązane: jego numer i tytuł. Wiersza nie
+ma, gdy nie możesz zobaczyć projektu; powiązanie powstaje tak czy inaczej.
+
 **Na ekranie organizacji** sekcja **Projekty** na karcie **Sprzedaż** wymienia projekty tej organizacji,
 które możesz zobaczyć, od najnowszych — dziesięć najnowszych; gdy jest ich
 więcej, panel podaje, ile ich jest, i prowadzi odnośnikiem *Wszystkie projekty*
