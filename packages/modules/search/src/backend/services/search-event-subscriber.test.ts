@@ -23,9 +23,10 @@ function harness(mark: (...args: unknown[]) => Promise<void> = async () => undef
   const onError = vi.fn();
   const categorySubtreeProductIds = vi.fn(async (): Promise<string[]> => ['p-1', 'p-2', 'p-3']);
   const syncProducts = vi.fn(async () => ({ channels: [], written: 0, deleted: 0 }));
+  const categoryChannelIds = vi.fn(async (): Promise<string[]> => []);
   const subscriber = new SearchEventSubscriber({
     emFactory: () => ({}) as EntityManager,
-    indexer: { categorySubtreeProductIds, syncProducts } as unknown as SearchIndexer,
+    indexer: { categorySubtreeProductIds, syncProducts, categoryChannelIds } as unknown as SearchIndexer,
     indexSync: { mark: markFn },
     onError,
   });
@@ -349,6 +350,7 @@ describe('SearchEventSubscriber — a category joining or leaving a channel', ()
       channelHasCategoryAssignments: vi.fn(async () => options.restrictedNow),
       channelProductIds: vi.fn(async (): Promise<string[]> => ['all-1', 'all-2', 'all-3', 'all-4']),
       categorySubtreeProductIds: vi.fn(async (): Promise<string[]> => ['p-1', 'p-2']),
+      categoryChannelIds: vi.fn(async (): Promise<string[]> => ['chan-1']),
       syncProducts: vi.fn(),
     };
     const subscriber = new SearchEventSubscriber({
@@ -448,5 +450,53 @@ describe('SearchEventSubscriber — a category joining or leaving a channel', ()
     });
     await subscriber.onSalesChannelMembershipChanged({ channelId: 'chan-1', entityType: 'category', entityId: 'cat-1', op: 'add' });
     expect(mark.mock.calls).toEqual([[['all-1'], { channelId: 'chan-1' }]]);
+  });
+  /**
+   * Owner ruling on PR #2921 — deleting a category leaves its channel rows, but an assignment of a
+   * deleted category is no assignment, so deleting a channel's last assigned category flips that
+   * channel to showing every category. `category.deleted.v1` therefore runs the same per-channel
+   * comparison for each channel the category was assigned to.
+   */
+  describe('category.deleted.v1 on the channels the category was assigned to', () => {
+    it('the channel’s last live assignment re-projects the whole channel and records it has none', async () => {
+      const h = categoryHarness({ restrictedNow: false, known: true });
+      await h.subscriber.onCategoryDeleted('cat-1');
+      expect(h.indexer.categoryChannelIds).toHaveBeenCalledWith('cat-1');
+      expect(h.mark.mock.calls).toEqual([
+        [['p-1', 'p-2']],
+        [['all-1', 'all-2', 'all-3', 'all-4'], { channelId: 'chan-1' }],
+      ]);
+      expect(h.recordCategoryScope).toHaveBeenCalledWith('chan-1', false);
+      expect(h.onError).not.toHaveBeenCalled();
+    });
+
+    it('a channel that keeps a live assignment re-projects the subtree alone', async () => {
+      const h = categoryHarness({ restrictedNow: true, known: true });
+      await h.subscriber.onCategoryDeleted('cat-1');
+      expect(h.indexer.channelProductIds).not.toHaveBeenCalled();
+      expect(h.mark.mock.calls.map(([ids]) => ids)).toEqual([
+        ['p-1', 'p-2'],
+        ['p-1', 'p-2'],
+      ]);
+      expect(h.recordCategoryScope).toHaveBeenCalledWith('chan-1', true);
+    });
+
+    it('a failed mark records nothing and is reported under the event', async () => {
+      const h = categoryHarness({
+        restrictedNow: false,
+        known: true,
+        mark: async (_ids, options) => {
+          if (options !== undefined) throw new Error('redis down');
+        },
+      });
+      await h.subscriber.onCategoryDeleted('cat-1');
+      expect(h.recordCategoryScope).not.toHaveBeenCalled();
+      expect(h.onError).toHaveBeenCalledWith(
+        expect.any(Error),
+        'category.deleted.v1',
+        expect.objectContaining({ searchIndexMarkFailed: true, channelId: 'chan-1' }),
+      );
+      expect(h.scope.get('chan-1')).toBe(true);
+    });
   });
 });

@@ -440,15 +440,11 @@ describe('SearchIndexer — a product’s categories per channel', () => {
     expect(slugsIn('products_b')).toMatchObject({ categorySlugs: ['tools'], categoryIds: ['c-tools'] });
   });
 
-  /** Category assignments per channel, answered by the membership fake. */
+  /** Live category assignments per channel, answered by the category port's fake. */
   function withCategoryAssignments(indexer: unknown, assigned: Record<string, string[]>): void {
-    (indexer as { channelMembership: { listEntityIdsForChannel: unknown } }).channelMembership.listEntityIdsForChannel = async (
+    (indexer as { categories: { channelRestrictsCategories: unknown } }).categories.channelRestrictsCategories = async (
       channelId: string,
-      entityType: string,
-    ) => {
-      const entityIds = entityType === 'category' ? (assigned[channelId] ?? []) : (fixture.members[channelId] ?? []);
-      return { entityIds, total: entityIds.length };
-    };
+    ) => (assigned[channelId] ?? []).length > 0;
   }
 
   // Issue #2680 (#2878 review) — the state a channel's documents are projected under: whether it has
@@ -458,6 +454,30 @@ describe('SearchIndexer — a product’s categories per channel', () => {
     withCategoryAssignments(indexer, { 'ch-a': ['c-tools'], 'ch-b': [] });
     expect(await indexer.channelHasCategoryAssignments('ch-a')).toBe(true);
     expect(await indexer.channelHasCategoryAssignments('ch-b')).toBe(false);
+  });
+
+  // Owner ruling on PR #2921 — an assignment of a deleted category is no assignment, which only the
+  // catalogue can tell: the bridge rows stay. The indexer asks catalog and reads no bridge itself.
+  it('asks the catalogue whether a channel restricts its categories, not the membership rows', async () => {
+    const { indexer } = build(fixture);
+    const asked: string[] = [];
+    (indexer as unknown as { categories: { channelRestrictsCategories: unknown } }).categories.channelRestrictsCategories =
+      async (channelId: string) => {
+        asked.push(channelId);
+        return false;
+      };
+    (indexer as unknown as { channelMembership: { listEntityIdsForChannel: unknown } }).channelMembership.listEntityIdsForChannel =
+      async () => ({ entityIds: ['c-gone'], total: 1 });
+    expect(await indexer.channelHasCategoryAssignments('ch-a')).toBe(false);
+    expect(asked).toEqual(['ch-a']);
+  });
+
+  it('lists the channels a category is assigned to through the membership', async () => {
+    const { indexer } = build(fixture);
+    (indexer as unknown as { channelMembership: { listChannelsForEntity: unknown } }).channelMembership.listChannelsForEntity =
+      async (entityType: string, entityId: string) =>
+        entityType === 'category' && entityId === 'c-tools' ? [{ id: 'ch-a' }, { id: 'ch-b' }] : [];
+    expect(await indexer.categoryChannelIds('c-tools')).toEqual(['ch-a', 'ch-b']);
   });
 
   it('a full reindex records each channel’s state after rebuilding it', async () => {

@@ -21,6 +21,9 @@ const URL = '/api/v1/admin/catalog/categories';
  *   `none-up` assigns leaf alone: leaf is hidden there, root then middle are named
  *   `full`    assigns all three: leaf is shown there
  *   `open`    assigns nothing: the channel shows every category
+ *   `only-gone` assigns `gone` alone, a deleted category: the channel shows every category
+ *
+ *   `partial` also assigns `gone`, which is not counted (owner ruling on PR #2921)
  */
 describe('catalog — a category’s channel visibility on the admin API (#2680) [contract]', () => {
   let h: BackendServerHandle;
@@ -80,8 +83,11 @@ describe('catalog — a category’s channel visibility on the admin API (#2680)
     await insertCategory('root', null);
     await insertCategory('middle', 'root');
     await insertCategory('leaf', 'middle');
-    for (const label of ['partial', 'none-up', 'full', 'open']) await insertChannel(label);
-    await assign('partial', 'root', 'leaf');
+    await insertCategory('gone', null);
+    await sql(`update categories set deleted_at = now() where id = ?`, [ids['gone']]);
+    for (const label of ['partial', 'none-up', 'full', 'open', 'only-gone']) await insertChannel(label);
+    await assign('partial', 'root', 'leaf', 'gone');
+    await assign('only-gone', 'gone');
     await assign('none-up', 'leaf');
     await assign('full', 'root', 'middle', 'leaf');
   });
@@ -92,7 +98,7 @@ describe('catalog — a category’s channel visibility on the admin API (#2680)
     await connection.execute(`delete from sales_channel_categories where sales_channel_id = any(?::uuid[])`, [
       `{${Object.values(channels).join(',')}}`,
     ]);
-    for (const name of ['leaf', 'middle', 'root']) await connection.execute(`delete from categories where id = ?`, [ids[name]]);
+    for (const name of ['leaf', 'middle', 'root', 'gone']) await connection.execute(`delete from categories where id = ?`, [ids[name]]);
     for (const id of Object.values(channels)) await connection.execute(`delete from sales_channels where id = ?`, [id]);
     await teardownBackendServer(h);
   });
@@ -114,6 +120,19 @@ describe('catalog — a category’s channel visibility on the admin API (#2680)
     const middle = await entries('middle');
     expect(middle['partial']).toMatchObject({ assigned: false, assignedCategoryCount: 2 });
     expect(middle['none-up']).toMatchObject({ assigned: false, assignedCategoryCount: 1 });
+  });
+
+  it('counts no assignment of a deleted category: a channel whose only one is deleted has none', async () => {
+    const leaf = await entries('leaf');
+    expect(leaf['partial']).toMatchObject({ channelHasCategoryAssignments: true, assignedCategoryCount: 2 });
+    expect(leaf['only-gone']).toMatchObject({
+      assigned: false,
+      channelHasCategoryAssignments: false,
+      assignedCategoryCount: 0,
+      unassignedAncestors: [],
+    });
+    const root = await entries('root');
+    expect(root['only-gone']).toMatchObject({ channelHasCategoryAssignments: false, assignedCategoryCount: 0 });
   });
 
   it('answers every channel: one the category is not on, with whether that channel has any category assignment', async () => {

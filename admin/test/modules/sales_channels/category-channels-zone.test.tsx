@@ -25,7 +25,7 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
  * Part 3b: the section is contributed to `category.editor.immediate`, after the editor's Save row
  * among the sections that write at once, under an `h3`. Removing a channel's only assigned
  * category asks first, as the remove makes that channel show every category again; the section
- * lists the channels the category is not shown on, and each Remove is named by its channel.
+ * lists the channels the category is not assigned on, and each Remove is named by its channel.
  */
 
 const getSpy = vi.fn();
@@ -88,7 +88,7 @@ const BUNDLE: Bundle = {
     'categoryChannels.lastAssignment.title': 'every category on {channel}',
     'categoryChannels.lastAssignment.body': 'only one on {channel}',
     'categoryChannels.lastAssignment.confirm': 'categoryChannels.lastAssignment.confirm',
-    'categoryChannels.notShownOn': 'not shown on: {channels}',
+    'categoryChannels.notAssignedOn': 'not assigned on: {channels}',
   },
 };
 
@@ -233,16 +233,23 @@ describe('sales_channels contributes the category editor channels zone (issue #2
     expect(section.querySelector('h2')).toBeNull();
   });
 
-  it('says in its description that removing a category also hides its subcategories, in both languages', async () => {
+  it('says in its description that removing a category also hides its subcategories unless it was the only one, in both languages', async () => {
     const read = (language: string): Record<string, string> =>
       JSON.parse(
         readFileSync(resolve(process.cwd(), `../packages/modules/sales_channels/i18n/${language}.json`), 'utf8'),
       ) as Record<string, string>;
     const en = read('en');
-    expect(en['categoryChannels.description']).toContain(
-      'Removing a category from a channel also hides its subcategories there.',
+    const pl = read('pl');
+    expect(en['categoryChannels.description']).toMatch(
+      / Removing a category from a channel also hides its subcategories there, unless it was the channel's only assigned category\.$/,
     );
-    expect(read('pl')['categoryChannels.description']).toContain('podkategorie');
+    expect(pl['categoryChannels.description']).toMatch(
+      / Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie, chyba że była jedyną kategorią przypisaną do tego kanału\.$/,
+    );
+    expect(en['categoryChannels.notAssignedOn']).toBe('Not assigned on: {channels}');
+    expect(pl['categoryChannels.notAssignedOn']).toBe('Nieprzypisana w kanałach: {channels}');
+    expect(en['categoryChannels.notShownOn']).toBeUndefined();
+    expect(pl['membership.action.removeFrom']).toBe('Usuń z kanału {code}');
     const container = renderZone(ALL_WRITE, undefined, { sales_channels: { ...BUNDLE['sales_channels'], ...en } });
     await waitFor(() => expect(container.textContent).toContain('also hides its subcategories'));
   });
@@ -253,20 +260,20 @@ describe('sales_channels contributes the category editor channels zone (issue #2
     expect(removeOf('retail').textContent).toBe('membership.action.remove');
   });
 
-  it('lists the channels the category is not shown on: unassigned where the channel has category assignments', async () => {
+  it('lists the channels the category is not assigned on: unassigned where the channel has category assignments', async () => {
     visibility = [
       ...(visibility as Entry[]).filter((entry) => entry.code !== 'export'),
       { channelId: EXPORT, code: 'export', assigned: false, channelHasCategoryAssignments: true, assignedCategoryCount: 1, unassignedAncestors: [] },
     ];
     renderZone();
-    const line = await screen.findByText(/^not shown on:/);
-    expect(line.textContent).toBe('not shown on: b2b and export');
+    const line = await screen.findByText(/^not assigned on:/);
+    expect(line.textContent).toBe('not assigned on: b2b and export');
   });
 
   it('leaves out a channel with no category assignment, which shows every category', async () => {
     renderZone();
-    const line = await screen.findByText(/^not shown on:/);
-    expect(line.textContent).toBe('not shown on: b2b');
+    const line = await screen.findByText(/^not assigned on:/);
+    expect(line.textContent).toBe('not assigned on: b2b');
   });
 
   it('says nothing about where the category is not shown when it is shown everywhere', async () => {
@@ -274,13 +281,13 @@ describe('sales_channels contributes the category editor channels zone (issue #2
     const container = renderZone();
     await waitFor(() => expect(getSpy).toHaveBeenCalledWith(VISIBILITY_URL));
     await waitFor(() => expect(rowOf('retail')).toBeDefined());
-    expect(container.textContent).not.toContain('not shown on');
+    expect(container.textContent).not.toContain('not assigned on');
   });
 
   it('says nothing about where the category is not shown without catalog:read', async () => {
     const container = renderZone(['sales_channels:read']);
     await waitFor(() => expect(rowOf('retail')).toBeDefined());
-    expect(container.textContent).not.toContain('not shown on');
+    expect(container.textContent).not.toContain('not assigned on');
   });
 
   it('names every unassigned parent, root first, each a link to its category', async () => {
