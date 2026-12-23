@@ -52,6 +52,9 @@ describe('customer_communication_consents (contract §4)', () => {
           language: 'pl-PL',
           text: 'Agree',
           text_hash: 'a'.repeat(64),
+          sender_name: 'Acme Ltd.',
+          notice: 'The controller is Acme Ltd.',
+          privacy_policy_url: 'https://acme.example.test/privacy',
           ...overrides,
         };
         const names = Object.keys(values);
@@ -75,6 +78,8 @@ describe('customer_communication_consents (contract §4)', () => {
     ['a provenance kind without its id', { provenance_kind: 'order' }, 'provenance_chk'],
     ['a provenance id without its kind', { provenance_id: randomUUID() }, 'provenance_chk'],
     ['a text longer than 2 000 characters', { text: 'a'.repeat(2_001) }, 'text_chk'],
+    ['a notice longer than 2 000 characters', { notice: 'a'.repeat(2_001) }, 'notice_chk'],
+    ['an address longer than 2 000 characters', { privacy_policy_url: 'a'.repeat(2_001) }, 'notice_chk'],
     ['an account that does not exist', { customer_account_id: randomUUID() }, 'account_fkey'],
   ])('refuses %s', async (_name, overrides, constraint) => {
     await withAccount(async (insert) => {
@@ -82,20 +87,24 @@ describe('customer_communication_consents (contract §4)', () => {
     });
   });
 
-  it('refuses a second active consent for one account and purpose', async () => {
+  it('refuses a second active consent for one account, purpose and sales channel', async () => {
     await withAccount(async (insert) => {
-      await insert();
-      await expect(insert()).rejects.toThrow('customer_communication_consents_active_uniq');
+      const sales_channel_id = randomUUID();
+      await insert({ sales_channel_id });
+      await expect(insert({ sales_channel_id })).rejects.toThrow('customer_communication_consents_active_uniq');
     });
   });
 
-  it('allows one per purpose, and a new one after a withdrawal', async () => {
+  it('allows one per purpose and per channel, and a new one after a withdrawal', async () => {
     await withAccount(async (insert, sql, accountId) => {
-      await insert({ withdrawn_at: new Date(), withdrawal_source: 'email_link' });
-      await insert({ withdrawn_at: new Date(), withdrawal_source: 'account' });
-      await insert({ provenance_kind: 'order', provenance_id: randomUUID() });
-      await insert({ purpose_code: 'crm.follow_up' });
-      expect(await sql('select 1 from customer_communication_consents where customer_account_id = ?', [accountId])).toHaveLength(4);
+      const sales_channel_id = randomUUID();
+      for (const withdrawal_source of ['email_link', 'account', 'sender_changed']) {
+        await insert({ sales_channel_id, withdrawn_at: new Date(), withdrawal_source });
+      }
+      await insert({ sales_channel_id, provenance_kind: 'order', provenance_id: randomUUID() });
+      await insert({ sales_channel_id, purpose_code: 'crm.follow_up' });
+      await insert();
+      expect(await sql('select 1 from customer_communication_consents where customer_account_id = ?', [accountId])).toHaveLength(6);
     });
   });
 

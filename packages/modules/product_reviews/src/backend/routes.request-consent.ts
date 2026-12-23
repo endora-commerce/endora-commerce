@@ -16,7 +16,7 @@ import { getResolvedChannel, type RequireCustomerGuard } from '@endora-commerce/
  * The signed-in customer's consent to review requests (`specs/215-product-reviews/`
  * contracts/storefront-api.md §2). The consent is stored and withdrawn by `customer_accounts`' register;
  * these routes add what only this module can check: whether the channel sends requests, and whether the
- * order a consent was given with is the caller's.
+ * order a consent was given with is the caller's. A consent is given to one sales channel, the request's.
  *
  * There is no anonymous withdrawal here: an e-mail's link is the register's own route, which works while
  * this module is off.
@@ -47,8 +47,7 @@ function answer(reply: FastifyReply, offered: boolean, state: CommunicationConse
     active: state.active,
     grantedAt: state.grantedAt?.toISOString() ?? null,
     source: state.source,
-    text: state.text,
-    textHash: state.textHash,
+    wording: state.wording,
   };
   return reply.header('Cache-Control', 'private, no-store').send({ data });
 }
@@ -100,7 +99,7 @@ export async function registerRequestConsentRoutes(app: FastifyInstance, deps: R
 
   app.delete(PATH, signedIn, async (request, reply) => {
     const { customer, salesChannelId, language } = callerOf(request);
-    await deps.consents().withdraw(customer.customerAccountId, PURPOSE, 'account');
+    await deps.consents().withdraw({ customerAccountId: customer.customerAccountId, purposeCode: PURPOSE, salesChannelId }, 'account');
     const offered = await deps.requestsOffered(salesChannelId);
     return answer(reply, offered, await deps.consents().state(customer.customerAccountId, PURPOSE, { language, salesChannelId }));
   });

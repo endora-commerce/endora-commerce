@@ -3,6 +3,7 @@ import {
   ERROR_CODES,
   type CommunicationConsentGrantInput,
   type CommunicationConsentWithdrawalSource,
+  type CommunicationConsentWording,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -24,11 +25,12 @@ const OBJECT_TYPE = 'customer_communication_consent';
  *
  * The account's row is locked first, so two grants at once make one consent, and a grant and the
  * account's anonymisation exclude each other: nothing is granted on an account that is being erased. A
- * grant while one is active writes nothing and answers the active one.
+ * grant while one is active writes nothing and answers the active one. One that was given to the sender's
+ * former legal name is ended and stays as the proof; the new one takes its place.
  */
 export function makeGrantCommunicationConsentCommand(
   consentId: string,
-  input: CommunicationConsentGrantInput & { readonly text: string },
+  input: CommunicationConsentGrantInput & CommunicationConsentWording & { readonly senderName: string },
 ): Command<CustomerCommunicationConsent> {
   return {
     action: 'communication_consent.grant',
@@ -44,11 +46,18 @@ export function makeGrantCommunicationConsentCommand(
       const active = await em.findOne(CustomerCommunicationConsent, {
         customerAccountId: input.customerAccountId,
         purposeCode: input.purposeCode,
+        salesChannelId: input.salesChannelId,
         withdrawnAt: null,
       });
-      if (active) return { result: active, skipAudit: true };
+      if (active?.senderName === input.senderName) return { result: active, skipAudit: true };
 
       const now = new Date();
+      if (active) {
+        active.withdrawnAt = now;
+        active.withdrawalSource = 'sender_changed';
+        // Before the new row: the index allows one that is not withdrawn.
+        await em.flush();
+      }
       const row = em.create(CustomerCommunicationConsent, {
         id: consentId,
         customerAccountId: input.customerAccountId,
@@ -60,6 +69,9 @@ export function makeGrantCommunicationConsentCommand(
         provenanceId: input.provenance?.id ?? null,
         language: input.language,
         text: input.text,
+        senderName: input.senderName,
+        notice: input.notice,
+        privacyPolicyUrl: input.privacyPolicyUrl,
         textHash: input.textHash,
         createdAt: now,
       });
@@ -73,6 +85,7 @@ export function makeGrantCommunicationConsentCommand(
           source: row.source,
           salesChannelId: row.salesChannelId,
           provenanceKind: row.provenanceKind,
+          ...(active ? { replacedConsentId: active.id } : {}),
         },
       };
     },
@@ -102,6 +115,22 @@ export function makeWithdrawCommunicationConsentCommand(
       row.withdrawalSource = source;
       await em.flush();
       return { result: undefined, before: null, after: { purposeCode: row.purposeCode, withdrawalSource: source } };
+    },
+  };
+}
+
+/**
+ * `communication_consent.email_sent` — the time of the last e-mail sent under one consent. No audit entry:
+ * the column is the record, and the module that sends keeps its own of each e-mail.
+ */
+export function makeRecordConsentEmailCommand(consentId: string): Command<void> {
+  return {
+    action: 'communication_consent.email_sent',
+    objectType: OBJECT_TYPE,
+    objectId: consentId,
+    run: async ({ em }) => {
+      await em.nativeUpdate(CustomerCommunicationConsent, { id: consentId }, { lastEmailAt: new Date() });
+      return { result: undefined, skipAudit: true };
     },
   };
 }

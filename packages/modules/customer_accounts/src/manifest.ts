@@ -2,6 +2,7 @@ import {
   CUSTOMER_ACCOUNT_FIELD_SET,
   CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   defineModuleManifest,
+  defineModuleSettingsManifest,
   toHookableActionDeclaration,
   type ModuleDemoManifest,
 } from '@endora-commerce/contracts';
@@ -23,6 +24,42 @@ const demo: ModuleDemoManifest<ModuleContext> = {
   seed: async (context) => (await import('./backend/demo/seed.js')).seedDemo(context),
   reset: async (context) => (await import('./backend/demo/reset.js')).resetDemo(context),
 };
+
+export const CUSTOMER_ACCOUNTS_SETTING_CODES = {
+  /** Who sends the e-mails a customer consents to, per sales channel. */
+  CONSENT_SENDER_NAME: 'customer_accounts.consent_sender_name',
+  /** Where that sender's privacy policy is, per sales channel. */
+  CONSENT_PRIVACY_POLICY_URL: 'customer_accounts.consent_privacy_policy_url',
+} as const;
+
+/**
+ * What a consent to e-mails has to name (`specs/215-product-reviews/contracts/communication-consents.md`
+ * §1a). Empty by default: until the shop states both, no consent is offered on the channel.
+ */
+const settings = defineModuleSettingsManifest({
+  moduleCode: 'customer_accounts',
+  groups: [{ code: 'customer_accounts', name: 'E-mail consents' }],
+  settings: [
+    {
+      code: CUSTOMER_ACCOUNTS_SETTING_CODES.CONSENT_SENDER_NAME,
+      name: 'Legal name of the sender',
+      description:
+        'Full legal name. Empty: no consent is asked for, nothing is sent. A change stops e-mails agreed to under the old name.',
+      groupCode: 'customer_accounts',
+      valueType: 'string',
+      defaultValue: '',
+    },
+    {
+      code: CUSTOMER_ACCOUNTS_SETTING_CODES.CONSENT_PRIVACY_POLICY_URL,
+      name: 'Privacy policy address',
+      description:
+        'Full web address, shown under each consent. While it is empty, no consent is asked for and nothing is sent.',
+      groupCode: 'customer_accounts',
+      valueType: 'string',
+      defaultValue: '',
+    },
+  ],
+});
 
 /**
  * Customer Accounts module — manifest backfill (Module Lifecycle, feature 018).
@@ -61,7 +98,9 @@ export const manifest = defineModuleManifest({
   // `_i18n` owns `adminI18nService`, which names a consent's purpose in the customer's own list
   // (`specs/215-product-reviews/contracts/communication-consents.md` §3). It cannot be switched off, and
   // `organizations` depends on it already.
-  dependencies: ['_i18n', 'audit_logs', 'auth', 'organizations'],
+  // `settings` owns the registry this module's rule about the two consent settings is pushed into
+  // (`specs/215-product-reviews/contracts/communication-consents.md` §1a). It cannot be switched off.
+  dependencies: ['_i18n', 'audit_logs', 'auth', 'organizations', 'settings'],
   /**
    * D-96 — `mfaLoginPort`, the second factor on customer login.
    *
@@ -120,6 +159,7 @@ export const manifest = defineModuleManifest({
   // no cart belonging to anyone, no order placed by anyone — which is the
   // reachability test rather than a reduction in capability.
   demo,
+  settings,
   activation: {
     nonDeactivatable: true,
     reason:

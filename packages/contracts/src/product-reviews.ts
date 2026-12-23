@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
-import { communicationConsentSourceSchema, communicationConsentTextHashSchema } from './communication-consents.js';
+import {
+  communicationConsentSourceSchema,
+  communicationConsentTextHashSchema,
+  communicationConsentWordingSchema,
+} from './communication-consents.js';
 
 /**
  * Product reviews (`specs/215-product-reviews/`): the vocabularies, the setting codes and the
@@ -623,10 +627,11 @@ export const productReviewRequestConsentStateSchema = z
     active: z.boolean(),
     grantedAt: isoDateTimeSchema.nullable(),
     source: communicationConsentSourceSchema.nullable(),
-    /** The consent text in the request's language, exactly as a client shows it. */
-    text: z.string(),
-    /** Of `text`; a grant sends it back. */
-    textHash: communicationConsentTextHashSchema,
+    /**
+     * What to show, in the request's language. `null` while the channel states no sender or no privacy
+     * policy; `offered` and `active` are then `false`.
+     */
+    wording: communicationConsentWordingSchema.nullable(),
   })
   .strict();
 export type ProductReviewRequestConsentState = z.infer<typeof productReviewRequestConsentStateSchema>;

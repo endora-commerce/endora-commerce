@@ -10860,7 +10860,7 @@
         }
       }
     },
-    "/api/v1/me/communication-consents/{purposeCode}": {
+    "/api/v1/me/communication-consents/{consentId}": {
       "delete": {
         "responses": {
           "200": {

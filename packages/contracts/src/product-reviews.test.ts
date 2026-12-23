@@ -389,8 +389,10 @@ describe('the review-request consent (contracts/storefront-api.md §2)', () => {
   });
 
   it('answers the state and nothing about whose it is', () => {
-    const state = { offered: true, active: false, grantedAt: null, source: null, text: 'I agree', textHash };
+    const state = { offered: true, active: false, grantedAt: null, source: null, wording: { text: 'I agree', notice: 'N', privacyPolicyUrl: 'https://a.test/p', textHash } };
     expect(productReviewRequestConsentStateSchema.parse(state)).toEqual(state);
+    const unnamed = { ...state, offered: false, wording: null };
+    expect(productReviewRequestConsentStateSchema.parse(unnamed)).toEqual(unnamed);
     expect(productReviewRequestConsentStateSchema.safeParse({ ...state, customerAccountId: orderId }).success).toBe(false);
   });
 });

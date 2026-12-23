@@ -77,11 +77,14 @@ export async function registerCommunicationConsentRoutes(
     return privately(reply).send({ data });
   });
 
-  app.delete<{ Params: { purposeCode: string } }>(
-    '/api/v1/me/communication-consents/:purposeCode',
+  app.delete<{ Params: { consentId: string } }>(
+    '/api/v1/me/communication-consents/:consentId',
     signedIn,
     async (request, reply) => {
-      await deps.consents().withdraw(customerIdOf(request), request.params.purposeCode, 'account');
+      if (!(await deps.consents().withdrawOwn(customerIdOf(request), request.params.consentId))) {
+        // The same for another customer's consent as for none.
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Consent not found.');
+      }
       return privately(reply).code(204).send();
     },
   );

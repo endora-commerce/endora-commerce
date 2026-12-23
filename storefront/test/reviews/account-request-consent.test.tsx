@@ -41,13 +41,13 @@ vi.mock('../../lib/api/account', () => ({
 
 const CONSENT = '/api/v1/me/product-reviews/request-consent';
 const HASH = 'a'.repeat(64);
+const WORDING = { text: 'I agree to e-mails asking for a review.', notice: 'The controller of your data is Acme Ltd.', privacyPolicyUrl: 'https://acme.test/privacy', textHash: HASH };
 const NEW: ProductReviewRequestConsentState = {
   offered: true,
   active: false,
   grantedAt: null,
   source: null,
-  text: 'I agree to e-mails asking for a review.',
-  textHash: HASH,
+  wording: WORDING,
 };
 const ACTIVE = { ...NEW, active: true, grantedAt: '2026-12-01T10:00:00.000Z', source: 'checkout' as const };
 let consent: ProductReviewRequestConsentState | Error;
@@ -117,8 +117,14 @@ describe('Review requests on /account/reviews', () => {
     const doc = await page();
     expect(box(doc)?.hasAttribute('checked')).toBe(false);
     expect(box(doc)?.required).toBe(false);
-    expect(box(doc)?.closest('label')?.textContent).toContain(NEW.text);
+    expect(box(doc)?.closest('label')?.textContent).toContain(WORDING.text);
     expect(doc.querySelector<HTMLInputElement>('input[name="textHash"]')?.value).toBe(HASH);
+    // Under the box, outside its label: it is not part of what is agreed to.
+    const notice = doc.querySelector(`#${box(doc)!.getAttribute('aria-describedby')!}`);
+    expect(notice?.textContent).toContain(WORDING.notice);
+    expect(notice?.closest('label')).toBeNull();
+    expect(notice?.querySelector('a')?.getAttribute('href')).toBe('https://acme.test/privacy');
+    expect(notice?.querySelector('a')?.textContent).toBe(t('communicationConsents.privacyPolicy'));
     const heading = doc.querySelector('#review-requests-heading');
     expect(heading?.textContent).toBe(t('reviews.requests.heading'));
     expect(heading?.closest('section')?.getAttribute('aria-labelledby')).toBe('review-requests-heading');
@@ -131,6 +137,9 @@ describe('Review requests on /account/reviews', () => {
 
   it('shows nothing where no requests are sent and none was agreed to', async () => {
     consent = { ...NEW, offered: false };
+    expect(section(await page())).toBeNull();
+    // The shop has not said who sends, or where its privacy policy is.
+    consent = { ...NEW, offered: false, wording: null };
     expect(section(await page())).toBeNull();
   });
 
@@ -153,7 +162,7 @@ describe('Review requests on /account/reviews', () => {
     consent = ACTIVE;
     const doc = await page();
     expect(box(doc)).toBeNull();
-    expect(section(doc)?.textContent).toContain(NEW.text);
+    expect(section(doc)?.textContent).toContain(WORDING.text);
     expect(section(doc)?.querySelector('button')?.textContent).toBe(t('reviews.requests.withdraw'));
     // Nothing ticked is posted, which withdraws.
     expect(await save({ textHash: HASH })).toBe('/account/reviews?status=requests-off');
@@ -215,7 +224,7 @@ describe('Review requests on /account/reviews', () => {
     refusal = new StorefrontApiError(409, 'COMMUNICATION_CONSENT_TEXT_CHANGED', 'x');
     const target = await save({ reviewRequestConsent: 'on', textHash: HASH });
     expect(target).toBe('/account/reviews?requestsError=COMMUNICATION_CONSENT_TEXT_CHANGED');
-    consent = { ...NEW, text: 'A new wording.', textHash: 'b'.repeat(64) };
+    consent = { ...NEW, wording: { ...WORDING, text: 'A new wording.', textHash: 'b'.repeat(64) } };
     const doc = await page({ requestsError: 'COMMUNICATION_CONSENT_TEXT_CHANGED' });
     expect(doc.querySelector('[role="alert"]')?.textContent).toBe(t('reviews.requests.error.TEXT_CHANGED'));
     expect(box(doc)?.closest('label')?.textContent).toContain('A new wording.');

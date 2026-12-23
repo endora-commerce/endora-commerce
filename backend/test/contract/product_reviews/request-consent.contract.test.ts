@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   PRODUCT_REVIEWS_SETTING_CODES as CODES,
   PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE as PURPOSE,
   productReviewRequestConsentStateSchema,
   type ProductReviewRequestConsentState,
 } from '@endora-commerce/contracts';
+import { TEST_CONSENT_SENDER, clearConsentSender, setConsentSender } from '../../helpers/consent-sender.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
 import {
@@ -42,7 +42,12 @@ describe('product_reviews — the consent to review requests', () => {
     await seedOtherTestCustomer(h.em().fork());
   }, 120_000);
 
+  beforeEach(async () => {
+    await setConsentSender(h, [PR_CHANNEL_A]);
+  });
+
   afterEach(async () => {
+    await clearConsentSender(h, [PR_CHANNEL_A, PR_CHANNEL_B]);
     await readRows(h, `delete from "customer_communication_consents"`);
     await deletePurchases(h, orders.splice(0));
     await resetReviewSettings(h);
@@ -63,8 +68,7 @@ describe('product_reviews — the consent to review requests', () => {
   const stateOf = (res: { json(): unknown }): ProductReviewRequestConsentState =>
     productReviewRequestConsentStateSchema.parse((res.json() as { data: unknown }).data);
   const codeOf = (res: { json(): unknown }) => (res.json() as { error: { code: string } }).error.code;
-  const hashOf = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
-  const shownHash = async (language = 'pl-PL') => stateOf(await call('GET', { language })).textHash;
+  const shownHash = async (language = 'pl-PL') => stateOf(await call('GET', { language })).wording!.textHash;
   const stored = () => readRows(h, `select * from "customer_communication_consents" order by "created_at"`);
   const switchOn = () => setReviewSetting(h, CODES.REQUESTS_ENABLED, true, [PR_CHANNEL_A]);
   const orderOf = async (customerAccountId: string, organizationId: string) => {
@@ -91,9 +95,34 @@ describe('product_reviews — the consent to review requests', () => {
     expect(pl.headers['cache-control']).toBe('private, no-store');
     const [polish, english] = [stateOf(pl), stateOf(await call('GET', { language: 'en-US' }))];
     expect(polish).toMatchObject({ offered: true, active: false, grantedAt: null, source: null });
-    expect(polish.text).toMatch(/^Zgadzam się/);
-    expect(english.text).toMatch(/^I agree/);
-    for (const state of [polish, english]) expect(state.textHash).toBe(hashOf(state.text));
+    expect(polish.wording!.text).toMatch(/^Zgadzam się/);
+    expect(english.wording!.text).toMatch(/^I agree/);
+    expect(polish.wording!.textHash).not.toBe(english.wording!.textHash);
+    for (const { wording } of [polish, english]) {
+      expect(wording!.text).toContain(TEST_CONSENT_SENDER.name);
+      expect(wording!.notice).toContain(TEST_CONSENT_SENDER.name);
+      expect(wording!.privacyPolicyUrl).toBe(TEST_CONSENT_SENDER.privacyPolicyUrl);
+      expect(`${wording!.text}${wording!.notice}`).not.toMatch(/[{}]/);
+    }
+  });
+
+  it.each(['name', 'privacyPolicyUrl'] as const)('is not offered while the shop has not given its %s', async (missing) => {
+    await switchOn();
+    await setConsentSender(h, [PR_CHANNEL_A], { [missing]: '' });
+    expect(stateOf(await call('GET'))).toMatchObject({ offered: false, active: false, wording: null });
+    const res = await call('POST', { payload: { source: 'account', textHash: 'a'.repeat(64) } });
+    expect(res.statusCode).toBe(422);
+    expect(codeOf(res)).toBe('PRODUCT_REVIEW_REQUESTS_NOT_OFFERED');
+    expect(await stored()).toEqual([]);
+  });
+
+  it('given in one shop it is not given in another, and withdrawing it there leaves it here', async () => {
+    await switchOn();
+    await call('POST', { payload: { source: 'account', textHash: await shownHash() } });
+    expect(stateOf(await call('GET')).active).toBe(true);
+    expect(stateOf(await call('GET', { channel: PR_CHANNEL_B })).active).toBe(false);
+    await call('DELETE', { channel: PR_CHANNEL_B });
+    expect(stateOf(await call('GET')).active).toBe(true);
   });
 
   it('is offered per channel, and only where reviews are collected', async () => {
@@ -127,14 +156,15 @@ describe('product_reviews — the consent to review requests', () => {
       language: 'pl-PL',
       text_hash: payload.textHash,
     });
-    expect(hashOf(rows[0]!['text'] as string)).toBe(payload.textHash);
+    expect(rows[0]!['text']).toContain(TEST_CONSENT_SENDER.name);
+    expect(rows[0]!['sender_name']).toBe(TEST_CONSENT_SENDER.name);
     const entries = (await h.auditLogService.query({ action: 'communication_consent.grant' })).filter((entry) => entry.actedAt >= from);
     expect(entries).toHaveLength(1);
   });
 
   it('a text that changed since it was shown is refused and stored nowhere', async () => {
     await switchOn();
-    const res = await call('POST', { payload: { source: 'account', textHash: hashOf('an older wording') } });
+    const res = await call('POST', { payload: { source: 'account', textHash: 'a'.repeat(64) } });
     expect(res.statusCode).toBe(409);
     expect(codeOf(res)).toBe('COMMUNICATION_CONSENT_TEXT_CHANGED');
     expect(await stored()).toEqual([]);

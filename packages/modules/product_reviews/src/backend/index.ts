@@ -21,6 +21,7 @@ import {
   type EmailDefaultsRegistryPort,
   type OrderReadPort,
   type ReturnRefundReadPort,
+  type SettingNoticeRegistryPort,
   type SettingWriteValidatorRegistryPort,
   type TransactionalEmailSender,
   type TransactionalEmailStatePort,
@@ -56,6 +57,7 @@ import { PurchaseVerificationService } from './services/purchase-verification.se
 import { RatingSummaryService } from './services/rating-summary.service.js';
 import { ReviewScope } from './services/review-scope.js';
 import { ReviewErasureService } from './services/review-erasure.service.js';
+import { createRequestSenderNotice } from './services/request-sender-notice.js';
 import { createReviewRequestPurpose } from './services/review-request-purpose.js';
 import {
   ORDER_STATUS_CHANGED_EVENT,
@@ -237,6 +239,7 @@ export function registerModule(ctx: ModuleContext): void {
           new ReviewScope({
             settings: { get: (code, channelId, schema) => productReviewsPorts.settings.get(code, channelId, schema) },
             channels: { listAll: () => productReviewsPorts.salesChannels.listAll() },
+            consentSenderStated: (channelId) => productReviewsPorts.communicationConsents.offeredOn(channelId),
             log: ctx.log,
           }),
       )
@@ -423,6 +426,13 @@ export function registerModule(ctx: ModuleContext): void {
       REVIEW_REQUEST_EMAIL_CODE,
       REVIEW_REQUEST_EMAIL_DEFAULT,
       'product_reviews',
+    );
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
+      createRequestSenderNotice({
+        listChannels: () => ctx.cradle<ProductReviewsCradle>().productReviewsPorts.salesChannels.listAll(),
+        requestsSwitchedOn: (channelId) => ctx.cradle<ProductReviewsCradle>().productReviewsScope.requestsSwitchedOn(channelId),
+        consentSenderStated: (channelId) => ctx.cradle<ProductReviewsCradle>().productReviewsPorts.communicationConsents.offeredOn(channelId),
+      }),
     );
   });
   ctx.di.register({

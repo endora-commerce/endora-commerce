@@ -11,6 +11,7 @@ import {
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
+import { clearConsentSender, setConsentSender } from '../../helpers/consent-sender.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
 import {
@@ -144,10 +145,11 @@ describe('product_reviews — purchase marks from real orders and returns, and p
     const inSystem = <T>(work: () => Promise<T>): Promise<T> => withSystemScope('product_reviews test: a request after a return', work);
     await setReviewSetting(h, PRODUCT_REVIEWS_SETTING_CODES.REQUESTS_ENABLED, true, [PR_CHANNEL_A]);
     await setReviewSetting(h, 'sales_channels.storefront_url', 'https://shop.returns.test', [PR_CHANNEL_A]);
+    await setConsentSender(h, [PR_CHANNEL_A]);
     try {
       await inSystem(async () => {
-        const { textHash } = await consents().state(TEST_CUSTOMER_ID, PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, { language: 'pl-PL', salesChannelId: channelA });
-        await consents().grant({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, source: 'account', language: 'pl-PL', salesChannelId: channelA, textHash });
+        const { wording } = await consents().state(TEST_CUSTOMER_ID, PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, { language: 'pl-PL', salesChannelId: channelA });
+        await consents().grant({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, source: 'account', language: 'pl-PL', salesChannelId: channelA, textHash: wording!.textHash });
       });
       const full = await purchase({ quantity: 1 });
       await settleReturn(full, 1, 10);
@@ -163,7 +165,8 @@ describe('product_reviews — purchase marks from real orders and returns, and p
       expect(rows.find((row) => row['id'] === sent)).toMatchObject({ status: 'sent' });
       expect(mailer.sent.map((email) => email.messageId)).toEqual([sent]);
     } finally {
-      await inSystem(() => consents().withdraw(TEST_CUSTOMER_ID, PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, 'account'));
+      await inSystem(() => consents().withdraw({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, salesChannelId: channelA }, 'account'));
+      await clearConsentSender(h, [PR_CHANNEL_A]);
       await resetReviewSettings(h);
       await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/settings/sales_channels.storefront_url/values?salesChannelCodes=${PR_CHANNEL_A}`, cookies: PR_ADMIN });
     }

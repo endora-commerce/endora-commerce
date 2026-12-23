@@ -8,6 +8,7 @@ import { defineMessages } from './define';
  */
 export const communicationConsents = defineMessages({
   'en-US': {
+    'communicationConsents.privacyPolicy': 'Privacy policy (opens in a new tab)',
     'communicationConsents.withdraw.title': 'Withdraw your consent',
     'communicationConsents.withdraw.heading': 'Stop these e-mails?',
     'communicationConsents.withdraw.body':
@@ -38,13 +39,16 @@ export const communicationConsents = defineMessages({
     'communicationConsents.list.grantedCheckout': 'Given on {date}, at checkout',
     'communicationConsents.list.grantedAccount': 'Given on {date}, in your account',
     'communicationConsents.list.granted': 'Given on {date}',
+    'communicationConsents.list.shop': 'Shop: {shop}',
     'communicationConsents.list.withdraw': 'Withdraw',
     'communicationConsents.list.withdrawNamed': 'Withdraw: {label}',
+    'communicationConsents.list.withdrawNamedShop': 'Withdraw: {label}, {shop}',
     'communicationConsents.list.withdrawn': 'Your consent is withdrawn.',
     'communicationConsents.list.loadError': "We couldn't load your consents.",
     'communicationConsents.list.retry': 'Try again',
   },
   'pl-PL': {
+    'communicationConsents.privacyPolicy': 'Polityka prywatności (otwiera się w nowej karcie)',
     'communicationConsents.withdraw.title': 'Wycofanie zgody',
     'communicationConsents.withdraw.heading': 'Nie chcesz już tych e-maili?',
     'communicationConsents.withdraw.body':
@@ -74,8 +78,10 @@ export const communicationConsents = defineMessages({
     'communicationConsents.list.grantedCheckout': 'Zgoda z {date}, przy składaniu zamówienia',
     'communicationConsents.list.grantedAccount': 'Zgoda z {date}, na koncie',
     'communicationConsents.list.granted': 'Zgoda z {date}',
+    'communicationConsents.list.shop': 'Sklep: {shop}',
     'communicationConsents.list.withdraw': 'Wycofaj',
     'communicationConsents.list.withdrawNamed': 'Wycofaj: {label}',
+    'communicationConsents.list.withdrawNamedShop': 'Wycofaj: {label}, {shop}',
     'communicationConsents.list.withdrawn': 'Zgoda została wycofana.',
     'communicationConsents.list.loadError': 'Nie udało się wczytać Twoich zgód.',
     'communicationConsents.list.retry': 'Spróbuj ponownie',
