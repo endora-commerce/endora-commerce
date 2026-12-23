@@ -43,7 +43,8 @@ from what the customer sends.
 - A customer can make **30 writes in 24 hours**: writing, editing and deleting count together. Past
   that the request is refused and says when to try again.
 - Apart from that, an account can send at most **60 write requests an hour**, refused ones included.
-  Past that the request is answered `429 RATE_LIMITED`.
+  Past that the request is answered `429 RATE_LIMITED`. Each API process counts for itself, so the
+  effective limit is 60 times the number of API processes.
 - An edit checks the purchase again and goes through publishing again, so an approved review can go
   back to waiting. It also removes the shop's *edited by the shop* marker. The customer can delete
   their review at any time.

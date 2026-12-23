@@ -242,7 +242,7 @@ the storefront tag `product_reviews:all` (`settings.value_changed`, research R-1
 | withdrawal `token` | a `cursorSeal` token, base64url, bounded length (the register's route, `contracts/communication-consents.md` §3) |
 | `reply` | 1–2 000 after trim |
 | report `reason` | closed set (§2) |
-| bulk `ids` | 1–200 uuids, distinct |
+| bulk `ids` | 1–200 of `{ id, expectedVersion }`, each id once |
 | summaries `productIds` | 1–60 uuids |
 | page | integer ≥ 1; size from the channel setting |
 

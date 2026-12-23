@@ -42,6 +42,7 @@ sprzedaży i język pochodzą z sesji i z żądania, nigdy z tego, co wysyła kl
   razem. Ponad ten limit żądanie zostaje odrzucone z informacją, kiedy spróbować ponownie.
 - Niezależnie od tego konto może wysłać najwyżej **60 żądań zapisu na godzinę**, licząc także
   odrzucone. Ponad ten limit żądanie dostaje odpowiedź `429 RATE_LIMITED`.
+  Każdy proces API liczy osobno, więc faktyczny limit to 60 razy liczba procesów API.
 - Zmiana opinii ponownie sprawdza zakup i ponownie przechodzi przez publikację, więc zatwierdzona
   opinia może wrócić do oczekujących. Usuwa też oznaczenie *zmieniona przez sklep*. Klient może
   w każdej chwili usunąć swoją opinię.

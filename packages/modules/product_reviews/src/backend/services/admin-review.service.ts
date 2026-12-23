@@ -228,18 +228,28 @@ export class AdminReviewService {
     );
   }
 
-  /** One Command per id (FR-022); a refusal is that id's, anything else is the request's. */
+  /**
+   * One Command per id (FR-022), each at the version the operator read; a refusal is that id's,
+   * anything else is the request's.
+   */
   async bulk(caller: AdminCaller, input: ProductReviewBulkModerateInput): Promise<ProductReviewBulkModerateResponse> {
     if (input.action === 'reject') assertRejectionNote(input.reason!, input.internalNote);
-    const scope = await this.deps.visibility.scopeFor(caller.adminUserId);
+    const reached = await this.reachableAmong(caller, input.ids.map(({ id }) => id));
+    const reachable = new Set(reached.map((review) => review.id));
     const answer: ProductReviewBulkModerateResponse = { succeeded: [], failed: [] };
-    for (const reviewId of input.ids) {
+    for (const { id: reviewId, expectedVersion } of input.ids) {
       try {
-        await this.reachable(caller, reviewId, scope);
+        if (!reachable.has(reviewId.toLowerCase())) throw notFound();
         const command: Command<ProductReview> =
           input.action === 'approve'
-            ? approveReviewCommand({ reviewId, summaries: this.deps.summaries })
-            : rejectReviewCommand({ reviewId, reason: input.reason!, internalNote: input.internalNote, summaries: this.deps.summaries });
+            ? approveReviewCommand({ reviewId, expectedVersion, summaries: this.deps.summaries })
+            : rejectReviewCommand({
+                reviewId,
+                expectedVersion,
+                reason: input.reason!,
+                internalNote: input.internalNote,
+                summaries: this.deps.summaries,
+              });
         await this.deps.commandBus.run(command);
         answer.succeeded.push(reviewId);
       } catch (error) {
@@ -292,13 +302,19 @@ export class AdminReviewService {
    * The review, if this operator reaches it and may see its product; else the refusal a missing one
    * answers. The product of a review never changes, so the check holds for the Command that follows.
    */
-  private async reachable(caller: AdminCaller, reviewId: string, known?: AdminProductVisibilityScope): Promise<ProductReview> {
-    const review = await this.deps.emFactory().findOne(ProductReview, { id: reviewId });
+  private async reachable(caller: AdminCaller, reviewId: string): Promise<ProductReview> {
+    const [review] = await this.reachableAmong(caller, [reviewId]);
     if (!review) throw notFound();
-    const scope = known ?? (await this.deps.visibility.scopeFor(caller.adminUserId));
-    const visible = await this.deps.visibility.filterVisible(scope, { productIds: [review.productId] });
-    if (!visible.productIds.has(review.productId)) throw notFound();
     return review;
+  }
+
+  /** Those of these reviews the operator reaches, with one visibility question for all of them. */
+  private async reachableAmong(caller: AdminCaller, reviewIds: readonly string[]): Promise<ProductReview[]> {
+    const reviews = await this.deps.emFactory().find(ProductReview, { id: { $in: [...reviewIds] } });
+    if (reviews.length === 0) return [];
+    const scope = await this.deps.visibility.scopeFor(caller.adminUserId);
+    const visible = await this.deps.visibility.filterVisible(scope, { productIds: [...new Set(reviews.map((review) => review.productId))] });
+    return reviews.filter((review) => visible.productIds.has(review.productId));
   }
 
   /** The tenant and visibility constraint on `"pr"`; null when the operator sees no product at all. */
