@@ -156,7 +156,8 @@ Never the API alone (ruling OQ-10): PR-1 – PR-5 reach `master` together with t
   (FR-023); with `resolvePageHead` on the base, the same through it with `directives: null` (FR-024);
   channel default robots; SEO module off (FR-070); never `noindex` beside a canonical (SC-001).
 - [x] T042 [P] [US4] Failing `SF/test/seo/sitemap-no-page.test.ts`: no sitemap entry carries `page`
-  (FR-027).
+  (FR-027). Spec 217 moved the listing to the backend, and the assertion with it:
+  `BT/integration/seo/sitemap-sources.test.ts`.
 - [x] T043 [US1] `SF/lib/api/catalog.ts`: `page`, `pageInfo`, `getProductCount` (Data Cache as the
   listing).
 - [x] T044 [US1] `SF/app/(catalog)/c/[slug]/page.tsx` and `SF/app/(catalog)/catalog/page.tsx`:

@@ -250,7 +250,7 @@ describe('the SEO screen read-only (issue #2926)', () => {
   it('gives a catalog:read administrator the meta card alone and asks for no sitemap', async () => {
     renderScreen({ url: `/seo?entityType=category&entityId=${CATEGORY_ID}`, permissions: ['catalog:read'] });
     expect(await screen.findByText(seoEn['directives.screen.readOnly'])).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: coreEn['seo.sitemap.title'] })).toBeNull();
+    expect(screen.queryByRole('heading', { name: seoEn['sitemap.title'] })).toBeNull();
     expect(screen.queryByRole('button', { name: coreEn['seo.meta.saveOverride'] })).toBeNull();
     expect(requested(SITEMAPS)).toBe(false);
   });

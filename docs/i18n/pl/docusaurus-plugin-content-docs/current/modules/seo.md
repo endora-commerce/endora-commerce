@@ -863,7 +863,7 @@ kanałach sprzedaży; żądanie bez języka dotyczy nadpisania `en-US`. `channel
 strony CMS jest odrzucany z kodem `422 VALIDATION_FAILED`. Każde pole jest wyznaczane z nadpisania
 dla języka, a potem z samej strony: z nazwy kategorii albo z własnego meta tytułu i opisu strony CMS.
 Kategoria nie ma własnego opisu: bez nadpisania ekran nie pokazuje żadnego, a strona kategorii w
-sklepie zachowuje ogólny opis sklepu. Nadpisanie nigdy nie obowiązuje w innym języku.
+sklepie też go nie ma. Nadpisanie nigdy nie obowiązuje w innym języku.
 
 **W panelu.** Edytor meta tagów na ekranie SEO wczytuje język kategorii lub strony od razu po jego
 wybraniu (**Załaduj** odczytuje go ponownie). Opuszczenie języka z niezapisanymi zmianami wymaga

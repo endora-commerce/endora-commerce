@@ -835,8 +835,8 @@ channel; a request naming no language is the `en-US` override. A `channelId` on 
 CMS page is refused with `422 VALIDATION_FAILED`. Each field is resolved from the language's
 override, then from the page itself: a category's name, or a CMS page's own meta title and
 description. A category has no description of its own: without an override the screen shows
-none, and the storefront's category page keeps the shop's general description. An override
-never answers for another language.
+none, and the storefront's category page has none. An override never
+answers for another language.
 
 **In the admin.** The SEO screen's meta-tag editor loads a category's or a page's language as soon
 as it is chosen (**Load** reads it again). Leaving a language with unsaved changes asks first, and
