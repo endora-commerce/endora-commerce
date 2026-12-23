@@ -36,7 +36,7 @@
   "rolledBack": "Rolled back: {count} row(s) failed. No changes applied.",
   "uploading": "Uploading…",
   "actions.importProducts.keywords": "upload",
-  "actions.openCenter.keywords": "center, profile, import profile, mapping, locale mapping",
+  "actions.openCenter.keywords": "center, profile, import profile, mapping, locale mapping, SEO import, SEO export, metadata",
   "importProfiles.title": "Import profiles",
   "importProfiles.description": "Which source languages of a products file go to which channel and language.",
   "importProfiles.loading": "Loading import profiles…",

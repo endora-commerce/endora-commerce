@@ -6,6 +6,7 @@ import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTit
 import { CategorySelect, CmsPagePicker, ProductPicker } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { SeoMetaScopeEditor } from './SeoMetaScopeEditor.js';
+import { RecentImports } from '../components/RecentImports.js';
 import { seoEntityTypeLabels } from '../lib/labels.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
@@ -51,6 +52,8 @@ export function SeoPage(): ReactNode {
       <div className="space-y-4">
         <SitemapCard />
         <MetaEditorCard />
+        {/* Spec 216 (US5): the SEO metadata sheet's imports and their undo, at `#recent-imports`. */}
+        <RecentImports />
       </div>
     </>
   );

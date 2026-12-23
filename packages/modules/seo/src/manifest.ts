@@ -149,7 +149,8 @@ export const manifest = defineModuleManifest({
       targetRoute: '/seo',
       // The code the screen's own routes are gated by.
       requiredPermission: 'catalog:write',
-      keywords: ['seo', 'sitemap', 'meta', 'search engines'],
+      // Spec 216 (FR-051): Recent imports and their undo live on this screen.
+      keywords: ['seo', 'sitemap', 'meta', 'search engines', 'seo import', 'seo export'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },

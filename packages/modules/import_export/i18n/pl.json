@@ -36,7 +36,7 @@
   "rolledBack": "Wycofano: {count} wierszy nie powiodło się. Brak zmian.",
   "uploading": "Wgrywanie…",
   "actions.importProducts.keywords": "wgraj",
-  "actions.openCenter.keywords": "centrum, profil, profil importu, mapowanie, mapowanie języków",
+  "actions.openCenter.keywords": "centrum, profil, profil importu, mapowanie, mapowanie języków, import SEO, eksport SEO, metadane",
   "importProfiles.title": "Profile importu",
   "importProfiles.description": "Które języki źródłowe pliku produktów trafiają do których kanałów i języków.",
   "importProfiles.loading": "Wczytywanie profili importu…",
