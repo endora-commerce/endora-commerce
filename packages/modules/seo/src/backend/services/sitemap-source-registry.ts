@@ -23,6 +23,8 @@ export interface SitemapSourceRegistryDeps {
   readonly isPresent: (moduleId: string) => boolean;
   /** What a source's `notify` reaches, with the type it is bound to. Never throws. */
   readonly onChange: (type: string, change: SitemapChange) => void;
+  /** A source of this module was accepted. */
+  readonly onContributor?: (moduleId: string) => void;
   readonly log: Pick<PlatformLogger, 'error'>;
 }
 
@@ -42,6 +44,7 @@ export class SitemapSourceRegistry implements SeoSitemapSourceRegistry {
       return this.refuse(source, 'the source could not be connected', error);
     }
     this.sources.set(type, source);
+    this.deps.onContributor?.(source.contributorModuleId);
   }
 
   /** Every accepted source, by type code. */

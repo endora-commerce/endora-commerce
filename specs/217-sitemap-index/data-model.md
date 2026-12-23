@@ -25,7 +25,7 @@ One row per sales channel that has ever been asked for a sitemap.
 | `sales_channel_id` | uuid PK, FK → `sales_channels(id)` ON DELETE CASCADE | |
 | `served_generation` | integer NULL | the generation readers serve; `NULL` = never built |
 | `retired_generation` | integer NULL | the previous served generation, still answerable until `retired_until` (R-15, review S7) |
-| `retired_until` | timestamptz NULL | flip time + 300 s (the index's `max-age`); its rows are deleted by the first holder after it |
+| `retired_until` | timestamptz NULL | flip time + 300 s (the index's `max-age`); from then on the channel is due, so its rows are deleted by the next tick's pass, which clears both columns |
 | `building_generation` | integer NULL | set while a new generation is written; cleared on flip or failure |
 | `generation_seq` | integer NOT NULL default 0 | the last generation number allocated; incremented when a build starts, **never reused**, so a killed build's orphans cannot collide with a later build (review S5) |
 | `build_token` | uuid NULL | fencing token of the lease holder writing now; taken by compare-and-set; **every** holder write is conditional on it (§ *Fencing*, R-3) |
@@ -39,7 +39,7 @@ One row per sales channel that has ever been asked for a sitemap.
 | `last_error` | text NULL | operator-safe message (no stack), ≤ 2 000 chars; `interrupted` for a killed build; names type and module for a missing source (R-11) |
 | `origin` | text NULL | the storefront origin the served generation was stamped with |
 | `origin_source` | varchar(16) NULL | `setting` \| `env` \| `fallback`; `fallback` is never advertised (R-6 step 2) |
-| `last_failure_code` | varchar(24) NULL | `source_missing` \| `interrupted` \| `render_error` \| `error`; cleared by the next successful build or refresh (owner ruling OQ-12, R-21) |
+| `last_failure_code` | varchar(24) NULL | `source_missing` \| `interrupted` \| `redirects_unreadable` \| `render_error` \| `error`; cleared by the next successful build or refresh (owner ruling OQ-12, R-21) |
 | `last_failure_type` | varchar(24) NULL | with `source_missing`: the content type that has no source |
 | `last_failure_module` | varchar(64) NULL | with `source_missing`: the contributing module |
 | `scope_signature` | char(64) NULL | SHA-256 of origin + channel languages + prefixes the served generation was built with; a different value requests a new generation (R-4) |

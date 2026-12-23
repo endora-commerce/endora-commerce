@@ -79,6 +79,7 @@ const PRODUCT_FREE: Readonly<Record<string, string>> = {
   'GET /api/v1/admin/catalog/categories/:id/url-keys': 'category URL keys (feature 214)',
   'GET /api/v1/admin/catalog/categories/:id/channel-visibility': 'a category on each sales channel (issue #2680)',
   'POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable': 'category upgrade record (feature 214)',
+  'POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable/undo': 'category upgrade record (feature 214)',
   'GET /api/v1/admin/catalog/products/list-views': 'saved views of the list (filters, not products)',
   'POST /api/v1/admin/catalog/products/list-views': 'saved views of the list (filters, not products)',
   'PATCH /api/v1/admin/catalog/products/list-views/:id': 'saved views of the list (filters, not products)',

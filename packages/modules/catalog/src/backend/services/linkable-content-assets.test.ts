@@ -34,6 +34,7 @@ function harness() {
   let flushed = 0;
   const em = {
     findOne: async () => category,
+    execute: async () => [],
     flush: async () => {
       flushed += 1;
     },

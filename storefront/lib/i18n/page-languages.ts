@@ -3,7 +3,6 @@ import { headers } from 'next/headers';
 import { RESERVED_TOP_LEVEL_SEGMENTS } from '../../app/reserved-segments';
 import { getBlogBySlug } from '../api/blog';
 import { getProductBySlug, resolveCategoryKey, resolveProductKey } from '../api/catalog';
-import { withoutViewer } from '../api/client';
 import { getCmsPageBySlug, normalizeCmsUrlPath } from '../api/cms';
 import { getServerContext } from '../server-context';
 import { blogRouteDecision, readBlogRouting } from '../blog/blog-routing';
@@ -41,11 +40,12 @@ export const pageLanguagePaths = cache(async (): Promise<PageLanguagePaths> => {
         const category = await resolveCategoryKey(second, ctx);
         return category.kind === 'category' ? byLanguage(category.paths.alternates) : {};
       }
-      // The anonymous read the page's metadata makes: a cached answer, with no price in use here.
-      const anonymous = withoutViewer(ctx);
-      const product = await resolveProductKey(second, anonymous);
+      // The page's own two reads (`resolution.ts`), which it waits for before it sends anything. The
+      // metadata's anonymous read would not do: the first byte does not wait for that one.
+      const product = await resolveProductKey(second, ctx);
       if (product.kind !== 'product') return {};
-      return byLanguage((await getProductBySlug(product.productId, anonymous)).paths.alternates);
+      const read = await getProductBySlug(product.productId, ctx, { include: ['content'] });
+      return byLanguage(read.paths.alternates);
     }
 
     if (first !== 'blog' && RESERVED_TOP_LEVEL_SEGMENTS.includes(first)) return {};

@@ -1391,6 +1391,15 @@
         }
       }
     },
+    "/api/v1/admin/catalog/categories/{id}/former-spellings/{renameId}/disable/undo": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/catalog/categories/{id}/url-keys": {
       "get": {
         "responses": {
@@ -8152,8 +8161,26 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/{id}/base-quote-choice": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/{id}/cancel": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/derivation-draft": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -10587,6 +10614,24 @@
         }
       }
     },
+    "/api/v1/communication-consents/withdraw": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/communication-consents/withdraw/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/comparisons/me": {
       "delete": {
         "responses": {
@@ -10808,6 +10853,24 @@
     },
     "/api/v1/me": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/me/communication-consents": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/me/communication-consents/{purposeCode}": {
+      "delete": {
         "responses": {
           "200": {
             "description": "OK"
@@ -11536,6 +11599,15 @@
     },
     "/api/v1/product-reviews/summaries": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/product-reviews/{id}/reports": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"

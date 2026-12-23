@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   SEO_META_CHANGED_EVENT,
+  URL_REDIRECTS_MAP_COMPILED_EVENT,
+  URL_REDIRECTS_RULES_CHANGED_EVENT,
   type CatalogCategoryReadPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
@@ -8,6 +10,7 @@ import {
   type SeoProductMetaPort,
   type SeoProductMetaWritePort,
   type SettingWriteValidatorRegistryPort,
+  type SitemapChange,
   type UrlRedirectMapPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -20,7 +23,9 @@ import { MetaTagResolverService } from './services/meta-tag-resolver.service.js'
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { SitemapBuildService } from './services/sitemap-build.service.js';
+import { createSitemapChannelTriggers, watchSitemapPresence } from './services/sitemap-channel-triggers.js';
 import { SitemapChannels, type SitemapChannelSettings } from './services/sitemap-channels.js';
+import { createRedisSitemapMarkStore, createSitemapChangeNotifier } from './services/sitemap-dirty.js';
 import { createRedisSitemapLeaseStore } from './services/sitemap-lease.js';
 import { SitemapPipeline, everyPageIndexable } from './services/sitemap-pipeline.js';
 import { SitemapServeService } from './services/sitemap-serve.service.js';
@@ -78,6 +83,8 @@ export interface SitemapOptions {
   readonly baseUrl?: string;
   /** Without a queue: how old a served sitemap may be before the next request refreshes it. */
   readonly staleAfterMs?: number;
+  /** Addresses a file aims at; a test sets it low to see several files. */
+  readonly targetUrls?: number;
 }
 
 export interface SeoCradle {
@@ -90,12 +97,17 @@ export interface SeoCradle {
   readonly sitemapOptions: SitemapOptions;
   /** The host's queue connection; `undefined` where the composition has no queue. */
   readonly moduleQueueRedis: Redis | undefined;
+  /** The same connection, for the sitemap builder alone: a test gives it a queue and no other module. */
+  readonly seoSitemapRedis: Redis | undefined;
   readonly seoMetaResolver: MetaTagResolverService;
   readonly seoSitemapChannels: SitemapChannels;
   readonly seoSitemapBuild: SitemapBuildService;
   /** Where a build request wakes a worker; `undefined` without a queue. */
   readonly seoSitemapQueue: Queue<SitemapJobData> | undefined;
   readonly seoSitemapWork: SitemapWork;
+  readonly seoSitemapWake: () => void;
+  readonly seoSitemapNotify: (type: string, change: SitemapChange) => void;
+  readonly seoSitemapPresence: ReturnType<typeof watchSitemapPresence>;
   readonly seoSitemapServe: SitemapServeService;
   /** The sources modules contributed: the only place sitemap types come from (spec 217, FR-081). */
   readonly seoSitemapSourceRegistry: SitemapSourceRegistry;
@@ -168,7 +180,8 @@ export function registerModule(ctx: ModuleContext): void {
         () =>
           new SitemapSourceRegistry({
             isPresent: (moduleId) => effectiveState.isPresent(moduleId),
-            onChange: (_type, change) => ctx.cradle<SeoCradle>().seoSitemapWork.changed(change),
+            onChange: (type, change) => ctx.cradle<SeoCradle>().seoSitemapNotify(type, change),
+            onContributor: (moduleId) => ctx.cradle<SeoCradle>().seoSitemapPresence.observe(moduleId),
             log: ctx.log,
           }),
       )
@@ -188,7 +201,7 @@ export function registerModule(ctx: ModuleContext): void {
 
     seoSitemapBuild: ctx
       .asFunction(
-        ({ emFactory, seoSitemapSourceRegistry }: SeoCradle) =>
+        ({ emFactory, seoSitemapSourceRegistry, sitemapOptions }: SeoCradle) =>
           new SitemapBuildService({
             emFactory,
             registry: seoSitemapSourceRegistry,
@@ -207,29 +220,68 @@ export function registerModule(ctx: ModuleContext): void {
               if (effectiveState.isPresent(moduleId)) return 'present';
               return effectiveState.presence(moduleId)?.platformAvailable === true ? 'off' : 'absent';
             },
+            ...(sitemapOptions.targetUrls === undefined ? {} : { targetUrls: sitemapOptions.targetUrls }),
             log: ctx.log,
           }),
       )
       .singleton(),
 
+    seoSitemapRedis: ctx.asFunction(({ moduleQueueRedis }: SeoCradle) => moduleQueueRedis).singleton(),
+
     seoSitemapQueue: ctx
-      .asFunction(({ moduleQueueRedis }: SeoCradle) => (moduleQueueRedis ? createSitemapQueue(moduleQueueRedis) : undefined))
+      .asFunction(({ seoSitemapRedis }: SeoCradle) => (seoSitemapRedis ? createSitemapQueue(seoSitemapRedis) : undefined))
       .singleton(),
 
     seoSitemapWork: ctx
       .asFunction(
-        ({ emFactory, seoSitemapChannels, seoSitemapBuild, seoSitemapQueue, moduleQueueRedis, sitemapOptions }: SeoCradle) =>
+        ({ emFactory, seoSitemapChannels, seoSitemapBuild, seoSitemapWake, seoSitemapRedis, sitemapOptions }: SeoCradle) =>
           new SitemapWork({
             emFactory,
             channels: seoSitemapChannels,
             build: seoSitemapBuild,
-            lease: moduleQueueRedis ? createRedisSitemapLeaseStore(moduleQueueRedis) : null,
+            lease: seoSitemapRedis ? createRedisSitemapLeaseStore(seoSitemapRedis) : null,
+            marks: seoSitemapRedis ? createRedisSitemapMarkStore(seoSitemapRedis) : null,
             staleAfterMs: sitemapOptions.staleAfterMs,
-            wake: seoSitemapQueue
-              ? createSitemapWake({ add: (name, data, options) => seoSitemapQueue.add(name, data, options), log: ctx.log })
-              : () => undefined,
+            wake: seoSitemapWake,
             log: ctx.log,
           }),
+      )
+      .singleton(),
+
+    seoSitemapWake: ctx
+      .asFunction(({ seoSitemapQueue }: SeoCradle) =>
+        seoSitemapQueue
+          ? createSitemapWake({ add: (name, data, options) => seoSitemapQueue.add(name, data, options), log: ctx.log })
+          : () => undefined,
+      )
+      .singleton(),
+
+    // Spec 217 (research R-4) — what every source's `notify` reaches.
+    seoSitemapNotify: ctx
+      .asFunction(({ seoSitemapRedis, seoSitemapChannels, seoSitemapWake }: SeoCradle) =>
+        createSitemapChangeNotifier({
+          isPresent: () => effectiveState.isPresent('seo'),
+          marks: seoSitemapRedis ? createRedisSitemapMarkStore(seoSitemapRedis) : null,
+          activeChannelIds: async () => (await seoSitemapChannels.listActive()).map((channel) => channel.id),
+          markStale: (ids) => ctx.cradle<SeoCradle>().seoSitemapWork.markStale(ids),
+          wake: seoSitemapWake,
+          log: ctx.log,
+        }),
+      )
+      .singleton(),
+
+    // Resolves what it needs per call: the registry observes through it while it is being built.
+    seoSitemapPresence: ctx
+      .asFunction(() =>
+        watchSitemapPresence({
+          isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+          onPresenceInstalled: (listener) => effectiveState.onPresenceInstalled(listener),
+          contributorModuleIds: () => ctx.cradle<SeoCradle>().seoSitemapSourceRegistry.contributorModuleIds(),
+          typesOf: (moduleId) => ctx.cradle<SeoCradle>().seoSitemapSourceRegistry.registeredTypesOf(moduleId),
+          notify: (type, change) => ctx.cradle<SeoCradle>().seoSitemapNotify(type, change),
+          work: () => ctx.cradle<SeoCradle>().seoSitemapWork,
+          log: ctx.log,
+        }),
       )
       .singleton(),
 
@@ -321,17 +373,37 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
+   * Spec 217 (research R-4) — what changes a channel's whole sitemap. A page's own changes are
+   * reported by the source that lists it, so no contributor's event is named here.
+   */
+  const triggers = createSitemapChannelTriggers({ work: () => ctx.cradle<SeoCradle>().seoSitemapWork, log: ctx.log });
+  ctx.subscribe('sales_channels.identity_changed', triggers.channelChanged);
+  ctx.subscribe('sales_channels.lifecycle_changed', triggers.channelChanged);
+  ctx.subscribe('settings.value_changed', triggers.settingChanged);
+  ctx.subscribe(URL_REDIRECTS_RULES_CHANGED_EVENT, triggers.redirectRulesChanged);
+  ctx.subscribe(URL_REDIRECTS_MAP_COMPILED_EVENT, triggers.redirectMapCompiled);
+
+  /**
+   * Spec 217 (research R-4) — a module switched on or off. Ungated on purpose, in every process: it
+   * is what remembers that this module was off, and asks for nothing while it is.
+   */
+  ctx.routes((app) => {
+    const { seoSitemapPresence } = ctx.cradle<SeoCradle>();
+    app.addHook('onClose', async () => seoSitemapPresence.stop());
+  });
+
+  /**
    * Spec 217 (research R-3) — the sitemap builder, where this process runs workers and the
    * composition offers a queue connection; attached with `ctx.worker`, so it stops with the module
    * and builds what was asked for meanwhile once it is back (Principle XVII).
    */
   ctx.routes(async (app) => {
-    const { moduleQueueRedis, seoSitemapQueue, seoSitemapWork } = ctx.cradle<SeoCradle>();
-    if (moduleQueueRedis === undefined || seoSitemapQueue === undefined) return;
+    const { seoSitemapRedis, seoSitemapQueue, seoSitemapWork } = ctx.cradle<SeoCradle>();
+    if (seoSitemapRedis === undefined || seoSitemapQueue === undefined) return;
     app.addHook('onClose', () => seoSitemapQueue.close());
     await startSitemapWorker({
       runWorkers: process.env['BACKEND_ROLE'] !== 'api',
-      redis: moduleQueueRedis,
+      redis: seoSitemapRedis,
       queue: seoSitemapQueue,
       work: seoSitemapWork,
       log: ctx.log,

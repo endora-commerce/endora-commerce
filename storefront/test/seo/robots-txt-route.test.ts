@@ -32,6 +32,10 @@ const BEFORE = readFileSync(
   'utf8',
 );
 
+/** The fixture with no `Sitemap:` line: what a channel that advertises no sitemap serves. */
+const WITHOUT_SITEMAP = BEFORE.replace(/\nSitemap: [^\n]+\n$/u, '');
+const withSitemap = (url: string): string => BEFORE.replace('http://localhost:3000/sitemap.xml', url);
+
 const ORIGIN_KEYS = ['NEXT_PUBLIC_SITE_URL', 'STOREFRONT_URL'] as const;
 const ORIGINAL = ORIGIN_KEYS.map((key) => [key, process.env[key]] as const);
 
@@ -119,11 +123,21 @@ describe('robots.txt — what is served', () => {
     expect(body).not.toContain('\r');
   });
 
-  it('is the fixture when seo is off or the backend has no such feature (FR-030, FR-031)', async () => {
+  it('is the fixture without its Sitemap line when seo is off or the backend has no such feature (FR-030, FR-031; 217 OQ-3)', async () => {
     const { response } = serve({ kind: 'none' });
     const served = await response;
     expectServedHeaders(served);
-    expect(await served.text()).toBe(BEFORE);
+    expect(await served.text()).toBe(WITHOUT_SITEMAP);
+  });
+
+  it('names the sitemap the backend advertises for the channel (217)', async () => {
+    const { response } = serve({ kind: 'value', value: files({ sitemapUrl: 'https://shop.example.pl/sitemap.xml', robotsTxtCustom: CUSTOM }) });
+    expect(await (await response).text()).toBe(`${withSitemap('https://shop.example.pl/sitemap.xml')}\n${CUSTOM}`);
+  });
+
+  it('names no sitemap when the channel advertises none (217)', async () => {
+    const { response } = serve({ kind: 'value', value: files({ sitemapUrl: null }) });
+    expect(await (await response).text()).toBe(WITHOUT_SITEMAP);
   });
 
   it('is never changed by the default robots policy (FR-015)', async () => {
@@ -261,21 +275,43 @@ describe('robots.txt — when the instructions cannot be read (FR-022)', () => {
 });
 
 describe('robots.txt — `?part=system`', () => {
-  it('is the fixture, and never asks the backend', async () => {
-    for (const read of [
-      { kind: 'value', value: files({ robotsTxtCustom: CUSTOM }) },
-      { kind: 'none' },
-      { kind: 'unknown' },
-    ] satisfies CrawlerFilesRead[]) {
-      const { response, asked } = serve(read, { path: '/robots.txt?part=system' });
+  it('is the system rules alone, with the Sitemap line the file itself serves (217)', async () => {
+    for (const [read, expected] of [
+      [{ kind: 'value', value: files({ robotsTxtCustom: CUSTOM }) }, BEFORE],
+      [{ kind: 'value', value: files({ robotsTxtCustom: CUSTOM, sitemapUrl: 'https://shop.example.pl/sitemap.xml' }) }, withSitemap('https://shop.example.pl/sitemap.xml')],
+      [{ kind: 'value', value: files({ sitemapUrl: null }) }, WITHOUT_SITEMAP],
+      [{ kind: 'none' }, WITHOUT_SITEMAP],
+      // Nothing known: the rules are still answered, with this deployment's own sitemap.
+      [{ kind: 'unknown' }, BEFORE],
+    ] satisfies [CrawlerFilesRead, string][]) {
+      const { response } = serve(read, { path: '/robots.txt?part=system' });
       const served = await response;
       expect(served.status).toBe(200);
       expect(served.headers.get('content-type')).toBe('text/plain; charset=utf-8');
       expect(served.headers.get('x-content-type-options')).toBe('nosniff');
       expect(served.headers.get(CRAWLER_FILES_CAPABILITY_HEADER)).toBe('1');
-      expect(await served.text()).toBe(BEFORE);
-      expect(asked).toEqual([]);
+      expect(await served.text()).toBe(expected);
     }
+  });
+
+  it('waits for the read on a process that knows nothing, and answers once the reader gives up', async () => {
+    // The reader ends every read within READ_TIMEOUT_MS; the preview names the sitemap the file
+    // names, so it does not answer ahead of it.
+    let settle: (read: CrawlerFilesRead) => void = () => undefined;
+    const reading = new Promise<CrawlerFilesRead>((resolve) => {
+      settle = resolve;
+    });
+    let answered = false;
+    const response = robotsTxtResponse(new Request('http://shop.test/robots.txt?part=system'), {
+      readCrawlerFiles: () => reading,
+    }).then((served) => {
+      answered = true;
+      return served;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(answered).toBe(false);
+    settle({ kind: 'unknown' });
+    expect((await response).status).toBe(200);
   });
 
   it('may be kept by no cache', async () => {
@@ -467,14 +503,13 @@ describe('app/robots.txt/route.ts', () => {
     expect(api.calls.map((call) => call.channel)).toEqual(['a', 'b', null]);
   });
 
-  it('answers the system rules for `?part=system` with the backend down, and asks nothing', async () => {
-    const api = backend(() => {
+  it('answers the system rules for `?part=system` with the backend down', async () => {
+    backend(() => {
       throw new TypeError('fetch failed');
     });
     const served = await get('/robots.txt?part=system');
     expect(served.status).toBe(200);
     expect(await served.text()).toBe(BEFORE);
-    expect(api.calls).toEqual([]);
   });
 
   it('answers 503 from a process that knows nothing when the backend cannot be read', async () => {
@@ -518,7 +553,8 @@ describe('app/robots.txt/route.ts', () => {
       vi.setSystemTime(Date.now() + 61_000);
       const off = await GET(request());
       expect(off.status).toBe(200);
-      expect(await off.text()).toBe(BEFORE);
+      // No Sitemap line either: with seo off no sitemap is served (217, ruling OQ-3).
+      expect(await off.text()).toBe(WITHOUT_SITEMAP);
     } finally {
       vi.useRealTimers();
     }
@@ -528,6 +564,12 @@ describe('app/robots.txt/route.ts', () => {
     backend(() => json({ error: { code: 'NOT_FOUND' } }, 404));
     const served = await get();
     expect(served.status).toBe(200);
-    expect(await served.text()).toBe(BEFORE);
+    // Such a backend has no sitemap route either: the storefront's /sitemap.xml answers 404.
+    expect(await served.text()).toBe(WITHOUT_SITEMAP);
+  });
+
+  it('names the sitemap address the backend advertises (217)', async () => {
+    backend(() => json({ data: { ...files(), sitemapUrl: 'https://shop.example.pl/sitemap.xml' } }));
+    expect(await (await get()).text()).toBe(withSitemap('https://shop.example.pl/sitemap.xml'));
   });
 });

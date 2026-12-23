@@ -102,6 +102,8 @@ vi.mock('../../../lib/api/auth', () => ({ logoutCustomer: async () => undefined 
 vi.mock('../../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
 // `specs/179-rfq-and-customer-notifications/` — the sidebar's *Notifications* entry; nothing unread.
 vi.mock('../../../lib/api/customer-notifications', () => ({ getUnreadNotificationCount: async () => 0 }));
+// `specs/215-product-reviews/` — the sidebar's *E-mail consents* entry: a module asks for one.
+vi.mock('../../../lib/api/communication-consents', () => ({ getOwnConsents: async () => ({ consents: [], offered: true }) }));
 // `specs/182-related-payers/` FR-002 — the capability on for the channel: *Payers* and *Orders we pay for*.
 vi.mock('../../../lib/api/related-payers', () => ({ getRelatedPayersAvailability: async () => true }));
 vi.mock('../../../lib/api/pwa-server', () => ({
@@ -218,11 +220,11 @@ describe('account shell — the shop language (issue #85)', () => {
     // A company member's one address entry is the Organization's (spec 173, OD-11).
     // `specs/182-related-payers/` FR-070, FR-047 — an Administrator with the module present sees
     // *Orders we pay for* and *Payers* beside the orders.
-    expect(en).toContain('ProfileNotificationsChange passwordOrdersOrders we pay forPayersReturnsQuote requestsShopping lists');
+    expect(en).toContain('ProfileNotificationsChange passwordE-mail consentsOrdersOrders we pay forPayersReturnsMy reviewsQuote requestsShopping lists');
     expect(en).toContain('OrganizationOrganization addressesMembersRolesCarts to approve (1)');
     expect(en).not.toMatch(POLISH_DIACRITIC);
     expect(pl).toContain(
-      'ProfilPowiadomieniaZmień hasłoZamówieniaZamówienia, za które płacimyPłatnicyZwrotyZapytania ofertoweListy zakupów',
+      'ProfilPowiadomieniaZmień hasłoZgody na e-maileZamówieniaZamówienia, za które płacimyPłatnicyZwrotyMoje opinieZapytania ofertoweListy zakupów',
     );
     // Issue #359 — the ordering preferences, beside the quick order they serve.
     expect(en).toContain('Quick orderOrdering preferences');

@@ -34,5 +34,5 @@
   // a test excluded there is a test no `tsc` invocation reads (issue #81).
   // `exclude` replaces the inherited list rather than extending it, so the UI
   // directories `tsconfig.json` keeps out of this program are restated.
-  "exclude": ["src/admin/**/*", "src/**/*.test.ts", "src/**/*.spec.ts"]
+  "exclude": ["src/admin/**/*", "src/**/*.test.ts", "src/**/*.spec.ts", "src/**/*.testing.ts"]
 }

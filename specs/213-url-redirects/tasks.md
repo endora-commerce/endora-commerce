@@ -231,7 +231,7 @@ to current addresses. **Independent test**: `BT/integration/url_redirects/compil
 - [x] T042 [P] [US1] Implement the `cms` source in `packages/modules/cms/src/backend/services/url-address-source.ts`, its contribution hook and manifest entry.
   *PR-2b note:* `tracksMoves: false` until T084/T090; change event `cms.content_changed.v1`.
 - [x] T043 [P] [US1] Implement the `blog` sources in `packages/modules/blog/src/backend/services/url-address-sources.ts`, contribution hook and manifest entry. T035 green.
-  *PR-2b note:* blog sources declare no `changeEvents`: blog publishes no content-change event today, so a blog slug change reaches the map only through the next compile another trigger asks for. Follow-up: a blog change event, or the reconcile pass of T089.
+  *PR-2b note:* the blog sources shipped with no `changeEvents`, because blog published no content-change event. Since spec 217 they declare `blog.content_changed.v1`, so a blog write asks for a compile of every channel.
 - [x] T044 [P] [US1] Perf bench `BT/perf/url_redirects/compile.bench.ts`: 50 000 exact + 1 000 pattern rules, 20 000 entity targets ⇒ compile ≤ 10 s; record the result in the PR description.
   *PR-2b note:* 2026-12-18, dev box: compile 3.9 s cold, 3.7 s warm, 5.7 MiB public map (budget 10 s).
 - [x] T131 [US1] **Exposure walk — implementation** (review N1). Changes to `checkRuleGraph` in `UR/src/backend/services/graph-check.ts`:

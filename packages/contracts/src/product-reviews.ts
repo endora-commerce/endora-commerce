@@ -26,6 +26,11 @@ export const PRODUCT_REVIEWS_SETTING_CODES = {
   PAGE_SIZE: 'product_reviews.page_size',
   /** Per channel: whether listing tiles show stars (FR-037). */
   LISTING_STARS: 'product_reviews.listing_stars',
+  /**
+   * Per channel: the operator's verification statement, `{ "<language code>": "<text>" }`; a language
+   * without one shows the built-in default (FR-090, research R-27).
+   */
+  VERIFICATION_STATEMENT: 'product_reviews.verification_statement',
   /** Platform-wide: the terms that hold a review for manual moderation (research R-6). */
   BLOCKED_TERMS: 'product_reviews.blocked_terms',
   /** Platform-wide: whether operators are told of a review waiting for moderation (FR-025). */
@@ -110,11 +115,13 @@ export type ProductReviewVerificationKeptTerm = (typeof PRODUCT_REVIEW_VERIFICAT
 // Every body is `.strict()`. None carries the author's account or organisation, the channel, the
 // language, the status or the verification: the server derives each of them (data-model §7).
 
-/** A display name: what the review is shown under. No `@`, so an e-mail address cannot be one. */
+/**
+ * A display name: what the review is shown under. No `@`, so an e-mail address cannot be one. An empty
+ * one is the author's choice to be shown as *Anonymous customer* (FR-011).
+ */
 const displayNameSchema = z
   .string()
   .trim()
-  .min(1)
   .max(60)
   .refine((value) => !value.includes('@'), { message: 'A display name cannot hold an e-mail address.' });
 const ratingSchema = z.number().int().min(1).max(5);
@@ -246,13 +253,13 @@ export const productReviewCreateInputSchema = z
     rating: ratingSchema,
     title: titleSchema.optional(),
     body: reviewBodySchema.optional(),
-    /** Defaulted from the account ("First L.") when omitted; none when the account has no name. */
+    /** Defaulted from the account ("First L.") when omitted; none when empty, or when the account has no name. */
     displayName: displayNameSchema.optional(),
   })
   .strict();
 export type ProductReviewCreateInput = z.infer<typeof productReviewCreateInputSchema>;
 
-/** An author's edit: at least one field, and the version read. An empty title or body clears it. */
+/** An author's edit: at least one field, and the version read. An empty title, body or display name clears it. */
 export const productReviewUpdateInputSchema = z
   .object({
     rating: ratingSchema.optional(),
@@ -267,6 +274,10 @@ export const productReviewUpdateInputSchema = z
     { message: 'Name at least one of rating, title, body and displayName.' },
   );
 export type ProductReviewUpdateInput = z.infer<typeof productReviewUpdateInputSchema>;
+
+/** A shopper's abuse report of a review (User Story 5, FR-040). The reporter is the session's. */
+export const productReviewReportInputSchema = z.object({ reason: productReviewReportReasonSchema }).strict();
+export type ProductReviewReportInput = z.infer<typeof productReviewReportInputSchema>;
 
 /** The author's own review, on every channel. Never the internal note. */
 export const productReviewOwnSchema = productReviewPublicSchema

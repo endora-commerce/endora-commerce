@@ -11,6 +11,8 @@ import {
   type OrganizationDetailSalesZoneProps,
   type OrganizationDetailZoneProps,
   type ProjectDetailZoneProps,
+  type QuoteRequestCreateOriginZoneProps,
+  type QuoteRequestDetailSidebarZoneProps,
   type QuoteRequestDetailZoneProps,
 } from './admin-contributions.js';
 
@@ -48,8 +50,19 @@ describe('placement members of the zone enum', () => {
     expectTypeOf<AdminZoneProps<'organization.detail.sales'>>().toEqualTypeOf<OrganizationDetailSalesZoneProps>();
     expectTypeOf<OrganizationDetailSalesZoneProps>().toEqualTypeOf<{ readonly organizationId: string }>();
     expectTypeOf<AdminZoneProps<'order.detail.sidebar'>>().toEqualTypeOf<OrderDetailZoneProps>();
-    expectTypeOf<AdminZoneProps<'quote_request.detail.sidebar'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
     expectTypeOf<AdminZoneProps<'opportunity.detail.sidebar'>>().toEqualTypeOf<OpportunityDetailZoneProps>();
+  });
+
+  it('219 — the quote sidebar alone also names the base quote, when the reader may read it (research R-10)', () => {
+    expectTypeOf<AdminZoneProps<'quote_request.detail.sidebar'>>().toEqualTypeOf<QuoteRequestDetailSidebarZoneProps>();
+    expectTypeOf<QuoteRequestDetailSidebarZoneProps>().toEqualTypeOf<{
+      readonly quoteRequestId: string;
+      readonly baseQuoteRequestId?: string;
+    }>();
+    expectTypeOf<AdminZoneProps<'quote_request.detail.after'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
+    expectTypeOf<AdminZoneProps<'quote_request.detail.tabs'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
+    const props: AdminZoneProps<'quote_request.detail.sidebar'> = { quoteRequestId: 'q' };
+    expect(props).toEqual({ quoteRequestId: 'q' });
   });
 });
 
@@ -96,5 +109,24 @@ describe('the organization Overview zone (issue #2550)', () => {
     expectTypeOf<AdminZoneProps<'organization.detail.overview'>>().toEqualTypeOf<OrganizationDetailOverviewZoneProps>();
     expectTypeOf<OrganizationDetailOverviewZoneProps>().toMatchTypeOf<OrganizationDetailZoneProps>();
     expectTypeOf<OrganizationDetailOverviewZoneProps['status']>().toEqualTypeOf<OrganizationStatus>();
+  });
+});
+
+/**
+ * The quote request create screen opened from another record names that record
+ * through a zone, because only the module that owns the origin type can read it.
+ */
+describe('the quote_request.create.origin member', () => {
+  it('is a plain zone, not a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('quote_request.create.origin');
+    expect(isRecordTabZoneName('quote_request.create.origin')).toBe(false);
+  });
+
+  it('carries the origin the screen was opened with and nothing else — there is no request id yet', () => {
+    expectTypeOf<AdminZoneProps<'quote_request.create.origin'>>().toEqualTypeOf<QuoteRequestCreateOriginZoneProps>();
+    expectTypeOf<QuoteRequestCreateOriginZoneProps>().toEqualTypeOf<{
+      readonly originType: string;
+      readonly originId: string;
+    }>();
   });
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, RotateCw, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2, RotateCw, TriangleAlert, Undo2 } from 'lucide-react';
 import { CATEGORY_URL_KEY_MAX, slugify, type ScopedFieldView, type ScopedWriteOp } from '@endora-commerce/contracts';
 import { formatDate } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
@@ -15,7 +15,9 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import {
   GLOBAL_URL_KEY_SCOPE,
   disableFormerSpelling,
+  formerSpellingUndoRefusal,
   getCategoryUrlKeys,
+  undoDisableFormerSpelling,
   urlKeyScopeId,
   type CategoryUrlKeys,
   type StagedUrlKeys,
@@ -32,6 +34,9 @@ import {
  *   the unnamed warning;
  * - the read-only "Former spellings (upgrade)" list — each old spelling, where it leads on every
  *   channel and when it changed — whose *Disable* applies at once, outside the Save (ruling OQ-5);
+ *   a disabled one stays listed, marked off, with an *Undo* that makes it redirect again, also at
+ *   once (FR-030). The Undo is busy while it runs; a failure is said beside its row and in the
+ *   section's polite status region; after it, focus lands on the row's *Disable*;
  * - a collapsed "Different address per sales channel or language" section: a `ScopedField` per
  *   sales channel (Channel key) and per channel language (Channel × language key), each with the
  *   address in effect there and where its key comes from, and the keys of languages a channel no
@@ -199,6 +204,9 @@ export function CategoryUrlKeysSection({
   const [state, setState] = useState<Phase>({ phase: 'loading' });
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState('');
+  // FR-030 — the former spelling whose undo is running, and the last failed undo's message by row.
+  const [undoing, setUndoing] = useState<string | null>(null);
+  const [undoErrors, setUndoErrors] = useState<Readonly<Record<string, string>>>({});
   const { confirm, confirmDialog } = useConfirmDialog();
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -254,10 +262,47 @@ export function CategoryUrlKeysSection({
     if (!ok) return;
     setStatus(t('categories.urlKeys.former.disabled'));
     await load();
-    // The row and its button are gone: the next row's Disable, else the list's heading, else the section.
+    // The row's Disable is gone: its Undo (FR-030), else the next row's Disable, else the list's
+    // heading, else the section.
     setTimeout(() => {
       const former = document.getElementById(formerId);
-      const next = former?.querySelector<HTMLElement>('button[data-former-disable]');
+      const next =
+        former?.querySelector<HTMLElement>(`button[data-former-undo="${renameId}"]`) ??
+        former?.querySelector<HTMLElement>('button[data-former-disable]');
+      (next ?? former ?? document.getElementById(sectionId))?.focus();
+    }, 0);
+  };
+
+  // FR-030 — undo a disable: no confirmation (it restores what was there), busy while it runs.
+  const undo = async (renameId: string): Promise<void> => {
+    if (undoing !== null) return;
+    setStatus('');
+    setUndoing(renameId);
+    setUndoErrors(({ [renameId]: _dropped, ...rest }) => rest);
+    try {
+      await undoDisableFormerSpelling(categoryId, renameId);
+    } catch (err) {
+      const refusal = formerSpellingUndoRefusal(err);
+      const message =
+        refusal === 'changed'
+          ? t('categories.urlKeys.former.error.undoConflict')
+          : refusal === 'gone'
+            ? t('categories.urlKeys.former.error.undoGone')
+            : t('categories.urlKeys.former.error.undo');
+      setUndoErrors((current) => ({ ...current, [renameId]: message }));
+      setStatus(message);
+      setUndoing(null);
+      // A refusal means the list is stale: show the row as it is now.
+      if (refusal !== null) await load();
+      return;
+    }
+    setUndoing(null);
+    setStatus(t('categories.urlKeys.former.restored'));
+    await load();
+    // The row's Undo is gone: its Disable, else the list's heading, else the section.
+    setTimeout(() => {
+      const former = document.getElementById(formerId);
+      const next = former?.querySelector<HTMLElement>(`button[data-former-disable="${renameId}"]`);
       (next ?? former ?? document.getElementById(sectionId))?.focus();
     }, 0);
   };
@@ -291,7 +336,8 @@ export function CategoryUrlKeysSection({
     </button>
   );
 
-  const formerSpellings = data?.upgradeRenames.filter((rename) => rename.legacyRedirect) ?? [];
+  // A spelling that redirects, and one an operator disabled that can still be undone (FR-030).
+  const formerSpellings = data?.upgradeRenames.filter((rename) => rename.legacyRedirect || rename.legacyRedirectUndoable === true) ?? [];
   const channelCode = (channelId: string): string =>
     data?.effective.find((entry) => entry.channelId === channelId)?.channelCode ?? channelId;
   // A staged edit of a cell, or of the Channel key above it, makes the last read's source stale:
@@ -301,7 +347,7 @@ export function CategoryUrlKeysSection({
 
   return (
     <>
-      <p role="status" className="sr-only">
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {status}
       </p>
 
@@ -328,36 +374,77 @@ export function CategoryUrlKeysSection({
           aria-busy={busy || undefined}
         >
           <ul className="space-y-2">
-            {formerSpellings.map((rename) => (
-              <li key={rename.id} className="space-y-1 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono">{rename.oldSlug}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {t('categories.urlKeys.former.changedOn', { date: formatDate(rename.renamedAt, language) })}
-                  </span>
-                  {canWrite ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="ml-auto max-lg:min-h-11"
-                      data-former-disable=""
-                      aria-label={t('categories.urlKeys.former.disableFor', { old: rename.oldSlug })}
-                      onClick={(): void => void disable(rename.id, rename.oldSlug)}
-                    >
-                      {t('categories.urlKeys.former.disable')}
-                    </Button>
+            {formerSpellings.map((rename) => {
+              const off = !rename.legacyRedirect;
+              const running = undoing === rename.id;
+              const undoError = undoErrors[rename.id];
+              const undoErrorId = `${formerId}-${rename.id}-undo-error`;
+              return (
+                <li key={rename.id} className="space-y-1 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={off ? 'font-mono text-muted-foreground' : 'font-mono'}>{rename.oldSlug}</span>
+                    {off ? <Badge variant="secondary">{t('categories.urlKeys.former.off')}</Badge> : null}
+                    <span className="text-xs text-muted-foreground">
+                      {t('categories.urlKeys.former.changedOn', { date: formatDate(rename.renamedAt, language) })}
+                    </span>
+                    {off && rename.legacyRedirectDisabledAt ? (
+                      <span className="text-xs text-muted-foreground">
+                        {t('categories.urlKeys.former.disabledOn', { date: formatDate(rename.legacyRedirectDisabledAt, language) })}
+                      </span>
+                    ) : null}
+                    {canWrite && off ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="ml-auto max-lg:min-h-11"
+                        data-former-undo={rename.id}
+                        disabled={running}
+                        aria-busy={running || undefined}
+                        aria-label={t('categories.urlKeys.former.undoFor', { old: rename.oldSlug })}
+                        aria-describedby={undoError ? undoErrorId : undefined}
+                        onClick={(): void => void undo(rename.id)}
+                      >
+                        {running ? (
+                          <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Undo2 className="size-4" aria-hidden="true" />
+                        )}
+                        {running ? t('categories.urlKeys.former.undoing') : t('categories.urlKeys.former.undo')}
+                      </Button>
+                    ) : null}
+                    {canWrite && !off ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="ml-auto max-lg:min-h-11"
+                        data-former-disable={rename.id}
+                        aria-label={t('categories.urlKeys.former.disableFor', { old: rename.oldSlug })}
+                        onClick={(): void => void disable(rename.id, rename.oldSlug)}
+                      >
+                        {t('categories.urlKeys.former.disable')}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {undoError && off ? (
+                    <p id={undoErrorId} className="inline-flex items-center gap-1 text-xs text-destructive">
+                      <TriangleAlert className="size-3" aria-hidden="true" />
+                      <span>{undoError}</span>
+                    </p>
                   ) : null}
-                </div>
-                <ul className="space-y-0.5 pl-4 text-xs text-muted-foreground">
-                  {rename.legacyRedirectPaths.map((target) => (
-                    <li key={target.channelId} className="font-mono">
-                      {t('categories.urlKeys.former.leadsTo', { channel: channelCode(target.channelId), path: target.path })}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
+                  {off ? null : (
+                    <ul className="space-y-0.5 pl-4 text-xs text-muted-foreground">
+                      {rename.legacyRedirectPaths.map((target) => (
+                        <li key={target.channelId} className="font-mono">
+                          {t('categories.urlKeys.former.leadsTo', { channel: channelCode(target.channelId), path: target.path })}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </EditorSection>
       ) : null}

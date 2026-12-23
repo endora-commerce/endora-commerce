@@ -127,6 +127,8 @@ function rig(
     others?: CustomerAccountRecord[];
     assignments?: string[];
     admins?: AdminUserRecord[];
+    /** Administrators `quote_requests.visibility` hides the request from. */
+    hiddenFrom?: string[];
   } = {},
 ) {
   const members = options.members ?? ORG_MEMBERS;
@@ -156,6 +158,7 @@ function rig(
       ),
     },
     permissions: { listPermissions: vi.fn(async (id: string) => PERMISSIONS[id] ?? []) },
+    quoteVisibility: { seenBy: vi.fn(async (id: string) => !(options.hiddenFrom ?? []).includes(id)) },
   } satisfies RecipientResolverDeps;
   return { resolver: createRecipientResolver(deps as unknown as RecipientResolverDeps), deps };
 }
@@ -294,6 +297,13 @@ describe('operator side (T021, FR-005) — assignee and representatives holding 
     expect(side).not.toContain(REP_WITHOUT_HANDLE);
     expect(side).not.toContain(INACTIVE_REP);
     expect(deps.adminUsers.listAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('nobody assigned → the visibility setting drops those it hides the request from (spec 222)', async () => {
+    const { resolver, deps } = rig({ hiddenFrom: [SALES_ADMIN, REP] });
+    const side = await resolver.operatorSide(rfq());
+    expect([...side].sort()).toEqual([ASSIGNEE, PLATFORM_ADMIN].sort());
+    expect(deps.quoteVisibility.seenBy).toHaveBeenCalledWith(SALES_ADMIN, expect.objectContaining({ id: RFQ, organizationId: ORG }));
   });
 
   it('every candidate filtered away → the fallback applies', async () => {
