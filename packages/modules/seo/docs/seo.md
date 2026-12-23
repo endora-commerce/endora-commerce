@@ -886,6 +886,10 @@ refreshes every channel's sitemap.
 
 ### On the SEO screen
 
+The *Sitemap* card, its files, their previews and downloads, and *Rebuild* need the `catalog:write`
+permission, which every sitemap route under `/api/v1/admin/seo/sitemap` enforces. Today the SEO
+screen itself is opened with that permission too.
+
 The *Sitemap* card has a row per active sales channel: the index address and where the storefront
 address comes from, whether `robots.txt` names the sitemap, the state of its build (not built,
 queued, building, built, failed), the last build, and its files, addresses and size. Expanding a row

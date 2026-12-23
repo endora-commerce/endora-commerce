@@ -907,6 +907,10 @@ ponownym włączeniu `seo` są znów serwowane, a mapa każdego kanału jest od�
 
 ### Na ekranie SEO
 
+Karta *Mapa witryny*, jej pliki, ich podgląd i pobieranie oraz *Wygeneruj ponownie* wymagają
+uprawnienia `catalog:write`, które egzekwuje każda trasa mapy witryny pod
+`/api/v1/admin/seo/sitemap`. Obecnie z tym samym uprawnieniem otwiera się też sam ekran SEO.
+
 Karta *Mapa witryny* ma wiersz dla każdego aktywnego kanału sprzedaży: adres indeksu i źródło adresu
 sklepu, informację, czy `robots.txt` wskazuje mapę, stan jej generowania (nie wygenerowano,
 w kolejce, w trakcie generowania, wygenerowano, błąd generowania), czas ostatniego wygenerowania oraz
