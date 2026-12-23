@@ -4,8 +4,29 @@ import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import type {
   InventoryReservationApplyPort,
+  PlacementLineStockSnapshot,
   PlacementStockSnapshot,
 } from '../../ports/index.js';
+
+/** The most basket lines one locking read names; see `lockStockForPlacement`. */
+const LINES_PER_LOCK_READ = 1000;
+
+const lineKey = (productId: string, variantId: string | null | undefined): string => `${productId}|${variantId ?? ''}`;
+const levelKey = (productId: string, variantId: string | null | undefined, warehouseId: string): string =>
+  `${lineKey(productId, variantId)}|${warehouseId}`;
+
+/**
+ * PostgreSQL's order of two `uuid`s: byte by byte, which for the canonical
+ * lower-case text form is the order of the strings.
+ */
+const compareIds = (a: string, b: string): number => {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+/** `variant_id asc nulls first`. */
+const compareVariants = (a: string | null, b: string | null): number =>
+  a === b ? 0 : a === null ? -1 : b === null ? 1 : compareIds(a, b);
 
 /**
  * `inventoryReservationApplyPort` — the stock reservation order placement
@@ -35,6 +56,88 @@ import type {
  * lock and the off-state answer.
  */
 export class InventoryReservationApplyService implements InventoryReservationApplyPort {
+  /**
+   * The rows `lockStockForPlacement` read, per transaction `EntityManager`, so
+   * `reserveForPlacement` on the same `em` writes to them without a read of its
+   * own (issue #2898). Keyed weakly: the map goes with the transaction's
+   * `EntityManager`, and nothing here outlives the placement. `null` records a
+   * row the lock read found absent, which the reservation opens. The managed
+   * rows stay inside this module — the port answers records (D-77).
+   */
+  readonly #lockedForPlacement = new WeakMap<EntityManager, Map<string, StockLevel | null>>();
+
+  async lockStockForPlacement(
+    em: EntityManager,
+    input: {
+      lines: ReadonlyArray<{ productId: string; variantId: string | null }>;
+      warehouseIds: readonly string[];
+    },
+  ): Promise<PlacementLineStockSnapshot[]> {
+    const warehouseIds = [...new Set(input.warehouseIds)].sort(compareIds);
+    const lines = [
+      ...new Map(
+        input.lines.map((line) => [lineKey(line.productId, line.variantId), { productId: line.productId, variantId: line.variantId }]),
+      ).values(),
+    ].sort((a, b) => compareIds(a.productId, b.productId) || compareVariants(a.variantId, b.variantId));
+    if (lines.length === 0 || warehouseIds.length === 0) return [];
+
+    // One read, `for update`, ascending by (product, variant with no variant
+    // first, warehouse): the order `releaseForOrderItems` below and a stock
+    // synchronisation's completion take `stock_levels` rows in. PostgreSQL
+    // takes a `for update` row lock as each row leaves the sort, so the order
+    // of the `order by` is the order the locks are taken in. Every candidate
+    // warehouse of every line is locked, including those the plan will not
+    // touch — the plan does not exist yet, and the order cannot wait for it.
+    // (The one-row-at-a-time read this replaces argued that a single read
+    // would lock rows the plan never touches. Since `specs/219-erp-stock-sync/`
+    // placement locked every one of them anyway, in a pass of its own before
+    // the per-line reads, so the argument bought nothing but round trips.)
+    //
+    // `refresh`: the answer is what the row holds under the lock, never a value
+    // an earlier read of this `EntityManager` left in its identity map.
+    //
+    // A basket above `LINES_PER_LOCK_READ` lines is read in several statements,
+    // each `2 × lines + warehouses` bind parameters. The lines are sorted
+    // first, so every row of one statement sorts after every row of the one
+    // before, and the lock order holds across them.
+    const locked = this.#lockedForPlacement.get(em) ?? new Map<string, StockLevel | null>();
+    this.#lockedForPlacement.set(em, locked);
+    for (let start = 0; start < lines.length; start += LINES_PER_LOCK_READ) {
+      const chunk = lines.slice(start, start + LINES_PER_LOCK_READ);
+      const rows = await em.find(
+        StockLevel,
+        {
+          warehouseId: { $in: warehouseIds },
+          $or: chunk.map((line) => ({ productId: line.productId, variantId: line.variantId })),
+        },
+        {
+          lockMode: LockMode.PESSIMISTIC_WRITE,
+          orderBy: { productId: QueryOrder.ASC, variantId: QueryOrder.ASC_NULLS_FIRST, warehouseId: QueryOrder.ASC },
+          refresh: true,
+        },
+      );
+      for (const line of chunk) {
+        for (const warehouseId of warehouseIds) locked.set(levelKey(line.productId, line.variantId, warehouseId), null);
+      }
+      for (const row of rows) locked.set(levelKey(row.productId, row.variantId ?? null, row.warehouseId), row);
+    }
+
+    // Published records, never the managed rows (D-77's first narrowing). An
+    // absent row answers `0`, the same promise a row at zero makes; whether
+    // the reservation inserts or updates is this module's to know.
+    return lines.flatMap((line) =>
+      warehouseIds.map((warehouseId) => {
+        const row = locked.get(levelKey(line.productId, line.variantId, warehouseId)) ?? null;
+        return {
+          productId: line.productId,
+          variantId: line.variantId,
+          warehouseId,
+          available: row ? row.onHand - row.reserved : 0,
+        };
+      }),
+    );
+  }
+
   async lockAvailabilityForPlacement(
     em: EntityManager,
     input: {
@@ -43,24 +146,14 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       warehouseIds: readonly string[];
     },
   ): Promise<PlacementStockSnapshot[]> {
-    const snapshot: PlacementStockSnapshot[] = [];
-    // One row at a time, so the lock is fine-grained — a single `$in` query
-    // would take a write lock on every candidate warehouse's row for the line
-    // whether or not the plan ends up touching it. On `em`, so every lock is
-    // held by the caller's transaction until the order commits.
-    for (const warehouseId of input.warehouseIds) {
-      const row = await em.findOne(
-        StockLevel,
-        { productId: input.productId, variantId: input.variantId, warehouseId },
-        { lockMode: LockMode.PESSIMISTIC_WRITE },
-      );
-      // A published record, never the managed entity (D-77's first narrowing).
-      // An absent row answers `0`, which is the same promise a row at zero
-      // makes; whether the write below inserts or updates is this module's to
-      // know and not the caller's.
-      snapshot.push({ warehouseId, available: row ? row.onHand - row.reserved : 0 });
-    }
-    return snapshot;
+    // Deprecated (see the port): the one-line case of the basket-wide read,
+    // answered in the warehouse order the caller asked for.
+    const snapshot = await this.lockStockForPlacement(em, {
+      lines: [{ productId: input.productId, variantId: input.variantId }],
+      warehouseIds: input.warehouseIds,
+    });
+    const availableByWarehouseId = new Map(snapshot.map((row) => [row.warehouseId, row.available]));
+    return input.warehouseIds.map((warehouseId) => ({ warehouseId, available: availableByWarehouseId.get(warehouseId) ?? 0 }));
   }
 
   async reserveForPlacement(
@@ -77,23 +170,31 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     // separately would attribute the same decision twice; the audited stock
     // writes are the admin adjustments in `StockLevelService`, which are
     // decisions in their own right.
+    const locked = this.#lockedForPlacement.get(em);
     for (const allocation of input.allocations) {
-      // The row this transaction locked a moment ago, back out of the identity
-      // map. Re-reading it rather than carrying the managed instance across the
-      // seam is the whole content of D-77's first narrowing: a consumer that
-      // holds the row can move any column of it.
-      const row = await em.findOne(StockLevel, {
-        productId: input.productId,
-        variantId: input.variantId,
-        warehouseId: allocation.warehouseId,
-      });
+      const key = levelKey(input.productId, input.variantId, allocation.warehouseId);
+      // The row `lockStockForPlacement` read and locked on this `em`, written
+      // without a second read; the managed instance never crosses the seam,
+      // which is the whole content of D-77's first narrowing. A row that read
+      // did not cover — a caller that locked some other way — is read here,
+      // as before issue #2898. (A `findOne` by this non-primary key is a query
+      // of its own: the identity map is keyed by the primary key, measured.)
+      const row = locked?.has(key)
+        ? locked.get(key)!
+        : await em.findOne(StockLevel, {
+            productId: input.productId,
+            variantId: input.variantId,
+            warehouseId: allocation.warehouseId,
+          });
       if (row) {
         row.reserved += allocation.quantity;
         continue;
       }
       // No row for this line in this warehouse: open one so the reserved
       // counter has somewhere to live. Still no on-hand — nothing has arrived,
-      // it is only promised.
+      // it is only promised. Remembered, so a second line of the same product
+      // reserving in the same warehouse raises this row rather than opening a
+      // second one.
       const fresh = em.create(StockLevel, {
         productId: input.productId,
         ...(input.variantId ? { variantId: input.variantId } : {}),
@@ -102,6 +203,7 @@ export class InventoryReservationApplyService implements InventoryReservationApp
         reserved: allocation.quantity,
       });
       em.persist(fresh);
+      locked?.set(key, fresh);
     }
     // Deliberately not flushed: the caller's transaction flushes this beside
     // the order items whose foreign key holds the allocation rows, which is the
@@ -199,8 +301,6 @@ export class InventoryReservationApplyService implements InventoryReservationApp
               refresh: true,
             },
           );
-    const levelKey = (productId: string, variantId: string | null | undefined, warehouseId: string): string =>
-      `${productId}|${variantId ?? ''}|${warehouseId}`;
     const levelByKey = new Map(levels.map((level) => [levelKey(level.productId, level.variantId, level.warehouseId), level]));
 
     const now = new Date();
