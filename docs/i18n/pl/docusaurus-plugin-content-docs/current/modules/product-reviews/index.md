@@ -266,12 +266,17 @@ osobowe* lub *Inny powód*. Zgłoszenie:
   i dotyczącej produktu, który jest dla niego dostępny. Każda inna opinia jest traktowana jak
   nieistniejąca;
 - jest zapisywane raz na klienta i opinię. Ponowne zgłoszenie tej samej opinii dostaje taką samą
-  odpowiedź i niczego nie zmienia, także po zamknięciu pierwszego zgłoszenia przez sklep;
+  odpowiedź i niczego nie zmienia, także po zamknięciu pierwszego zgłoszenia przez sklep, dopóki to
+  zgłoszenie jest [przechowywane](#retention);
 - nie jest przyjmowane od autora opinii;
 - **nie ukrywa opinii**. Opinia pozostaje opublikowana, dopóki administrator jej nie odrzuci. Odrzucenie
   zamyka jej otwarte zgłoszenia; samo zamknięcie zgłoszeń zostawia opinię bez zmian ([Moderacja](#moderation)).
 
-Administratorzy widzą, ile otwartych zgłoszeń ma opinia i z jakich powodów, ale nigdy, kto je wysłał.
+Konto może wysłać najwyżej **60 zgłoszeń na godzinę**, wliczając odrzucone. Powyżej tej liczby żądanie
+dostaje odpowiedź `429 RATE_LIMITED`. Każdy proces API liczy osobno.
+
+Ekrany opinii pokazują, ile otwartych zgłoszeń ma opinia i z jakich powodów, ale nigdy, kto je wysłał.
+Dziennik audytu zapisuje klienta, który to zrobił, tak jak przy wszystkim, co zapisują klienci.
 
 ## Powiadomienie o opiniach do moderacji {#pending-notification}
 

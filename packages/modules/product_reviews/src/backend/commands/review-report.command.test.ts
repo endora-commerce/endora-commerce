@@ -9,9 +9,9 @@ import { PRODUCT_REVIEW_REPORT_ACTION, reportReviewCommand, type ReportReviewInp
 
 /**
  * `specs/215-product-reviews/` T064 — `product_review.report` (User Story 5; FR-040, FR-041), over a
- * fake transactional `EntityManager`. What Postgres decides — the row lock under two reporters, the
- * unique index, the tenant guard on the report — is held in
- * `backend/test/contract/product_reviews/report-route.contract.test.ts`.
+ * fake transactional `EntityManager`. Over Postgres, `report-route.contract.test.ts` in
+ * `backend/test/contract/product_reviews/` holds the route's answers and two reports by one shopper at
+ * the same moment.
  */
 
 const REVIEW = 'a0000000-0000-4000-8000-000000000001';
@@ -133,10 +133,12 @@ describe('product_review.report', () => {
     expect(command.event).toBeUndefined();
   });
 
-  it('reads the review under a row lock before anything else, by SQL: the review is another customer’s row', async () => {
+  it('decides again under a row lock, by SQL: the review is another customer’s row', async () => {
     const h = harness();
     await reportReviewCommand(input()).run(h.ctx);
-    expect(h.state.sql[0]).toMatch(/from "product_reviews"[\s\S]*for update/);
+    const locked = h.state.sql.findIndex((sql) => /from "product_reviews"[\s\S]*for update/.test(sql));
+    expect(locked).toBeGreaterThan(-1);
+    expect(h.state.sql.slice(locked).some((sql) => /from "product_review_reports"/.test(sql))).toBe(true);
     // Never an advisory lock: a reporter takes only the row, so it forms no cycle with an author or an operator.
     expect(h.state.sql.filter((sql) => /advisory/.test(sql))).toEqual([]);
   });
@@ -155,6 +157,8 @@ describe('product_review.report', () => {
     expect(h.state.reports).toEqual([earlier]);
     expect(h.state.reviews[0]!.open_report_count).toBe(1);
     expect(h.em.persist).not.toHaveBeenCalled();
+    // A repeat is answered before the lock, so it never makes an operator or the author wait.
+    expect(h.state.sql.some((sql) => /for update/.test(sql))).toBe(false);
     expect(h.state.sql.some((sql) => /update "product_reviews"/.test(sql))).toBe(false);
   });
 
@@ -198,6 +202,17 @@ describe('product_review.report', () => {
       expect([error.statusCode, error.code], name).toEqual([404, ERROR_CODES.PRODUCT_REVIEW_NOT_FOUND]);
       expect(h.state.reports, name).toEqual([]);
     }
+  });
+
+  it('refuses a review that was rejected between the first read and the lock', async () => {
+    const h = harness();
+    const isAvailable = async () => {
+      h.state.reviews[0]!.status = 'rejected';
+      return true;
+    };
+    const error = await refusal(reportReviewCommand(input({ isAvailable })).run(h.ctx));
+    expect([error.statusCode, error.code]).toEqual([404, ERROR_CODES.PRODUCT_REVIEW_NOT_FOUND]);
+    expect(h.state.reports).toEqual([]);
   });
 
   it('shows a review in the page language under page_language, by primary subtag', async () => {

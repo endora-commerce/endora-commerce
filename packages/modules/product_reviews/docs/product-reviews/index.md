@@ -263,12 +263,17 @@ data* or *Other*. A report:
 - is accepted only for a review the customer can see on the sales channel of the request: approved,
   and of a product available to them. Any other review is answered as one that does not exist;
 - is stored once per customer and review. Reporting the same review again is answered the same way and
-  changes nothing, also after the shop dismissed the first report;
+  changes nothing, also after the shop dismissed the first report, for as long as that report is
+  [kept](#retention);
 - is refused to the author of the review;
 - **does not hide the review**. It stays published until an administrator rejects it. Rejecting closes
   its open reports; dismissing them leaves the review as it is ([Moderation](#moderation)).
 
-Administrators see how many open reports a review has and their reasons, never who reported it.
+An account can send at most **60 reports an hour**, refused ones included. Past that the request is
+answered `429 RATE_LIMITED`. Each API process counts for itself.
+
+The review screens show how many open reports a review has and their reasons, never who reported it.
+The audit log records the customer who acted, as it does for everything customers write.
 
 ## Notification about reviews to moderate {#pending-notification}
 

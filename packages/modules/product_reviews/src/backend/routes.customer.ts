@@ -76,6 +76,21 @@ export const AUTHOR_WRITE_ATTEMPTS_RATE_LIMIT = {
   },
 };
 
+/**
+ * The bound on reports: 60 requests an hour per customer account, whatever each one answers. Its own
+ * bucket, so reporting never spends an author's writes, nor the reverse.
+ */
+export const REPORT_ATTEMPTS_RATE_LIMIT = {
+  max: 60,
+  timeWindow: '1 hour',
+  hook: 'preHandler' as const,
+  groupId: 'product-reviews-reports',
+  keyGenerator: (request: FastifyRequest): string => {
+    const actor = request.actor;
+    return `product-reviews-reports:${actor?.kind === 'customer' ? actor.customerAccountId : request.ip}`;
+  },
+};
+
 /** The request a guarded route serves: `requireCustomer` has admitted a customer actor. */
 function authorRequestOf(request: FastifyRequest): AuthorRequest {
   const actor = request.actor;
@@ -139,11 +154,10 @@ export async function registerCustomerReviewRoutes(app: FastifyInstance, deps: C
     return privately(reply).code(204).send();
   });
 
-  // A shopper's report (User Story 5). Not in the author-write bucket: a shopper reports each review
-  // once at most, and a repeat writes nothing.
+  // A shopper's report (User Story 5).
   app.post<{ Params: { id: string } }>(
     '/api/v1/product-reviews/:id/reports',
-    { preHandler: [deps.requireCustomer, refuseOnBehalf] },
+    { preHandler: [deps.requireCustomer, refuseOnBehalf], config: { rateLimit: REPORT_ATTEMPTS_RATE_LIMIT } },
     async (request, reply) => {
       const id = reviewIdOf(request.params.id);
       const input = productReviewReportInputSchema.parse(request.body ?? {});

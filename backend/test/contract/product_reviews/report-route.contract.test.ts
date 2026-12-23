@@ -43,7 +43,7 @@ describe('product_reviews — reporting a review (storefront-api.md §2)', () =>
   let unlisted: string;
 
   beforeAll(async () => {
-    h = await setupBackendServer();
+    h = await setupBackendServer({ enableRateLimit: true });
     await seedOtherTestCustomer(h.em().fork());
     channelA = await channelIdOf(h, PR_CHANNEL_A);
     channelB = await channelIdOf(h, PR_CHANNEL_B);
@@ -106,6 +106,14 @@ describe('product_reviews — reporting a review (storefront-api.md §2)', () =>
     expect(await openCountOf(id)).toBe(1);
   });
 
+  it('stores one report when the same shopper sends two at the same moment', async () => {
+    const id = await review();
+    const answers = await Promise.all([report(id), report(id), report(id, { reason: 'other' })]);
+    expect(answers.map((res) => res.statusCode)).toEqual([204, 204, 204]);
+    expect(await reportsOf(id)).toHaveLength(1);
+    expect(await openCountOf(id)).toBe(1);
+  });
+
   it('leaves the review public and its version alone: a report hides nothing (FR-041)', async () => {
     const id = await review();
     const [before] = await readRows<{ status: string; version: number }>(h, `select "status", "version" from "product_reviews" where "id" = ?`, [id]);
@@ -165,7 +173,7 @@ describe('product_reviews — reporting a review (storefront-api.md §2)', () =>
     expect(await reportsOf(id)).toEqual([]);
   });
 
-  it('never shows the reporter: the admin detail names the reason only, and the audit entry no person', async () => {
+  it('keeps the reporter off the review screens and out of the audit state; the audit entry names its actor', async () => {
     const from = new Date(Date.now() - 1000);
     const id = await review();
     expect((await report(id, { reason: 'personal_data' })).statusCode).toBe(204);
@@ -179,7 +187,7 @@ describe('product_reviews — reporting a review (storefront-api.md §2)', () =>
     });
     const entries = (await h.auditLogService.query({ action: 'product_review.report' })).filter((entry) => entry.actedAt >= from);
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ objectType: 'product_review', objectId: id });
+    expect(entries[0]).toMatchObject({ objectType: 'product_review', objectId: id, actorCustomerAccountId: OTHER_TEST_CUSTOMER_ID });
     expectNoAuditValues(entries as never, [OTHER_TEST_CUSTOMER_ID, OTHER_TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID]);
   });
 
@@ -226,5 +234,18 @@ describe('product_reviews — reporting a review (storefront-api.md §2)', () =>
       });
     }
     expect(await reportsOf(id)).toEqual([]);
+  });
+
+  // Last: it spends the reporter's bucket, which lives in this process.
+  it('limits reports per account, refused ones included', async () => {
+    const id = await review();
+    let last = await report(NOTHING);
+    for (let sent = 1; sent < 60 && last.statusCode !== 429; sent += 1) last = await report(NOTHING);
+    if (last.statusCode !== 429) last = await report(id);
+    expect(last.statusCode, last.body).toBe(429);
+    expect(errorOf(last).code).toBe('RATE_LIMITED');
+    expect(await reportsOf(id)).toEqual([]);
+    // Another account has its own limit.
+    expect((await report(id, { reason: 'spam' }, AUTHOR_SESSION)).statusCode).toBe(422);
   });
 });
