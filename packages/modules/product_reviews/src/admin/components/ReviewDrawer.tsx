@@ -275,7 +275,7 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
               </div>
             </div>
 
-            <dl className="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-2">
+            <dl className="grid grid-cols-[minmax(8rem,auto)_1fr] items-baseline gap-x-4 gap-y-2">
               <dt className="text-muted-foreground">{t('detail.product')}</dt>
               <dd>
                 {review.productName === null ? (

@@ -231,7 +231,7 @@
   "summary.col.rejectedRatings": "Oceny odrzucone",
   "summary.col.verified": "Zweryfikowane",
   "summary.col.pending": "Oczekujące",
-  "summary.distributionItem": "{rating}: {count}",
+  "summary.distributionItem": "{rating}★ {count}",
   "summary.distributionLabel": "Oceny od 1 do 5: {counts}",
   "tab.productHeading": "Opinie o tym produkcie",
   "tab.customerHeading": "Opinie tego klienta"

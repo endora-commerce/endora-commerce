@@ -265,7 +265,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
           >
             {row.title ?? t('list.untitled')}
           </Button>
-          {row.body ? <span className="text-xs text-muted-foreground">{preview(row.body)}</span> : null}
+          {row.body ? <span className="text-xs font-normal text-muted-foreground">{preview(row.body)}</span> : null}
           <span className="flex flex-wrap gap-1">
             {row.reply ? <Badge variant="outline">{t('list.replied')}</Badge> : null}
             {row.redactedAt ? <Badge variant="outline">{t('list.edited')}</Badge> : null}

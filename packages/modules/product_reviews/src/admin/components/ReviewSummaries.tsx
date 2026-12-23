@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { BarChart3 } from 'lucide-react';
 import type { ProductReviewAdminSummariesResponse } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, Button, EmptyState, HelpTip, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
+import { cn } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { productReviewsClient } from '../api/product-reviews-client.js';
 import { errorMessage } from '../lib/labels.js';
@@ -49,10 +50,10 @@ export function ReviewSummaries({
 
   const average = new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const distribution = (counts: Channel['distribution']): ReactNode => (
-    <span className="whitespace-nowrap font-mono text-xs">
+    <span className="whitespace-nowrap text-xs tabular-nums">
       <span className="sr-only">{t('summary.distributionLabel', { counts: counts.join(', ') })}</span>
       {counts.map((count, index) => (
-        <span key={index} aria-hidden="true" className="mr-2">
+        <span key={index} aria-hidden="true" className={cn('mr-3', count > 0 ? 'font-semibold' : 'text-muted-foreground')}>
           {t('summary.distributionItem', { rating: index + 1, count })}
         </span>
       ))}

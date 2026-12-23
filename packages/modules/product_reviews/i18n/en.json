@@ -231,7 +231,7 @@
   "summary.col.rejectedRatings": "Rejected ratings",
   "summary.col.verified": "Verified",
   "summary.col.pending": "Pending",
-  "summary.distributionItem": "{rating}: {count}",
+  "summary.distributionItem": "{rating}★ {count}",
   "summary.distributionLabel": "Ratings 1 to 5: {counts}",
   "tab.productHeading": "Reviews of this product",
   "tab.customerHeading": "Reviews by this customer"
