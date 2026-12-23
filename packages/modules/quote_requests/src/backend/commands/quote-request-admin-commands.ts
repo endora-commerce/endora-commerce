@@ -1073,6 +1073,9 @@ export function makeCreateOnBehalfCommand(
         ? await deps.rfqService.referencePricesFor({
             owner: { customerAccountId: body.customerAccountId, organizationId: body.organizationId },
             salesChannelId: channelId,
+            // Review round 4 — in the lines' currency: on the base's channel that is the base's,
+            // which the channel's default may no longer be.
+            currencyCode: lineCurrency,
             lines: body.items.map((line, index) => ({
               productId: line.productId,
               variantId: line.variantId ?? derivation.lines[index]?.variantId ?? null,

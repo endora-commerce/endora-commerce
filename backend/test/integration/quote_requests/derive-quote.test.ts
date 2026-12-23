@@ -185,12 +185,25 @@ describe('creating a quote based on another one', () => {
       const currencyOf = async (res: { statusCode: number; body: string; json(): unknown }) => {
         expect(res.statusCode, res.body).toBe(201);
         const id = (res.json() as { data: { id: string } }).data.id;
-        return sql(`select q."currency", i."line_currency" from "quote_requests" q join "quote_request_items" i on i."quote_request_id" = q."id" where q."id" = ?`, [id]);
+        return sql(
+          `select q."currency", i."line_currency", i."reference_currency" from "quote_requests" q join "quote_request_items" i on i."quote_request_id" = q."id" where q."id" = ?`,
+          [id],
+        );
       };
       const items = [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 12.5, baseLineId: baseLines[0]!.id }];
-      expect(await currencyOf(await create(body({ salesChannelId: stored!.sales_channel_id }, items)))).toEqual([{ currency: 'EUR', line_currency: 'EUR' }]);
-      expect(await currencyOf(await create(body({}, items)))).toEqual([{ currency: 'EUR', line_currency: 'EUR' }]);
-      expect(await currencyOf(await create(body({ salesChannelId: other.id }, items)))).toEqual([{ currency: 'CZK', line_currency: 'CZK' }]);
+      // Review round 4: the reference price is asked in the lines' currency, never the channel's
+      // current default — no EUR price exists here, so no reference rather than a PLN one.
+      const inEuro = [{ currency: 'EUR', line_currency: 'EUR', reference_currency: null }];
+      expect(await currencyOf(await create(body({ salesChannelId: stored!.sales_channel_id }, items)))).toEqual(inEuro);
+      expect(await currencyOf(await create(body({}, items)))).toEqual(inEuro);
+      expect(await currencyOf(await create(body({ salesChannelId: other.id }, items)))).toEqual([
+        { currency: 'CZK', line_currency: 'CZK', reference_currency: null },
+      ]);
+      // Control: a base in its channel's own currency gets a reference in that currency.
+      await sql(`update "quote_requests" set "currency" = ? where "id" = ?`, [stored!.currency, base]);
+      expect(await currencyOf(await create(body({}, items)))).toEqual([
+        { currency: stored!.currency, line_currency: stored!.currency, reference_currency: stored!.currency },
+      ]);
     } finally {
       await sql(`update "quote_requests" set "currency" = ? where "id" = ?`, [stored!.currency, base]);
     }
