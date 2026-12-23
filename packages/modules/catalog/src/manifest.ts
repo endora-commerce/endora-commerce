@@ -792,7 +792,19 @@ export const manifest = defineModuleManifest({
     // Feature 214 — `category`: a category key write naming an unknown channel or a language the
     // channel does not offer (the base sentence speaks of a product's channels).
     { code: 'SCOPE_INVALID', tokens: ['category'] },
-    { code: 'SCOPED_VALUE_INVALID' },
+    // Spec 220 — a refused canonical page of a product save names its reason.
+    {
+      code: 'SCOPED_VALUE_INVALID',
+      tokens: [
+        'canonical_malformed',
+        'canonical_unsafe_path',
+        'canonical_has_query',
+        'canonical_protected_path',
+        'canonical_too_long',
+        'canonical_target_self',
+        'canonical_target_missing',
+      ],
+    },
     { code: 'SELECTION_TOO_LARGE' },
     // Issue #624 (#86) — a grouped product naming itself as a child, and a
     // SKU rename onto a SKU a product or a variant holds (was `400

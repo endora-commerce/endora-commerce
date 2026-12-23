@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  pickerTargetId,
   canonicalFieldProblem,
   canonicalKindOf,
   noindexCanonicalConflict,
@@ -64,5 +65,15 @@ describe('robotsChoiceKey', () => {
     expect(robotsChoiceKey('INDEX, NOFOLLOW')).toBe('directives.robots.choice.indexNofollow');
     expect(robotsChoiceKey('NOINDEX, NOFOLLOW')).toBe('directives.robots.choice.noindexNofollow');
     expect(robotsChoiceKey(null)).toBe('directives.robots.choice.inherit');
+  });
+});
+
+describe('pickerTargetId (220 PR-2)', () => {
+  const ID = '22222222-2222-4222-8222-222222222201';
+  it('is the stored target only for a picker of its own kind', () => {
+    expect(pickerTargetId(`product:${ID}`, 'product')).toBe(ID);
+    expect(pickerTargetId(`product:${ID}`, 'category')).toBeNull();
+    expect(pickerTargetId('/en/c/x', 'category')).toBeNull();
+    expect(pickerTargetId(null, 'product')).toBeNull();
   });
 });

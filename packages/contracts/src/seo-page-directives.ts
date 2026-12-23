@@ -153,6 +153,12 @@ export const seoDirectiveStatusSchema = z.object({
   ]),
   /** The version is excluded (not listed, not an alternate) — P `noindex` or C active. */
   excluded: z.boolean(),
+  /**
+   * The page's own robots directive in force there is `noindex`, so an *active* canonical has no
+   * effect: search engines drop the page and ignore where it points (spec FR-004). Absent from a
+   * backend that does not report it.
+   */
+  pageNoindex: z.boolean().optional(),
   /** The page is the CMS page chosen as home: its directives have no effect (spec FR-018). */
   isHome: z.boolean(),
 });

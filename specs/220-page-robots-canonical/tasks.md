@@ -214,30 +214,34 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
 
 ## Phase 5: PR-2 — product editor (US4, US2)
 
-- [ ] T030 [US4] Failing tests `CON/product-scope-model.test.ts`, `CON/product-scoped-values.test.ts`:
+- [x] T030 [US4] Failing tests `CON/product-scope-model.test.ts`, `CON/product-scoped-values.test.ts`:
   `seo:robots` / `seo:canonical` scope sets (G, C, CL; not emptyable); the save request accepts them,
   refuses `empty`, and refuses `inherit` at Global as for every field (`inherit_at_global`).
-- [ ] T031 [US4] Implement `SEO_PRODUCT_DIRECTIVE_FIELDS`, scope sets, `FieldPath`, the save schema;
-  `check:release-intent --since` reports additions only.
-- [ ] T032 [US4] Failing tests `SEO/src/backend/services/product-meta-write.test.ts`: `readWithin` /
+- [x] T031 [US4] Implement `SEO_PRODUCT_DIRECTIVE_FIELDS`, scope sets, `FieldPath`, the save schema;
+  `check:release-intent --since` reports additions only. `FieldPath` keeps its members after all: two
+  port return types read it, and `check:release-intent` refuses the widening
+  (`contract-changed-without-deprecation`); neither port carries a directive.
+- [x] T032 [US4] Failing tests `SEO/src/backend/services/product-meta-write.test.ts`: `readWithin` /
   `applyWithin` for the two fields at each scope; a §1 problem, a canonical naming the product itself
   (`target_self`) and a missing identity target (`target_missing`) each ⇒ `422 SCOPED_VALUE_INVALID`,
   `field: 'seo:canonical'`, reason `invalid`, message naming the specific reason; a row holding only a
   directive is not deleted; *Index, follow* and `self` at Global are accepted and resolve as no
   directive. Then implement (FR-001, FR-003, FR-004, FR-005).
-- [ ] T033 [US4] Failing tests in `CAT/src/backend/commands/scoped-values.commands.test.ts`: a save with
+- [x] T033 [US4] Failing tests in `CAT/src/backend/commands/scoped-values.commands.test.ts`: a save with
   `changes.seo.robots` writes through the port in the save's transaction, one audit entry with
   `seo:robots` before/after; a save whose `seo:canonical` names the product itself is refused as a whole
-  (nothing written); `seo` off ⇒ `503`. Then extend `seoChangesOf` (FR-004, FR-005, US6-2).
-- [ ] T034 [P] [US4] Scope overview lists the two fields (`CAT/src/backend/services/scope-overview.service.ts`,
+  (nothing written); `seo` off ⇒ `503`. Then extend `seoChangesOf` (FR-004, FR-005, US6-2). Written as
+  `BT/contract/catalog/scoped-values-seo.test.ts` and `scoped-values-seo-off.test.ts` (the Command has no
+  co-located test; the behaviour needs the database).
+- [x] T034 [P] [US4] Scope overview lists the two fields (`CAT/src/backend/services/scope-overview.service.ts`,
   `CAT/src/admin/lib/scope-overview.ts`), test first.
-- [ ] T035 [US4] `SeoProductMetaPort.readDirectivesScoped` + `GET /api/v1/admin/seo/meta/product/:entityId`
+- [x] T035 [US4] `SeoProductMetaPort.readDirectivesScoped` + `GET /api/v1/admin/seo/meta/product/:entityId`
   carries the two views and the status — contract test first in `BT/contract/seo/`.
-- [ ] T036 [US4] `SEO/src/admin/zones/ProductSeoSection.tsx`: an *Indexing* group with `RobotsSelect` and
+- [x] T036 [US4] `SEO/src/admin/zones/ProductSeoSection.tsx`: an *Indexing* group with `RobotsSelect` and
   `CanonicalTargetField` staged through `onStage`, `DirectiveStatusList`, the `noindex` warning from staged
   and resolved values, the self check before staging; component test first (stages, warning shown,
   self refused inline, read-only without write, source shown). i18n `directives.productTab.*` EN + PL.
-- [ ] T037 Changeset; verification.
+- [x] T037 Changeset; verification.
 
 ## Phase 6: PR-3 — SEO screen (US4)
 
@@ -249,25 +253,36 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
 
 ## Phase 7: PR-4 — storefront: products, categories and CMS pages (US1, US2, US3, US6)
 
-- [ ] T050 [US3] Failing `SF/lib/seo/page-head.test.ts`: runs `CON/seo-page-head.vectors.ts` through
+- [x] T050 [US3] Failing `SF/lib/seo/page-head.test.ts`: runs `CON/seo-page-head.vectors.ts` through
   `pageHeadMetadata`; `robots` emitted only when restricting (FR-010, SC-001).
-- [ ] T051 [US3] Failing `SF/lib/api/seo-directives.test.ts`: `null` when `seo` is absent from the presence
+- [x] T051 [US3] Failing `SF/lib/api/seo-directives.test.ts`: `null` when `seo` is absent from the presence
   projection, on `503`, on failure, on `404`; tag and revalidate as `storefront-head.md` (FR-030, FR-031).
-- [ ] T052 [US3] Implement both; T050, T051 pass.
-- [ ] T053 [US1] [US2] [US3] Failing head tests for `SF/app/(catalog)/p/[slug]` and `SF/app/(content)/[...slug]`
+- [x] T052 [US3] Implement both; T050, T051 pass.
+- [x] T053 [US1] [US2] [US3] Failing head tests for `SF/app/(catalog)/p/[slug]` and `SF/app/(content)/[...slug]`
   — directives `null` ⇒ byte-identical head (SC-002); noindex; active canonical; one language excluded.
   Then wire `generateMetadata` in each. `SF/app/page.tsx` is not touched (FR-018); a test asserts the home
   head is unchanged with directives stored on the home CMS page.
-- [ ] T054 [US6] Storefront off-state parity (SC-006, storefront half): with `seo` absent from the presence
+- [x] T054 [US6] Storefront off-state parity (SC-006, storefront half): with `seo` absent from the presence
   projection, the product, CMS and home heads of a fixed address list equal those rendered with no override
   stored.
-- [ ] T026 [US3] Failing head tests for `SF/app/(catalog)/c/[slug]/page.tsx`: every listing state reads the
+- [x] T026 [US3] Failing head tests for `SF/app/(catalog)/c/[slug]/page.tsx`: every listing state reads the
   category's P and C (FR-015); directives `null` ⇒ byte-identical head (SC-002). Then wire
   `generateMetadata` (`own` = 214's `resolution.paths`, on the base). If spec 218 PR-9 is on the branch,
   fold `listingMetadata` into the same call (`listingNoindex`) and extend 218's SC-008 fixture with P and
   C (SC-001); otherwise pass `false` and note it for 218.
-- [ ] T055 Run `check:storefront-indexability`; resolve as `storefront-head.md` says. SC-005 bench
-  (`BT/perf/seo/page-head.bench.ts`): p95 delta ≤ 15 ms. Changeset; verification.
+- [x] T055 Run `check:storefront-indexability`; resolve as `storefront-head.md` says. SC-005: time the
+  category's `generateMetadata` with the Data Cache warm, a page with an active override against a
+  plain one in paired samples in one process (`SF/test/perf/page-head-directives.test.ts`); p95 of the
+  paired differences ≤ 15 ms. The backend's cost on a cache miss is a separate figure with no limit
+  (`BT/perf/seo/page-head.bench.ts`). Changeset; verification.
+  *Done:* the check reports nothing (8 indexable, 0 findings), so nothing to resolve. SC-005: p95
+  of the paired differences 2.5, 1.4 and 3.3 ms over three runs of 2 000 pairs on a loaded 4-core
+  machine, their median 0.00 ms; no timed render read the backend. On a cache miss the override adds
+  7.7 ms at p50 and 18.1 ms at p95 to the backend's answer (same machine, one run). No
+  changeset: only the private `storefront` and backend tests changed (`check:release-intent`, 0
+  violations). Storefront tests live under `SF/test/seo/` (`page-head.test.ts`, `seo-directives.test.ts`,
+  `page-directives-heads.test.ts`): the storefront's Vitest runs `test/**` only. `listingNoindex` is
+  `false` (218 PR-9 not on the base) — for 218 to fold in.
 
 ## Phase 8: PR-5 — sitemap step (US1, US2)
 

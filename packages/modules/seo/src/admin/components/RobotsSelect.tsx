@@ -13,6 +13,8 @@ export interface RobotsSelectProps {
   onChange: (next: SeoPageRobotsToken | null) => void;
   /** Shown as a badge beside the label. */
   source?: RobotsSource;
+  /** Why the last save refused the value: shown on the field, tied to its control. */
+  error?: string;
   disabled?: boolean;
   id?: string;
 }
@@ -24,13 +26,14 @@ const INHERIT = '';
  * choices of *Default robots*, in the same order (FR-001). A native select: five fixed choices, no
  * search (Hick's Law), the platform's own keyboard behaviour (Jakob's Law).
  */
-export function RobotsSelect({ value, onChange, source, disabled, id }: RobotsSelectProps): ReactNode {
+export function RobotsSelect({ value, onChange, source, error, disabled, id }: RobotsSelectProps): ReactNode {
   const t = useTranslation('seo');
   return (
     <FormField
       label={t('directives.robots.label')}
       hint={t('directives.robots.hint')}
       {...(id !== undefined ? { id } : {})}
+      {...(error !== undefined ? { error } : {})}
       {...(source !== undefined ? { labelAddon: <Badge variant="outline">{t(`directives.source.${source}`)}</Badge> } : {})}
     >
       <Select

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   PRODUCT_FIELD_SCOPE_SETS,
+  SEO_PRODUCT_DIRECTIVE_FIELDS,
+  SEO_PRODUCT_META_FIELDS,
   attributeFieldSpec,
   attributeScopeSet,
   fieldScopeSpec,
@@ -12,6 +14,7 @@ import {
   type ScopeRef,
   type ScopedRow,
 } from './product-scope-model.js';
+import { validateScopedWrite } from './scoped-write-encoding.js';
 
 /**
  * Feature 174 (`specs/174-product-editor-scope-switcher/`, research R1, data-model §0 and
@@ -206,6 +209,9 @@ describe('PRODUCT_FIELD_SCOPE_SETS equals data-model.md §9', () => {
     'seo:ogTitle': { levels: ['G', 'C', 'CL'], required: false, emptyable: true },
     'seo:ogDescription': { levels: ['G', 'C', 'CL'], required: false, emptyable: true },
     'seo:ogImageUrl': { levels: ['G', 'C', 'CL'], required: false, emptyable: true },
+    // Spec 220 (`directives-api.md` §3) — the page directives: no empty override.
+    'seo:robots': { levels: ['G', 'C', 'CL'], required: false, emptyable: false },
+    'seo:canonical': { levels: ['G', 'C', 'CL'], required: false, emptyable: false },
     'gallery:altText': { levels: ['G', 'C', 'CL'], required: false, emptyable: true },
     'gallery:hidden': { levels: ['G', 'C', 'CL'], required: false, emptyable: false },
     galleryRole: { levels: ['G', 'C', 'CL'], required: false, emptyable: true },
@@ -233,6 +239,8 @@ describe('PRODUCT_FIELD_SCOPE_SETS equals data-model.md §9', () => {
     expect(fieldScopeSpec(`attachment:${C1}:description`)).toBe(PRODUCT_FIELD_SCOPE_SETS['attachment:description']);
     expect(fieldScopeSpec(`packagingUnit:${C1}:name`)).toBe(PRODUCT_FIELD_SCOPE_SETS['packagingUnit:name']);
     expect(fieldScopeSpec('seo:ogImageUrl')).toBe(PRODUCT_FIELD_SCOPE_SETS['seo:ogImageUrl']);
+    expect(fieldScopeSpec('seo:robots')).toBe(PRODUCT_FIELD_SCOPE_SETS['seo:robots']);
+    expect(fieldScopeSpec('seo:canonical')).toBe(PRODUCT_FIELD_SCOPE_SETS['seo:canonical']);
   });
 
   it('answers null for an attribute path, an unknown field or a bad sub-field', () => {
@@ -241,6 +249,23 @@ describe('PRODUCT_FIELD_SCOPE_SETS equals data-model.md §9', () => {
     expect(fieldScopeSpec(`gallery:${C1}:caption`)).toBeNull();
     expect(fieldScopeSpec('galleryRole:hero')).toBeNull();
     expect(fieldScopeSpec('seo:keywords')).toBeNull();
+  });
+});
+
+describe('220 — the product page directives are their own field set', () => {
+  it('names robots and canonical, apart from the five metadata fields', () => {
+    expect([...SEO_PRODUCT_DIRECTIVE_FIELDS]).toEqual(['robots', 'canonical']);
+    expect(SEO_PRODUCT_META_FIELDS.some((field) => (SEO_PRODUCT_DIRECTIVE_FIELDS as readonly string[]).includes(field))).toBe(false);
+  });
+
+  it('refuses an empty override at every level and inherit at Global, as for every product field', () => {
+    for (const field of ['seo:robots', 'seo:canonical'] as const) {
+      const spec = fieldScopeSpec(field)!;
+      for (const level of ['G', 'C', 'CL'] as const) expect(validateScopedWrite(spec, { op: 'empty' }, level)).toBe('not_emptyable');
+      expect(validateScopedWrite(spec, { op: 'inherit' }, 'G')).toBe('inherit_at_global');
+      expect(validateScopedWrite(spec, { op: 'inherit' }, 'C')).toBeNull();
+      expect(validateScopedWrite(spec, { op: 'inherit' }, 'CL')).toBeNull();
+    }
   });
 });
 

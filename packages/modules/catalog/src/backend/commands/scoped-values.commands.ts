@@ -19,8 +19,8 @@ import {
   type ProductScopedValuesHookData,
   type ProductScopedValuesHookScope,
   type ScopedWriteOp,
-  type SeoProductMetaField,
   type SeoProductMetaOwnValue,
+  type SeoProductWritableField,
   type SeoProductMetaWritePort,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
@@ -162,7 +162,7 @@ export function scopedValuesSaveCommand(
       const scopesBefore = snapshot(state);
 
       // Step 4 — the SEO cells' before-state, read through `seo` on this transaction.
-      const seoFields = Object.keys(seoChanges) as SeoProductMetaField[];
+      const seoFields = Object.keys(seoChanges) as SeoProductWritableField[];
       const seo = seoFields.length > 0 ? seoPort(deps) : undefined;
       const seoBefore = seo ? await seo.readWithin(em, { productId, scope, fields: seoFields }) : {};
 
@@ -222,10 +222,13 @@ export function scopedValuesSaveCommand(
   }, [productId]);
 }
 
-/** The SEO cells of a save as write ops; absent and `""` cells are no change. */
-function seoChangesOf(changes: SaveScopedValuesRequest['changes']): Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>> {
-  const out: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>> = {};
-  for (const [field, raw] of Object.entries(changes.seo ?? {}) as Array<[SeoProductMetaField, unknown]>) {
+/**
+ * The SEO cells of a save as write ops — the five metadata fields and, since spec 220, the page
+ * directives (`robots`, `canonical`); absent and `""` cells are no change.
+ */
+function seoChangesOf(changes: SaveScopedValuesRequest['changes']): Partial<Record<SeoProductWritableField, ScopedWriteOp<string>>> {
+  const out: Partial<Record<SeoProductWritableField, ScopedWriteOp<string>>> = {};
+  for (const [field, raw] of Object.entries(changes.seo ?? {}) as Array<[SeoProductWritableField, unknown]>) {
     if (raw === undefined) continue;
     const op = toScopedWriteOp(raw as never) as ScopedWriteOp<string> | undefined;
     if (op !== undefined) out[field] = op;
@@ -244,8 +247,8 @@ function seoPort(deps: ScopedValuesCommandDeps): Pick<SeoProductMetaWritePort<En
 function addSeoAudit(
   audit: { before: Record<string, unknown>; after: Record<string, unknown> },
   scope: ScopeRef,
-  before: Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>>,
-  changes: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>>,
+  before: Partial<Record<SeoProductWritableField, SeoProductMetaOwnValue>>,
+  changes: Partial<Record<SeoProductWritableField, ScopedWriteOp<string>>>,
   changedFields: string[],
 ): void {
   const key = SCOPE_KEY(scope);
@@ -253,7 +256,7 @@ function addSeoAudit(
   const afterCells = audit.after['cells'] as Record<string, unknown>;
   const beforeBody = ((audit.before['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>;
   const afterBody = ((audit.after['changes'] as Record<string, unknown>)['seo'] ??= {}) as Record<string, unknown>;
-  for (const [field, op] of Object.entries(changes) as Array<[SeoProductMetaField, ScopedWriteOp<string>]>) {
+  for (const [field, op] of Object.entries(changes) as Array<[SeoProductWritableField, ScopedWriteOp<string>]>) {
     const was = before[field];
     const wasBody = !was || 'inherited' in was ? { inherit: true } : typeof was.own === 'string' ? was.own : null;
     const nowBody = op.op === 'set' ? op.value : op.op === 'empty' ? null : { inherit: true };
