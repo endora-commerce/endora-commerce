@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { matchRedirect, type CompiledRedirectMap } from '@endora-commerce/contracts';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { cmsPageSeeder, type CmsPageSeeder } from './helpers.js';
+import { cmsPageSeeder, confineReconcile, type CmsPageSeeder } from './helpers.js';
 
 /**
  * `specs/213-url-redirects/` T088 (US4 scenarios 1–10; FR-023 – FR-025) — automatic redirects end to
@@ -15,6 +15,9 @@ import { cmsPageSeeder, type CmsPageSeeder } from './helpers.js';
  * Where a scenario names a category, a CMS page stands in above; the category variants of
  * scenarios 1, 3, 4 and 9 follow (T041b; ruling 2026-12-19), through catalog's `category` source.
  * Categories have an address on every channel (spec 214 §7.2), so a category's moves reach both.
+ *
+ * The reconcile is confined to this file's channels, pages and categories (`confineReconcile`): the
+ * database is shared, and a pass would otherwise read and record every category on every channel.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -81,6 +84,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
         [id, `ura-${id.slice(0, 8)}`],
       );
     }
+    confineReconcile(h, { channelIds: [channelX, channelY], ownIds: () => [...Object.values(ids), ...Object.values(categories)] });
     pages = cmsPageSeeder(h, [channelX]);
     await pages.page(ids.drills, slug('drills'), { languages: ['en-US', 'pl-PL'], channels: [channelX, channelY] });
     await pages.page(ids.services, slug('services'));
@@ -102,12 +106,9 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
   afterAll(async () => {
     if (h) {
       await pages.remove(Object.values(ids));
-      // Categories have addresses on every channel: their rules and known rows are on every channel too.
+      // The reconcile is confined to this file's channels: deleting by channel below removes every rule and known row.
       const all = Object.values(categories);
-      const list = all.map(() => '?').join(',');
-      await sql(`delete from url_redirect_rules where target_entity_type = 'category' and target_entity_id in (${list})`, all);
-      await sql(`delete from url_redirect_known_addresses where entity_type = 'category' and entity_id in (${list})`, all);
-      await sql(`delete from categories where id in (${list})`, all);
+      await sql(`delete from categories where id in (${all.map(() => '?').join(',')})`, all);
       await sql(`delete from url_redirect_rules where sales_channel_id in (?, ?) or source_display like ?`, [channelX, channelY, `%${tag}%`]);
       await sql(`delete from url_redirect_known_addresses where sales_channel_id in (?, ?)`, [channelX, channelY]);
       await sql(`delete from url_redirect_channel_states where sales_channel_id in (?, ?)`, [channelX, channelY]);

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { categoryKeyResolutionSchema, matchRedirect, type CategoryKeyResolution, type CompiledRedirectMap } from '@endora-commerce/contracts';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { confineReconcile } from './helpers.js';
 
 /**
  * Feature 214 (T054; US6; SC-007; ruling OQ-5 condition 2) — category URL keys with spec 213's
@@ -19,6 +20,9 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * MR (coordinator ruling, 2026-12-18). Its rules are exact, language-scoped and "only when not found":
  * one whose source is still a current key of a category at that (channel, language) is compiled out
  * as live (214 §6), so 214's own 308/307 answers there and the rule is dormant.
+ *
+ * The reconcile is confined to this file's channel and categories (`confineReconcile`): the database
+ * is shared, and a pass would otherwise read and record every category on every channel.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -152,6 +156,7 @@ describe('214 T054 — category URL key moves with url_redirects installed', () 
        values (?, ?, '{"en-US":"T214 moves"}'::jsonb, 'pl-PL', '["pl-PL","en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, true, now(), now())`,
       [web.id, web.code],
     );
+    confineReconcile(h, { channelIds: [web.id], ownIds: () => categories });
   });
 
   beforeEach(() => {
@@ -164,12 +169,10 @@ describe('214 T054 — category URL key moves with url_redirects installed', () 
     const keys = await h.redis.keys(`${prefix}*`);
     if (keys.length > 0) await h.redis.del(keys);
     for (const id of [...categories].reverse()) {
-      // Categories have addresses on every channel: their rules and known rows are on every channel too.
-      await sql(`delete from url_redirect_rules where target_entity_type = 'category' and target_entity_id = ?`, [id]);
-      await sql(`delete from url_redirect_known_addresses where entity_type = 'category' and entity_id = ?`, [id]);
       await sql(`delete from category_upgrade_slug_renames where category_id = ?`, [id]);
       await sql(`delete from categories where id = ?`, [id]);
     }
+    // The reconcile is confined to the web channel: deleting by channel removes every rule and known row.
     await sql(`delete from url_redirect_rules where sales_channel_id = ?`, [web.id]);
     await sql(`delete from url_redirect_known_addresses where sales_channel_id = ?`, [web.id]);
     await sql(`delete from url_redirect_channel_states where sales_channel_id = ?`, [web.id]);

@@ -3,7 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CMS_CONTENT_CHANGED_EVENT } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { cmsPageSeeder, rulesLockHarness, type CmsPageSeeder } from './helpers.js';
+import { cmsPageSeeder, confineReconcile, rulesLockHarness, type CmsPageSeeder } from './helpers.js';
 
 /**
  * `specs/213-url-redirects/` T086a (US4 scenario 7; SC-006; review B3, S4) — automatic redirects
@@ -29,6 +29,9 @@ import { cmsPageSeeder, rulesLockHarness, type CmsPageSeeder } from './helpers.j
  * its rule on the next periodic reconcile; with the subscriber running, `category.updated.v1` puts
  * the category it names — not `*` — in `url_redirects:reconcile-pending:category`, and two events
  * naming two categories inside the 2 s window both reach their rules through the one job.
+ *
+ * The reconcile is confined to this file's channel, pages and categories (`confineReconcile`): the
+ * database is shared, and a pass would otherwise read and record every category on every channel.
  */
 
 interface RecordedJob {
@@ -109,6 +112,7 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
        values (?, ?, '{"en-US":"213 durability"}'::jsonb, 'en-US', '["en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, false, now(), now())`,
       [channelId, `urd-${tag}`],
     );
+    confineReconcile(h, { channelIds: [channelId], ownIds: () => [...Object.values(ids), ...Object.values(categories)] });
     pages = cmsPageSeeder(h, [channelId]);
     await pages.page(ids.parent, slug('services'));
     await pages.page(ids.child, slug('consulting'), { parent: ids.parent });
@@ -132,12 +136,9 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
   afterAll(async () => {
     if (h) {
       await pages.remove(Object.values(ids));
-      // Categories have addresses on every channel: their rules and known rows are on every channel too.
+      // The reconcile is confined to this file's channel: deleting by channel below removes every rule and known row.
       const all = Object.values(categories);
-      const list = all.map(() => '?').join(',');
-      await sql(`delete from url_redirect_rules where target_entity_type = 'category' and target_entity_id in (${list})`, all);
-      await sql(`delete from url_redirect_known_addresses where entity_type = 'category' and entity_id in (${list})`, all);
-      await sql(`delete from categories where id in (${list})`, all);
+      await sql(`delete from categories where id in (${all.map(() => '?').join(',')})`, all);
       await sql(`delete from url_redirect_rules where sales_channel_id = ?`, [channelId]);
       await sql(`delete from url_redirect_known_addresses where sales_channel_id = ?`, [channelId]);
       await sql(`delete from sales_channels where id = ?`, [channelId]);
