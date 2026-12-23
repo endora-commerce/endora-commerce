@@ -2359,6 +2359,15 @@ contribute the opportunity a quote request is linked to, its project and its
 tasks here; contributions to `quote_request.detail.after` keep working
 unchanged.
 
+The admin zone `quote_request.create.origin` is mounted at the top of the
+create screen, and only while the screen was opened from another record
+(`?originType=&originId=`). It hands a contribution
+`{ originType, originId }`, exactly as the screen was given them and as it
+sends them on the create request; there is no request id yet. This module reads
+neither value, so the module that owns the origin type names the record: the
+Projects module says which project the new request will be linked to. With
+nothing contributed the screen is the one without the zone.
+
 Other modules may also add tabs to the quote request screen, between **Modify**
 and **History** (after **Overview** on a closed request), through the
 record-tab zone `quote_request.detail.tabs`, which hands a contribution the

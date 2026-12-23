@@ -1428,6 +1428,8 @@ export const ERROR_CODES = {
   PRODUCT_FEED_CURRENCY_NOT_OFFERED: 'PRODUCT_FEED_CURRENCY_NOT_OFFERED',
   /** 400 — another feed already uses the slug (`details.field`, `slug`). */
   PRODUCT_FEED_SLUG_TAKEN: 'PRODUCT_FEED_SLUG_TAKEN',
+  /** 422 — `product_feeds.taxonomy_fetch_cron` was given a value that is not a 5-field cron expression. */
+  PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the

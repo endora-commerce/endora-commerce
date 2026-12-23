@@ -368,6 +368,7 @@
   "panel.empty": "No tasks are linked to this record.",
   "panel.error": "The tasks could not be loaded.",
   "panel.add": "Add task",
+  "panel.created": "Task {number} created.",
   "panel.all": "Show in the task list",
   "recordTab.label": "Tasks",
   "recordTab.countLabel": "{label}, open: {count}",

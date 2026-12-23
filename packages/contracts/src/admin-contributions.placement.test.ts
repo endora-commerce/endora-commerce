@@ -11,6 +11,7 @@ import {
   type OrganizationDetailSalesZoneProps,
   type OrganizationDetailZoneProps,
   type ProjectDetailZoneProps,
+  type QuoteRequestCreateOriginZoneProps,
   type QuoteRequestDetailZoneProps,
 } from './admin-contributions.js';
 
@@ -96,5 +97,24 @@ describe('the organization Overview zone (issue #2550)', () => {
     expectTypeOf<AdminZoneProps<'organization.detail.overview'>>().toEqualTypeOf<OrganizationDetailOverviewZoneProps>();
     expectTypeOf<OrganizationDetailOverviewZoneProps>().toMatchTypeOf<OrganizationDetailZoneProps>();
     expectTypeOf<OrganizationDetailOverviewZoneProps['status']>().toEqualTypeOf<OrganizationStatus>();
+  });
+});
+
+/**
+ * The quote request create screen opened from another record names that record
+ * through a zone, because only the module that owns the origin type can read it.
+ */
+describe('the quote_request.create.origin member', () => {
+  it('is a plain zone, not a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('quote_request.create.origin');
+    expect(isRecordTabZoneName('quote_request.create.origin')).toBe(false);
+  });
+
+  it('carries the origin the screen was opened with and nothing else — there is no request id yet', () => {
+    expectTypeOf<AdminZoneProps<'quote_request.create.origin'>>().toEqualTypeOf<QuoteRequestCreateOriginZoneProps>();
+    expectTypeOf<QuoteRequestCreateOriginZoneProps>().toEqualTypeOf<{
+      readonly originType: string;
+      readonly originId: string;
+    }>();
   });
 });

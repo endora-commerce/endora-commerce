@@ -346,10 +346,17 @@ change is recorded as `category.former_spelling.disable`; the editor offers no w
 
 Category keys keep no redirects of their own, unlike product keys. A key change leaves a redirect
 only while the **URL redirects** module is on: it notices the change and adds an automatic rule from
-the old address to the category, which answers only where nothing else serves the old address. While
-URL redirects is off, nothing is recorded: the old address answers not found, unless it is still a
-current key of the category there, which redirects as described above. Switching URL redirects on
-again does not add rules for changes made while it was off; rules made before keep working.
+the old address to the category, which answers only where nothing else serves the old address. The
+rule is per sales channel and language, on every channel and in every language where the old
+address was the category's, and only on channels where URL redirects' automatic redirects are on. It
+is usually there within a minute of the save, and at the latest on the next pass, which runs every
+15 minutes. While URL redirects is off, nothing is recorded: the old address answers not found,
+unless it is still a current key of the category there, which redirects as described above.
+Switching URL redirects on again does not add rules for changes made while it was off; rules made
+before keep working.
+
+Such a rule is a rule at the old address like any other: giving that address to another category
+asks first, as the next section describes, and the new category is then served there.
 
 ### A new key at a redirect rule's address {#a-new-key-at-a-redirect-rules-address}
 

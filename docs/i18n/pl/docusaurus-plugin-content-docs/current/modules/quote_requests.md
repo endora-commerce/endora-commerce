@@ -2219,6 +2219,14 @@ nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez strefy.
 i Zadania wnoszą tu szansę, z którą zapytanie ofertowe jest powiązane, jego projekt i zadania;
 wkłady do `quote_request.detail.after` działają bez zmian.
 
+Strefa panelu administracyjnego `quote_request.create.origin` jest osadzona na górze ekranu
+tworzenia i tylko wtedy, gdy ekran otwarto z innego rekordu (`?originType=&originId=`).
+Przekazuje wkładowi `{ originType, originId }` dokładnie tak, jak ekran je otrzymał i jak wysyła
+je w żądaniu utworzenia; identyfikatora zapytania jeszcze nie ma. Ten moduł nie odczytuje żadnej
+z tych wartości, więc rekord nazywa moduł, do którego należy typ źródła: moduł Projekty mówi, z
+którym projektem nowe zapytanie zostanie powiązane. Gdy nikt nic nie wnosi, ekran jest taki jak
+bez strefy.
+
 Inne moduły mogą też dodawać karty do ekranu zapytania ofertowego, między kartami `modify` a
 `history` (po `overview` przy zamkniętym zapytaniu), przez strefę zakładek rekordu
 `quote_request.detail.tabs`, która przekazuje wkładowi ten sam `{ quoteRequestId }`. Otwarta
