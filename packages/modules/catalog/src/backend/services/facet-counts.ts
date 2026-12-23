@@ -110,7 +110,8 @@ export function facetResults(
       out.set(a.key, {
         options: [...counts]
           .map(([value, count]) => ({ value, count }))
-          .sort((x, y) => x.value.localeCompare(y.value, undefined, { numeric: true })),
+          // The collation holds some different texts equal (`é` in its two encodings); those go by code unit.
+          .sort((x, y) => x.value.localeCompare(y.value, undefined, { numeric: true }) || (x.value < y.value ? -1 : 1)),
       });
       continue;
     }

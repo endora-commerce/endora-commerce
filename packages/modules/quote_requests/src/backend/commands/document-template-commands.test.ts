@@ -87,6 +87,7 @@ function harness(options: {
   };
   const deps: DocumentCommandDeps = {
     isPlatformAdmin: () => false,
+    quoteVisibility: { sees: async () => true },
     salesRepScope: {
       canSeeOrganization: vi.fn(async () => {
         log.push('canSeeOrganization');

@@ -58,7 +58,8 @@ describe('listOpenForOrganizations — Superseded is not open', () => {
         return [];
       },
     };
-    const port = new QuoteRequestReadService((() => em) as never, async (key: string) => key);
+    // The visibility setting narrows nothing here (`specs/222-quote-request-visibility/`): the subject is the statuses.
+    const port = new QuoteRequestReadService((() => em) as never, async (key: string) => key, { current: async () => null, sees: async () => true });
     await port.listOpenForOrganizations(['00000000-0000-4000-8000-000000000001']);
     const statuses = (wheres[0]!['status'] as { $in: string[] }).$in;
     expect(statuses).toEqual(expect.arrayContaining(['Pending', 'Created from admin', 'Approved']));

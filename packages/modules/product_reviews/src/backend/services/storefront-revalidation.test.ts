@@ -34,6 +34,7 @@ const SETTINGS: ChannelReviewSettings = {
   languageDisplay: 'all',
   pageSize: 10,
   listingStars: true,
+  verificationStatement: {},
 };
 
 describe('the review events', () => {
@@ -81,7 +82,7 @@ describe('the writes a Command emits no event for', () => {
 });
 
 describe('a settings change (review S6)', () => {
-  it('names the seven channel settings the public answers depend on, and no other', () => {
+  it('names the eight channel settings the public answers depend on, and no other', () => {
     expect([...PRODUCT_REVIEWS_CACHE_SETTING_CODES].sort()).toEqual(
       [
         CODES.CHANNEL_ENABLED,
@@ -91,6 +92,7 @@ describe('a settings change (review S6)', () => {
         CODES.LANGUAGE_DISPLAY,
         CODES.PAGE_SIZE,
         CODES.LISTING_STARS,
+        CODES.VERIFICATION_STATEMENT,
       ].sort(),
     );
   });

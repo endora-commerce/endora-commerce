@@ -198,6 +198,11 @@ Body: `productReviewUpdateInputSchema` = `{ rating?, title?, body?, displayName?
 Body `{ reason: 'spam' | 'offensive' | 'off_topic' | 'personal_data' | 'other' }`. `204` (also when
 already reported by this shopper — idempotent, nothing written the second time). `404` unless the
 review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_REVIEW` for the author.
+`403 PRODUCT_REVIEW_ON_BEHALF_REFUSED` from a session an administrator opened on the customer's behalf,
+before the body is validated, as for the review writes (*coordinator ruling of 2026-12-23*: a report is
+the customer's own statement, as a review is; FR-010a). Eligibility answers `canReport: false` there, and
+the storefront does not show the report action. At most 60 requests an hour per customer account,
+whatever each answers (`429 RATE_LIMITED`), in a bucket of its own beside the author writes'.
 
 ### Review-request consent (PR E) — over the register's port
 

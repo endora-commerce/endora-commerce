@@ -161,6 +161,7 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     const quote = seedQuote(h.em);
     const receiver = new QuoteRequestCustomFieldCarryReceiver({
       commandBus: h.commandBus,
+      quoteVisibility: { sees: async () => true },
       customFieldCarry: {
         plan: async ({
           sourceValues,
@@ -216,6 +217,7 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     };
     const deps: DocumentCommandDeps = {
       isPlatformAdmin: () => true,
+      quoteVisibility: { sees: async () => true },
       salesRepScope: { canSeeOrganization: async () => true },
       listChoices: async () => ({ templates: [], effectiveDefaultId: null, builtInLanguages: ['en-US'] }),
       sender: () => sender as never,

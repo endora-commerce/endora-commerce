@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import type { CategoryUrlKeysResponse, ScopedWriteOp } from '@endora-commerce/contracts';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDate } from '@endora-commerce/admin-kit/lib';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import en from '../../../i18n/en.json' with { type: 'json' };
 import pl from '../../../i18n/pl.json' with { type: 'json' };
@@ -434,6 +434,147 @@ describe('CategoryUrlKeysSection — what the upgrade changed (ruling OQ-1, OQ-5
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getAllByRole('button').find((b) => b.textContent !== tr('categories.urlKeys.former.disableConfirm'))!);
     expect(postSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('CategoryUrlKeysSection — undoing a disabled former spelling (FR-030, quickstart 1.3)', () => {
+  const offRename: Data['upgradeRenames'][number] = {
+    ...grammarRename,
+    legacyRedirect: false,
+    legacyRedirectPaths: [],
+    legacyRedirectDisabledAt: '2026-12-20T09:00:00.000Z',
+    legacyRedirectUndoable: true,
+  };
+  const UNDO_URL = `/api/v1/admin/catalog/categories/${CATEGORY}/former-spellings/${RENAME}/disable/undo`;
+  const undoName = tr('categories.urlKeys.former.undoFor', { old: 'Narzedzia' });
+  const disableName = tr('categories.urlKeys.former.disableFor', { old: 'Narzedzia' });
+
+  it('lists a disabled spelling that can be undone as off, with an Undo and no Disable', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [offRename] }) });
+    renderSection();
+    const heading = await screen.findByRole('heading', { name: new RegExp(escape(tr('categories.urlKeys.former.title'))) });
+    const list = heading.closest('section') as HTMLElement;
+    expect(within(list).getByText('Narzedzia')).toBeTruthy();
+    expect(within(list).getByText(tr('categories.urlKeys.former.off'))).toBeTruthy();
+    expect(within(list).getByText(tr('categories.urlKeys.former.disabledOn', { date: formatDate('2026-12-20T09:00:00.000Z', 'en') }))).toBeTruthy();
+    expect(within(list).getByRole('button', { name: undoName })).toBeTruthy();
+    expect(within(list).queryByRole('button', { name: disableName })).toBeNull();
+    // It leads nowhere while it is off.
+    expect(within(list).queryByText(tr('categories.urlKeys.former.leadsTo', { channel: 'b2b', path: '/c/narzedzia' }))).toBeNull();
+  });
+
+  it('does not list a spelling the upgrade left without a redirect, which has nothing to undo', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [{ ...offRename, legacyRedirectDisabledAt: null, legacyRedirectUndoable: false }] }) });
+    renderSection();
+    expect(await screen.findByText(tr('categories.urlKeys.upgrade.notice', { old: 'Narzedzia', new: 'narzedzia' }))).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: tr('categories.urlKeys.former.title') })).toBeNull();
+    expect(screen.queryByRole('button', { name: undoName })).toBeNull();
+  });
+
+  it('undo is busy while it runs, then the row redirects again, it is announced and focus lands on the row’s Disable', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [offRename] }) });
+    renderSection();
+    const undo = await screen.findByRole('button', { name: undoName });
+    const status = screen.getByRole('status');
+    let finish: (value: unknown) => void = () => undefined;
+    postSpy.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    await userEvent.click(undo);
+    // Pending: no confirmation, the control is disabled and busy, and says what it is doing.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(postSpy).toHaveBeenCalledWith(UNDO_URL, {});
+    expect((undo as HTMLButtonElement).disabled).toBe(true);
+    expect(undo.getAttribute('aria-busy')).toBe('true');
+    expect(undo.textContent).toContain(tr('categories.urlKeys.former.undoing'));
+
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [grammarRename] }) });
+    finish({ data: { undoStatus: 'reverted', reverted: 1, conflicts: [] } });
+    const disable = await screen.findByRole('button', { name: disableName });
+    await waitFor(() => expect(document.activeElement).toBe(disable));
+    expect(screen.queryByRole('button', { name: undoName })).toBeNull();
+    expect(screen.getByText(tr('categories.urlKeys.former.leadsTo', { channel: 'b2b', path: '/c/narzedzia' }))).toBeTruthy();
+    expect(status.textContent).toBe(tr('categories.urlKeys.former.restored'));
+    expect(status.isConnected).toBe(true);
+    expect(getSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed undo says so beside the row, announces it politely and can be tried again', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [offRename] }) });
+    renderSection();
+    const undo = await screen.findByRole('button', { name: undoName });
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-live') ?? 'polite').toBe('polite');
+    postSpy.mockRejectedValueOnce(new Error('network'));
+    await userEvent.click(undo);
+    const message = tr('categories.urlKeys.former.error.undo');
+    await waitFor(() => expect(status.textContent).toBe(message));
+    const visible = screen.getAllByText(message).find((node) => node !== status);
+    expect(visible).toBeTruthy();
+    expect(visible!.closest('.text-destructive')).toBeTruthy();
+    // The message describes the control, which is usable again; nothing was read again.
+    expect(undo.getAttribute('aria-describedby')).toBe(visible!.closest('[id]')!.id);
+    expect((undo as HTMLButtonElement).disabled).toBe(false);
+    expect(undo.getAttribute('aria-busy')).toBeNull();
+    expect(getSpy).toHaveBeenCalledTimes(1);
+
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [grammarRename] }) });
+    await userEvent.click(undo);
+    expect(await screen.findByRole('button', { name: disableName })).toBeTruthy();
+    expect(screen.queryByText(message, { selector: '.text-destructive *' })).toBeNull();
+  });
+
+  it('a 409 says the row changed since, and reads the keys again', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [offRename] }) });
+    renderSection();
+    const undo = await screen.findByRole('button', { name: undoName });
+    postSpy.mockRejectedValueOnce(new ApiError(409, { error: { code: 'VERSION_CONFLICT', message: 'changed' } } as never));
+    await userEvent.click(undo);
+    expect(await screen.findAllByText(tr('categories.urlKeys.former.error.undoConflict'))).not.toHaveLength(0);
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+  });
+
+  it('a 404 says there is nothing to undo any more, and reads the keys again', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [offRename] }) });
+    renderSection();
+    const undo = await screen.findByRole('button', { name: undoName });
+    postSpy.mockRejectedValueOnce(new ApiError(404, { error: { code: 'NOT_FOUND', message: 'gone' } } as never));
+    await userEvent.click(undo);
+    expect(await screen.findAllByText(tr('categories.urlKeys.former.error.undoGone'))).not.toHaveLength(0);
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+  });
+
+  it('after a disable the row stays, now off, and focus lands on its Undo', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [grammarRename] }) });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: disableName }));
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [offRename] }) });
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr('categories.urlKeys.former.disableConfirm') }));
+    const undo = await screen.findByRole('button', { name: undoName });
+    await waitFor(() => expect(document.activeElement).toBe(undo));
+  });
+
+  it('without catalog:write the disabled spelling is shown with no Undo', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [offRename] }) });
+    renderSection({ canWrite: false });
+    expect(await screen.findByText(tr('categories.urlKeys.former.off'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: undoName })).toBeNull();
+  });
+
+  it('is axe-clean with a disabled spelling and a failed undo, and its labels are in Polish', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [offRename] }) });
+    renderSection({ language: 'pl' });
+    const undo = await screen.findByRole('button', { name: tr('categories.urlKeys.former.undoFor', { old: 'Narzedzia' }, plBundle) });
+    expect(screen.getByText(tr('categories.urlKeys.former.off', {}, plBundle))).toBeTruthy();
+    postSpy.mockRejectedValueOnce(new Error('network'));
+    await userEvent.click(undo);
+    await screen.findAllByText(tr('categories.urlKeys.former.error.undo', {}, plBundle));
+    const result = await axe.run(document.body, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+    for (const key of ['off', 'disabledOn', 'undo', 'undoFor', 'undoing', 'restored', 'error.undo', 'error.undoConflict', 'error.undoGone']) {
+      expect(tr(`categories.urlKeys.former.${key}`, {}, plBundle), key).not.toBe(tr(`categories.urlKeys.former.${key}`));
+    }
   });
 });
 

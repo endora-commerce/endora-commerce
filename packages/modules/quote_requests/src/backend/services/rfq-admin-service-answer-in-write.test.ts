@@ -106,6 +106,7 @@ function service(options: { serializeFull?: () => Promise<unknown>; warnings?: (
     commandBus: bus,
     notificationKick: () => order.push('kick'),
     rfqService: { serializeFull },
+    quoteVisibility: { current: async () => null, sees: async () => true },
     salesRepAssignment: { canSeeOrganization: async () => true },
     catalogAvailability: { filterAvailable },
     // Spec 202 — the no-fixed-price marker, added after the commit; nothing is marked here.

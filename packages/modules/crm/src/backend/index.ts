@@ -35,6 +35,7 @@ import type {
   TaskReadPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
+import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import {
   CRM_WEBHOOK_EVENT_TYPES,
   PROJECTS_EVENTS,
@@ -143,11 +144,12 @@ interface QuoteLedCradle {
 }
 import { OpportunityTransitionService } from './services/opportunity-transition-service.js';
 import { QuoteTriggerService } from './services/quote-trigger-service.js';
-import { QuoteLedGuard } from './services/quote-led-guard.js';
+import { QuoteLedGuard, QuoteLedQuotes } from './services/quote-led-guard.js';
 import { QuoteLedSeedService } from './services/quote-led-seed-service.js';
 import { QuoteLedSweepProbe } from './services/quote-led-sweep-probe.js';
 import { CRM_SETTING_CODES } from '../manifest.js';
 import { isQuoteLedMode } from './domain/quote-led-mode.js';
+import { areQuotesNarrowed } from './domain/quote-visibility-setting.js';
 import type { QuoteEventKind } from './domain/quote-triggers.js';
 import { OpportunityValueService } from './services/opportunity-value-service.js';
 import { ReferenceService } from './services/reference-service.js';
@@ -240,18 +242,34 @@ export function registerModule(ctx: ModuleContext): void {
   const quoteLedModeOn = (): Promise<boolean> => isQuoteLedMode(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'));
   // `specs/209-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses, asked by
   // the services' operator methods (the routes and `opportunityCommandPort` alike).
+  const crmQuotePort = lazyPort<QuoteRequestReadPort>(ctx, 'quoteRequestReadPort');
   const crmQuoteLedGuard = new QuoteLedGuard(
     lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
     () => effectiveState.isPresent('quote_requests'),
-    (adminUserId) => createMayOpenQuotes(lazyPort<PermissionReadPort>(ctx, 'permissionService'))(adminUserId),
   );
+  // `specs/222-quote-request-visibility/` FR-014 — off, crm asks nothing more about quotes than before.
+  const crmQuotesNarrowed = (): Promise<boolean> => areQuotesNarrowed(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'));
+  const crmQuoteLedQuotes = new QuoteLedQuotes({
+    guard: crmQuoteLedGuard,
+    quotesNarrowed: crmQuotesNarrowed,
+    mayOpenQuotes: (adminUserId) =>
+      createMayOpenQuotes(lazyPort<PermissionReadPort>(ctx, 'permissionService'))(adminUserId),
+    visibleQuoteIds: async (ids) => new Set((await crmQuotePort.findByIds([...ids])).map((quote) => quote.id)),
+  });
   // `specs/209-quote-led-crm/` research R-13 — where a link to an Opportunity leads, for a recipient.
-  const crmActiveQuotesOf: ActiveQuotesOf = (opportunityIds) =>
-    crmQuoteLedGuard.activeQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
+  const crmVisibleQuotesOf: ActiveQuotesOf = (opportunityIds) =>
+    crmQuoteLedQuotes.visibleQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
   const crmPermissionsOf = lazyPort<PermissionReadPort>(ctx, 'permissionService');
   const crmOpportunityLinkTarget = createOpportunityLinkTargets({
-    activeQuotes: crmActiveQuotesOf,
+    // For a recipient, so not narrowed to whoever caused the message; `quoteVisibleTo` asks for them.
+    activeQuotes: (opportunityIds) =>
+      crmQuoteLedGuard.activeQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds),
     permissions: crmPermissionsOf,
+    quoteVisibleTo: async (adminUserId, quoteRequestId) =>
+      !(await crmQuotesNarrowed()) ||
+      withSystemScopeActingFor(adminUserId, "crm: whether a message's recipient sees the quote", async () =>
+        (await crmQuotePort.findById(quoteRequestId)) !== null,
+      ),
   });
   // --- What another module owns (research N-R3, N-R13) ----------------------
   // A linked Order or Quote Request, and a mentioned Order or Product, are
@@ -311,6 +329,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             quoteRequests: crmQuoteRequests,
+            quotesNarrowed: crmQuotesNarrowed,
             linksChanged: (opportunityId) => crmOpportunityValueService.recalculate(opportunityId),
             mayRead: crmOwnerReadChecks,
             // Feature 162 — an Order joining from its Quote Request carries its
@@ -592,6 +611,7 @@ export function registerModule(ctx: ModuleContext): void {
           crmMentionService,
         }: CrmCradle & ValueCradle & ReferencesCradle) =>
           new OpportunityService({
+            quoteLedQuotes: crmQuoteLedQuotes,
             quoteLed: crmQuoteLedGuard,
             emFactory,
             commandBus,
@@ -740,6 +760,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             quoteRequests: crmQuoteRequests,
+            quotesNarrowed: crmQuotesNarrowed,
             mayRead: crmOwnerReadChecks,
             // A queue that cannot be reached is logged and no more: the figure
             // is derived, and whatever changes it next asks again.
@@ -1165,7 +1186,7 @@ export function registerModule(ctx: ModuleContext): void {
             opportunities: crmOpportunityRecords,
             projects: crmProjects,
             mayRead: crmOwnerReadChecks,
-            activeQuotes: crmActiveQuotesOf,
+            activeQuotes: crmVisibleQuotesOf,
           }),
       )
       .singleton(),
@@ -1523,7 +1544,7 @@ export function registerModule(ctx: ModuleContext): void {
           new CalendarService({
             emFactory,
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
-            quoteLed: crmQuoteLedGuard,
+            quoteLedQuotes: crmQuoteLedQuotes,
           }),
       )
       .singleton(),
@@ -1640,7 +1661,7 @@ export function registerModule(ctx: ModuleContext): void {
       createOpportunityAdminSearchProvider({
         search: (query, language) =>
           ctx.cradle<CrmCradle>().crmOpportunityService.searchForAdmin(query, language),
-        activeQuotes: crmActiveQuotesOf,
+        activeQuotes: crmVisibleQuotesOf,
         mayOpenQuotes: createMayOpenQuotes(crmPermissionsOf),
       }),
     );

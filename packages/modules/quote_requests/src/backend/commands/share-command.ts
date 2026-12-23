@@ -17,6 +17,7 @@ import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
+import type { QuoteVisibility } from '../services/quote-visibility.js';
 import { loadArrangedQuoteLines } from '../services/line-order.js';
 import {
   applyShare,
@@ -56,6 +57,8 @@ import { makeSupersedeQuoteRequestCommand } from './supersede-command.js';
 
 export interface ShareCommandDeps extends ApplyShareDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
+  readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   /** `specs/199-quote-request-parties/` — the branch's root and payer candidates now. */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;
   /** Whether the ambient scope reaches every organisation. Injectable for the unit test only. */
@@ -151,7 +154,7 @@ export function makeShareQuoteRequestCommand(
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
       if (!quote) throw notFound();
       // A quote of an organisation the caller may not see answers as an unknown one.
-      if (!(await canSee(quote.organizationId))) throw notFound();
+      if (!(await canSee(quote.organizationId)) || !(await deps.quoteVisibility.sees(quote))) throw notFound();
       // `specs/219-quote-base-document/` (FR-054) — on the row as locked, after visibility and
       // before every other check.
       assertNotSuperseded(quote);

@@ -187,6 +187,18 @@ describe('countFacets', () => {
    * the answer is cached for every anonymous visitor: echoing it verbatim would
    * let `?filter[attr.color]=Buy-now-at-evil.example` publish an option.
    */
+  it('F9b — two spellings of one letter, equal to the collation, keep one order too', () => {
+    const attributes = [{ key: 'name', valueType: 'string' as const }];
+    const composed = { name: '\u00e9' };
+    const decomposed = { name: 'e\u0301' };
+    const orders = [
+      [composed, decomposed],
+      [decomposed, composed],
+    ].map((products) => countFacets(attributes, products, {}).get('name'));
+    const fixed = { options: [{ value: 'e\u0301', count: 1 }, { value: '\u00e9', count: 1 }] };
+    expect(orders).toEqual([fixed, fixed]);
+  });
+
   it('F10 — echoes a selected value at 0 only when the attribute can take it', () => {
     const color: FacetAttribute = {
       key: 'color',

@@ -1099,6 +1099,43 @@ sam `404` co dla nieistniejącego identyfikatora, na każdym endpoincie administ
 ofertowych — szczegółach, historii i każdej akcji. (We wcześniejszych wersjach część z nich
 odpowiadała `403`, co zdradzało, że zapytanie istnieje).
 
+### Kto widzi zapytanie ofertowe {#who-sees-a-quote-request}
+
+Ustawienie *Kto widzi zapytanie ofertowe* (`quote_requests.visibility`) dodaje drugi warunek dla
+administratorów:
+
+- **Każdy administrator** (`everyone`, wartość domyślna) — nic się nie zmienia: obowiązuje tylko
+  powyższa reguła.
+- **Tylko własne** (`own`) — administrator widzi zapytanie tylko wtedy, gdy je utworzył, jest ono do
+  niego przypisane albo sam jest przypisany do jego organizacji.
+
+Uprawnienie *Wgląd we wszystkie zapytania ofertowe niezależnie od widoczności* (`rfqs:see_all`)
+znosi to ograniczenie dla roli; `platform_admin` je ma. Ani ono, ani ustawienie nigdy nie poszerza
+zbioru organizacji opiekuna handlowego.
+
+Ukryte zapytanie odpowiada tak, jakby nie istniało: `404` w szczegółach, historii, PDF i każdej
+akcji; nie ma go też na liście i w jej sumach, w wyszukiwarce panelu, na liście zapytań klienta
+w panelu ani w licznikach otwartych zapytań. Inne moduły czytają przez `quoteRequestReadPort`, który
+stosuje tę samą regułę do pytającego administratora: projekt, szansa sprzedaży lub wzmianka pokazuje
+powiązane zapytanie jako niedostępne. Wyliczana wartość szansy nadal je uwzględnia, bo ta kwota jest
+taka sama dla wszystkich. Klientów, zadań w tle i kluczy API ustawienie nie dotyczy.
+
+Gdy szanse sprzedaży podążają za ofertami, szansa z ukrytym zapytaniem nie pokazuje jego numeru ani
+odnośnika do niego, a powiązania z ukrytym zapytaniem nie można zmienić ani usunąć. To, co zapisała
+sama szansa, widzi nadal każdy, kto ją czyta: jej wartość, pola własne oraz automatyczny tytuł, który
+zawiera numer zapytania.
+
+Zanim wybierzesz **Tylko własne**, nadaj `rfqs:see_all` roli, która obsługuje nowe zapytania.
+W przeciwnym razie zapytanie klienta z organizacji bez przypisanego administratora zobaczą
+(i dostaną o nim powiadomienie) tylko administratorzy platformy. Administrator, który przypisze
+zapytanie komuś innemu, może przestać je widzieć.
+
+Administrator, który podszywa się pod klienta, widzi to, co ten klient, a więc także udostępnione
+zapytania, które ustawienie przed nim ukrywa. Nie nadawaj `customers:impersonate` roli, która ma
+widzieć tylko własne zapytania.
+
+### Co widzą członkowie organizacji
+
 Członek, który ma w swojej organizacji rolę *Administrator*, widzi każde zapytanie ofertowe tej
 organizacji, a nie tylko własne — na liście, w szczegółach i w każdej akcji, która wskazuje
 zapytanie. Każdy inny członek widzi tylko własne; zapytanie współpracownika odpowiada `404`. Reguła
@@ -1220,7 +1257,8 @@ pozycja to **— Wybierz widok —**, a obok niej dwa przyciski: **Zapisz widok*
 - **Widok nigdy nie poszerza tego, co widzisz.** Przechowuje wartości filtrów, nigdy wyniki. Po
   wczytaniu widoku lista jest odczytywana z *twoimi* uprawnieniami i *twoimi* organizacjami,
   niezależnie od tego, kto widok zapisał. *Moje organizacje* oznacza organizacje przypisane do
-  ciebie, administratora, który wczytuje widok — a nie do tego, kto go zapisał — a *Wszystkie*
+  ciebie, administratora, który wczytuje widok — a nie do tego, kto go zapisał — oraz zapytania
+  innych organizacji, które sam utworzyłeś albo które są przypisane do ciebie, a *Wszystkie*
   nadal pokazuje tylko to, co wolno ci widzieć. Organizacja jest zapisana jako identyfikator:
   jeśli jest poza twoim zasięgiem, jej nazwa nie jest pokazywana, a lista jest po prostu pusta.
 - **Zapisywanie.** **Zapisz widok** otwiera jedno okno z polem **Nazwa** i polem wyboru
@@ -1460,6 +1498,7 @@ istniejący moduł ustawień.
 | --- | --- | --- | --- |
 | `quote_requests.expiry_days` | integer | `0` | Wygaszanie zapytań w statusie Pending lub Created from admin po N dniach bez aktywności, o ile nie niosą oferty, która jest jeszcze ważna. Osobno dla każdego kanału sprzedaży: każde zapytanie podlega wartości swojego kanału, a `0` wyłącza kanał z wygaszania. Ustawienie wartości wygasza istniejące zaległości — zobacz *Zadania w tle*. |
 | `quote_requests.default_validity_days` | integer | `0` | *Domyślna ważność ofert przygotowanych przez sprzedaż (dni)*: liczba dni ważności oferty utworzonej przez operatora, liczona od jej udostępnienia — zob. *Termin ważności*. `0` = bez terminu. Od `0` do `3650`; zapisana wartość spoza tego zakresu jest odczytywana jako `0` i odnotowywana w logu jako ostrzeżenie. Jedna wartość dla całego sklepu, nie osobno dla kanałów sprzedaży. Dotyczy ofert utworzonych po zmianie. |
+| `quote_requests.visibility` | `everyone` albo `own` | `everyone` | *Kto widzi zapytanie ofertowe*: czy administrator widzi każde zapytanie, czy tylko własne — zob. *Kto widzi zapytanie ofertowe*. Jedna wartość dla wszystkich kanałów sprzedaży; zapis dla jednego kanału dostaje odmowę `400 VALIDATION_FAILED`. |
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na kartach produktów w storefroncie. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na stronach produktów. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Łączenie takich samych pozycji przy przenoszeniu oferty do koszyka*: pozycje oferty z tym samym produktem, wariantem, uzgodnioną ceną jednostkową i walutą stają się jedną pozycją koszyka o sumie ilości. Osobno dla każdego kanału sprzedaży, odczytywane dla kanału koszyka; dotyczy konwersji wykonanych po zmianie — zob. [Łączenie pozycji jednego produktu](#consolidating-lines). |

@@ -142,6 +142,11 @@ describe('GlobalSearchPage (spec 150)', () => {
     expect(searchSpy).not.toHaveBeenCalled();
   });
 
+  it('searches a "#" number shorter than the minimum', async () => {
+    renderPage('/global-search?q=%231');
+    await waitFor(() => expect(searchSpy.mock.calls[0]?.[0]).toMatchObject({ q: '#1' }));
+  });
+
   it('shows loading, then an empty state', async () => {
     let release: (() => void) | undefined;
     searchSpy.mockImplementation(

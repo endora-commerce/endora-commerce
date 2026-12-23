@@ -93,6 +93,27 @@ describe('AdminSearchService.search', () => {
     expect(result.meta).toMatchObject({ belowMinimumLength: true, minimumQueryLength: 3 });
   });
 
+  it('searches a "#" text by record number alone, however short, skipping types without a selected number', async () => {
+    const orders = vi.fn(async (_input: unknown) => ({ hits: [hit('a')], hasMore: false }));
+    const crm = vi.fn(async () => ({ hits: [], hasMore: false }));
+    const { service } = build(
+      [
+        fakeProvider({ search: orders }),
+        fakeProvider({ entityType: 'crm.opportunity', moduleId: 'crm', requiredPermission: 'crm:read', search: crm }),
+      ],
+      {
+        snapshot: settings({
+          stored: { version: 1, entities: { 'crm.opportunity': { enabled: true, fields: ['organizationName'] } } },
+        }),
+      },
+    );
+    const result = await service.search({ ...request, q: ' #1 ' });
+    expect(orders.mock.calls[0]?.[0]).toMatchObject({ text: '1', likeEscaped: '1', fields: ['number'] });
+    expect(crm).not.toHaveBeenCalled();
+    expect(result.data).toMatchObject({ query: '#1', groups: [{ entityType: 'orders.order' }] });
+    expect(result.meta.belowMinimumLength).toBe(false);
+  });
+
   it('runs providers concurrently', async () => {
     const slow = (entityType: string, moduleId: string) =>
       fakeProvider({

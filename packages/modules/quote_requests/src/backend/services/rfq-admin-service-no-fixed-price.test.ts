@@ -34,6 +34,7 @@ function service(marked: readonly boolean[] | Error) {
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const svc = new RfqAdminService({
     emFactory: () => ({ findOne: vi.fn(async () => quote) }),
+    quoteVisibility: { sees: async () => true },
     // Issue #2390 — the write's answer is built inside its Command; the bus answers what that
     // wrapped Command would: what it wrote, and the serializer's view of it (on the create, with
     // its availability warnings).
