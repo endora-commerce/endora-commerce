@@ -245,5 +245,14 @@
   "summary.distributionItem": "{rating}★ {count}",
   "summary.distributionLabel": "Ratings 1 to 5: {counts}",
   "tab.productHeading": "Reviews of this product",
-  "tab.customerHeading": "Reviews by this customer"
+  "tab.customerHeading": "Reviews by this customer",
+  "settingLabels.product_reviews.requests_enabled.name": "Ask for reviews by e-mail",
+  "settingLabels.product_reviews.requests_enabled.description": "Whether customers who agreed to it get an e-mail asking them to review the products of an order.",
+  "settingLabels.product_reviews.request_trigger_status.name": "Order status that asks for a review",
+  "settingLabels.product_reviews.request_trigger_status.description": "The code of the order status after which the request is scheduled, e.g. completed.",
+  "settingLabels.product_reviews.request_delay_days.name": "Days before the request",
+  "settingLabels.product_reviews.request_delay_days.description": "How many days after that status the e-mail is sent, from 0 to 90.",
+  "errors.PRODUCT_REVIEW_REQUESTS_NOT_OFFERED": "This shop does not send review requests.",
+  "requestConsent.text": "I agree to receive e-mails asking me to review the products I order. I can withdraw this consent at any time, with the link in each e-mail or in my account.",
+  "consentPurpose.reviewRequests.label": "Requests to review ordered products"
 }

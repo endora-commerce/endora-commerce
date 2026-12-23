@@ -171,6 +171,7 @@ import type { FormEntryNote as FormEntryNoteRow } from '../../../packages/module
 import type { ProductReview as ProductReviewRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review.entity.js';
 import type { ProductReviewReport as ProductReviewReportRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-report.entity.js';
 import type { ProductReviewRatingSummary as ProductReviewRatingSummaryRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-rating-summary.entity.js';
+import type { ProductReviewRequest as ProductReviewRequestRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-request.entity.js';
 import type { ProductReviewAuthorWrite as ProductReviewAuthorWriteRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-author-write.entity.js';
 import type { Task as TaskRow } from '../../../packages/modules/tasks/src/backend/entities/task.entity.js';
 import type { TaskAssignee as TaskAssigneeRow } from '../../../packages/modules/tasks/src/backend/entities/task-assignee.entity.js';
@@ -1175,6 +1176,7 @@ export const FormEntryNote = classNamed<FormEntryNoteRow>(installedModuleEntitie
 export const ProductReview = classNamed<ProductReviewRow>(installedModuleEntities, 'product_reviews', 'ProductReview');
 export const ProductReviewReport = classNamed<ProductReviewReportRow>(installedModuleEntities, 'product_reviews', 'ProductReviewReport');
 export const ProductReviewRatingSummary = classNamed<ProductReviewRatingSummaryRow>(installedModuleEntities, 'product_reviews', 'ProductReviewRatingSummary');
+export const ProductReviewRequest = classNamed<ProductReviewRequestRow>(installedModuleEntities, 'product_reviews', 'ProductReviewRequest');
 export const ProductReviewAuthorWrite = classNamed<ProductReviewAuthorWriteRow>(installedModuleEntities, 'product_reviews', 'ProductReviewAuthorWrite');
 export const Task = classNamed<TaskRow>(installedModuleEntities, 'tasks', 'Task');
 export const TaskAssignee = classNamed<TaskAssigneeRow>(installedModuleEntities, 'tasks', 'TaskAssignee');
@@ -1217,6 +1219,7 @@ export type FormEntryNote = FormEntryNoteRow;
 export type ProductReview = ProductReviewRow;
 export type ProductReviewReport = ProductReviewReportRow;
 export type ProductReviewRatingSummary = ProductReviewRatingSummaryRow;
+export type ProductReviewRequest = ProductReviewRequestRow;
 export type ProductReviewAuthorWrite = ProductReviewAuthorWriteRow;
 export type Task = TaskRow;
 export type TaskAssignee = TaskAssigneeRow;

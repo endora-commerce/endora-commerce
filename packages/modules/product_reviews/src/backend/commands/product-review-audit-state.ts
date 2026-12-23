@@ -42,6 +42,9 @@ export const PRODUCT_REVIEW_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'reports',
   'internalNotes',
   'authorWrites',
+  'requests',
+  // Why a review request was closed without an e-mail: a code.
+  'skipReason',
 ]);
 
 /** The audited shape of a review. */

@@ -3511,6 +3511,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/admin-api.md, ' +
       'PR B3a), which did not exist when the prefix chain was deleted: a rejection for the reason `other` without an internal note (FR-021).',
   },
+  PRODUCT_REVIEW_REQUESTS_NOT_OFFERED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§2, PR E), which did not exist when the prefix chain was deleted: a consent to review requests on a channel that sends none.',
+  },
 };
 
 /**
