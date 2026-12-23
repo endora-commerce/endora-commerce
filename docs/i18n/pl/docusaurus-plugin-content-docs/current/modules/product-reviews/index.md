@@ -12,7 +12,7 @@ język, w którym powstała.
 :::note
 
 Ta wersja modułu ma API sklepu, API administracyjne i ekrany panelu administracyjnego: zalogowani
-klienci mogą pisać, zmieniać i usuwać opinie przez API, każdy może czytać opublikowane, a
+klienci mogą pisać, zmieniać, usuwać i zgłaszać opinie przez API, każdy może czytać opublikowane, a
 administratorzy zatwierdzają, odrzucają, odpowiadają na opinie i je redagują w panelu
 ([Moderacja w panelu administracyjnym](#moderating-in-the-admin)) albo przez
 [API administracyjne](#admin-api). Nie ma jeszcze strony w sklepie.
@@ -51,7 +51,8 @@ sprzedaży i język pochodzą z sesji i z żądania, nigdy z tego, co wysyła kl
 Klient może zmienić lub usunąć opinię także w kanale, który nie zbiera już opinii.
 
 Może to zrobić tylko sam klient. Administrator zalogowany w imieniu klienta może czytać jego opinie,
-ale nie może ich pisać, zmieniać ani usuwać: opinia jest własnym zdaniem klienta.
+ale nie może ich pisać, zmieniać, usuwać ani [zgłaszać](#abuse-reports): opinia, tak jak zgłoszenie,
+jest własnym zdaniem klienta.
 
 ## Zweryfikowany zakup {#verified-purchase}
 
@@ -236,6 +237,27 @@ Zastąpiony tekst **nie jest nigdzie przechowywany**: ani w opinii, ani w histor
 audytu, który zapisuje, kto redagował, kiedy, powód i które pola się zmieniły. Zredagowana opinia ma
 oznaczenie *zmieniona przez sklep*. Gdy autor później zmieni opinię, oznaczenie znika.
 
+## Zgłoszenia nadużyć {#abuse-reports}
+
+Zalogowany klient może zgłosić opublikowaną opinię jako *Spam*, *Obraźliwa*, *Nie na temat*, *Dane
+osobowe* lub *Inny powód*. Zgłoszenie:
+
+- jest przyjmowane tylko dla opinii, którą klient widzi w kanale sprzedaży żądania: zatwierdzonej
+  i dotyczącej produktu, który jest dla niego dostępny. Każda inna opinia jest traktowana jak
+  nieistniejąca;
+- jest zapisywane raz na klienta i opinię. Ponowne zgłoszenie tej samej opinii dostaje taką samą
+  odpowiedź i niczego nie zmienia, także po zamknięciu pierwszego zgłoszenia przez sklep, dopóki to
+  zgłoszenie jest [przechowywane](#retention);
+- nie jest przyjmowane od autora opinii;
+- **nie ukrywa opinii**. Opinia pozostaje opublikowana, dopóki administrator jej nie odrzuci. Odrzucenie
+  zamyka jej otwarte zgłoszenia; samo zamknięcie zgłoszeń zostawia opinię bez zmian ([Moderacja](#moderation)).
+
+Konto może wysłać najwyżej **60 zgłoszeń na godzinę**, wliczając odrzucone. Powyżej tej liczby żądanie
+dostaje odpowiedź `429 RATE_LIMITED`. Każdy proces API liczy osobno.
+
+Ekrany opinii pokazują, ile otwartych zgłoszeń ma opinia i z jakich powodów, ale nigdy, kto je wysłał.
+Dziennik audytu zapisuje klienta, który to zrobił, tak jak przy wszystkim, co zapisują klienci.
+
 ## Powiadomienie o opiniach do moderacji {#pending-notification}
 
 Gdy opinia zaczyna czekać na moderację, każdy administrator dostaje powiadomienie w dzwonku panelu
@@ -269,6 +291,36 @@ którego kupujący nie może zobaczyć, nie ma też dla niego opinii.
 Żadna odpowiedź nie zawiera konta, organizacji ani niczego innego, co wskazuje autora, poza publiczną
 nazwą.
 
+Każda opinia ma dokładnie jedno oznaczenie weryfikacji, które sklep internetowy może pokazać obok niej:
+
+| Oznaczenie | Kiedy |
+| --- | --- |
+| Zweryfikowany zakup | Zakup potwierdziło zamówienie klienta ([Zweryfikowany zakup](#verified-purchase)) |
+| Zweryfikowany zakup (poprzedni sklep) | Zaimportowana opinia, którą poprzedni sklep oznaczył jako zweryfikowaną |
+| Zaimportowana, niezweryfikowana | Każda inna zaimportowana opinia |
+| Niezweryfikowana | Opinia napisana w tym sklepie bez kwalifikującego się zamówienia |
+
+Opinia zredagowana przez administratora jest dodatkowo oznaczona jako *edytowana przez sklep*.
+
+### Informacja o weryfikacji opinii {#verification-statement}
+
+Unijne prawo konsumenckie, wdrożone w prawie polskim, wymaga, by sklep pokazujący opinie informował,
+czy i jak sprawdza, że pochodzą one od klientów, którzy kupili produkt lub z niego korzystali.
+Odpowiedź z opiniami o produkcie zawiera tę informację w języku strony:
+
+- tekst, który administrator wpisał dla tego języka w ustawieniu **Informacja o weryfikacji opinii**,
+  jeśli istnieje. Ustawienie jest obiektem JSON kod języka → tekst do 1000 znaków, osobno dla każdego
+  kanału sprzedaży, na przykład `{"pl-PL": "…", "en-US": "…"}`. Język jest dopasowywany najpierw
+  dokładnie, potem po języku głównym (`pl` pasuje do `pl-PL`);
+- w przeciwnym razie nic, a sklep internetowy pokazuje swoją wbudowaną informację. Którą, też wynika
+  z odpowiedzi: informację dla *tylko zweryfikowanych kupujących*, gdy każdy kanał sprzedaży, którego
+  opinie pokazuje produkt, przyjmuje opinie tylko od zweryfikowanych kupujących **i** żadna z
+  pokazanych opinii napisanych w tym sklepie nie jest niezweryfikowana; w przeciwnym razie informację
+  dla *każdego zalogowanego klienta*. Kanał przełączony na zweryfikowanych kupujących zachowuje więc
+  informację dla *każdego zalogowanego klienta*, dopóki pokazuje starsze niezweryfikowane opinie.
+
+Za treść własnej informacji odpowiada sklep. Wpisz tylko to, co sklep naprawdę robi.
+
 ## Ustawienia {#settings}
 
 Wszystkie ustawia się osobno dla każdego kanału sprzedaży na ekranie **Ustawienia**, w grupie
@@ -283,6 +335,7 @@ Wszystkie ustawia się osobno dla każdego kanału sprzedaży na ekranie **Ustaw
 | Pokazywane języki opinii | wszystkie języki, najpierw język strony | *Tylko język strony* pokazuje i liczy tylko opinie w języku strony. |
 | Opinii na stronę | 10 | Od 1 do 50. |
 | Średnia na listach produktów | włączone | Wyłączone: listy produktów nie pokazują średniej. |
+| Informacja o weryfikacji opinii | brak | Własna [informacja o weryfikacji](#verification-statement) sklepu dla każdego języka. Język bez niej pokazuje informację wbudowaną. |
 | Słowa wstrzymujące opinię | brak | Zobacz [Publikacja](#publishing). |
 | Powiadomienia o opiniach do moderacji | włączone | Dotyczy całej platformy. Wyłączone: brak powiadomień o opiniach do moderacji. |
 
@@ -297,6 +350,7 @@ Wszystkie ustawia się osobno dla każdego kanału sprzedaży na ekranie **Ustaw
 | `GET /api/v1/me/product-reviews?page=` | zalogowany klient | Własne opinie klienta ze wszystkich kanałów, ze statusem |
 | `PATCH /api/v1/me/product-reviews/:id` | zalogowany klient | Zmienia opinię klienta; wymaga odczytanej wersji |
 | `DELETE /api/v1/me/product-reviews/:id` | zalogowany klient | Usuwa opinię klienta |
+| `POST /api/v1/product-reviews/:id/reports` | zalogowany klient | Zgłasza opinię z podaniem powodu ([Zgłoszenia nadużyć](#abuse-reports)) |
 
 Każda odpowiedź dotyczy kanału sprzedaży żądania. Gdy moduł jest wyłączony, każde z nich odpowiada
 `503 MODULE_DISABLED`.
@@ -360,7 +414,7 @@ Codzienna konserwacja usuwa dane, których okres minął. Okresy są stałe.
 
 | Dane | Okres |
 | --- | --- |
-| Zgłoszenie nadużycia odrzucone albo zamknięte | 180 dni od tej chwili |
+| Zgłoszenie nadużycia zamknięte | 180 dni od tej chwili |
 | Notatka wewnętrzna przy odrzuconej opinii | 365 dni od odrzucenia; opinia i powód odrzucenia zostają |
 | Zapis o dodaniu, zmianie lub usunięciu opinii przez klienta | 24 godziny |
 
