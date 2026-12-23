@@ -328,7 +328,7 @@ describe('146 — sales representative scope [integration]', () => {
   });
 
   /**
-   * TM-274 — *My assignments* names the quotes of the Organizations an administrator is assigned
+   * TM-274 — *My organizations* names the quotes of the Organizations an administrator is assigned
    * to. It must also name the quotes they raised themselves: a quote for an Organization
    * another representative looks after disappeared from its author's own list. The same holds
    * for a quote a colleague raised there and assigned to them.
