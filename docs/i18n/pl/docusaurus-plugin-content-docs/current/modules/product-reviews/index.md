@@ -68,6 +68,9 @@ oznaczenie, podobnie jak reklamacja rozliczona pieniędzmi, w części albo w ca
 produkt i go używał. Nie ma znaczenia, czy pieniądze wróciły przelewem, czy przez bramkę płatniczą.
 Zamówienie zrefundowane w całości bez reklamacji się nie liczy.
 
+Sklep sprawdza 20 najnowszych zamówień produktu, więc starsze, które by się kwalifikowało, nie zostanie
+znalezione, jeśli 20 nowszych się nie kwalifikuje.
+
 Zakup jest sprawdzany ponownie, a opinia może zyskać oznaczenie albo je stracić:
 
 - **Gdy klient zmienia opinię.**

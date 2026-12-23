@@ -248,13 +248,13 @@ partial (delta) synchronisation does not exist: every run is the whole stock.
 **What is recorded.** A completion that changed a stock level or released an
 allocation writes one audit entry, `stock_sync.complete`, carrying counts and
 no rows, and emits `inventory.adjusted.v1` once per changed level, after the
-commit, so back-in-stock and low-stock alerts react as they do to any stock
-change. The run itself is kept — its counts and up to 100 unknown SKUs — and
+commit, so back-in-stock alerts react as they do to any stock change. Each of
+those events names the run in `syncId`, which no other change sets. The run itself is kept — its counts and up to 100 unknown SKUs — and
 the Inventory screen shows the last completed one; finished runs older than
 30 days are deleted when a new run starts, except the last completed run of
 each warehouse. The events go out a few at a time and the completion does not
-wait for them; a low-stock alert is one e-mail per product that crosses its
-threshold, so a run that empties many such products sends that many alerts.
+wait for them. The products a run takes to their low-stock threshold are
+reported in one e-mail (see *Low-stock alerts*).
 
 **Switched off.** With this module or `api_keys` off, the four routes answer
 `503 MODULE_DISABLED`. The partner integration guide carries the exact request
@@ -282,10 +282,17 @@ A subscription records the sales channel and the language it was made in: the ch
 
 `LowStockAlertService.attach(eventBus)` listens for the same event. When cumulative on-hand crosses from above the product's `lowStockThreshold` to at-or-below it, one email goes to the recipient configured by `inventory.low_stock_alert_recipient_email`. The detector is platform-wide, not per-channel.
 
-The alert is written in the system-default channel's default language. The same language is
+A stock synchronisation sends one e-mail for the whole run instead: the **Low stock after a stock
+synchronisation** transactional e-mail (`low_stock_digest`), to the same recipient. It lists the
+products the run took to their threshold or below it, lowest stock first, with their on-hand and
+threshold: at most 50, then how many more there are. A run that took no product there sends
+nothing. It is a separate transactional e-mail, so an operator edits it and switches it on and off
+apart from the single alert (`low_stock_alert`), which every other stock change still sends.
+
+Both are written in the system-default channel's default language. The same language is
 used for its transactional e-mail template and for the plain-text message sent when that
 template is not available. The plain text comes from this module's bundle
-(`lowStockAlert.email.*`); it is English when the channel's language is not enabled on the
+(`lowStockAlert.email.*`, `lowStockDigest.email.*`); it is English when the channel's language is not enabled on the
 Languages screen.
 
 ## Boot-time reconciler
