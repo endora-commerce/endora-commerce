@@ -127,6 +127,21 @@ Every entity edit page that supports channel membership (Products to start; the 
 - The picker lists channels the entity is **not** yet in. Pick one and click **Add**.
 - **Remove** triggers the at-least-one-channel invariant — if the entity has only one channel left and you confirm the rebind-to-Default prompt, the system rebinds it to the system default before completing the remove.
 
+The category editor's **Sales channels** section works the same way and applies at once, but category
+assignments also decide what a channel shows: see
+[Choosing which categories a channel shows](#category-assignments).
+
+## Choosing which categories a channel shows {#category-assignments}
+
+A channel with no category assigned shows every category. Assigning the first category to a channel
+restricts it: from then on it shows only the categories assigned to it whose parent categories are all
+assigned to it too. The category editor asks before that first assignment, and before the removal of a
+channel's only assigned category, which makes the channel show every category again. Removing a category
+from a channel also hides its subcategories there. The section lists the channels that do not show the
+category, and names the parent categories that keep it hidden where it is assigned.
+
+The Catalog module page describes the rule in full, under *Categories on a sales channel*.
+
 ## Multi-storefront set-up
 
 To run two storefronts on the same backend (e.g. `serwisA.com` and `serwisB.com`), set the `SALES_CHANNEL_HOST_MAP` env var on the backend:
@@ -139,7 +154,7 @@ The host in the map is the one the **backend** is called on, so give each storef
 
 On each storefront:
 
-- **products, categories, prices and promotions** are the ones bound to its channel;
+- **products, prices and promotions** are the ones bound to its channel, and **categories** follow [Choosing which categories a channel shows](#category-assignments);
 - **anonymous visitors** are served only when the channel is open to anonymous visitors;
 - **signed-in customers** are served only when their Organization is assigned to the channel;
 - **baskets** belong to the store they were filled in: a customer who shops on two stores has a basket on each, priced by that store.
