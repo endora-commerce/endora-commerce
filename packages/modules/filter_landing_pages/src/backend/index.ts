@@ -177,7 +177,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, () =>
     enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
       const { emFactory, eventBus } = ctx.cradle<FilterLandingPagesCradle>();
-      return categoryChanges.flush({
+      return categoryChanges.announce({
         listCategories: () => categoryPort.listAll(),
         hasLandingPages: () => anyLandingPage(emFactory),
         landingPagesOf: (categoryIds) => landingPagesOfCategories(emFactory, categoryIds),

@@ -98,7 +98,7 @@ function harness(pages: LandingPageRef[], tree: LandingCategoryNode[] = TREE) {
   const batch = new CategoryChangeBatch();
   const announce = async (...changes: Array<[LandingCategoryEventName, unknown]>) => {
     for (const [eventName, payload] of changes) batch.collect(eventName, payload);
-    await batch.flush(deps);
+    await batch.announce(deps);
   };
   return { emitted, listCategories, hasLandingPages, landingPagesOf, deps, batch, announce };
 }
@@ -159,7 +159,7 @@ describe('the category subscribers re-announce the landing pages they affect', (
     const h = harness(pages);
     expect(h.batch.collect('category.updated.v1', { nope: true })).toBe(false);
     expect(h.batch.collect('category.updated.v1', null)).toBe(false);
-    await h.batch.flush(h.deps);
+    await h.batch.announce(h.deps);
     expect(h.emitted).toEqual([]);
     expect(h.hasLandingPages).not.toHaveBeenCalled();
   });
@@ -207,13 +207,13 @@ describe('category events are collected: one tree read and one announcement for 
     expect(h.emitted.map((event) => event.landingPageIds)).toEqual([[id(101), id(103), id(104)]]);
   });
 
-  it('flushes asked for in one tick make one pass, and each resolves once its own changes are announced', async () => {
+  it('announcements asked for in one tick make one pass, and each resolves once its own changes are announced', async () => {
     const h = harness(pages);
-    const flushes = [PARENT, SIBLING, SLEEPER].map((categoryId) => {
+    const announced = [PARENT, SIBLING, SLEEPER].map((categoryId) => {
       h.batch.collect('category.updated.v1', { categoryId });
-      return h.batch.flush(h.deps);
+      return h.batch.announce(h.deps);
     });
-    await Promise.all(flushes);
+    await Promise.all(announced);
     expect(h.listCategories).toHaveBeenCalledTimes(1);
     expect(h.emitted).toHaveLength(1);
     expect(h.emitted[0]!.landingPageIds).toEqual([id(101), id(103), id(104), id(105)]);
@@ -228,10 +228,10 @@ describe('category events are collected: one tree read and one announcement for 
       return pagesOn(categoryIds, pages);
     });
     h.batch.collect('category.deleted.v1', { categoryId: PARENT });
-    const first = h.batch.flush(h.deps);
+    const first = h.batch.announce(h.deps);
     await vi.waitFor(() => expect(h.landingPagesOf).toHaveBeenCalledTimes(1));
     h.batch.collect('category.deleted.v1', { categoryId: SIBLING });
-    const second = h.batch.flush(h.deps);
+    const second = h.batch.announce(h.deps);
     release();
     await Promise.all([first, second]);
     expect(h.emitted.map((event) => event.landingPageIds)).toEqual([[id(101)], [id(104)]]);

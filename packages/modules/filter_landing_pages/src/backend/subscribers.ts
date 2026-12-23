@@ -139,7 +139,7 @@ export class CategoryChangeBatch {
    * change collected before the call is announced, also when another call's pass took it. A pass that
    * fails rejects for its caller and leaves its changes to the next one.
    */
-  flush(deps: CategoryChangeDeps): Promise<void> {
+  announce(deps: CategoryChangeDeps): Promise<void> {
     this.last = this.last.catch(() => undefined).then(() => this.pass(deps));
     return this.last;
   }
