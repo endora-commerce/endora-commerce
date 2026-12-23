@@ -64,6 +64,8 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'GET /api/v1/newsletter/unsubscribe',
   'GET /api/v1/organizations/registration-options',
   'GET /api/v1/payment-methods',
+  'GET /api/v1/product-reviews/products/:productId',
+  'GET /api/v1/product-reviews/summaries',
   'GET /api/v1/public/product-feeds/:token',
   'GET /api/v1/related-payers/invitations/:token',
   'GET /api/v1/returns/guest/availability',

@@ -1052,6 +1052,36 @@ export interface OrderCreatedEventPayload {
   origin?: OriginReference;
 }
 
+/**
+ * Emitted by `orders` once an operator's whole-order payment-status change (the
+ * `order.payment_status_transition` Command, `refunded` included) has committed, and only when the
+ * status moved: a request for the status the order already has announces nothing, and a refused or
+ * rolled-back change announces nothing either. In-process only, not offered to outbound webhooks.
+ *
+ * The settlement path — a gateway or the `/payments/receive` ingress, through
+ * `orderPaymentStatusApplyPort` — is not announced here: `payments`' own events
+ * (`payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`) already say it.
+ *
+ * Added by `specs/215-product-reviews/` (contracts/ports-and-events.md §1d), additive.
+ */
+export const ORDER_PAYMENT_STATUS_CHANGED_EVENT = 'order.payment_status_changed.v1';
+
+export const OrderPaymentStatusChangedEventV1Schema = z.strictObject({
+  eventId: uuidSchema,
+  occurredAt: isoDateTimeSchema,
+  orderId: uuidSchema,
+  organizationId: uuidSchema,
+  salesChannelId: uuidSchema,
+  from: paymentStatusSchema,
+  to: paymentStatusSchema,
+  /**
+   * The kind of the ambient actor the Command ran under: `admin` for the admin payment-status
+   * route, `system` for a call made under a system scope. No actor id.
+   */
+  actor: z.enum(['admin', 'system']),
+});
+export type OrderPaymentStatusChangedEventV1 = z.infer<typeof OrderPaymentStatusChangedEventV1Schema>;
+
 // --- External order intake (feature 062, contracts/orders-api-key-intake.md) ---
 
 /**
@@ -1546,6 +1576,35 @@ export interface OrderReadPort {
    * own words instead of guessing.
    */
   isTerminal(orderId: string): Promise<boolean | null>;
+  /**
+   * The orders this customer may read — the rule {@link findByIdForCustomer} applies — that were
+   * placed no later than `options.placedAtOrBefore`, hold a line of `productId` (the product itself
+   * or any of its variants), are not cancelled (this module's own status definition), and whose
+   * `paymentStatus` is `paid` or `deferred` — so an order awaiting payment, with a failed payment,
+   * or refunded as a whole is not answered. `deferred` is `orders`' own classification of an order
+   * placed on deferred payment terms (assigned at placement from the payment method, e.g.
+   * `credit_limit`). Newest first, at most `options.limit` (1–20); a `limit` outside that range is
+   * refused with a `RangeError`, a programming error rather than an answer.
+   *
+   * Answers `orders`' own facts only: whether goods came back is `returns`' to say
+   * (`ReturnRefundReadPort.listReturnedQuantities`), and a caller that needs it composes the two.
+   *
+   * Published for `product_reviews`' verified-purchase badge (`specs/215-product-reviews/` research
+   * R-5).
+   */
+  listPurchasesOfProductForCustomer(
+    customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
+    productId: string,
+    options: { placedAtOrBefore: Date; limit: number },
+  ): Promise<OrderProductPurchase[]>;
+}
+
+/** One candidate order of {@link OrderReadPort.listPurchasesOfProductForCustomer}. */
+export interface OrderProductPurchase {
+  orderId: string;
+  placedAt: Date;
+  /** The order's lines of the product (itself or any of its variants); at least one. */
+  lines: Array<{ orderItemId: string; quantity: number }>;
 }
 
 /** One configured order status, as a consumer labels it. */
@@ -1899,6 +1958,34 @@ export interface OrderExternalReferencePort {
   listForOrder(orderId: string): Promise<OrderExternalReference[]>;
   /** The orders whose reference in `system` equals `reference` exactly (normally 0 or 1). */
   findOrderIds(system: string, reference: string): Promise<string[]>;
+  /**
+   * The order lines among `orderItemIds` whose order holds an entry from
+   * `system` in state `synced` that last changed at or before `notAfter`, with
+   * the product and variant each line is for (`specs/219-erp-stock-sync/`
+   * FR-016). An ERP pushing its full stock reads it at `notAfter`; an order it
+   * had accepted by then is already in its figure, so `inventory` releases that
+   * line's stock allocation instead of deducting it a second time.
+   *
+   * Set-based: one answer for the whole list, in no particular order. An
+   * unknown or malformed id, and a line whose order has no such entry, is left
+   * out; a malformed system key answers `[]`.
+   */
+  listItemsSyncedBy(
+    system: string,
+    orderItemIds: readonly string[],
+    notAfter: Date,
+  ): Promise<OrderItemSyncedReference[]>;
+}
+
+/**
+ * An order line whose order an external system reports as `synced` — what
+ * {@link OrderExternalReferencePort.listItemsSyncedBy} answers per line.
+ */
+export interface OrderItemSyncedReference {
+  orderItemId: string;
+  orderId: string;
+  productId: string;
+  variantId: string | null;
 }
 
 /** What {@link OrderCommandPort.applyStatus} moves an order to. */

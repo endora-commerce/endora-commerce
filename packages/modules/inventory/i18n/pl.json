@@ -32,7 +32,6 @@
   "activity.verb.warehouse.deactivate": "dezaktywował(a) magazyn",
   "activity.verb.warehouse.reactivate": "ponownie aktywował(a) magazyn",
   "activity.verb.warehouse.update": "zaktualizował(a) magazyn",
-
   "nav.stockOverview.label": "Stany magazynowe",
   "nav.warehouses.label": "Magazyny",
   "nav.lowStock.label": "Niskie stany",
@@ -65,5 +64,21 @@
   "transactionalEmails.availability_back_in_stock.name": "Powiadomienie o ponownej dostępności",
   "module.description": "Stany w wielu magazynach, strategia realizacji i sposoby pokazywania dostępności w sklepie.",
   "lowStockAlert.email.subject": "Niski stan magazynowy: {name}",
-  "lowStockAlert.email.text": "Łączny stan magazynowy produktu „{name}” (SKU {sku}) spadł do progu niskiego stanu.\n\n  Bieżący łączny stan: {cumulative}\n  Próg: {threshold}\n"
+  "lowStockAlert.email.text": "Łączny stan magazynowy produktu „{name}” (SKU {sku}) spadł do progu niskiego stanu.\n\n  Bieżący łączny stan: {cumulative}\n  Próg: {threshold}\n",
+  "errors.STOCK_SYNC_NOT_FOUND": "Nie znaleziono synchronizacji stanów magazynowych.",
+  "errors.STOCK_SYNC_NOT_OPEN": "Ta synchronizacja stanów nie jest już otwarta ({status}). Rozpocznij nową.",
+  "errors.STOCK_SYNC_INCOMPLETE": "W synchronizacji stanów brakuje paczek albo przyszły paczki o numerach wyższych niż zadeklarowana liczba. Nic nie zostało zmienione; wyślij brakujące paczki i zakończ synchronizację ponownie.",
+  "errors.STOCK_SYNC_EMPTY": "Synchronizacja stanów nie rozpoznała żadnego produktu, więc jej zakończenie ustawiłoby cały magazyn na 0. Nic nie zostało zmienione.",
+  "errors.STOCK_SYNC_DUPLICATE_SKU": "SKU może wystąpić w synchronizacji stanów tylko raz; szczegóły błędu wymieniają SKU wysłane więcej niż raz.",
+  "errors.STOCK_SYNC_SNAPSHOT_INVALID": "Czas odczytu stanów nie może leżeć w przyszłości i musi być późniejszy niż w ostatniej zakończonej synchronizacji tego magazynu.",
+  "activity.verb.stock_sync.complete": "zsynchronizował stany:",
+  "stockSync.latest.title": "Ostatnia synchronizacja stanów",
+  "stockSync.latest.summary": "Zakończona {completedAt} w magazynie {warehouse}, stany z {snapshotAt}.",
+  "stockSync.latest.received": "Otrzymane produkty",
+  "stockSync.latest.changed": "Zmienione stany",
+  "stockSync.latest.zeroed": "Ustawione na 0",
+  "stockSync.latest.releasedAllocations": "Zamówienia już w ERP",
+  "stockSync.latest.unknown": "Nieznane SKU",
+  "stockSync.latest.unknownSkus": "Pokaż nieznane SKU ({count})",
+  "stockSync.latest.unknownSkusFirst": "Pokaż pierwsze {shown} z {count} nieznanych SKU"
 }

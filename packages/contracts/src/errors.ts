@@ -886,6 +886,18 @@ export const ERROR_CODES = {
   PRODUCT_UNMANAGED_STOCK: 'PRODUCT_UNMANAGED_STOCK',
   AVAILABILITY_NOTIFICATION_NOT_FOUND: 'AVAILABILITY_NOTIFICATION_NOT_FOUND',
   STOCK_IMPORT_INVALID_FILE: 'STOCK_IMPORT_INVALID_FILE',
+  // Full stock synchronisation pushed by an ERP (`specs/219-erp-stock-sync/`).
+  STOCK_SYNC_NOT_FOUND: 'STOCK_SYNC_NOT_FOUND',
+  /** 409 — the synchronisation is completed, superseded or expired (`details.status`). */
+  STOCK_SYNC_NOT_OPEN: 'STOCK_SYNC_NOT_OPEN',
+  /** 409 — a declared batch is missing or one past the count arrived (`details.missingBatches`, `details.unexpectedBatches`). */
+  STOCK_SYNC_INCOMPLETE: 'STOCK_SYNC_INCOMPLETE',
+  /** 422 — the synchronisation recognised no product, so it would zero the whole warehouse. */
+  STOCK_SYNC_EMPTY: 'STOCK_SYNC_EMPTY',
+  /** 422 — one SKU twice in a batch or in two batches (`details.skus`). */
+  STOCK_SYNC_DUPLICATE_SKU: 'STOCK_SYNC_DUPLICATE_SKU',
+  /** 422 — `snapshotAt` lies in the future or not after the last completed one. */
+  STOCK_SYNC_SNAPSHOT_INVALID: 'STOCK_SYNC_SNAPSHOT_INVALID',
 
   // Assets Library (feature 013)
   ASSET_NOT_FOUND: 'ASSET_NOT_FOUND',
@@ -1836,6 +1848,21 @@ export const ERROR_CODES = {
   TRANSLATION_OVERRIDE_INVALID: 'TRANSLATION_OVERRIDE_INVALID',
   /** 502 — the storefront key catalogue could not be read from the running storefront; the stored copy is kept. */
   STOREFRONT_CATALOGUE_UNAVAILABLE: 'STOREFRONT_CATALOGUE_UNAVAILABLE',
+  // Product reviews (`specs/215-product-reviews/` contracts/storefront-api.md §3). Each is declared by
+  // the `product_reviews` module's manifest and joins this block in the change that adds its first
+  // raise site.
+  /** No review of the caller's with this id — another customer's review answers the same. */
+  PRODUCT_REVIEW_NOT_FOUND: 'PRODUCT_REVIEW_NOT_FOUND',
+  /** The caller has reviewed this product already; `details.reviewId` is that review. */
+  PRODUCT_REVIEW_ALREADY_EXISTS: 'PRODUCT_REVIEW_ALREADY_EXISTS',
+  /** The channel collects reviews from verified buyers only, and the caller has no qualifying order. */
+  PRODUCT_REVIEW_PURCHASE_REQUIRED: 'PRODUCT_REVIEW_PURCHASE_REQUIRED',
+  /** The caller has written reviews too often today; `Retry-After` says when to try again. */
+  PRODUCT_REVIEW_RATE_LIMITED: 'PRODUCT_REVIEW_RATE_LIMITED',
+  /** The request's sales channel does not collect reviews. */
+  PRODUCT_REVIEWS_NOT_OFFERED: 'PRODUCT_REVIEWS_NOT_OFFERED',
+  /** 403 — a review written, edited or deleted from a session an administrator opened on the customer's behalf. */
+  PRODUCT_REVIEW_ON_BEHALF_REFUSED: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
