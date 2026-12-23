@@ -252,8 +252,10 @@ export function makeRevertSeoMetaImportCommand(input: { …; announcers: readonl
 | pages changed | 216 (PR-3), `seo`'s `index.ts` | every change, distinct (`entityType`, `entityId`) | `SEO_META_CHANGED_EVENT`, ≤ `SEO_META_CHANGED_MAX_TARGETS` targets per event |
 | directives changed | spec 220 PR-6, `seo`'s `index.ts` | changes whose `changedKeys` include `robots` or `canonical`, plus the pages naming them (one reverse-lookup query per page type per batch) | `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`, ≤ `SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS` per event (220's `directiveAnnouncements`) |
 
-Products (OQ-7, open): the row Command's `product.updated.v1` names `seo`; which product writes
-announce a directive change is for the coordinator (spec.md § *Rulings*).
+Products (OQ-7, ruled B on 2026-12-23): the row Command's `product.updated.v1` names `seo` and, beside
+it, `seo:<field>` for each SEO field it changed — the products import and the editor's save alike
+(PR-1 step A). Spec 220's directive handler narrows to `seo:robots` / `seo:canonical`; `search` skips an
+event whose every changed field is `seo` or `seo:<field>`.
 
 ## 8. Constants (`packages/contracts/src/seo.ts`)
 
@@ -270,7 +272,7 @@ display lengths are also each table row's `displayLength`, which reads the two c
 | `import_export` | `seoMetaOverrideReadPort` | `degrades-without` | "The import/export centre stops offering the SEO metadata entity; every other entity is unaffected." |
 | `import_export` | `seoMetaOverrideCommandPort` | `degrades-without` | "The import/export centre stops offering the SEO metadata import, and refuses a products file with SEO columns when its profile allows them; every other entity is unaffected." |
 | `catalog` | `seoMetaOverrideReadPort` | `degrades-without` | "The products export carries no SEO columns." |
-| `catalog` | `seoProductMetaWritePort` (existing, `refuses-without`) | — | sentence extended: "…; a products import's SEO cells are refused per cell while SEO is off, its other cells apply." |
+| `catalog` | `seoProductMetaWritePort` (existing, `refuses-without`) | — | sentence rewritten to name the import (the manifest caps `whenAbsent` at 200 characters): "while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected" (PR-1 step A) |
 
 The products file's SEO columns reach the centre through `catalog`'s export, not through
 `seoMetaOverrideReadPort`, which is why the first row names only the sheet. `seo`'s own

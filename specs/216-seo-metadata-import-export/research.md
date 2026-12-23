@@ -363,9 +363,10 @@ an operator deliberately asked to write.
 - **Sitemap** *(2026-12-23, requirements from spec 220; the first draft's "no sitemap effect" is
   withdrawn)*: a sheet row that changes a robots directive or canonical override changes what the
   sitemap lists, so it is announced with `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`, whose subscriber marks
-  the parts (R-17). Rows that change only the five values have no sitemap effect. Products: see OQ-7
-  (spec.md § *Rulings*) — `seo`'s `marksSitemapStale` ignores `seo` today, but spec 220's directive
-  handler reads every product event naming `seo` as a directive change.
+  the parts (R-17). Rows that change only the five values have no sitemap effect. Products: OQ-7
+  (spec.md § *Rulings*) is ruled B (2026-12-23) — product events name `seo:<field>` beside `seo`, so
+  spec 220's directive handler can narrow to `seo:robots` / `seo:canonical`; `seo`'s
+  `marksSitemapStale` ignores both.
 - **Settings**: none. Limits and the undo depth are constants in contracts; no secret.
 - **Permissions**: none new. Products file: `catalog:read` / `catalog:write` as today; a narrowed
   administrator (spec 202, `refusedToNarrowedProductScopes`) keeps getting `403` on it. SEO sheet:

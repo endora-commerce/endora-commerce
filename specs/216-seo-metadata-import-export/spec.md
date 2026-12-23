@@ -474,7 +474,8 @@ adds columns and changes none of 216's behaviour.
 - **FR-066**: The SEO sheet's import and its undo MUST know, per override they changed, which values
   changed — not only which pages — so that overrides whose robots directive or canonical override
   changed announce spec 220's directive change (`SEO_PAGE_DIRECTIVES_CHANGED_EVENT`), and the others
-  do not. [NEEDS CLARIFICATION] the products file — see ruling question OQ-7.
+  do not. The products file: `catalog`'s product Command names each SEO field it changed as
+  `seo:<field>` in `changedFields`, beside `seo` (OQ-7, ruled B on 2026-12-23).
 - **FR-067**: The import profile's **Allow SEO metadata columns** MUST cover every SEO column of the
   products file, spec 220's `seo:robots` and `seo:canonical` included: without it they are ignored
   with FR-011's warning, and while `seo` is off they follow FR-040.
@@ -573,10 +574,14 @@ rejected alternatives.
 - **OQ-6 — Permission: `catalog:write` for both export and import of the sheet; no new permission
   code.**
 
-**Open question raised by the amendment of 2026-12-23 (requirements from spec 220)** — not ruled;
-for the coordinator, who may refer it to the owner. Nothing in PR-1 – PR-5 blocks on it.
+**Question raised by the amendment of 2026-12-23 (requirements from spec 220)** — **ruled B by the
+coordinator on 2026-12-23**, and landed in PR-1 step A: `catalog` adds `seo:<field>` beside `seo` to
+`changedFields` for the products import and the editor's save alike; `search`'s skip reads "every
+changed field is `seo` or `seo:<field>`". Every existing reader of `changedFields` was checked for an
+exact-list comparison before the change (none compares the whole list; the readers use `includes` /
+`some`, or copy it).
 
-- **OQ-7 — [NEEDS CLARIFICATION] Which product imports announce a directive change?** The products
+- **OQ-7 — Which product imports announce a directive change? (ruled B, 2026-12-23)** The products
   file writes through `catalog`'s per-product Command, whose `product.updated.v1` names only `seo`
   among its changed fields. Spec 220 (`packages/modules/seo/src/backend/services/directive-target-changes.ts`
   on `integration/220-page-robots-canonical`) reads **every** product event naming `seo` as a

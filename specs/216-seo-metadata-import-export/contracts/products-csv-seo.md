@@ -125,10 +125,11 @@ data is the save's.
 `search` indexes no SEO field, so its `product.updated.v1` subscriber skips an event whose
 `changedFields` are only `seo`: a 30 000-product SEO import queues no re-index. `seo`'s own sitemap
 subscriber already ignores `seo` (`marksSitemapStale`). Other subscribers are unchanged.
-*(2026-12-23, requirements from spec 220)*: once spec 220 is on `master`, its directive handler reads
-every product event naming `seo` as a directive change and marks the sitemap — open question OQ-7
-(spec.md § *Rulings*), recommended option B (`seo:<field>` beside `seo` in `changedFields`, the search
-skip reading "every changed field is `seo` or `seo:<field>`").
+*(2026-12-23, requirements from spec 220)*: OQ-7 is ruled B (2026-12-23, spec.md § *Rulings*): the
+row Command's `changedFields`, audit `after.changedFields` and hook data name `seo:<field>` beside `seo`
+for each SEO field written (`['name', 'seo', 'seo:title']`), as the editor's save does; the search skip
+reads "every changed field is `seo` or `seo:<field>`"; spec 220's directive handler narrows to
+`seo:robots` / `seo:canonical`.
 
 ## 6. Export
 
