@@ -60,8 +60,12 @@ describe('214 T054 — category URL key moves with url_redirects installed', () 
     const logicalPath = `/c/${encodeURIComponent(key)}`;
     return matchRedirect(map, { rawPath: `${prefix}${logicalPath}`, search: '', language: { code: language, logicalPath, prefix } });
   };
+  /** The rules to a category on the web channel (categories have addresses on every channel, so automatic rules too). */
   const rulesTo = async (categoryId: string) =>
-    sql<Array<{ id: string }>>(`select id from url_redirect_rules where target_entity_type = 'category' and target_entity_id = ?`, [categoryId]);
+    sql<Array<{ id: string }>>(`select id from url_redirect_rules where target_entity_type = 'category' and target_entity_id = ? and sales_channel_id = ?`, [
+      categoryId,
+      web.id,
+    ]);
   /** The automatic rules to a category, as `language source applies`, sorted. */
   const automaticTo = async (categoryId: string) =>
     (
@@ -160,6 +164,9 @@ describe('214 T054 — category URL key moves with url_redirects installed', () 
     const keys = await h.redis.keys(`${prefix}*`);
     if (keys.length > 0) await h.redis.del(keys);
     for (const id of [...categories].reverse()) {
+      // Categories have addresses on every channel: their rules and known rows are on every channel too.
+      await sql(`delete from url_redirect_rules where target_entity_type = 'category' and target_entity_id = ?`, [id]);
+      await sql(`delete from url_redirect_known_addresses where entity_type = 'category' and entity_id = ?`, [id]);
       await sql(`delete from category_upgrade_slug_renames where category_id = ?`, [id]);
       await sql(`delete from categories where id = ?`, [id]);
     }
@@ -197,7 +204,20 @@ describe('214 T054 — category URL key moves with url_redirects installed', () 
     await reconcile();
     await patch(mover, { slug: k('saws-new') });
     await reconcile();
-    const taker = await create(k('saws'));
+    // The move left an automatic rule at the former key, to the mover: taking that key asks for
+    // confirmation (214 research R-19, an "only when not found" rule the new page will shadow).
+    const refused = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/catalog/categories',
+      cookies: ADMIN,
+      payload: { name: { 'en-US': k('saws') }, slug: k('saws') },
+    });
+    expect(refused.statusCode, refused.body).toBe(409);
+    const shadows = (refused.json() as { error: { code: string; details: { shadows: Array<{ channelId: string; key: string; applies: string }> } } }).error;
+    expect(shadows.code).toBe('CATEGORY_URL_KEY_SHADOWS_REDIRECT');
+    expect(shadows.details.shadows.filter((shadow) => shadow.channelId === web.id)).toHaveLength(2);
+    expect(new Set(shadows.details.shadows.map((shadow) => `${shadow.key} ${shadow.applies}`))).toEqual(new Set([`${k('saws')} if_not_found`]));
+    const taker = await create(k('saws'), { confirmRedirectShadows: [k('saws')] });
     await reconcile();
 
     const map = await publicMap();

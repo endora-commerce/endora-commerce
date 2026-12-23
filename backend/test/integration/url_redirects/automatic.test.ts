@@ -102,8 +102,12 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
   afterAll(async () => {
     if (h) {
       await pages.remove(Object.values(ids));
+      // Categories have addresses on every channel: their rules and known rows are on every channel too.
       const all = Object.values(categories);
-      await sql(`delete from categories where id in (${all.map(() => '?').join(',')})`, all);
+      const list = all.map(() => '?').join(',');
+      await sql(`delete from url_redirect_rules where target_entity_type = 'category' and target_entity_id in (${list})`, all);
+      await sql(`delete from url_redirect_known_addresses where entity_type = 'category' and entity_id in (${list})`, all);
+      await sql(`delete from categories where id in (${list})`, all);
       await sql(`delete from url_redirect_rules where sales_channel_id in (?, ?) or source_display like ?`, [channelX, channelY, `%${tag}%`]);
       await sql(`delete from url_redirect_known_addresses where sales_channel_id in (?, ?)`, [channelX, channelY]);
       await sql(`delete from url_redirect_channel_states where sales_channel_id in (?, ?)`, [channelX, channelY]);
