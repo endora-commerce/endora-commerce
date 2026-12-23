@@ -4,8 +4,8 @@ import { useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
 export function useRecordLinks(): { readonly product: boolean; readonly customer: boolean; readonly order: boolean } {
   const isVisible = useSurfaceVisibility();
   return {
-    product: isVisible({ module: 'catalog', requiredPermission: 'catalog:read' }),
-    customer: isVisible({ module: 'customers', requiredPermission: 'customers:read' }),
-    order: isVisible({ module: 'orders', requiredPermission: 'orders:read' }),
+    product: isVisible({ requiredPermission: 'catalog:read' }),
+    customer: isVisible({ requiredPermission: 'customers:read' }),
+    order: isVisible({ requiredPermission: 'orders:read' }),
   };
 }

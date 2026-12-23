@@ -413,23 +413,23 @@ describe('product_reviews — admin routes (admin-api.md)', () => {
       const id = await insertReview(h, { productId: SEED_PRODUCT_101_ID, salesChannelId: channelA, author: { customerAccountId: TEST_CUSTOMER_ID, organizationId: orgA }, overrides: { status: 'approved' } });
       const [account] = await h.em().getConnection().execute<Array<{ first_name: string; last_name: string }>>('select first_name, last_name from customer_accounts where id = ?', [TEST_CUSTOMER_ID]);
       const name = `${account!.first_name} ${account!.last_name}`.trim();
-      const reader = await seedCrmSalesRep(h.em().fork(), [orgA], [...MODERATE, 'customers:read']);
+      const reader = await seedCrmAdmin(h.em().fork(), 'pr-customer-reader', [...MODERATE, 'customers:read']);
       try {
         const detail = async (cookies: Cookies) => (await call('GET', `/${id}`, cookies)).body;
         const listed = async (cookies: Cookies) => productReviewAdminListResponseSchema.parse(dataOf(await call('GET', '?status=all', cookies))).reviews.find((row) => row.id === id);
         expect(productReviewAdminDetailSchema.parse(JSON.parse(await detail(reader.cookies)).data).customerName).toBe(name);
         expect((await listed(reader.cookies))?.customerName).toBe(name);
-        expect(productReviewAdminDetailSchema.parse(JSON.parse(await detail(repA.cookies)).data).customerName).toBeNull();
-        expect(await detail(repA.cookies)).not.toContain(account!.last_name);
-        expect((await listed(repA.cookies))?.customerName).toBeNull();
-        const approved = await call('PUT', `/${id}/reply`, repA.cookies, { body: 'Thank you.' });
-        expect(productReviewAdminRowSchema.parse(dataOf(approved)).customerName).toBeNull();
-        for (const cookies of [reader.cookies, repA.cookies]) {
+        expect(productReviewAdminDetailSchema.parse(JSON.parse(await detail(moderator.cookies)).data).customerName).toBeNull();
+        expect(await detail(moderator.cookies)).not.toContain(account!.last_name);
+        expect((await listed(moderator.cookies))?.customerName).toBeNull();
+        const answered = await call('PUT', `/${id}/reply`, moderator.cookies, { body: 'Thank you.' });
+        expect(productReviewAdminRowSchema.parse(dataOf(answered)).customerName).toBeNull();
+        for (const cookies of [reader.cookies, moderator.cookies]) {
           const found = productReviewAdminListResponseSchema.parse(dataOf(await call('GET', `?status=all&q=${encodeURIComponent(account!.last_name)}`, cookies)));
           expect(found.reviews.map((row) => row.id)).not.toContain(id);
         }
       } finally {
-        await reader.undo();
+        reader.undo();
       }
     });
 
