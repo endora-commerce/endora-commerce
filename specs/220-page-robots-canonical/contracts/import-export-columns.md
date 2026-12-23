@@ -25,8 +25,8 @@ so export → import of an unchanged file changes nothing (216 SC-equivalent).
 
 Scoped columns `seo:robots` and `seo:canonical`, with spec 216's scope suffix grammar (Global, Channel,
 Channel × language — 214's grammar as 216 adopted it), same cells as §1, written through
-`catalogProductCommandPort.applyScopedValues` → `seoProductMetaWritePort` (the path spec 216 uses for
-the five metadata fields), gated by the same import-profile opt-in as the other `seo:*` columns.
+`catalogBulkImportPort.importProducts` → `seoProductMetaWritePort` (the path spec 216 uses for
+the five metadata fields) and refused per cell with the codes of §1, `invalid_robots` included, gated by the same import-profile opt-in as the other `seo:*` columns.
 
 **Global cannot be cleared with `INHERIT`**: spec 174 refuses `inherit` at a product's Global scope
 for every field (`inherit_at_global`), and spec 216 reports such a cell as refused. At Global the

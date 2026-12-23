@@ -74,6 +74,8 @@ export interface SeoMetaDirectivesView {
   readonly status: SeoDirectiveStatus[];
 }
 
+const idsOf = (records: ReadonlyArray<{ readonly id: string }>): ReadonlySet<string> => new Set(records.map((record) => record.id));
+
 /** The row's canonical override as its §1 cell, or `null` when it inherits. */
 export function canonicalCellOf(row: SeoMetaOverride | null): string | null {
   const stored = row === null ? null : storedCanonicalOverride(row);
@@ -450,9 +452,18 @@ export class MetaTagResolverService implements SeoProductMetaPort {
    * write above and the product write port (`directives-api.md` §3).
    */
   async canonicalTargetExists(target: { entityType: SeoEntityType; entityId: string }): Promise<boolean> {
-    if (target.entityType === 'product') return (await this.catalogProducts.findById(target.entityId, { liveOnly: true })) !== null;
-    if (target.entityType === 'category') return (await this.catalogCategories.findById(target.entityId, { liveOnly: true })) !== null;
-    return this.isModulePresent('cms') && (await this.cmsPages.findById(target.entityId)) !== null;
+    return (await this.existingCanonicalTargets(target.entityType, [target.entityId])).has(target.entityId);
+  }
+
+  /**
+   * The batch form of {@link canonicalTargetExists}, for the cells of a file (`checkDirectiveCells`):
+   * which of these pages of one type exist, in one read of their owner.
+   */
+  async existingCanonicalTargets(entityType: SeoEntityType, ids: readonly string[]): Promise<ReadonlySet<string>> {
+    if (ids.length === 0) return new Set();
+    if (entityType === 'product') return idsOf(await this.catalogProducts.findByIds(ids, { liveOnly: true }));
+    if (entityType === 'category') return idsOf(await this.catalogCategories.findByIds(ids, { liveOnly: true }));
+    return this.isModulePresent('cms') ? idsOf(await this.cmsPages.findByIds(ids)) : new Set();
   }
 
   /**
