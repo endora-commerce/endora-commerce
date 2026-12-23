@@ -1163,7 +1163,8 @@ superseded consent refused) and §9 (the page), and tasks T122–T124 and T126�
 - **WL-1a — no link lifetime.** The link token does not expire: it is one deterministic seal per
   consent, by design (re-review K1, `contracts/communication-consents.md` §2), and a consent must stay
   withdrawable at any time. "Expired" means only the storefront's 15-minute hand-off cookie between
-  following the link and confirming; an expired and a missing hand-off both land on the page. *Changed by the coordinator on 2026-12-23*: a
+  following the link and confirming; an expired and a missing hand-off both land on the page.
+  *Coordinator ruling of 2026-12-23, awaiting the owner's confirmation*: a
   lapsed or missing hand-off does not make the link dead, so the withdrawal page asks to open the link in
   the e-mail again instead.
 - **WL-1b — the target is the account's *E-mail consents* list**, with a *Withdraw* control per

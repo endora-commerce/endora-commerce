@@ -259,7 +259,7 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
   and shows the confirmation on `204` — the same confirmation whether the consent was withdrawn now,
   already, or no longer exists (idempotent success); on `422 COMMUNICATION_CONSENT_LINK_INVALID` or any other `4xx` except `429` it redirects (`303`, `localeRedirect`) to *This link no longer works* (§9; re-review K2,
   amendment WL-1); on a missing or expired cookie it asks, in place of the question, to open the link in the
-  e-mail again, because the link itself may still work (coordinator ruling of 2026-12-23); on a `5xx`, a `429` or a network failure it keeps the cookie and shows, on the same
+  e-mail again, because the link itself may still work (coordinator ruling of 2026-12-23, awaiting the owner's confirmation); on a `5xx`, a `429` or a network failure it keeps the cookie and shows, on the same
   page, that the withdrawal could not be done right now, with the button as the retry. Copy in en-US and pl-PL; no token echoed; `Referrer-Policy: no-referrer`. Not
   conditioned on any module.
 - `storefront/app/(account)/account/communication-consents/page.tsx` — served at
