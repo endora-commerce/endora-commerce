@@ -124,6 +124,13 @@ function canonicalRefusalOf(err: unknown): string | null {
   return typeof details?.reason === 'string' ? details.reason : 'unknown';
 }
 
+/** The message of a validation refusal naming `robots`, or `null` for any other failure. */
+function robotsRefusalOf(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== ERROR_CODES.VALIDATION_FAILED) return null;
+  const details = err.envelope.error.details;
+  return Array.isArray(details) && details.some((issue) => issue.path === 'robots') ? err.envelope.error.message : null;
+}
+
 /** One addressable row: `channelId` `''` = the language row; `locale` `''` = the whole channel. */
 interface Scope {
   channelId: string;
@@ -186,6 +193,8 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
   const [directivesDraft, setDirectivesDraft] = useState<DirectivesDraft>(EMPTY_DIRECTIVES);
   /** `details.reason` of the last save's `422 SEO_CANONICAL_INVALID`, until the canonical changes. */
   const [canonicalRefusal, setCanonicalRefusal] = useState<string | null>(null);
+  /** The message of the last save's refusal of `robots`, until the robots choice changes. */
+  const [robotsRefusal, setRobotsRefusal] = useState<string | null>(null);
   /** Bumped by every load that lands: the canonical field starts again from the read. */
   const [loaded, setLoaded] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -216,6 +225,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
         setDraft(draftOf(res.data.override));
         setDirectivesDraft(directivesDraftOf(res.data.directives));
         setCanonicalRefusal(null);
+        setRobotsRefusal(null);
         setLoaded((n) => n + 1);
       } catch (err) {
         if (seq !== loadSeq.current) return;
@@ -246,6 +256,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
     setDraft(EMPTY_DRAFT);
     setDirectivesDraft(EMPTY_DIRECTIVES);
     setCanonicalRefusal(null);
+    setRobotsRefusal(null);
     setScope(next);
     if (!next.channelId) setLocaleText(next.locale);
   }, []);
@@ -293,9 +304,12 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
       setStatus(tCore('seo.meta.info.saved'));
     } catch (err) {
       const refusal = canonicalRefusalOf(err);
+      const robotsRefused = robotsRefusalOf(err);
       if (refusal !== null) {
         // Said beside the canonical field, where it can be corrected; the draft stays as typed.
         setCanonicalRefusal(refusal);
+      } else if (robotsRefused !== null) {
+        setRobotsRefusal(robotsRefused);
       } else {
         setError(err instanceof ApiError ? err.envelope.error.message : tCore('seo.meta.error.save'));
       }
@@ -441,7 +455,10 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
               page={{ entityType, entityId }}
               view={meta.directives}
               draft={directivesDraft}
-              onRobots={(robots): void => setDirectivesDraft((d) => ({ ...d, robots }))}
+              onRobots={(robots): void => {
+                setRobotsRefusal(null);
+                setDirectivesDraft((d) => ({ ...d, robots }));
+              }}
               onCanonical={(next): void => {
                 setCanonicalRefusal(null);
                 // An unfinished choice (`undefined`) neither overwrites nor clears the stored value.
@@ -449,6 +466,8 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
                 setDirectivesDraft((d) => ({ ...d, canonical }));
               }}
               refusal={canonicalRefusal}
+              robotsError={robotsRefusal}
+              unsaved={dirty}
               fieldKey={`${scope.channelId}|${scope.locale}|${storedDirectives.canonical ?? ''}|${loaded}`}
             />
           ) : null}
@@ -523,6 +542,10 @@ interface IndexingSectionProps {
   onRobots(next: SeoPageRobotsToken | null): void;
   onCanonical(next: string | null | undefined): void;
   refusal: string | null;
+  /** The message of a refused robots directive, tied to the robots select. */
+  robotsError: string | null;
+  /** The form holds changes not saved: the status list, read from the server, does not show them yet. */
+  unsaved: boolean;
   /** Changes with the scope, the stored canonical and every load: the canonical field starts again from the read. */
   fieldKey: string;
 }
@@ -533,9 +556,10 @@ interface IndexingSectionProps {
  * channel and language (FR-007), the home page flagged (FR-018). The language row is the only level
  * this screen edits, so the value shown is the value in force.
  */
-function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, fieldKey }: IndexingSectionProps): ReactNode {
+function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, robotsError, unsaved, fieldKey }: IndexingSectionProps): ReactNode {
   const t = useTranslation('seo') as Translate;
   const headingId = useId();
+  const statusHeadingId = useId();
   const { hasPermission } = useAuth();
   const { isPresent } = useModulePresence();
   const readOnly = !hasPermission('catalog:write');
@@ -559,7 +583,13 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, fi
       </div>
       {isHome ? <p className="text-sm">{t('directives.screen.home')}</p> : null}
       <div className="grid gap-4 md:grid-cols-2">
-        <RobotsSelect value={draft.robots} onChange={onRobots} source={draft.robots === null ? 'none' : 'set'} disabled={readOnly} />
+        <RobotsSelect
+          value={draft.robots}
+          onChange={onRobots}
+          source={draft.robots === null ? 'none' : 'set'}
+          {...(robotsError !== null ? { error: robotsError } : {})}
+          disabled={readOnly}
+        />
         <CanonicalTargetField
           key={fieldKey}
           page={page}
@@ -567,18 +597,23 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, fi
           onChange={onCanonical}
           {...(refusal !== null ? { refusal } : {})}
           cmsPages={cmsPages}
+          source={draft.canonical === null ? 'none' : 'set'}
           disabled={readOnly}
         />
       </div>
       <NoindexCanonicalWarning robots={draft.robots} canonical={canonicalShown} />
       <div className="space-y-2">
-        <h4 className="text-sm font-medium">{t('directives.status.title')}</h4>
+        <h4 id={statusHeadingId} className="text-sm font-medium">
+          {t('directives.status.title')}
+        </h4>
         {channelNames === null && view.status.length > 0 ? (
           <Skeleton className="h-5 w-64" aria-hidden="true" />
         ) : (
           <DirectiveStatusList
             status={view.status}
             channelLabel={(id) => channelNames?.get(id) ?? id}
+            unsaved={unsaved}
+            labelledBy={statusHeadingId}
             // The stored value, as the status is: a change is evaluated once it is saved.
             canonicalIsPath={canonicalKindOf(view.canonical) === 'path'}
           />

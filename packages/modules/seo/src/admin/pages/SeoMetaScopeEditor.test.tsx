@@ -154,7 +154,8 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     renderEditor();
     const region = await section();
     expect(robotsSelect(region).value).toBe('NOINDEX, FOLLOW');
-    expect(within(region).getByText(tr('directives.source.set'))).toBeTruthy();
+    // Both are stored on this row: each says so.
+    expect(within(region).getAllByText(tr('directives.source.set'))).toHaveLength(2);
     expect(canonicalKind(region).value).toBe('product');
     const item = await within(region).findByText(/Retail · en-US/);
     expect(item.closest('li')?.textContent).toContain(tr('directives.status.inactiveReason', { reason: tr('directives.reason.target_noindex') }));
@@ -364,6 +365,49 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await user.clear(language);
     await user.type(language, 'de-DE{Enter}');
     expect(await screen.findByText(tr('metaScope.discard.title'))).toBeTruthy();
+  });
+
+  it('says where each directive comes from, and names the status list by its heading', async () => {
+    serve({ 'en-US': { robots: NOINDEX_FOLLOW, canonical: '/en/c/a' } });
+    renderEditor();
+    const region = await section();
+    expect(within(region).getAllByText(tr('directives.source.set'))).toHaveLength(2);
+    const list = await within(region).findByRole('region', { name: tr('directives.status.title') });
+    expect(list.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('says the status list shows the saved settings while the form has unsaved changes', async () => {
+    serve({ 'en-US': { title: TITLE } });
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    expect(within(region).queryByText(tr('directives.status.unsaved'))).toBeNull();
+    const title = screen.getByLabelText(CORE['seo.meta.field.title']);
+    await user.type(title, 'x');
+    expect(within(region).getByText(tr('directives.status.unsaved'))).toBeTruthy();
+    await user.clear(title);
+    await user.type(title, TITLE);
+    expect(within(region).queryByText(tr('directives.status.unsaved'))).toBeNull();
+    await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.noindexFollow'));
+    expect(within(region).getByText(tr('directives.status.unsaved'))).toBeTruthy();
+  });
+
+  it('ties a refused robots directive to the robots select', async () => {
+    serve({ 'en-US': null });
+    const refusal = 'robots: Invalid option';
+    putSpy.mockRejectedValue(new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: refusal, details: [{ path: 'robots', issue: 'invalid_value' }] } } as never));
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    const robots = robotsSelect(region);
+    await user.selectOptions(robots, tr('directives.robots.choice.noindexFollow'));
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    const message = await within(region).findByText(refusal);
+    expect(robots.getAttribute('aria-invalid')).toBe('true');
+    expect(robots.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.selectOptions(robots, tr('directives.robots.choice.indexNofollow'));
+    expect(within(region).queryByText(refusal)).toBeNull();
   });
 
   it('is read-only without catalog:write', async () => {

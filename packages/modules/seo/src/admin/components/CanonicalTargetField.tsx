@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import type { SeoEntityType } from '@endora-commerce/contracts';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CategorySelect, CmsPagePicker, ProductPicker } from '@endora-commerce/admin-kit/components';
-import { FormField, Input, Select } from '@endora-commerce/admin-kit/ui';
+import { Badge, FormField, Input, Select } from '@endora-commerce/admin-kit/ui';
+import type { RobotsSource } from './RobotsSelect.js';
 import {
   CANONICAL_KINDS,
   canonicalFieldProblem,
@@ -32,6 +33,8 @@ export interface CanonicalTargetFieldProps {
    * `cms.read`, the gate of its list endpoint — the host decides, as the SEO screen does.
    */
   cmsPages: boolean;
+  /** Where the canonical in force comes from, shown as a badge beside the label as `RobotsSelect` shows it. */
+  source?: RobotsSource;
   disabled?: boolean;
 }
 
@@ -43,7 +46,7 @@ export interface CanonicalTargetFieldProps {
  * page itself are shown inline before any save; a refusal the server answered is shown the same way,
  * and one this build does not know is shown as refused, without a reason (`@extensible`).
  */
-export function CanonicalTargetField({ page, value, onChange, refusal, error: saveError, cmsPages, disabled }: CanonicalTargetFieldProps): ReactNode {
+export function CanonicalTargetField({ page, value, onChange, refusal, error: saveError, cmsPages, source, disabled }: CanonicalTargetFieldProps): ReactNode {
   const t = useTranslation('seo');
   const [kind, setKind] = useState<CanonicalKind>(() => canonicalKindOf(value));
   const [pathText, setPathText] = useState(() => (canonicalKindOf(value) === 'path' ? (value ?? '') : ''));
@@ -71,6 +74,7 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
       <FormField
         label={t('directives.canonical.kind.label')}
         hint={t('directives.canonical.hint')}
+        {...(source !== undefined ? { labelAddon: <Badge variant="outline">{t(`directives.source.${source}`)}</Badge> } : {})}
         {...(hasInput ? {} : inputError)}
       >
         <Select value={kind} disabled={disabled} onChange={(event) => chooseKind(event.target.value as CanonicalKind)}>

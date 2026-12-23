@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   parseSeoCanonicalOverride,
   SEO_PAGE_ROBOTS_TOKENS,
@@ -88,6 +88,7 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
   const { productId, scope, directives, staged, onStage, readOnly, errors, version } = props;
   const t = useTranslation('seo');
   const { hasPermission } = useAuth();
+  const statusHeadingId = useId();
   const { isPresent } = useModulePresence();
   const cmsPages = isPresent('cms') && hasPermission('cms.read');
   const atGlobal = scope.level === 'global';
@@ -195,6 +196,7 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
             value={canonicalShown}
             onChange={onCanonical}
             cmsPages={cmsPages}
+            source={canonicalOp !== undefined ? (canonicalOp.op === 'set' ? 'set' : 'none') : sourceOf(canonicalView)}
             {...refusal('canonical')}
             disabled={readOnly}
           />
@@ -202,7 +204,9 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
         </div>
         <NoindexCanonicalWarning robots={robots} canonical={canonicalInForce} />
         <div className="space-y-2">
-          <h3 className="text-sm font-medium">{t('directives.status.title')}</h3>
+          <h3 id={statusHeadingId} className="text-sm font-medium">
+            {t('directives.status.title')}
+          </h3>
           {channelNames === null && directives.status.length > 0 ? (
             <Skeleton className="h-5 w-64" aria-hidden="true" />
           ) : (
@@ -211,6 +215,7 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
               channelLabel={(id) => channelNames?.get(id) ?? id}
               // The read's own value, as the status is: a staged change is evaluated once it is saved.
               unsaved={unsaved}
+              labelledBy={statusHeadingId}
               canonicalIsPath={canonicalKindOf(canonicalView.value) === 'path'}
             />
           )}

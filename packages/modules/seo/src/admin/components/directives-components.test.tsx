@@ -236,6 +236,11 @@ describe('CanonicalTargetField', () => {
     expect(path.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
   });
 
+  it('says where the canonical in force comes from, as the robots select does', () => {
+    withBundle(<CanonicalTargetField page={PAGE} value={null} source="inherited_channel" cmsPages onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.source.inherited_channel'))).toBeTruthy();
+  });
+
   it('opens a picker for an identity kind and shows the stored target as chosen', async () => {
     withBundle(<Host initial={`product:${TARGET}`} onChange={() => undefined} />);
     expect((screen.getByLabelText(tr('directives.canonical.kind.label')) as HTMLSelectElement).value).toBe('product');
@@ -331,6 +336,18 @@ describe('DirectiveStatusList', () => {
     const unknown = [{ ...status[2]!, canonical: { state: 'inactive', reason: 'target_elsewhere', target: null } }] as unknown as SeoDirectiveStatus[];
     withBundle(<DirectiveStatusList status={unknown} channelLabel={channelLabel} />);
     expect(screen.getByRole('listitem').textContent).toContain(tr('directives.status.inactive'));
+  });
+
+  it('is named by the host heading it is given, not by a second copy of its text', () => {
+    withBundle(
+      <>
+        <h3 id="status-heading">{tr('directives.status.title')}</h3>
+        <DirectiveStatusList status={status} channelLabel={channelLabel} labelledBy="status-heading" />
+      </>,
+    );
+    const region = screen.getByRole('region', { name: tr('directives.status.title') });
+    expect(region.getAttribute('aria-labelledby')).toBe('status-heading');
+    expect(region.hasAttribute('aria-label')).toBe(false);
   });
 
   it('says so when no channel shows the page in this language', () => {

@@ -250,6 +250,15 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     expect(await within(indexing).findByText(tr('directives.status.unsaved'))).toBeTruthy();
   });
 
+  it('shows where the canonical comes from, and names the status list by its heading', async () => {
+    serve({ robots: view(null, 'absent'), canonical: view('/pl/c/x', 'inherited_global'), status: statusOf({ state: 'none' }) });
+    renderSection();
+    const indexing = await group();
+    expect(within(indexing).getByText(tr('directives.source.inherited_global'))).toBeTruthy();
+    const region = await within(indexing).findByRole('region', { name: tr('directives.status.title') });
+    expect(region.hasAttribute('aria-label')).toBe(false);
+  });
+
   it('is read-only without write', async () => {
     serve({ robots: view('NOINDEX, FOLLOW', 'set'), canonical: view('/pl/c/x', 'set'), status: [] });
     renderSection(vi.fn(), { readOnly: true });
