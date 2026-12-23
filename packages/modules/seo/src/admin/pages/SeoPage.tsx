@@ -31,6 +31,7 @@ import {
 import { CategorySelect, CmsPagePicker, ProductPicker, RowActionMenu, RowActionMenuItem } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { SeoMetaScopeEditor } from './SeoMetaScopeEditor.js';
+import { RecentImports } from '../components/RecentImports.js';
 import {
   seoEntityTypeLabels,
   sitemapAdvertisedLabels,
@@ -95,6 +96,8 @@ export function SeoPage(): ReactNode {
         {/* Issue #2926 — the card's reads take `catalog:write`; a reader gets the meta card alone. */}
         {hasPermission('catalog:write') ? <SitemapCard /> : null}
         <MetaEditorCard />
+        {/* Spec 216 (US5): the SEO metadata sheet's imports and their undo, at `#recent-imports`. */}
+        <RecentImports />
       </div>
     </>
   );
@@ -956,10 +959,29 @@ function MetaEditorCard(): ReactNode {
     setEntityId(linkedId);
   }, [offered, linkedType, linkedId]);
 
+  // Spec 216 (design audit T099, B4) — a deep link applied here (a Recent imports conflict, which
+  // only changes this page's address) brings the editor into view and puts focus on its heading:
+  // on a phone the card is screens away, and the link would otherwise seem to do nothing. Once per
+  // address, after the link took effect.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const appliedLink = isOfferedType(offered, linkedType) && isEntityId(linkedId) && chosenType === linkedType && chosenId === linkedId
+    ? `${linkedType}:${linkedId}`
+    : null;
+  useEffect(() => {
+    if (appliedLink === null) return;
+    const card = cardRef.current;
+    // `scrollIntoView` is absent from some non-browser DOMs (jsdom).
+    if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'start' });
+    headingRef.current?.focus({ preventScroll: true });
+  }, [appliedLink]);
+
   return (
-    <Card>
+    <Card ref={cardRef} className="scroll-mt-4">
       <CardHeader>
-        <CardTitle>{t('seo.meta.title')}</CardTitle>
+        <CardTitle ref={headingRef} tabIndex={-1} className="focus:outline-none">
+          {t('seo.meta.title')}
+        </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-end gap-2">

@@ -9,7 +9,7 @@ import type { BulkImportWarning } from '@endora-commerce/contracts';
  * runs the real categories adapter can check the screen's number against the sheet without
  * compiling the admin kit.
  */
-export function warningRowNumber(warning: BulkImportWarning): number | undefined {
+export function warningRowNumber(warning: Omit<BulkImportWarning, 'kind'> & { readonly kind: string }): number | undefined {
   const index: unknown = warning.index;
   return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index + 2 : undefined;
 }

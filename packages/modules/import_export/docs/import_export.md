@@ -153,8 +153,9 @@ filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`
 
 `GET /api/v1/admin/export/seo-meta.csv` and `POST /api/v1/admin/import/seo-meta` carry the SEO
 overrides of categories and CMS pages, one row per page and language. Products are not here: their
-SEO metadata travels in the products file ([SEO columns](#seo-columns)). Until the import screen has
-its own steps for this file, check it over the API with `?dryRun=true` before you apply it.
+SEO metadata travels in the products file ([SEO columns](#seo-columns)). The import/export centre
+checks and applies the file in two steps ([In the admin](#sheet-in-the-admin)); over the API, send it with
+`?dryRun=true` first.
 
 | Column | Import | Meaning |
 | --- | --- | --- |
@@ -254,6 +255,26 @@ A path is stored as written, and is never turned into the page it leads to; whet
 applies is shown in the SEO editor, not in the report. An exported cell whose page was deleted since, or
 whose product was archived, is refused with `canonical_target_missing` when the file is imported again. The stored value stays; write
 `INHERIT`, or another page, to replace it.
+
+### In the admin {#sheet-in-the-admin}
+
+The *SEO metadata* card, offered while `seo` is on and to an administrator holding `catalog:write`,
+imports the sheet in two steps, as the products import does.
+
+1. Choose **Check CSV** and pick the file. The screen sends its bytes as they are, with
+   `?dryRun=true` and the file's name as `fileName`; nothing is saved. A refused file is said with
+   its reason: the header's columns by name, or, for a file that is not UTF-8, its row and the remedy
+   — save it as "CSV UTF-8" and upload it again.
+2. Read the report under the heading that names the checked file: the overrides to create, change
+   and remove, the unchanged ones and the refused rows; the refused rows by row number and reason;
+   the refused cells; and the warnings.
+3. Choose **Apply import** to post the same file for real, or **Discard**. Refused rows and cells
+   are left out, so uploading the corrected refused rows alone afterwards is safe.
+
+After an apply that changed anything, the link *Undo is available on the SEO screen* opens **Recent
+imports** on the SEO screen, where the whole import can be undone. An apply that changed nothing
+says so, and there is nothing to undo. **Export CSV** downloads the sheet as one file; it has no
+choice of columns.
 
 ## The products import
 
