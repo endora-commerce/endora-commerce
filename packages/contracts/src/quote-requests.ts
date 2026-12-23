@@ -1502,6 +1502,17 @@ export type QuoteRequestStatus =
   | 'Completed'
   | 'Expired';
 
+/**
+ * The module setting `quote_requests.visibility` (`specs/222-quote-request-visibility/`): which
+ * quote requests an administrator without `rfqs:see_all` sees among those of the Organizations
+ * they reach — `everyone` (the default): all of them; `own`: the ones they raised, the ones
+ * assigned to them and those of the Organizations they are assigned to.
+ */
+export const QUOTE_REQUEST_VISIBILITY_SETTING_CODE = 'quote_requests.visibility';
+/** The values of {@link QUOTE_REQUEST_VISIBILITY_SETTING_CODE}. */
+export const quoteRequestVisibilitySettingSchema = z.enum(['everyone', 'own']);
+export type QuoteRequestVisibilitySetting = z.infer<typeof quoteRequestVisibilitySettingSchema>;
+
 /** The statuses that mean "this quote is still live". */
 export const OPEN_QUOTE_REQUEST_STATUSES: readonly QuoteRequestStatus[] = [
   'Pending',
@@ -1631,6 +1642,13 @@ export interface QuoteRequestLineRecord {
  * `organizations` counts the open quotes per organisation on the sales-rep
  * screen, which is where `OPEN_QUOTE_REQUEST_STATUSES` had been written out by
  * hand.
+ *
+ * **Who asks matters** (`specs/222-quote-request-visibility/` FR-005). While
+ * {@link QUOTE_REQUEST_VISIBILITY_SETTING_CODE} is `own`, a call made for an administrator without
+ * `rfqs:see_all` is narrowed to the quotes they may see: a hidden one answers as an unknown one,
+ * `null` or absent from a batch. The system, a customer and an API key are not narrowed. So a module
+ * that **stores a figure** derived from a quote reads it in a system scope (`withSystemScope`) first;
+ * otherwise what it stores for everybody depends on whose request computed it.
  *
  * **Owner off:** the seam fails closed — resolving this port throws
  * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing

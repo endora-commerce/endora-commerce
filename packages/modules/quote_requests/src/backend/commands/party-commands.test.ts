@@ -66,6 +66,7 @@ function rig(
   };
   const entry = { id: 'evt', eventType: 'parties-changed', payload: {}, createdAt: new Date() };
   const deps = {
+    quoteVisibility: { sees: async () => true },
     salesRepAssignment: { canSeeOrganization: vi.fn(async (_admin: string, organizationId: string) => options.canSee?.(organizationId) ?? true) },
     isPlatformAdmin: () => false,
     assigneeEligibility: vi.fn(async (_admin: string, organizationId: string) => options.assigneeReaches?.(organizationId) ?? true),

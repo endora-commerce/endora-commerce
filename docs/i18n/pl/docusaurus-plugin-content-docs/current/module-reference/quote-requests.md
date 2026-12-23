@@ -60,6 +60,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `rfqs:handle` | Handle quote requests | `price_lists:read`, `customers:read`, `catalog:read` |
+| `rfqs:see_all` | See every quote request regardless of the visibility setting | `rfqs:handle` |
 
 ## Paleta poleceń
 
@@ -81,6 +82,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `quote_requests.line_attribute_columns` | Attribute columns on quote lines | `string_list` |
 | `quote_requests.show_add_to_quote_on_card` | Show "Add to quote" on product card | `boolean` |
 | `quote_requests.show_add_to_quote_on_pdp` | Show "Add to quote" on product detail | `boolean` |
+| `quote_requests.visibility` | Who sees a quote request | `string` |
 
 ## Tłumaczenia
 

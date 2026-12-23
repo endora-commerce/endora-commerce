@@ -13,7 +13,7 @@ export interface OpportunityQuoteTarget {
 
 /**
  * The quote each of `opportunityIds` belongs to, for an **active quote's Opportunity** only
- * (`QuoteLedGuard.activeQuotesOf` over a fresh EntityManager); empty with the mode off.
+ * (`QuoteLedGuard` over a fresh EntityManager); empty with the mode off.
  */
 export type ActiveQuotesOf = (opportunityIds: readonly string[]) => Promise<Map<string, { id: string; businessId: string }>>;
 
@@ -38,11 +38,14 @@ export function createOpportunityLinkTargets(deps: {
   activeQuotes: ActiveQuotesOf;
   /** `admin_roles`' port — lazy, never captured. */
   permissions: Pick<PermissionReadPort, 'listPermissions'>;
+  /** Whether `quote_requests` shows the quote to that administrator (`specs/222-quote-request-visibility/`). */
+  quoteVisibleTo: (adminUserId: string, quoteRequestId: string) => Promise<boolean>;
 }): OpportunityLinkTargetOf {
   const mayOpen = createMayOpenQuotes(deps.permissions);
   return async (opportunityId, adminUserId) => {
     const quote = (await deps.activeQuotes([opportunityId])).get(opportunityId);
-    if (!quote) return null;
+    // A quote hidden from the recipient is not named: their link leads to the Opportunity itself.
+    if (!quote || !(await deps.quoteVisibleTo(adminUserId, quote.id))) return null;
     return { quoteRequestId: quote.id, mayOpen: await mayOpen(adminUserId) };
   };
 }

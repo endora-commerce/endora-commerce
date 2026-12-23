@@ -28,6 +28,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
+import { quoteVisibilityWhere, type QuoteVisibility } from './quote-visibility.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
@@ -158,6 +159,11 @@ export interface RfqServiceDeps {
    */
   notificationKick?: NotificationKick;
   salesRepAssignment: SalesRepAssignmentPort;
+  /**
+   * `specs/222-quote-request-visibility/` — an administrator reads a customer's quotes through
+   * {@link RfqService.listForCustomer} too. Narrows nothing for a customer.
+   */
+  quoteVisibility: Pick<QuoteVisibility, 'current'>;
   /**
    * Narrows a quote's custom-field values to the ones a customer may read
    * (`custom_fields`' `projectForCustomer`). Absent — the port is not wired —
@@ -546,9 +552,11 @@ export class RfqService {
     // `specs/192-quote-request-draft-share/` (FR-003) — an operator's quote
     // the customer has not been shared yet is no customer's to list, whoever
     // reads: own account, Organization Administrator or roll-up login.
+    const visible = quoteVisibilityWhere(await this.deps.quoteVisibility.current());
     const where = {
       ...(seesOrganization ? {} : { customerAccountId: ctx.customerAccountId }),
       sharedWithCustomer: true,
+      ...(visible !== null ? { $and: [visible] } : {}),
     };
     const rfqs = await em.find(QuoteRequest, where, { orderBy: customerListOrder() });
     if (rfqs.length === 0) return [];
@@ -720,6 +728,9 @@ export class RfqService {
           customer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
           salesChannelId,
           currency: lineCurrency,
+          // Only somebody the rule narrows: whoever sees every quote anyway leaves the request the
+          // customer's alone, so `crm` keeps giving its Opportunity to the Organization's owner.
+          createdByAdminUserId: (await this.deps.quoteVisibility.current())?.adminUserId ?? null,
           headerNote: input.headerNote ?? null,
           lines,
         },

@@ -37,7 +37,10 @@ describe('quote request status names (issue #455)', () => {
   });
 
   it('is what the read port answers', async () => {
-    const port = new QuoteRequestReadService((() => ({})) as unknown as () => EntityManager, bundleTranslate);
+    const port = new QuoteRequestReadService((() => ({})) as unknown as () => EntityManager, bundleTranslate, {
+      current: async () => null,
+      sees: async () => true,
+    });
     expect(await port.statusName('Pending', 'pl')).toBe('Oczekujące');
     expect(await port.statusName('Pending', 'en')).toBe('Pending');
   });
