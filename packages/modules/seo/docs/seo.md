@@ -619,6 +619,85 @@ Title and description are truncated at 60 / 160 characters with an ellipsis.
 The truncation lives in one helper so changes to the SEO budget happen in
 one place.
 
+## Undoing an import
+
+An applied SEO metadata sheet — the category and CMS page overrides imported in the import/export
+centre — can be undone as a whole, on the SEO screen under **Recent imports**. A products file has
+no such undo: export the products file before an SEO import you may want to take back.
+
+### Recent imports
+
+The section lists the 20 most recent sheet imports, newest first: when the import ran, the file,
+who imported it, how many overrides it created, updated and removed, and its status.
+
+| Status | Meaning |
+| --- | --- |
+| *Can be undone* | **Undo import** is offered. |
+| *Undone* | Every override the import touched is back as it was before the import. |
+| *Partly undone* | The undo restored what it could and left the overrides changed since the import as they were. |
+| *Can no longer be undone* | The import cannot be undone any more. |
+
+An import older than the 20 most recent is no longer listed and can no longer be undone. Seeing
+the list and undoing an import need the permission that the SEO editor of the same overrides needs
+(`catalog:write`); without it the section says so and shows nothing.
+
+### Undo an import
+
+1. Open **SEO** — the command palette (⌘K / CTRL+K) finds it by "SEO import" — and go to **Recent
+   imports**. After a sheet is applied, the import/export centre links straight to it.
+2. On the import's row, choose **Undo import**. The dialog states what it is about to undo: the
+   overrides the import created (they are removed again), updated (they are restored) and removed
+   (they are recreated).
+3. Choose **Undo import** in the dialog. The section then says how many overrides were restored
+   and lists any it left as they are.
+
+### What the undo restores
+
+Every override the import created is removed, every override it updated is restored and every
+override it removed is recreated — each with **every** value it held before the import, a robots
+directive or a canonical override included. An override the import created that somebody has
+deleted since is already as it was before, and counts as restored.
+
+An override changed by somebody after the import — edited in the SEO editor, deleted, changed by a
+later import or, for one the import removed, created again for the same page and language — is
+**left as it is** and listed as a conflict: its page (the link opens the SEO editor on it), its
+language and why (*Changed since the import*, *Deleted since the import*). At most 1 000 conflicts
+are listed; the rest are counted. The rest of the import is undone.
+
+The undo is one entry in the audit log, `seo_meta_override.import.revert`, naming the import and
+the counts, and every override it changes reaches the storefront as a save in the SEO editor does.
+
+### Once, or again
+
+An undo that restored anything is final: the import becomes *Undone* or *Partly undone* and offers
+no second undo. An undo that restored **nothing** — every override the import touched has changed
+since — leaves the import as it was: it stays *Can be undone* (its undo status stays `none`), so it
+can be undone later, for instance once the conflicting overrides have been put back.
+
+An import already undone, or no longer among the 20 most recent, is refused with *"This import was
+already undone, or it is no longer among the 20 most recent."* (`409
+SEO_META_IMPORT_NOT_REVERTIBLE`), and the list is read again.
+
+### When a module is switched off
+
+The list and the undo belong to `seo`, so they keep working while `import_export` is switched off;
+only the link to the import centre goes. While `seo` is switched off the SEO screen is not offered
+and both routes answer `503 MODULE_DISABLED`; the imports and what they need to be undone are kept,
+and come back when the module is switched on.
+
+### For a custom tool
+
+- `GET /api/v1/admin/seo/meta-imports` — the 20 most recent imports, newest first: `id`,
+  `createdAt`, `fileName`, `importedByAdminUserId`, `importedByName` (`null` while `admin_users`
+  is switched off, or for an import nobody signed in ran), `counts` (`created`, `updated`,
+  `removed`, `unchanged`, `refused`), `revertible`, `undoStatus` (`none`, `reverted`,
+  `partially_reverted`) and `revertedAt`.
+- `POST /api/v1/admin/seo/meta-imports/:id/revert` — answers `reverted`, `conflictCount`,
+  `conflicts` (`entityType`, `entityId`, `language`, `reason`: `changed_since_operation` or
+  `missing`) and `undoStatus`; `404 NOT_FOUND` for an unknown import.
+
+Both need `catalog:write`.
+
 ## Sitemap
 
 `SitemapGeneratorService.regenerate()` walks the channel's products, categories and CMS pages,
