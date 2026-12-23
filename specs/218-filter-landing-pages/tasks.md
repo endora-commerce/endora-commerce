@@ -229,8 +229,8 @@ lists them.
 - [x] T035 `FLP/src/admin/index.ts`: routes, nav entry (catalogue group), breadcrumbs; manifest actions
   `open-filter-landing-pages` and `new-filter-landing-page` with keywords and Polish `keywordsKey`; run
   `palette-coverage.test.ts`, `check:action-route-permissions`, `registered-bundles-shape.test.ts`.
-  *Note (PR-3):* both permissions also advise `sales_channels:read` (D-175): the screens name a page's
-  channel and offer its languages from the sales-channel reads; without it a channel shows as unknown.
+  *Note (PR-3b):* neither permission advises another one: the module answers the channels and the
+  categories itself (`contracts/admin-api.md` §2).
   The palette half is held by `backend/test/contract/filter_landing_pages/palette-actions.test.ts`.
 - [x] T036 [P] Every admin string in `FLP/i18n/{en,pl}.json` (flat), per
   `specs/conventions/module-i18n.md`; `i18n:hardcoded` clean.
@@ -306,12 +306,12 @@ lists them.
   (`specs/conventions/module-documentation.md`).
 - [ ] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
   `check:docs-translations`.
-- [ ] T053 Upgrade note in the open release's `docs/docs/upgrading-an-instance/<version>.md` + Polish:
+- [x] T053 Upgrade note in the open release's `docs/docs/upgrading-an-instance/<version>.md` + Polish:
   **Operators** (new module, on by default, no storefront change until a landing page is defined
   `[OQ-10]`); **Storefronts** (the two endpoints, the landing route, the category redirect, the bare
   canonical, cache tags; an unchanged custom storefront serves no landing pages and keeps today's
   behaviour); **Module authors** (`reachableStorefrontPaths`, the event, the zone). The filtered-listing
-  robots section is PR-9's (T111), in the same file.
+  robots section is PR-9's (T111), in the same file. *Done with PR-3b.*
 - [ ] T054 `check:module-docs`, `build:docs`; changesets completed; PR-8 verification.
 
 ## Phase 7: Sitemap source (PR-5) — US4

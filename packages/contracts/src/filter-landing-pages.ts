@@ -252,6 +252,38 @@ export const filterableLandingAttributesResponseSchema = z.object({
 });
 export type FilterableLandingAttributesResponse = z.infer<typeof filterableLandingAttributesResponseSchema>;
 
+/**
+ * `GET …/sales-channels`: every channel, ordered by code, with what the landing page screens need and
+ * nothing of its configuration. `storefrontOrigin` is the origin of its configured storefront address,
+ * `null` where none is configured.
+ */
+export const filterLandingPageChannelsResponseSchema = z.object({
+  data: z.array(
+    z.object({
+      id: uuidSchema,
+      code: z.string(),
+      name: z.record(z.string(), z.string()),
+      languages: z.array(z.string()),
+      defaultLanguage: z.string(),
+      storefrontOrigin: z.string().nullable(),
+    }),
+  ),
+});
+export type FilterLandingPageChannelsResponse = z.infer<typeof filterLandingPageChannelsResponseSchema>;
+
+/** `GET …/categories`: the whole tree, flat, in the catalogue's order; deleted categories are left out. */
+export const filterLandingPageCategoriesResponseSchema = z.object({
+  data: z.array(
+    z.object({
+      id: uuidSchema,
+      parentCategoryId: uuidSchema.nullable(),
+      name: z.record(z.string(), z.string()),
+      slug: z.string(),
+    }),
+  ),
+});
+export type FilterLandingPageCategoriesResponse = z.infer<typeof filterLandingPageCategoriesResponseSchema>;
+
 // ---------------------------------------------------------------------------
 // Storefront reads (`contracts/storefront-api.md` §2 – §3)
 // ---------------------------------------------------------------------------

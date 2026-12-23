@@ -3851,7 +3851,25 @@
         }
       }
     },
+    "/api/v1/admin/filter-landing-pages/categories": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/filter-landing-pages/filterable-attributes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/filter-landing-pages/sales-channels": {
       "get": {
         "responses": {
           "200": {

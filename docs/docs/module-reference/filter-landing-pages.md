@@ -40,8 +40,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `filter_landing_pages:read` | View filter landing pages | `catalog:read`, `sales_channels:read` |
-| `filter_landing_pages:write` | Manage filter landing pages | `catalog:read`, `sales_channels:read` |
+| `filter_landing_pages:read` | View filter landing pages | — |
+| `filter_landing_pages:write` | Manage filter landing pages | — |
 
 ## Command palette
 

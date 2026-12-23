@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { AlertTriangle, Info } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Info } from 'lucide-react';
 import type { AdminZoneProps, FilterLandingPageMatchingProducts, FilterLandingPageWarning } from '@endora-commerce/contracts';
 import { useDerivedKey } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -38,6 +38,8 @@ export interface VersionPanelProps {
   /** The stored URL key, for a stored version. */
   readonly storedSlug: string | null;
   readonly storedPath: string | null;
+  /** The channel's configured storefront origin, `null` where the admin does not know one. */
+  readonly storefrontOrigin: string | null;
   /** The address the check answered, `undefined` while there is no answer on screen. */
   readonly checkedPath: string | null | undefined;
   /**
@@ -139,6 +141,14 @@ function CheckSummary(props: VersionPanelProps & { address: string | null; slugC
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-muted-foreground">{t('version.address')}</span>
           {props.address === null ? <span className="text-muted-foreground">{t('version.addressPending')}</span> : <code className="break-all font-mono">{props.address}</code>}
+          {/* The page the shop serves now, whatever is being typed: while the URL key differs, the line below names it. */}
+          {props.storedPath === null || props.storefrontOrigin === null ? null : (
+            <a href={`${props.storefrontOrigin}${props.storedPath}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 self-center text-primary underline-offset-4 hover:underline">
+              {t('version.openInShop')}{' '}
+              <ExternalLink size={14} aria-hidden="true" />
+              <span className="sr-only">{t('version.newTab')}</span>
+            </a>
+          )}
         </p>
         {props.slugChanged ? <p>{t('version.slugChanged', { path: props.storedPath ?? '' })}</p> : null}
         {products === undefined ? (

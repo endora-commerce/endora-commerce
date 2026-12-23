@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
@@ -24,6 +25,7 @@ import {
   type RequireAdminFactory,
   type SalesChannelMembershipPort,
   type SalesChannelResolutionPort,
+  type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { FilterLandingPage } from './entities/filter-landing-page.entity.js';
 import { FilterLandingPageLanguage } from './entities/filter-landing-page-language.entity.js';
@@ -39,6 +41,7 @@ import {
 import { LandingPageImportService, readOncePerRun } from './services/landing-page-import.js';
 import { registerLandingPageAssetReferences } from './services/landing-page-asset-references.js';
 import { anyLandingPage, createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
+import { configuredStorefrontOrigin } from './services/storefront-origin.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
 import { CategoryChangeBatch, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS, LANDING_CATEGORY_CHANGES_COLLECTED_EVENT } from './subscribers.js';
 
@@ -81,17 +84,22 @@ export function registerModule(ctx: ModuleContext): void {
   const channelPort = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
   const membershipPort = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
 
+  const settingsPort = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
   const assetPort = lazyPort<AssetReadPort>(ctx, 'assetReadPort');
 
   const catalog: LandingCatalog = {
     attributes: () => attributePort.listAll(),
     categories: (ids) => (ids.length === 0 ? Promise.resolve([]) : categoryPort.findByIds(ids)),
+    allCategories: () => categoryPort.listAll({ liveOnly: true }),
     reachablePaths: (ids, channelId) => categoryPort.reachableStorefrontPaths(ids, channelId),
     productIdsInSubtree: (categoryId) => categoryPort.listProductIdsInSubtree(categoryId),
     countSellable: (query) => productFilterPort.countSellable(query),
   };
 
   const channels: LandingChannels = {
+    listAll: () => channelPort.listAll(),
+    storefrontOrigin: (channelId) =>
+      configuredStorefrontOrigin(() => settingsPort.get('sales_channels.storefront_url', channelId, z.string()), process.env['STOREFRONT_BASE_URL']),
     getById: async (id) => (await channelPort.getById(id)) ?? null,
     productsInChannel: (channelId, productIds) => membershipPort.filterEntityIdsAvailableInChannel(channelId, 'product', [...productIds]),
   };

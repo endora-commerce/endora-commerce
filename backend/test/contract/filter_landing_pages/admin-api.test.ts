@@ -4,6 +4,8 @@ import {
   adminFilterLandingPageListResponseSchema,
   adminFilterLandingPageResponseSchema,
   filterableLandingAttributesResponseSchema,
+  filterLandingPageCategoriesResponseSchema,
+  filterLandingPageChannelsResponseSchema,
   filterLandingPageValidateResponseSchema,
   PAGE_BUILDER_CONTENT_MAX_BYTES,
   storefrontPagePath,
@@ -175,6 +177,8 @@ describe('filter_landing_pages admin API (218 T015)', () => {
       ['GET', BASE],
       ['GET', `${BASE}/${id}`],
       ['GET', `${BASE}/filterable-attributes`],
+      ['GET', `${BASE}/sales-channels`],
+      ['GET', `${BASE}/categories`],
       ['POST', `${BASE}/validate`],
       ['POST', BASE],
       ['PUT', `${BASE}/${id}`],
@@ -480,6 +484,49 @@ describe('filter_landing_pages admin API (218 T015)', () => {
       expect(data.matchingProducts).toBeNull();
       expect(data.refusals.map((r) => r.code)).toContain('FILTER_LANDING_PAGE_CATEGORY_UNKNOWN');
     });
+  });
+
+  it('answers the channels to a holder of its read permission alone, with languages and the shop\'s origin', async () => {
+    expect((await h.app.inject({ method: 'GET', url: '/api/v1/admin/sales-channels', cookies: READER })).statusCode).toBe(403);
+    const read = async () => {
+      const res = await h.app.inject({ method: 'GET', url: `${BASE}/sales-channels`, cookies: READER });
+      expect(res.statusCode, res.body).toBe(200);
+      const { data } = filterLandingPageChannelsResponseSchema.parse(res.json());
+      return data.find((entry) => entry.id === channel.id)!;
+    };
+    const before = await read();
+    expect(before).toMatchObject({ code: channel.code, languages: channel.languages, defaultLanguage: channel.defaultLanguage });
+    // Nothing of a channel's configuration beyond what the screens show.
+    expect(Object.keys(before).sort()).toEqual(['code', 'defaultLanguage', 'id', 'languages', 'name', 'storefrontOrigin']);
+
+    const settings = (h.container.cradle as unknown as { settingsReadPort: { get: (...args: unknown[]) => Promise<unknown> } }).settingsReadPort;
+    const get = settings.get.bind(settings);
+    const spy = vi.spyOn(settings, 'get').mockImplementation(async (...args: unknown[]) =>
+      args[0] === 'sales_channels.storefront_url' && args[1] === channel.id ? 'https://shop.example/pl?x=1' : get(...args),
+    );
+    try {
+      expect((await read()).storefrontOrigin).toBe('https://shop.example');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('answers the categories to a holder of its read permission alone: parents and inactive ones, no deleted one', async () => {
+    expect((await h.app.inject({ method: 'GET', url: '/api/v1/admin/catalog/categories', cookies: READER })).statusCode).toBe(403);
+    const child = await createCategory(`flp-child-${tag}`);
+    const deleted = await createCategory(`flp-deleted-${tag}`);
+    await sql(`update "categories" set "parent_category_id" = ?, "is_active" = false where "id" = ?`, [category.id, child.id]);
+    await sql(`update "categories" set "deleted_at" = now() where "id" = ?`, [deleted.id]);
+    const res = await h.app.inject({ method: 'GET', url: `${BASE}/categories`, cookies: READER });
+    expect(res.statusCode, res.body).toBe(200);
+    const { data } = filterLandingPageCategoriesResponseSchema.parse(res.json());
+    expect(data.find((entry) => entry.id === child.id)).toEqual({
+      id: child.id,
+      parentCategoryId: category.id,
+      name: { 'en-US': child.slug, 'pl-PL': `${child.slug} PL` },
+      slug: child.slug,
+    });
+    expect(data.some((entry) => entry.id === deleted.id)).toBe(false);
   });
 
   it('lists value-based filterable attributes only, labelled in the language asked', async () => {
