@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ERROR_CODES,
+  channelUrlLanguages,
+  storefrontPagePath,
   type CatalogCategoryCommandPort,
+  type ChannelUrlFacts,
   type CatalogCategoryReadPort,
   type CustomFieldValuePort,
 } from '@endora-commerce/contracts';
@@ -395,12 +398,17 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
   /**
    * Feature 214 (T066; ruling OQ-4a, research R-19) — `setUrlKeys` is integration mode: a key at
    * the exact source of an enabled URL redirects rule is written, never refused, and its outcome
-   * carries a `shadows_redirect` warning per rule. With `url_redirects` off nothing is asked.
+   * carries a `shadows_redirect` warning per rule. With `url_redirects` off nothing is asked. A
+   * language rule meets the logical path `/c/<key>`, a language-neutral rule the browser path
+   * (`/en/c/<key>`), as the request-time matcher compares them (url_redirects PR #2890).
    */
   describe('setUrlKeys over a URL redirects rule\'s source (214 T066)', () => {
     const rules: string[] = [];
     let channelId: string;
     let lang: string;
+    let facts: ChannelUrlFacts;
+    /** Where a category at `key` is served in `lang` — what a language-neutral rule meets. */
+    const browserPath = (key: string): string => storefrontPagePath({ path: `/c/${key}`, languageCode: lang, channel: facts });
 
     async function createRule(body: Record<string, unknown>): Promise<string> {
       const res = await h.app.inject({
@@ -419,6 +427,8 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
       const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
       channelId = channel.id;
       lang = channel.defaultLanguage;
+      const languages = [...new Set([channel.defaultLanguage, ...((channel.languages as string[] | null) ?? [])])];
+      facts = { languages, defaultLanguage: channel.defaultLanguage, prefixDefaultLanguage: channel.prefixDefaultLanguage };
     });
 
     afterAll(async () => {
@@ -429,7 +439,7 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
       const id = await fresh();
       const key = `${slug()}-shadow`;
       const always = await createRule({ source: `/c/${key}`, languageCode: lang });
-      const lazy = await createRule({ source: `/c/${key}`, applies: 'if_not_found', salesChannelId: null });
+      const lazy = await createRule({ source: browserPath(key), applies: 'if_not_found', salesChannelId: null });
       const { outcomes } = await asAdmin(() =>
         port.setUrlKeys(id, [
           { channelId, languageCode: lang, key },
@@ -453,10 +463,24 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
       expect(keys.map((row) => row.key)).toEqual([key, `${key}-quiet`]);
     });
 
+    it('a language-neutral rule meets the browser path /<prefix>/c/<key>, not the bare /c/<key>, for a key in a prefixed language', async () => {
+      const url = channelUrlLanguages(facts).find((language) => language.languageCode === lang)!;
+      expect(url.prefixed, `the test channel serves ${lang} under a prefix`).toBe(true);
+      const id = await fresh();
+      const key = `${slug()}-browser`;
+      expect(browserPath(key)).toBe(`/${url.prefix}/c/${key}`);
+      const browser = await createRule({ source: browserPath(key) });
+      await createRule({ source: `/c/${key}` });
+      const { outcomes } = await asAdmin(() => port.setUrlKeys(id, [{ channelId, languageCode: lang, key }]));
+      expect(outcomes).toEqual([
+        { channelId, languageCode: lang, key, written: true, warnings: [{ kind: 'shadows_redirect', ruleId: browser, applies: 'always' }] },
+      ]);
+    });
+
     it('with url_redirects off: written with no warning', async () => {
       const id = await fresh();
       const key = `${slug()}-off`;
-      await createRule({ source: `/c/${key}` });
+      await createRule({ source: browserPath(key) });
       const { outcomes } = await withModuleOff('url_redirects', 'deactivated', () =>
         asAdmin(() => port.setUrlKeys(id, [{ channelId, languageCode: lang, key }])),
       );

@@ -9,12 +9,19 @@ import { InvoiceNumberCounter } from '../entities/invoice-number-counter.entity.
 export type InvoiceKind = 'proforma' | 'invoice' | 'correction';
 
 /**
+ * A number series: one per invoice kind, and the debit notes' (issue #2787,
+ * PR 3) — a debit note is not an invoice, but its number is drawn the same
+ * way, per channel and year, from a setting of its own.
+ */
+export type NumberSeries = InvoiceKind | 'debit_note';
+
+/**
  * Resolves the format pattern for a (kind, salesChannel) — settings-backed in
  * production, but injectable so the formatter and counter can be unit-tested in
  * isolation.
  */
 export interface NumberPatternResolver {
-  resolvePattern(kind: InvoiceKind, salesChannelId: string): Promise<string>;
+  resolvePattern(kind: NumberSeries, salesChannelId: string): Promise<string>;
 }
 
 /**
@@ -28,17 +35,24 @@ export interface NumberPatternResolver {
  * `FV A12/2026` for both (`a1`, seq 2) and (`a`, seq 12) — see D-95.1
  * property 3.
  */
-const DEFAULT_PATTERNS: Record<InvoiceKind, string> = {
+const DEFAULT_PATTERNS: Record<NumberSeries, string> = {
   invoice: 'FV {seq}/{channel}/{YYYY}',
   proforma: 'PRO {seq}/{channel}/{YYYY}',
   correction: 'KOR {seq}/{channel}/{YYYY}',
+  debit_note: 'NK {seq}/{channel}/{YYYY}',
 };
 
-/** The pre-D-95 defaults, kept for the system-default channel (D-95.3 move 3). */
-export const PRE_CHANNEL_DEFAULT_PATTERNS: Record<InvoiceKind, string> = {
+/**
+ * The pre-D-95 defaults, kept for the system-default channel (D-95.3 move 3).
+ * The debit notes' series is new (issue #2787, PR 3); it takes the same shape,
+ * so a deployment's system-default channel numbers `NK 1/2026` beside
+ * `FV 1/2026`.
+ */
+export const PRE_CHANNEL_DEFAULT_PATTERNS: Record<NumberSeries, string> = {
   invoice: 'FV {seq}/{YYYY}',
   proforma: 'PRO {seq}/{YYYY}',
   correction: 'KOR {seq}/{YYYY}',
+  debit_note: 'NK {seq}/{YYYY}',
 };
 
 /**
@@ -47,7 +61,7 @@ export const PRE_CHANNEL_DEFAULT_PATTERNS: Record<InvoiceKind, string> = {
  * can therefore collide while their stored values differ, which is why the
  * collision predicate compares what would be *resolved* and never the raw row.
  */
-export function effectivePattern(kind: InvoiceKind, stored: string | null | undefined): string {
+export function effectivePattern(kind: NumberSeries, stored: string | null | undefined): string {
   return stored && stored.trim() ? stored : DEFAULT_PATTERNS[kind];
 }
 
@@ -113,7 +127,7 @@ export class InvoiceNumberGenerator {
   /** Must run inside an open transaction (`em.transactional(...)`). */
   async next(
     tx: EntityManager,
-    kind: InvoiceKind,
+    kind: NumberSeries,
     salesChannelId: string,
     issuedAt: Date,
   ): Promise<string> {
@@ -164,7 +178,7 @@ export class InvoiceNumberGenerator {
     return channelDiscriminator(channel.code);
   }
 
-  private async resolvePattern(kind: InvoiceKind, salesChannelId: string): Promise<string> {
+  private async resolvePattern(kind: NumberSeries, salesChannelId: string): Promise<string> {
     if (!this.patterns) return DEFAULT_PATTERNS[kind];
     try {
       return effectivePattern(kind, await this.patterns.resolvePattern(kind, salesChannelId));

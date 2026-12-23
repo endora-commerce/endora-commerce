@@ -443,7 +443,13 @@ export type QuickOrderOneClickResponse = z.infer<typeof quickOrderOneClickRespon
 // sit in different modules by design.
 // ---------------------------------------------------------------------------
 
-/** Who is writing a preference, for the audit entry. */
+/**
+ * Who is writing a preference, for the audit entry. Nothing in this repository
+ * reads it since `DefaultPreferencePort.upsert` lost the parameter that took it
+ * (issue #2536).
+ *
+ * @deprecated since 0.117.0; no replacement: the Command Bus takes the actor and the request details from the request.
+ */
 export interface PreferenceAuditContext {
   actorAdminUserId?: string | null;
   customerAccountId?: string | null;
@@ -497,18 +503,9 @@ export type PreferenceActor =
  */
 export interface DefaultPreferencePort {
   resolveForCustomer(customerAccountId: string): Promise<QuickOrderResolvedDefaults>;
-  upsert(
-    actor: PreferenceActor,
-    input: QuickOrderPreferenceUpsert,
-    /**
-     * Ignored: the write runs as the `quick_order.default_preference.update`
-     * Command, and the Command Bus takes the audit entry's actor and request
-     * details from the request (issue #2474). The parameter is removed in a
-     * later breaking release, under `specs/conventions/contract-surface.md`;
-     * until then pass any value.
-     *
-     * @deprecated since 0.116.0; no replacement: the Command Bus takes the actor and the request details from the request.
-     */
-    audit: PreferenceAuditContext,
-  ): Promise<QuickOrderPreference>;
+  /**
+   * Runs as the `quick_order.default_preference.update` Command: the Command
+   * Bus takes the audit entry's actor and request details from the request.
+   */
+  upsert(actor: PreferenceActor, input: QuickOrderPreferenceUpsert): Promise<QuickOrderPreference>;
 }

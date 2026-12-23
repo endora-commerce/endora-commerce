@@ -5,6 +5,7 @@ import type {
   AdminUserReadPort,
   CatalogProductAvailabilityPort,
   CorrectiveInvoicePort,
+  DebitNotePort,
   ObjectStoragePort,
   TransactionalEmailStatePort,
   CreditTopupPort,
@@ -25,9 +26,11 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
+import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
+import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
@@ -105,17 +108,23 @@ export interface ReturnsModuleOptions {
    */
   awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
   /**
-   * Issue #2787 (coordinator's ruling) — whether the platform issued the
-   * order's first VAT invoice: a refused parcel settled after it must have its
-   * correction. `false` while `invoices` is off.
+   * Issues #2787, #2819 — who issued the order's VAT invoice: after one the
+   * platform issued, every settlement with money must have its correction.
+   * `elsewhere` while `invoices` is off.
    */
-  firstInvoiceIssued: (orderId: string) => Promise<boolean>;
+  vatInvoiceIssuer: (orderId: string) => Promise<VatInvoiceIssuer>;
   /**
    * Issue #2787 — the order's first VAT invoice and when it was issued: a
    * refund recorded before it is corrected straight after it. Read through
    * `invoices`' published reader when an operator issues a correction.
    */
   firstInvoice: (orderId: string) => Promise<FirstInvoice | null>;
+  /**
+   * Issue #2787 (PR 3) — `invoices`' debit notes, which damages withheld on a
+   * return are documented by, and whether `invoices` is present to issue one.
+   */
+  debitNote: DebitNotePort;
+  debitNoteAvailable: () => boolean;
   /** Best-effort customer notifications on authorize/reject. */
   notifier?: ReturnNotifier;
   /**
@@ -316,18 +325,19 @@ export function returnsModule(
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
     awaitingFirstInvoice: options.awaitingFirstInvoice,
-    firstInvoiceIssued: options.firstInvoiceIssued,
+    vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
     isPersonalOrganization,
     resolveTimeZone,
     commandBus: options.commandBus,
+    debitNote: options.debitNote,
+    debitNoteAvailable: options.debitNoteAvailable,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
   const deliveryRefusedService = new ReturnDeliveryRefusedService({
     commandBus: options.commandBus,
     graphService,
-    withheldItemIds: (id) => settlementService.withheldItemIds(id),
   });
   const correctiveInvoiceService = new ReturnCorrectiveInvoiceService({
     emFactory,
@@ -336,6 +346,14 @@ export function returnsModule(
     resolveTimeZone,
     orderContext,
     firstInvoice: options.firstInvoice,
+  });
+  // Issue #2787 (PR 3) — the operator's retry of a debit note the settlement could not issue.
+  const debitNoteService = new ReturnDebitNoteService({
+    emFactory,
+    commandBus: options.commandBus,
+    debitNote: options.debitNote,
+    available: options.debitNoteAvailable,
+    resolveTimeZone,
   });
 
   // 180 §C1 (research R-21): the toggles, whether the confirmation is on (D-11), the
@@ -405,6 +423,7 @@ export function returnsModule(
     consentService,
     deliveryRefusedService,
     correctiveInvoiceService,
+    debitNoteService,
     deliveryMethodService,
     shipmentService,
     reasonService,

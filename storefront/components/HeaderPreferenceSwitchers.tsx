@@ -6,6 +6,7 @@ import { CurrencyPicker } from '../lib/dictionary/pickers/CurrencyPicker';
 import { useDictionary } from '../lib/dictionary/DictionaryProvider';
 import { useUrlLanguageState } from '../lib/i18n/localized-link';
 import { localizePath, stripLocalePrefix } from '../lib/i18n/locale-path';
+import type { PageLanguagePaths } from '../lib/i18n/page-languages';
 
 /**
  * Header language + currency switchers.
@@ -16,10 +17,12 @@ import { localizePath, stripLocalePrefix } from '../lib/i18n/locale-path';
  * The language is not (feature 167, `specs/167-storefront-locale-path/`): it is the
  * first segment of the URL, which beats any cookie (OR-4). So the language switcher
  * is a list of real links, one per channel language, to the current page in that
- * language (OR-6) — it works without JavaScript. A product page's English key differs
- * from its Polish one, so after hydration each option takes the page's own
- * `<link rel="alternate" hreflang>` when the head has one; without JavaScript the
- * generic link still arrives through the product page's 307 (FR-024). Following an
+ * language (OR-6) — it works without JavaScript. A product's English key differs from
+ * its Polish one, so each option leads to the page's own address in that language: the
+ * server renders it from `paths` (issue #2880), and after a client-side navigation, which
+ * does not render the header again, it comes from the page's `<link rel="alternate"
+ * hreflang>`. Only a page that names neither gets its own path with the prefix swapped.
+ * The query (filters, a page number, a variant) is kept on every option. Following an
  * option also writes the `lang` cookie (OR-11), which chooses where the next
  * unprefixed visit is sent; the click handler never cancels the navigation.
  */
@@ -39,7 +42,6 @@ function setPreferenceCookie(name: string, value: string): void {
   document.cookie = preferenceCookie(name, value);
 }
 
-/** The `hreflang` alternates the page published in its head, by language code. */
 /**
  * The path, query and fragment of an alternate's `href`. The head's alternates are
  * absolute on the configured site URL (`metadataBase`); the switcher keeps the visitor
@@ -54,6 +56,7 @@ export function alternatePath(href: string): string | null {
   }
 }
 
+/** The `hreflang` alternates the page published in its head, by language code. */
 function documentAlternates(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]')) {
@@ -65,7 +68,14 @@ function documentAlternates(): Record<string, string> {
   return out;
 }
 
-function LocaleLinks({ label, search }: { label: string; search: string }): ReactNode {
+const NO_PATHS: PageLanguagePaths = {};
+
+/** `path` with the page's query, unless it carries one of its own. */
+function withSearch(path: string, search: string): string {
+  return path.includes('?') ? path : `${path}${search}`;
+}
+
+function LocaleLinks({ label, search, paths }: { label: string; search: string; paths: PageLanguagePaths }): ReactNode {
   const state = useUrlLanguageState();
   const pathname = usePathname() ?? '/';
   const dictionary = useDictionary();
@@ -73,6 +83,11 @@ function LocaleLinks({ label, search }: { label: string; search: string }): Reac
   useEffect(() => {
     setAlternates(documentAlternates());
   }, [pathname, search]);
+  // The server's paths belong to the page they were rendered with. The header stays as it is when
+  // the visitor moves on, so on any other page they no longer apply.
+  const [rendered, setRendered] = useState({ paths, pathname });
+  if (rendered.paths !== paths) setRendered({ paths, pathname });
+  const serverPaths = rendered.pathname === pathname ? paths : NO_PATHS;
 
   if (state.languages.length < 2) return null;
   const logicalPath = stripLocalePrefix(pathname, state);
@@ -84,7 +99,9 @@ function LocaleLinks({ label, search }: { label: string; search: string }): Reac
       <ul>
         {state.languages.map((language) => {
           const code = language.languageCode;
-          const href = alternates[code.toLowerCase()] ?? localizePath(`${logicalPath}${search}`, state, code);
+          const served = serverPaths[code];
+          const own = alternates[code.toLowerCase()] ?? (served ? alternatePath(served) : null);
+          const href = own ? withSearch(own, search) : localizePath(`${logicalPath}${search}`, state, code);
           return (
             <li key={code}>
               <a
@@ -104,17 +121,24 @@ function LocaleLinks({ label, search }: { label: string; search: string }): Reac
   );
 }
 
-function LocaleLinksWithSearch({ label }: { label: string }): ReactNode {
+function LocaleLinksWithSearch({ label, paths }: { label: string; paths: PageLanguagePaths }): ReactNode {
   const params = useSearchParams();
   const query = params?.toString() ?? '';
-  return <LocaleLinks label={label} search={query ? `?${query}` : ''} />;
+  return <LocaleLinks label={label} search={query ? `?${query}` : ''} paths={paths} />;
 }
 
 /** The language switcher: one link per channel language; hidden for a single-language channel. */
-export function LocaleSwitcher({ label }: { label: string }): ReactNode {
+export function LocaleSwitcher({
+  label,
+  paths = NO_PATHS,
+}: {
+  label: string;
+  /** The page's own path per language, from the server (`pageLanguagePaths`); empty when it has none. */
+  paths?: PageLanguagePaths;
+}): ReactNode {
   return (
-    <Suspense fallback={<LocaleLinks label={label} search="" />}>
-      <LocaleLinksWithSearch label={label} />
+    <Suspense fallback={<LocaleLinks label={label} search="" paths={paths} />}>
+      <LocaleLinksWithSearch label={label} paths={paths} />
     </Suspense>
   );
 }

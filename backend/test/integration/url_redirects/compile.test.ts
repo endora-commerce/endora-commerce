@@ -11,7 +11,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * of the channel leaves the public map (US1 scenario 7).
  *
  * The category triggers (`category.updated.v1`, `category.url_keys.updated.v1`, created, deleted)
- * wait for the category address source, gated on spec 214 (tasks.md T041b).
+ * are catalog's `category` address source's `changeEvents` (T041b; spec 214 §7.1): each asks for a
+ * compile of every channel, as the other owners' events do, since none names a channel.
  */
 
 interface RecordedJob {
@@ -117,6 +118,10 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
     ['product.created.v1', { productId }],
     ['product.archived.v1', { productId }],
     [CMS_CONTENT_CHANGED_EVENT, { kind: 'page', id: randomUUID() }],
+    ['category.updated.v1', { categoryId: randomUUID() }],
+    ['category.url_keys.updated.v1', { categoryId: randomUUID() }],
+    ['category.created.v1', { categoryId: randomUUID() }],
+    ['category.deleted.v1', { categoryId: randomUUID() }],
     ['sales_channels.lifecycle_changed', { channelCode: `urk-${tag}`, invalidateAll: false }],
     ['sales_channels.identity_changed', { channelCode: `urk-${tag}` }],
   ])('asks for a compile of every channel after %s, once per channel however often it arrives', async (event, payload) => {
@@ -124,6 +129,44 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
       h.eventBus.emit(event as never, { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...payload } as never);
     }
     await vi.waitFor(() => expect(queued()).toEqual(dedupIds(allChannels)));
+  });
+
+  it('asks for the named channel only after a membership change no address source names, and queues no reconcile', async () => {
+    // The composition before T041c: no source lists `sales_channels.membership_changed`. The category
+    // source's list is read when the event arrives, so taking the event out of it for this case
+    // leaves only url_redirects' own membership subscription to answer.
+    const registry = h.container.resolve<{ registered(): ReadonlyArray<{ source: { changeEvents: readonly string[] } }> }>('urlAddressSourceRegistry');
+    const naming = registry.registered().filter(({ source }) => source.changeEvents.includes('sales_channels.membership_changed'));
+    const scheduler = h.container.resolve<{ changed(entityType: string, ids?: readonly string[]): Promise<void> }>('urlRedirectReconcileScheduler');
+    const originalChanged = scheduler.changed;
+    const reconcileAsks: string[] = [];
+    scheduler.changed = async (entityType: string) => {
+      reconcileAsks.push(entityType);
+    };
+    const saved = naming.map(({ source }) => [source, source.changeEvents] as const);
+    for (const [source, events] of saved) source.changeEvents = events.filter((event) => event !== 'sales_channels.membership_changed');
+    try {
+      expect(registry.registered().some(({ source }) => source.changeEvents.includes('sales_channels.membership_changed'))).toBe(false);
+      for (const entityType of ['product', 'category']) {
+        jobs.length = 0;
+        h.eventBus.emit('sales_channels.membership_changed' as never, {
+          eventId: randomUUID(),
+          occurredAt: new Date().toISOString(),
+          channelId: channelX,
+          entityType,
+          entityId: randomUUID(),
+          op: 'add',
+        } as never);
+        await vi.waitFor(() => expect(queued()).toEqual(dedupIds([channelX])));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(queued()).toEqual(dedupIds([channelX]));
+      }
+      expect(reconcileAsks).toEqual([]);
+    } finally {
+      for (const [source, events] of saved) source.changeEvents = events;
+      scheduler.changed = originalChanged;
+      jobs.length = 0;
+    }
   });
 
   it('asks for the named channel after a membership change and the changed settings channels', async () => {
@@ -136,6 +179,22 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
       op: 'remove',
     } as never);
     await vi.waitFor(() => expect(queued()).toEqual(dedupIds([channelX])));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(queued()).toEqual(dedupIds([channelX]));
+    // A category's membership too, although the category address source names the event (T041c):
+    // it changes what that one channel shows, so it compiles that channel and no other.
+    jobs.length = 0;
+    h.eventBus.emit('sales_channels.membership_changed' as never, {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      channelId: channelX,
+      entityType: 'category',
+      entityId: randomUUID(),
+      op: 'add',
+    } as never);
+    await vi.waitFor(() => expect(queued()).toEqual(dedupIds([channelX])));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(queued()).toEqual(dedupIds([channelX]));
     jobs.length = 0;
     h.eventBus.emit('settings.value_changed' as never, {
       eventId: randomUUID(),

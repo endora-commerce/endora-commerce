@@ -640,7 +640,7 @@ describe('members page — the storefront design system (issue #663)', () => {
     expect(selects).toHaveLength(2);
     for (const tag of selects) {
       expect(tag).toMatch(/class="[^"]*\bindustria-select\b/);
-      expect(tag).toMatch(/class="[^"]*\bh-11\b/);
+      expect(tag).toMatch(/class="[^"]*\bh-touch\b/);
       expect(tag).toMatch(/aria-label="Role of /);
     }
   });
@@ -657,7 +657,7 @@ describe('members page — the storefront design system (issue #663)', () => {
     const rowButtons = rows.match(/<button\b[^>]*>/g) ?? [];
     // Save × 2, Remove × 1 (never yourself), Revoke × 1.
     expect(rowButtons).toHaveLength(4);
-    for (const tag of rowButtons) expect(tag).toMatch(/class="btn btn--outline btn--sm min-h-11\b/);
+    for (const tag of rowButtons) expect(tag).toMatch(/class="btn btn--outline btn--sm min-h-touch\b/);
   });
 
   it('marks the destructive row actions apart from Save, not by colour alone', async () => {

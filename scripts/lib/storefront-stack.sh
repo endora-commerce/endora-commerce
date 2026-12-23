@@ -83,7 +83,8 @@ storefront_stack_require_free_ports() {
 
 storefront_stack_boot_backend() {
   storefront_stack_say 'booting the backend…'
-  setsid bash -c "cd '$REPO_ROOT/backend' && PORT=$BACKEND_PORT exec pnpm exec tsx src/index.ts" > "$WORK/backend.log" 2>&1 &
+  # The browser asks the backend for search suggestions itself, so its origin has to be allowed.
+  setsid bash -c "cd '$REPO_ROOT/backend' && PORT=$BACKEND_PORT CORS_ALLOWED_ORIGINS='$STOREFRONT_URL' exec pnpm exec tsx src/index.ts" > "$WORK/backend.log" 2>&1 &
   BACKEND_PID=$!
   local up=no
   for _ in $(seq 1 120); do
@@ -155,7 +156,7 @@ storefront_stack_boot() {
   # variable. The backend keeps `development`, because a production composition
   # refuses to default values these jobs have no business supplying.
   #
-  # `--max-old-space-size=1024`, on this invocation and on nothing else. It is
+  # `--max-old-space-size=2048`, on this invocation and on nothing else. It is
   # the second half of the repair `storefront/next.config.js`'
   # `webpackBuildWorker: true` is the first half of, and it only became
   # available with it: until the compile moved into a worker there was nothing
@@ -163,27 +164,34 @@ storefront_stack_boot() {
   # cap took the parent from 1959 MB to 1905 MB, which is noise, because that
   # process's footprint is webpack's native memory and not V8's old space.
   # Inside the build worker the same cap is real. Peak summed RSS of the whole
-  # process group, `webpackBuildWorker: true` throughout:
+  # process group, `webpackBuildWorker: true` throughout, on the tree of issue
+  # #2780 (4 CPUs, 16 GB):
   #
-  #   uncapped .................. 2153 MB    98 s
-  #   `--max-old-space-size=768`  1631 MB   100 s
-  #   ... 1024 .................. 1788 MB   102 s
-  #   ... 512 ................... FAILS
+  #   uncapped .................. 1881 MB    90 s
+  #   `--max-old-space-size=2048` 2103 MB    85 s
+  #   ... 1536 .................. 1859 MB    98 s
+  #   ... 1280 .................. FAILS
+  #   ... 1024 .................. FAILS
   #
-  # So the requirement sits between 512 and 768, and 1024 is chosen above it
-  # with the same margin `.gitlab-ci.yml`'s `quality` block chose 2560 over a
-  # 2048–2080 requirement.
+  # The failures are the type-checking and lint step after the compile, not the
+  # compile: `Linting and checking validity of types` runs out of old space at
+  # 1024 and 1280. So the requirement sits between 1280 and 1536, and 2048 is
+  # chosen above it with the margin the previous number had — 1024 over a
+  # 512–768 requirement, measured when the storefront was smaller — which is
+  # also the margin `.gitlab-ci.yml`'s `quality` block chose 2560 over a
+  # 2048–2080 requirement. The tree grows; re-measure when this fails again
+  # rather than raising it by a guess.
   #
-  # **What it buys beyond the 365 MB is the failure mode**, which is the reason
+  # **What it buys is the failure mode**, which is the reason
   # to keep it even on a machine where the memory is not tight. Uncapped, Node
   # sizes the old space from `os.totalmem()` — the *host's*, since a docker
   # executor's container does not change `/proc/meminfo` — so this build's
   # demand is a function of whichever machine runs it: 4192 MB of default heap
   # on a 64 GB developer box against roughly 2 GB on the 7.9 GB runner, where
   # the compile worker's measured 1922 MB is already at the ceiling. Pinning it
-  # makes the demand a constant. And the 512 run above did not print `Killed`:
-  # it printed `FATAL ERROR: Ineffective mark-compacts near heap limit -
-  # JavaScript heap out of memory`, which says which process ran out of what.
+  # makes the demand a constant. And the 1024 run above did not print `Killed`:
+  # it printed `FATAL ERROR: Reached heap limit Allocation failed - JavaScript
+  # heap out of memory`, which says which process ran out of what.
   # `Killed` and exit 137 — pipeline 13121, job 43732 — says neither.
   #
   # It is **here** and not in the job's `variables:` because a job-level
@@ -195,7 +203,7 @@ storefront_stack_boot() {
   storefront_stack_say 'building the storefront…'
   if ! (cd "$REPO_ROOT" && \
         NODE_ENV=production \
-        NODE_OPTIONS=--max-old-space-size=1024 \
+        NODE_OPTIONS=--max-old-space-size=2048 \
         NEXT_PUBLIC_API_BASE_URL="$PUBLIC_API_BASE_URL" \
         NEXT_PUBLIC_SITE_URL="$STOREFRONT_URL" \
         BACKEND_BASE_URL="$PUBLIC_API_BASE_URL" \
@@ -218,6 +226,17 @@ storefront_stack_boot() {
   # The standalone tree carries the server and its dependencies and neither the
   # static assets nor `public/`; the Dockerfile copies both into place and so
   # does this.
+  #
+  # `HOSTNAME=0.0.0.0`, the image's own value (`storefront/Dockerfile`'s `ENV`),
+  # and not `127.0.0.1` (issue #2780). Next's standalone router resolves a
+  # middleware rewrite against the address the server was started on, while the
+  # middleware builds its URLs on `localhost`. Started on `127.0.0.1`, the
+  # rewrite of every language-prefixed page names another origin, and the page
+  # answers `307` to itself on `localhost` — whichever of the two names the
+  # request used. Measured on `/pl` and `/pl/catalog`: 307 on `127.0.0.1`, 200
+  # on `localhost` and on `0.0.0.0`. The image's value is the one taken because
+  # these jobs measure what the image serves;
+  # `backend/test/unit/scripts/storefront-stack-boot.test.ts` holds the two equal.
   storefront_stack_say 'booting the storefront…'
   local standalone="$REPO_ROOT/storefront/.next/standalone/storefront"
   [ -f "$standalone/server.js" ] || storefront_stack_die2 "the build produced no standalone server at $standalone/server.js — which is what \"output: 'standalone'\" makes next build emit."
@@ -228,7 +247,7 @@ storefront_stack_boot() {
   setsid env \
     NODE_ENV=production \
     PORT="$STOREFRONT_PORT" \
-    HOSTNAME=127.0.0.1 \
+    HOSTNAME=0.0.0.0 \
     NEXT_PUBLIC_SITE_URL="$STOREFRONT_URL" \
     BACKEND_BASE_URL="$PUBLIC_API_BASE_URL" \
     node "$standalone/server.js" > "$WORK/storefront.log" 2>&1 &

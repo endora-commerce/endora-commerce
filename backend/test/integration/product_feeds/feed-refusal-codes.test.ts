@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PRODUCT_FEED_SETTING_CODES } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
@@ -48,6 +49,10 @@ const CURRENCY_NOT_OFFERED = {
 const SLUG_TAKEN = {
   en: (slug: string) => `Another feed already uses the slug "${slug}". Choose a different slug.`,
   pl: (slug: string) => `Inny feed używa już adresu (slug) „${slug}”. Wybierz inny adres.`,
+};
+const TAXONOMY_SCHEDULE_INVALID = {
+  en: 'The schedule must be a cron expression with five fields: minute, hour, day of month, month and day of week. For example, "0 4 * * 1" means every Monday at 04:00 UTC.',
+  pl: 'Harmonogram musi być wyrażeniem cron z pięcioma polami: minuta, godzina, dzień miesiąca, miesiąc i dzień tygodnia. Na przykład „0 4 * * 1” oznacza każdy poniedziałek o 04:00 UTC.',
 };
 
 describe('feed form refusals carry their own code and sentence (issue #631)', () => {
@@ -232,11 +237,62 @@ describe('feed form refusals carry their own code and sentence (issue #631)', ()
     if (language === 'pl') expect(error.message).not.toBe(SLUG_TAKEN.en(taken.slug));
   });
 
-  it('routes the three codes to product_feeds, the module that raises them', () => {
+  it.each(['en', 'pl'] as const)(
+    'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID when the setting is saved (%s)',
+    async (language) => {
+      await setAdminLanguage(language);
+      const save = (value: string) =>
+        h.app.inject({
+          method: 'PUT',
+          url: `/api/v1/admin/settings/${PRODUCT_FEED_SETTING_CODES.TAXONOMY_FETCH_CRON}/value`,
+          ...ADMIN,
+          payload: { scope: 'all', value },
+        });
+      const res = await save('every monday');
+      expect(res.statusCode, res.body).toBe(422);
+      const { error } = res.json() as ErrorBody;
+      expect(error.code).toBe('PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID');
+      expect(error.message).toBe(TAXONOMY_SCHEDULE_INVALID[language]);
+
+      const valid = await save('0 4 * * 1');
+      expect(valid.statusCode, valid.body).toBeLessThan(300);
+    },
+  );
+
+  it('lets a feed keep a schedule it already holds, and refuses it when saved anew', async () => {
+    await setAdminLanguage('en');
+    const neverComes = { cron: '0 0 30 2 *', timezone: 'Europe/Warsaw' };
+    const { id } = await createFeed();
+    const url = `/api/v1/admin/product-feeds/${id}`;
+    await refused({ method: 'PATCH', url, payload: { schedule: neverComes } }, 'VALIDATION_FAILED');
+
+    // As a feed saved before the rule existed holds it.
+    await h
+      .em()
+      .getConnection()
+      .execute('update "product_feeds" set "schedule_cron" = ?, "schedule_timezone" = ? where "id" = ?', [
+        neverComes.cron,
+        neverComes.timezone,
+        id,
+      ]);
+    const read = await h.app.inject({ method: 'GET', url, ...ADMIN });
+    expect(read.statusCode, read.body).toBe(200);
+    for (const payload of [{ name: 'Renamed' }, { name: 'Again', schedule: neverComes }]) {
+      const res = await h.app.inject({ method: 'PATCH', url, ...ADMIN, payload });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    await refused(
+      { method: 'PATCH', url, payload: { schedule: { ...neverComes, cron: '0 1 30 2 *' } } },
+      'VALIDATION_FAILED',
+    );
+  });
+
+  it('routes the four codes to product_feeds, the module that raises them', () => {
     for (const code of [
       'PRODUCT_FEED_LANGUAGE_INACTIVE',
       'PRODUCT_FEED_CURRENCY_NOT_OFFERED',
       'PRODUCT_FEED_SLUG_TAKEN',
+      'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID',
     ]) {
       expect(DECLARED_ERROR_TRANSLATION_TARGETS[code]?.moduleId, code).toBe('product_feeds');
     }

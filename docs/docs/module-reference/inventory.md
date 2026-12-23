@@ -41,6 +41,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `api_keys` | no | refuses-without `requireApiKey` — an ERP can no longer push stock: the stock synchronisation endpoints answer 503 until API keys are switched back on |
 | `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — the inventory admin lists and the set-stock assistant tool are not narrowed by role: every administrator sees and addresses every product, exactly as before the feature |
 | `prompt_actions` | no | contributes-to `promptActionToolRegistry` |
 

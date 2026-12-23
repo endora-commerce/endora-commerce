@@ -27,6 +27,27 @@ export interface ListingCondition {
   params: unknown[];
 }
 
+/**
+ * An availability condition in its two forms. As a {@link ListingCondition} it is a filter
+ * evaluated row by row, for a statement that stops at a limit. {@link joined} is the same rule for
+ * a statement that wants **every** matching row: the scope tables join the caller's `products`
+ * once, so the planner may hash them. Issue #2845 measured a whole channel (290 432 ids) at 965 ms
+ * joined and 1 731 ms filtered, and a 25-row listing page the other way round, ~1 ms against ~2 s.
+ */
+export interface AvailabilityCondition extends ListingCondition {
+  joined: (alias: string) => {
+    /** Goes right after `from products <alias>`. Keyed joins: no row is multiplied. */
+    joins: ListingFragment;
+    where: ListingFragment;
+  };
+}
+
+/** SQL with its alias already settled, and the values its `?` placeholders bind, in order. */
+export interface ListingFragment {
+  sql: string;
+  params: unknown[];
+}
+
 /** Where an availability question is asked, with the channel's languages already known. */
 export interface AvailabilitySqlScope {
   channelId: string;
@@ -71,7 +92,11 @@ export function audienceCaseSql(
 }
 
 /** A condition no row satisfies — an answer, not an error. */
-const NOTHING: ListingCondition = { sql: () => 'false', params: [] };
+const NOTHING: AvailabilityCondition = {
+  sql: () => 'false',
+  params: [],
+  joined: () => ({ joins: { sql: '', params: [] }, where: { sql: 'false', params: [] } }),
+};
 
 /**
  * FR-001 as one condition over the `products` alias: not deleted, not archived,
@@ -87,23 +112,24 @@ const NOTHING: ListingCondition = { sql: () => 'false', params: [] };
  *
  * The channel and channel × language rows are read by keyed left joins inside
  * one correlated `exists`, so the statement stays a filter over the caller's own
- * `from products` and adds no row multiplication.
+ * `from products` and adds no row multiplication. See {@link bothForms}
+ * for why that `exists` must not read `products` again.
  */
 export function availabilityCondition(
   scope: AvailabilitySqlScope,
   membership: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
-): ListingCondition {
+): AvailabilityCondition {
   if (!scope.channelLanguages.includes(scope.languageCode)) return NOTHING;
   const inChannel = membership.entityIdsInChannelSubquery(scope.channelId, 'product');
-  const effective = effectiveScopeClause(scope, { perLanguage: true });
-  return {
-    sql: (alias) =>
-      `(${alias}.deleted_at is null and ${alias}.archived_at is null ` +
-      `and ${alias}.id in (${inChannel.sql}) ` +
-      effective.sql(alias) +
-      `)`,
-    params: [...inChannel.params, ...effective.params],
-  };
+  return bothForms(
+    (alias) => ({
+      sql:
+        `${alias}.deleted_at is null and ${alias}.archived_at is null ` +
+        `and ${alias}.id in (${inChannel.sql})`,
+      params: inChannel.params,
+    }),
+    effectiveScope(scope, { perLanguage: true }),
+  );
 }
 
 /**
@@ -117,50 +143,98 @@ export function availabilityCondition(
  * Only for ids `productRuleGovernancePort.excludedOnlyByRule` has admitted: on its own it would
  * answer a non-member of any channel.
  */
-export function ruleExcludedAvailabilityCondition(scope: AvailabilitySqlScope): ListingCondition {
+export function ruleExcludedAvailabilityCondition(scope: AvailabilitySqlScope): AvailabilityCondition {
   if (!scope.channelLanguages.includes(scope.languageCode)) return NOTHING;
-  const effective = effectiveScopeClause(scope, { perLanguage: false });
+  return bothForms(
+    (alias) => ({ sql: `${alias}.deleted_at is null and ${alias}.archived_at is null`, params: [] }),
+    effectiveScope(scope, { perLanguage: false }),
+  );
+}
+
+type Fragment = (alias: string) => ListingFragment;
+
+/** Aliases the two forms use themselves: a caller's own would be shadowed and silently misread. */
+const RESERVED_ALIASES: ReadonlySet<string> = new Set(['c', 'cl', 'one']);
+
+function assertCallerAlias(alias: string): void {
+  if (RESERVED_ALIASES.has(alias.toLowerCase())) {
+    throw new Error(`availability condition: the alias "${alias}" is reserved; name the products row otherwise`);
+  }
+}
+
+/**
+ * One rule, two shapes: `own` reads the product row alone, `effective` needs the scope rows.
+ *
+ * **The filter must not read `products` again** (issue #2845). An `exists` over a second
+ * `products` is one the planner may turn into a join, and it cannot estimate these expressions: it
+ * expected 85 of 300 000 products to pass where 260 771 did, so it evaluated the whole catalogue
+ * before sorting out one page. The outer references inside the left joins keep the `exists` a
+ * filter evaluated per candidate row, so a listing walks `products_created_at_index` and stops
+ * once its page is full.
+ */
+function bothForms(own: Fragment, effective: { joins: Fragment; where: Fragment }): AvailabilityCondition {
+  const filter = (alias: string): ListingFragment => {
+    assertCallerAlias(alias);
+    const [ownPart, joins, where] = [own(alias), effective.joins(alias), effective.where(alias)];
+    return {
+      sql: `(${ownPart.sql} and exists (select 1 from (select 1) as one ${joins.sql} where ${where.sql}))`,
+      params: [...ownPart.params, ...joins.params, ...where.params],
+    };
+  };
   return {
-    sql: (alias) => `(${alias}.deleted_at is null and ${alias}.archived_at is null ` + effective.sql(alias) + `)`,
-    params: effective.params,
+    sql: (alias) => filter(alias).sql,
+    // The same values are bound whatever the alias.
+    params: filter('p').params,
+    joined: (alias) => {
+      assertCallerAlias(alias);
+      const [ownPart, where] = [own(alias), effective.where(alias)];
+      return {
+        joins: effective.joins(alias),
+        where: { sql: `(${ownPart.sql} and ${where.sql})`, params: [...ownPart.params, ...where.params] },
+      };
+    },
   };
 }
 
 /**
- * The effective status, window and audience at (C, L) as one correlated `exists`, prefixed with
- * `and `. `perLanguage: false` drops the channel × language row: the status is the channel's.
+ * The effective status, window and audience at (C, L): the keyed left joins to the channel and
+ * channel × language rows, and the predicate over them and the caller's product row.
+ * `perLanguage: false` drops the channel × language row: the status is the channel's.
  */
-function effectiveScopeClause(scope: AvailabilitySqlScope, options: { perLanguage: boolean }): ListingCondition {
+function effectiveScope(
+  scope: AvailabilitySqlScope,
+  options: { perLanguage: boolean },
+): { joins: Fragment; where: Fragment } {
   const now = scope.now.toISOString();
-  const audience = audienceCaseSql(
-    `(case when c.visibility is not null then c.visibility else ap.visibility end)`,
-    `(case when c.visibility is not null then c.allowed_organization_ids else ap.allowed_organization_ids end)`,
-    scope.audience,
-  );
-  const windowFrom = `(case when c.window_overridden then c.publish_from else ap.publish_from end)`;
-  const windowUntil = `(case when c.window_overridden then c.publish_until else ap.publish_until end)`;
-  const languageJoin = options.perLanguage
-    ? `left join product_channel_language_scopes cl ` +
-      `on cl.product_id = ap.id and cl.sales_channel_id = ? and cl.language_code = ? `
-    : '';
-  const status = options.perLanguage ? `coalesce(cl.status, c.status, ap.status)` : `coalesce(c.status, ap.status)`;
   return {
-    sql: (alias) =>
-      `and exists (select 1 from products ap ` +
-      `left join product_channel_scopes c ` +
-      `on c.product_id = ap.id and c.sales_channel_id = ? ` +
-      languageJoin +
-      `where ap.id = ${alias}.id ` +
-      `and ${status} = 'active' ` +
-      `and (${windowFrom} is null or ${windowFrom} <= ?::timestamptz) ` +
-      `and (${windowUntil} is null or ?::timestamptz <= ${windowUntil}) ` +
-      `and ${audience.sql})`,
-    params: [
-      scope.channelId,
-      ...(options.perLanguage ? [scope.channelId, scope.languageCode] : []),
-      now,
-      now,
-      ...audience.params,
-    ],
+    joins: (alias) => ({
+      sql:
+        `left join product_channel_scopes c on c.product_id = ${alias}.id and c.sales_channel_id = ?` +
+        (options.perLanguage
+          ? ` left join product_channel_language_scopes cl ` +
+            `on cl.product_id = ${alias}.id and cl.sales_channel_id = ? and cl.language_code = ?`
+          : ''),
+      params: [scope.channelId, ...(options.perLanguage ? [scope.channelId, scope.languageCode] : [])],
+    }),
+    where: (alias) => {
+      const audience = audienceCaseSql(
+        `(case when c.visibility is not null then c.visibility else ${alias}.visibility end)`,
+        `(case when c.visibility is not null then c.allowed_organization_ids else ${alias}.allowed_organization_ids end)`,
+        scope.audience,
+      );
+      const windowFrom = `(case when c.window_overridden then c.publish_from else ${alias}.publish_from end)`;
+      const windowUntil = `(case when c.window_overridden then c.publish_until else ${alias}.publish_until end)`;
+      const status = options.perLanguage
+        ? `coalesce(cl.status, c.status, ${alias}.status)`
+        : `coalesce(c.status, ${alias}.status)`;
+      return {
+        sql:
+          `${status} = 'active' ` +
+          `and (${windowFrom} is null or ${windowFrom} <= ?::timestamptz) ` +
+          `and (${windowUntil} is null or ?::timestamptz <= ${windowUntil}) ` +
+          `and ${audience.sql}`,
+        params: [now, now, ...audience.params],
+      };
+    },
   };
 }

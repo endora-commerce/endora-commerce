@@ -1,7 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  normaliseUrlKey,
   productPath,
+  productSlugSchema,
   resolveScopeLanguage,
   toScopeChannel,
   type CatalogProductUrlKeyReadPort,
@@ -165,7 +167,28 @@ export class UrlKeyResolutionService {
         }
       }
     }
-    if (!product) throw notFound();
+    if (!product) {
+      // Issue #2686 (parity with spec 214's category resolve, review N1) — a key that differs
+      // from one in letter case only. Keys are stored in their canonical spelling (NFC, lower
+      // case: `normaliseUrlKey`, `productSlugSchema`), so the folded key is the only one the
+      // variant can mean and no collision is possible. The variant is never served: it answers
+      // what the folded key answers, as a redirect — a key of L, current or former, permanently
+      // (308); a key of another channel language keeps its temporary 307. A folded key of no
+      // product, or of one this request may not see, is the same 404.
+      const folded = normaliseUrlKey(key);
+      if (folded !== key && productSlugSchema.safeParse(folded).success) {
+        const answer = await this.resolve(folded, ctx);
+        if (answer.kind === 'redirect') return answer;
+        return {
+          kind: 'redirect',
+          key: answer.key,
+          languageCode,
+          path: productPath({ key: answer.key, languageCode, channel: channelUrlFactsOf(ctx.resolvedChannel) }),
+          permanent: true,
+        };
+      }
+      throw notFound();
+    }
 
     // Availability before any answer naming the product: an unavailable target is
     // the absent key's 404, never a redirect that would disclose it (FR-071).

@@ -19,7 +19,7 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import { Category } from '../entities/category.entity.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import type { CategoryEvents } from '../services/category-admin.service.js';
-import { CategoryUrlKeyService, type CategoryUrlKeyEffects } from '../services/category-url-key.service.js';
+import { CategoryUrlKeyService, lockNotAvailable, type CategoryUrlKeyEffects } from '../services/category-url-key.service.js';
 import {
   requireLinkableAsset,
   requireLinkableContentAssets,
@@ -166,9 +166,37 @@ async function assertParentExists(em: EntityManager, parentId: string): Promise<
  */
 export const CATEGORY_TREE_LOCK_KEY = 'catalog.category-tree';
 
-/** Takes {@link CATEGORY_TREE_LOCK_KEY}; must run inside the write's transaction. */
-export async function lockCategoryTree(em: EntityManager): Promise<void> {
-  await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [CATEGORY_TREE_LOCK_KEY]);
+/** How long a move or a categories file waits for the tree: as long as a whole file may take (feature 214, SC-006). */
+const TREE_LOCK_TIMEOUT = '30s';
+
+/** `409 CATEGORY_TREE_BUSY`: a move waited past its time for a categories file, or another move, to finish. */
+function categoryTreeBusy(): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.CATEGORY_TREE_BUSY,
+    'A categories file is being imported, or another category is being moved. Nothing was changed; try again in a moment.',
+  );
+}
+
+/**
+ * Takes {@link CATEGORY_TREE_LOCK_KEY}; must run inside the write's transaction. A wait longer than
+ * `timeout` throws `refusal()` (issue #2811) — before it had a bound, a move hung for as long as a
+ * categories file ran. The transaction's own `lock_timeout` is put back afterwards, so its later row
+ * locks wait as they did.
+ */
+export async function lockCategoryTree(
+  em: EntityManager,
+  refusal: () => HttpError = categoryTreeBusy,
+  timeout: string = TREE_LOCK_TIMEOUT,
+): Promise<void> {
+  const [before] = await em.execute<Array<{ value: string }>>(`select current_setting('lock_timeout') as "value"`);
+  await em.execute(`select set_config('lock_timeout', ?, true)`, [timeout]);
+  try {
+    await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [CATEGORY_TREE_LOCK_KEY]);
+  } catch (err) {
+    throw lockNotAvailable(err) ? refusal() : err;
+  }
+  await em.execute(`select set_config('lock_timeout', ?, true)`, [before?.value ?? '0']);
 }
 
 /**

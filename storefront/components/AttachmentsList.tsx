@@ -71,7 +71,7 @@ export function AttachmentsList(props: {
             {group.items.map((att) => (
               <li key={att.id} className="py-1">
                 <a
-                  className="text-[13px] text-accent hover:text-accent-hover"
+                  className="text-[13px] text-accent-text hover:text-accent-text-hover"
                   href={toAbsoluteAssetUrl(att.asset.url)}
                   rel="noopener"
                   target="_blank"

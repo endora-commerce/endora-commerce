@@ -197,7 +197,12 @@ export function registerModule(ctx: ModuleContext): void {
    * payload (`pendingMembers`, T089a). Subscribed as each source registers, once per event name;
    * `ctx.subscribe` gates the handler on this module's presence, and the sources are listed when
    * the event arrives, so an absent owner's type is not reconciled.
+   *
+   * An event this module already compiles for with its own channel scope ({@link COMPILED_PER_CHANNEL},
+   * subscribed below) asks here for the reconcile only: `sales_channels.membership_changed` names
+   * its one channel, and the category source names it too (T041c).
    */
+  const COMPILED_PER_CHANNEL: ReadonlySet<string> = new Set(['sales_channels.membership_changed']);
   const subscribedEvents = new Set<string>();
   const subscribeToSource = (entry: AddressSourceEntry): void => {
     for (const event of entry.source.changeEvents) {
@@ -211,7 +216,7 @@ export function registerModule(ctx: ModuleContext): void {
         for (const { source } of tracking) {
           await cradle.urlRedirectReconcileScheduler.changed(source.entityType, pendingMembers(source, event, payload));
         }
-        await schedule(null);
+        if (!COMPILED_PER_CHANNEL.has(event)) await schedule(null);
       });
     }
   };
@@ -540,7 +545,7 @@ export function registerModule(ctx: ModuleContext): void {
         exportRows: (filter, cursor, limit) => urlRedirectImportService.exportRows(filter, cursor, limit),
         rulesAtSources: (salesChannelId, items, exceptTarget) =>
           readRulesAtSources(
-            { emFactory, caseSensitivity: (channelIds) => urlRedirectRuleValidator.caseSensitivity(channelIds) },
+            { emFactory, caseSensitivity: (channelIds) => urlRedirectRuleValidator.caseSensitivity(channelIds), channels },
             salesChannelId,
             items,
             exceptTarget,

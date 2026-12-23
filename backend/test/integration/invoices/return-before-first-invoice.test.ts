@@ -9,7 +9,7 @@ import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
-import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from '../returns/helpers.js';
 
 let CH: string;
 
@@ -169,10 +169,15 @@ describe('invoices — a return settled before the first VAT invoice is correcte
       cookies: ADMIN_COOKIE,
       payload: {
         resolutionType: 'refund',
-        lines: detail.items.map((it) => {
-          const def = defaults.get(it.id) ?? it.defaultRefundAmount;
-          return { returnCaseItemId: it.id, approvedRefundAmount: options.approve ? options.approve(def) : def };
-        }),
+        // Issue #2787 (PR 3) — a reduced return line says what it withheld.
+        lines: await withDeductionReasons(
+          h,
+          detail.id,
+          detail.items.map((it) => {
+            const def = defaults.get(it.id) ?? it.defaultRefundAmount;
+            return { returnCaseItemId: it.id, approvedRefundAmount: options.approve ? options.approve(def) : def };
+          }),
+        ),
         refundPaymentMethodId: randomUUID(),
         ...(options.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: options.createCorrectiveInvoice }),
       },
@@ -351,6 +356,22 @@ describe('invoices — a return settled before the first VAT invoice is correcte
     await expectMoneyIdentity(orderId);
   });
 
+  // Issue #2820 — the correction the pre-invoice planner builds over an
+  // absorbed complaint states both, once, as its reason, and a mixed cause.
+  it('states the absorbed complaint and the return as the reason of that correction, with a mixed cause', async () => {
+    const { orderId, gadget } = await seedOrder();
+    const complaint = await settleCase(orderId, 'complaint', [{ orderItemId: gadget, quantity: 1 }], { approve: () => 4.6 });
+    const ret = await settleCase(orderId, 'return', [{ orderItemId: gadget, quantity: 1 }], { over: complaint.caseId });
+    const agreed = await settledOn(complaint.caseId);
+    const returned = await settledOn(ret.caseId);
+
+    await issue(orderId);
+    const { corrections } = await documentsOf(orderId);
+    expect(corrections.map((c) => [c.correctionReason, c.correctionCause])).toEqual([
+      [`Zwrot towaru po reklamacji (reklamacja ${complaint.rmaNumber} uzgodniona ${agreed}; zwrot ${ret.rmaNumber} z dnia ${returned})`, 'mixed'],
+    ]);
+  });
+
   it('a complaint, then the line returned in full with a fee withheld: the correction leaves the fee and names it', async () => {
     const { orderId, gadget } = await seedOrder();
     const complaint = await settleCase(orderId, 'complaint', [{ orderItemId: gadget, quantity: 1 }], { approve: () => 4.6 });
@@ -360,7 +381,7 @@ describe('invoices — a return settled before the first VAT invoice is correcte
     await issue(orderId);
     const { corrections, lines } = await documentsOf(orderId);
     expect(corrections.map((c) => c.total)).toEqual(['19.60']);
-    expect(lines[0]!.name).toContain('; potrącono 5,00 PLN brutto: opłata związana ze zwrotem towaru): Gadget');
+    expect(lines[0]!.name).toContain('; potrącono 5,00 PLN brutto: Opened packaging): Gadget');
     expect(lines[0]!.name).not.toContain('Obniżka ceny');
     await expectMoneyIdentity(orderId);
   });
