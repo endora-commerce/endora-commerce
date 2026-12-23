@@ -1,5 +1,6 @@
 import {
   QUOTE_REQUEST_HOOKABLE_ACTIONS,
+  QUOTE_REQUEST_VISIBILITY_SETTING_CODE,
   defineModuleManifest,
   defineModuleSettingsManifest,
   toHookableActionDeclaration,
@@ -21,6 +22,7 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
  *   - quote_requests.consolidate_lines_on_conversion (boolean, default false, per sales channel)
  *   - quote_requests.line_attribute_columns (string_list of catalog.attribute keys, default [], all channels)
  *   - quote_requests.kind_attribute (string, one single-select catalog.attribute key, default '', all channels)
+ *   - quote_requests.visibility (string enum everyone | own, default everyone, all channels)
  */
 
 export const QUOTE_REQUESTS_SETTING_CODES = {
@@ -33,6 +35,7 @@ export const QUOTE_REQUESTS_SETTING_CODES = {
   CONSOLIDATE_LINES_ON_CONVERSION: 'quote_requests.consolidate_lines_on_conversion',
   LINE_ATTRIBUTE_COLUMNS: 'quote_requests.line_attribute_columns',
   KIND_ATTRIBUTE: 'quote_requests.kind_attribute',
+  VISIBILITY: QUOTE_REQUEST_VISIBILITY_SETTING_CODE,
 } as const;
 
 export const DEFAULT_QUOTE_REQUESTS_EXPIRY_DAYS = 0;
@@ -55,6 +58,17 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'quote_requests',
       valueType: 'boolean',
       defaultValue: true,
+    },
+    {
+      // `specs/222-quote-request-visibility/` — read by `services/quote-visibility.ts`, platform-wide.
+      code: QUOTE_REQUESTS_SETTING_CODES.VISIBILITY,
+      name: 'Who sees a quote request',
+      description:
+        'Which quote requests an administrator sees: "everyone" — every administrator who handles quote requests sees all of them; "own" — only those they created, those assigned to them and those of the organizations they are assigned to. Holders of "See every quote request" see all of them either way. A sales representative never sees more than the organizations they reach.',
+      groupCode: 'quote_requests',
+      valueType: 'string',
+      enumOptions: ['everyone', 'own'],
+      defaultValue: 'everyone',
     },
     {
       code: QUOTE_REQUESTS_SETTING_CODES.EXPIRY_DAYS,
@@ -685,6 +699,13 @@ export const manifest = defineModuleManifest({
       // `customers:read`, and the product pickers on the create and detail
       // screens through `catalog:read`.
       requires: ['price_lists:read', 'customers:read', 'catalog:read'],
+    },
+    {
+      // `specs/222-quote-request-visibility/` — lifts the module setting `quote_requests.visibility`,
+      // never the Organization reach. No route asks for it: `services/quote-visibility.ts` reads it.
+      code: 'rfqs:see_all',
+      label: 'See every quote request regardless of the visibility setting',
+      requires: ['rfqs:handle'],
     },
   ],
   /**

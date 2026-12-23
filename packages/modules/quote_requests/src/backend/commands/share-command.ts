@@ -14,6 +14,7 @@ import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
+import type { QuoteVisibility } from '../services/quote-visibility.js';
 import { loadArrangedQuoteLines } from '../services/line-order.js';
 import {
   applyShare,
@@ -51,6 +52,8 @@ import { payerFreezeRefusal } from '../services/party-rules.js';
 
 export interface ShareCommandDeps extends ApplyShareDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
+  readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   /** `specs/199-quote-request-parties/` — the branch's root and payer candidates now. */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;
   /** Whether the ambient scope reaches every organisation. Injectable for the unit test only. */
@@ -92,7 +95,7 @@ export function makeShareQuoteRequestCommand(
         quote.organizationId,
         deps.isPlatformAdmin ?? isPlatformWideScope,
       );
-      if (!reach) throw notFound();
+      if (!reach || !(await deps.quoteVisibility.sees(quote))) throw notFound();
       if (quote.sharedWithCustomer) {
         throw new HttpError(409, ERROR_CODES.RFQ_ALREADY_SHARED, 'Quote Request is already shared with its customer.');
       }

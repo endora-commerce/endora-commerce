@@ -105,6 +105,11 @@ export interface QuoteRequestBuyerCreateInput {
    * carries it (data-model I-1).
    */
   readonly currency: string;
+  /**
+   * `specs/222-quote-request-visibility/` FR-013 — the administrator raising it the customer's way
+   * (an order cloned to a quote, a quick order), whom the visibility rule would otherwise hide it from.
+   */
+  readonly createdByAdminUserId?: string | null;
   readonly headerNote: string | null;
   /** In the request's order: `position` is the index. */
   readonly lines: readonly QuoteRequestBuyerLine[];
@@ -284,6 +289,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
         payerOrganizationId: payer.payerOrganizationId,
         status: 'Pending' satisfies QuoteRequestStatus,
         headerNote: input.headerNote,
+        createdByAdminUserId: input.createdByAdminUserId ?? null,
         submittedAt: new Date(),
         currentRevisionNumber: 1,
         lastCustomerSeenRevisionNumber: 1,

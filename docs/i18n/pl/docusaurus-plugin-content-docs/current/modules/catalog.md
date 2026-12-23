@@ -99,7 +99,8 @@ wybraną wartością atrybutu.
   zmieniają miejsc, gdy zmienia się wybór.
 - Atrybut jest pomijany, gdy żadna z jego opcji nie ma produktu i żadna nie jest wybrana. Atrybut
   liczbowy, cenowy lub datowy (`range`) jest pomijany, gdy żaden liczony produkt nie ma jego
-  wartości.
+  wartości. Wartość opróżniona dla kanału lub języka to brak wartości, tak w opcjach, jak i w
+  zakresach.
 - Zakres cen (`minPrice`, `maxPrice`) nie zawęża liczników.
 - `filter[attr.<key>]` wskazujący atrybut, który nie jest filtrowalny, jest odrzucany z
   `400 FILTER_NOT_ALLOWED`, tak samo jak na liście.
@@ -108,10 +109,10 @@ wybraną wartością atrybutu.
 
 **Dla programistów.** Obie trasy odczytują parametry funkcją `parseListingFilterQuery`
 (`src/backend/listing-filter-query.ts` w tym module). Liczeniem zajmuje się
-`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` i czysta funkcja `countFacets`
-(`src/backend/services/facet-counts.ts`): kategoria i zapytanie tekstowe
-zawężają jeden odczyt produktów w PostgreSQL, a wybrane filtry są stosowane w pamięci, więc liczba
-zapytań SQL nie rośnie z liczbą wybranych filtrów. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. Liczy PostgreSQL, jednym zapytaniem
+(`src/backend/services/facet-counts.sql.ts`) niezależnie od wybranych filtrów, i zwraca każdą różną
+wartość z jej licznikiem, więc zużycie pamięci zależy od liczby opcji, a nie produktów. Funkcja
+`facetResults` (`src/backend/services/facet-counts.ts`) zamienia to na opcje i zakresy. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
 o ile nie ustawiono `CATALOG_SEARCH_BACKEND=postgres` — trasa prosi moduł `search` o identyfikatory
 pasujących produktów w kategorii (`matchingProductIds({ q, categorySlug })`, najwyżej
 `SEARCH_MATCHING_IDS_MAX`) i liczy je w PostgreSQL. Filtry atrybutów nigdy nie trafiają do indeksu,

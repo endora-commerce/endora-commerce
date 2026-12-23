@@ -222,8 +222,10 @@ A's reviews appear; with the module off the HTML contains none of it.
 **Acceptance Scenarios**:
 
 1. **Given** a product with approved reviews visible on the request's channel, **When** the product
-   page is requested without JavaScript, **Then** the HTML contains the summary, the first page of
-   reviews in newest-first order, and links to further pages.
+   page is requested, **Then** the response contains the summary, the first page of reviews in
+   newest-first order, and links to further pages, streamed after the rest of the page, which never
+   waits for them (*coordinator ruling of 2026-12-23*: a browser without JavaScript does not display
+   them).
 2. **Given** the same page, **When** its structured data is read, **Then** the `Product` object has
    an `aggregateRating` whose value and count equal the summary shown and a `review` array of the
    reviews rendered on that page that have a display name (an *Anonymous customer* review is counted
@@ -628,9 +630,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   The storefront shows the form as unavailable with a short reason, and no purchase marker is given or
   offered in that state. Staff act on reviews only through moderation, under their own name.
 - **FR-011**: A review MUST hold a rating (integer 1–5, required), a title (optional, ≤ 120
-  characters), a text (optional, ≤ 5 000 characters), a display name (1–60 characters, defaulted
-  from the account; none when the account has no name, shown as *Anonymous customer* in the reader's
-  language — PR B3a), the request's sales channel and content language, the product, and timestamps.
+  characters), a text (optional, ≤ 5 000 characters), a display name (0–60 characters, defaulted
+  from the account; none when the account has no name or the author empties the field, shown as
+  *Anonymous customer* in the reader's language — PR B3a), the request's sales channel and content language, the product, and timestamps.
   Title and text are plain text; markup is stored as typed and rendered escaped. The form shows,
   next to the display-name field, *Shown publicly as "…"* with the current value.
 - **FR-012**: A review MUST be marked *verified purchase* when the author can read an order (the
@@ -751,7 +753,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   marker and reply.
 - **FR-035**: The product page MUST server-render the summary and the first page of reviews (newest
   first) and link further pages with a URL that the server renders as well; the canonical URL of
-  every reviews page stays the product URL.
+  every reviews page stays the product URL. The reviews are part of the page's response but MUST NOT
+  delay it: they are streamed after the rest, so a browser without JavaScript does not display them,
+  and a slow or failed read costs only their own section (*coordinator ruling of 2026-12-23*).
 - **FR-036**: The reviews section MUST show the channel's verification statement (FR-090) in the
   page language, beside the reviews, also when the product has no reviews yet.
 - **FR-037**: Listing tiles (category, search, catalogue listings rendered by the reference

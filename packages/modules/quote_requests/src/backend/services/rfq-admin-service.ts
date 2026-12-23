@@ -65,6 +65,7 @@ import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
 import type { RfqNotificationService } from './rfq-notification-service.js';
 import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
+import { quoteVisibilitySql, quoteVisibilityWhere, type QuoteVisibility } from './quote-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
 import type { QuoteLineVisibility } from './admin-product-visibility.js';
@@ -204,6 +205,8 @@ export interface RfqAdminServiceDeps {
   /** As `RfqServiceDeps.notificationKick`: after a commit that recorded deliveries. */
   notificationKick?: NotificationKick;
   salesRepAssignment: SalesRepAssignmentPort;
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
+  quoteVisibility: Pick<QuoteVisibility, 'current' | 'sees'>;
   /**
    * Issue #1824 — the bus the operator's writes run on, as Commands
    * (`commands/quote-request-admin-commands.ts`, Principle XIII), and the
@@ -346,7 +349,8 @@ export class RfqAdminService {
    *
    * Visibility is the tenant filter's: a sales representative's scope is the
    * `canSeeOrganization` rule, every other role's is every organization
-   * (issue #957). Nothing here widens it — each condition only narrows.
+   * (issue #957). `quote_requests.visibility` narrows it further, for the page
+   * and its total alike. Nothing here widens it — each condition only narrows.
    */
   async listAll(ctx: AdminContext, filter: AdminListFilter = {}): Promise<AdminListPage> {
     const page = filter.page ?? 1;
@@ -354,6 +358,8 @@ export class RfqAdminService {
     const em = this.deps.emFactory();
     const where: Record<string, unknown> = {};
     const and: unknown[] = [];
+    const visible = quoteVisibilityWhere(await this.deps.quoteVisibility.current());
+    if (visible !== null) and.push(visible);
     if (filter.organizationId) where['organizationId'] = filter.organizationId;
     if (filter.status) {
       where['status'] = Array.isArray(filter.status) ? { $in: filter.status } : filter.status;
@@ -372,9 +378,11 @@ export class RfqAdminService {
     }
 
     if (filter.scope === 'mine') {
-      const assigned = await this.deps.salesRepAssignment.listAssignedOrganizationIds(ctx.adminUserId);
-      if (assigned.length === 0) return { rows: [], total: 0 };
-      and.push({ organizationId: { $in: assigned } });
+      // The Organizations the administrator looks after, and the quotes they raised or are assigned
+      // to for any other one. It is the rule of `quote_requests.visibility = own`, asked here
+      // whatever the setting, so the default list never leaves out a quote of the administrator's.
+      const organizationIds = await this.deps.salesRepAssignment.listAssignedOrganizationIds(ctx.adminUserId);
+      and.push(quoteVisibilityWhere({ adminUserId: ctx.adminUserId, organizationIds }));
     } else if (filter.scope === 'unassigned') {
       // The flat rule `isUnassigned` answered per row: no assignment row.
       const governed = await this.deps.salesRepAssignment.listOrganizationIdsWithAssignments();
@@ -488,7 +496,7 @@ export class RfqAdminService {
    * (`orgConstraintFor()`), the reach `adminTenantScopePort` derives for this
    * admin. For a sales representative that is the `canSeeOrganization` rule
    * (issue #305); every other role — `platform_admin` or a custom one —
-   * reaches every organization (issue #957).
+   * reaches every organization (issue #957). Then `quote_requests.visibility`.
    *
    * Matching, ranking and the `limit + 1` page follow the other providers:
    * literal `likeEscaped` patterns, exact → prefix → rest on the number, then
@@ -527,6 +535,8 @@ export class RfqAdminService {
     // representative's is every organization nobody else governs.
     const tenantReach = constraint.kind === 'all' ? null : orgScopeSql('organization_id', constraint);
 
+    const visible = quoteVisibilitySql(await this.deps.quoteVisibility.current());
+
     const em = this.deps.emFactory();
     const exact: string[] = [];
     const bindings: unknown[] = [];
@@ -547,6 +557,7 @@ export class RfqAdminService {
     // The reach first, then the OR of the matches — in the statement.
     const where = [
       ...(tenantReach !== null ? [{ sql: `(${tenantReach.sql})`, params: tenantReach.params }] : []),
+      ...(visible !== null ? [visible] : []),
       { sql: `(${matches.map((m) => m.sql).join(' or ')})`, params: matches.flatMap((m) => m.params) },
     ];
     const ids = (
@@ -566,12 +577,13 @@ export class RfqAdminService {
     const orgName = new Map(orgs.map((o) => [o.id, o.name]));
     return {
       hasMore: ids.length > query.limit,
-      rows: ranked.map((r) => ({
-        id: r.id,
-        businessId: r.businessId,
-        organizationName: orgName.get(r.organizationId) ?? null,
-        submittedAt: (r.submittedAt ?? r.createdAt).toISOString(),
-        status: r.status,
+      rows: ranked.map((quote) => ({
+        id: quote.id,
+        businessId: quote.businessId,
+        organizationName: orgName.get(quote.organizationId) ?? null,
+        submittedAt: (quote.submittedAt ?? quote.createdAt).toISOString(),
+        status: quote.status,
+        sharedWithCustomer: quote.sharedWithCustomer,
       })),
     };
   }
@@ -985,6 +997,7 @@ export class RfqAdminService {
           { quoteRequestId: rfqId, expectedVersion, roleLabel: ctx.roleLabel },
           {
             salesRepScope: this.deps.salesRepAssignment,
+            quoteVisibility: this.deps.quoteVisibility,
             eventService: this.deps.eventService,
             notificationService: this.deps.notificationService,
             revisionService: this.deps.revisionService,
@@ -1156,8 +1169,8 @@ export class RfqAdminService {
     rfqId: string,
   ): Promise<QuoteRequest> {
     // Threat model C1 (Constitution XI) — a request outside the caller's
-    // organizations answers exactly as an unknown id does, so its existence
-    // does not leak.
+    // organizations, or one the visibility setting hides, answers exactly as an
+    // unknown id does, so its existence does not leak.
     const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
     if (!isUuidShape(rfqId)) throw notFound();
     const rfq = await em.findOne(QuoteRequest, { id: rfqId });
@@ -1165,6 +1178,7 @@ export class RfqAdminService {
     if (!(await adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, rfq.organizationId))) {
       throw notFound();
     }
+    if (!(await this.deps.quoteVisibility.sees(rfq))) throw notFound();
     return rfq;
   }
 }
