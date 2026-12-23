@@ -22,6 +22,7 @@ import {
 } from '../fields/shared-fields.js';
 import { useBlockData } from '../hooks/use-block-data.js';
 import { categorySelectionDataRequest, type CatalogCategoryItem } from '../utils/block-data.js';
+import { categoryItemPath } from '../utils/catalog-fetch.js';
 import { estimateCategoryGridSkeletonCount } from '../utils/catalog-skeleton-estimate.js';
 import { CategoryGridSkeleton } from './catalog/CatalogSkeletons.js';
 import { resolveCategorySelectionFields } from '../fields/catalog-resolve-fields.js';
@@ -100,7 +101,7 @@ function CategoryGridBody({
         >
           {items.map((cat) => (
             <li key={cat.slug}>
-              <a href={localizePath(`/c/${cat.slug}`)} className="cmsc-pb-category-grid__card">
+              <a href={localizePath(categoryItemPath(cat))} className="cmsc-pb-category-grid__card">
                 {showImage ? <span className="cmsc-pb-category-grid__image" aria-hidden /> : null}
                 <span className="cmsc-pb-category-grid__name">{cat.name}</span>
                 {showCounts ? <span className="cmsc-pb-category-grid__count">{cat.productCount}</span> : null}

@@ -33,7 +33,7 @@ code they hold.
 | Entity | Export | Import | Export code | Import code | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `products` | ✓ | ✓ | `catalog:read` | `catalog:write` | Global, Channel and Channel × language columns; the import needs a profile and applies one product at a time; product `type` is immutable post-create |
-| `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Parents resolved by `parent_slug`; rows must list parents before children |
+| `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Rows matched by `id`, else by `slug`; URL keys per sales channel and language; parents resolved by `parent_slug`; rows must list parents before children |
 | `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operators only edit `on_hand`; reservations are read-only |
 | `customers` | ✓ | — | `customers:read` | — | Import is intentionally unsupported — bulk account provisioning needs a password story that doesn't fit a CSV upload |
 | `orders` | ✓ | — | `orders:read` | — | Orders are produced by the checkout flow; importing historical orders would bypass stock, payment, and credit-limit lifecycles |
@@ -60,6 +60,72 @@ English label for the predefined *Administrator* and *Member* roles, a custom ro
 The import runs inside one transaction. If any single row fails validation, the entire batch
 rolls back and the response lists the errors by row number, the header line being row 1, which
 matches what spreadsheet apps display. This makes re-uploads after a fix deterministic.
+
+After an import the screen says which of these happened: the file was imported, it was imported
+with warnings, it was imported but some cells were refused, it had no data rows, or it was rolled
+back. Below that it lists the refused rows, the refused cells (`fieldErrors`) and the warnings, each
+with the same row number. A refused cell, such as a category URL key another category holds, leaves
+the rest of its row imported. A warning, such as a URL key that is also the old address of a URL
+redirect, refuses nothing.
+
+## The categories file
+
+| Column | Export | Import | Meaning |
+| --- | --- | --- | --- |
+| `id` | always, first | optional | With an `id` the row is matched by it, and the id must name a live category (an unknown id is a row error). Without one the row is matched by `slug`. |
+| `slug` | yes | required, or `urlKey` | The category's **Global URL key**. On a row with an `id`, a different value renames the Global key. It is compared after normalisation (Unicode NFC, lower case), so `Buty` names the category `buty`. |
+| `urlKey` | — | alias of `slug` | A file with both `slug` and `urlKey` is refused as a whole. |
+| `parent_slug` | yes | required | The parent's Global key; empty means a root category. |
+| `sort_order`, `name_en`, `is_active` | yes | as before | — |
+| `urlKey@<channel code>` | one per sales channel | optional | The **Channel** key, for example `urlKey@pl_retail`. |
+| `urlKey@<channel code>/<language>` | one per language the channel offers | optional | The **Channel × language** key, for example `urlKey@pl_retail/en-US`. |
+
+The export lists the key columns by channel code, each channel's column followed by its languages.
+A cell holds the category's own key at that scope and is empty where the category inherits, so
+importing an exported file unchanged writes no key and changes nothing. Channel codes and languages
+in the header are compared ignoring case.
+
+| Key cell | Effect |
+| --- | --- |
+| a key | Sets the key, normalised to lower case: lower-case words joined by hyphens, at most 160 characters. |
+| `INHERIT` (exactly, whole cell) | Removes the own key; the scope uses the key of the level above again. |
+| empty | No change. |
+| `NULL` | A row error: a key is never empty. |
+
+| What | Result |
+| --- | --- |
+| An unknown channel code, a language the channel does not offer, one scope named twice, `slug` and `urlKey` together | The whole file is refused (`400 VALIDATION_FAILED`); nothing is imported. |
+| An unknown `id` or `parent_slug`; `NULL` or an invalid key in a key cell; a `slug` that is not a valid key; a new category whose Global key another category already holds (`CATEGORY_SLUG_TAKEN`) | A row error: the file applies nothing. |
+| A Channel or Channel × language key another category holds (`CATEGORY_URL_KEY_TAKEN`); a rename to a Global key another category holds (`CATEGORY_SLUG_TAKEN`); each new key beyond the file's 1 000th (`limit_reached`) | A refused cell in `fieldErrors`: that key is not written, and the rest of the row and of the file is imported. |
+
+New categories are created before the file's renames and key changes are applied, so a new category
+cannot take a Global key that a rename in the same file gives up. Import such a change as two files.
+
+**A large file holds the category keys while it imports.** A file that writes more than 64 keys
+reserves every category URL key for the whole of its import, instead of one key at a time. Meanwhile
+every write that changes a category key waits for it for up to 30 seconds: a save of the category
+editor that changes the URL key or a per-channel key, creating or deleting a category, an
+integration's new key and a smaller categories file. A save that changes no key, such as a new name,
+does not wait. One still waiting after 30 seconds is refused with
+`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` and writes nothing; the admin says that a categories file
+is being imported, and the save can be repeated once it has finished. A smaller file still waiting
+after 30 seconds is refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS`: nothing is imported
+and there is no report.
+
+A large file waits as well, for up to 30 seconds, for another large file or for key changes being
+saved. A large file that cannot start in that time is refused as a whole with
+`409 CATEGORIES_IMPORT_IN_PROGRESS`: nothing is imported and there is no report, as for any other
+refusal of the whole file. Import it again in a moment, and import large categories files one at a
+time.
+
+A file that changes the keys of a category while another save of that category or of the same key is
+in progress waits for it for up to 5 seconds. A file still waiting is refused as a whole with
+`409 CATEGORY_URL_KEY_WRITE_CONTENDED`: nothing is imported and there is no report. Import it again
+in a moment.
+
+The import is one audited change (`catalog.categories.import`); its record counts the keys written
+and the keys refused. Every category whose keys changed is announced once, so the storefront, the
+menus and the sitemaps pick up its new addresses.
 
 ## The URL redirects import
 

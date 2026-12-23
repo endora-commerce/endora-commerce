@@ -20,6 +20,12 @@ import type { AdminProductVisibilityScope } from './product-visibility.js';
 import { ORDER_MINIMUM_MAX } from './order-minimums.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import { productPagePathsSchema } from './product-url-keys.js';
+import {
+  categoryChannelUrlKeysSchema,
+  categoryConfirmRedirectShadowsSchema,
+  type CategoryUrlKeyWrite,
+  type CategoryUrlKeyWriteOutcome,
+} from './category-url-keys.js';
 import type { FieldPath, ScopeLevel } from './product-scope-model.js';
 import type { ProductScopeStatus, ProductScopedWriteCell, ProductScopedWriteInput, ProductScopedWriteResult } from './product-scopes.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
@@ -431,7 +437,13 @@ export const productDetailSchema = productSummarySchema.extend({
     z.object({
       id: uuidSchema,
       name: z.string(),
+      /** The Global key — an identifier (`filter[category]`, search, stored links). */
       slug: z.string(),
+      /**
+       * Feature 214 — the effective URL key at the request's sales channel and language. The
+       * category's link is `categoryLogicalPath(urlKey)`, which the storefront localises.
+       */
+      urlKey: z.string(),
     }),
   ),
   seo: seoMetaSchema,
@@ -692,7 +704,17 @@ export type CatalogBulkPriceResponse = z.infer<typeof catalogBulkPriceResponseSc
 export interface CategoryNode {
   id: string;
   name: string;
+  /**
+   * The Global key (`categories.slug`) — an identifier: `filter[category]`, search's
+   * `categorySlugs` and stored page-builder links name a category by it (feature 214, FR-012).
+   */
   slug: string;
+  /**
+   * Feature 214 — the effective URL key at the request's sales channel and language: the one field
+   * a category link is built from, with `categoryLogicalPath(urlKey)` (`/c/<key>`, no language
+   * prefix — the storefront localises it).
+   */
+  urlKey: string;
   sortOrder: number;
   productCount: number;
   children: CategoryNode[];
@@ -703,6 +725,7 @@ export const categoryNodeSchema: z.ZodType<CategoryNode> = z.lazy(() =>
     id: uuidSchema,
     name: z.string(),
     slug: z.string(),
+    urlKey: z.string(),
     sortOrder: z.number().int(),
     productCount: z.number().int().nonnegative(),
     children: z.array(categoryNodeSchema),
@@ -1534,6 +1557,13 @@ export const createCategoryRequestSchema = z.object({
    * the administrator's rules inside the creating Command.
    */
   customFieldValues: customFieldValuesSchema.optional(),
+  /**
+   * Feature 214 (`contracts/admin-api.md` §3) — the category's Channel and Channel × language URL
+   * keys, written through the one key writer inside the creating Command. `slug` is the Global key.
+   */
+  channelUrlKeys: categoryChannelUrlKeysSchema.optional(),
+  /** Feature 214, ruling OQ-4a — keys whose shadowing of a URL redirects rule the operator confirmed. */
+  confirmRedirectShadows: categoryConfirmRedirectShadowsSchema.optional(),
 });
 export type CreateCategoryRequest = z.infer<typeof createCategoryRequestSchema>;
 
@@ -1558,6 +1588,13 @@ export const updateCategoryRequestSchema = z
     mainImageAssetId: uuidSchema.nullable().optional(),
     /** Feature 055 — custom-field values for this category (validated on write). */
     customFieldValues: z.record(z.string(), z.unknown()).optional(),
+    /**
+     * Feature 214 (`contracts/admin-api.md` §3) — Channel and Channel × language URL keys. Absent ⇒
+     * no key row changes; listed entries are applied, the others are left as they are.
+     */
+    channelUrlKeys: categoryChannelUrlKeysSchema.optional(),
+    /** Feature 214, ruling OQ-4a — keys whose shadowing of a URL redirects rule the operator confirmed. */
+    confirmRedirectShadows: categoryConfirmRedirectShadowsSchema.optional(),
   })
   .strict();
 export type UpdateCategoryRequest = z.infer<typeof updateCategoryRequestSchema>;
@@ -2637,6 +2674,10 @@ export interface CatalogCategoryRecord {
   id: string;
   parentCategoryId: string | null;
   name: Record<string, string>;
+  /**
+   * The category's **Global URL key** (feature 214), unique among live categories. Its Channel and
+   * Channel × language keys are read with {@link CatalogCategoryReadPort.effectiveUrlKeys}.
+   */
   slug: string;
   sortOrder: number;
   metaTitleOverride: Record<string, string> | null;
@@ -3110,6 +3151,18 @@ export interface CatalogCategoryReadPort {
   countLiveProductsByCategory(
     categoryIds: readonly string[],
   ): Promise<CatalogCategoryProductCount[]>;
+  /**
+   * Feature 214 — the effective URL key per channel language of each live category: its
+   * Channel × language key, else its Channel key, else its Global key (`slug`). Every live category
+   * is answered for every language of the channel (categories are served on every channel; ruling
+   * OQ-2 — the visibility vs `sales_channel_categories` alignment is issue #2680, not 214).
+   * **Applies no reachability**: an inactive category, or one under an inactive ancestor, still has
+   * keys here; a caller that links filters `isActive` and the ancestors itself. An unknown channel
+   * answers an empty map. One statement per id chunk.
+   *
+   * categoryId → languageCode (the channel's spelling) → effective key.
+   */
+  effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
 }
 
 /** One category's live product count — see `countLiveProductsByCategory`. */
@@ -3134,17 +3187,48 @@ export interface CatalogCategoryProductCount {
  * One row of a categories import.
  *
  * Absent fields are left unchanged on an existing row; `parentSlug: null` means
- * root. `slug` addresses the row: a slug that exists is updated, one that does
- * not is created, and a slug introduced earlier in the same call resolves as a
- * parent for a later one.
+ * root. Without `id`, `slug` addresses the row: a slug that exists is updated,
+ * one that does not is created, and a slug introduced earlier in the same call
+ * resolves as a parent for a later one. Slugs are compared after the URL-key
+ * normalisation (NFC, lower case), so `Buty` names the category `buty`.
  */
 export interface CategoryImportRow {
+  /**
+   * Feature 214 (ruling OQ-3) — when set, the row is matched by id: it must name a live category
+   * (an unknown id is a row error), and a `slug` different from the category's renames its Global
+   * URL key.
+   */
+  id?: string;
+  /** The category's Global URL key (feature 214). */
   slug: string;
   parentSlug?: string | null;
   sortOrder?: number;
   /** Per-locale, merged into the stored JSONB rather than replacing it. */
   name?: Record<string, string>;
   isActive?: boolean;
+  /**
+   * Feature 214 — the row's Channel and Channel × language keys (`channelId` non-null), applied
+   * through catalog's one key writer in **integration** mode: a key another category holds, or a
+   * new key beyond the call's 1 000th, is not written and is reported as a `fieldErrors` entry under
+   * its `column`; the row's other fields apply.
+   */
+  urlKeys?: readonly CategoryImportUrlKey[];
+}
+
+/** One scoped key of a {@link CategoryImportRow}, and the file column it came from. */
+export interface CategoryImportUrlKey extends CategoryUrlKeyWrite {
+  channelId: string;
+  /** Echoed in `BulkImportReport.fieldErrors[].column`; absent → `urlKey@<channel id>[/<language>]`. */
+  column?: string;
+}
+
+/** Feature 214 — one own Channel or Channel × language key of a category, as the categories export writes it. */
+export interface CategoryUrlKeyExportRow {
+  categoryId: string;
+  channelId: string;
+  /** `null` for the Channel key. */
+  languageCode: string | null;
+  key: string;
 }
 
 /**
@@ -3214,7 +3298,22 @@ export function scopedColumn(field: string, channelCode: string, languageCode: s
  * say, not this line's: a module declaring `nonDeactivatable` never enters one.
  */
 export interface CatalogBulkImportPort {
+  /**
+   * All-or-nothing per call (one `catalog.categories.import` Command): a row error — an unknown
+   * `id` or `parentSlug`, a slug outside the URL-key grammar, a taken Global key on a new category —
+   * applies nothing. Feature 214: keys go through catalog's one writer in integration mode, so a
+   * taken scoped key, a taken Global key on a rename and a new key beyond the call's 1 000th are
+   * `fieldErrors` entries (`CATEGORY_URL_KEY_TAKEN`, `CATEGORY_SLUG_TAKEN`, `limit_reached`) and the
+   * rest applies. Each category whose keys changed announces `category.url_keys.updated.v1`, and
+   * `category.updated.v1` too when its Global key changed.
+   */
   importCategories(rows: readonly CategoryImportRow[]): Promise<BulkImportReport>;
+  /**
+   * Feature 214 — every live category's own Channel and Channel × language keys, for the categories
+   * export's `urlKey@<channel code>[/<language>]` columns. A key of a language its channel no longer
+   * offers is included; the caller has no column for it.
+   */
+  exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]>;
   /**
    * Feature 174 (`contracts/import-profiles-and-csv.md` §2) — **per product**: each row applies in
    * its own Command `product.scoped_values.import` (one audit entry, `source: 'import_export'`), so
@@ -3819,6 +3918,17 @@ export const categoryDeletedEventSchema = z.object({
 export type CategoryDeletedEvent = z.infer<typeof categoryDeletedEventSchema>;
 
 /**
+ * `category.url_keys.updated.v1` payload — feature 214 (`contracts/ports-and-events.md` §5): a
+ * key write changed one of the category's URL keys (the admin create and update, the command port's
+ * `setUrlKeys`, the categories import, the upgrade's announcement). A write that changed the Global
+ * key emits `category.updated.v1` as well. Internal: not offered to webhooks.
+ */
+export const categoryUrlKeysUpdatedEventSchema = z.object({
+  categoryId: z.string().uuid(),
+});
+export type CategoryUrlKeysUpdatedEvent = z.infer<typeof categoryUrlKeysUpdatedEventSchema>;
+
+/**
  * Container name: `catalogCategoryCommandPort`. Owner: `catalog`
  * (`specs/186-aggregate-ports/` US8, D-293, issue #1826).
  *
@@ -3843,7 +3953,9 @@ export type CategoryDeletedEvent = z.infer<typeof categoryDeletedEventSchema>;
  * **Inputs and refusals are the admin route's**, as the platform's `HttpError`
  * with its `code`: `422 VALIDATION_FAILED` for an input outside the route's
  * schema, `404 NOT_FOUND` for an unknown, soft-deleted or malformed id or
- * parent, `409 CATEGORY_SLUG_TAKEN`, `409 CATEGORY_MOVE_CYCLE`,
+ * parent, `409 CATEGORY_SLUG_TAKEN` (feature 214: the Global key is unique among all live
+ * categories and their Channel and Channel × language keys), `409 CATEGORY_URL_KEY_TAKEN`,
+ * `422 SCOPE_INVALID`, `409 CATEGORY_MOVE_CYCLE`,
  * `409 CATEGORY_HAS_CHILDREN`, `422 CUSTOM_FIELD_VALUE_INVALID`.
  *
  * **Options** ({@link AggregateCommandOptions}): `expectedVersion` is
@@ -3924,6 +4036,22 @@ export interface CatalogCategoryCommandPort {
     patch: CategoryInventoryThresholdPatch,
     options?: AggregateCommandOptions,
   ): Promise<CatalogCategoryRecord>;
+  /**
+   * Feature 214 — `category.url_keys.set`: the category's keys at the scopes named, in
+   * **integration mode**: a key another category holds is not written and is reported; the rest is
+   * written. One audited Command per call (ambient actor, no permission checked — the caller's own
+   * gate), emits `category.url_keys.updated.v1` (and `category.updated.v1` for a Global key change).
+   * Spec 213 observes the resulting address change through those events. An unknown channel or a
+   * language it does not offer is refused `422 SCOPE_INVALID` for the whole call; a missing
+   * category `404 NOT_FOUND`. At most 1 000 new keys per call (`limit_reached` beyond).
+   * Integration mode never asks for confirmation: a key that shadows a url_redirects rule is
+   * written and carries `warnings` (ruling OQ-4a). One outcome per write, in the order given.
+   */
+  setUrlKeys(
+    id: string,
+    writes: readonly CategoryUrlKeyWrite[],
+    options?: AggregateCommandOptions,
+  ): Promise<{ outcomes: CategoryUrlKeyWriteOutcome[] }>;
 }
 
 /**

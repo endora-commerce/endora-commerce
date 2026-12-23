@@ -1,0 +1,7 @@
+---
+'@endora-commerce/mod-catalog': minor
+---
+
+Issue #2670 — the category panel edits a category's URL keys per sales channel and language.
+
+- **`@endora-commerce/mod-catalog`**: the category editor calls the slug field "URL key" (the Global key). Below it, a collapsed section "Different address per sales channel or language" lists every sales channel with its Channel key and each of its languages with its Channel × language key, the storefront address in effect there and where that key comes from. A cell either uses the key above it or holds a key of its own; clearing it makes it use the key above again. Key edits count in the panel's unsaved changes and are saved by the panel's one Save, in the same `PATCH …/categories/:id` (`channelUrlKeys`). A key another category already uses is shown under its cell with that category's name, and nothing is saved. A key kept for a language its channel no longer offers is listed as "No longer applies" and can be removed. Without `catalog:write` the URL key and the section are read-only. A category the upgrade renamed shows which key it had before and why it changed, with a warning where the storefront's order between two categories was undefined; spellings the upgrade replaced are listed read-only with the address each one leads to on every channel, and an operator with `catalog:write` can switch one off. Every new label is in English and Polish.

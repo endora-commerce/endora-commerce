@@ -324,7 +324,14 @@ module is on, the category's **Price display mode**, contributed by that module 
 buttons. The **Main image** sits below them and applies at once, outside Save. In the new-category form the slug is
 made from the name as you type it; type your own to stop that.
 
-Changing a saved category's slug changes its storefront address (`/c/…`). The old address then
+The slug field is called **URL key**: it is the category's Global key, the last segment of its storefront address
+`/c/<key>`, and it is unique among all live categories. Below it, the section **Different address per sales channel
+or language** gives the category its own key on a sales channel, or in one language of a channel; every other place
+uses the key above it. Those keys are saved by the same Save. How keys are resolved on the storefront, the former
+spellings the upgrade kept, the categories file columns and the server-side port are described in [URL keys and
+redirects](./catalog/url-keys-and-redirects.md), under *Categories*.
+
+Changing a saved category's URL key changes its storefront address (`/c/…`). The old address then
 answers "not found": no redirect is left from it. To keep it working, add a rule in
 *URL redirects* from the old address to the category.
 

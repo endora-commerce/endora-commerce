@@ -45,9 +45,10 @@ export interface MegamenuCrossModulePorts {
   /**
    * `catalog` — a menu item's category target, and (feature 168) the whole
    * live tree once per resolution, which every category link and category tree
-   * of the menu reads.
+   * of the menu reads; (feature 214) each category's effective URL key at the menu's channel and
+   * language, which its links are built on.
    */
-  readonly categories: Pick<CatalogCategoryReadPort, 'findById' | 'listAll'>;
+  readonly categories: Pick<CatalogCategoryReadPort, 'findById' | 'listAll' | 'effectiveUrlKeys'>;
   /**
    * `cms` — a menu item's page target, and (feature 168) its localised name and
    * URL in the served language.

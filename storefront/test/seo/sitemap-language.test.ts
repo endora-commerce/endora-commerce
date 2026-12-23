@@ -27,7 +27,7 @@ vi.mock('../../lib/api/catalog', () => ({
     data: [{ slug: ctx.locale === 'en-US' ? 'drill' : 'wiertarka' }],
     pagination: { cursor: null, hasMore: false, limit: 100 },
   }),
-  getCategoryTree: async () => [{ slug: 'narzedzia', children: [] }],
+  getCategoryTree: async () => [{ slug: 'narzedzia', urlKey: 'narzedzia', children: [] }],
 }));
 vi.mock('../../lib/api/blog', () => ({ getBlogIndex: async () => null }));
 vi.mock('../../lib/api/cms', async (importOriginal) => ({

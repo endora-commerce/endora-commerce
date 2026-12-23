@@ -284,6 +284,21 @@ export const manifest = defineModuleManifest({
         'option; the recorder is the whole answer.',
     },
     {
+      // Feature 214, ruling OQ-4a (research R-19) — the redirect-shadow check of a category key write.
+      moduleId: 'url_redirects',
+      name: 'urlRedirectRuleReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'Category URL key saves no longer warn about redirect rules at the same address; nothing else changes.',
+      reason:
+        'Feature 214 (`specs/214-category-url-keys/` research R-19). A category key save asks, before ' +
+        'its Command, which URL redirects rules already start at the addresses it makes live: the ' +
+        'admin editor asks the operator to confirm, the command port and the categories file report ' +
+        'a warning. A warning, never a reason to refuse a save, so the absent owner degrades to ' +
+        'asking nothing — presence is decided in front of the resolution and the call has no ' +
+        '`catch`. Not `dependencies`: this module is `nonDeactivatable`, so the edge would make ' +
+        '`url_redirects.enabled` a dead switch, and `url_redirects` gains no edge back to catalog.',
+    },
+    {
       moduleId: 'inventory',
       // `inventoryAvailabilityPort`, which this module resolves itself since
       // `specs/117-instance-bring-up/` Phase 6. The entry named
@@ -649,6 +664,17 @@ export const manifest = defineModuleManifest({
    * and URL redirects, all rows of this module, and every raise site is one of
    * its admin writes. Each arrives with a token-free sentence in both bundles —
    * their `details` carry channel ids, keys and product names, never a `code`.
+   *
+   * **Six were minted by feature 214** (`specs/214-category-url-keys/`
+   * `contracts/admin-api.md` §3, §3a): `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_NOT_FOUND`,
+   * `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (a key write that waited out a categories file holding the
+   * key namespace), `CATEGORIES_IMPORT_IN_PROGRESS` (a categories file that waited out another one,
+   * or key writes in flight), `CATEGORY_URL_KEY_WRITE_CONTENDED` (a key write that waited out
+   * another save of the same category or key) and `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (an admin key
+   * save over a URL redirects rule's source, until confirmed — ruling OQ-4a), D-121 T1 — category
+   * keys are rows of this module. Each arrives with a sentence in both bundles. The same
+   * feature gives `SCOPE_INVALID` the token `category`, carried in the category key writer's
+   * `details.code`, so a category refusal does not read as a product's.
    */
   errorCodes: [
     { code: 'ASSET_KIND_NOT_SUPPORTED' },
@@ -691,6 +717,18 @@ export const manifest = defineModuleManifest({
     { code: 'CATEGORY_HAS_CHILDREN' },
     { code: 'CATEGORY_MOVE_CYCLE' },
     { code: 'CATEGORY_SLUG_TAKEN' },
+    // Feature 214 — the category URL keys: a Channel or Channel × language key another category
+    // holds, and an unknown category on the routes that name one apart from the Global key's.
+    { code: 'CATEGORY_NOT_FOUND' },
+    { code: 'CATEGORY_URL_KEY_TAKEN' },
+    // Feature 214, ruling OQ-4a — an admin key save over a URL redirects rule's source, until confirmed.
+    { code: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT' },
+    // Feature 214 — a key write that waited its 30 s for a categories file holding the key namespace.
+    { code: 'CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS' },
+    // Feature 214 — a categories file that waited its 30 s for the key namespace, refused whole.
+    { code: 'CATEGORIES_IMPORT_IN_PROGRESS' },
+    // Feature 214 — a key write that waited its 5 s for the category row or a key lock another save holds.
+    { code: 'CATEGORY_URL_KEY_WRITE_CONTENDED' },
     // Issue #1218 (#86) — a capability a stored content attribute holds off.
     { code: 'CONTENT_ATTRIBUTE_CAPABILITY_LOCKED' },
     { code: 'FIELD_IMMUTABLE' },
@@ -742,7 +780,9 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_TYPE_MISMATCH', tokens: ['variants_need_configurable'] },
     { code: 'PRODUCT_UNMANAGED_STOCK' },
     { code: 'SCOPE_INCOMPLETE' },
-    { code: 'SCOPE_INVALID' },
+    // Feature 214 — `category`: a category key write naming an unknown channel or a language the
+    // channel does not offer (the base sentence speaks of a product's channels).
+    { code: 'SCOPE_INVALID', tokens: ['category'] },
     { code: 'SCOPED_VALUE_INVALID' },
     { code: 'SELECTION_TOO_LARGE' },
     // Issue #624 (#86) — a grouped product naming itself as a child, and a

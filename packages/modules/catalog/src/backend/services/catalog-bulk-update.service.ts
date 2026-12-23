@@ -329,7 +329,9 @@ export class CatalogBulkUpdateService {
   /**
    * {@link governedScopedReactivation} for a chunk: the product rows, their cells at the channel and
    * their membership read once each, and whether the channel is governed asked once. A read that
-   * fails fails each product it was asked for (closed — nothing of it is written), never the run.
+   * fails fails each product it was asked for (closed — nothing of it is written), never the run —
+   * except a switched-off owner (`ModuleDisabledError`), which is the run's answer and fails it
+   * (`rethrowIfModuleDisabled`; spec 214 research N-13).
    */
   private async governedScopedReactivations(
     productIds: readonly string[],
@@ -361,6 +363,8 @@ export class CatalogBulkUpdateService {
       const governed = await this.salesChannelMembership.isGoverned('product', field.channelId);
       if (governed) for (const id of candidates) answers.set(id, { governed: { channelId: field.channelId, rule: governed.ruleLabel } });
     } catch (error) {
+      // A switched-off owner is the run's answer, not a product's: never fail it closed per product.
+      rethrowIfModuleDisabled(error);
       for (const id of candidates.length > 0 ? candidates : productIds.map((p) => p.toLowerCase())) answers.set(id, { error });
     }
     return answers;

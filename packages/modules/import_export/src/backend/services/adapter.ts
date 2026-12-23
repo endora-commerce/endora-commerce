@@ -54,6 +54,21 @@ export interface ImportExportPorts {
   readonly urlRedirectRuleCommands: UrlRedirectRuleCommandPort;
 }
 
+/**
+ * A file refused as a whole before any row reaches its owner — a header outside the file's grammar,
+ * an unknown channel or language, a column named twice. The service answers it `400
+ * VALIDATION_FAILED` with one `header` issue per entry; no row is imported.
+ */
+export class ImportFileError extends Error {
+  constructor(
+    entity: string,
+    readonly fileErrors: readonly string[],
+  ) {
+    super(`The ${entity} file is not valid: ${fileErrors.slice(0, 5).join('; ')}`);
+    this.name = 'ImportFileError';
+  }
+}
+
 /** Feature 174 — what a run hands an adapter besides its records. */
 /**
  * What an adapter's import answers: the owner's report, plus — when the report would list more
@@ -163,6 +178,12 @@ export interface ImportExportAdapter {
   refusedToNarrowedProductScopes?: boolean;
   /** Header columns the import expects. Undefined when import is unsupported. */
   importHeader?: readonly string[];
+  /**
+   * Feature 214 — other spellings a required column of {@link importHeader} may take: a header
+   * carrying one of them satisfies the requirement (the categories file's `urlKey` for `slug`). The
+   * adapter refuses a file carrying a column and its alias together.
+   */
+  importHeaderAliases?: Readonly<Record<string, readonly string[]>>;
   /**
    * Header columns the import **refuses**, with the refusal: a column that
    * once carried data the owner no longer accepts from a file (feature 160 —

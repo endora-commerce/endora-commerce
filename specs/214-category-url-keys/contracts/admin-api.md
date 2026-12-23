@@ -41,6 +41,11 @@ categoryUrlKeysResponseSchema = z.object({ data: z.object({
     oldSlug: z.string(), newSlug: z.string(), renamedAt: isoDateTimeSchema,
     reason: z.enum(['grammar', 'duplicate', 'grammar_and_duplicate']),
     tie: z.boolean(),                // review S1: the storefront's order was undefined — check it
+    /** Ruling Q1 (2026-12-21; US3 scenario 4) — the other category of a tie, `null` when not a tie or
+     *  not recorded; `category` is `null` once it was deleted. Additive: optional in the schema. */
+    tieWith: z.object({ categoryId: uuidSchema,
+      category: z.object({ name: z.record(z.string(), z.string()), slug: z.string() }).nullable(),
+    }).nullable().optional(),
     legacyRedirect: z.boolean(),     // the old spelling answers a 308 to this category (research R-21)
     /** Where the old spelling leads now: one entry per sales channel, at that channel's default
      *  language (delta review F4); empty when `legacyRedirect` is false. */
@@ -75,7 +80,7 @@ confirmRedirectShadows: z.array(categoryUrlKeySchema).max(200).optional(),
 | --- | --- | --- | --- |
 | 409 | `CATEGORY_SLUG_TAKEN` (existing) | the Global key is another live category's Global key or one of its key rows | `{ slug, conflicts: [{ channelId: null \| uuid, languageCode: null \| string, key, heldByCategoryId, heldByCategoryName }] }` — `slug` kept for existing clients |
 | 409 | `CATEGORY_URL_KEY_TAKEN` (new) | a Channel or Channel × language key is another live category's key on that channel or its Global key | `{ conflicts: [ …same entry shape… ] }` |
-| 409 | `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (new, ruling OQ-4a) | only while `url_redirects` is present: an address the write makes live is the exact source of an enabled rule on that channel (or all channels), in that language (or none), not targeting this category, and its key is not in `confirmRedirectShadows` | `{ shadows: [{ channelId, languageCode, key, path, ruleId, applies: 'always' \| 'if_not_found' }] }` — no rule target or name |
+| 409 | `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (new, ruling OQ-4a) | only while `url_redirects` is present: an address the write makes live is the exact source of an enabled rule on that channel (or all channels), in that language (or none), not targeting this category, and its key is not in `confirmRedirectShadows` | `{ shadows: [{ channelId, channelCode, languageCode, key, path, ruleId, applies: 'always' \| 'if_not_found' }] }` — no rule target or name; `channelCode` added by the review of PR #2834, `applies` the rule's own value (an `always` rule in 213's lazy tier — a closed channel, a target that is not public — gives way to the category) |
 | 422 | `SCOPE_INVALID` (existing) | the channel does not exist, or does not offer `languageCode` | `{ channelId, languageCode?, reason: 'unknown_channel' \| 'language_not_offered' }` |
 | 422 | `VALIDATION_FAILED` | grammar, length, `null` key, duplicate scope in one request | field path |
 
@@ -99,8 +104,9 @@ and its effect, then re-sends with `confirmRedirectShadows`.
 
 An addition beyond ruling OQ-5, which granted a read-only list; kept pending the migration session's
 confirmation (research R-21 point 3). Runs `category.former_spelling.disable`: sets the row's
-`legacy_redirect = false` and `legacy_redirect_disabled_at = now()`; the row is never deleted.
-`204`. Refusals: `404
+`legacy_redirect = false` and `legacy_redirect_disabled_at = now()`, and keeps the Command's revert
+record in the row's `legacy_redirect_revert` (audit-state §4; the undo reads it from there, by row
+id, and spends it); the row is never deleted. `204`. Refusals: `404
 CATEGORY_NOT_FOUND` (unknown category), `404 NOT_FOUND` (no such row for this category, or its
 `legacy_redirect` already false — idempotent from the client's view is not needed: the panel only
 offers active rows). Emits `category.url_keys.updated.v1` (the storefront drops its cached resolve

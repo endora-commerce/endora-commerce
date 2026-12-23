@@ -140,6 +140,7 @@ import { Migration20261114T000706CatalogCategoryMainImage } from '@endora-commer
 import { Migration20261216T101034CatalogProductLinkAccessoryKind } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261216T101038CatalogProductsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261216T101042CatalogProductVariantsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261217T205641CatalogCategoryUrlKeys } from '@endora-commerce/mod-catalog/migrations';
 
 // ── cms ─────────────────────────────────────────────────────────────────────
 import { Migration20260425T162418CmsPagesInit } from '@endora-commerce/mod-cms/migrations';
@@ -657,6 +658,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261216T101034CatalogProductLinkAccessoryKind),
   migration('catalog', Migration20261216T101038CatalogProductsAttributeValuesGin),
   migration('catalog', Migration20261216T101042CatalogProductVariantsAttributeValuesGin),
+  migration('catalog', Migration20261217T205641CatalogCategoryUrlKeys),
 
   // ── cms ─────────────────────────────────────────────────────────────────────
   migration('cms', Migration20260425T162418CmsPagesInit),
