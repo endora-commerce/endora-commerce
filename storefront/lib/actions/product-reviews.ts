@@ -2,7 +2,14 @@
 
 import { revalidatePath } from 'next/cache';
 import { productReviewCreateInputSchema, productReviewReportInputSchema, productReviewUpdateInputSchema } from '@endora-commerce/contracts';
-import { createReview, deleteOwnReview, reportReview, updateOwnReview } from '../api/product-reviews';
+import {
+  createReview,
+  deleteOwnReview,
+  grantRequestConsent,
+  reportReview,
+  updateOwnReview,
+  withdrawRequestConsent,
+} from '../api/product-reviews';
 import { localeRedirect } from '../i18n/navigation';
 import {
   REVIEW_ERRORS,
@@ -91,5 +98,22 @@ export async function deleteReviewAction(formData: FormData): Promise<void> {
   }
   revalidatePath(PAGE);
   // Outside the `try`: `redirect` throws by design.
+  return await localeRedirect(target);
+}
+
+/** Agrees to e-mails asking for a review, or withdraws: the box as it was saved. */
+export async function saveRequestConsentAction(formData: FormData): Promise<void> {
+  const session = await getSessionCookie();
+  if (!session) return await localeRedirect(`/login?next=${PAGE}`);
+  const { ctx } = await getServerContext();
+  const agreed = formData.get('reviewRequestConsent') !== null;
+  let target = agreed ? `${PAGE}?status=requests-on` : `${PAGE}?status=requests-off`;
+  try {
+    if (agreed) await grantRequestConsent(session, ctx, { source: 'account', textHash: field(formData, 'textHash') });
+    else await withdrawRequestConsent(session, ctx);
+  } catch (err) {
+    target = `${PAGE}?error=${REVIEW_ERRORS.failureCode(err, 'SAVE_FAILED')}`;
+  }
+  revalidatePath(PAGE);
   return await localeRedirect(target);
 }

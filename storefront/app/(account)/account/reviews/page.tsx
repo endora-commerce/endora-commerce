@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import type { ProductReviewOwn } from '@endora-commerce/contracts';
+import type { ProductReviewOwn, ProductReviewRequestConsentState } from '@endora-commerce/contracts';
+import { CartSubmitButton } from '../../../../components/CartSubmitButton';
 import { FocusOnMount } from '../../../../components/account/FocusOnMount';
 import { DeleteReviewButton } from '../../../../components/reviews/DeleteReviewButton';
 import { RatingStars } from '../../../../components/reviews/RatingStars';
 import { ReviewForm } from '../../../../components/reviews/ReviewForm';
+import { ConsentBox } from '../../../../components/reviews/ReviewRequestConsentField';
 import { ReviewsPagination } from '../../../../components/reviews/ReviewsPagination';
-import { deleteReviewAction, updateReviewAction } from '../../../../lib/actions/product-reviews';
+import { deleteReviewAction, saveRequestConsentAction, updateReviewAction } from '../../../../lib/actions/product-reviews';
 import { getMe } from '../../../../lib/api/account';
 import { StorefrontApiError } from '../../../../lib/api/client';
-import { listOwnReviews } from '../../../../lib/api/product-reviews';
+import { getRequestConsent, listOwnReviews } from '../../../../lib/api/product-reviews';
 import { format } from '../../../../lib/i18n/format';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { tForLocale, type Translator } from '../../../../lib/i18n/messages';
@@ -26,17 +28,22 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 const PATH = '/account/reviews';
 const HEADING_ID = 'reviews-heading';
 const EDIT_HEADING_ID = 'reviews-edit-heading';
+const REQUESTS_HEADING_ID = 'review-requests-heading';
+/** What the page says after the box was saved. The first message under the heading, as after a deletion. */
+const REQUESTS_SAVED = { 'requests-on': 'reviews.requests.on', 'requests-off': 'reviews.requests.off' } as const;
 
 /**
  * The customer's own reviews on every sales channel (`specs/215-product-reviews/` FR-018,
  * `contracts/storefront-rendering.md` §5): each with its status, why it was not published, and the
  * shop's reply. `?edit=<id>` opens one in the review form, in its place in the list; *Delete* asks
- * first. In a session opened on the customer's behalf neither is offered (FR-010a).
+ * first. In a session opened on the customer's behalf neither is offered (FR-010a). Under the list the
+ * customer agrees to e-mails asking for a review, or withdraws (FR-063); on their behalf it can only be
+ * withdrawn.
  */
 export default async function MyReviewsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; edit?: string; deleted?: string; error?: string }>;
+  searchParams: Promise<{ page?: string; edit?: string; deleted?: string; status?: string; error?: string }>;
 }): Promise<ReactNode> {
   const { locale, ctx } = await getServerContext();
   const session = await getSessionCookie();
@@ -45,12 +52,14 @@ export default async function MyReviewsPage({
   const page = readCount(sp.page) ?? 1;
   const t = tForLocale(locale);
 
-  const [me, list] = await Promise.all([
+  const [me, list, consent] = await Promise.all([
     getMe(session),
     listOwnReviews(session, ctx, page).catch((err: unknown) => {
       if (err instanceof StorefrontApiError && err.code === 'MODULE_DISABLED') notFound();
       return null;
     }),
+    // Optional here: without it the page is the list of reviews.
+    getRequestConsent(session, ctx).catch(() => null),
   ]);
   // The last review of the last page was deleted, or the address names a page that never was.
   if (list && list.reviews.length === 0 && list.pageCount > 0 && page > list.pageCount) {
@@ -58,6 +67,8 @@ export default async function MyReviewsPage({
   }
   const onBehalf = me.impersonation !== null;
   const deleted = sp.deleted === '1';
+  const savedKey = sp.status === 'requests-on' || sp.status === 'requests-off' ? REQUESTS_SAVED[sp.status] : null;
+  const consentShown = consent !== null && (consent.active || (consent.offered && !onBehalf)) ? consent : null;
   const errorKey = REVIEW_ERRORS.errorKey(sp.error);
   const hrefOf = (target: number): string => (target === 1 ? PATH : `${PATH}?page=${target}`);
 
@@ -68,10 +79,11 @@ export default async function MyReviewsPage({
           {t('reviews.account.heading')}
         </h2>
         <div role="status" className="text-[13px] text-muted">
-          {deleted ? t('reviews.account.deleted') : ''}
+          {deleted ? t('reviews.account.deleted') : savedKey ? t(savedKey) : ''}
         </div>
         {/* Keyed by the list, so a second deletion in a row moves focus again. */}
         {deleted ? <FocusOnMount key={list?.reviews.map((review) => review.id).join()} targetId={HEADING_ID} /> : null}
+        {savedKey ? <FocusOnMount key={savedKey} targetId={HEADING_ID} /> : null}
       </div>
       {errorKey ? (
         <p role="alert" className="b2b-auth__error">
@@ -108,7 +120,28 @@ export default async function MyReviewsPage({
           <ReviewsPagination page={list.page} pageCount={list.pageCount} hrefOf={hrefOf} t={t} />
         </>
       )}
+      {consentShown ? <ReviewRequests consent={consentShown} t={t} /> : null}
     </>
+  );
+}
+
+function ReviewRequests({ consent, t }: { consent: ProductReviewRequestConsentState; t: Translator }): ReactNode {
+  return (
+    <section aria-labelledby={REQUESTS_HEADING_ID} className="mt-8 border-t border-line pt-4">
+      <h3 id={REQUESTS_HEADING_ID} className="m-0 text-[15px]">
+        {t('reviews.requests.heading')}
+      </h3>
+      {/* Keyed by the stored state: the box shows what is saved after every answer. */}
+      <form key={`${consent.active}-${consent.textHash}`} action={saveRequestConsentAction} className="mt-2 grid justify-items-start gap-2">
+        <input type="hidden" name="textHash" value={consent.textHash} />
+        <ConsentBox name="reviewRequestConsent" text={consent.text} ticked={consent.active} />
+        <CartSubmitButton
+          className="btn btn--outline btn--sm min-h-touch"
+          label={t('reviews.requests.save')}
+          pendingLabel={t('reviews.requests.saving')}
+        />
+      </form>
+    </section>
   );
 }
 
