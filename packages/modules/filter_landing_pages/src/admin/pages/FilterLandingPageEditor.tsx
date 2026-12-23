@@ -59,10 +59,11 @@ import { useLandingReferences } from '../lib/use-references.js';
  * an operator who may not write (a read-only canvas would need the zone contract to carry it, as
  * the category content page would too).
  *
- * Not in this release (tasks.md T031): the confirmation of an address a redirect rule answers (the
- * server's `428`) and the automatic redirect of a changed or deleted address arrive with PR-6, so
- * this screen says what is true today — the old address returns "not found" — and promises
- * nothing more. There is no undo for landing pages.
+ * A changed address is redirected by URL redirects while that module is on (PR-6, research R-9):
+ * the module's address source gives the former address an automatic permanent redirect, and the
+ * version panel says so; a deleted page's addresses answer "not found". Not in this release
+ * (tasks.md T072/T073): the confirmation of an address a redirect rule answers (the server's
+ * `428`). There is no undo for landing pages.
  */
 
 const DEFAULT_CHECK_DELAY_MS = 400;

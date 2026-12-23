@@ -115,7 +115,8 @@ export interface LandingPageIndexDeps {
   readonly log?: { warn: (obj: object, msg: string) => void };
 }
 
-interface ServableVersion {
+/** A version servable at (channel, L): its path on the category's effective key in L. */
+export interface ServableVersion {
   readonly id: string;
   /** The channel's spelling of the language. */
   readonly languageCode: string;
@@ -127,7 +128,8 @@ interface ServableVersion {
   readonly path: string;
 }
 
-interface ServablePage {
+/** A page with at least one servable version on its channel. */
+export interface ServablePage {
   readonly id: string;
   readonly categoryId: string;
   readonly filters: readonly CanonicalLandingFilter[];
@@ -184,6 +186,48 @@ function byPositionThenHeading(left: { position: number; heading: string; id: st
   if (left.position !== right.position) return left.position - right.position;
   if (left.heading !== right.heading) return left.heading < right.heading ? -1 : 1;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+/**
+ * The servable pages among `stored`, the channel's own (data-model §3): active, filters valid
+ * against `attributes`, category reachable (present in `paths`, `catalogCategoryReadPort
+ * .reachableStorefrontPaths` on the channel), and per language of the channel a version in it —
+ * in the channel's language order. A page with no such version is left out, as is everything on an
+ * inactive channel. The one statement of the predicate: the storefront index serves by it, and the
+ * URL redirects address source answers addresses and `live` by it (FR-032). Pure.
+ */
+export function servableLandingPages(
+  channel: LandingChannel,
+  stored: readonly StoredLandingPage[],
+  attributes: readonly CatalogAttributeView[],
+  paths: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): ServablePage[] {
+  if (!channel.active) return [];
+  const out: ServablePage[] = [];
+  for (const page of stored) {
+    if (!page.isActive) continue;
+    const categoryPaths = paths.get(page.categoryId);
+    if (categoryPaths === undefined || landingFilterProblems(page.filters, attributes).length > 0) continue;
+    const versions: ServableVersion[] = [];
+    for (const languageCode of channel.languages) {
+      const version = page.versions.find((entry) => sameLanguage(entry.languageCode, languageCode));
+      const categoryPath = categoryPaths.get(languageCode);
+      if (version === undefined || categoryPath === undefined) continue;
+      versions.push({
+        id: version.id,
+        languageCode,
+        slug: version.slug,
+        title: version.title,
+        metaDescription: version.metaDescription,
+        heading: version.heading,
+        logicalPath: landingLogicalPath(categoryPath, version.slug),
+        path: landingStorefrontPath(categoryPath, version.slug, languageCode, channel),
+      });
+    }
+    if (versions.length === 0) continue;
+    out.push({ id: page.id, categoryId: page.categoryId, filters: page.filters, signature: page.signature, position: page.position, versions });
+  }
+  return out;
 }
 
 export class LandingPageIndex {
@@ -386,28 +430,9 @@ export class LandingPageIndex {
       this.deps.source.attributes(),
       this.deps.source.reachablePaths([...new Set(stored.map((page) => page.categoryId))], channelId),
     ]);
-    for (const page of stored) {
-      const categoryPaths = paths.get(page.categoryId);
-      if (categoryPaths === undefined || landingFilterProblems(page.filters, attributes).length > 0) continue;
-      const versions: ServableVersion[] = [];
-      for (const languageCode of channel.languages) {
-        const version = page.versions.find((entry) => sameLanguage(entry.languageCode, languageCode));
-        const categoryPath = categoryPaths.get(languageCode);
-        if (version === undefined || categoryPath === undefined) continue;
-        versions.push({
-          id: version.id,
-          languageCode,
-          slug: version.slug,
-          title: version.title,
-          metaDescription: version.metaDescription,
-          heading: version.heading,
-          logicalPath: landingLogicalPath(categoryPath, version.slug),
-          path: landingStorefrontPath(categoryPath, version.slug, languageCode, channel),
-        });
-      }
-      if (versions.length === 0) continue;
+    for (const page of servableLandingPages(channel, stored, attributes, paths)) {
       const list = byCategory.get(page.categoryId) ?? [];
-      list.push({ id: page.id, categoryId: page.categoryId, filters: page.filters, signature: page.signature, position: page.position, versions });
+      list.push(page);
       byCategory.set(page.categoryId, list);
     }
     return { channel, byCategory, loadedAt };

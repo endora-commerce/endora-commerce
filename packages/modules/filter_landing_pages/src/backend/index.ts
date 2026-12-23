@@ -7,6 +7,7 @@ import {
   type CatalogAttributeReadPort,
   type CatalogCategoryReadPort,
   type CatalogProductFilterPort,
+  type UrlAddressSourceRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -31,8 +32,15 @@ import {
   type LandingIndexPublisher,
   type LandingIndexSubscriber,
 } from './services/landing-page-index.js';
+import { createLandingAddressSource } from './services/address-source.js';
 import { registerLandingPageAssetReferences } from './services/landing-page-asset-references.js';
-import { anyLandingPage, createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
+import {
+  anyLandingPage,
+  createLandingAddressStore,
+  createLandingPageReadStore,
+  createLandingPageStore,
+  landingPagesOfCategories,
+} from './services/landing-page-store.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
 import { CategoryChangeBatch, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS, LANDING_CATEGORY_CHANGES_COLLECTED_EVENT } from './subscribers.js';
 
@@ -194,6 +202,26 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const { assetReferenceRegistry, emFactory } = ctx.cradle<FilterLandingPagesCradle>();
     registerLandingPageAssetReferences(assetReferenceRegistry, emFactory);
+  });
+
+  /**
+   * `specs/218-filter-landing-pages/` T071 — the `filter_landing_page` address source for
+   * `url_redirects` (research R-9): automatic redirects from a landing page's former addresses, and
+   * landing pages as redirect targets. A **contribution** hook: it pushes an inert source into the
+   * ungated registry and carries no presence probe; the registry lists only sources whose
+   * contributor is present, and the platform drops the push when `url_redirects` is not composed.
+   */
+  ctx.onBoot(() => {
+    lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry').register(
+      createLandingAddressSource({
+        store: createLandingAddressStore(() => ctx.cradle<FilterLandingPagesCradle>().emFactory()),
+        channel: (id) => channels.getById(id),
+        channels: () => channelPort.listAll(),
+        attributes: () => catalog.attributes(),
+        reachablePaths: (ids, channelId) => catalog.reachablePaths(ids, channelId),
+      }),
+      'filter_landing_pages',
+    );
   });
 
   /** Other processes' drops arrive on the changed channel. */

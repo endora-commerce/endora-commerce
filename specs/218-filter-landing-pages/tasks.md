@@ -41,7 +41,7 @@ lists them.
 | **PR-4** reference storefront | 5 | landing route, redirect, links, bare canonical, route table, benches | PR-2; spec 214 merged | integration |
 | **PR-8** docs (core) | 6 | module page EN + PL, upgrade note EN + PL (landing sections) | PR-1 – PR-4 | integration |
 | **PR-5** sitemap source | 7 | `landing` source on 217's relay, own subscribers | core merged; spec 217's registry merged (its PR-1 + PR-2) | master |
-| **PR-6** automatic redirects | 8 | address source incl. `entityIdsFrom`, redirect-shadow warning | core merged; spec 213 PR-2 + PR-7 and the #2682 amendment | master |
+| **PR-6** automatic redirects | 8 | address source incl. `changedIds`, redirect-shadow warning | core merged; spec 213 PR-2 + PR-7 and the #2682 amendment | master |
 | **PR-7** import/export | 9 | ports, adapter, dry run | core merged | master |
 
 - [ ] T000 Create `integration/218-filter-landing-pages` from `origin/master`; PR-1 – PR-4, PR-8 and
@@ -365,27 +365,32 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
 
 ## Phase 8: Automatic redirects (PR-6) — US6, US5
 
-- [ ] T070 [P] [US6] Failing `FLP/src/backend/services/address-source.test.ts` `[OQ-7]`: every member of
+- [x] T070 [P] [US6] Failing `FLP/src/backend/services/address-source.test.ts` `[OQ-7]`: every member of
   research R-9's table (`compileAddresses` public + paths, `classifyPaths` live **only** for a servable
   version's current address — an inactive page, a needs-attention page, a page whose category is
   inactive or unreachable, and a language with no version each ⇒ not `live` (FR-032, review S3), `resolveKeys` by
   `<channel>/<code>` and id, `missing`, empty `formerAddresses`, `addressesOf`, `listAddresses` paging),
-  and `entityIdsFrom` (#2682): our event ⇒ its `landingPageIds` for both causes; a malformed payload or
-  another event name ⇒ `null`.
-- [ ] T071 Implement `address-source.ts` (including `entityIdsFrom` per the #2682 amendment's signature),
-  its contribution-only boot hook and the `contributes-to` edge; T070 green.
+  and `changedIds(event, payload)` of the `UrlAddressSource` contract (`CON/url-redirects.ts`; it
+  replaced the `entityIdsFrom` that #2682 had proposed): our event ⇒ its `landingPageIds` for both
+  causes; another event name ⇒ `[]` (no landing address moves on it); our event with a payload that
+  does not parse ⇒ `'*'` (every landing page, the contract's "cannot say").
+- [x] T071 Implement `address-source.ts` (including `changedIds` per the contract), its contribution-only
+  boot hook and the `contributes-to` edge; T070 green.
 - [ ] T072 [P] [US5] Failing tests: `validate` returns `LANDING_ADDRESS_SHADOWS_REDIRECT` from
   `urlRedirectRuleReadPort.rulesAtSources`; create/update without the accepted rule ids ⇒ `428`; with
   them ⇒ saved; URL redirects absent ⇒ no warning and no `428`.
 - [ ] T073 Implement the warning (`lazyPort` after `effectiveState.isPresent('url_redirects')`) and the
   `degrades-without` edge; `check:port-dependencies`, `check:port-catches`; T072 green.
-- [ ] T074 [US6] `BT/integration/filter_landing_pages/redirects.test.ts` with `url_redirects` on: slug change
-  ⇒ one permanent redirect to the new address; category key change ⇒ every landing page's former address
-  redirects in one hop; `a → b → c`; URL redirects off during a change ⇒ no rule later; the rule exists
-  within seconds through `entityIdsFrom`, and with the event dropped in the fixture the 15-minute
-  reconcile still creates it (SC-005); deactivating a landing page whose former address has a rule ⇒
-  `classifyPaths` no longer answers `live` for its current address, and the former address's rule
-  still redirects to it in one hop rather than being compiled away as pointing at a live page
+- [x] T074 [US6] `BT/integration/filter_landing_pages/redirects.test.ts` with `url_redirects` on, the
+  reconcile confined to the file's own rows (`confineReconcile`): slug change ⇒ one permanent redirect
+  to the new address; category key change ⇒ every landing page's former address redirects in one hop;
+  `a → b → c`; URL redirects off during a change ⇒ no rule later; the change event puts the page in the
+  fast path through `changedIds` and its drain records the rule within seconds, and with the event
+  dropped in the fixture the 15-minute reconcile still creates it (SC-005); deactivating a landing page
+  whose former address has a rule ⇒ `classifyPaths` no longer answers `live` for its current address,
+  so an operator's "only when not found" rule there comes into force rather than being compiled away
+  as shadowed by a live page, and the former address's automatic rule is kept (`target_unavailable`
+  while the page is not served) and redirects to the page in one hop again once it is re-activated
   (FR-032).
 - [ ] T075 Docs fragment in English **and** Polish (`docs/i18n/pl/` cache entry + materialised file,
   `check:docs-translations`; review S4), changeset; PR-6 verification.

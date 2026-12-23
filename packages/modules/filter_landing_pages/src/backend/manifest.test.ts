@@ -24,6 +24,12 @@ describe('filter_landing_pages manifest — identity and edges (ruling OQ-7)', (
   it('binds only the non-deactivatable assets_library, auth, catalog and settings (research R-1)', () => {
     expect([...manifest.dependencies].sort()).toEqual(['assets_library', 'auth', 'catalog', 'settings']);
   });
+
+  it('contributes its address source to URL redirects, without binding it (research R-9)', () => {
+    expect(manifest.nonBindingDependencies).toEqual([
+      expect.objectContaining({ moduleId: 'url_redirects', name: 'urlAddressSourceRegistry', kind: 'contributes-to' }),
+    ]);
+  });
 });
 
 describe('the description beside the switch (ruling OQ-9, FR-052)', () => {

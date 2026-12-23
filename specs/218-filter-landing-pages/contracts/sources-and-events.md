@@ -39,7 +39,7 @@ nothing outside this module subscribes to it, and webhooks never offer it.
 
 Subscribers: this module only — in-process index drop, `b2b:filter_landing_pages:changed` publish,
 storefront revalidation, and the sitemap relay's `notify` (§3). `url_redirects` names it in the address
-source's `changeEvents` and reads its ids through `entityIdsFrom` (§4). `seo` subscribes to nothing of
+source's `changeEvents` and reads its ids through `changedIds` (§4). `seo` subscribes to nothing of
 this module's.
 
 ## 2. Ports published by `filter_landing_pages` (`ctx.di.providePort`, gated on presence)
@@ -127,16 +127,14 @@ source it is (review S3, spec FR-032).
 redirect rule file may therefore target a landing page as `target_type` `filter_landing_page`, `target` `<channel>/<code>` in
 213's target grammar.
 
-`changeEvents: ['filter_landing_pages.changed.v1']`, and the member agreed in issue #2682's amendment
-to spec 213:
+`changeEvents: ['filter_landing_pages.changed.v1']`, and the contract's optional `changedIds`
+(spec 213 T089a; it replaced the `entityIdsFrom` proposed in issue #2682's amendment):
 
 ```ts
-entityIdsFrom(eventName: string, payload: unknown): string[] | null
+changedIds?(event: string, payload: unknown): readonly string[] | '*'
 // 'filter_landing_pages.changed.v1' ⇒ filterLandingPagesChangedEventSchema.safeParse(payload)
-//   success ⇒ data.landingPageIds; failure or another name ⇒ null (213's 15-minute reconcile is the bound)
+//   success ⇒ data.landingPageIds; failure ⇒ '*' (every landing page); another name ⇒ []
 ```
-
-The exact signature is 213's (#2682); this source follows it if the amendment words it differently.
 
 ## 5. Manifest edges
 
@@ -146,7 +144,7 @@ The exact signature is 213's (#2682); this source follows it if the amendment wo
 | --- | --- | --- |
 | `assets_library`, `auth`, `catalog`, `settings` | `dependencies` | `assets_library` (non-deactivatable) answers which files a document may embed (`assetReadPort`) and takes this module's reference descriptor (`assetReferenceRegistry`), so a file in use is not deleted; `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the activation setting |
 | `seo` → `seoSitemapSourceRegistry` | `contributes-to` | "Lists filter landing pages in each channel's sitemap." |
-| `url_redirects` → `urlAddressSourceRegistry` | `contributes-to` | "Gives filter landing pages automatic redirects when their address changes." |
+| `url_redirects` → `urlAddressSourceRegistry` | `contributes-to` | (a `reason`, no `whenAbsent`: `defineModuleManifest` refuses one on a `contributes-to` edge) gives filter landing pages automatic redirects when their address changes |
 | `url_redirects` → `urlRedirectRuleReadPort` | `degrades-without` | "No warning is given when a landing page address is a URL redirect rule source." |
 
 Ports resolved from `catalog` (no edge cost — non-deactivatable): `catalogCategoryReadPort`

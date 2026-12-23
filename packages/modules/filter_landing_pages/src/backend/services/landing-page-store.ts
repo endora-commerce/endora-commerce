@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CanonicalLandingFilter } from '@endora-commerce/contracts';
 import { FilterLandingPageLanguage } from '../entities/filter-landing-page-language.entity.js';
+import type { LandingAddressPage, LandingAddressStore } from './address-source.js';
 import type { LandingIndexSource, StoredLandingVersion } from './landing-page-index.js';
 import type { LandingPageHolder, LandingPageStore } from './landing-page-writer.js';
 
@@ -127,4 +128,100 @@ export async function landingPagesOfCategories(
       [JSON.stringify(categoryIds)],
     );
   return rows.map((row) => ({ id: row.id, salesChannelId: row.sales_channel_id, categoryId: row.category_id }));
+}
+
+/** A row of {@link selectLandingPages}: a page with its versions, without the Page Builder documents. */
+interface LandingPageRow {
+  id: string;
+  sales_channel_id: string;
+  code: string;
+  category_id: string;
+  filters: CanonicalLandingFilter[] | string;
+  filter_signature: string;
+  is_active: boolean;
+  position: number;
+  versions: StoredLandingVersion[] | string;
+}
+
+/** Pages with their versions, `where` a condition on `p`, in id order (`limit` when given). */
+async function selectLandingPages(emFactory: () => EntityManager, where: string, params: unknown[], limit?: number): Promise<LandingAddressPage[]> {
+  const rows = await emFactory()
+    .getConnection()
+    .execute<LandingPageRow[]>(
+      `select p."id", p."sales_channel_id", p."code", p."category_id", p."filters", p."filter_signature", p."is_active", p."position",
+              coalesce((select json_agg(json_build_object('id', l."id", 'languageCode', l."language_code", 'slug', l."slug",
+                                                          'title', l."title", 'metaDescription', l."meta_description", 'heading', l."heading")
+                                        order by l."language_code")
+                          from "filter_landing_page_languages" l where l."filter_landing_page_id" = p."id"), '[]'::json) as "versions"
+         from "filter_landing_pages" p
+        where ${where}
+        order by p."id"${limit === undefined ? '' : ' limit ?'}`,
+      limit === undefined ? params : [...params, limit],
+    );
+  const json = <T>(value: T | string): T => (typeof value === 'string' ? (JSON.parse(value) as T) : value);
+  return rows.map((row) => ({
+    id: row.id,
+    salesChannelId: row.sales_channel_id,
+    code: row.code,
+    categoryId: row.category_id,
+    filters: json(row.filters),
+    signature: row.filter_signature,
+    isActive: row.is_active,
+    position: row.position,
+    versions: json(row.versions),
+  }));
+}
+
+/** The ids as a jsonb array parameter, compared as uuids. */
+const ID_LIST = `(select x::uuid from jsonb_array_elements_text(?::jsonb) as t(x))`;
+
+/**
+ * The URL redirects address source's reads over the module's own tables (`address-source.ts`,
+ * research R-9). Ids are checked against the uuid grammar first, so a malformed one is no page
+ * rather than a database error.
+ */
+export function createLandingAddressStore(emFactory: () => EntityManager): LandingAddressStore {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const uuids = (ids: readonly string[]): string[] => [...new Set(ids.filter((id) => UUID.test(id)))];
+
+  return {
+    async pagesByIds(ids) {
+      const wanted = uuids(ids);
+      return wanted.length === 0 ? [] : selectLandingPages(emFactory, `p."id" in ${ID_LIST}`, [JSON.stringify(wanted)]);
+    },
+
+    async pagesOfChannel(channelId, after, limit) {
+      return selectLandingPages(emFactory, `p."sales_channel_id" = ? and (?::uuid is null or p."id" > ?::uuid)`, [channelId, after, after], limit);
+    },
+
+    async pagesWithSlugs(channelId, slugs) {
+      if (slugs.length === 0) return [];
+      return selectLandingPages(
+        emFactory,
+        `p."sales_channel_id" = ? and exists (select 1 from "filter_landing_page_languages" l
+                                               where l."filter_landing_page_id" = p."id"
+                                                 and l."slug" in (select jsonb_array_elements_text(?::jsonb)))`,
+        [channelId, JSON.stringify([...new Set(slugs)])],
+      );
+    },
+
+    async pagesByCodes(keys) {
+      if (keys.length === 0) return [];
+      return selectLandingPages(
+        emFactory,
+        `(p."sales_channel_id", p."code") in (select x."sales_channel_id"::uuid, x."code"
+                                                from jsonb_to_recordset(?::jsonb) as x("sales_channel_id" text, "code" text))`,
+        [JSON.stringify(keys.map((key) => ({ sales_channel_id: key.salesChannelId, code: key.code })))],
+      );
+    },
+
+    async existing(ids) {
+      const wanted = uuids(ids);
+      if (wanted.length === 0) return new Set();
+      const rows = await emFactory()
+        .getConnection()
+        .execute<Array<{ id: string }>>(`select "id" from "filter_landing_pages" where "id" in ${ID_LIST}`, [JSON.stringify(wanted)]);
+      return new Set(rows.map((row) => row.id));
+    },
+  };
 }

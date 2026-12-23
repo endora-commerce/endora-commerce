@@ -21,6 +21,19 @@ export const manifest = defineModuleManifest({
   // `assets_library` answers which files a document may embed and refuses deleting one in use. All
   // are non-deactivatable, so the binding edges cost no operator a switch (research R-1).
   dependencies: ['assets_library', 'auth', 'catalog', 'settings'],
+  nonBindingDependencies: [
+    {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `filter_landing_page` address ' +
+        'source (research R-9): URL redirects records an automatic redirect from a landing page’s former ' +
+        'address after a slug or category key change, and may target a landing page. Nothing is read ' +
+        'back: the registry lists only sources whose module is effectively present. Not ' +
+        '`dependencies`: either module may be switched off without the other.',
+    },
+  ],
   settings: {
     moduleCode: 'filter_landing_pages',
     groups: [{ code: 'filter_landing_pages', name: 'Filter landing pages' }],
