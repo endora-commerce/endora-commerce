@@ -1750,7 +1750,7 @@ szansa zastąpionej oferty nie przesuwa się, dopóki administrator nie zmapuje 
 *Wyzwalacze ofert*. Tak samo jest, gdy istnieje etap o kodzie `superseded` innego rodzaju niż
 *zamknięta — bez wyniku*: zakładanie zostawia wyzwalacz niezmapowany.
 
-**Oferta utworzona na bazie innej** (zob. stronę modułu Zapytania ofertowe) dostaje własną szansę,
+**Oferta utworzona na podstawie innej** (zob. stronę modułu Zapytania ofertowe) dostaje własną szansę,
 jak każda nowa oferta, i nigdy nie dołącza do szansy swojej oferty bazowej. Gdy jej udostępnienie
 zamyka ofertę bazową, wyzwalacz `superseded` przesuwa szansę oferty bazowej, jeden raz; pominięte
 przesunięcie zostaje później zastosowane przez nadrabianie w tle, na podstawie statusu oferty.

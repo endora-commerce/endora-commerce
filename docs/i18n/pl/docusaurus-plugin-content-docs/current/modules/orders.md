@@ -833,7 +833,7 @@ wiąże swoje ceny do terminu ważności. Strona modułu zapytań ofertowych, w 
 ważności*, opisuje tę regułę od strony kupującego.
 
 **Składanie zamówienia i zastąpienie oferty następują po kolei.** Udostępnienie oferty utworzonej
-na bazie innej może zamknąć ofertę bazową ze statusem *Zastąpione* (zob. stronę modułu zapytań
+na podstawie innej może zamknąć ofertę bazową ze statusem *Zastąpione* (zob. stronę modułu zapytań
 ofertowych). To udostępnienie i złożenie zamówienia opartego na cenach oferty bazowej biorą tę samą
 blokadę na ofercie, więc jedno czeka na drugie. Gdy pierwsze jest udostępnienie, składanie
 zamówienia zostaje odrzucone jako `superseded`. Gdy pierwsze jest zamówienie, to, które zapisuje

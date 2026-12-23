@@ -821,5 +821,5 @@
   "notifications.merge.needsAttention.title": "Scalanie {loser} z {survivor} wymaga uwagi",
   "notifications.merge.completed.title": "Projekt {loser} scalono z {survivor}",
   "merge.participation.project-records": "komentarze, linki i załączniki",
-  "panel.baseNotLinked": "Nie skopiowano powiązania z projektem: brak uprawnień."
+  "panel.baseNotLinked": "Ta oferta nie jest powiązana z projektem oferty bazowej."
 }

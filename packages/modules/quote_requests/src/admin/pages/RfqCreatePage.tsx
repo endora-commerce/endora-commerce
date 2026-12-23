@@ -76,7 +76,11 @@ import {
   type OrganizationSalesChannelOption,
   type OrganizationSalesChannelsResponse,
   isUuidShape,
+  OPEN_QUOTE_REQUEST_STATUSES,
 } from '@endora-commerce/contracts';
+
+/** Whether a base quote is still open (Created from admin, Pending or Approved). */
+const baseIsOpen = (status: string): boolean => (OPEN_QUOTE_REQUEST_STATUSES as readonly string[]).includes(status);
 
 /**
  * Admin "create a Quote Request on behalf of a customer" (feature 008 US4).
@@ -1172,7 +1176,14 @@ export function RfqCreatePage(): ReactNode {
               {/* What the share will do to the base, following the choice below (final review, item 8). */}
               <p className="mt-1 font-medium">
                 {tGroups(
-                  baseChoice === 'close' ? 'base.create.onShare.close' : baseChoice === 'keep_open' ? 'base.create.onShare.keep' : 'base.create.onShare.closed',
+                  baseChoice === 'close'
+                    ? 'base.create.onShare.close'
+                    : baseChoice === 'keep_open'
+                      ? 'base.create.onShare.keep'
+                      : // No choice offered: closed already, or open but not this share's to close (review round 4).
+                        baseIsOpen(draftReady.baseQuote.status)
+                        ? 'base.share.unchanged'
+                        : 'base.create.onShare.closed',
                   { id: draftReady.baseQuote.businessId },
                 )}
               </p>
@@ -1220,8 +1231,9 @@ export function RfqCreatePage(): ReactNode {
           <FormField
             label={tGroups('parties.branch')}
             id="organizationId"
-            // `specs/219-quote-base-document/` (FR-009) — a quote based on another one keeps its buyer.
-            description={openedWith.baseQuoteId !== '' ? tGroups('errors.RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH') : undefined}
+            // `specs/219-quote-base-document/` (FR-009) — a quote based on another one keeps its buyer:
+            // a neutral hint (review round 4); the refusal's sentence is kept for a refusal.
+            description={openedWith.baseQuoteId !== '' ? tGroups('base.create.buyerFromBase') : undefined}
           >
             {(control) => (
               <BranchPicker
@@ -1683,6 +1695,8 @@ export function RfqCreatePage(): ReactNode {
                 onChange={setBaseChoice}
                 disabled={busy !== null || created !== null}
               />
+            ) : baseIsOpen(draftReady.baseQuote.status) ? (
+              <p className="text-sm">{tGroups('base.share.unchanged', { id: draftReady.baseQuote.businessId })}</p>
             ) : (
               <p className="text-sm">
                 {tGroups('base.choice.closed', {

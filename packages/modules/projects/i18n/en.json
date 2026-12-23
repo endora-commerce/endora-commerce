@@ -821,5 +821,5 @@
   "notifications.merge.needsAttention.title": "Merging {loser} into {survivor} needs attention",
   "notifications.merge.completed.title": "{loser} was merged into {survivor}",
   "merge.participation.project-records": "comments, links and attachments",
-  "panel.baseNotLinked": "The project link was not copied: you may not link this project."
+  "panel.baseNotLinked": "This quote is not linked to its base quote's project."
 }

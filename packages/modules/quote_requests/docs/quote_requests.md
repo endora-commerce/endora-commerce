@@ -296,7 +296,8 @@ about the closure.
 
 - **Accepted in the meantime.** If the customer accepted the base quote after the confirmation
   showed you its status, the share is refused with `409 RFQ_BASE_QUOTE_ACCEPTED` and changes
-  nothing: confirm again to close the accepted quote, or switch the choice to keep it open.
+  nothing. The question is asked again and says first that the customer accepted the base quote in
+  the meantime: confirm again to close the accepted quote, or switch the choice to keep it open.
 - **API clients send `confirmedBaseQuoteStatus`.** The body of `POST …/:id/share` takes the base
   quote's status as your user was shown it (`baseQuote.status` of the detail). Without it, a share
   that would close an `Approved` base quote is always refused with `RFQ_BASE_QUOTE_ACCEPTED`; read

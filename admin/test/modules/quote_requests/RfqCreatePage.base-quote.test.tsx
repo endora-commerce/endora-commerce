@@ -215,11 +215,12 @@ describe('RfqCreatePage — a quote based on another one: the prefill (T038, T03
     expect(postSpy.mock.calls.filter(([path]) => path !== '/api/v1/admin/price-books/resolve')).toEqual([]);
   });
 
-  it('locks the branch to the base’s Organization and says why beside it', async () => {
+  it('locks the branch to the base’s Organization and says why beside it, as a hint, not an error', async () => {
     await opened();
     const branch = screen.getByLabelText(quote('parties.branch'));
     expect(branch).toBeDisabled();
-    expect(branch).toHaveAccessibleDescription(quote('errors.RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH'));
+    // Review round 4: a neutral hint; the refusal's sentence is for a refusal.
+    expect(branch).toHaveAccessibleDescription(quote('base.create.buyerFromBase'));
   });
 
   it('a contact and a channel the draft dropped are left for the operator to choose', async () => {
@@ -402,6 +403,16 @@ describe('RfqCreatePage — the base’s choice and the save (T040)', () => {
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith(`/quote-requests/${NEW_ID}`));
     const share = postSpy.mock.calls.find(([path]) => path === SHARE);
     expect(share?.[1]).toEqual({ confirmedBaseQuoteStatus: status });
+  });
+
+  it('an open base the share will not close (no choice offered) is not called closed', async () => {
+    // Review round 4: rare (two Organizations half-way through a merge), but it needs its own sentence.
+    draftAnswer = { data: draft({ baseQuoteOnShareDefault: null }) };
+    await opened();
+    const unchanged = quote('base.share.unchanged', { id: BASE_NUMBER });
+    expect(screen.getAllByText(unchanged)).toHaveLength(2);
+    expect(screen.queryByText(quote('base.create.onShare.closed', { id: BASE_NUMBER }))).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 
   it('a share refused because the base was accepted meanwhile lands on the new draft with the reason', async () => {

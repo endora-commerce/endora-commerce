@@ -134,7 +134,7 @@ Bundles: `core` = `packages/modules/_i18n/i18n/{en,pl}.json`; `qr` = `packages/m
 | qr `base.create.leftOut` | Left out (product unavailable): {names} | Pominięto (produkt niedostępny): {names} |
 | qr `base.create.pricesCleared` | Currency changed: copied prices were cleared. Enter prices again. | Zmieniono walutę: skopiowane ceny wyczyszczono. Wpisz ceny ponownie. |
 | qr `base.create.notFound` | The base quote was not found or is not available to you. | Nie znaleziono oferty bazowej lub brak do niej dostępu. |
-| qr `base.create.projectNotLinked` | The project link was not copied: you may not link this project. | Nie skopiowano powiązania z projektem: brak uprawnień. |
+| projects `panel.baseNotLinked` | This quote is not linked to its base quote's project. | Ta oferta nie jest powiązana z projektem oferty bazowej. |
 | qr `base.choice.legend` | Base quote {id} | Oferta bazowa {id} |
 | qr `base.choice.close` | Close {id} when this quote is shared | Zamknij {id}, gdy ta oferta zostanie udostępniona |
 | qr `base.choice.closeHint` | It becomes Superseded and the customer can no longer accept or order it. Until then it stays valid. | Zmieni status na Zastąpione, a klient nie zaakceptuje jej ani nie zamówi. Do tego czasu pozostaje ważna. |

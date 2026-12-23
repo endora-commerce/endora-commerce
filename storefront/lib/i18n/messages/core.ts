@@ -178,7 +178,7 @@ export const core = defineMessages({
     'checkout.quoteEnded.body.unavailable':
       'The prices in your basket were agreed on a quote that cannot be confirmed at the moment. Remove the quoted items from your basket to order at current prices.',
     'checkout.quoteEnded.body.superseded':
-      'The prices in your basket were agreed on a quote that was replaced by a newer one, so the order cannot be placed at them. Ask your sales representative about the newer quote, or remove the quoted items from your basket.',
+      'The prices in your basket were agreed on a quote that was replaced by a newer one, so the order cannot be placed at them. Order from the newer quote, or remove the quoted items from your basket.',
     'checkout.quoteEnded.toQuotes': 'Your quote requests',
     'checkout.quoteEnded.toCart': 'Go to basket',
     'checkout.quoteEnded.blocked': 'The prices in your basket come from a quote that can no longer be ordered.',
@@ -778,7 +778,7 @@ export const core = defineMessages({
     'checkout.quoteEnded.body.unavailable':
       'Ceny w koszyku uzgodniono w ofercie, której nie można teraz potwierdzić. Usuń z koszyka pozycje z oferty, aby zamówić po aktualnych cenach.',
     'checkout.quoteEnded.body.superseded':
-      'Ceny w koszyku uzgodniono w ofercie, która została zastąpiona nowszą, więc nie można złożyć zamówienia po tych cenach. Zapytaj opiekuna handlowego o nowszą ofertę albo usuń z koszyka pozycje z oferty.',
+      'Ceny w koszyku uzgodniono w ofercie, która została zastąpiona nowszą, więc nie można złożyć zamówienia po tych cenach. Zamów z nowszej oferty albo usuń z koszyka pozycje z oferty.',
     'checkout.quoteEnded.toQuotes': 'Twoje zapytania ofertowe',
     'checkout.quoteEnded.toCart': 'Przejdź do koszyka',
     'checkout.quoteEnded.blocked': 'Ceny w koszyku pochodzą z oferty, której nie można już zamówić.',
