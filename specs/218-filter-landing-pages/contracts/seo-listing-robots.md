@@ -18,13 +18,16 @@ the behaviour change is **breaking** (upgrade note, FR-060).
   code: 'seo.noindex_filtered_listings',
   name: 'Do not index filtered listings',
   description:
-    'With "Two or more filters", a category or catalogue listing with two or more active filters asks search engines not to index it and follow its links, and carries no canonical link or language alternates. Applies within minutes.',
+    'Listings with two or more filters ask search engines not to index them. Applies within minutes.',
   groupCode: 'seo',
   valueType: 'string',
   enumOptions: ['never', 'two_or_more_filters'],
   defaultValue: 'two_or_more_filters',
 }
 ```
+
+The description keeps to the 120 characters `check:text-budget` allows; what a `noindex` state drops
+(the canonical link and the language alternates) is on the module's documentation page.
 
 All-channels value and per-channel values, as `seo.default_robots`. Labels:
 `settingLabels.seo.noindex_filtered_listings.{name,description}` and the two choice labels in
@@ -113,9 +116,9 @@ storefront tests: both surfaces; 0 – 3 values, repeated values, a price bound 
 | `storefront/lib/seo/crawler-policy.ts` | `RobotsPolicy` carries the optional `listings` member through its cached read; `isRobotsPolicyResponse` accepts it when absent |
 | `storefront/lib/seo/robots-directive.ts` | `FILTERED_LISTINGS_REQUEST_HEADER = 'x-robots-filtered-listings'` (a positive integer); `forwardListingPolicy(headers, read)` **writes or deletes** it on every request (the `forwardRobotsDefault` rule: a client never chooses it); `listingPolicyFromHeaders(get)` accepts only that spelling |
 | `storefront/middleware.ts` | calls `forwardListingPolicy` beside `forwardRobotsDefault`, from the same read |
-| `storefront/lib/seo/listing-metadata.ts` (new) | `listingMetadata(surface, searchParams, pageMetadata)` — the one code path: reads the header, calls `listingIsNoindex`, and returns either the page's metadata with `robots: { index: false, follow: true }` and **no `alternates`**, or the page's metadata unchanged |
-| `storefront/app/(catalog)/c/[slug]/page.tsx` | `generateMetadata` passes its result through `listingMetadata('category', …)` |
-| `storefront/app/(catalog)/catalog/page.tsx` | `generateMetadata` takes `searchParams` and passes through `listingMetadata('catalog', …)`: the threshold rule (ruling B), and with a non-blank `q` the route-declared search rule (ruling C); its doc block states both |
+| `storefront/lib/seo/listing-metadata.ts` (new) | `listingNoindex(surface, searchParams)` — the one decision both pages share: reads the header and calls `listingIsNoindex` |
+| `storefront/app/(catalog)/c/[slug]/page.tsx` | where `listingNoindex('category', …)` says so, `generateMetadata` returns its title and sharing card with `robots: { index: false, follow: true }` and **no `alternates`**; otherwise its result is unchanged. The route writes both objects itself: `check:storefront-indexability` reads them there |
+| `storefront/app/(catalog)/catalog/page.tsx` | `generateMetadata` takes `searchParams` and does the same with `listingNoindex('catalog', …)`: the threshold rule (ruling B), and with a non-blank `q` the route-declared search rule (ruling C); its doc block states both |
 
 `storefront/app/(catalog)/search/page.tsx` is **not** edited here: its robots — `noindex, follow` with
 no canonical and no alternates in every state — are spec 217's (OQ-13, T050a, T051). A landing route
