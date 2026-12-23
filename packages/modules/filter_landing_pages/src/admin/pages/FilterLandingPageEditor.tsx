@@ -675,7 +675,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
                       </span>
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         className="text-destructive hover:text-destructive max-sm:min-h-11"
                         disabled={disabled || !canRemove}

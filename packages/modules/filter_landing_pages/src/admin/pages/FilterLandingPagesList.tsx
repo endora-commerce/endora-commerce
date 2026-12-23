@@ -172,7 +172,7 @@ export function FilterLandingPagesList() {
           </Link>
           {/* The heading the search also covers, in the operator's language where the page has one. */}
           {headingOf(row, language) === null ? null : <div className="mt-0.5 text-sm font-medium">{headingOf(row, language)}</div>}
-          <div className="mt-0.5 text-sm">{references.categoryName(row.categoryId) ?? (references.ready ? t('list.categoryUnknown') : '')}</div>
+          <div className="mt-0.5 text-xs text-muted-foreground">{references.categoryName(row.categoryId) ?? (references.ready ? t('list.categoryUnknown') : '')}</div>
           <ul className="mt-0.5 text-xs text-muted-foreground">
             {row.filters.map((filter) => (
               <li key={filter.attributeKey}>{references.describeFilter(filter)}</li>
