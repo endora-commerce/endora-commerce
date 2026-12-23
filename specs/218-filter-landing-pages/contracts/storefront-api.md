@@ -140,18 +140,20 @@ handles (research R-7).
 
 | File | Change |
 | --- | --- |
-| `storefront/lib/api/filter-landing-pages.ts` (new) | `getCategoryLandingIndex(categoryId, ctx)`, `resolveLandingPage(categoryId, segment, ctx)`; `revalidate: 300`, tags §4; both return the empty answer when `filter_landing_pages` is not in the request's module presence, on `503 MODULE_DISABLED` and on failure (the category page must never fail because of this module) |
-| `storefront/app/(catalog)/c/[slug]/page.tsx` | before render: `requestLandingSignature` vs the index ⇒ `permanentRedirect(path + carried query)` (FR-014); pass `landingHref` to `FilterPanel`; render `LandingPageLinks`. Its robots and canonical are `seo-listing-robots.md`'s, not this module's |
+| `storefront/lib/api/filter-landing-pages.ts` (new) | `getCategoryLandingPages(categoryId, ctx, modules)`, `resolveLandingPage(categoryId, slug, ctx, modules)`; `revalidate: 300`, tags §4; both ask nothing and answer empty when `filter_landing_pages` is not in the request's module presence, and answer empty on `503 MODULE_DISABLED`. The first answers empty on every other failure too: the category page must never fail because of this module. The second answers "no page" on `404` and `414` and **throws** on any other failure, so a landing address answers a server error, which a crawler retries, and not "not found", which removes the page from its index |
+| `storefront/app/(catalog)/c/[slug]/page.tsx` | before render: `requestLandingSignature` vs the index ⇒ one redirect to `path` + carried query (FR-014), `308`, or `307` when the category key's own redirect or the `page` redirect of spec 221, taken in the same hop, is temporary (`storefront/lib/catalog/landing-pages.ts`); pass `landingHref` to `FilterPanel`; render `LandingPageLinks`. Its robots and canonical are `seo-listing-robots.md`'s, not this module's |
 | `storefront/app/(catalog)/c/[slug]/[landing]/page.tsx` + `seo.ts` (new) | resolution order research R-2; metadata from §3 (title, description, canonical = `paths.canonical` exactly, never with the request's query (FR-018), alternates, `x-default`, OG, robots "index, follow" whatever the filter count (FR-019) — except when the listing it renders has no product: robots `{ index: false, follow: true }` with no canonical and no alternates (FR-023)); body: the shared listing with the landing filters, heading, intro above, footer below; `seo.route: '/c/[slug]/[landing]'`, JSON-LD `BreadcrumbList` (Home › Catalogue › category › heading) and `ItemList` |
 | `storefront/components/CategoryListing.tsx` (new, extracted) | the listing body both routes render; props: heading, intro, footer, `basePath` for chrome links (the landing path on a landing page), `formAction` (always the category path), selected filters |
-| `storefront/components/FilterPanel.tsx` | optional `landingHref?: (state) => string \| null`, consulted where chip and clear links are built; optional `formAction` |
-| `storefront/components/LandingPageLinks.tsx` (new) | "popular selections" list, at most 24 links in position order (FR-016; the index response stays complete, since matching needs every page); renders nothing for an empty list |
+| `storefront/components/FilterPanel.tsx` | optional `landingHref?: (state) => string \| null`, consulted where the links that remove one filter are built, never beside a price bound; optional `formAction` |
+| `storefront/components/LandingPageLinks.tsx` (new) | "popular selections" list, at most 24 links in position order (FR-016; the index response stays complete, since matching needs every page); renders nothing for an empty list; on a landing page it leaves that page out |
 | `storefront/lib/seo/sitemap-routes.ts` (after spec 217 T051; `storefront/app/sitemap.ts` before) | `SITEMAP_DYNAMIC_ROUTES` += `'/c/[slug]/[landing]'` — the storefront route table `check:storefront-indexability` reconciles; required by the new route, not by the sitemap source |
 | `storefront/lib/i18n/messages/commerce.ts` | `commerce.listing.popularSelections` (English and Polish) |
 
 Carried query on the redirect: every parameter except `filter[attr.*]`, in the request's order. The
 page it lands on still declares the bare address as canonical (ruling OQ-5, FR-018); shared vectors
-cover `sort`, `limit`, `view`, `cursor`, `utm_*` and `gclid`.
+cover `sort`, `limit`, `view`, `cursor`, `utm_*` and `gclid`. The storefront answers every one of these
+redirects `Cache-Control: private, no-cache, no-store`, so a page switched off later is not kept by a
+browser's or a proxy's stored redirect.
 
 ## 6. Error codes (module `errorCodes`, sentences in `i18n/{en,pl}.json`)
 
