@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NO_DESCRIPTION, resolvedDescriptions } from '../seo/resolved-head';
 
 /**
  * Feature 171 (US4, FR-033/FR-034, T055) — a former key answers a permanent redirect
@@ -54,6 +55,13 @@ describe('blog redirects and alternates (feature 171)', () => {
       'REDIRECT /en/news/drills',
     );
     expect(permanentRedirect).toHaveBeenCalledWith('/en/news/drills');
+  });
+
+  // Issue #2955 — an entry without a meta description never takes the layout's sentence about the shop.
+  it('serves no description for an entry that has none', async () => {
+    const { generateMetadata } = await import('../../app/blog/[[...slug]]/page');
+    const head = await generateMetadata({ params: Promise.resolve({ slug: ['drills'] }), searchParams: Promise.resolve({}) });
+    expect(await resolvedDescriptions(head, 'en-US')).toEqual(NO_DESCRIPTION);
   });
 
   it('declares no index for a redirect', async () => {

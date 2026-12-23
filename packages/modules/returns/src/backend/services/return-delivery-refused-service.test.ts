@@ -12,7 +12,7 @@ import { ReturnDeliveryRefusedService } from './return-delivery-refused-service.
  */
 const ID = '00000000-0000-4000-8000-000000002787';
 
-function harness(rc: Record<string, unknown> | null, terminal = false, withheld: string[] = []) {
+function harness(rc: Record<string, unknown> | null, terminal = false) {
   const outcomes: Array<{ action: string; objectId: unknown; before?: unknown; after?: unknown; skipAudit?: boolean }> = [];
   let flushed = 0;
   const service = new ReturnDeliveryRefusedService({
@@ -30,7 +30,6 @@ function harness(rc: Record<string, unknown> | null, terminal = false, withheld:
       },
     },
     graphService: { loadGraph: async () => ({ isTerminal: () => terminal }) as never },
-    withheldItemIds: async () => withheld,
   });
   return { service, outcomes, flushed: () => flushed };
 }
@@ -111,22 +110,15 @@ describe('ReturnDeliveryRefusedService (#2787)', () => {
     await expect(harness(openReturn()).service.set('nope', true)).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  // Issue #2787 (coordinator's ruling on PR 2) — a refused parcel is refunded
-  // in full until damages can be declared (PR 3): a case already withholding
-  // an amount on a line is not marked, and says how to go on.
-  it('refuses to mark a case whose line has an amount withheld, and still clears a mark', async () => {
-    const rc = openReturn();
-    const { service, outcomes } = harness(rc, false, ['item-1']);
-    await expect(service.set(ID, true)).rejects.toMatchObject({
-      statusCode: 422,
-      code: 'VALIDATION_FAILED',
-      details: { code: 'delivery_refused_withheld', returnCaseItemId: 'item-1' },
-    });
-    expect(rc.deliveryRefused).toBe(false);
-    const marked = openReturn({ deliveryRefused: true });
-    const clearing = harness(marked, false, ['item-1']);
-    await clearing.service.set(ID, false);
-    expect(marked.deliveryRefused).toBe(false);
-    expect(outcomes).toEqual([]);
+  // Issue #2787 (PR 3, D-4) — what is withheld is classified at settlement,
+  // so the mark cannot know whether an amount will be damages: a case whose
+  // stored approved amount is reduced is marked, and the settlement refuses a
+  // fee on a refused parcel (`delivery_refused_withheld`).
+  it('marks a case whatever its stored approved amounts: the settlement holds the rule', async () => {
+    const rc = openReturn({ items: [{ id: 'item-1', defaultRefundAmount: '100.00', approvedRefundAmount: '80.00' }] });
+    const { service, outcomes } = harness(rc);
+    await service.set(ID, true);
+    expect(rc.deliveryRefused).toBe(true);
+    expect(outcomes).toEqual([expect.objectContaining({ after: { deliveryRefused: true } })]);
   });
 });

@@ -12,13 +12,18 @@
 #
 # ## When it runs
 #
-# GitLab's two rules, one per trigger: every push to `master`, unfiltered, and a
-# pull request that touches what the image is built from — GitLab's `changes:`
-# list with `.gitlab-ci.yml` replaced by this file. `scripts/` is named whole
-# because `backend/Dockerfile` copies it whole, and the gate's own scripts are
-# under it; `backend/test/unit/ci/boot-gate-image-inputs.test.ts` derives the
-# image's inputs from the Dockerfile and refuses a filter that does not cover
-# them. A separate workflow because a `paths` filter applies to a whole
+# A push to `master` and a pull request, each when it touches one of the paths
+# below, and every night on `master` whatever changed: a dependency the list does
+# not name is caught then. `workflow_dispatch` is for the release, which needs a
+# green run on its own commit (`.changeset/README.md`). GitLab ran every push to
+# `master`; that is the deliberate difference, and
+# `actions-tranche-one-parity.test.ts` holds both lists to be the same (#2849).
+#
+# The paths are what the image is built from: GitLab's `changes:` list with
+# `.gitlab-ci.yml` replaced by this file. `scripts/` is named whole because
+# `backend/Dockerfile` copies it whole, and the gate's own scripts are under it;
+# `backend/test/unit/ci/boot-gate-image-inputs.test.ts` derives the image's inputs
+# from the Dockerfile and refuses a filter that does not cover them. A separate workflow because a `paths` filter applies to a whole
 # workflow; if this check is ever made required (T033), the filter must go in
 # the same change, because a skipped workflow reports no status and would block
 # a pull request outside it forever.
@@ -52,6 +57,22 @@ on:
       - '.github/workflows/boot-gate.yml'
   push:
     branches: [master]
+    paths:
+      - 'backend/**/*'
+      - 'packages/**/*'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - 'backend/Dockerfile'
+      - '.dockerignore'
+      - 'scripts/**/*'
+      - 'deploy/compose.prod.yml'
+      - '.github/workflows/boot-gate.yml'
+  schedule:
+    # Apart from the other nightly runs, and not together with the backend suite
+    # (22:03): the whole organisation shares 20 concurrent jobs.
+    - cron: '47 23 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: boot-gate-${{ github.ref }}

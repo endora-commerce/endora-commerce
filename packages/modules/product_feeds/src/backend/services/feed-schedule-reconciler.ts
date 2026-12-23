@@ -1,5 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { DEFAULT_TAXONOMY_FETCH_CRON } from '../../manifest.js';
 import { ProductFeed } from '../entities/product-feed.entity.js';
+import { isValidCronExpression } from './cron-expression.js';
 import type {
   FeedScheduleSpec,
   FeedScheduler,
@@ -69,7 +71,11 @@ export interface FeedScheduleReconcilerDeps {
     enabled(): Promise<boolean>;
     cron(): Promise<string>;
   };
+  logWarn?: (message: string, detail: Record<string, unknown>) => void;
 }
+
+/** How much of a refused setting value a warning quotes. */
+const LOGGED_VALUE_MAX_LENGTH = 64;
 
 export class FeedScheduleReconciler {
   constructor(private readonly deps: FeedScheduleReconcilerDeps) {}
@@ -78,7 +84,7 @@ export class FeedScheduleReconciler {
    * Asserts the taxonomy-check schedule from the setting (FR-087, FR-089).
    *
    * Never throws: Redis being unreachable must not fail a boot or a settings
-   * save, and the next reconcile repairs it. The consequence of a missed
+   * save, and the next reconcile repairs it; the failure is logged. The consequence of a missed
    * removal is a job that runs a check nobody asked for, which the refresh
    * service itself refuses when the switch is off — belt and braces, because
    * "no outbound request" is a promise made to an operator, not an aspiration.
@@ -92,14 +98,38 @@ export class FeedScheduleReconciler {
     if (!settings) return 'skipped';
     try {
       if (await settings.enabled()) {
-        await schedule.ensure(await settings.cron());
+        await schedule.ensure(this.taxonomyCron(await settings.cron()));
         return 'installed';
       }
       await schedule.remove();
       return 'removed';
-    } catch {
+    } catch (error) {
+      this.deps.logWarn?.('product_feeds: the taxonomy check schedule could not be updated', {
+        error: String(error),
+      });
       return 'skipped';
     }
+  }
+
+  /**
+   * The stored schedule, or the default where it is not a valid one: a value
+   * can predate the write validator or be written past it.
+   */
+  private taxonomyCron(stored: string): string {
+    const cron = stored.trim();
+    if (isValidCronExpression(cron)) return cron;
+    this.deps.logWarn?.(
+      'product_feeds: product_feeds.taxonomy_fetch_cron is not a valid cron expression; the default schedule is used',
+      {
+        value:
+          cron.length > LOGGED_VALUE_MAX_LENGTH
+            ? `${cron.slice(0, LOGGED_VALUE_MAX_LENGTH)}…`
+            : cron,
+        length: cron.length,
+        used: DEFAULT_TAXONOMY_FETCH_CRON,
+      },
+    );
+    return DEFAULT_TAXONOMY_FETCH_CRON;
   }
 
   /**

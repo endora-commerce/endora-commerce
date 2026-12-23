@@ -26,6 +26,7 @@ import type { ThresholdAdminService } from './services/threshold-admin-service.j
 import type { LowStockAlertService } from './services/low-stock-alert-service.js';
 import type { AvailabilityNotificationService } from './services/availability-notification-service.js';
 import type { CsvStockImporter } from './services/csv-stock-importer.js';
+import type { StockSyncService } from './services/stock-sync-service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
@@ -70,6 +71,8 @@ export interface InventoryAdminDeps {
   lowStockAlertService: LowStockAlertService;
   availabilityNotificationService: AvailabilityNotificationService;
   csvStockImporter: CsvStockImporter;
+  /** `specs/219-erp-stock-sync/` FR-023 — the last completed stock synchronisation. */
+  stockSyncService: StockSyncService;
   requireAdmin: RequireAdminFactory;
   /**
    * Spec 202 (T052, FR-083) — the admin stock lists, their counts and pages are
@@ -100,6 +103,7 @@ export async function registerInventoryAdminRoutes(
     lowStockAlertService,
     availabilityNotificationService,
     csvStockImporter,
+    stockSyncService,
     requireAdmin,
   } = deps;
 
@@ -117,6 +121,16 @@ export async function registerInventoryAdminRoutes(
       const data = await stockLevelService.listLandingKpis(await visibleOf(request, '"sl"."product_id"'));
       return { data };
     },
+  );
+
+  // ---------------------------------------------------------------------------
+  // Last completed stock synchronisation (`specs/219-erp-stock-sync/` FR-023)
+  // ---------------------------------------------------------------------------
+
+  app.get(
+    '/api/v1/admin/inventory/stock-syncs/latest',
+    { preHandler: requireAdmin('inventory:read') },
+    async () => ({ data: await stockSyncService.latestCompleted() }),
   );
 
   // ---------------------------------------------------------------------------

@@ -68,11 +68,17 @@ Rules: `specs/conventions/module-admin-surfaces.md`, `module-activation.md`, `mo
 - **Against rating-driven rejection (review S7, FR-020):** the *Pending* tab offers no rating filter
   and no rating sort (the list's rating controls are hidden on that tab and the API refuses them);
   on the other tabs, while a rating filter **or a rating sort** (`rating_asc`, `rating_desc`) is
-  active, the bulk *Reject* action is disabled with the hint *"Bulk reject is not available while
-  filtering or sorting by rating."* (re-review: sorting by rating and selecting the page is the same
+  active, bulk *Approve* and bulk *Reject* are disabled with the hint *"Bulk decisions are not available
+  while filtering or sorting by rating."* (re-review: sorting by rating and selecting the page is the same
   two-click path); the *Pending* tab's header shows
   the age of the oldest pending review (`oldestPendingAt`); the product tab's summary table shows the
   rejected-rating distribution next to the approved one (FR-028).
+- **After a decision** *(PR B4)*: a review that left the list closes the drawer and focus goes to the
+  title of the next row, or to the list when none follows; no other review opens by itself. After a bulk
+  decision focus goes to *select all*. An answer not saved yet keeps the drawer open, and closing it asks.
+- A link to the product, the customer or the order shows only to an administrator who holds that
+  screen's permission (`catalog:read`, `customers:read`, `orders:read`); without it the product is plain
+  text and the customer's account is not mentioned.
 - Drawer action *Edit text* (redaction): title, text and display name fields prefilled, a reason
   select (*Personal data*, *Offensive*, *Other* + note), no rating field, and a confirmation stating that
   the original will not be kept anywhere. The drawer shows the verification basis, the verifying

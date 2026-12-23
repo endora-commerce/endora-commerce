@@ -215,7 +215,7 @@ export function CatalogPanel({ tab, allInLabel }: { tab: ResolvedMenuItem; allIn
             {/* "All in …" names what is under a category; a page or an external
                 link has no "all" — its own link on the left is the way there. */}
             {current.kind === 'category-link' && current.url ? (
-              <LocalizedAnchor href={current.url} className="mb-[12px] ml-[12px] inline-block text-[13px] font-medium text-accent">
+              <LocalizedAnchor href={current.url} className="mb-[12px] ml-[12px] inline-block text-[13px] font-medium text-accent-text">
                 {allInLabel.replace('{label}', current.label)} →
               </LocalizedAnchor>
             ) : null}

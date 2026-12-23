@@ -61,6 +61,13 @@ The import runs inside one transaction. If any single row fails validation, the 
 rolls back and the response lists the errors by row number, the header line being row 1, which
 matches what spreadsheet apps display. This makes re-uploads after a fix deterministic.
 
+After an import the screen says which of these happened: the file was imported, it was imported
+with warnings, it was imported but some cells were refused, it had no data rows, or it was rolled
+back. Below that it lists the refused rows, the refused cells (`fieldErrors`) and the warnings, each
+with the same row number. A refused cell, such as a category URL key another category holds, leaves
+the rest of its row imported. A warning, such as a URL key that is also the old address of a URL
+redirect, refuses nothing.
+
 ## The categories file
 
 | Column | Export | Import | Meaning |
@@ -110,6 +117,11 @@ saved. A large file that cannot start in that time is refused as a whole with
 `409 CATEGORIES_IMPORT_IN_PROGRESS`: nothing is imported and there is no report, as for any other
 refusal of the whole file. Import it again in a moment, and import large categories files one at a
 time.
+
+A file with a `parent_slug` column, whatever its size, waits in the same way for another such file or
+for a category being moved, and is refused with the same code after 30 seconds. While it imports, a
+category cannot be moved: a move waits for up to 30 seconds and is then refused with
+`409 CATEGORY_TREE_BUSY`, and nothing is changed.
 
 A file that changes the keys of a category while another save of that category or of the same key is
 in progress waits for it for up to 5 seconds. A file still waiting is refused as a whole with

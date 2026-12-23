@@ -62,6 +62,12 @@ export const contributions: AdminContributions = {
     },
     // `specs/152-compare-pdf-template/` (FR-088): invoice templates live in
     // *Document templates*; the two former addresses redirect there.
+    // Issue #2787 (PR 3) — the debit notes, a tab of Invoices.
+    {
+      path: `${ROUTE_PATH}/debit-notes`,
+      component: () => import('./pages/DebitNotesList.js'),
+      requiredPermission: READ_PERMISSION,
+    },
     {
       path: TEMPLATES_ROUTE,
       component: () => import('./pages/InvoiceTemplatesRedirect.js'),

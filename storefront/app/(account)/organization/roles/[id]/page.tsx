@@ -158,7 +158,7 @@ export default async function OrganizationRolePage({
           open={error === 'ORGANIZATION_ROLE_REPLACEMENT_REQUIRED'}
           className="mt-8 max-w-[720px] rounded-md border border-line p-[14px]"
         >
-          <summary className="min-h-11 cursor-pointer content-center text-[13px] font-medium">
+          <summary className="min-h-touch cursor-pointer content-center text-[13px] font-medium">
             {t('account.roles.delete.toggle')}
           </summary>
           <form action={deleteRoleAction} className="b2b-auth__form mt-3">
@@ -189,7 +189,7 @@ export default async function OrganizationRolePage({
             <p className="m-0 text-[12px] text-muted">{t('account.roles.delete.irreversible')}</p>
             <div>
               <CartSubmitButton
-                className="btn btn--outline min-h-11 border-bad text-bad"
+                className="btn btn--outline min-h-touch border-bad text-bad"
                 label={t('account.roles.delete.confirm')}
                 pendingLabel={t('account.roles.delete.deleting')}
               />

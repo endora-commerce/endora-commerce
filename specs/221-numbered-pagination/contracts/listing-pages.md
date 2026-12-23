@@ -91,7 +91,8 @@ or F) → no canonical, no alternates; else an active C → the target's bare ad
 S's canonical and alternates minus excluded versions; P's `nofollow` on every page. Until spec 220 is
 on the route's base, P and C are absent and the route applies what remains itself; spec 220 wires
 them. Page N ≥ 2's title and description: `"{title} – page {page}"` / `"{title} – strona {page}"`
-after SEO overrides (`commerce.listing.pageSuffix`); Open Graph equal. The canonical is exactly
+after SEO overrides (`commerce.listing.pageSuffix`); Open Graph equal. A category without a
+description override has no description on any page number (FR-023). The canonical is exactly
 `A?page=N`.
 
 ## 4. The pagination control (FR-030 – FR-033)
