@@ -6,6 +6,8 @@ import { isReturnsEntryPath, signedOutReturnsTarget } from '../../lib/returns/gu
 import { getMe } from '../../lib/api/account';
 import { listOrganizationCarts } from '../../lib/api/cart';
 import { getUnreadNotificationCount } from '../../lib/api/customer-notifications';
+import { offersConsentsPage } from '../../lib/consent/own-consents';
+import { CONSENTS_PATH, CONSENTS_SIGN_IN_PATH } from '../../lib/consent/withdraw-landing';
 import { getRelatedPayersAvailability } from '../../lib/api/related-payers';
 import { logoutCustomer } from '../../lib/api/auth';
 import { StorefrontApiError } from '../../lib/api/client';
@@ -67,6 +69,8 @@ export default async function AccountLayout({
   // `specs/179-rfq-and-customer-notifications/` FR-051c — read only while the
   // centre is present; the root layout reads the same count (one call, `cache`).
   const notifications = modules.isPresent('customer_notifications');
+  // Spec 215 — *E-mail consents* belongs to no module that can be switched off. Asked beside the rest.
+  const consentsOffered = offersConsentsPage(session, ctx.salesChannelCode, ctx.locale);
   const unread = notifications ? await getUnreadNotificationCount(session, ctx.salesChannelCode, ctx.locale) : 0;
   const company = organizationAreaAccess(me, 'summary') === 'allowed';
   const manages = organizationAreaAccess(me, 'members') === 'allowed';
@@ -77,6 +81,7 @@ export default async function AccountLayout({
   const offersPaidOrders = showsPaidOrders(me, modules);
   const offersPayers = showsPayers(me, modules);
   const payersOnChannel = offersPaidOrders || offersPayers ? await getRelatedPayersAvailability(session, ctx) : false;
+  const offersConsents = await consentsOffered;
 
   return (
     <section className="b2b-account">
@@ -105,6 +110,7 @@ export default async function AccountLayout({
           <LocalizedLink href="/addresses">{t('account.nav.addresses')}</LocalizedLink>
         ) : null}
         <LocalizedLink href="/account/password">{t('account.nav.password')}</LocalizedLink>
+        {offersConsents ? <LocalizedLink href={CONSENTS_PATH}>{t('account.nav.communicationConsents')}</LocalizedLink> : null}
         {/*
           Order placement, RFQ submission, shopping lists, and quick order all
           require an Organization (the backend 422s for org-less callers), so
@@ -175,7 +181,8 @@ export default async function AccountLayout({
 }
 
 /**
- * Where a signed-out visitor is sent. `/login?next=/account`, except for the two returns
+ * Where a signed-out visitor is sent. `/login?next=/account`, except for *E-mail consents*, which an
+ * e-mail may lead to (spec 215), and for the two returns
  * entry pages (`specs/181-guest-complaints/` design review F-1): there it is the pages' own
  * answer — the guest entry while guest complaints are in effect, otherwise sign-in with the
  * page and its query kept (180 D-14). The layout renders beside the page and may answer
@@ -185,6 +192,7 @@ export default async function AccountLayout({
 async function signedOutTarget(): Promise<string> {
   const requestHeaders = await headers();
   const pathname = requestHeaders.get('x-pathname');
+  if (pathname === CONSENTS_PATH) return CONSENTS_SIGN_IN_PATH;
   if (!isReturnsEntryPath(pathname)) return '/login?next=/account';
   const { ctx } = await getServerContext();
   return signedOutReturnsTarget(`${pathname}${requestHeaders.get('x-search') ?? ''}`, await getGuestAvailability({ ctx }));

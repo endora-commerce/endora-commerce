@@ -23,6 +23,7 @@ export function CartSubmitButton({
   label,
   pendingLabel,
   icon,
+  describedBy,
   trackNativeSubmit = false,
 }: {
   className?: string;
@@ -32,6 +33,8 @@ export function CartSubmitButton({
   pendingLabel?: string;
   /** Idle-state leading icon (replaced by the spinner while pending). */
   icon?: ReactNode;
+  /** The id of the text that tells this button from others with its label. */
+  describedBy?: string;
   /** Pending from the form's native `submit` event, for a form posting to a route handler. */
   trackNativeSubmit?: boolean;
 }): ReactNode {
@@ -65,6 +68,7 @@ export function CartSubmitButton({
       disabled={pending}
       aria-busy={pending || undefined}
       aria-live="polite"
+      aria-describedby={describedBy}
     >
       {pending ? <Spinner /> : icon}
       {pending ? pendingLabel ?? label : label}

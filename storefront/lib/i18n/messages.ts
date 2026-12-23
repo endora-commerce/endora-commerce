@@ -1,6 +1,7 @@
 import { account } from './messages/account';
 import { auth } from './messages/auth';
 import { chrome } from './messages/chrome';
+import { communicationConsents } from './messages/communication-consents';
 import { commerce } from './messages/commerce';
 import { content } from './messages/content';
 import { core } from './messages/core';
@@ -54,6 +55,7 @@ export const MESSAGE_NAMESPACES = {
   chrome,
   content,
   forms,
+  communicationConsents,
 } as const;
 
 type Namespaces = typeof MESSAGE_NAMESPACES;
