@@ -566,13 +566,13 @@ export class RfqAdminService {
     const orgName = new Map(orgs.map((o) => [o.id, o.name]));
     return {
       hasMore: ids.length > query.limit,
-      rows: ranked.map((r) => ({
-        id: r.id,
-        businessId: r.businessId,
-        organizationName: orgName.get(r.organizationId) ?? null,
-        submittedAt: (r.submittedAt ?? r.createdAt).toISOString(),
-        status: r.status,
-        sharedWithCustomer: r.sharedWithCustomer,
+      rows: ranked.map((quote) => ({
+        id: quote.id,
+        businessId: quote.businessId,
+        organizationName: orgName.get(quote.organizationId) ?? null,
+        submittedAt: (quote.submittedAt ?? quote.createdAt).toISOString(),
+        status: quote.status,
+        sharedWithCustomer: quote.sharedWithCustomer,
       })),
     };
   }
