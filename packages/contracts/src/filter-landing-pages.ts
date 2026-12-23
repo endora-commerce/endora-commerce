@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { uuidSchema } from './common.js';
 import { paginationSchema } from './pagination.js';
+import type { AggregateCommandOptions } from './aggregate-ports.js';
 import { LANDING_FILTER_ATTRIBUTES_MAX, LANDING_FILTER_VALUES_MAX, LANDING_SLUG_MAX_LENGTH } from './filter-landing-page-signature.js';
+import type { TranslationLanguage } from './platform-language.js';
 
 /**
  * Filter landing pages — `specs/218-filter-landing-pages/` (issue #2668): the admin API
@@ -352,3 +354,166 @@ export const filterLandingPagesChangedEventSchema = z.object({
   cause: z.enum(['write', 'category']),
 });
 export type FilterLandingPagesChangedEvent = z.infer<typeof filterLandingPagesChangedEventSchema>;
+
+// ---------------------------------------------------------------------------
+// The import file and its ports (`contracts/csv-format.md`, `contracts/sources-and-events.md` §2)
+// ---------------------------------------------------------------------------
+
+/** The columns of the filter landing pages file, in the order an export writes them. */
+export const FILTER_LANDING_PAGE_CSV_COLUMNS = [
+  'channel',
+  'code',
+  'language',
+  'category',
+  'filters',
+  'active',
+  'position',
+  'slug',
+  'title',
+  'metaDescription',
+  'heading',
+] as const;
+
+/** The most data rows one file may hold (FR-043). */
+export const FILTER_LANDING_PAGE_IMPORT_ROWS_MAX = 50_000;
+
+/** The rows a report lists before it counts the rest in `truncated`. */
+export const FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX = 1_000;
+
+/**
+ * One row of the file: one landing page in one language. The file's grammar checks the cells here;
+ * what they mean — the channel, the language, the category, the filters, the slug — is the owner's
+ * to answer, with a reason per row. An optional key that is absent says nothing: the stored value
+ * stays, and a new page takes the default. `metaDescription: null` is an empty cell: no description.
+ */
+export const filterLandingPageCsvRowSchema = z
+  .object({
+    channel: z.string().max(255),
+    code: z.string().max(255),
+    language: z.string().max(255),
+    /** A category id, its Global key, or its slug path (`tools/drills`). */
+    category: z.string().max(2_000).optional(),
+    /** `key=value|value;key2=value` — `parseLandingFilters`. */
+    filters: z.string().max(10_000).optional(),
+    active: z.enum(['true', 'false']).optional(),
+    position: z
+      .string()
+      .regex(/^\d{1,6}$/)
+      .transform(Number)
+      .pipe(z.number().int().min(0).max(100_000))
+      .optional(),
+    slug: z.string().max(2_000),
+    title: z.string().min(1).max(160),
+    metaDescription: z.string().max(400).nullable().optional(),
+    heading: z.string().min(1).max(255),
+  })
+  .strict();
+export type FilterLandingPageCsvRow = z.infer<typeof filterLandingPageCsvRowSchema>;
+
+/** `POST /api/v1/admin/import/filter-landing-pages` (the import/export centre). */
+export const filterLandingPageImportQuerySchema = z
+  .object({
+    dryRun: z.enum(['true', 'false']).optional(),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict();
+
+/** What an export may be narrowed to; `GET /api/v1/admin/export/filter-landing-pages.csv` takes the same names. */
+export const filterLandingPageExportFilterSchema = z
+  .object({
+    salesChannelId: uuidSchema.optional(),
+    categoryId: uuidSchema.optional(),
+    isActive: queryBooleanSchema.optional(),
+  })
+  .strip();
+export type FilterLandingPageExportFilter = z.infer<typeof filterLandingPageExportFilterSchema>;
+
+/** Why a row was refused (`contracts/csv-format.md` §3). */
+export const FILTER_LANDING_PAGE_IMPORT_REFUSALS = [
+  'unknown_channel',
+  'code_invalid',
+  'language_not_offered',
+  'duplicate_row',
+  'conflicting_page_columns',
+  'catalog_not_readable',
+  'unknown_category',
+  'category_mismatch',
+  'filters_syntax',
+  'attribute_not_filterable',
+  'unknown_value',
+  'too_many_values',
+  'duplicate_filters',
+  'slug_invalid',
+  'slug_taken',
+  'limit_reached',
+] as const;
+export type FilterLandingPageImportRefusal = (typeof FILTER_LANDING_PAGE_IMPORT_REFUSALS)[number];
+
+/** What a written or unchanged row is warned of; a warning never refuses it. */
+export const FILTER_LANDING_PAGE_IMPORT_WARNINGS = ['language_not_offered_any_more', 'no_matching_products'] as const;
+export type FilterLandingPageImportWarning = (typeof FILTER_LANDING_PAGE_IMPORT_WARNINGS)[number];
+
+export interface FilterLandingPageImportReportRow {
+  /** The row's position among the rows handed to the import, from 1. */
+  readonly line: number;
+  readonly outcome: 'created' | 'updated' | 'unchanged' | 'refused';
+  /** The refusal's stable code: an integrator branches on it, never on the text. */
+  readonly code?: FilterLandingPageImportRefusal;
+  readonly details?: Readonly<Record<string, unknown>>;
+  /** The refusal in the language of {@link FilterLandingPageImportOptions.language}. */
+  readonly message?: string;
+  readonly warnings?: ReadonlyArray<{ readonly code: FilterLandingPageImportWarning; readonly message: string }>;
+}
+
+export interface FilterLandingPageImportReport {
+  /** Rows, each one landing page in one language. */
+  readonly created: number;
+  readonly updated: number;
+  readonly unchanged: number;
+  readonly refused: number;
+  /** Rows with at least one warning. `no_matching_products` is asked on a dry run only, so an applied file is not warned of it. */
+  readonly warned: number;
+  /** In file order; when not all fit, refused rows are kept first, then warned, then changed ones. */
+  readonly rows: readonly FilterLandingPageImportReportRow[];
+  /** Rows left out after {@link FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX}. */
+  readonly truncated?: number;
+  /** The audit entry's object id; absent on a dry run and when nothing was written. */
+  readonly importId?: string;
+}
+
+/**
+ * Container name: `filterLandingPageReadPort`. Owner: `filter_landing_pages`; the import/export
+ * centre's export. Not narrowed by the caller's permissions: the centre's route gate is
+ * `filter_landing_pages:read`. Owner off ⇒ `MODULE_DISABLED`.
+ */
+export interface FilterLandingPageReadPort {
+  /** Rows of the file, one per page × language, by channel code, code and language; `next` is `null` after the last. */
+  exportRows(
+    filter: FilterLandingPageExportFilter,
+    cursor: string | null,
+    limit: number,
+  ): Promise<{ readonly rows: FilterLandingPageCsvRow[]; readonly next: string | null }>;
+}
+
+export interface FilterLandingPageImportOptions extends Pick<AggregateCommandOptions, 'extensions' | 'source'> {
+  /** Validate and report; write nothing. */
+  readonly dryRun: boolean;
+  /** Recorded in the audit entry. */
+  readonly fileName: string;
+  /** The language the report's sentences are written in; English when absent. */
+  readonly language?: TranslationLanguage;
+}
+
+/**
+ * Container name: `filterLandingPageCommandPort`. Owner: `filter_landing_pages`.
+ *
+ * One audited `filter_landing_page.import` Command per call, with the ambient actor — none on a dry
+ * run or when no row changes anything. No permission is checked: the caller is the gate (the
+ * centre's is `filter_landing_pages:write`); call it after your own commit. A refused row is
+ * reported, never thrown, and the other rows are written. A category or filter the file names is
+ * looked up only when the calling administrator may read the catalogue. Owner off ⇒
+ * `MODULE_DISABLED`; the centre withdraws the entity first.
+ */
+export interface FilterLandingPageCommandPort {
+  importRows(rows: readonly FilterLandingPageCsvRow[], options: FilterLandingPageImportOptions): Promise<FilterLandingPageImportReport>;
+}

@@ -4408,6 +4408,15 @@
         }
       }
     },
+    "/api/v1/admin/import/filter-landing-pages": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/import/products": {
       "post": {
         "responses": {
