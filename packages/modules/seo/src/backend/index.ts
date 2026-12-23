@@ -29,7 +29,8 @@ import { createSitemapChannelTriggers, watchSitemapPresence } from './services/s
 import { SitemapChannels, type SitemapChannelSettings } from './services/sitemap-channels.js';
 import { createRedisSitemapMarkStore, createSitemapChangeNotifier } from './services/sitemap-dirty.js';
 import { createRedisSitemapLeaseStore } from './services/sitemap-lease.js';
-import { SitemapPipeline, everyPageIndexable } from './services/sitemap-pipeline.js';
+import { SitemapPipeline } from './services/sitemap-pipeline.js';
+import { createSitemapIndexability, sitemapDirectivesChangedHandler } from './services/sitemap-indexability.js';
 import { SitemapServeService } from './services/sitemap-serve.service.js';
 import { SitemapWork } from './services/sitemap-work.js';
 import { createSitemapQueue, createSitemapWake, startSitemapWorker, type SitemapJobData } from './workers/sitemap-worker.js';
@@ -184,8 +185,16 @@ export function registerModule(ctx: ModuleContext): void {
         const productAvailability = lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort');
         const settings = lazyPort<HomePageSettingsPort>(ctx, 'settingsReadPort');
         return new PageDirectiveResolver({
+          // The rows that hold a directive, through the `entity_id` index: a sitemap part with none
+          // costs this one query (`contracts/sitemap-indexability.md` §2).
           rows: (entityType, entityIds) =>
-            entityIds.length === 0 ? Promise.resolve([]) : emFactory().find(SeoMetaOverride, { entityType, entityId: { $in: [...entityIds] } }),
+            entityIds.length === 0
+              ? Promise.resolve([])
+              : emFactory().find(SeoMetaOverride, {
+                  entityType,
+                  entityId: { $in: [...entityIds] },
+                  $or: [{ robots: { $ne: null } }, { canonicalKind: { $ne: null } }],
+                }),
           products: {
             findByIds: (ids, options) => productRead.findByIds(ids, options),
             effectiveKeys: (ids, channelId) => productKeys.effectiveKeys(ids, channelId),
@@ -275,7 +284,11 @@ export function registerModule(ctx: ModuleContext): void {
                 isPresent: () => effectiveState.isPresent('url_redirects'),
                 redirects: lazyPort<UrlRedirectMapPort>(ctx, 'urlRedirectMapPort'),
               }),
-              indexability: everyPageIndexable,
+              // Spec 220 PR-5 — step 4: the language versions a page's directives exclude are not
+              // listed, nor named as alternates. The resolver is resolved per part, never captured.
+              indexability: createSitemapIndexability({
+                excludedVersions: (entityType, ids, channel) => ctx.cradle<SeoCradle>().seoPageDirectives.excludedVersions(entityType, ids, channel),
+              }),
               log: ctx.log,
             }),
             presenceOf: (moduleId) => {
@@ -434,6 +447,19 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe(
     SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
     seoPageDirectivesChangedHandler(() => ctx.cradle<SeoCradle>().seoStorefrontRevalidator),
+  );
+
+  /**
+   * Spec 220 PR-5 (FR-021, `contracts/sitemap-indexability.md` §3) — the same change marks the pages
+   * it names at every present sitemap source of their type, as the source's own `notify` would: the
+   * parts holding them are rendered again at the next pass, within spec 217's entity bound.
+   */
+  ctx.subscribe(
+    SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
+    sitemapDirectivesChangedHandler({
+      sources: () => ctx.cradle<SeoCradle>().seoSitemapSourceRegistry.present(),
+      notify: (type, change) => ctx.cradle<SeoCradle>().seoSitemapNotify(type, change),
+    }),
   );
 
   /**

@@ -15,7 +15,9 @@ const page: SitemapEntity = {
 
 const filter = async (over: { redirected?: string; unlisted?: string; listed?: string }) => {
   const indexability: SitemapIndexability =
-    over.unlisted === undefined ? everyPageIndexable : async (_channel, entries) => entries.map((entry) => entry.path !== over.unlisted);
+    over.unlisted === undefined
+      ? everyPageIndexable
+      : async ({ entities }) => new Set(entities.flatMap((entity) => entity.entries).filter((entry) => entry.path === over.unlisted));
   const pipeline = new SitemapPipeline({
     redirectFilter: async (_channel, candidates) => candidates.filter((c) => c.address.rawPath !== over.redirected),
     indexability,
@@ -23,7 +25,13 @@ const filter = async (over: { redirected?: string; unlisted?: string; listed?: s
   });
   const listed = new ListedAddresses();
   if (over.listed !== undefined) listed.add(`https://shop.test${over.listed}`, 'gadgets');
-  return pipeline.filter({ salesChannelId: 'c', origin: 'https://shop.test', defaultLanguage: 'pl-PL', type: 'widgets', listed }, [page]);
+  const channel = {
+    id: 'c',
+    code: 'c',
+    defaultLanguage: 'pl-PL',
+    languages: [{ languageCode: 'pl-PL', prefix: null }, { languageCode: 'en-US', prefix: 'en' }, { languageCode: 'de-DE', prefix: 'de' }],
+  };
+  return pipeline.filter({ channel, origin: 'https://shop.test', type: 'widgets', listed }, [page]);
 };
 
 describe('the x-default of a page that keeps some of its versions', () => {
