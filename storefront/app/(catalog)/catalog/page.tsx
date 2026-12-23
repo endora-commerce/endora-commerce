@@ -9,6 +9,7 @@ import { CatalogToolbar } from '../../../components/CatalogToolbar';
 import { MobileFilterSheet } from '../../../components/mobile/MobileFilterSheet';
 import { listProducts, getFilters } from '../../../lib/api/catalog';
 import { getServerContext } from '../../../lib/server-context';
+import { readProductRatings } from '../../../lib/reviews/product-reviews-read';
 import { tForLocale } from '../../../lib/i18n/messages';
 import {
   parseCatalogPriceQuery,
@@ -62,6 +63,7 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
   ]);
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
+  const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   const heading = query.list.q
     ? `${t('common.searchAction')}: ${query.list.q}`
@@ -146,6 +148,7 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
             salesChannelCode={ctx.salesChannelCode}
             more={products.pagination.hasMore}
             presence={moduleActionPresence(modules)}
+            ratings={ratings}
           />
           <Pagination
             basePath="/catalog"

@@ -10,6 +10,11 @@ import { defineUrlErrors } from '../url-errors';
  */
 export const REVIEW_ERRORS = defineUrlErrors({
   api: {
+    PRODUCT_NOT_FOUND: 'reviews.error.PRODUCT_NOT_FOUND',
+    PRODUCT_REVIEWS_NOT_OFFERED: 'reviews.error.PRODUCT_REVIEWS_NOT_OFFERED',
+    PRODUCT_REVIEW_ALREADY_EXISTS: 'reviews.error.PRODUCT_REVIEW_ALREADY_EXISTS',
+    PRODUCT_REVIEW_OWN_REVIEW: 'reviews.error.PRODUCT_REVIEW_OWN_REVIEW',
+    PRODUCT_REVIEW_PURCHASE_REQUIRED: 'reviews.error.PRODUCT_REVIEW_PURCHASE_REQUIRED',
     PRODUCT_REVIEW_NOT_FOUND: 'reviews.error.PRODUCT_REVIEW_NOT_FOUND',
     PRODUCT_REVIEW_ON_BEHALF_REFUSED: 'reviews.error.PRODUCT_REVIEW_ON_BEHALF_REFUSED',
     PRODUCT_REVIEW_RATE_LIMITED: 'reviews.error.PRODUCT_REVIEW_RATE_LIMITED',
@@ -19,6 +24,7 @@ export const REVIEW_ERRORS = defineUrlErrors({
     UNAUTHORIZED: 'reviews.error.SIGNED_OUT',
   },
   own: {
+    REASON_REQUIRED: 'reviews.error.REASON_REQUIRED',
     SAVE_FAILED: 'reviews.error.SAVE_FAILED',
     DELETE_FAILED: 'reviews.error.DELETE_FAILED',
     FAILED: 'reviews.error.FAILED',
@@ -51,6 +57,12 @@ export type ReviewFormState =
   | { readonly kind: 'saved'; readonly status: ProductReviewOwn['status'] };
 
 export const IDLE_REVIEW_FORM: ReviewFormState = { kind: 'idle' };
+
+/** What the report form's server action answers. */
+export type ReportReviewState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'refused'; readonly error: string }
+  | { readonly kind: 'sent' };
 
 /** What the form posted. A textarea posts its line breaks as CR LF; one break is one character here. */
 export function reviewValuesFrom(formData: FormData): ReviewFormValues {

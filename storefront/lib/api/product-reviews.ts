@@ -1,12 +1,79 @@
 // Server-only client of the product reviews' storefront API
-// (`specs/215-product-reviews/contracts/storefront-api.md` §2). Every route here is the signed-in
-// customer's own, so each call forwards the session, and nothing is cached.
+// (`specs/215-product-reviews/contracts/storefront-api.md`). The two public reads (§1) depend on the
+// audience, so a signed-in reader's are not cached; a visitor's carry the tags the backend drops.
+// Every other route (§2) is the signed-in customer's own.
 
-import type { ProductReviewOwn, ProductReviewOwnPage, ProductReviewUpdateInput } from '@endora-commerce/contracts';
-import type { RequestContext } from './client';
+import {
+  PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS as TAGS,
+  type ProductReviewCreateInput,
+  type ProductReviewEligibility,
+  type ProductReviewOwn,
+  type ProductReviewOwnPage,
+  type ProductReviewReportInput,
+  type ProductReviewsPage,
+  type ProductReviewSummariesResponse,
+  type ProductReviewUpdateInput,
+} from '@endora-commerce/contracts';
+import { apiGetForViewer, type RequestContext } from './client';
 import { apiGetAuthed, apiMutate } from './mutations';
 
+const REVIEWS = '/api/v1/product-reviews';
 const OWN_REVIEWS = '/api/v1/me/product-reviews';
+
+/** One page of a product's published reviews, with its summary and what the statement needs. */
+export async function getProductReviewsPage(productId: string, page: number, ctx: RequestContext): Promise<ProductReviewsPage> {
+  return await apiGetForViewer<ProductReviewsPage>(`${REVIEWS}/products/${encodeURIComponent(productId)}?page=${page}`, ctx, {
+    revalidate: 60,
+    tags: [TAGS.product(productId), TAGS.all],
+  });
+}
+
+/** The average and count of each of up to 60 products; one without reviews is absent. */
+export async function getProductReviewSummaries(
+  productIds: readonly string[],
+  ctx: RequestContext,
+): Promise<ProductReviewSummariesResponse['summaries']> {
+  const { summaries } = await apiGetForViewer<ProductReviewSummariesResponse>(
+    `${REVIEWS}/summaries?productIds=${productIds.map(encodeURIComponent).join(',')}`,
+    ctx,
+    { revalidate: 60, tags: [TAGS.summaries, TAGS.all] },
+  );
+  return summaries;
+}
+
+/** What the signed-in customer may do with a product's reviews. */
+export async function getReviewEligibility(
+  sessionCookie: string,
+  ctx: RequestContext,
+  productId: string,
+): Promise<ProductReviewEligibility> {
+  return await apiGetAuthed<ProductReviewEligibility>({
+    path: `${REVIEWS}/products/${encodeURIComponent(productId)}/eligibility`,
+    sessionCookie,
+    ctx,
+  });
+}
+
+/** Writes a review; throws on a refusal. */
+export async function createReview(
+  sessionCookie: string,
+  ctx: RequestContext,
+  input: ProductReviewCreateInput,
+): Promise<ProductReviewOwn> {
+  const { data } = await apiMutate<ProductReviewOwn>({ method: 'POST', path: REVIEWS, body: input, sessionCookie, ctx });
+  if (data === null) throw new Error('product_reviews: a new review answered without it');
+  return data;
+}
+
+/** Reports a published review; throws on a refusal. */
+export async function reportReview(
+  sessionCookie: string,
+  ctx: RequestContext,
+  id: string,
+  input: ProductReviewReportInput,
+): Promise<void> {
+  await apiMutate<null>({ method: 'POST', path: `${REVIEWS}/${encodeURIComponent(id)}/reports`, body: input, sessionCookie, ctx });
+}
 
 /** One page of the customer's own reviews, newest first, on every sales channel. */
 export async function listOwnReviews(sessionCookie: string, ctx: RequestContext, page: number): Promise<ProductReviewOwnPage> {

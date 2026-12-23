@@ -54,7 +54,7 @@ vi.mock('../../lib/api/mutations', () => ({
 
 const { default: MyReviewsPage } = await import('../../app/(account)/account/reviews/page');
 const { default: ReviewsLayout } = await import('../../app/(account)/account/reviews/layout');
-const { deleteReviewAction, updateReviewAction } = await import('../../lib/actions/product-reviews');
+const { createReviewAction, deleteReviewAction, reportReviewAction, updateReviewAction } = await import('../../lib/actions/product-reviews');
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const OTHER_ID = '00000000-0000-4000-8000-000000000002';
@@ -244,5 +244,49 @@ describe('the writes', () => {
     expect(sent).toEqual([expect.objectContaining({ method: 'DELETE', path: `/api/v1/me/product-reviews/${ID}` })]);
     write = new StorefrontApiError(404, 'PRODUCT_REVIEW_NOT_FOUND', 'gone');
     await expect(deleteReviewAction(posted({ reviewId: ID }))).rejects.toThrow('NEXT_REDIRECT /account/reviews?error=PRODUCT_REVIEW_NOT_FOUND');
+  });
+
+  const PRODUCT = '00000000-0000-4000-8000-0000000000aa';
+  const NEW = { productId: PRODUCT, rating: '5', title: '', body: 'Works.', displayName: '' };
+
+  it('a new review sends the product and the form, an emptied name included, and refreshes nothing', async () => {
+    write = own({ status: 'approved' });
+    expect(await createReviewAction({ kind: 'idle' }, posted(NEW))).toEqual({ kind: 'saved', status: 'approved' });
+    expect(sent).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        path: '/api/v1/product-reviews',
+        body: { productId: PRODUCT, rating: 5, title: '', body: 'Works.', displayName: '' },
+      }),
+    ]);
+    // A refresh would answer "already reviewed" and take the form, and its message, away.
+    expect(revalidated).toEqual([]);
+  });
+
+  it.each([
+    ['PRODUCT_REVIEW_ALREADY_EXISTS', 409],
+    ['PRODUCT_REVIEW_PURCHASE_REQUIRED', 422],
+    ['PRODUCT_REVIEWS_NOT_OFFERED', 404],
+    ['PRODUCT_NOT_FOUND', 404],
+    ['PRODUCT_REVIEW_ON_BEHALF_REFUSED', 403],
+  ])('a new review refused with %s says so and keeps the text', async (code, status) => {
+    write = new StorefrontApiError(status, code, 'An English sentence.');
+    expect(await createReviewAction({ kind: 'idle' }, posted(NEW))).toMatchObject({ kind: 'refused', error: code, values: { body: 'Works.' } });
+    expect(en).toHaveProperty([`reviews.error.${code}`]);
+  });
+
+  it('a report sends the reason alone', async () => {
+    write = null;
+    expect(await reportReviewAction({ kind: 'idle' }, posted({ reviewId: ID, reason: 'spam' }))).toEqual({ kind: 'sent' });
+    expect(sent).toEqual([expect.objectContaining({ method: 'POST', path: `/api/v1/product-reviews/${ID}/reports`, body: { reason: 'spam' } })]);
+  });
+
+  it('a report without a reason, a refused one and one without a session say why', async () => {
+    expect(await reportReviewAction({ kind: 'idle' }, posted({ reviewId: ID, reason: '' }))).toEqual({ kind: 'refused', error: 'REASON_REQUIRED' });
+    expect(sent).toEqual([]);
+    write = new StorefrontApiError(422, 'PRODUCT_REVIEW_OWN_REVIEW', 'x');
+    expect(await reportReviewAction({ kind: 'idle' }, posted({ reviewId: ID, reason: 'spam' }))).toEqual({ kind: 'refused', error: 'PRODUCT_REVIEW_OWN_REVIEW' });
+    session = undefined;
+    expect(await reportReviewAction({ kind: 'idle' }, posted({ reviewId: ID, reason: 'spam' }))).toEqual({ kind: 'refused', error: 'UNAUTHORIZED' });
   });
 });
