@@ -18,22 +18,28 @@ export const communicationConsents = defineMessages({
     'communicationConsents.withdraw.doneBody': 'We will not send you these e-mails any more.',
     'communicationConsents.withdraw.unavailable':
       "We couldn't withdraw your consent just now. Nothing has changed — please try again.",
+    'communicationConsents.withdraw.expiredHeading': 'Please open the link again',
+    'communicationConsents.withdraw.expiredBody':
+      'This page was open for too long, or your browser does not keep cookies. Nothing has changed yet. Open the link in your e-mail again and press the button.',
     'communicationConsents.withdrawInvalid.title': 'This link no longer works',
     'communicationConsents.withdrawInvalid.heading': 'This link no longer works',
     'communicationConsents.withdrawInvalid.body':
-      'The link you followed to stop these e-mails no longer works. You can still choose which e-mails you receive: sign in and your e-mail preferences open straight away.',
+      'The link you followed to stop these e-mails no longer works. You can still choose which e-mails you receive: sign in and your e-mail consents open straight away.',
     'communicationConsents.withdrawInvalid.bodySignedIn':
-      'The link you followed to stop these e-mails no longer works. You can still choose which e-mails you receive in your e-mail preferences.',
-    'communicationConsents.withdrawInvalid.signIn': 'Sign in to manage e-mail preferences',
-    'communicationConsents.withdrawInvalid.manage': 'Manage e-mail preferences',
+      'The link you followed to stop these e-mails no longer works. You can still choose which e-mails you receive in your e-mail consents.',
+    'communicationConsents.withdrawInvalid.bodyNoAccess':
+      'The link you followed to stop these e-mails no longer works. Your account has no access to this store, so please contact the store to withdraw your consent.',
+    'communicationConsents.withdrawInvalid.signIn': 'Sign in to manage e-mail consents',
+    'communicationConsents.withdrawInvalid.manage': 'Manage e-mail consents',
     'communicationConsents.withdrawInvalid.forgotPassword': 'Forgot your password?',
     'communicationConsents.list.heading': 'E-mail consents',
     'communicationConsents.list.intro': 'You agreed to receive the e-mails below. You can withdraw each consent at any time.',
-    'communicationConsents.list.empty': 'You have no active consents to e-mails.',
+    'communicationConsents.list.empty': "You haven't agreed to receive any e-mails.",
     'communicationConsents.list.grantedCheckout': 'Given on {date}, at checkout',
     'communicationConsents.list.grantedAccount': 'Given on {date}, in your account',
     'communicationConsents.list.granted': 'Given on {date}',
     'communicationConsents.list.withdraw': 'Withdraw',
+    'communicationConsents.list.withdrawNamed': 'Withdraw: {label}',
     'communicationConsents.list.withdrawn': 'Your consent is withdrawn.',
     'communicationConsents.list.loadError': "We couldn't load your consents.",
     'communicationConsents.list.retry': 'Try again',
@@ -48,12 +54,17 @@ export const communicationConsents = defineMessages({
     'communicationConsents.withdraw.doneHeading': 'Zgoda została wycofana',
     'communicationConsents.withdraw.doneBody': 'Nie będziemy już wysyłać Ci tych wiadomości.',
     'communicationConsents.withdraw.unavailable': 'Nie udało się teraz wycofać zgody. Nic się nie zmieniło — spróbuj ponownie.',
+    'communicationConsents.withdraw.expiredHeading': 'Otwórz link jeszcze raz',
+    'communicationConsents.withdraw.expiredBody':
+      'Ta strona była otwarta zbyt długo albo przeglądarka nie zapisuje plików cookie. Nic się jeszcze nie zmieniło. Otwórz ponownie link z e-maila i naciśnij przycisk.',
     'communicationConsents.withdrawInvalid.title': 'Ten link już nie działa',
     'communicationConsents.withdrawInvalid.heading': 'Ten link już nie działa',
     'communicationConsents.withdrawInvalid.body':
       'Link, który miał wyłączyć te wiadomości, już nie działa. Nadal możesz wybrać, jakie e-maile otrzymujesz: zaloguj się, a od razu otworzą się Twoje zgody na e-maile.',
     'communicationConsents.withdrawInvalid.bodySignedIn':
       'Link, który miał wyłączyć te wiadomości, już nie działa. Nadal możesz wybrać, jakie e-maile otrzymujesz, w swoich zgodach na e-maile.',
+    'communicationConsents.withdrawInvalid.bodyNoAccess':
+      'Link, który miał wyłączyć te wiadomości, już nie działa. Twoje konto nie ma dostępu do tego sklepu, dlatego skontaktuj się ze sklepem, aby wycofać zgodę.',
     'communicationConsents.withdrawInvalid.signIn': 'Zaloguj się, aby zarządzać zgodami na e-maile',
     'communicationConsents.withdrawInvalid.manage': 'Zarządzaj zgodami na e-maile',
     'communicationConsents.withdrawInvalid.forgotPassword': 'Nie pamiętasz hasła?',
@@ -64,6 +75,7 @@ export const communicationConsents = defineMessages({
     'communicationConsents.list.grantedAccount': 'Zgoda z {date}, na koncie',
     'communicationConsents.list.granted': 'Zgoda z {date}',
     'communicationConsents.list.withdraw': 'Wycofaj',
+    'communicationConsents.list.withdrawNamed': 'Wycofaj: {label}',
     'communicationConsents.list.withdrawn': 'Zgoda została wycofana.',
     'communicationConsents.list.loadError': 'Nie udało się wczytać Twoich zgód.',
     'communicationConsents.list.retry': 'Spróbuj ponownie',

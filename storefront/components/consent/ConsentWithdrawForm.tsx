@@ -4,8 +4,17 @@ import { useActionState, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 import { CartSubmitButton } from '../CartSubmitButton';
 
-/** What the button came to; a link that cannot be used leaves the page instead. */
-export type ConsentWithdrawState = 'idle' | 'withdrawn' | 'unavailable';
+/**
+ * What the button came to; a link that cannot be used leaves the page instead. `expired` is not such a
+ * link: the cookie that carried its token is gone, and opening the link again brings it back.
+ */
+export type ConsentWithdrawState = 'idle' | 'withdrawn' | 'expired' | 'unavailable';
+
+/** The states that end the question: the button is gone and the heading says why. */
+const ENDED = {
+  withdrawn: { heading: 'communicationConsents.withdraw.doneHeading', body: 'communicationConsents.withdraw.doneBody' },
+  expired: { heading: 'communicationConsents.withdraw.expiredHeading', body: 'communicationConsents.withdraw.expiredBody' },
+} as const;
 
 /**
  * The one question of the withdrawal page and its answer (`specs/215-product-reviews/`
@@ -24,18 +33,18 @@ export function ConsentWithdrawForm({
   const t = useTranslator(locale);
   const [state, dispatch] = useActionState(action, 'idle');
   const heading = useRef<HTMLHeadingElement>(null);
-  const withdrawn = state === 'withdrawn';
+  const ended = state === 'withdrawn' || state === 'expired' ? ENDED[state] : null;
   useEffect(() => {
-    if (withdrawn) heading.current?.focus();
-  }, [withdrawn]);
+    if (ended) heading.current?.focus();
+  }, [ended]);
 
   return (
     <div className="b2b-auth">
       <h1 ref={heading} tabIndex={-1} className="focus:outline-none">
-        {t(withdrawn ? 'communicationConsents.withdraw.doneHeading' : 'communicationConsents.withdraw.heading')}
+        {t(ended?.heading ?? 'communicationConsents.withdraw.heading')}
       </h1>
-      <p>{t(withdrawn ? 'communicationConsents.withdraw.doneBody' : 'communicationConsents.withdraw.body')}</p>
-      {withdrawn ? null : (
+      <p>{t(ended?.body ?? 'communicationConsents.withdraw.body')}</p>
+      {ended ? null : (
         <>
           <div role="status" className="text-fg [&:not(:empty)]:mb-4">
             {state === 'unavailable' ? t('communicationConsents.withdraw.unavailable') : ''}

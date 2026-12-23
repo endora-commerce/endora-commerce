@@ -19,22 +19,25 @@ export async function generateMetadata(): Promise<Metadata> {
  * *This link no longer works* (`specs/215-product-reviews/` contracts/communication-consents.md §9):
  * the one answer for every withdrawal link that cannot be used. It does not say why, and it takes no
  * props, so nothing of the address can reach it. The one action leads to the customer's own consents,
- * through sign-in when they are signed out.
+ * through sign-in when they are signed out; a customer this store is closed to is offered none, because
+ * their consents would be refused there.
  */
 export default async function ConsentLinkInvalidPage(): Promise<ReactNode> {
   const { locale, urlState } = await getServerContext();
   const t = tForLocale(locale);
-  const signedIn = await isSignedIn();
-  const action = landingAction(signedIn, urlState);
+  const viewer = await readViewer();
+  const action = viewer === 'no_access' ? null : landingAction(viewer === 'signed_in', urlState);
   return (
     <div className="px-4">
       <div className="b2b-auth">
         <h1>{t('communicationConsents.withdrawInvalid.heading')}</h1>
-        <p>{t(signedIn ? 'communicationConsents.withdrawInvalid.bodySignedIn' : 'communicationConsents.withdrawInvalid.body')}</p>
-        <Link href={action.href} className="btn btn--primary btn--block min-h-[44px]">
-          {t(action.labelKey)}
-        </Link>
-        {signedIn ? null : (
+        <p>{t(BODY[viewer])}</p>
+        {action ? (
+          <Link href={action.href} className="btn btn--primary btn--block min-h-[44px]">
+            {t(action.labelKey)}
+          </Link>
+        ) : null}
+        {viewer !== 'signed_out' ? null : (
           <p className="b2b-auth__hint">
             <LocalizedLink href="/password-reset/request">{t('communicationConsents.withdrawInvalid.forgotPassword')}</LocalizedLink>
           </p>
@@ -44,14 +47,24 @@ export default async function ConsentLinkInvalidPage(): Promise<ReactNode> {
   );
 }
 
+type Viewer = 'signed_in' | 'signed_out' | 'no_access';
+
+const BODY = {
+  signed_in: 'communicationConsents.withdrawInvalid.bodySignedIn',
+  signed_out: 'communicationConsents.withdrawInvalid.body',
+  no_access: 'communicationConsents.withdrawInvalid.bodyNoAccess',
+} as const;
+
 /** A session that has ended is signed out; one that cannot be read now is still taken for a session. */
-async function isSignedIn(): Promise<boolean> {
+async function readViewer(): Promise<Viewer> {
   const session = await getSessionCookie();
-  if (!session) return false;
+  if (!session) return 'signed_out';
   try {
     await getMe(session);
-    return true;
+    return 'signed_in';
   } catch (err) {
-    return !(err instanceof StorefrontApiError && err.status === 401);
+    if (!(err instanceof StorefrontApiError)) return 'signed_in';
+    if (err.code === 'SALES_CHANNEL_NOT_PERMITTED') return 'no_access';
+    return err.status === 401 || err.code === 'SALES_CHANNEL_SIGN_IN_REQUIRED' ? 'signed_out' : 'signed_in';
   }
 }

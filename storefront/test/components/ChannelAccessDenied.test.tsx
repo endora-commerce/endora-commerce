@@ -138,6 +138,7 @@ beforeEach(() => {
   state.access = TWO_STORES;
   state.me = async () => ({ customerAccount: { id: 'c1' }, organization: null, impersonation: null });
   accessRead.mockClear();
+  requestHeaders.set('x-pathname', '/catalog');
 });
 
 describe('ChannelAccessDenied', () => {
@@ -201,6 +202,23 @@ describe('the root layout', () => {
     // Asked for the viewer's own answer, with the viewer's session.
     expect(accessRead).toHaveBeenCalledWith(expect.objectContaining({ viewerSession: 'session' }));
   });
+
+  // `specs/215-product-reviews/` contracts/communication-consents.md §7 — withdrawing a consent by an
+  // e-mail's link needs no access to the store.
+  it.each(['SALES_CHANNEL_NOT_PERMITTED', 'SALES_CHANNEL_SIGN_IN_REQUIRED'])(
+    'renders the page behind a consent’s withdrawal link to a viewer refused with %s',
+    async (code) => {
+      state.me = async () => {
+        throw new StorefrontApiError(403, code, 'no');
+      };
+      for (const path of ['/consent/withdraw', '/consent/withdraw/invalid']) {
+        requestHeaders.set('x-pathname', path);
+        const html = await renderLayout();
+        expect(html, path).toContain('PAGE-CONTENT');
+        expect(html, path).not.toContain('No access to this store');
+      }
+    },
+  );
 
   it('renders the page for a buyer the store serves', async () => {
     const html = await renderLayout();

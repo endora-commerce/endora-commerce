@@ -117,9 +117,9 @@ describe('This link no longer works', () => {
   it('offers a signed-out visitor sign-in that returns to their consents, and the way to a new password', async () => {
     const page = await html(InvalidPage());
     expect(page.querySelector('h1')?.textContent).toBe('This link no longer works');
-    expect(page.textContent).toContain('sign in and your e-mail preferences open straight away');
+    expect(page.textContent).toContain('sign in and your e-mail consents open straight away');
     expect(links(page)).toEqual([
-      ['Sign in to manage e-mail preferences', '/login?next=%2Faccount%2Fcommunication-consents%23consents'],
+      ['Sign in to manage e-mail consents', '/login?next=%2Faccount%2Fcommunication-consents%23consents'],
       ['Forgot your password?', '/password-reset/request'],
     ]);
     expect(page.querySelectorAll('.btn--primary')).toHaveLength(1);
@@ -128,13 +128,28 @@ describe('This link no longer works', () => {
   it('offers a signed-in customer their consents, and nothing about signing in', async () => {
     h.session = 'live';
     const page = await html(InvalidPage());
-    expect(links(page)).toEqual([['Manage e-mail preferences', '/account/communication-consents#consents']]);
+    expect(links(page)).toEqual([['Manage e-mail consents', '/account/communication-consents#consents']]);
     expect(page.textContent).not.toContain('sign in');
   });
 
   it('takes a session that has ended for signed out', async () => {
     h.session = 'stale';
     h.me = new StorefrontApiError(401, 'UNAUTHENTICATED', 'no');
+    expect(links(await html(InvalidPage()))[0]![1]).toContain('/login?next=');
+  });
+
+  it('offers no way into a store closed to the customer', async () => {
+    h.session = 'live';
+    h.me = new StorefrontApiError(403, 'SALES_CHANNEL_NOT_PERMITTED', 'no');
+    const page = await html(InvalidPage());
+    expect(links(page)).toEqual([]);
+    expect(page.textContent).toContain('Your account has no access to this store');
+    expect(page.textContent).not.toContain('sign in');
+  });
+
+  it('takes a session a closed store does not recognise for signed out', async () => {
+    h.session = 'stale';
+    h.me = new StorefrontApiError(403, 'SALES_CHANNEL_SIGN_IN_REQUIRED', 'no');
     expect(links(await html(InvalidPage()))[0]![1]).toContain('/login?next=');
   });
 
@@ -161,6 +176,16 @@ describe('the withdrawal page', () => {
     show(<ConsentWithdrawForm action={async () => 'withdrawn'} locale="en-US" />);
     await act(async () => host.querySelector('button')!.click());
     expect(host.querySelector('h1')?.textContent).toBe('Your consent is withdrawn');
+    expect(host.querySelector('button')).toBeNull();
+    expect(document.activeElement).toBe(host.querySelector('h1'));
+  });
+
+  it('asks to open the link again when it was open for too long, and never says the link is dead', async () => {
+    show(<ConsentWithdrawForm action={async () => 'expired'} locale="en-US" />);
+    await act(async () => host.querySelector('button')!.click());
+    expect(host.querySelector('h1')?.textContent).toBe('Please open the link again');
+    expect(host.textContent).toContain('Open the link in your e-mail again');
+    expect(host.textContent).not.toContain('no longer works');
     expect(host.querySelector('button')).toBeNull();
     expect(document.activeElement).toBe(host.querySelector('h1'));
   });
@@ -198,12 +223,13 @@ describe('E-mail consents in the account', () => {
       const described = li.querySelector('button')!.getAttribute('aria-describedby')!;
       expect(li.querySelector(`[id="${described}"]`)?.textContent).toContain('I agree');
     }
+    expect(items.map((li) => li.querySelector('button')!.getAttribute('aria-label'))).toEqual(['Withdraw: Follow-up e-mails', null]);
   });
 
   it('answers with none, too', async () => {
     h.session = 'live';
     h.consents = { consents: [], offered: false };
-    expect((await html(open())).textContent).toContain('You have no active consents to e-mails.');
+    expect((await html(open())).textContent).toContain("You haven't agreed to receive any e-mails.");
   });
 
   it('says when the list cannot be read, and never that it is empty', async () => {
@@ -211,22 +237,44 @@ describe('E-mail consents in the account', () => {
     h.consents = new Error('down');
     const page = await html(open());
     expect(page.querySelector('[role="alert"]')?.textContent).toContain("couldn't load");
-    expect(page.textContent).not.toContain('no active consents');
+    expect(page.textContent).not.toContain("haven't agreed");
   });
 
   it('sends a signed-out visitor to sign in, and back to the list', async () => {
     await expect(open()).rejects.toThrow('REDIRECT /login?next=%2Faccount%2Fcommunication-consents%23consents');
   });
 
+  it('puts nothing but a well-formed purpose code into the address', async () => {
+    h.session = 'live';
+    const form = new FormData();
+    form.set('purposeCode', 'Call us now');
+    await expect(withdrawOwnConsentAction(form)).rejects.toThrow(/^REDIRECT \/account\/communication-consents\?status=withdrawn$/);
+  });
+
   it('withdraws one, says so and moves focus to the heading', async () => {
     h.session = 'live';
     const form = new FormData();
     form.set('purposeCode', 'acme.other');
-    await expect(withdrawOwnConsentAction(form)).rejects.toThrow('REDIRECT /account/communication-consents?status=withdrawn');
+    await expect(withdrawOwnConsentAction(form)).rejects.toThrow('REDIRECT /account/communication-consents?status=withdrawn&purpose=acme.other');
     expect(h.withdrawn).toEqual([['live', { locale: 'en-US', salesChannelCode: 'default' }, 'acme.other']]);
     const page = await html(open({ status: 'withdrawn' }));
     expect(page.querySelector('[role="status"]')?.textContent).toBe('Your consent is withdrawn.');
     expect(page.querySelector('[data-focus-target="consents"]')).not.toBeNull();
+  });
+
+  it('says so and moves focus again after a second withdrawal in a row', async () => {
+    h.session = 'live';
+    const withdrawn = (purpose: string): Promise<ReactNode> => open({ status: 'withdrawn', purpose });
+    show(await withdrawn('acme.other'));
+    const region = host.querySelector('[role="status"]')!;
+    const first = region.firstChild;
+    host.querySelector('button')!.focus();
+    const second = await withdrawn('acme.follow_up');
+    act(() => root!.render(second));
+    expect(host.querySelector('[role="status"]')).toBe(region);
+    expect(region.textContent).toBe('Your consent is withdrawn.');
+    expect(region.firstChild).not.toBe(first);
+    expect(document.activeElement?.id).toBe('consents');
   });
 
   it('says when it could not withdraw, and shows nothing for a status it does not know', async () => {
