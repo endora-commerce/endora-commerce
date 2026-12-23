@@ -183,6 +183,11 @@ lists them.
   `FLP/src/backend/routes.storefront.test.ts`. A malformed `categoryId` on `…/categories/:categoryId`
   is `400 VALIDATION_FAILED`; on `…/resolve` it is `404`.
 - [x] T027 PR-2 verification (incl. `check:subscribe-seam`, `check:entry-presence`).
+- [x] T027a Follow-up of PR-2: the category events of one commit cost one tree read and one `changed`
+  event (`BT/integration/filter_landing_pages/subscribers.test.ts` imports 30 categories); a change
+  drops the emptiness records of the categories it names only; a load in flight is discarded by a drop
+  of its own channel or of all, not by another channel's; a process booted with the module off listens
+  on `b2b:filter_landing_pages:changed` once the module comes on.
 
 ## Phase 4: Admin UI (PR-3) — US5
 

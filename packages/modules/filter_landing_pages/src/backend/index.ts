@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
@@ -33,7 +34,7 @@ import {
 import { registerLandingPageAssetReferences } from './services/landing-page-asset-references.js';
 import { anyLandingPage, createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
-import { createCategoryChangeHandler, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS } from './subscribers.js';
+import { CategoryChangeBatch, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS, LANDING_CATEGORY_CHANGES_COLLECTED_EVENT } from './subscribers.js';
 
 /**
  * `filter_landing_pages` — composition root (`specs/218-filter-landing-pages/`).
@@ -160,21 +161,30 @@ export function registerModule(ctx: ModuleContext): void {
   /**
    * The three category events, re-announced in landing ids (research R-9, review S2): the subtree
    * for `category.updated.v1`, the category's own pages for `category.url_keys.updated.v1` and
-   * `category.deleted.v1`.
+   * `category.deleted.v1`. Each is collected, and the signal emitted after it announces all that is
+   * collected at once — {@link LANDING_CATEGORY_CHANGES_COLLECTED_EVENT} says why a signal and not a
+   * timer. One signal per event, not one per batch: a signal lost to a switch-off then never leaves a
+   * batch waiting for a signal nobody sends.
    */
+  const categoryChanges = new CategoryChangeBatch();
   for (const eventName of FILTER_LANDING_PAGES_CATEGORY_EVENTS) {
-    ctx.subscribe(eventName, (payload) =>
-      enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
-        const { emFactory, eventBus } = ctx.cradle<FilterLandingPagesCradle>();
-        return createCategoryChangeHandler(eventName, {
-          listCategories: () => categoryPort.listAll(),
-          hasLandingPages: () => anyLandingPage(emFactory),
-          landingPagesOf: (categoryIds) => landingPagesOfCategories(emFactory, categoryIds),
-          emit: (event) => eventBus.emit(FILTER_LANDING_PAGES_CHANGED_EVENT as never, event as never),
-        })(payload);
-      }),
-    );
+    ctx.subscribe(eventName, (payload) => {
+      if (!categoryChanges.collect(eventName, payload)) return;
+      const { eventBus } = ctx.cradle<FilterLandingPagesCradle>();
+      eventBus.emit(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+    });
   }
+  ctx.subscribe(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, () =>
+    enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
+      const { emFactory, eventBus } = ctx.cradle<FilterLandingPagesCradle>();
+      return categoryChanges.announce({
+        listCategories: () => categoryPort.listAll(),
+        hasLandingPages: () => anyLandingPage(emFactory),
+        landingPagesOf: (categoryIds) => landingPagesOfCategories(emFactory, categoryIds),
+        emit: (event) => eventBus.emit(FILTER_LANDING_PAGES_CHANGED_EVENT as never, event as never),
+      });
+    }),
+  );
 
   /**
    * The files the Page Builder documents embed, for `assets_library`'s reference registry. A
@@ -188,8 +198,8 @@ export function registerModule(ctx: ModuleContext): void {
 
   /** Other processes' drops arrive on the changed channel. */
   ctx.onBoot(async () => {
-    // Presence first, outside anything that could catch it (issue #146). Booted off, the process
-    // arms no subscriber; switched on later, its indexes still expire on the 60 s fallback.
+    // Presence first, outside anything that could catch it (issue #146). A process booted with the
+    // module off arms its subscriber on the presence install that switches it on, below.
     if (!effectiveState.isPresent('filter_landing_pages')) return;
     const { filterLandingPageIndex, redisSubscriber } = ctx.cradle<FilterLandingPagesCradle>();
     await filterLandingPageIndex.start(redisSubscriber);
@@ -198,6 +208,15 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     const { filterLandingPageAdminService, filterLandingPageIndex, filterLandingPagesRevalidator, requireAdmin } = ctx.cradle<FilterLandingPagesCradle>();
     filterLandingPagesRevalidator.setLogger(app.log);
+    // Registered whatever the presence, on purpose: it is what notices the module coming on. `start`
+    // is idempotent, and an install after a failed subscription tries it again.
+    const stopFollowingPresence = effectiveState.onPresenceInstalled(() => {
+      if (!effectiveState.isPresent('filter_landing_pages')) return;
+      filterLandingPageIndex.start(ctx.cradle<FilterLandingPagesCradle>().redisSubscriber).catch((err: unknown) => {
+        ctx.log.warn({ err }, 'filter_landing_pages: could not listen for other processes\' changes; the landing index expires within 60 s');
+      });
+    });
+    app.addHook('onClose', async () => stopFollowingPresence());
     await registerFilterLandingPageAdminRoutes(app, { service: filterLandingPageAdminService, requireAdmin });
     await registerFilterLandingPageStorefrontRoutes(app, { index: filterLandingPageIndex });
   });
