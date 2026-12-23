@@ -128,6 +128,23 @@ describe('/sitemap.xml — what it asks the backend', () => {
     expect(calls[0]!.headers['x-sitemap-request-host']).toBe('localhost:3000');
     expect(calls[0]!.headers['x-sales-channel']).toBeUndefined();
   });
+
+  // Measured on the standalone server: the URL a route handler sees carries the address it binds
+  // (`0.0.0.0:3317`), not the host the client asked for, so the host comes from the headers.
+  it('sends the Host the client asked for, not the address the server binds', async () => {
+    const { deps, calls } = harness(() => json(manifest()));
+    await sitemapIndexResponse(request({ host: 'shop.example.pl' }, 'http://0.0.0.0:3317/sitemap.xml'), deps);
+    expect(calls[0]!.headers['x-sitemap-request-host']).toBe('shop.example.pl');
+  });
+
+  it('prefers the first host a proxy forwarded over the Host it sent', async () => {
+    const { deps, calls } = harness(() => json(manifest()));
+    await sitemapIndexResponse(
+      request({ host: 'storefront.internal:3000', 'x-forwarded-host': 'shop.example.pl, edge.example.net' }, 'http://0.0.0.0:3000/sitemap.xml'),
+      deps,
+    );
+    expect(calls[0]!.headers['x-sitemap-request-host']).toBe('shop.example.pl');
+  });
 });
 
 describe('/sitemap.xml — a channel that advertises none, or cannot be asked', () => {

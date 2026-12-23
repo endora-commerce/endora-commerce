@@ -160,8 +160,16 @@ async function jsonOrNull(response: Response): Promise<unknown> {
   }
 }
 
-/** The host this request was served on, as the deployment's proxy set it. */
+/**
+ * The host this request was served on, as the deployment's proxy set it: the first forwarded host,
+ * else `Host`, else the URL's. Not the URL first: on the standalone server a route handler's URL
+ * carries the address the server binds (`0.0.0.0:3000`), whatever the client asked for.
+ */
 function requestHost(request: Request): string {
+  const forwarded = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  if (forwarded) return forwarded;
+  const host = request.headers.get('host')?.trim();
+  if (host) return host;
   const nextUrl = (request as Request & { nextUrl?: URL }).nextUrl;
   return (nextUrl ?? new URL(request.url)).host;
 }
