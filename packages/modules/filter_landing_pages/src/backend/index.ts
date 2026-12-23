@@ -5,6 +5,7 @@ import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
   permissionsNotHeld,
   type AdminI18nTranslatePort,
+  type AdminViewerContext,
   type AssetReadPort,
   type AssetReferenceRegistryPort,
   type CatalogAttributeReadPort,
@@ -293,6 +294,11 @@ export function registerModule(ctx: ModuleContext): void {
     registerLandingPageAssetReferences(assetReferenceRegistry, emFactory);
   });
 
+  /** Whether an administrator may read landing pages; the system (`null`) may. Resolved per call. */
+  const mayReadLandingPages = async (viewer: AdminViewerContext): Promise<boolean> =>
+    viewer.adminUserId === null ||
+    permissionsNotHeld([FILTER_LANDING_PAGES_READ_PERMISSION], await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(viewer.adminUserId)).length === 0;
+
   /**
    * `specs/218-filter-landing-pages/` T071 — the `filter_landing_page` address source for
    * `url_redirects` (research R-9): automatic redirects from a landing page's former addresses, and
@@ -308,10 +314,7 @@ export function registerModule(ctx: ModuleContext): void {
         channels: () => channelPort.listAll(),
         attributes: () => catalog.attributes(),
         reachablePaths: (ids, channelId) => catalog.reachablePaths(ids, channelId),
-        mayRead: async (viewer) =>
-          viewer.adminUserId === null ||
-          permissionsNotHeld([FILTER_LANDING_PAGES_READ_PERMISSION], await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(viewer.adminUserId))
-            .length === 0,
+        mayRead: mayReadLandingPages,
       }),
       'filter_landing_pages',
     );
