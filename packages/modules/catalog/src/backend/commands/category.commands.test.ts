@@ -157,8 +157,14 @@ describe('category.update — the custom-field merge', () => {
       { linkableAssets: () => ({}) as never },
       { categoryId: ID, patch: { parentCategoryId: parent.id } },
     ).run(ctx);
-    expect(calls[0]).toBe('execute select pg_advisory_xact_lock(hashtextextended(?, 0)) ["catalog.category-tree"]');
-    expect(calls.filter((c) => c.startsWith('execute'))).toHaveLength(1);
+    // The wait is bounded, and the bound is the lock's alone (issue #2811).
+    expect(calls.slice(0, 4)).toEqual([
+      'execute select current_setting(\'lock_timeout\') as "value" undefined',
+      `execute select set_config('lock_timeout', ?, true) ["30s"]`,
+      'execute select pg_advisory_xact_lock(hashtextextended(?, 0)) ["catalog.category-tree"]',
+      `execute select set_config('lock_timeout', ?, true) ["0"]`,
+    ]);
+    expect(calls.filter((c) => c.startsWith('execute'))).toHaveLength(4);
 
     // A write that does not move the category under a parent takes no lock.
     calls.length = 0;
@@ -166,6 +172,26 @@ describe('category.update — the custom-field merge', () => {
       await makeUpdateCategoryCommand({ linkableAssets: () => ({}) as never }, { categoryId: ID, patch }).run(ctx);
     }
     expect(calls.filter((c) => c.startsWith('execute'))).toEqual([]);
+  });
+
+  it.each([
+    ['55P03', { code: ERROR_CODES.CATEGORY_TREE_BUSY, statusCode: 409 }],
+    ['57014', { code: '57014' }],
+  ])('a move whose tree lock fails with %s (issue #2811)', async (code, expected) => {
+    const findOne = vi.fn();
+    const em = {
+      execute: vi.fn(async (sql: string) => {
+        if (sql.includes('pg_advisory_xact_lock')) throw Object.assign(new Error('lock'), { code });
+        return [];
+      }),
+      findOne,
+    } as unknown as EntityManager;
+    const move = makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never },
+      { categoryId: ID, patch: { parentCategoryId: '00000000-0000-4000-8000-0000000c0002' } },
+    ).run({ em, actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' } });
+    await expect(move).rejects.toMatchObject(expected);
+    expect(findOne).not.toHaveBeenCalled();
   });
 
   it('announces category.updated.v1 for the subtree re-index and the navigation flush', () => {

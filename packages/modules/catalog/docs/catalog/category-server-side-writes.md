@@ -49,6 +49,8 @@ refusals are the endpoints' errors with their codes:
   redirects*;
 - `409 CATEGORY_MOVE_CYCLE` — the new parent is the category itself or one of
   its descendants;
+- `409 CATEGORY_TREE_BUSY` — a move waited 30 seconds for a categories file, or
+  another move, to finish;
 - `409 CATEGORY_HAS_CHILDREN` — `delete` of a category that still has
   subcategories;
 - `422 CUSTOM_FIELD_VALUE_INVALID` — a custom-field value that the field's
@@ -91,6 +93,12 @@ admin or a category import, waits for one already in progress to finish, then
 checks the tree as that one left it. So two moves at once, A under B and B
 under A, cannot both succeed — the second is refused with
 `409 CATEGORY_MOVE_CYCLE`. There is no limit on the depth of the tree.
+
+The wait ends after 30 seconds. A move still waiting then, usually for a
+categories file with a `parent_slug` column, is refused with
+`409 CATEGORY_TREE_BUSY`, writes nothing, and can be sent again in a moment. A
+categories file with that column still waiting for a move or for another such
+file is refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS`.
 
 A category import is held to the same rule over its whole file: its parent
 links, applied together with the rest of the tree, must form no cycle. A file
