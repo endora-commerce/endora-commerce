@@ -62,6 +62,14 @@ vi.mock('../../lib/server-context', () => ({
   }),
 }));
 vi.mock('../../lib/api/catalog', () => ({
+  // Feature 214 — the head is built for the category the key resolves to, at the resolve's canonical.
+  resolveCategoryKey: async () => ({
+    kind: 'category',
+    categoryId: CATEGORY_ID,
+    key: 'zawory',
+    globalKey: 'zawory',
+    paths: { canonical: '/c/zawory', alternates: [], xDefault: '/c/zawory' },
+  }),
   getCategoryTree: async (): Promise<CategoryNode[]> => [
     { id: CATEGORY_ID, slug: 'zawory', name: 'Zawory', productCount: 3, children: [] } as unknown as CategoryNode,
   ],

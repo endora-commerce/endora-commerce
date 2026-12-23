@@ -55,6 +55,12 @@ export const SERIAL_TEST_FILES: readonly SerialTestEntry[] = [
       'listing degrades to Postgres; while the variable is set, the shared search instance is in play.',
   },
   {
+    pattern: 'test/integration/catalog/category-url-keys-emitters.test.ts',
+    reason:
+      'Feature 214 (T037) — writes product documents into the one shared Meilisearch instance and ' +
+      'asserts their categorySlugs before and after the upgrade migration and its announcement.',
+  },
+  {
     pattern: 'test/integration/_lifecycle/non-binding-degradation.integration.test.ts',
     reason:
       'Switches the catalogue listing to Meilisearch (CATALOG_SEARCH_BACKEND=meilisearch) and ' +

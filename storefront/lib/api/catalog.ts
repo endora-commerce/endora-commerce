@@ -1,5 +1,6 @@
 import { CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS } from '@endora-commerce/contracts';
 import type {
+  CategoryKeyResolution,
   CategoryNode,
   CategoryPageContent,
   FilterDefinition,
@@ -304,6 +305,29 @@ export async function getProductLinks(
 export async function getCategoryTree(ctx: RequestContext): Promise<CategoryNode[]> {
   const res = await apiGet<{ data: CategoryNode[] }>(
     '/api/v1/catalog/categories',
+    ctx,
+    { revalidate: 300, tags: ['catalog:categories'] },
+  );
+  return res.data;
+}
+
+/**
+ * Feature 214 (`specs/214-category-url-keys/contracts/storefront-api.md` §2) — which category
+ * `key` names at the request's channel and language, or where it redirects to.
+ *
+ * The channel and the language ride in the query, so the Data Cache keys each answer by
+ * (key, channel, language) and no answer is served to another channel or language (review S5).
+ * The key is sent as the visitor typed it — the backend's case step answers `Drills` with a 308
+ * to `drills`; lower-casing it here would serve the page on a URL that is not its address.
+ * Anonymous and shared, under the tree's tag: every category write flushes `catalog:categories`.
+ */
+export async function resolveCategoryKey(key: string, ctx: RequestContext): Promise<CategoryKeyResolution> {
+  const query = new URLSearchParams();
+  if (ctx.salesChannelCode) query.set('channel', ctx.salesChannelCode);
+  if (ctx.locale) query.set('language', ctx.locale);
+  const search = query.toString();
+  const res = await apiGet<{ data: CategoryKeyResolution }>(
+    `/api/v1/catalog/categories/resolve/${encodeURIComponent(key)}${search ? `?${search}` : ''}`,
     ctx,
     { revalidate: 300, tags: ['catalog:categories'] },
   );

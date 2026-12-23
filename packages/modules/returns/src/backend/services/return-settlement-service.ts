@@ -668,6 +668,10 @@ export class ReturnSettlementService {
     // validated before any money moves as the correction is: damages are
     // never withheld without their note. With `invoices` off the settlement
     // stands and the note is recorded `unavailable`, for an operator to issue.
+    // A retry after a failed commit finds the note that attempt issued: other
+    // damages — or none at all — are refused here, `DEBIT_NOTE_AMOUNT_CHANGED`,
+    // before the refund and the correction (issue #2903). With `invoices` off
+    // nothing can be asked, and a settlement withholding no damages settles.
     const debitNoteInput = debitNoteInputOf(
       rc,
       items
@@ -677,6 +681,9 @@ export class ReturnSettlementService {
     );
     const debitNote = debitNoteInput && this.deps.debitNoteAvailable?.() === true ? this.deps.debitNote : undefined;
     if (debitNoteInput && debitNote) await debitNote.validateForReturn(debitNoteInput);
+    else if (!debitNoteInput && rc.orderId != null && this.deps.debitNote && this.deps.debitNoteAvailable?.() === true) {
+      await this.deps.debitNote.validateNoNoteForReturn(rc.id);
+    }
 
     // Step 2 — every external effect, money first, then the document. A refusal
     // from any of them propagates with the case still in `received` and nothing

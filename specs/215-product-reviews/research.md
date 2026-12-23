@@ -296,7 +296,8 @@ stored `order` verification when something happens to the verifying order:
      or without an organisation → the purchase is not confirmed;
   2. R-5 for the organisation of **that account row**, never of the review. Under a system scope
      `orders` pins the read to the organisation it is given, so it never answers wider than the
-     customer's own request. Only this step grants or moves a badge;
+     customer's own request. The stored order is asked about by itself first, so newer orders that
+     do not count cannot push it out of the list. Only this step grants or moves a badge;
   3. nothing found, and the stored `verified_order_id` belongs to **another** organisation: that one
      order is read (`orderReadPort.findById`, `listItems`) with the terms of R-5. It may keep the
      badge, drop it, or give it back to a review that had earned it with this very order; it never
@@ -375,7 +376,8 @@ so each part has a test that fails if it is broken:
 *(review S7)* Shape alone still allows "filter rating = 1, select the page, bulk reject" in two
 clicks, so the admin closes that path too: the *Pending* queue offers **no rating filter and no
 rating sort** (pending reviews are worked oldest first); on the other tabs a rating filter may be
-used for reading, but **bulk reject is disabled while a rating filter is active**. The admin
+used for reading, but **no bulk decision is offered while a rating filter or a rating sort is active** —
+approving a page of five-star reviews decides by rating as much as rejecting one-star reviews does. The admin
 summaries show the **rating distribution of rejected reviews** beside the approved one (FR-028), the
 queue shows the **age of its oldest pending review**, and the pending notification carries it too.
 Each rejection's audit entry records its reason code, so a pattern of rejecting low ratings with

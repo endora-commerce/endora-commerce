@@ -54,6 +54,8 @@ export type BlockDataRequest =
 /** One category as the category blocks render it. */
 export interface CatalogCategoryItem {
   slug: string;
+  /** The tree's `urlKey` (feature 214); absent from an older backend — see `categoryItemPath`. */
+  urlKey?: string | undefined;
   name: string;
   productCount: number;
   depth: number;

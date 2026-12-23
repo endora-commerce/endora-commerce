@@ -6,25 +6,48 @@ import {
   type CategoryCreatedEvent,
   type CategoryDeletedEvent,
   type CategoryInventoryThresholdPatch,
+  type CategoryUrlKeysResponse,
+  type CategoryUrlKeysUpdatedEvent,
+  type CategoryUrlKeyWrite,
   type CreateCategoryRequest,
   type CustomFieldMerge,
   type CustomFieldValuePort,
   type UpdateCategoryInput,
+  type UpdateCategoryRequest,
   isUuidShape,
+  normaliseCategoryUrlKey,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
-import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus, type UndoResult } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
 import {
   makeCreateCategoryCommand,
   makeDeleteCategoryCommand,
+  makeDisableFormerSpellingCommand,
   makeSetCategoryContentCommand,
   makeSetCategoryInventoryThresholdsCommand,
+  makeSetCategoryUrlKeysCommand,
+  makeUndoDisableFormerSpellingCommand,
   makeUpdateCategoryCommand,
   type CategoryCustomFieldPatchMerge,
+  type DisableFormerSpellingResult,
+  type CategoryEventEmitter,
+  type CategoryKeyWriteOptions,
+  type SetCategoryUrlKeysResult,
+  channelUrlKeyWrites,
 } from '../commands/category.commands.js';
+import { CategoryUrlKeyService } from './category-url-key.service.js';
+import {
+  confirmedShadowsRecord,
+  findRedirectShadows,
+  newlyLiveCategoryAddresses,
+  withShadowWarnings,
+  type CategoryRedirectShadow,
+  type RedirectShadowSource,
+} from './category-redirect-shadows.js';
+import { withDeferredCategoryRevalidation, type CategoryRevalidator } from './category-revalidation-batch.js';
 import type { LinkableAssetReader } from './linkable-asset.js';
 
 /**
@@ -59,6 +82,13 @@ export interface CategoryEvents extends Record<string, EventBase> {
    * storefront's category cache and should not re-index a branch.
    */
   'category.content.updated.v1': EventBase & { categoryId: string };
+  /**
+   * Feature 214 — a key write changed one of the category's URL keys (its Global key, or a Channel
+   * or Channel × language key). A Global key change also announces `category.updated.v1`; a change
+   * of the scoped keys alone announces only this one, which re-indexes no product. Payload:
+   * `categoryUrlKeysUpdatedEventSchema`.
+   */
+  'category.url_keys.updated.v1': EventBase & CategoryUrlKeysUpdatedEvent;
 }
 
 export type CategoryEventBus = EventBus<CategoryEvents>;
@@ -87,6 +117,21 @@ export type CategoryEventBus = EventBus<CategoryEvents>;
  */
 export type { UpdateCategoryInput };
 
+/**
+ * Feature 214 — {@link UpdateCategoryInput} with the admin request's key fields: `channelUrlKeys`
+ * (the Channel and Channel × language keys) and `confirmRedirectShadows` (ruling OQ-4a).
+ */
+export type UpdateCategoryWrite = UpdateCategoryInput & Pick<UpdateCategoryRequest, 'channelUrlKeys' | 'confirmRedirectShadows'>;
+
+/**
+ * The admin routes' options for a create or update: the Command's key options, and — ruling OQ-4a —
+ * the interactive redirect-shadow check with the keys the operator confirmed. Absent (the command
+ * port's `create` and `update`), no shadow is asked about.
+ */
+export interface CategoryAdminWriteOptions extends CategoryKeyWriteOptions {
+  readonly redirectShadows?: { readonly confirmed: readonly string[] } | undefined;
+}
+
 export class CategoryAdminService {
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -113,7 +158,72 @@ export class CategoryAdminService {
      * image is linked. A write that names a new image without it fails closed.
      */
     private readonly assets?: LinkableAssetReader,
+    /**
+     * Feature 214 — the storefront's category revalidator: every write runs in a deferred
+     * revalidation scope, so the `catalog:categories` posts its events' subscribers request are
+     * posted once (a Global key change announces two events). Absent, each subscriber posts at once.
+     */
+    private readonly categoryRevalidator?: CategoryRevalidator,
+    /**
+     * Feature 214, ruling OQ-4a — `url_redirects`' rule read behind the redirect-shadow check, asked
+     * only while that module is present. Absent, no key write asks or warns.
+     */
+    private readonly redirectShadows?: RedirectShadowSource,
   ) {}
+
+  /**
+   * Ruling OQ-4a (research R-19) — the pre-flight before a key write's Command: the URL redirects
+   * rules at the addresses the write makes newly live, `[]` while `url_redirects` is absent (the
+   * port then is not resolved and nothing is read). A write the Command refuses (an unknown
+   * category, a key outside the grammar) asks nothing: the Command answers it.
+   */
+  async #shadowsOf(categoryId: string | null, writes: readonly CategoryUrlKeyWrite[], slug?: string): Promise<CategoryRedirectShadow[]> {
+    const source = this.redirectShadows;
+    if (source === undefined || !source.isPresent()) return [];
+    const preview = await this.#urlKeys.preview(this.emFactory(), categoryId, writes, slug);
+    if (preview === null) return [];
+    return findRedirectShadows(source, categoryId, newlyLiveCategoryAddresses(preview.before, preview.after, preview.channels));
+  }
+
+  /**
+   * The admin routes' interactive check (ruling OQ-4a): `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`
+   * naming every shadow whose key is not in the confirmed list; otherwise the Command's options with
+   * the confirmed shadows its audit entry records. Without `redirectShadows` it asks nothing.
+   */
+  async #confirmShadows(
+    categoryId: string | null,
+    writes: readonly CategoryUrlKeyWrite[],
+    slug: string | undefined,
+    options: CategoryAdminWriteOptions | undefined,
+  ): Promise<CategoryKeyWriteOptions | undefined> {
+    if (options?.redirectShadows === undefined) return options;
+    const { redirectShadows, ...keyOptions } = options;
+    const shadows = await this.#shadowsOf(categoryId, writes, slug);
+    if (shadows.length === 0) return keyOptions;
+    const confirmed = new Set(redirectShadows.confirmed.map((key) => normaliseCategoryUrlKey(key)));
+    const unconfirmed = shadows.filter((shadow) => !confirmed.has(shadow.key));
+    if (unconfirmed.length > 0) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.CATEGORY_URL_KEY_SHADOWS_REDIRECT,
+        'A URL redirects rule starts at an address this save gives the category. Check the addresses and confirm to save.',
+        { shadows: unconfirmed },
+      );
+    }
+    return { ...keyOptions, confirmedRedirectShadows: confirmedShadowsRecord(shadows) };
+  }
+
+  /** Feature 214 — the one category URL-key writer (stateless). */
+  readonly #urlKeys = new CategoryUrlKeyService();
+
+  /**
+   * Feature 214 — a Command's second event (`category.url_keys.updated.v1` beside
+   * `category.updated.v1` or `category.created.v1`). Emitted inside the Command's `run`, so the
+   * Command Bus's scope buffers it to the commit and drops it on rollback.
+   */
+  readonly #emit: CategoryEventEmitter = (event) => {
+    this.events?.emit(event.eventName as keyof CategoryEvents & string, event.payload as CategoryEvents[keyof CategoryEvents & string]);
+  };
 
   #requireAssets(): LinkableAssetReader {
     if (!this.assets) {
@@ -154,6 +264,11 @@ export class CategoryAdminService {
    * directly; nothing is audited then.
    */
   async #run<T>(command: Command<T>, caller: CallerOptions = {}): Promise<T> {
+    if (!this.categoryRevalidator) return this.#runCommand(command, caller);
+    return withDeferredCategoryRevalidation(this.categoryRevalidator, () => this.#runCommand(command, caller));
+  }
+
+  async #runCommand<T>(command: Command<T>, caller: CallerOptions): Promise<T> {
     if (this.commandBus) return this.commandBus.run(withCallerOptions(command, caller));
     const em = this.emFactory();
     const outcome = await command.run({ em, actor: NO_BUS_ACTOR });
@@ -182,11 +297,18 @@ export class CategoryAdminService {
    * Feature 005 / FR-011 — the Command binds the category to Default inside its
    * own transaction (issue #1970).
    */
-  async create(input: CreateCategoryRequest, caller?: CallerOptions): Promise<Category> {
+  async create(input: CreateCategoryRequest, caller?: CallerOptions, options?: CategoryAdminWriteOptions): Promise<Category> {
+    const keyOptions = await this.#confirmShadows(null, channelUrlKeyWrites(input.channelUrlKeys), input.slug, options);
     return this.#run(
       makeCreateCategoryCommand(
-        { mergeCustomFields: this.#mergeCustomFields, salesChannelMembership: this.salesChannelMembership },
+        {
+          mergeCustomFields: this.#mergeCustomFields,
+          salesChannelMembership: this.salesChannelMembership,
+          urlKeys: this.#urlKeys,
+          emit: this.#emit,
+        },
         input,
+        keyOptions,
       ),
       caller,
     );
@@ -197,11 +319,17 @@ export class CategoryAdminService {
    * `move`). `customFieldValues` is a patch validated with the administrator's
    * rules.
    */
-  async update(id: string, input: UpdateCategoryInput, caller?: CallerOptions): Promise<Category> {
+  async update(id: string, input: UpdateCategoryWrite, caller?: CallerOptions, options?: CategoryAdminWriteOptions): Promise<Category> {
     const { customFieldValues, ...patch } = input;
+    const keyed = patch.slug !== undefined || patch.channelUrlKeys !== undefined;
+    const keyWrites: CategoryUrlKeyWrite[] = [
+      ...(patch.slug !== undefined ? [{ channelId: null, languageCode: null, key: patch.slug }] : []),
+      ...channelUrlKeyWrites(patch.channelUrlKeys),
+    ];
+    const keyOptions = keyed ? await this.#confirmShadows(id, keyWrites, undefined, options) : withoutShadowCheck(options);
     return this.#run(
       makeUpdateCategoryCommand(
-        { linkableAssets: () => this.#requireAssets() },
+        { linkableAssets: () => this.#requireAssets(), urlKeys: this.#urlKeys, emit: this.#emit },
         {
           categoryId: id,
           patch,
@@ -209,9 +337,40 @@ export class CategoryAdminService {
             ? { customFields: (current: Record<string, unknown>) => this.#mergeCustomFields(current, customFieldValues) }
             : {}),
         },
+        keyOptions,
       ),
       caller,
     );
+  }
+
+  /**
+   * Feature 214 — `category.url_keys.set` (`catalogCategoryCommandPort.setUrlKeys`): the keys at the
+   * scopes named, in the writer's integration mode; one outcome per write. Ruling OQ-4a — never a
+   * refusal for a URL redirects rule at a new address: the written key's outcome carries a
+   * `shadows_redirect` warning per rule, found before the Command.
+   */
+  async setUrlKeys(id: string, writes: readonly CategoryUrlKeyWrite[], caller?: CallerOptions): Promise<SetCategoryUrlKeysResult> {
+    const shadows = await this.#shadowsOf(id, writes);
+    const result = await this.#run(makeSetCategoryUrlKeysCommand({ urlKeys: this.#urlKeys, emit: this.#emit }, { categoryId: id, writes }), caller);
+    return shadows.length === 0 ? result : { ...result, outcomes: withShadowWarnings(result.outcomes, shadows) };
+  }
+
+  /**
+   * Feature 214 — `category.former_spelling.disable` (`POST …/:id/former-spellings/:renameId/disable`,
+   * `contracts/admin-api.md` §3a). The result carries the revert record its undo takes.
+   */
+  async disableFormerSpelling(id: string, renameId: string): Promise<DisableFormerSpellingResult> {
+    return this.#run(makeDisableFormerSpellingCommand({ categoryId: id, renameId }));
+  }
+
+  /** Feature 214 — the undo of {@link disableFormerSpelling}, from the revert record it kept in the row. */
+  async undoDisableFormerSpelling(id: string, renameId: string): Promise<UndoResult> {
+    return this.#run(makeUndoDisableFormerSpellingCommand({ categoryId: id, renameId }));
+  }
+
+  /** Feature 214 — `GET …/categories/:id/url-keys` (`contracts/admin-api.md` §2). */
+  async readUrlKeys(id: string): Promise<CategoryUrlKeysResponse['data']> {
+    return this.#urlKeys.read(this.emFactory(), id);
   }
 
   /**
@@ -221,14 +380,17 @@ export class CategoryAdminService {
    */
   async setCustomFieldValues(id: string, merge: CustomFieldMerge, caller?: CallerOptions): Promise<Category> {
     return this.#run(
-      makeUpdateCategoryCommand({ linkableAssets: () => this.#requireAssets() }, { categoryId: id, patch: {}, customFields: merge }),
+      makeUpdateCategoryCommand(
+        { linkableAssets: () => this.#requireAssets(), urlKeys: this.#urlKeys, emit: this.#emit },
+        { categoryId: id, patch: {}, customFields: merge },
+      ),
       caller,
     );
   }
 
   /** `category.delete` (`DELETE …/categories/:id`, `catalogCategoryCommandPort.delete`). */
   async softDelete(id: string, caller?: CallerOptions): Promise<void> {
-    await this.#run(makeDeleteCategoryCommand({ categoryId: id }), caller);
+    await this.#run(makeDeleteCategoryCommand({ categoryId: id }, { urlKeys: this.#urlKeys }), caller);
   }
 
   /**
@@ -288,6 +450,13 @@ export class CategoryAdminService {
   ): Promise<Category> {
     return this.#run(makeSetCategoryInventoryThresholdsCommand({ categoryId: id, patch }), caller);
   }
+}
+
+/** The Command's key options without the admin's shadow check: a write that names no key asks nothing. */
+function withoutShadowCheck(options: CategoryAdminWriteOptions | undefined): CategoryKeyWriteOptions | undefined {
+  if (options === undefined) return undefined;
+  const { redirectShadows: _ignored, ...keyOptions } = options;
+  return keyOptions;
 }
 
 /** The actor a no-bus run hands its Command; nothing is audited on that path. */

@@ -8,18 +8,19 @@ import type {
   CreateCategoryRequest,
   UpdateCategoryInput,
 } from './catalog.js';
+import type { CategoryUrlKeyWrite, CategoryUrlKeyWriteOutcome } from './category-url-keys.js';
 
 /**
  * Issue #1826 (`specs/186-aggregate-ports/` T082,
  * `contracts/catalog-category-command-port.md`) — the Category aggregate's
- * write port: six methods, each taking the admin route's input and
+ * write port: seven methods (feature 214 added `setUrlKeys`), each taking the admin route's input and
  * {@link AggregateCommandOptions} last. No method is optional
  * (`check:port-shape`), and the list read is the read port's, not here.
  */
 describe('CatalogCategoryCommandPort', () => {
-  it('publishes exactly the six operations', () => {
+  it('publishes exactly the seven operations', () => {
     expectTypeOf<keyof CatalogCategoryCommandPort>().toEqualTypeOf<
-      'create' | 'update' | 'move' | 'delete' | 'setCustomFieldValues' | 'setInventoryThresholds'
+      'create' | 'update' | 'move' | 'delete' | 'setCustomFieldValues' | 'setInventoryThresholds' | 'setUrlKeys'
     >();
   });
 
@@ -45,6 +46,13 @@ describe('CatalogCategoryCommandPort', () => {
         patch: CategoryInventoryThresholdPatch,
         options?: AggregateCommandOptions,
       ) => Promise<CatalogCategoryRecord>
+    >();
+    expectTypeOf<CatalogCategoryCommandPort['setUrlKeys']>().toEqualTypeOf<
+      (
+        id: string,
+        writes: readonly CategoryUrlKeyWrite[],
+        options?: AggregateCommandOptions,
+      ) => Promise<{ outcomes: CategoryUrlKeyWriteOutcome[] }>
     >();
   });
 

@@ -64,7 +64,6 @@ describe('which pages declare localized alternates', () => {
   it.each([
     'page.tsx',
     '(catalog)/catalog/page.tsx',
-    '(catalog)/c/[slug]/page.tsx',
     '(catalog)/search/page.tsx',
     '(content)/[...slug]/page.tsx',
     'blog/[[...slug]]/page.tsx',
@@ -74,6 +73,14 @@ describe('which pages declare localized alternates', () => {
     expect(text).toContain('localizedAlternates(');
     // Every canonical it declares is the localized one.
     expect(text).not.toMatch(/alternates: \{ canonical: (?!alternates\.canonical)/);
+  });
+
+  // Feature 214 — a category's key is per channel language, so its page declares the backend's
+  // `paths` (`category-page-metadata.test.tsx`), as the product page does.
+  it('(catalog)/c/[slug]/page.tsx declares the resolve\'s paths', () => {
+    const text = source('(catalog)/c/[slug]/page.tsx');
+    expect(text).not.toContain('localizedAlternates(');
+    expect(text).toMatch(/canonical: resolution\.paths\.canonical/);
   });
 
   it('the product page publishes the backend x-default with its alternates', () => {

@@ -428,6 +428,7 @@
   "panel.closed": "Closed",
   "panel.deadline": "Deadline {date}",
   "panel.error": "The project of this record could not be loaded.",
+  "createOrigin.quoteRequest": "Created from project {number} · {title}. It is linked to the project when its branch is one of the project's organizations.",
   "errors.PROJECT_NOTE_NOT_AUTHOR": "Only the author of a note can edit or delete it.",
   "errors.PROJECT_MESSAGE_IMMUTABLE": "A message cannot be edited or deleted once it is sent.",
   "errors.PROJECT_ATTACHMENT_TOO_LARGE": "The file is too large: an attachment may be at most {maxMb} MB.",

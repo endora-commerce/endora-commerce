@@ -97,7 +97,7 @@ shows when that option is the attribute's only selected value.
   places as the selection changes.
 - An attribute is left out when none of its options counts a product and none of them is selected.
   A number, price or date attribute (a `range`) is left out when no counted product holds a value
-  for it.
+  for it. A value emptied for a channel or language counts as no value, in options and ranges alike.
 - The price range (`minPrice`, `maxPrice`) does not narrow the counts.
 - A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
   `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
@@ -106,10 +106,10 @@ shows when that option is the attribute's only selected value.
 
 **For engineers.** Both routes read the parameters with `parseListingFilterQuery`
 (`src/backend/listing-filter-query.ts` in this module). The counting is
-`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` and the pure `countFacets`
-(`src/backend/services/facet-counts.ts`): the category and the text query
-narrow one product read in PostgreSQL, and the selection is applied in memory, so the number of SQL
-statements does not grow with the number of selected filters. When a `q` is answered by the search
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. PostgreSQL counts, in one statement
+(`src/backend/services/facet-counts.sql.ts`), whatever is selected, and returns each distinct value
+with its count, so memory grows with the number of options and not of products. `facetResults`
+(`src/backend/services/facet-counts.ts`) turns that into options and ranges. When a `q` is answered by the search
 index — the default, unless `CATALOG_SEARCH_BACKEND=postgres` — the route asks the `search` module
 for the matching product ids in the category (`matchingProductIds({ q, categorySlug })`, at most
 `SEARCH_MATCHING_IDS_MAX`) and counts them in PostgreSQL. The attribute filters are never sent to
@@ -324,7 +324,14 @@ module is on, the category's **Price display mode**, contributed by that module 
 buttons. The **Main image** sits below them and applies at once, outside Save. In the new-category form the slug is
 made from the name as you type it; type your own to stop that.
 
-Changing a saved category's slug changes its storefront address (`/c/…`). The old address then
+The slug field is called **URL key**: it is the category's Global key, the last segment of its storefront address
+`/c/<key>`, and it is unique among all live categories. Below it, the section **Different address per sales channel
+or language** gives the category its own key on a sales channel, or in one language of a channel; every other place
+uses the key above it. Those keys are saved by the same Save. How keys are resolved on the storefront, the former
+spellings the upgrade kept, the categories file columns and the server-side port are described in [URL keys and
+redirects](./catalog/url-keys-and-redirects.md), under *Categories*.
+
+Changing a saved category's URL key changes its storefront address (`/c/…`). The old address then
 answers "not found": no redirect is left from it. To keep it working, add a rule in
 *URL redirects* from the old address to the category.
 

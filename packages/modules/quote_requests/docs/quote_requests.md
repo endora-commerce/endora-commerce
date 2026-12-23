@@ -981,6 +981,44 @@ not see gets the same `404` as for an id that does not exist, on every admin
 quote-request route — the detail, the history and every action. (Earlier releases answered
 `403` on some of those routes, which told the caller the request existed.)
 
+### Who sees a quote request {#who-sees-a-quote-request}
+
+The setting *Who sees a quote request* (`quote_requests.visibility`) adds a second condition for
+administrators:
+
+- **Every administrator** (`everyone`, the default) — nothing changes: the rule above is the whole
+  rule.
+- **Only their own** (`own`) — an administrator sees a quote request only when they created it, it
+  is assigned to them, or they are assigned to its organization.
+
+The permission *See every quote request regardless of visibility* (`rfqs:see_all`) lifts the
+setting for a role; `platform_admin` holds it. Neither it nor the setting ever widens a sales
+representative's organizations.
+
+A hidden quote request answers as one that does not exist: `404` on the detail, the history, the
+PDF and every action, and absent from the list and its totals, the global search, the customer's
+quote requests in the Admin UI and the open counts. Other modules read through
+`quoteRequestReadPort`, which applies the same rule to the administrator who asks: a Project, an
+Opportunity or a mention shows the linked quote request as unavailable. The computed value of an
+Opportunity still counts it, because that figure is the same for everybody. Customers, background
+jobs and API keys are not affected.
+
+While Opportunities follow quotes, an Opportunity whose quote request is hidden shows neither its
+number nor a link to it, and the link to a hidden quote request cannot be changed or removed. What
+the Opportunity itself stores stays readable to everyone who reads the Opportunity: its value, its
+custom fields, and an automatic title, which contains the quote request's number.
+
+Before you choose **Only their own**, give `rfqs:see_all` to the role that looks after new requests.
+A request a customer sends from an organization no administrator is assigned to is otherwise seen,
+and announced, only to platform administrators. An administrator who assigns a quote request to
+somebody else may no longer see it afterwards.
+
+An administrator who impersonates a customer sees what that customer sees, so also shared quote
+requests the setting hides from them. Do not give `customers:impersonate` to a role that should see
+only its own quote requests.
+
+### What members of an organization see
+
 A member holding their organization's *Administrator* role sees every Quote
 Request in the organization, not just their own — on the list, the detail and
 every action that names one. Every other member sees only their own; a
@@ -1108,7 +1146,8 @@ and **Delete view**.
   results. After you load a view, the list is read with *your* permissions and
   *your* organizations, whoever saved it. *My organizations* means the
   organizations assigned to you, the admin loading the view — not to the one
-  who saved it — and *All* still shows only what you are allowed to see. The
+  who saved it — together with the quotes you raised yourself, or are
+  assigned to, for any other organization, and *All* still shows only what you are allowed to see. The
   organization is stored as an id: if it is outside your reach, its name is not
   shown and the list is simply empty.
 - **Saving.** **Save view** opens one dialog with a **Name** field and a
@@ -1382,6 +1421,7 @@ group and are configured through the existing settings module.
 | --- | --- | --- | --- |
 | `quote_requests.expiry_days` | integer | `0` | Expire Pending / Created from admin requests after N days without activity, unless they carry an offer that is still valid. Per sales channel: each request is held to its own channel's value, and `0` exempts a channel. Setting it expires the existing backlog — see *Background jobs*. |
 | `quote_requests.default_validity_days` | integer | `0` | *Default validity of operator quotes (days)*: the days a quote an operator creates stays valid, counted from sharing it — see *Validity date*. `0` = no deadline. From `0` to `3650`; a stored value outside that range is read as `0` and logged as a warning. One value for the whole store, not per sales channel. Applies to quotes created after the change. |
+| `quote_requests.visibility` | `everyone` or `own` | `everyone` | *Who sees a quote request*: whether an administrator sees every quote request or only their own — see *Who sees a quote request*. One value for all sales channels; a write for one channel is refused with `400 VALIDATION_FAILED`. |
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Toggle the "Add to quote" button on storefront product cards. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Toggle the "Add to quote" button on product detail pages. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Consolidate matching lines when a quote converts to a basket*: quote lines with the same product, variant, agreed unit price and currency become one basket line with the summed quantity. Per sales channel, read for the basket's channel; applies to conversions made after the change — see [Consolidating lines of one product](#consolidating-lines). |
@@ -2319,6 +2359,15 @@ column, exactly as without the zone. The CRM, Projects and Tasks modules
 contribute the opportunity a quote request is linked to, its project and its
 tasks here; contributions to `quote_request.detail.after` keep working
 unchanged.
+
+The admin zone `quote_request.create.origin` is mounted at the top of the
+create screen, and only while the screen was opened from another record
+(`?originType=&originId=`). It hands a contribution
+`{ originType, originId }`, exactly as the screen was given them and as it
+sends them on the create request; there is no request id yet. This module reads
+neither value, so the module that owns the origin type names the record: the
+Projects module says which project the new request will be linked to. With
+nothing contributed the screen is the one without the zone.
 
 Other modules may also add tabs to the quote request screen, between **Modify**
 and **History** (after **Overview** on a closed request), through the

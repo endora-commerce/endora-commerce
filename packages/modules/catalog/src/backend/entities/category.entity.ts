@@ -6,8 +6,12 @@ import { randomUUID } from 'crypto';
 
 /**
  * Category — hierarchical node in the catalog tree.
- * `parentCategoryId` is null for roots. `slug` is kebab-case; uniqueness is
- * enforced per-parent at the migration level.
+ * `parentCategoryId` is null for roots.
+ *
+ * Feature 214 — `slug` is the category's **Global URL key**, unique among live
+ * categories (`categories_slug_live_unique`); its Channel and Channel × language
+ * keys are `category_url_keys` rows (`CategoryUrlKey`). The one writer of both
+ * is `CategoryUrlKeyService`; nothing else assigns `slug`.
  */
 @GlobalEntity()
 @Entity({ tableName: 'categories' })

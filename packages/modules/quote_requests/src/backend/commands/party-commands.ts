@@ -43,6 +43,7 @@ import type { QuoteRequestAdminCommandDeps, QuoteRequestWriteOptions } from './q
 export type ChangePartiesDeps = Pick<
   QuoteRequestAdminCommandDeps,
   | 'salesRepAssignment'
+  | 'quoteVisibility'
   | 'isPlatformAdmin'
   | 'eventService'
   | 'notificationService'
@@ -140,7 +141,7 @@ export function makeChangeQuoteRequestPartiesCommand(
         );
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
-      if (!quote || !(await reaches(quote.organizationId))) throw notFound();
+      if (!quote || !(await reaches(quote.organizationId)) || !(await deps.quoteVisibility.sees(quote))) throw notFound();
       if (input.expectedVersion !== null && quote.version !== input.expectedVersion) {
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
       }

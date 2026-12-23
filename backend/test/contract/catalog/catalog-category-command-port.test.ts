@@ -2,11 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ERROR_CODES,
+  channelUrlLanguages,
+  storefrontPagePath,
   type CatalogCategoryCommandPort,
+  type ChannelUrlFacts,
   type CatalogCategoryReadPort,
   type CustomFieldValuePort,
 } from '@endora-commerce/contracts';
-import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import {
   setupBackendServer,
@@ -14,6 +17,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { expectPortParity, observeWrite, type ParityObservation } from '../../helpers/aggregate-port-parity.js';
 
 /**
@@ -388,6 +392,99 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
       expect(
         await refusal(asAdmin(() => port.setInventoryThresholds(randomUUID(), { high: 1.5 } as never))),
       ).toEqual({ statusCode: 422, code: ERROR_CODES.VALIDATION_FAILED });
+    });
+  });
+
+  /**
+   * Feature 214 (T066; ruling OQ-4a, research R-19) — `setUrlKeys` is integration mode: a key at
+   * the exact source of an enabled URL redirects rule is written, never refused, and its outcome
+   * carries a `shadows_redirect` warning per rule. With `url_redirects` off nothing is asked. A
+   * language rule meets the logical path `/c/<key>`, a language-neutral rule the browser path
+   * (`/en/c/<key>`), as the request-time matcher compares them (url_redirects PR #2890).
+   */
+  describe('setUrlKeys over a URL redirects rule\'s source (214 T066)', () => {
+    const rules: string[] = [];
+    let channelId: string;
+    let lang: string;
+    let facts: ChannelUrlFacts;
+    /** Where a category at `key` is served in `lang` — what a language-neutral rule meets. */
+    const browserPath = (key: string): string => storefrontPagePath({ path: `/c/${key}`, languageCode: lang, channel: facts });
+
+    async function createRule(body: Record<string, unknown>): Promise<string> {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/url-redirects/rules',
+        cookies: ADMIN,
+        payload: { salesChannelId: channelId, languageCode: null, matchType: 'exact', target: { kind: 'path', path: '/elsewhere' }, ...body },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const id = (res.json() as { data: { id: string } }).data.id;
+      rules.push(id);
+      return id;
+    }
+
+    beforeAll(async () => {
+      const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
+      channelId = channel.id;
+      lang = channel.defaultLanguage;
+      const languages = [...new Set([channel.defaultLanguage, ...((channel.languages as string[] | null) ?? [])])];
+      facts = { languages, defaultLanguage: channel.defaultLanguage, prefixDefaultLanguage: channel.prefixDefaultLanguage };
+    });
+
+    afterAll(async () => {
+      for (const id of rules) await h.em().fork().getConnection().execute('delete from "url_redirect_rules" where "id" = ?', [id]);
+    });
+
+    it('writes the key and answers warnings[{ kind: shadows_redirect, ruleId, applies }] on its outcome', async () => {
+      const id = await fresh();
+      const key = `${slug()}-shadow`;
+      const always = await createRule({ source: `/c/${key}`, languageCode: lang });
+      const lazy = await createRule({ source: browserPath(key), applies: 'if_not_found', salesChannelId: null });
+      const { outcomes } = await asAdmin(() =>
+        port.setUrlKeys(id, [
+          { channelId, languageCode: lang, key },
+          { channelId, languageCode: null, key: `${key}-quiet` },
+        ]),
+      );
+      expect(outcomes).toHaveLength(2);
+      expect(outcomes[0]).toMatchObject({ channelId, key, written: true });
+      const warnings = (outcomes[0] as { warnings?: unknown[] }).warnings ?? [];
+      expect(new Set(warnings.map((w) => JSON.stringify(w)))).toEqual(
+        new Set([
+          JSON.stringify({ kind: 'shadows_redirect', ruleId: always, applies: 'always' }),
+          JSON.stringify({ kind: 'shadows_redirect', ruleId: lazy, applies: 'if_not_found' }),
+        ]),
+      );
+      expect(outcomes[1]).toEqual({ channelId, languageCode: null, key: `${key}-quiet`, written: true });
+      const keys = await h.em().fork().getConnection().execute<Array<{ key: string }>>(
+        'select "key" from "category_url_keys" where "category_id" = ? order by "key"',
+        [id],
+      );
+      expect(keys.map((row) => row.key)).toEqual([key, `${key}-quiet`]);
+    });
+
+    it('a language-neutral rule meets the browser path /<prefix>/c/<key>, not the bare /c/<key>, for a key in a prefixed language', async () => {
+      const url = channelUrlLanguages(facts).find((language) => language.languageCode === lang)!;
+      expect(url.prefixed, `the test channel serves ${lang} under a prefix`).toBe(true);
+      const id = await fresh();
+      const key = `${slug()}-browser`;
+      expect(browserPath(key)).toBe(`/${url.prefix}/c/${key}`);
+      const browser = await createRule({ source: browserPath(key) });
+      await createRule({ source: `/c/${key}` });
+      const { outcomes } = await asAdmin(() => port.setUrlKeys(id, [{ channelId, languageCode: lang, key }]));
+      expect(outcomes).toEqual([
+        { channelId, languageCode: lang, key, written: true, warnings: [{ kind: 'shadows_redirect', ruleId: browser, applies: 'always' }] },
+      ]);
+    });
+
+    it('with url_redirects off: written with no warning', async () => {
+      const id = await fresh();
+      const key = `${slug()}-off`;
+      await createRule({ source: browserPath(key) });
+      const { outcomes } = await withModuleOff('url_redirects', 'deactivated', () =>
+        asAdmin(() => port.setUrlKeys(id, [{ channelId, languageCode: lang, key }])),
+      );
+      expect(outcomes).toEqual([{ channelId, languageCode: lang, key, written: true }]);
     });
   });
 });

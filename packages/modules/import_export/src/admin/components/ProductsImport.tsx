@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Check, FileSearch } from 'lucide-react';
-import type { BulkImportRowErrorDetail, ImportProfile } from '@endora-commerce/contracts';
+import type { BulkImportRowErrorDetail, BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
 import { apiClient, cn } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -20,6 +20,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { errorMessage } from './import-profiles-api.js';
+import { ImportWarningsList, RefusedCellsTable } from './ImportReportLists.js';
 
 /**
  * The products import step (feature 174, `contracts/import-profiles-and-csv.md` §2 and §4): a
@@ -42,33 +43,11 @@ interface ProductsImportReport {
   errors: ProductsImportRowError[];
   dryRun?: boolean;
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
-  warnings?: Array<{ kind: 'unmapped_locale'; locale: string; sourceChannel: string | null; products: number }>;
+  warnings?: BulkImportWarning[];
   fieldErrors?: Array<{ rowNumber: number; column: string; code: string }>;
   /** Present when the lists were cut at their cap: how many there were in all. */
   truncated?: { errors: number; fieldErrors: number };
 }
-
-/**
- * Every field-error code a products import can return — this module's grammar refusals, the
- * locale mapping's skips and catalog's write refusals — each with an operator-facing label. A code
- * outside the list is shown as it came.
- */
-const LABELLED_FIELD_ERRORS = new Set([
-  'invalid',
-  'inherit_at_global',
-  'not_a_member',
-  'not_emptyable',
-  'required_empty',
-  'too_long',
-  'language_not_offered',
-  'not_supported',
-  'subject_not_found',
-  'FIELD_NOT_AT_SCOPE',
-  'SCOPE_INVALID',
-  'URL_KEY_TAKEN',
-  // Feature 172 (FR-041) — a cell under a Page Builder content attribute's column.
-  'content_attribute',
-]);
 
 /**
  * Most row errors a products import can return carry a sentence, not a code (`BulkImportRowError`),
@@ -473,23 +452,7 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         )
       ) : null}
 
-      {warnings.length > 0 ? (
-        <Alert variant="warning" live="polite">
-          <AlertDescription>
-            <ul className="list-disc space-y-1 pl-4">
-              {warnings.map((warning) => (
-                <li key={`${warning.locale}|${warning.sourceChannel ?? ''}`}>
-                  {t('products.warning.unmappedLocale', {
-                    locale: warning.locale,
-                    sourceChannel: warning.sourceChannel ?? t('importProfiles.mapping.anySourceChannel'),
-                    products: warning.products,
-                  })}
-                </li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <ImportWarningsList warnings={warnings} as="h4" />
 
       {report.truncated ? (
         <Alert variant="warning">
@@ -537,29 +500,7 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         </Table>
       ) : null}
 
-      {fieldErrors.length > 0 ? (
-        <div className="space-y-1">
-          <h4 className="text-sm font-semibold">{t('products.fieldErrors.title')}</h4>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('column.rowNumber')}</TableHead>
-                <TableHead>{t('products.fieldErrors.column')}</TableHead>
-                <TableHead>{t('column.reason')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {fieldErrors.map((err, position) => (
-                <TableRow key={position}>
-                  <TableCell>{err.rowNumber}</TableCell>
-                  <TableCell className="font-mono text-xs">{err.column}</TableCell>
-                  <TableCell>{LABELLED_FIELD_ERRORS.has(err.code) ? t(`fieldError.${err.code}`) : err.code}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      ) : null}
+      <RefusedCellsTable fieldErrors={fieldErrors} as="h4" />
     </div>
   );
 }

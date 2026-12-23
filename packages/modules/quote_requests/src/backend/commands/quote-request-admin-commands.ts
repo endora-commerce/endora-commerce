@@ -24,6 +24,7 @@ import { QuoteRequest, type QuoteRequestStatus } from '../entities/quote-request
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { QuoteRequestItemGroup } from '../entities/quote-request-item-group.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
+import type { QuoteVisibility } from '../services/quote-visibility.js';
 import { assertAssigneeEligible, type AssigneeEligibility } from '../services/assignee-eligibility.js';
 import { operatorLineProducts } from '../services/operator-line-products.js';
 import { hasUnpricedLine, quoteIncompleteError, unitPriceText } from '../services/agreed-price.js';
@@ -115,6 +116,8 @@ export interface QuoteRequestWriteOptions {
 /** What the Commands ask of the world besides their own `em`. */
 export interface QuoteRequestAdminCommandDeps {
   readonly salesRepAssignment: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
+  readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   readonly rfqService: Pick<RfqService, 'generateBusinessId' | 'lineNames'>;
   readonly eventService: Pick<RfqEventService, 'append'>;
   readonly revisionService: Pick<RfqRevisionService, 'record' | 'byNumber' | 'diffRevisions'>;
@@ -234,13 +237,13 @@ function event(eventName: string, payload: Record<string, unknown>): CommandEven
 }
 
 /**
- * The request the operator may reach, on the Command's `em` (threat model C1,
- * Constitution XI): a request outside the operator's organizations answers
- * exactly as an unknown id does, so its existence does not leak.
+ * The request the operator may reach and see, on the Command's `em` (threat model C1,
+ * Constitution XI): a request outside the operator's organizations, or one the visibility
+ * setting hides, answers exactly as an unknown id does, so its existence does not leak.
  */
 async function findVisible(
   em: EntityManager,
-  deps: Pick<QuoteRequestAdminCommandDeps, 'salesRepAssignment' | 'isPlatformAdmin'>,
+  deps: Pick<QuoteRequestAdminCommandDeps, 'salesRepAssignment' | 'quoteVisibility' | 'isPlatformAdmin'>,
   operator: QuoteRequestOperator,
   quoteRequestId: string,
 ): Promise<QuoteRequest> {
@@ -253,7 +256,7 @@ async function findVisible(
     rfq.organizationId,
     deps.isPlatformAdmin ?? isPlatformWideScope,
   );
-  if (!reach) throw notFound();
+  if (!reach || !(await deps.quoteVisibility.sees(rfq))) throw notFound();
   return rfq;
 }
 
@@ -481,7 +484,7 @@ export function makeAssignQuoteRequestCommand(
  */
 export function makeSetQuoteRequestCustomFieldValuesCommand(
   input: QuoteRequestWriteOptions &
-    Pick<QuoteRequestAdminCommandDeps, 'salesRepAssignment' | 'isPlatformAdmin'> & {
+    Pick<QuoteRequestAdminCommandDeps, 'salesRepAssignment' | 'quoteVisibility' | 'isPlatformAdmin'> & {
       quoteRequestId: string;
       merge: CustomFieldMerge;
     },

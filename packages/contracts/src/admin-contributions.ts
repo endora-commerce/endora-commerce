@@ -604,6 +604,21 @@ export const AdminZoneNameSchema = z.enum([
    */
   'quote_request.detail.tabs',
   /**
+   * The record a quote request being created comes from — the one that
+   * opened its create screen — named on that screen.
+   *
+   * Mounted **once**, at the top of the create screen, and only while the
+   * screen was opened from another record (`?originType=&originId=`,
+   * `specs/143-crm-sales-opportunities/` US10). `quote_requests` hands the
+   * origin on unread, as it does on the create request, so the module that
+   * owns the origin type is the one that can name the record, and say whether
+   * a link follows: `projects` answers `projects_project`. A contribution
+   * renders nothing for an origin type that is not its own, and nothing when
+   * it cannot read the record. Props: {@link QuoteRequestCreateOriginZoneProps}.
+   * `quote_requests` names no contributor and gains no edge.
+   */
+  'quote_request.create.origin',
+  /**
    * The stack of panels an Opportunity's detail screen ends with.
    *
    * Mounted **once** per Opportunity, after the card that holds its tabs, on
@@ -1461,6 +1476,17 @@ export interface QuoteRequestDetailZoneProps {
 }
 
 /**
+ * The create screen of a quote request opened from another record
+ * (`quote_request.create.origin`): the origin's type and id, exactly as the
+ * screen was handed them and as it will send them on the create request. No
+ * request id exists yet, and the host reads neither value.
+ */
+export interface QuoteRequestCreateOriginZoneProps {
+  readonly originType: string;
+  readonly originId: string;
+}
+
+/**
  * A zone mounted once per Opportunity, at the end of its detail screen.
  *
  * The Opportunity's own id and nothing else: a contribution reads what it
@@ -1700,6 +1726,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'quote_request.detail.after': QuoteRequestDetailZoneProps;
   'quote_request.detail.sidebar': QuoteRequestDetailZoneProps;
   'quote_request.detail.tabs': QuoteRequestDetailZoneProps;
+  'quote_request.create.origin': QuoteRequestCreateOriginZoneProps;
   'opportunity.detail.after': OpportunityDetailZoneProps;
   'opportunity.detail.sidebar': OpportunityDetailZoneProps;
   'opportunity.detail.tabs': OpportunityDetailZoneProps;

@@ -59,7 +59,7 @@ import { markPairCreated } from './quote-led-pairing-service.js';
 import { resolveQuoteLedOwner, type QuoteLedOwnerSource } from '../domain/quote-led-owner.js';
 import type { OpportunityAdminSearchQuery, OpportunityAdminSearchRow } from '../admin-search-provider.js';
 import { newlyMentioned, type MentionService, type SavedMentions } from './mention-service.js';
-import { quoteLedManaged, type QuoteLedGuard, type QuoteLedManagedToken } from './quote-led-guard.js';
+import { quoteLedManaged, type QuoteLedGuard, type QuoteLedQuotes, type QuoteLedManagedToken } from './quote-led-guard.js';
 import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';
 import { loadOpportunity } from './opportunity-access.js';
 import {
@@ -78,7 +78,9 @@ import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityServiceDeps {
   /** `specs/209-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses. */
-  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity' | 'activeQuotesOf' | 'quotesForReader'>;
+  quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity'>;
+  /** The quote an Opportunity is shown with, as the reader may see it. */
+  quoteLedQuotes?: Pick<QuoteLedQuotes, 'quotesForReader'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   workflowRead: WorkflowReadService;
@@ -1328,8 +1330,8 @@ export class OpportunityService {
       ),
       card ? this.#cardValues(rows, card, viewerLanguage) : Promise.resolve(null),
       // Research R-13 — an active quote's Opportunity names its quote; none does with the mode off.
-      this.deps.quoteLed
-        ? this.deps.quoteLed.quotesForReader(
+      this.deps.quoteLedQuotes
+        ? this.deps.quoteLedQuotes.quotesForReader(
             this.deps.emFactory(),
             rows.map((row) => row.id),
           )

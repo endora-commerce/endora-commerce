@@ -124,11 +124,16 @@ describe('none of the four is reversible (176 §6, research R-22, T008)', () => 
       return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [path] : [];
     });
 
-  it('the module’s only undo is the bulk edit’s, and it restores a bulk operation', () => {
+  it('the module’s only product undo is the bulk edit’s, and it restores a bulk operation', () => {
     const undoers = sources(backend)
       .filter((path) => readFileSync(path, 'utf8').includes('applyUndo('))
-      .map((path) => relative(backend, path));
-    expect(undoers).toEqual(['services/bulk-operation.service.ts']);
+      .map((path) => relative(backend, path))
+      .sort();
+    // Feature 214 — the other undo is a category's: the former-spelling disable's, on a category.
+    expect(undoers).toEqual(['commands/category.commands.ts', 'services/bulk-operation.service.ts']);
+    expect(readFileSync(join(backend, 'commands/category.commands.ts'), 'utf8')).toMatch(
+      /action: 'category\.former_spelling\.disable\.undo',\s*objectType: 'category',/,
+    );
     const source = readFileSync(join(backend, 'services/bulk-operation.service.ts'), 'utf8');
     expect(source).toMatch(/action: 'product\.bulk_update\.undo',\s*objectType: 'bulk_operation',/);
   });

@@ -99,7 +99,8 @@ wybraną wartością atrybutu.
   zmieniają miejsc, gdy zmienia się wybór.
 - Atrybut jest pomijany, gdy żadna z jego opcji nie ma produktu i żadna nie jest wybrana. Atrybut
   liczbowy, cenowy lub datowy (`range`) jest pomijany, gdy żaden liczony produkt nie ma jego
-  wartości.
+  wartości. Wartość opróżniona dla kanału lub języka to brak wartości, tak w opcjach, jak i w
+  zakresach.
 - Zakres cen (`minPrice`, `maxPrice`) nie zawęża liczników.
 - `filter[attr.<key>]` wskazujący atrybut, który nie jest filtrowalny, jest odrzucany z
   `400 FILTER_NOT_ALLOWED`, tak samo jak na liście.
@@ -108,10 +109,10 @@ wybraną wartością atrybutu.
 
 **Dla programistów.** Obie trasy odczytują parametry funkcją `parseListingFilterQuery`
 (`src/backend/listing-filter-query.ts` w tym module). Liczeniem zajmuje się
-`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` i czysta funkcja `countFacets`
-(`src/backend/services/facet-counts.ts`): kategoria i zapytanie tekstowe
-zawężają jeden odczyt produktów w PostgreSQL, a wybrane filtry są stosowane w pamięci, więc liczba
-zapytań SQL nie rośnie z liczbą wybranych filtrów. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. Liczy PostgreSQL, jednym zapytaniem
+(`src/backend/services/facet-counts.sql.ts`) niezależnie od wybranych filtrów, i zwraca każdą różną
+wartość z jej licznikiem, więc zużycie pamięci zależy od liczby opcji, a nie produktów. Funkcja
+`facetResults` (`src/backend/services/facet-counts.ts`) zamienia to na opcje i zakresy. Gdy `q` obsługuje indeks wyszukiwarki — domyślnie,
 o ile nie ustawiono `CATALOG_SEARCH_BACKEND=postgres` — trasa prosi moduł `search` o identyfikatory
 pasujących produktów w kategorii (`matchingProductIds({ q, categorySlug })`, najwyżej
 `SEARCH_MATCHING_IDS_MAX`) i liczy je w PostgreSQL. Filtry atrybutów nigdy nie trafiają do indeksu,
@@ -334,7 +335,14 @@ także **tryb prezentacji ceny** kategorii, dostarczany przez ten moduł i pokaz
 Pod nimi jest **obraz główny**, który zmienia się od razu, poza przyciskiem Zapisz. W formularzu nowej kategorii slug
 powstaje z nazwy w trakcie jej wpisywania; wpisanie własnego to wyłącza.
 
-Zmiana sluga zapisanej kategorii zmienia jej adres w sklepie (`/c/…`). Stary adres odpowiada
+Pole slug nosi nazwę **Klucz URL**: to klucz globalny kategorii, ostatni segment jej adresu w sklepie `/c/<klucz>`,
+unikalny wśród wszystkich nieusuniętych kategorii. Pod nim sekcja **Inny adres dla kanału sprzedaży lub języka**
+nadaje kategorii własny klucz w kanale sprzedaży albo w jednym języku kanału; wszędzie indziej obowiązuje klucz
+powyżej. Te klucze zapisuje ten sam przycisk Zapisz. Jak klucze są rozpoznawane w sklepie, dawne zapisy zachowane
+przez aktualizację, kolumny pliku kategorii i port po stronie serwera opisuje strona [Klucze URL i
+przekierowania](./catalog/url-keys-and-redirects.md), w części *Kategorie*.
+
+Zmiana klucza URL zapisanej kategorii zmienia jej adres w sklepie (`/c/…`). Stary adres odpowiada
 wtedy „nie znaleziono”: nie zostaje z niego żadne przekierowanie. Aby nadal działał, dodaj w
 *Przekierowaniach URL* regułę ze starego adresu na kategorię.
 

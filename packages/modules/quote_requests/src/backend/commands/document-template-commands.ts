@@ -11,6 +11,7 @@ import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
+import type { QuoteVisibility } from '../services/quote-visibility.js';
 
 /**
  * Feature 153 — the two audited writes of the quote PDF
@@ -32,6 +33,8 @@ export const QUOTE_REQUEST_PDF_EMAIL_CODE = 'quote_request_pdf';
 
 export interface DocumentCommandDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
+  readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   /** The quote templates a document of this channel may use (`documentRenderPort.listChoices`). */
   readonly listChoices: (salesChannelId: string | null) => Promise<DocumentTemplateChoices>;
   /** `transactional_emails`' sender, read per send; `undefined` = no sender composed. */
@@ -58,7 +61,7 @@ async function findVisible(
     quote.organizationId,
     deps.isPlatformAdmin ?? isPlatformWideScope,
   );
-  if (!reach) throw notFound();
+  if (!reach || !(await deps.quoteVisibility.sees(quote))) throw notFound();
   return quote;
 }
 

@@ -1,4 +1,4 @@
-import type { CatalogCategoryRecord, ResolvedMenuItem } from '@endora-commerce/contracts';
+import { categoryLogicalPath, type CatalogCategoryRecord, type ResolvedMenuItem } from '@endora-commerce/contracts';
 
 /**
  * The catalogue's categories, indexed once per menu resolution (feature 168,
@@ -10,6 +10,11 @@ export interface CategoryIndex {
   readonly byId: ReadonlyMap<string, CatalogCategoryRecord>;
   /** Active children per parent (`null` = top level), in the catalogue's order. */
   readonly activeChildren: ReadonlyMap<string | null, readonly CatalogCategoryRecord[]>;
+  /**
+   * Feature 214 — each category's effective URL key at the menu's channel and language; a
+   * category it does not answer links on its Global key (`slug`).
+   */
+  readonly urlKeys?: ReadonlyMap<string, string>;
 }
 
 export interface CategoryScope {
@@ -17,7 +22,10 @@ export interface CategoryScope {
   fallbackLanguage: string;
 }
 
-export function indexCategories(categories: readonly CatalogCategoryRecord[]): CategoryIndex {
+export function indexCategories(
+  categories: readonly CatalogCategoryRecord[],
+  urlKeys?: ReadonlyMap<string, string>,
+): CategoryIndex {
   const byId = new Map<string, CatalogCategoryRecord>();
   const activeChildren = new Map<string | null, CatalogCategoryRecord[]>();
   for (const category of categories) {
@@ -31,14 +39,16 @@ export function indexCategories(categories: readonly CatalogCategoryRecord[]): C
   for (const list of activeChildren.values()) {
     list.sort((a, b) => a.sortOrder - b.sortOrder || a.slug.localeCompare(b.slug));
   }
-  return { byId, activeChildren };
+  return urlKeys ? { byId, activeChildren, urlKeys } : { byId, activeChildren };
 }
 
 /**
  * A category's storefront link in a language, or `null` for one a shopper may
  * not reach — inactive, deleted, or with no name in any language.
  *
- * `/c/<slug>` is the storefront's category route (`storefront/app/(catalog)/c/[slug]`).
+ * The link is the category's logical path on its effective key (`categoryLogicalPath`, feature
+ * 214) — the storefront's category route (`storefront/app/(catalog)/c/[slug]`), which the
+ * storefront prefixes with the language segment.
  */
 export function localizedCategoryLink(
   index: CategoryIndex,
@@ -48,7 +58,8 @@ export function localizedCategoryLink(
   const category = index.byId.get(categoryId);
   if (!category || !category.isActive || !category.slug) return null;
   const name = categoryName(category, scope);
-  return name === null ? null : { name, url: `/c/${category.slug}` };
+  if (name === null) return null;
+  return { name, url: categoryLogicalPath(index.urlKeys?.get(category.id) ?? category.slug) };
 }
 
 /**

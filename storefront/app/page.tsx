@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 import { listProducts, getCategoryTree } from '../lib/api/catalog';
 import { getCmsPageBySlug } from '../lib/api/cms';
 import { getHomepageConfig } from '../lib/api/homepage';
+import { isModuleDisabled } from '../lib/api/module-absence';
 import { getServerContext } from '../lib/server-context';
 import { ProductCard } from '../components/ProductCard';
 import { moduleActionPresence } from '../lib/module-action-presence';
@@ -91,7 +93,11 @@ export default async function HomePage({
   // the built-in landing page so the home page always renders.
   const { cmsPageSlug } = await getHomepageConfig(ctx);
   if (cmsPageSlug) {
-    const cmsPage = await getCmsPageBySlug(cmsPageSlug, ctx).catch(() => null);
+    // A page that could not be read is no miss: the stand-in would be indexed as the shop's (#2916).
+    const cmsPage = await getCmsPageBySlug(cmsPageSlug, ctx).catch((err: unknown) => {
+      if (isModuleDisabled(err)) return null;
+      throw err;
+    });
     if (cmsPage) {
       // The `Organization` block rides on both render paths: a crawler that
       // fetched `/` while an operator had a CMS home page selected would
@@ -140,12 +146,14 @@ export default async function HomePage({
 
   const categoryTiles: CatTile[] = tree.length > 0
     ? tree.slice(0, 6).map((c) => ({
-        href: `/c/${c.slug}`,
+        // Feature 214 — the category's address at this channel and language.
+        href: categoryLogicalPath(c.urlKey),
         name: c.name,
         count: c.productCount,
       }))
     : FALLBACK_CATEGORIES.map((c) => ({
-        href: `/c/${c.slug}`,
+        // The demo catalogue's Global keys, which answer on every channel.
+        href: categoryLogicalPath(c.slug),
         name: t(c.nameKey),
         count: c.count,
       }));

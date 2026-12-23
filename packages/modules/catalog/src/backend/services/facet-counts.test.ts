@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { attributeFilterMatches } from './attribute-filter-match.js';
+import { countFacets } from './facet-count-reference.testing.js';
 import {
-  countFacets,
   SELECTED_ECHO_MAX_LENGTH,
   SELECTED_ECHO_MAX_VALUES,
   type FacetAttribute,
@@ -15,6 +15,10 @@ import {
  * rule (`attributeFilterMatches`), so the count beside an option is the number
  * of products the listing shows with every other facet's selection kept and
  * that option as its own facet's only selected value.
+ *
+ * The rule is held here over the in-memory reference and `facetResults`, the last step it shares
+ * with the listing's own counts; `backend/test/integration/catalog/facet-count-sql-parity.test.ts`
+ * holds the statement equal to the reference (issue #2853).
  */
 
 const COLOR: FacetAttribute = { key: 'color', valueType: 'enum' };
@@ -105,6 +109,10 @@ describe('countFacets', () => {
     expect(optionsOf(byWeight, 'color')).toEqual({ red: 1 });
     // A range with no finite value is omitted.
     expect(countFacets([WEIGHT], [{ weight: 'n/a' }, {}], {}).has('weight')).toBe(false);
+    // An emptied value is no number, so it is not a minimum of 0 either (issue #2853).
+    expect(countFacets([WEIGHT], [{ weight: null }, { weight: 3 }], {}).get('weight')).toEqual({
+      range: { min: 3, max: 3 },
+    });
   });
 
   it('F8 — an option is rendered as the listing filter renders it, numbers and booleans included', () => {

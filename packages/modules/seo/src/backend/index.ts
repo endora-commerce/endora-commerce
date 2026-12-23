@@ -231,6 +231,17 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe('product.archived.v1', async () => {
     await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
   });
+  // Feature 214 (FR-011) — a category URL is its effective key at the channel language: a
+  // Channel or Channel × language key change (`category.url_keys.updated.v1`) and a Global key
+  // change or activation change (`category.updated.v1`, which also carries the upgrade
+  // announcement) both move what a sitemap lists.
+  ctx.subscribe('category.url_keys.updated.v1', async () => {
+    await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
+  });
+  ctx.subscribe('category.updated.v1', async () => {
+    await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
+  });
+
   // Spec 213 (FR-039) — a redirect rule changed, or a channel's compiled map did: the addresses a
   // sitemap may list moved. The map event carries no revision and names no tier, and the
   // regeneration is lazy and per channel, so every cached document is marked stale.

@@ -7,6 +7,7 @@ import {
   type ScopeLevel,
   type ScopeRef,
 } from '@endora-commerce/contracts';
+import { ImportFileError } from '../adapter.js';
 
 /**
  * Feature 174 (`specs/174-product-editor-scope-switcher/contracts/import-profiles-and-csv.md`
@@ -131,6 +132,44 @@ function fieldInfo(field: string, ctx: ProductsHeaderContext): FieldInfo | strin
   };
 }
 
+/**
+ * Feature 214 (`specs/214-category-url-keys/contracts/csv-format.md`) — the scope rule of this
+ * grammar for one field, `<field>@<channel code>` or `<field>@<channel code>/<language>`, which the
+ * categories file's `urlKey@…` columns share. Group 1 is the channel code, group 2 the language.
+ */
+export function scopeColumnPattern(field: string): RegExp {
+  return new RegExp(`^${field}@(${CODE})(?:/${LANGUAGE})?$`);
+}
+
+/** The channels of a header context by lower-cased code: codes compare case-insensitively. */
+export function channelsByCode(channels: readonly GrammarChannel[]): Map<string, GrammarChannel> {
+  return new Map(channels.map((channel) => [channel.code.toLowerCase(), channel]));
+}
+
+/**
+ * The channel a scope column names and its language in the channel's own spelling (`null` for the
+ * Channel scope), or the file error naming the column: an unknown channel code, a language the
+ * channel does not offer.
+ */
+export function resolveScopeColumn(
+  name: string,
+  code: string,
+  language: string | undefined,
+  byCode: ReadonlyMap<string, GrammarChannel>,
+): { ok: true; channel: GrammarChannel; languageCode: string | null } | { ok: false; error: string } {
+  const channel = byCode.get(code.toLowerCase());
+  if (channel === undefined) return { ok: false, error: `${name}: unknown sales channel "${code}"` };
+  if (language === undefined) return { ok: true, channel, languageCode: null };
+  const spelled = channel.languages.find((l) => l.toLowerCase() === language.toLowerCase());
+  if (spelled === undefined) return { ok: false, error: `${name}: the channel "${channel.code}" does not offer the language "${language}"` };
+  return { ok: true, channel, languageCode: spelled };
+}
+
+/** The key two headers naming one (field, scope) share after normalisation. */
+export function scopeColumnKey(field: string, channelId: string, languageCode: string | null): string {
+  return `${field}@${channelId}${languageCode === null ? '' : `/${languageCode.toLowerCase()}`}`;
+}
+
 const levelOf = (scope: ScopeRef): ScopeLevel =>
   scope.level === 'global' ? 'G' : scope.level === 'channel' ? 'C' : 'CL';
 
@@ -141,7 +180,7 @@ export function parseProductsHeader(header: readonly string[], ctx: ProductsHead
   const errors: string[] = [];
   const columns: ProductsColumn[] = [];
   const seen = new Map<string, string>();
-  const byCode = new Map(ctx.channels.map((channel) => [channel.code.toLowerCase(), channel]));
+  const byCode = channelsByCode(ctx.channels);
 
   if (header.length > PRODUCTS_CSV_COLUMNS_MAX) {
     return { ok: false, errors: [`The file has ${header.length} columns; at most ${PRODUCTS_CSV_COLUMNS_MAX} are accepted.`] };
@@ -175,26 +214,22 @@ export function parseProductsHeader(header: readonly string[], ctx: ProductsHead
         errors.push(`${name}: ${info}`);
         continue;
       }
-      const channel = byCode.get(code!.toLowerCase());
-      if (channel === undefined) {
-        errors.push(`${name}: unknown sales channel "${code}"`);
+      const resolved = resolveScopeColumn(name, code!, language, byCode);
+      if (!resolved.ok) {
+        errors.push(resolved.error);
         continue;
       }
-      let scope: ScopeRef = { level: 'channel', channelId: channel.id };
-      if (language !== undefined) {
-        const spelled = channel.languages.find((l) => l.toLowerCase() === language.toLowerCase());
-        if (spelled === undefined) {
-          errors.push(`${name}: the channel "${channel.code}" does not offer the language "${language}"`);
-          continue;
-        }
-        scope = { level: 'channel_language', channelId: channel.id, languageCode: spelled };
-      }
+      const { channel, languageCode } = resolved;
+      const scope: ScopeRef =
+        languageCode === null
+          ? { level: 'channel', channelId: channel.id }
+          : { level: 'channel_language', channelId: channel.id, languageCode };
       if (!info.spec.levels.includes(levelOf(scope))) {
         errors.push(`${name}: "${field}" cannot be set at this scope (its levels are ${info.spec.levels.join(', ')})`);
         continue;
       }
       column = { kind: 'scoped', header: name, info, scope };
-      key = `${field}@${channel.id}${scope.level === 'channel_language' ? `/${scope.languageCode.toLowerCase()}` : ''}`;
+      key = scopeColumnKey(field!, channel.id, languageCode);
     } else if (LOCALE_COLUMN.test(name)) {
       const [, field, locale, sourceChannel] = LOCALE_COLUMN.exec(name)!;
       const info = fieldInfo(field!, ctx);
@@ -221,9 +256,9 @@ export function parseProductsHeader(header: readonly string[], ctx: ProductsHead
 }
 
 /** A products file refused as a whole (`import-profiles-and-csv.md` §2.1): no row is imported. */
-export class ProductsFileError extends Error {
-  constructor(readonly fileErrors: readonly string[]) {
-    super(`The products file is not valid: ${fileErrors.slice(0, 5).join('; ')}`);
+export class ProductsFileError extends ImportFileError {
+  constructor(fileErrors: readonly string[]) {
+    super('products', fileErrors);
     this.name = 'ProductsFileError';
   }
 }
