@@ -133,17 +133,17 @@ describe('Import/Export — the SEO metadata sheet (216)', () => {
     expect(exported).toHaveLength(3);
     expect(exported).toEqual(
       expect.arrayContaining([
-        ['category', set, `sheet-${set}`, 'pl-PL', 'Wiertarki', '', '', '', ''],
-        ['category', inactive, `sheet-${inactive}`, 'pl-PL', "'=1+1", '', '', '', ''],
-        ['cms_page', page, slug, 'pl-PL', '', 'O nas', '', '', ''],
+        ['category', set, `sheet-${set}`, 'pl-PL', 'Wiertarki', '', '', '', '', '', ''],
+        ['category', inactive, `sheet-${inactive}`, 'pl-PL', "'=1+1", '', '', '', '', '', ''],
+        ['cms_page', page, slug, 'pl-PL', '', 'O nas', '', '', '', '', ''],
       ]),
     );
   });
 
   it('imports its own export back without writing anything, an override that holds nothing included', async () => {
     const [full, empty] = (await f.categories(2)) as [string, string];
-    await f.override(full, { title: '-10%', description: 'INHERIT', og_title: "'a", og_description: ' b\nc ', og_image_url: '/a.png' });
-    await f.override(full, { title: 'lower case' }, 'pl-pl');
+    await f.override(full, { title: '-10%', description: 'INHERIT', og_title: "'a", og_description: ' b\nc ', og_image_url: '/a.png', robots: 'NOINDEX, NOFOLLOW', canonical_kind: 'entity', canonical_entity_type: 'category', canonical_entity_id: empty });
+    await f.override(full, { title: 'lower case', canonical_kind: 'path', canonical_path: '/pl/c/wiertarki' }, 'pl-pl');
     await f.override(empty);
     const before = [await f.overridesOf(full), await f.overridesOf(empty)];
 
@@ -164,9 +164,9 @@ describe('Import/Export — the SEO metadata sheet (216)', () => {
   });
 
   it('refuses a file by its header, its encoding or an unknown parameter, and writes nothing', async () => {
-    const header = await post('entity_type,language,robots\n');
+    const header = await post('entity_type,language,hreflang\n');
     expect(header.statusCode).toBe(400);
-    expect(header.json().error.details).toEqual([{ path: 'header', issue: expect.any(String), code: 'unknown_column', column: 'robots' }]);
+    expect(header.json().error.details).toEqual([{ path: 'header', issue: expect.any(String), code: 'unknown_column', column: 'hreflang' }]);
     const encoding = await h.app.inject({
       method: 'POST',
       url: URL,

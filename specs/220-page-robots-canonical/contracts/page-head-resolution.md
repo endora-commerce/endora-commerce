@@ -71,10 +71,12 @@ override target's bare address in the page's language; `—` = none. "Meta" is t
 | 24 | yes | no | no | inactive | `nofollow` | `own` | `own − X` |
 
 Every state of a category's listing — sort, page size, view, cursor, filters, page number — reads this
-table with the **category's** P and C (FR-015). `own` for page N is whatever spec 221 rules (today: the
-category's bare address, 218 ruling OQ-3); with C active, `T` replaces it for every state, page N
-included. This is the one rule for spec 221: *a category's own `noindex` or active canonical decides for
-every page number; otherwise page N follows spec 221.*
+table with the **category's** P and C (FR-015). `own` for page N is spec 221's
+(`specs/221-numbered-pagination/` FR-020 – FR-022): page N ≥ 2 of a canonical state is its own canonical,
+`<listing address>?page=N`, at another page size the bare listing address, and in both cases with **no
+alternates and no `x-default`**; with C active, `T` replaces it for every state, page N included. This
+is the one rule for spec 221: *a category's own `noindex` or active canonical decides for every page
+number; otherwise page N follows spec 221.*
 
 ### 3b. Product and CMS pages (F is always "no")
 
@@ -90,8 +92,21 @@ Rows 1 – 3, 7 – 9 and 19 – 24 of 3a, read with F = no. The home page `/` i
 | `/catalog` | F | `noindex, follow` | — | — |
 | `/catalog` | otherwise | (none) | `own` | `own` |
 | `/` (home) | any | (none) | `own` | `own` |
-| landing page (218) | empty version (E) | `noindex, follow` | — | — |
-| landing page (218) | otherwise | (none) | bare landing address | 218 FR-012 |
+| landing page (218) | empty version (E), any page | `noindex, follow` | — | — |
+| landing page (218) | page 1 | (none) | bare landing address | 218 FR-012 |
+| landing page (218) | page N ≥ 2 of a numbered listing (221) | (none) | `own`: `<landing address>?page=N` (221 FR-020), the bare landing address at another page size (FR-021) | — (221 FR-022) |
+
+**Landing page N ≥ 2 keeps its own canonical** (`specs/221-numbered-pagination/` FR-020 – FR-022,
+FR-026; owner ruling 2026-12-22). The first version of this table read every landing state as "bare
+landing address", which was spec 218 ruling OQ-3's rule for pagination states. Spec 221 supersedes it
+for page N ≥ 2 of a canonical state: such a page is self-canonical at `?page=N` and carries no
+alternates, so the resolver receives that as S and changes nothing (P and C never apply to a landing
+page, FR-017). **For spec 218** this means FR-018 ("a landing page's canonical MUST be its bare
+address") holds for page 1 and for every state that is not a canonical page N, and FR-012's alternates
+("for every language in which the page is served", `x-default`) hold for page 1 only; spec 221 FR-026
+amends both and requires 218's spec to carry the pointer. Nothing changes for 218's sitemap entries,
+which stay bare (217 FR-018, 221 FR-027). The shared vectors (`seo-page-head.vectors.ts`) carry page 1,
+page 3 and page 3 of an empty version.
 
 ### 3d. Channel layer D, applied to every row above
 
@@ -137,7 +152,9 @@ Computed by `seo`, one hop, no recursion:
       on the channel — one call per source per evaluation batch, never per page.
       - `live` for entity T ⇒ evaluate **exactly as the identity target T** of step 2 (every reason,
         `target_self` when T is X, the home rule included), and report `target: { entityType, entityId }`
-        on the status. The address emitted is p as stored, which is T's address in L.
+        on the status. The address emitted is T's own address in L, as for an identity target: the
+        lookup forgives letter case and repeated or trailing slashes, and p as typed could be an
+        address the storefront redirects. The stored value stays as typed.
       - `former` for entity T ⇒ *inactive*, `target_redirected` (the owner's key redirect answers
         it), with `target` reported.
       - no answer ⇒ item 3.

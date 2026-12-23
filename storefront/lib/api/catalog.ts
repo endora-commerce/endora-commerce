@@ -1,4 +1,4 @@
-import { CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS } from '@endora-commerce/contracts';
+import { CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS, productCountResponseSchema } from '@endora-commerce/contracts';
 import type {
   CategoryKeyResolution,
   CategoryNode,
@@ -8,6 +8,7 @@ import type {
   ProductDetail,
   ProductKeyResolution,
   ProductListCapabilities,
+  ProductListPageInfo,
   ProductListSort,
   ProductSummary,
 } from '@endora-commerce/contracts';
@@ -66,8 +67,8 @@ export interface ListingNarrowing {
  * The category and the attribute filters as query parameters. Issue #1380 —
  * `listProducts` and `getFilters` both write them here, so the facet counts
  * are asked exactly the question the list beside them is asked. The text query
- * stays each caller's: the two have always differed on a blank one, which the
- * listing sends and the counts treat as none.
+ * stays each caller's; both treat a blank one as none (the listing since
+ * `specs/221-numbered-pagination/`, where the API refuses a `q` beside `page`).
  */
 function appendListingFilters(params: URLSearchParams, narrowing: ListingNarrowing): void {
   if (narrowing.categorySlug) params.set('filter[category]', narrowing.categorySlug);
@@ -97,6 +98,12 @@ export interface ListProductsResponse {
    * none.
    */
   capabilities?: ProductListCapabilities;
+  /**
+   * `specs/221-numbered-pagination/` FR-041 — which page and page size this is, present only when
+   * the request asked for a `page`. Absent from an older backend, which ignores `page` and answers
+   * the first page: the listing then renders as it did before numbered pages.
+   */
+  pageInfo?: ProductListPageInfo;
 }
 
 export interface ListProductsQuery {
@@ -107,6 +114,12 @@ export interface ListProductsQuery {
    */
   ids?: readonly string[] | undefined;
   cursor?: string | undefined;
+  /**
+   * `specs/221-numbered-pagination/` — page N of a numbered listing (FR-040): the products at
+   * positions (N − 1) × `limit` + 1 … N × `limit`. The API refuses it beside a cursor, a text query,
+   * a non-default ordering or a price bound; the pages only ask for it on a numbered listing.
+   */
+  page?: number | undefined;
   limit?: number | undefined;
   sort?: ProductListSort | undefined;
   categorySlug?: string | undefined;
@@ -121,9 +134,13 @@ export async function listProducts(
   ctx: RequestContext,
 ): Promise<ListProductsResponse> {
   const params = new URLSearchParams();
-  if (query.q) params.set('q', query.q);
+  // Trimmed, and a query of blanks is none: the API refuses any `q` beside `page`, and a blank one
+  // narrows nothing — the filter counts have always treated it as absent (`getFilters`).
+  const q = query.q?.trim();
+  if (q) params.set('q', q);
   if (query.ids && query.ids.length > 0) params.set('ids', query.ids.join(','));
   if (query.cursor) params.set('cursor', query.cursor);
+  if (query.page !== undefined) params.set('page', String(query.page));
   if (query.limit) params.set('limit', String(query.limit));
   if (query.sort) params.set('sort', query.sort);
   // Pass-through, and deliberately no change to the `apiGetForViewer` split
@@ -138,6 +155,35 @@ export async function listProducts(
     ctx,
     { revalidate: 60, tags: [CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS.listings] },
   );
+}
+
+/**
+ * `specs/221-numbered-pagination/` (`contracts/storefront-api.md` §2) — how many products the
+ * listing narrowed by `narrowing` holds for this caller, at most five minutes old on the backend; the
+ * number of pages a numbered listing's control links.
+ *
+ * Under the listing's own Data Cache rule, and for the listing's reason: the count is the caller's
+ * audience's (FR-013), so through `apiGetForViewer` — a signed-in caller's count carries the session
+ * and is never stored, an anonymous one lands on the shared entry for this URL with the listing's
+ * 60 s window and tag.
+ *
+ * **Never fails the page.** `null` stands for every answer a page cannot use — a count that did not
+ * finish in time (`totalItems: null`), a failed read, an older backend that has no such route (404),
+ * or a malformed body — and the page then shows previous and next only (FR-033).
+ */
+export async function getProductCount(narrowing: ListingNarrowing, ctx: RequestContext): Promise<number | null> {
+  const params = new URLSearchParams();
+  appendListingFilters(params, narrowing);
+  try {
+    const res = await apiGetForViewer<unknown>(withQuery('/api/v1/catalog/product-count', params), ctx, {
+      revalidate: 60,
+      tags: [CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS.listings],
+    });
+    const parsed = productCountResponseSchema.safeParse(res);
+    return parsed.success ? parsed.data.totalItems : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getProductBySlug(

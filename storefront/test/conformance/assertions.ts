@@ -59,6 +59,12 @@ export interface ServedPage {
   readonly domainContent: DomainContentExpectation | null;
   /** The canonical path the route declares for this URL. */
   readonly expectedCanonical: string;
+  /**
+   * The layout's sentence about the shop, on a page about **one** thing (a product, a category, a
+   * content page, a blog entry): such a page has its own description or none, never this one
+   * (issue #2955). `null` on a page of the shop itself, which must have a description.
+   */
+  readonly shopDescription: string | null;
 }
 
 /**
@@ -133,6 +139,7 @@ export type ConformanceFindingKind =
   | 'unprefixed-address-not-redirected'
   | 'missing-title'
   | 'missing-meta-description'
+  | 'shop-meta-description'
   | 'missing-canonical'
   | 'canonical-mismatch'
   | 'missing-h1'
@@ -344,8 +351,15 @@ export function assertServedPage(page: ServedPage): readonly ConformanceFinding[
   }
 
   if (titleOf(page.html) === null) at('missing-title', `${page.url} serves no \`<title>\``);
-  if (metaDescriptionOf(page.html) === null) {
-    at('missing-meta-description', `${page.url} serves no \`<meta name="description">\``);
+  const description = metaDescriptionOf(page.html);
+  if (page.shopDescription === null) {
+    if (description === null) at('missing-meta-description', `${page.url} serves no \`<meta name="description">\``);
+  } else if (description !== null && description.startsWith(page.shopDescription)) {
+    at(
+      'shop-meta-description',
+      `${page.url} serves the shop's general description as its own. A page about one thing has its ` +
+        'own description or none',
+    );
   }
 
   const canonical = canonicalOf(page.html);

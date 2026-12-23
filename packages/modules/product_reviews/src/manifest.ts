@@ -116,7 +116,7 @@ export const manifest = defineModuleManifest({
   id: 'product_reviews',
   name: 'Product reviews',
   description:
-    'Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API, and lets administrators moderate, answer and redact them through the admin API; it has no admin screen and no storefront page yet.',
+    'Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API, and lets administrators moderate, answer and redact them in the admin panel; it has no storefront page yet.',
   version: '1.0.0',
   // Research R-2 — every owner this module binds is non-deactivatable, so none of these edges costs
   // an operator a switch:
@@ -127,6 +127,7 @@ export const manifest = defineModuleManifest({
   // `settings` the store the activation control lives in; `transactional_emails` the template of a
   // review request.
   dependencies: [
+    'admin_roles',
     'auth',
     'catalog',
     'customer_accounts',
@@ -182,6 +183,36 @@ export const manifest = defineModuleManifest({
       label: 'Moderate product reviews',
       module: 'product_reviews',
       requires: ['product_reviews:read'],
+    },
+  ],
+  /**
+   * Principle XVI — the two screens the sidebar lists (contracts/admin-surfaces.md §1). The keywords
+   * are English and match in every language; the Polish words are each action's `keywordsKey`.
+   */
+  actions: [
+    {
+      id: 'open-product-reviews',
+      labelKey: 'actions.openProductReviews.label',
+      descriptionKey: 'actions.openProductReviews.description',
+      icon: 'Star',
+      targetRoute: '/product-reviews',
+      requiredPermission: 'product_reviews:read',
+      keywords: ['reviews', 'ratings', 'moderation'],
+      keywordsKey: 'actions.openProductReviews.keywords',
+      weight: 400,
+    },
+    {
+      id: 'open-reported-product-reviews',
+      labelKey: 'actions.openReportedProductReviews.label',
+      descriptionKey: 'actions.openReportedProductReviews.description',
+      icon: 'Flag',
+      targetRoute: '/product-reviews/reported',
+      requiredPermission: 'product_reviews:read',
+      // The screen opens on the list endpoint, not on a path its SPA address names.
+      entryApiRoute: '/api/v1/admin/product-reviews',
+      keywords: ['reported', 'abuse', 'reviews'],
+      keywordsKey: 'actions.openReportedProductReviews.keywords',
+      weight: 401,
     },
   ],
   settings,

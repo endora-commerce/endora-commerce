@@ -231,6 +231,8 @@ export const commerce = defineMessages({
     'commerce.listing.view.grid': 'Grid',
     'commerce.listing.view.list': 'List',
     'commerce.listing.pagination': 'Pagination',
+    'commerce.listing.pageLink': 'Page {page}',
+    'commerce.listing.pageSuffix': '{title} – page {page}',
 
     // ── product gallery
     'commerce.gallery.previous': 'Previous image',
@@ -573,6 +575,8 @@ export const commerce = defineMessages({
     'commerce.listing.view.grid': 'Siatka',
     'commerce.listing.view.list': 'Lista',
     'commerce.listing.pagination': 'Stronicowanie',
+    'commerce.listing.pageLink': 'Strona {page}',
+    'commerce.listing.pageSuffix': '{title} – strona {page}',
 
     // ── product gallery
     'commerce.gallery.previous': 'Poprzednie zdjęcie',

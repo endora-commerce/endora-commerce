@@ -14,7 +14,7 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
-import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
 import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
@@ -82,7 +82,10 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
-import { createProductAddressSource } from './services/url-address-sources.js';
+import { categoryIdsShownInChannel } from './services/category-channel-scope.js';
+import { createCatalogSitemapChanges } from './services/sitemap-changes.js';
+import { createCategoriesSitemapSource, createProductsSitemapSource, type CatalogSitemapSource } from './services/sitemap-sources.js';
+import { createCategoryAddressSource, createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
 import { AttributeSetAttribute } from './entities/attribute-set-attribute.entity.js';
 import { AttributeSet } from './entities/attribute-set.entity.js';
@@ -161,6 +164,7 @@ import { CatalogCategoryReadService } from './services/catalog-category-read.ser
 import { CatalogProductFilterService } from './services/catalog-product-filter.service.js';
 import { CatalogProductReadService } from './services/catalog-product-read.service.js';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
+import { ProductCountCache, readAllowListedOrganizationIds } from './services/product-count-cache.js';
 import { CatalogQuickSearchService } from './services/catalog-quick-search.service.js';
 import { AttributeValueKeyService } from './services/attribute-value-key.service.js';
 import type { CatalogAttributeValueKeyApi } from '../ports/index.js';
@@ -252,6 +256,8 @@ export interface CatalogCradle {
   readonly processRunsWorkers: boolean;
   /** Issue #409 — the `catalog.table-maintenance` producer; a recorder in a test that asks. */
   readonly catalogTableMaintenance: TableMaintenanceProducer;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly catalogSitemapSources: { readonly products: CatalogSitemapSource; readonly categories: CatalogSitemapSource };
   /**
    * The process connection, distinct from `moduleQueueRedis`: the assistant's
    * bulk tools delegate over the same queue in both compositions, which is a
@@ -379,6 +385,8 @@ export interface CatalogCradle {
   readonly catalogCategoryRevalidator: StorefrontRevalidator;
   readonly catalogProductPageRevalidation: ProductPageRevalidation;
   readonly catalog: ReturnType<typeof catalogModule>;
+  /** `specs/221-numbered-pagination/` — the product count's cache, handed to the public routes. */
+  readonly catalogProductCountCache: ProductCountCache;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -812,6 +820,22 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
+    /**
+     * `specs/221-numbered-pagination/` (research R-9) — the product count's cache, on the process
+     * connection `redis` (the cache is a value, not a queue). The allow-listed set it keys an
+     * organisation's count by is read from this module's own tables.
+     */
+    catalogProductCountCache: ctx
+      .asFunction(
+        ({ redis, emFactory }: CatalogCradle) =>
+          new ProductCountCache({
+            redis,
+            allowListedOrganizationIds: (channelId) => readAllowListedOrganizationIds(emFactory(), channelId),
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
     catalog: ctx
       .asFunction(
         ({
@@ -822,6 +846,7 @@ export function registerModule(ctx: ModuleContext): void {
           moduleQueueRedis,
           catalogRunBulkOperationWorker,
           cursorSeal,
+          catalogProductCountCache,
         }: CatalogCradle) =>
           catalogModule({
             emFactory,
@@ -829,6 +854,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             auditLogService,
             cursorSeal,
+            productCountCache: catalogProductCountCache,
             ...(moduleQueueRedis === undefined ? {} : { redis: moduleQueueRedis }),
             runBulkOperationWorker: catalogRunBulkOperationWorker,
             // `specs/193-admin-form-extensions/` D-300.1, FR-127 — `?extensions=` on the admin
@@ -1028,7 +1054,29 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogCategoryReadPort>(
     'catalogCategoryReadPort',
     ctx
-      .asFunction(({ emFactory }: CatalogCradle) => new CatalogCategoryReadService(emFactory, extensionReads()))
+      .asFunction(
+        ({ emFactory }: CatalogCradle) =>
+          new CatalogCategoryReadService(emFactory, extensionReads(), {
+            // Feature 218 — `reachableStorefrontPaths` reads the channel's languages and the
+            // category membership through the kernel's ports, resolved per call.
+            channel: async (channelId) => {
+              const channel = await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(channelId);
+              return channel === null
+                ? null
+                : { id: channel.id, languages: channel.languages, defaultLanguage: channel.defaultLanguage };
+            },
+            // Spec 220 T010a — the categories the channel **shows** (issue #2680): the assigned ones,
+            // and every one on a channel with none assigned. Strict membership would hide every
+            // category of an unassigned channel, where the storefront and the sitemap show them.
+            membersOf: (channelId, categoryIds) =>
+              categoryIdsShownInChannel(
+                emFactory(),
+                lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+                channelId,
+                categoryIds,
+              ),
+          }),
+      )
       .singleton(),
   );
 
@@ -1161,6 +1209,8 @@ export function registerModule(ctx: ModuleContext): void {
               requestTableMaintenance: () => catalogTableMaintenance.request(),
               // Feature 214 — a categories import posts `catalog:categories` once, however many keys it changed.
               categoryRevalidator: catalogCategoryRevalidator,
+              // Spec 217 — an import announces no product event, so it reports the pages itself.
+              onImported: () => sitemapChanges.imported(),
               // Spec 216 (`contracts/ports.md` §4) — the products export's SEO columns, read from `seo`
               // only while it is present (`degrades-without`: absent, the file carries no SEO column).
               seoRead: { isPresent: () => effectiveState.isPresent('seo'), port: () => seoMetaOverrideRead },
@@ -1605,10 +1655,10 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
-   * `specs/213-url-redirects/` T041 — the `product` address source for `url_redirects`' entity
-   * targets. A **contribution** hook: it pushes an inert source into the ungated registry and does
-   * nothing else, so it carries no presence probe; the registry enumerates only sources whose
-   * contributor is present. The category source waits for spec 214 (tasks.md T041b).
+   * `specs/213-url-redirects/` T041 and T041b — the `product` and `category` address sources for
+   * `url_redirects`' entity targets and, for categories, its automatic redirects. A **contribution**
+   * hook: it pushes inert sources into the ungated registry and does nothing else, so it carries no
+   * presence probe; the registry lists only sources whose contributor is present.
    */
   ctx.onBoot(() => {
     const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
@@ -1622,7 +1672,56 @@ export function registerModule(ctx: ModuleContext): void {
       }),
       'catalog',
     );
+    registry.register(
+      createCategoryAddressSource({
+        emFactory: () => cradle().emFactory(),
+        channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+      }),
+      'catalog',
+    );
   });
+
+  ctx.di.register({
+    catalogSitemapSources: ctx
+      .asFunction(({ emFactory }: CatalogCradle) => {
+        const membership = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
+        return {
+          products: createProductsSitemapSource({
+            emFactory,
+            membership,
+            availability: lazyPort<ProductAvailabilityService>(ctx, 'catalogProductAvailabilityPort'),
+            assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+          }),
+          categories: createCategoriesSitemapSource({ emFactory, membership }),
+        };
+      })
+      .singleton(),
+  });
+
+  /**
+   * `specs/217-sitemap-index/` — the `products` and `categories` sources of every channel's
+   * sitemap. A **contribution** hook, like the one above: it pushes inert sources and carries no
+   * presence probe.
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry');
+    const sources = cradle().catalogSitemapSources;
+    registry.register(sources.products);
+    registry.register(sources.categories);
+  });
+
+  /** `specs/217-sitemap-index/` (research R-4) — what changes those pages, reported by their owner. */
+  const sitemapChanges = createCatalogSitemapChanges(() => cradle().catalogSitemapSources);
+  ctx.subscribe('product.created.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.updated.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.archived.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.deleted.v1', sitemapChanges.productChanged);
+  ctx.subscribe('category.created.v1', sitemapChanges.categoryListed);
+  ctx.subscribe('category.deleted.v1', sitemapChanges.categoryListed);
+  ctx.subscribe('category.updated.v1', sitemapChanges.categoryMoved);
+  ctx.subscribe('category.url_keys.updated.v1', sitemapChanges.categoryMoved);
+  ctx.subscribe('sales_channels.membership_changed', sitemapChanges.membershipChanged);
 
   /**
    * Feature 068's cache flush (issue #107).

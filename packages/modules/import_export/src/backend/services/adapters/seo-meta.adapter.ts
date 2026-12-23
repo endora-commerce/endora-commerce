@@ -104,12 +104,14 @@ export function seoMetaAdapter(
       const local: NonNullable<AdapterImportReport['fieldErrors']> = [];
       const rows = records.map((record, index): SeoMetaSheetRow => {
         const cells: Record<string, SeoSheetCellOp> = {};
-        for (const { field, column } of columns) {
+        for (const { field, column, nullCell } of columns) {
           const cell = decodeCsvScopedCell(record[column] ?? '');
           if (cell.kind === 'text') cells[field] = { op: 'set', value: cell.text };
           else if (cell.kind === 'inherit') cells[field] = { op: 'inherit' };
-          // A category or a CMS page has no deliberately empty value, so the port has no op for one.
-          else if (cell.kind === 'empty') local.push({ index, column, code: 'not_emptyable' });
+          else if (cell.kind === 'empty') {
+            if (nullCell === 'empty_value') cells[field] = { op: 'empty' };
+            else local.push({ index, column, code: 'not_emptyable' });
+          }
         }
         const id = identityText(record['id']);
         const key = identityText(record['key']);

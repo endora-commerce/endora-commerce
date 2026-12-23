@@ -297,6 +297,16 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     permissionGatedPickers: ['CmsPagePicker'],
   },
   {
+    // `specs/220-page-robots-canonical/` — the canonical override field the product tab (PR-2) and the
+    // SEO screen (PR-3) place; both save under `catalog:write`. The CMS page picker is offered only
+    // when the host says it can list pages (`cms` present, `cms.read`), proven by the component's
+    // own test.
+    file: 'packages/modules/seo/src/admin/components/CanonicalTargetField.tsx',
+    codes: ['catalog:write'],
+    pickers: ['ProductPicker', 'CategorySelect', 'CmsPagePicker'],
+    permissionGatedPickers: ['CmsPagePicker'],
+  },
+  {
     file: 'packages/modules/settings/src/admin/components/AssetIdSettingInput.tsx',
     codes: ['settings:write'],
     pickers: ['AssetFieldPicker'],

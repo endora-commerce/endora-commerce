@@ -985,6 +985,16 @@ describe('the crawler-files read', () => {
     expect(read.kind === 'value' && 'anonymousAccess' in read.value).toBe(false);
   });
 
+  it('hands over the sitemap address, or that there is none, when the backend says (217)', async () => {
+    for (const sitemapUrl of ['https://shop.example.pl/sitemap.xml', null]) {
+      const h = harness(filesOk({ sitemapUrl }));
+      expect(await h.reader.crawlerFiles('pl')).toEqual({ kind: 'value', value: { ...FILES, sitemapUrl } });
+    }
+    // A backend older than the member says nothing, and nothing is invented.
+    const read = await harness(filesOk()).reader.crawlerFiles('pl');
+    expect(read.kind === 'value' && 'sitemapUrl' in read.value).toBe(false);
+  });
+
   it('is fresh for a minute, then refetched once', async () => {
     const h = harness(filesOk());
     await h.reader.crawlerFiles('pl');
@@ -1175,6 +1185,11 @@ describe('isCrawlerFilesResponse agrees with the contract schema', () => {
     { data: { ...FILES, anonymousAccess: 'false' } },
     { data: { ...FILES, anonymousAccess: null } },
     { data: { ...FILES, anonymousAccess: 0 } },
+    // `sitemapUrl` — optional, an absolute URL or `null` when it is there (217).
+    { data: { ...FILES, sitemapUrl: 'https://shop.example.pl/sitemap.xml' } },
+    { data: { ...FILES, sitemapUrl: null } },
+    { data: { ...FILES, sitemapUrl: 'sitemap.xml' } },
+    { data: { ...FILES, sitemapUrl: 1 } },
     { data: { ...FILES, robotsTxtCustom: `${AT_LIMIT}a` } },
     { data: { ...FILES, llmsTxtAdditional: `${AT_LIMIT}a` } },
     { data: { ...FILES, robotsTxtCustom: null } },
@@ -1210,7 +1225,7 @@ describe('isCrawlerFilesResponse agrees with the contract schema', () => {
 
   it('accepts some fixtures and refuses others — the comparison is not vacuous', () => {
     const verdicts = FIXTURES.map((fixture) => isCrawlerFilesResponse(fixture));
-    expect(verdicts.filter(Boolean)).toHaveLength(9);
+    expect(verdicts.filter(Boolean)).toHaveLength(11);
     expect(verdicts.filter((verdict) => !verdict).length).toBeGreaterThan(15);
   });
 

@@ -1,5 +1,13 @@
-import type { ScopeRef, ScopedWriteOp, SeoEntityType } from '@endora-commerce/contracts';
+import {
+  formatSeoCanonicalOverride,
+  readSeoPageRobotsCell,
+  type ScopeRef,
+  type ScopedWriteOp,
+  type SeoEntityType,
+  type SeoProductDirectiveField,
+} from '@endora-commerce/contracts';
 import type { SeoMetaOverrideState } from '../commands/seo-meta-override.commands.js';
+import { readCanonicalCell } from './canonical-cell.js';
 import { SEO_META_VALUE_FIELDS, seoMetaValueRefusal } from './seo-meta-value-rules.js';
 import { seoLookupChunks } from './seo-page-existence.js';
 
@@ -15,8 +23,8 @@ import { seoLookupChunks } from './seo-page-existence.js';
  * one check per cell. A refusal is a
  * code reported as text; it never refuses another cell.
  *
- * Spec 220's PR-6 adds its columns as bindings to {@link SEO_COLUMN_BINDINGS} (its canonical check
- * declares `needs`), and changes nothing else here.
+ * Spec 220's robots directive and canonical override are bindings too; the canonical check declares
+ * `needs`.
  */
 
 /** A page an override belongs to. */
@@ -78,6 +86,9 @@ export function seoColumnBinding(
   return Object.freeze({ field, check, read });
 }
 
+/** `inherit` only where there is something to inherit from: anywhere but a product's Global scope. */
+const isInheritable = (cell: SeoCellCheckInput): boolean => cell.scope.kind === 'language' || cell.scope.ref.level !== 'global';
+
 /**
  * 216's five value columns: the write port's own rules (`seoMetaValueRefusal`), so a file refuses
  * exactly what the editor's save refuses. `inherit` is refused only at a product's Global scope,
@@ -87,15 +98,56 @@ export function seoColumnBinding(
 const valueBindings = SEO_META_VALUE_FIELDS.map((field) =>
   seoColumnBinding(field, {
     check: (cell) => {
-      const inheritable = cell.scope.kind === 'language' || cell.scope.ref.level !== 'global';
-      const code = seoMetaValueRefusal(field, cell.op, inheritable);
+      const code = seoMetaValueRefusal(field, cell.op, isInheritable(cell));
       return code === null ? { ok: true, op: cell.op } : { ok: false, code };
     },
   }),
 );
 
+/** The page a canonical cell names by identity, when the cell is otherwise in order. */
+function canonicalTargetOf(cell: SeoCellCheckInput): SeoPageRef | null {
+  if (cell.op.op !== 'set' || typeof cell.op.value !== 'string') return null;
+  const read = readCanonicalCell(cell.page, cell.op.value);
+  return read.ok && read.value.kind === 'entity' ? { entityType: read.value.entityType, entityId: read.value.entityId } : null;
+}
+
+/**
+ * Spec 220 (`contracts/import-export-columns.md`) — a page directive's column: `set` or `inherit`,
+ * never empty. An accepted value is normalised to its stored form, so re-importing an exported file
+ * changes nothing.
+ */
+function directiveBinding(field: SeoProductDirectiveField, read: (cell: SeoCellCheckInput, value: string, facts: SeoBatchFacts) => SeoCellCheckOutcome) {
+  return seoColumnBinding(field, {
+    needs: (cell) => {
+      const target = field === 'canonical' ? canonicalTargetOf(cell) : null;
+      return target === null ? [] : [target];
+    },
+    check: (cell, facts) => {
+      const { op } = cell;
+      if (op.op === 'inherit') return isInheritable(cell) ? { ok: true, op } : { ok: false, code: 'inherit_at_global' };
+      if (op.op === 'empty') return { ok: false, code: 'not_emptyable' };
+      if (op.op !== 'set' || typeof op.value !== 'string') return { ok: false, code: 'invalid' };
+      return read(cell, op.value, facts);
+    },
+  });
+}
+
+const directiveBindings = [
+  directiveBinding('robots', (_cell, value) => {
+    const token = readSeoPageRobotsCell(value);
+    return token === null ? { ok: false, code: 'invalid_robots' } : { ok: true, op: { op: 'set', value: token } };
+  }),
+  directiveBinding('canonical', (cell, value, facts) => {
+    const read = readCanonicalCell(cell.page, value);
+    if (!read.ok) return { ok: false, code: `canonical_${read.reason}` };
+    const target = canonicalTargetOf(cell);
+    if (target !== null && !facts.pageExists(target)) return { ok: false, code: 'canonical_target_missing' };
+    return { ok: true, op: { op: 'set', value: formatSeoCanonicalOverride(read.value) } };
+  }),
+];
+
 /** Every SEO value column's binding, by `field`. */
-export const SEO_COLUMN_BINDINGS: ReadonlyMap<string, SeoColumnBinding> = new Map(valueBindings.map((binding) => [binding.field, binding]));
+export const SEO_COLUMN_BINDINGS: ReadonlyMap<string, SeoColumnBinding> = new Map([...valueBindings, ...directiveBindings].map((binding) => [binding.field, binding]));
 
 const pageKey = (page: SeoPageRef): string => `${page.entityType}\u0000${page.entityId}`;
 

@@ -346,10 +346,17 @@ change is recorded as `category.former_spelling.disable`; the editor offers no w
 
 Category keys keep no redirects of their own, unlike product keys. A key change leaves a redirect
 only while the **URL redirects** module is on: it notices the change and adds an automatic rule from
-the old address to the category, which answers only where nothing else serves the old address. While
-URL redirects is off, nothing is recorded: the old address answers not found, unless it is still a
-current key of the category there, which redirects as described above. Switching URL redirects on
-again does not add rules for changes made while it was off; rules made before keep working.
+the old address to the category, which answers only where nothing else serves the old address. The
+rule is per sales channel and language, on every channel and in every language where the old
+address was the category's, and only on channels where URL redirects' automatic redirects are on. It
+is usually there within a minute of the save, and at the latest on the next pass, which runs every
+15 minutes. While URL redirects is off, nothing is recorded: the old address answers not found,
+unless it is still a current key of the category there, which redirects as described above.
+Switching URL redirects on again does not add rules for changes made while it was off; rules made
+before keep working.
+
+Such a rule is a rule at the old address like any other: giving that address to another category
+asks first, as the next section describes, and the new category is then served there.
 
 ### A new key at a redirect rule's address {#a-new-key-at-a-redirect-rules-address}
 
@@ -401,7 +408,7 @@ is in progress may not be noticed.
 | `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |
 | `VALIDATION_FAILED` | 400 | A key outside the grammar, or more entries than a request may carry |
 | `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | A categories file of more than 64 keys was importing, and the write, which changed a key, waited 30 seconds for it; nothing was written, so send it again once the import has finished |
-| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file waited 30 seconds: a file of 64 keys or fewer for a larger one, a file of more than 64 keys for another such file or for key changes being saved; the whole file was refused and nothing was imported |
+| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file waited 30 seconds: a file of 64 keys or fewer for a larger one, a file of more than 64 keys for another such file or for key changes being saved, or a file that sets parent categories for another such file or for a category being moved; the whole file was refused and nothing was imported |
 | `CATEGORY_URL_KEY_WRITE_CONTENDED` | 409 | The write waited 5 seconds for another save of the same category or of a key it writes; nothing was written, so send it again in a moment. A categories file refused this way imports nothing |
 
 Each entry of `details.conflicts` carries the key, its channel and language (`null` for a Global

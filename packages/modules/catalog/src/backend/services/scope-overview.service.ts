@@ -350,9 +350,27 @@ export function buildScopeOverview(input: ScopeOverviewInput): ScopeOverview {
  * Feature 163 (T118c) — `seo`'s scopes of a product for the overview; `[]` while `seo`
  * is not effectively present (the caller probes before resolving the port).
  */
-export type ListSeoProductScopes = (
-  productId: string,
-) => Promise<Array<{ channelId: string | null; languageCode: string | null; fields: readonly string[] }>>;
+export type ListSeoProductScopes = (productId: string) => Promise<ReadonlyArray<SeoProductScopeRow>>;
+
+/** One scope at which `seo` holds a product row: its metadata fields and (spec 220) its page directives. */
+export interface SeoProductScopeRow {
+  channelId: string | null;
+  languageCode: string | null;
+  fields: readonly string[];
+  /** Spec 220 — absent from a `seo` build that predates the page directives. */
+  directives?: readonly string[];
+}
+
+/** The SEO rows as overview fields, `seo:<field>`: the metadata first, then the directives, row by row. */
+export function seoScopedFields(rows: ReadonlyArray<SeoProductScopeRow>): ScopedField[] {
+  return rows.flatMap((row) =>
+    [...row.fields, ...(row.directives ?? [])].map((field) => ({
+      field: `seo:${field}`,
+      channelId: row.channelId,
+      languageCode: row.languageCode,
+    })),
+  );
+}
 
 export class ScopeOverviewService {
   constructor(
@@ -400,13 +418,7 @@ export class ScopeOverviewService {
     const scopedFields: ScopedField[] = [
       ...mediaFields,
       ...attachmentPackagingFields,
-      ...seoScopes.flatMap((scope) =>
-        scope.fields.map((field) => ({
-          field: `seo:${field}`,
-          channelId: scope.channelId,
-          languageCode: scope.languageCode,
-        })),
-      ),
+      ...seoScopedFields(seoScopes),
     ];
 
     const memberIds = new Set(members.map((channel) => channel.id));

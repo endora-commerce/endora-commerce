@@ -15,7 +15,9 @@ type alias written as a union of string literals, or a `z.infer` of an exported 
 (`closedSets` in `contract-surface.ts`). By that definition:
 
 - `FieldPath` is **not** a closed set (its union holds template literals — `` `attribute:${string}` ``
-  and others); adding `` `seo:${SeoProductDirectiveField}` `` is compatible.
+  and others), but two published port methods return it (`catalogBulkImportPort.exportScopedValues`,
+  `catalogProductCommandPort.applyScopedValues`), and `check:release-intent` refuses a wider return.
+  Neither carries a directive, so it is **not** widened (T031).
 - `ProductFieldFamily` (`keyof typeof PRODUCT_FIELD_SCOPE_SETS`) is **not** a closed set (an indexed
   `keyof` type, not a union alias); adding two keys to the frozen object is compatible.
 - `SeoProductDirectiveField` (`(typeof SEO_PRODUCT_DIRECTIVE_FIELDS)[number]`) is not one either.
@@ -24,9 +26,11 @@ type alias written as a union of string literals, or a `z.infer` of an exported 
   `scopedValueInvalidDetailsSchema`'s `reason`. That is why the storefront read and the change event
   below are new, why product refusals use the existing reason `invalid`, and why the `noindex` warning
   is computed by the editor (§3).
-- **New closed set marked extensible**: `SeoCanonicalInactiveReason` (§2) carries
-  `@extensible unknown values: show the override as not active, without a reason.` from its first
-  release, so a later reason is compatible.
+- **New closed sets marked extensible**: `SeoCanonicalInactiveReason` (§2) carries
+  `@extensible unknown values: show the override as not active, without a reason.` and
+  `SeoCanonicalProblem` (§1) carries `@extensible unknown values: show the cell as refused, without a
+  reason.` from their first release, so a later reason or problem is compatible. So does the refusal
+  reason of `SEO_CANONICAL_INVALID` (§2), which is a problem or `target_self` / `target_missing`.
 
 ## 1. Values
 
@@ -45,6 +49,10 @@ export type SeoCanonicalOverride =
   | { kind: 'entity'; entityType: SeoEntityType; entityId: string }
   | { kind: 'path'; path: string };
 
+/**
+ * Why a canonical override cell is refused.
+ * @extensible unknown values: show the cell as refused, without a reason.
+ */
 export type SeoCanonicalProblem = 'malformed' | 'unsafe_path' | 'has_query' | 'protected_path' | 'too_long';
 
 /**
@@ -64,7 +72,7 @@ export function formatSeoCanonicalOverride(value: SeoCanonicalOverride): string;
 
 `SeoEntityType` is the existing `seoEntityTypeSchema` (`product` | `category` | `cms_page`).
 
-## 2. Admin API — categories and CMS pages (existing routes, `catalog:write` as today)
+## 2. Admin API — categories and CMS pages (existing routes; writes `catalog:write` as today)
 
 Products are already refused as a whole by both write routes (`refuseProductWrite`,
 `packages/modules/seo/src/backend/routes.ts`: `422 VALIDATION_FAILED`, `reason:
@@ -85,6 +93,9 @@ Products are already refused as a whole by both write routes (`refuseProductWrit
   - `directives: { robots: SeoPageRobotsToken | null; canonical: string | null; status:
     SeoDirectiveStatus[] }` — the values in force at the request's language and the per-channel status
     below. No separate status route: the editor already makes this read.
+  It is gated on `catalog:read` or `catalog:write` (issue #2926); for `cms_page`, `cms.read` or
+  `catalog:write` is required as well, because `resolved` carries the page's own texts, a draft's
+  included.
 - `DELETE` — unchanged; removing the row removes its directives with it.
 
 ```ts
@@ -100,6 +111,8 @@ export type SeoCanonicalInactiveReason = z.infer<typeof seoCanonicalInactiveReas
 
 export const seoDirectiveStatusSchema = z.object({
   channelId: uuidSchema,
+  /** For an administrator who cannot list the channels (issue #2926). */
+  channelCode: z.string().optional(),
   languageCode: z.string(),
   canonical: z.discriminatedUnion('state', [
     z.object({ state: z.literal('none') }),
@@ -119,6 +132,8 @@ export const seoDirectiveStatusSchema = z.object({
   ]),
   /** The version is excluded (not listed, not an alternate) — P `noindex` or C active. */
   excluded: z.boolean(),
+  /** The page's own directive there is `noindex`, so an active canonical has no effect (FR-004). */
+  pageNoindex: z.boolean().optional(),
   /** The page is the CMS page chosen as home: its directives have no effect (spec FR-018). */
   isHome: z.boolean(),
 });
@@ -137,7 +152,7 @@ language. Computed by `PageDirectiveResolver` (§4).
 export const SEO_PRODUCT_DIRECTIVE_FIELDS = ['robots', 'canonical'] as const;
 export type SeoProductDirectiveField = (typeof SEO_PRODUCT_DIRECTIVE_FIELDS)[number];
 // PRODUCT_FIELD_SCOPE_SETS gains 'seo:robots': spec(ALL, false, false), 'seo:canonical': spec(ALL, false, false)
-// FieldPath gains `seo:${SeoProductDirectiveField}` — compatible (header: not a closed set)
+// FieldPath is not widened (header)
 ```
 
 - `SaveScopedValuesRequest.changes.seo` (`packages/contracts/src/product-scoped-values.ts`) accepts
@@ -165,12 +180,15 @@ export type SeoProductDirectiveField = (typeof SEO_PRODUCT_DIRECTIVE_FIELDS)[num
 
 ## 4. Storefront read (new)
 
-`GET /api/v1/storefront/seo/directives/:entityType/:entityId?language=<code>` —
-`salesChannelAccess: 'open'`, the request's resolved channel. Language resolution exactly as
+`GET /api/v1/storefront/seo/directives/:entityType/:entityId?language=<code>` — the request's resolved
+channel, under that channel's access rule as `/storefront/seo/meta` is: a closed store's pages, and the
+addresses their overrides name, are not public. Language resolution exactly as
 `/storefront/seo/meta` (`channelLanguageNamed`, else `requestScopeLanguage`); `404` for a language the
 channel does not serve, a page the channel does not serve (product: member and available to the
 anonymous audience; category: reachable and member; CMS page: `findStorefrontLinks`), or an owner
-module that is not present. `seo` off ⇒ `503 MODULE_DISABLED` at the registration seam.
+module that is not present. `seo` off ⇒ `503 MODULE_DISABLED` at the registration seam; a closed store
+⇒ `403 SALES_CHANNEL_SIGN_IN_REQUIRED` for an anonymous visitor. The storefront takes each of them for
+*no directives*.
 
 **`cms` presence.** This feature is built on spec 217's PR-1, whose T025a/T025b make `cms` a
 `degrades-without` edge of `seo`. Every `cms_page` path of this route, of the admin `GET`/`PUT` above
@@ -208,7 +226,7 @@ export const SEO_PAGE_DIRECTIVES_CHANGED_EVENT = 'seo.page_directives.changed';
 
 - Emitted after commit by `seo_meta_override.upsert` / `.delete` when `robots` or `canonical` changed
   (category / CMS page), and by `seo`'s existing `product.updated.v1` subscriber
-  (`packages/modules/seo/src/backend/index.ts`) when the event's `changedFields` contains `seo` — it
+  (`packages/modules/seo/src/backend/services/directive-target-changes.ts`) when the event's `changedFields` contains `seo` — it
   cannot tell which SEO field moved, so it treats every such save as a directive change of that product
   (one cache drop and one sitemap mark; cheap). Never emitted by `catalog`.
 - `targets` = the written page **plus every page whose stored canonical names it by identity** (reverse
@@ -217,6 +235,15 @@ export const SEO_PAGE_DIRECTIVES_CHANGED_EVENT = 'seo.page_directives.changed';
   answer follows within the storefront's 300 s and the sitemap's bounds (`sitemap-indexability.md` §3).
 - `seo` answers it itself: drops `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity` of each target through the
   existing storefront revalidation, and marks the sitemap (`sitemap-indexability.md` §3).
+- **A target's own change (PR-1p, review of PR-1).** When an owner reports that a page changed —
+  `product.updated.v1`, `.archived.v1`, `.deleted.v1`; `category.updated.v1`, `.url_keys.updated.v1`,
+  `.deleted.v1`; `cms.content_changed.v1` with its `pageIds` (every CMS page without them, none for a
+  block, template, hook or assets change) — `seo` drops `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity` of
+  every page whose stored canonical names it by identity (the same reverse lookup), so a target's new
+  address, its loss of availability or its deletion reaches those pages at once rather than within 300 s
+  (`packages/modules/seo/src/backend/services/directive-target-changes.ts`). It does not emit this
+  event: the pages' own directives did not change. Pages naming the target by a **path** are not found
+  and still follow within the 300 s.
 - Internal (in-process EventBus), not offered to webhooks: added to the internal list of
   `webhook-offered-events.test.ts`.
 

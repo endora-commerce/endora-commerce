@@ -206,6 +206,72 @@ describe('216 step A — SEO cells in the products import (T022)', () => {
     expect((await fx.read(id)).version).toBe(version);
   });
 
+  it('writes the robots directive and the canonical page, and an unchanged row writes nothing (spec 220)', async () => {
+    const id = await product();
+    const target = await product();
+    const directives = () =>
+      fx.sql(`select sales_channel_id::text as channel, title, robots, canonical_kind, canonical_entity_id::text as target from seo_meta_overrides where entity_id = ? order by sales_channel_id nulls first`, [id]);
+    const row = async (robots: string): Promise<ProductImportRow> => ({
+      sku: await skuOf(id),
+      cells: [
+        set('seo:robots', G, robots, 'seo:robots'),
+        set('seo:canonical', C(), `product:${target.toUpperCase()}`, 'seo:canonical@web'),
+      ],
+    });
+    expect(await importProducts([await row('noindex, follow')], { writeSeo: true })).toEqual({ imported: 1, errors: [] });
+    const stored = [
+      { channel: null, title: null, robots: 'NOINDEX, FOLLOW', canonical_kind: null, target: null },
+      { channel, title: null, robots: null, canonical_kind: 'entity', target },
+    ];
+    expect(await directives()).toEqual(stored);
+    const entries = await audits(id);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.after_state).toMatchObject({
+      cells: { 'seo:robots@G': 'NOINDEX, FOLLOW', [`seo:canonical@C:${channel}`]: `product:${target}` },
+      changedFields: ['seo', 'seo:robots', 'seo:canonical'],
+    });
+
+    expect(await importProducts([await row('NOINDEX, FOLLOW')], { writeSeo: true })).toEqual({ imported: 1, errors: [] });
+    expect(await audits(id)).toHaveLength(1);
+
+    // Removing one directive keeps the row that holds the other; at Global only a neutral value resets.
+    const inherit = async (scope: ScopeRef, field: 'seo:robots' | 'seo:canonical', column: string) =>
+      importProducts([{ sku: await skuOf(id), cells: [{ scope, field, op: { op: 'inherit' }, column }] }], { writeSeo: true });
+    expect(await inherit(C(), 'seo:canonical', 'seo:canonical@web')).toEqual({ imported: 1, errors: [] });
+    expect(await directives()).toEqual([stored[0]]);
+    expect((await inherit(G, 'seo:robots', 'seo:robots')).fieldErrors).toEqual([{ index: 0, column: 'seo:robots', code: 'inherit_at_global' }]);
+  });
+
+  it('refuses each bad directive cell on its own, dry run alike, also while cms is off (spec 220)', async () => {
+    const id = await product();
+    const sku = await skuOf(id);
+    const missing = randomUUID();
+    const row: ProductImportRow = {
+      sku,
+      cells: [
+        set('seo:robots', G, 'noindex', 'seo:robots'),
+        set('seo:canonical', G, `product:${id}`, 'seo:canonical'),
+        set('seo:canonical', C(), `cms_page:${missing}`, 'seo:canonical@web'),
+        { scope: CL(), field: 'seo:canonical', op: { op: 'empty' }, column: 'seo:canonical@web/pl-PL' },
+        set('seo:title', G, 'Wiertarka', 'seo:title'),
+      ],
+    };
+    const expected = {
+      imported: 1,
+      errors: [],
+      fieldErrors: [
+        { index: 0, column: 'seo:robots', code: 'invalid_robots' },
+        { index: 0, column: 'seo:canonical', code: 'canonical_target_self' },
+        { index: 0, column: 'seo:canonical@web', code: 'canonical_target_missing' },
+        { index: 0, column: 'seo:canonical@web/pl-PL', code: 'not_emptyable' },
+      ],
+    };
+    expect(await importProducts([row], { dryRun: true, writeSeo: true })).toEqual(expected);
+    expect(await seoRows(id)).toEqual([]);
+    expect(await withModuleOff('cms', 'deactivated', () => importProducts([row], { writeSeo: true }))).toEqual(expected);
+    expect((await seoRows(id)).map((stored) => stored.title)).toEqual(['Wiertarka']);
+  });
+
   it('without writeSeo every SEO cell is not_supported and the rest applies — what every caller of the port gets in step A', async () => {
     const id = await product();
     const report = await importProducts([{ sku: await skuOf(id), cells: [set('seo:title', G, 'T', 'seo:title'), set('name', CL(), 'Młot', 'name@web/pl-PL')] }], {});
