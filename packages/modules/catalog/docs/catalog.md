@@ -364,7 +364,8 @@ active. Assignments of deleted categories do not count: a channel whose assigned
 shows every category again. The rule applies to every storefront read: the tree, the category page and its `/c/` address, the listing's
 `filter[category]` and facets, the categories named on product cards and the product page, the megamenu, the search
 index, the sitemaps and `GET /api/v1/external/catalog/categories`. A category the channel does not show answers
-`404 CATEGORY_NOT_FOUND`; its address gets no redirect.
+`404 CATEGORY_NOT_FOUND`; its address gets no automatic redirect, and a rule added for it in the URL redirects
+module applies.
 
 The editor's **Sales channels** section, contributed by the Sales channels module, sits below Save with the main
 image and applies at once. It lists the category's channels, adds and removes them, and lists the channels with assigned categories that the category is not assigned to ("Not assigned on: …"). Under a channel where the category is assigned but a parent category is not, it names those

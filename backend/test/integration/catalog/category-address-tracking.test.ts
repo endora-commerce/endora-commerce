@@ -114,7 +114,7 @@ describe('catalog category address tracking (213 T084, T041b)', () => {
   it('answers no address on an inactive channel', async () => {
     const answer = await source.addressesOf!([ids.root, ids.keyed], { includeDependents: true });
     expect(answer.filter((a) => a.salesChannelId === channelZ)).toEqual([]);
-    expect(ours(answer)).toContain(row('Y', 'en-US', ids.child, 'child'));
+    expect(ours(answer)).toContain(row('X', 'en-US', ids.child, 'child'));
   });
 
   it('adds the live descendants with includeDependents, and none of an unreachable subtree', async () => {

@@ -376,7 +376,8 @@ pokazuje wszystkie kategorie. Reguła
 obowiązuje w każdym odczycie sklepu: w drzewie, na stronie kategorii i pod jej adresem `/c/`, w `filter[category]`
 listingu i jego facetach, w kategoriach wymienionych na kartach produktów i na stronie produktu, w megamenu, indeksie
 wyszukiwarki, mapach witryny i w `GET /api/v1/external/catalog/categories`. Kategoria, której kanał nie pokazuje,
-odpowiada `404 CATEGORY_NOT_FOUND`; jej adres nie dostaje przekierowania.
+odpowiada `404 CATEGORY_NOT_FOUND`; jej adres nie dostaje automatycznego przekierowania, a reguła dodana dla
+niego w module Przekierowania URL działa.
 
 Sekcja **Kanały sprzedaży** edytora, dostarczana przez moduł Kanały sprzedaży, jest pod przyciskiem Zapisz, razem
 z obrazem głównym, i zmienia się od razu. Wymienia kanały kategorii, dodaje je i usuwa oraz wymienia kanały z
