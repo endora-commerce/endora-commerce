@@ -7,6 +7,8 @@ import { LandingPageLinks } from '../../../../components/LandingPageLinks';
 import { listingNoindex } from '../../../../lib/seo/listing-metadata';
 import { withSeoMetaOverrides } from '../../../../lib/seo/seo-meta-overrides';
 import { getSeoMetaOverrides } from '../../../../lib/api/seo-meta';
+import { getPageDirectives } from '../../../../lib/api/seo-directives';
+import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import {
   getCategoryPageContent,
   getCategoryTree,
@@ -69,14 +71,22 @@ interface PageProps {
  * there are no language alternates — another language may hold fewer products (FR-022) — and the
  * title, the description if there is one and the sharing card end in " – page N", after the SEO
  * overrides (FR-023).
- * Spec 220's `resolvePageHead` is not on this route yet, so this is page N's own head, with no robots
- * of its own: the channel's default robots is the middleware's, as on page 1 (FR-024). Whether page N
+ * That is page N's own head (S); spec 220's `resolvePageHead` then applies the category's own robots
+ * directive and canonical override to it, as to every state of the listing (below). The channel's
+ * default robots stays the middleware's, as on page 1 (FR-024). Whether page N
  * exists is never decided here — the page component reads it for the visitor (FR-003); a `page` that
  * is malformed is not found whatever the listing holds, so its head is `missing`.
  *
  * `specs/218-filter-landing-pages/` (`contracts/seo-listing-robots.md`) — with as many filters as the
  * channel's *Do not index filtered listings* names (two, unless an operator chose *Never*), a state is
  * `noindex, follow` and carries no canonical and no alternates.
+ *
+ * `specs/220-page-robots-canonical/` (`contracts/storefront-head.md`, `page-head-resolution.md` §3a,
+ * FR-015) — every state of the listing (filters, sort, page size, view, cursor, page number) reads the
+ * category's directives: its `noindex` makes the state `noindex` with no canonical and no alternates,
+ * its active canonical override names the target with no alternates, page N included; otherwise
+ * the state's own head, minus the excluded language versions. No directives (`seo` off, an older
+ * backend, a failure) is the head as it was.
  */
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -98,30 +108,42 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     return missing;
   }
   if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
+  // Spec 220 — the category's own robots directive and canonical override, the same for every state
+  // of its listing (FR-015). Started beside the tree; it never rejects, and `null` is today's head.
+  const directivesRead = getPageDirectives({ entityType: 'category', entityId: resolution.categoryId }, ctx, modules);
   const node = categoryNodeById(await getCategoryTree(ctx), resolution.categoryId);
   if (!node) return missing;
   const languages = page === 1 ? categoryAlternateLanguages(resolution.paths) : undefined;
-  const overrides = await getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules);
+  const [overrides, directives] = await Promise.all([
+    getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules),
+    directivesRead,
+  ]);
+  const ownCanonical = listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical);
+  // Spec 218's filter threshold, combined with the directives by the one resolver.
+  const filtersNoindex = await listingNoindex('category', search);
+  const pageHead = pageHeadMetadata({ canonical: ownCanonical, languages }, { listingNoindex: filtersNoindex, directives });
   // A category has a description only when an override gives it one, on every page number: `null`
   // keeps the layout's general sentence about the shop off a page about one category (issue #2955).
   const head = listingPageHeadFields(
     withSeoMetaOverrides({ title: node.name, description: null }, overrides, {
       title: node.name,
-      url: listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical),
+      url: ownCanonical,
     }),
     page,
     t,
   );
-  if (await listingNoindex('category', search)) {
-    return { title: head.title, description: head.description, openGraph: head.openGraph, robots: { index: false, follow: true } };
-  }
   return {
     title: head.title,
     description: head.description,
     openGraph: head.openGraph,
+    // Spec 220 — `resolvePageHead` over this state's own canonical and alternates
+    // (`page-head-resolution.md` §3a): the category's `noindex`, or spec 218's filter threshold, drops
+    // both on every page number, its active canonical override replaces page N's own canonical too,
+    // and otherwise page N keeps spec 221's (FR-020 – FR-022).
+    ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
     alternates: {
-      canonical: listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical),
-      ...(languages ? { languages } : {}),
+      canonical: pageHead.alternates.canonical,
+      ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
     },
   };
 }

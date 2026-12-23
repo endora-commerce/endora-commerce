@@ -1,5 +1,5 @@
 import type { SettingsValueChangedPayload, SitemapChange, UrlRedirectMapCompiledEvent, UrlRedirectRulesChangedEvent } from '@endora-commerce/contracts';
-import type { PlatformLogger, SalesChannel } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type PlatformLogger, type SalesChannel } from '@endora-commerce/platform/kernel';
 import { DEFAULT_ROBOTS_SETTING_CODE } from './robots-policy.js';
 import type { SitemapWork } from './sitemap-work.js';
 import { STOREFRONT_URL_SETTING_CODE } from './storefront-address.service.js';
@@ -34,6 +34,9 @@ export function createSitemapChannelTriggers(deps: { readonly work: () => Trigge
       else work.markStale(channelIds);
     } catch (err) {
       deps.log.error({ module: 'seo', event: 'seo.sitemap.trigger_failed', err }, 'seo: a sitemap build could not be requested; the 6-hour refresh covers it');
+      // A trigger only writes a row, so no module that is off is met here today. Should one ever be,
+      // the bus hears it, after the log above: the bus's own warning does not name the sitemap.
+      rethrowIfModuleDisabled(err);
     }
   };
   /** The signature decides: a change that moves no address asks for nothing. */
@@ -99,6 +102,7 @@ export function watchSitemapPresence(deps: SitemapPresenceWatchDeps): { observe(
       if (reactivated) await work.requestOutdated(() => true);
       await work.requestRefresh(null);
     } catch (err) {
+      // Nobody waits for this work, so nothing may leave it: a rejection would end the process.
       deps.log.error({ module: 'seo', event: 'seo.sitemap.trigger_failed', err }, 'seo: a sitemap refresh could not be requested; the 6-hour refresh covers it');
     }
   };

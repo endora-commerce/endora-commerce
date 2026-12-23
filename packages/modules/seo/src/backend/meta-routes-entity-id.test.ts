@@ -10,8 +10,12 @@ import { registerSeoRoutes, type SeoRoutesDeps } from './routes.js';
  */
 const metaResolver = {
   readScoped: vi.fn(async () => ({})),
+  // Spec 220 — the product read's page directives.
+  readDirectivesScoped: vi.fn(async () => ({ scoped: {}, status: [] })),
   resolveWithSources: vi.fn(async () => ({ resolved: {}, sources: {} })),
   getOverride: vi.fn(async () => null),
+  // Spec 220 — the directives the generic GET adds; `null` without the directive dependencies.
+  directivesFor: vi.fn(async () => null),
   upsertOverride: vi.fn(async () => ({ id: '00000000-0000-4000-8000-000000000009' })),
   deleteOverride: vi.fn(async () => undefined),
 };
@@ -33,7 +37,9 @@ beforeAll(async () => {
     sitemap: {},
     crawlerFilePreview: { preview: vi.fn() },
     requireAdmin: () => async () => undefined,
+    requireAdminAny: () => async () => undefined,
     settings: {},
+    pageDirectives: { storefront: vi.fn(), servedIn: vi.fn(async () => false) },
   } as unknown as SeoRoutesDeps);
   await app.ready();
 });
@@ -82,6 +88,8 @@ describe('SEO meta editor — the static product route (174)', () => {
     const res = await app.inject({ method: 'GET', url: `${URL}/${ID}?channelId=00000000-0000-4000-8000-000000000002` });
     expect(res.statusCode, res.body).toBe(200);
     expect(metaResolver.readScoped).toHaveBeenCalledWith(ID, { level: 'channel', channelId: '00000000-0000-4000-8000-000000000002' });
+    expect(metaResolver.readDirectivesScoped).toHaveBeenCalledWith(ID, { level: 'channel', channelId: '00000000-0000-4000-8000-000000000002' });
+    expect(res.json().data.directives).toEqual({ scoped: {}, status: [] });
     expect(metaResolver.getOverride).not.toHaveBeenCalled();
   });
 

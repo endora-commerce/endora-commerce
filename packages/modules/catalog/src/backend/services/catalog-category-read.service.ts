@@ -145,14 +145,12 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
     return new CategoryUrlKeyService().effectiveKeysFor(this.emFactory(), categoryIds, channelId);
   }
 
-  /** Feature 218 — on the channel, by issue #2680's rule; see the port's contract. */
   async reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
+    const ids = [...new Set(categoryIds)];
+    if (ids.length === 0) return new Map();
     if (this.membership === undefined || this.channels === undefined) {
       throw new Error('reachableStorefrontPaths needs the channel-membership accessor and the channel lookup');
     }
-    const ids = [...new Set(categoryIds)];
-    if (ids.length === 0) return new Map();
-    // An id that names no channel has no assignments, which the rule would read as "every category".
     const channel = await this.channels.getById(channelId);
     if (channel === null) return new Map();
     return categoryStorefrontPaths(this.emFactory(), ids, channel, { scope: categoriesShownInChannel(this.membership, channel.id) });

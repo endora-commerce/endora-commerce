@@ -211,6 +211,9 @@ const SCOPED_FIELD_KEYS: Readonly<Record<string, string>> = {
   'seo:ogTitle': 'seoOgTitle',
   'seo:ogDescription': 'seoOgDescription',
   'seo:ogImageUrl': 'seoOgImageUrl',
+  // Spec 220 — the page directives.
+  'seo:robots': 'seoRobots',
+  'seo:canonical': 'seoCanonical',
 };
 
 /** A field of the overview in the operator's words; an attribute by its label when known. */

@@ -28,6 +28,7 @@ beforeAll(async () => {
     sitemap: {},
     crawlerFilePreview: {},
     requireAdmin: () => async () => undefined,
+    requireAdminAny: () => async () => undefined,
     settings,
   } as never);
   await app.ready();

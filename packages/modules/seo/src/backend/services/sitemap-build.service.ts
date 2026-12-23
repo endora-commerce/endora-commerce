@@ -4,6 +4,7 @@ import {
   SITEMAP_MAX_BYTES,
   sitemapChannelUrlFacts,
   storefrontPagePath,
+  type SeoEntityType,
   type SitemapEntity,
   type SitemapFailureCode,
   type SitemapSource,
@@ -359,10 +360,16 @@ export class SitemapBuildService {
     }
   }
 
-  private async render(context: SitemapChannelContext, type: string, entities: readonly SitemapEntity[], listed: ListedAddresses): Promise<RenderedSitemapFile> {
+  private async render(
+    context: SitemapChannelContext,
+    type: string,
+    entities: readonly SitemapEntity[],
+    listed: ListedAddresses,
+    seoEntityType?: SeoEntityType,
+  ): Promise<RenderedSitemapFile> {
     const { channel, origin } = context;
     const builder = new SitemapFileBuilder({ origin, log: this.deps.log, maxBytes: this.maxBytes });
-    const input = { salesChannelId: channel.id, origin, defaultLanguage: channel.defaultLanguage, type, listed };
+    const input = { channel, origin, type, ...(seoEntityType === undefined ? {} : { seoEntityType }), listed };
     for await (const entity of inTurns(await this.deps.pipeline.filter(input, entities), 200)) builder.add(entity);
     return builder.finish();
   }
@@ -390,7 +397,7 @@ export class SitemapBuildService {
     let firstKey = '';
     let part = 1;
     const flush = async (): Promise<void> => {
-      const file = await this.render(context, source.type, batch.entities, listed);
+      const file = await this.render(context, source.type, batch.entities, listed, source.seoEntityType);
       batch = this.batch(context, 1);
       await this.insertPart(holder, { source, generation, previousGeneration, part, firstKey, file });
       part += 1;
@@ -487,7 +494,7 @@ export class SitemapBuildService {
       if (!batch.fits(entity)) return null;
       batch.add(entity);
     }
-    const file = await this.render(context, source.type, batch.entities, listed);
+    const file = await this.render(context, source.type, batch.entities, listed, source.seoEntityType);
     if (file.contentHash !== part.content_hash) {
       await fencedWrite(this.deps.emFactory(), holder, (tx) =>
         tx.execute(

@@ -3469,6 +3469,16 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'before the channel’s first build. The noun is a channel’s sitemap, `seo` rows; both raise ' +
       'sites are `seo` routes.',
   },
+  // `specs/220-page-robots-canonical/` — per-page robots directives and canonical overrides.
+  SEO_CANONICAL_INVALID: {
+    to: 'seo',
+    reason:
+      'Minted by feature 220 (`contracts/directives-api.md` §2) for an admin write of a canonical ' +
+      'override that is refused: a cell with a problem of its own, a page naming itself, or a ' +
+      'named page that does not exist; `details.reason` says which. `VALIDATION_FAILED` is not ' +
+      'reused, because an editor shows each reason inline. The noun is a page’s canonical ' +
+      'override, a `seo_meta_overrides` column; the one raise site is `seo`’s override write.',
+  },
   SITEMAP_NOT_ADVERTISED: {
     to: 'seo',
     reason:

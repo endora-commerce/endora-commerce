@@ -19,6 +19,8 @@ import { SCOPED_SOURCES, type ScopeRef, type ScopedSource } from './product-scop
 import { fieldPathSchema, scopeMissingValueSchema, scopeRequestSchema, scopeWarningSchema } from './product-scopes.js';
 import { PRODUCT_URL_KEY_MAX, productSlugSchema, URL_KEY_TAKEOVER_MAX } from './product-url-keys.js';
 import { scopeVersionTokenSchema, scopedWrite } from './scoped-write-encoding.js';
+import { seoPageRobotsTokenSchema } from './seo.js';
+import { SEO_CANONICAL_OVERRIDE_MAX_LENGTH } from './seo-page-directives.js';
 
 // --- Bounds (R21) -----------------------------------------------------------------------------
 
@@ -279,6 +281,12 @@ const nameValue = z.string().min(1).max(PRODUCT_NAME_MAX);
 const descriptionValue = z.string().max(PRODUCT_DESCRIPTION_MAX);
 const textValue = (max: number) => z.string().max(max);
 
+/**
+ * The longest canonical cell the save parses: twice the §1 limit, so an over-long cell still
+ * reaches the write port and is refused there as `too_long` rather than as a malformed body.
+ */
+const SEO_CANONICAL_CELL_WIRE_MAX = SEO_CANONICAL_OVERRIDE_MAX_LENGTH * 2;
+
 /** The Global-only product fields a save writes at Global (FR-081); elsewhere `GLOBAL_ONLY_FIELD`. */
 export const globalOnlyProductFieldsSchema = z
   .object({
@@ -372,6 +380,11 @@ export const scopedValueChangesSchema = z
         ogTitle: scopedWrite(textValue(SEO_PRODUCT_META_MAX.ogTitle)),
         ogDescription: scopedWrite(textValue(SEO_PRODUCT_META_MAX.ogDescription)),
         ogImageUrl: scopedWrite(httpUrlSchema),
+        // Spec 220 (`directives-api.md` §3) — the page directives. A canonical cell is taken as
+        // written: its §1 problems, a target that is the product itself and a missing target are
+        // `seo`'s write port's to refuse (`422 SCOPED_VALUE_INVALID`, naming the reason).
+        robots: scopedWrite(seoPageRobotsTokenSchema),
+        canonical: scopedWrite(z.string().max(SEO_CANONICAL_CELL_WIRE_MAX)),
       })
       .strict()
       .optional(),

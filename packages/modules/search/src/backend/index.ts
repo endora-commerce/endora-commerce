@@ -283,9 +283,9 @@ export function registerModule(ctx: ModuleContext): void {
     const { productId } = payload as { productId: string };
     await subscriber().onProductUpserted(productId, 'product.created.v1');
   });
+  // Spec 216 (FR-047) — an update of SEO values only is skipped: no index document holds one.
   ctx.subscribe('product.updated.v1', async (payload) => {
-    const { productId } = payload as { productId: string };
-    await subscriber().onProductUpserted(productId, 'product.updated.v1');
+    await subscriber().onProductUpdated(payload as { productId: string; changedFields?: readonly string[] });
   });
   ctx.subscribe('product.archived.v1', async (payload) => {
     const { productId } = payload as { productId: string };

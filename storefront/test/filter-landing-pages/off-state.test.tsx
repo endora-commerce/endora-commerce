@@ -12,6 +12,7 @@ vi.mock('../../lib/server-context', async () => ({ getServerContext: async () =>
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => undefined }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
+vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => null }));
 vi.mock('../../lib/redirects/lazy-resolve', () => ({
   notFoundOrRedirect: async () => {
     throw new Error('404');
