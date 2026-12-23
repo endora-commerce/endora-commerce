@@ -16,7 +16,7 @@ import {
   setLanguageStatus,
 } from '../../helpers/product-scope-fixture.js';
 import { tapStatements } from '../../helpers/statement-tap.js';
-import { countFacets } from '../../helpers/facet-count-reference.js';
+import { countFacets } from '../../../../packages/modules/catalog/src/backend/services/facet-count-reference.testing.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import {
   effectiveAttributeValues,

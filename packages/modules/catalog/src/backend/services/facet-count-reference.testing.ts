@@ -1,4 +1,4 @@
-import { attributeFilterMatches } from '../../../packages/modules/catalog/src/backend/services/attribute-filter-match.js';
+import { attributeFilterMatches } from './attribute-filter-match.js';
 import {
   facetResults,
   isOptionFacet,
@@ -6,7 +6,7 @@ import {
   type FacetAttribute,
   type FacetResult,
   type FacetTally,
-} from '../../../packages/modules/catalog/src/backend/services/facet-counts.js';
+} from './facet-counts.js';
 
 /**
  * Issue #2853 — the filter panel's counting rule written over product values in memory, as the

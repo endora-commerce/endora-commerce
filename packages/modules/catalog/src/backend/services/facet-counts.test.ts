@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { attributeFilterMatches } from '../../../../packages/modules/catalog/src/backend/services/attribute-filter-match.js';
-import { countFacets } from '../../helpers/facet-count-reference.js';
+import { attributeFilterMatches } from './attribute-filter-match.js';
+import { countFacets } from './facet-count-reference.testing.js';
 import {
   SELECTED_ECHO_MAX_LENGTH,
   SELECTED_ECHO_MAX_VALUES,
   type FacetAttribute,
   type FacetResult,
-} from '../../../../packages/modules/catalog/src/backend/services/facet-counts.js';
+} from './facet-counts.js';
 
 /**
  * Issue #1380 — the filter panel's counts are disjunctive: an option of facet X
