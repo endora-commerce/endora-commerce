@@ -144,7 +144,7 @@ The exact signature is 213's (#2682); this source follows it if the amendment wo
 
 | Edge | Kind | `whenAbsent` / reason |
 | --- | --- | --- |
-| `assets_library`, `auth`, `catalog`, `settings` | `dependencies` | `assets_library` (non-deactivatable) answers which files a document may embed (`assetReadPort`); `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the activation setting |
+| `assets_library`, `auth`, `catalog`, `settings` | `dependencies` | `assets_library` (non-deactivatable) answers which files a document may embed (`assetReadPort`) and takes this module's reference descriptor (`assetReferenceRegistry`), so a file in use is not deleted; `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the activation setting |
 | `seo` → `seoSitemapSourceRegistry` | `contributes-to` | "Lists filter landing pages in each channel's sitemap." |
 | `url_redirects` → `urlAddressSourceRegistry` | `contributes-to` | "Gives filter landing pages automatic redirects when their address changes." |
 | `url_redirects` → `urlRedirectRuleReadPort` | `degrades-without` | "No warning is given when a landing page address is a URL redirect rule source." |
