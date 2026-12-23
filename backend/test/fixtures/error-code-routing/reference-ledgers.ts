@@ -3553,6 +3553,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
       '§2, PR E), which did not exist when the prefix chain was deleted: a consent to review requests on a channel that sends none.',
   },
+  PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/import-csv.md, ' +
+      'PR D), which did not exist when the prefix chain was deleted: an import by an administrator limited to some organisations.',
+  },
 };
 
 /**

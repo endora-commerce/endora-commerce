@@ -20,6 +20,7 @@ import {
   type CustomerAccountReadPort,
   type EmailDefaultsRegistryPort,
   type OrderReadPort,
+  type ProductReviewImportPort,
   type ReturnRefundReadPort,
   type SettingWriteValidatorRegistryPort,
   type TransactionalEmailSender,
@@ -55,6 +56,7 @@ import { PublicReviewReadService } from './services/public-review-read.service.j
 import { PurchaseVerificationService } from './services/purchase-verification.service.js';
 import { RatingSummaryService } from './services/rating-summary.service.js';
 import { ReviewScope } from './services/review-scope.js';
+import { ReviewImportService } from './services/review-import.service.js';
 import { ReviewErasureService } from './services/review-erasure.service.js';
 import { createReviewRequestPurpose } from './services/review-request-purpose.js';
 import {
@@ -135,6 +137,7 @@ interface ProductReviewsCradle {
   readonly productReviewsPublicReadService: PublicReviewReadService;
   readonly productReviewsRequestScheduler: ReviewRequestScheduler;
   readonly productReviewsRequestService: ReviewRequestService;
+  readonly productReviewsImportService: ReviewImportService;
   readonly productReviewsRequestsDeps: ProductReviewRequestsJobDeps;
 }
 
@@ -500,6 +503,30 @@ export function registerModule(ctx: ModuleContext): void {
     });
   });
   // --- end of Review requests ----------------------------------------------------------------------
+
+  // --- Import and export (FR-050 – FR-055) ----------------------------------------------------------
+  // The import/export centre's screen, routes and permission gates call it; this module has none.
+  ctx.di.register({
+    productReviewsImportService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, productReviewsPorts, productReviewsRatingSummaryService, productReviewsRevalidation }: ProductReviewsCradle) =>
+          new ReviewImportService({
+            emFactory,
+            commandBus,
+            products: () => productReviewsPorts.products,
+            channels: () => productReviewsPorts.salesChannels,
+            summaries: productReviewsRatingSummaryService,
+            revalidation: productReviewsRevalidation,
+            translate: (key, language, params) => messages.translate('product_reviews', key, language, params),
+          }),
+      )
+      .singleton(),
+  });
+  ctx.di.providePort(
+    'productReviewImportPort',
+    ctx.asFunction(({ productReviewsImportService }: ProductReviewsCradle): ProductReviewImportPort => productReviewsImportService).singleton(),
+  );
+  // --- end of Import and export --------------------------------------------------------------------
 
   // --- Erasure (FR-070) ----------------------------------------------------------------------------
   // Erased within the step that anonymised the account. A failure is the bus's to log and never fails

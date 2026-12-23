@@ -105,6 +105,7 @@ describe('the product_reviews manifest', () => {
       'PRODUCT_REVIEW_INVALID_TRANSITION',
       'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED',
       'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED',
+      'PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY',
     ]);
   });
 

@@ -206,7 +206,7 @@ export const manifest = defineModuleManifest({
         'and a call made while present is never caught.',
     },
   ],
-  // contracts/admin-api.md — reading the reviews, and deciding about them.
+  // contracts/admin-api.md — reading the reviews, deciding about them, and bringing them in.
   permissions: [
     {
       code: 'product_reviews:read',
@@ -216,6 +216,13 @@ export const manifest = defineModuleManifest({
     {
       code: 'product_reviews:moderate',
       label: 'Moderate product reviews',
+      module: 'product_reviews',
+      requires: ['product_reviews:read'],
+    },
+    {
+      // The import/export centre's gate for the *Product reviews* file (contracts/import-csv.md).
+      code: 'product_reviews:import',
+      label: 'Import product reviews',
       module: 'product_reviews',
       requires: ['product_reviews:read'],
     },
@@ -296,6 +303,7 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_REVIEW_INVALID_TRANSITION' },
     { code: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED' },
     { code: 'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED' },
+    { code: 'PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY' },
   ],
   i18n: { bundlesDir: 'i18n' },
   // `docs/product-reviews/` at the package root: users' and developers' pages.

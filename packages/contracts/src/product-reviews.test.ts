@@ -3,6 +3,8 @@ import {
   PRODUCT_REVIEWS_SETTING_CODES,
   PRODUCT_REVIEW_EVENTS,
   PRODUCT_REVIEW_EVENT_SCHEMAS,
+  PRODUCT_REVIEW_CSV_COLUMNS,
+  PRODUCT_REVIEW_IMPORT_REFUSALS,
   PRODUCT_REVIEW_REDACTION_REASONS,
   PRODUCT_REVIEW_REJECTION_REASONS,
   PRODUCT_REVIEW_REPORT_REASONS,
@@ -12,6 +14,7 @@ import {
   PRODUCT_REVIEW_VERIFICATION_RULE,
   productReviewCreateInputSchema,
   productReviewEligibilitySchema,
+  productReviewImportQuerySchema,
   productReviewOwnPageSchema,
   productReviewOwnSchema,
   productReviewPublicSchema,
@@ -24,6 +27,8 @@ import {
   productReviewSummariesResponseSchema,
   productReviewSummarySchema,
   productReviewUpdateInputSchema,
+  type ProductReviewImportReport,
+  type ProductReviewImportRow,
 } from './product-reviews.js';
 
 /** `specs/215-product-reviews/` T006 — the foundation slice of the module's contract. */
@@ -392,5 +397,26 @@ describe('the review-request consent (contracts/storefront-api.md §2)', () => {
     const state = { offered: true, active: false, grantedAt: null, source: null, text: 'I agree', textHash };
     expect(productReviewRequestConsentStateSchema.parse(state)).toEqual(state);
     expect(productReviewRequestConsentStateSchema.safeParse({ ...state, customerAccountId: orderId }).success).toBe(false);
+  });
+});
+
+describe('the import file (T085)', () => {
+  it('names the columns of contracts/import-csv.md §1, in its order', () => {
+    expect(PRODUCT_REVIEW_CSV_COLUMNS.join(',')).toBe(
+      'sku,rating,title,body,author_name,created_at,language,channel,status,verified_at_source,source,external_id,reply,reply_at',
+    );
+  });
+
+  it('has a row of text cells and a report that names each refused row', () => {
+    const row = Object.fromEntries(PRODUCT_REVIEW_CSV_COLUMNS.map((column) => [column, ''])) as ProductReviewImportRow;
+    expect(Object.keys(row)).toHaveLength(14);
+    const report: ProductReviewImportReport = { imported: 1, skippedDuplicates: 0, errors: [{ index: 0, code: 'unknown_sku', reason: 'x' }] };
+    expect(PRODUCT_REVIEW_IMPORT_REFUSALS).toContain(report.errors[0]!.code);
+    expect(new Set(PRODUCT_REVIEW_IMPORT_REFUSALS).size).toBe(PRODUCT_REVIEW_IMPORT_REFUSALS.length);
+  });
+
+  it('takes a dry run and a file name, and nothing else', () => {
+    expect(productReviewImportQuerySchema.parse({ dryRun: 'true', fileName: ' reviews.csv ' })).toEqual({ dryRun: 'true', fileName: 'reviews.csv' });
+    expect(productReviewImportQuerySchema.safeParse({ flattenChains: 'true' }).success).toBe(false);
   });
 });
