@@ -160,7 +160,7 @@ packages/modules/import_export/src/backend/adapters/filter-landing-pages.ts  # +
 
 storefront/
 ├── app/(catalog)/c/[slug]/page.tsx                     # redirect, links (PR-4); listing metadata (PR-9)
-├── app/(catalog)/catalog/page.tsx                      # PR-9: generateMetadata through listingMetadata (threshold + q rule)
+├── app/(catalog)/catalog/page.tsx                      # PR-9: generateMetadata asks listingNoindex (threshold + q rule)
 ├── lib/seo/listing-metadata.ts                         # PR-9: NEW — the one code path for both surfaces
 # app/(catalog)/search/page.tsx is spec 217's (OQ-13, T050a); not edited here
 ├── app/(catalog)/c/[slug]/[landing]/page.tsx, seo.ts   # NEW
@@ -201,7 +201,7 @@ its own docs fragment and changeset.
 | **PR-3** admin UI | `filter_landing_pages` (+ `cms` zone) | list, editor, zone host, `cms` canvas contribution, palette actions, nav, breadcrumbs, i18n, designer review | PR-1 (PR-2 for paths in the editor) | integration |
 | **PR-4** reference storefront | storefront | landing route (bare canonical, always indexable), category redirect and links, `CategoryListing` extraction, `LandingPageLinks`, route-table entry, SC-003 bench, SC-004 equivalence | PR-2; spec 214 merged | integration |
 | **PR-8** docs (core) | `filter_landing_pages` | module page EN + PL, upgrade note EN + PL (landing sections), changesets completed | PR-1 – PR-4 | integration |
-| **PR-9** listing robots policy | **`seo`** (+ contracts, storefront) | setting `seo.noindex_filtered_listings`, robots-policy `listings` member, schema + pure helpers + vectors, middleware header, `listingMetadata` used by the category and `/catalog` pages (threshold; plus the route-declared `/catalog?q=…` `noindex`), no canonical and no hreflang beside `noindex`, `seo` description, `seo` docs EN + PL, breaking upgrade-note section (filtered listings; `/catalog?q=…`; `/search` cited to 217), changeset | — | integration |
+| **PR-9** listing robots policy | **`seo`** (+ contracts, storefront) | setting `seo.noindex_filtered_listings`, robots-policy `listings` member, schema + pure helpers + vectors, middleware header, `listingNoindex` used by the category and `/catalog` pages (threshold; plus the route-declared `/catalog?q=…` `noindex`), no canonical and no hreflang beside `noindex`, `seo` description, `seo` docs EN + PL, breaking upgrade-note section (filtered listings; `/catalog?q=…`; `/search` cited to 217), changeset | — | integration |
 | **PR-5** sitemap source | `filter_landing_pages` | `landing` source on 217's relay, own subscribers, tests | core merged; spec 217's registry merged (217 PR-1 + PR-2) | master |
 | **PR-6** automatic redirects | `filter_landing_pages` | address source incl. `changedIds`, redirect-shadow warning (`rulesAtSources`), tests | core merged; spec 213 PR-2 + PR-7 and the #2682 amendment merged | master |
 | **PR-7** import/export | `filter_landing_pages` + `import_export` | read/command ports, `import_export` adapter, dry run, SC-006 bench | core merged | master |

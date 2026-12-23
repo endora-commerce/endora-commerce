@@ -37,7 +37,7 @@ lists them.
 | **PR-1** contracts + module core | 1, 2 | contracts, catalog port method, module, migrations, writer, Commands, admin API, off-state (API) | — | integration |
 | **PR-2** storefront API | 3 | index, storefront endpoints, change event, category subscribers, revalidation | PR-1 | integration |
 | **PR-3** admin UI | 4 | list, editor, content zone (+ `cms`), palette, nav, i18n | PR-1 (PR-2) | integration |
-| **PR-9** listing robots policy | 11 | `seo` setting `seo.noindex_filtered_listings`, robots-policy `listings` member, contract schema + helpers, storefront header + `listingMetadata` on `/c/<key>` and `/catalog` (threshold; route-declared `/catalog?q=…` `noindex`), `seo` description, docs, upgrade note (breaking; `/search` cited to 217) | — (independent of every other PR) | integration |
+| **PR-9** listing robots policy | 11 | `seo` setting `seo.noindex_filtered_listings`, robots-policy `listings` member, contract schema + helpers, storefront header + `listingNoindex` on `/c/<key>` and `/catalog` (threshold; route-declared `/catalog?q=…` `noindex`), `seo` description, docs, upgrade note (breaking; `/search` cited to 217) | — (independent of every other PR) | integration |
 | **PR-4** reference storefront | 5 | landing route, redirect, links, bare canonical, route table, benches | PR-2; spec 214 merged | integration |
 | **PR-8** docs (core) | 6 | module page EN + PL, upgrade note EN + PL (landing sections) | PR-1 – PR-4 | integration |
 | **PR-5** sitemap source | 7 | `landing` source on 217's relay, own subscribers | core merged; spec 217's registry merged (its PR-1 + PR-2) | master |
@@ -437,31 +437,31 @@ search-results setting, header or policy member, and no edit to `SF/app/(catalog
 the search page's robots are spec 217's (ruling OQ-13, T050a, T051). No task here touches `FLP/` or
 depends on a landing-page task; it can start right after T000.
 
-- [ ] T100 [P] [US3] Failing additions to `SEO/src/backend/services/robots-policy.test.ts`:
+- [x] T100 [P] [US3] Failing additions to `SEO/src/backend/services/robots-policy.test.ts`:
   `filteredListingPolicyForToken` (`two_or_more_filters` ⇒ 2, `never` ⇒ `null`, anything else ⇒
   `UnknownFilteredListingsTokenError`); the manifest's `enumOptions` for `seo.noindex_filtered_listings`
   equal the map's tokens; default `two_or_more_filters`; the manifest declares no search-results
   setting `[R-C]`.
-- [ ] T101 Add the setting to `SEO/src/manifest.ts` and the interpretation to
+- [x] T101 Add the setting to `SEO/src/manifest.ts` and the interpretation to
   `SEO/src/backend/services/robots-policy.ts`; label, description and choice labels in
   `SEO/i18n/{en,pl}.json` (`specs/conventions/module-i18n.md`); T100 green.
-- [ ] T102 [P] [US3] Failing additions to `CON/seo.test.ts` over new `CON/seo-listing-robots.vectors.ts`:
+- [x] T102 [P] [US3] Failing additions to `CON/seo.test.ts` over new `CON/seo-listing-robots.vectors.ts`:
   `storefrontRobotsPolicySchema` accepts the answer with and without `listings` and drops an unknown
   member; `listingFilterCount` (values de-duplicated per key, + 1 for any price bound, `sort` / `limit`
   / `view` / `cursor` never counted); `listingHasQuery` (absent, empty, blank ⇒ false; a phrase, a
   repeated `q` ⇒ true); `listingIsNoindex` for both surfaces × count × query × policy (`2`, `null`,
   absent): `category` and `catalog` share the threshold `[R-B]`; `catalog` with a query is `true` for
   every policy including absent `[R-C]`; `category` ignores `q`.
-- [ ] T103 Implement the schema member and the pure helpers in `CON/seo.ts`; T102 green.
-- [ ] T104 [P] [US3] Failing additions to `BT/contract/seo/robots-policy.contract.test.ts` and
+- [x] T103 Implement the schema member and the pure helpers in `CON/seo.ts`; T102 green.
+- [x] T104 [P] [US3] Failing additions to `BT/contract/seo/robots-policy.contract.test.ts` and
   `BT/integration/seo/robots-policy-channel-scope.test.ts`: `listings.noindexFromFilterCount` per
   channel value, else the all-channels value, else the default; an unreadable stored value ⇒ `null`, a
   log entry, `200` with `index`/`follow` intact; no other member under `listings`; `filter_landing_pages`
   on, off or absent ⇒ an identical answer (FR-072); and in `BT/integration/seo/off-state.test.ts`:
   `seo` off ⇒ `503 MODULE_DISABLED`.
-- [ ] T105 Implement in `SEO/src/backend/routes.ts`; regenerate `BT/fixtures/openapi-baseline.json` the way
+- [x] T105 Implement in `SEO/src/backend/routes.ts`; regenerate `BT/fixtures/openapi-baseline.json` the way
   its test says; T104 green.
-- [ ] T106 [P] [US3] Failing storefront tests: `SF/test/seo/crawler-policy.test.ts` (member carried
+- [x] T106 [P] [US3] Failing storefront tests: `SF/test/seo/crawler-policy.test.ts` (member carried
   through the cached read; absent ⇒ absent); `SF/test/seo/robots-directive.test.ts` and
   `SF/test/seo/middleware-robots.test.ts` (`x-robots-filtered-listings` written or **deleted** on every
   request — a client-supplied value never reaches the render; only a positive integer is accepted; no
@@ -475,7 +475,7 @@ depends on a landing-page task; it can start right after T000.
   absent and with `seo` off `[R-C]` (FR-075); `/catalog` with an empty or blank `q` ⇒ an ordinary
   state; `seo` off ⇒ today's metadata for every state without a query; the landing route never reads
   the header.
-- [ ] T107 Implement `SF/lib/seo/crawler-policy.ts`, `SF/lib/seo/robots-directive.ts`, `SF/middleware.ts`,
+- [x] T107 Implement `SF/lib/seo/crawler-policy.ts`, `SF/lib/seo/robots-directive.ts`, `SF/middleware.ts`,
   new `SF/lib/seo/listing-metadata.ts`, and the `generateMetadata` of `SF/app/(catalog)/c/[slug]/page.tsx`
   and `SF/app/(catalog)/catalog/page.tsx` (which starts taking `searchParams`; its doc block, which
   today says every state canonicalises to `/catalog`, states the threshold and the query rule); T106
@@ -483,31 +483,31 @@ depends on a landing-page task; it can start right after T000.
   `SF/test/seo/route-declarations.test.ts` stay green; `check:storefront-indexability` unchanged
   (`/catalog` remains an indexable route; 217's T050a on the search page stays green — this PR does
   not touch that page).
-- [ ] T108 [P] [US3] [US8] Failing addition to `seo`'s manifest test (`SEO/src/backend/manifest.test.ts`,
+- [x] T108 [P] [US3] [US8] Failing addition to `seo`'s manifest test (`SEO/src/backend/manifest.test.ts`,
   or `SEO/src/manifest.test.ts` if spec 217's T057a has created it): the description and
   `module.description` in `SEO/i18n/{en,pl}.json` say that switching `seo` off also withdraws the
   "do not index filtered listings" directive (FR-073), beside the existing sentences, and say nothing
   about search.
-- [ ] T109 Rewrite the description in `SEO/src/manifest.ts` and `module.description` in
+- [x] T109 Rewrite the description in `SEO/src/manifest.ts` and `module.description` in
   `SEO/i18n/{en,pl}.json` — keeping spec 217's T057b clause when it has landed (research R-17);
   `manifests:generate`; T108 green.
-- [ ] T110 [P] Docs: `SEO/docs/seo.md` (English) and its Polish page — the threshold on category and
+- [x] T110 [P] Docs: `SEO/docs/seo.md` (English) and its Polish page — the threshold on category and
   catalogue listings, the setting, no canonical and no hreflang on a `noindex` state and why, the
   off-state, the catalogue with a query following the search page's rule with no setting (and that
   the search page's own rule is described where 217 documents it), the custom-storefront contract
   (`contracts/seo-listing-robots.md` §3 – §4); `check:docs-translations`.
-- [ ] T111 Upgrade note section in the open release's `docs/docs/upgrading-an-instance/<version>.md` +
+- [x] T111 Upgrade note section in the open release's `docs/docs/upgrading-an-instance/<version>.md` +
   Polish, marked **breaking**: (1) for every instance with `seo` on, category and catalogue listings
   with two or more active filter values start sending `noindex, follow` and drop their canonical and
   hreflang — keep today's behaviour with "Do not index filtered listings" at *Never* (all channels or
   per channel); (2) for every instance, `/catalog?q=…` pages send `noindex, follow` without canonical
   or hreflang, with no setting, because they are the search results the search page shows; (3) the
   search page itself leaving the index is spec 217's change — cite its upgrade-note section (217
-  ruling OQ-13), do not repeat it; what a custom storefront adds (the header and `listingMetadata`'s
+  ruling OQ-13), do not repeat it; what a custom storefront adds (the header and `listingIsNoindex`'s
   rule) and that an unchanged one keeps today's behaviour. Changeset `.changeset/2668-seo-listing-robots.md`
   (`@endora-commerce/mod-seo`, `@endora-commerce/contracts`: minor; the body names (1) and (2) and
   points to 217 for `/search`) per `specs/conventions/release-intent.md`.
-- [ ] T112 PR-9 verification: typecheck, lint, `pnpm --filter storefront run test` and `build`, the `seo`
+- [x] T112 PR-9 verification: typecheck, lint, `pnpm --filter storefront run test` and `build`, the `seo`
   and contracts package tests, `check:language`, `check:naming`, `check:storefront-indexability`, the
   targeted backend contract and integration files of T104 with `TEST_DATABASE_URL`.
 

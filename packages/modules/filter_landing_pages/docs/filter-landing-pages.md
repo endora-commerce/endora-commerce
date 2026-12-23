@@ -133,7 +133,9 @@ A price range beside the filters never leads to a landing page.
 
 - A landing page may be indexed however many filter values it has, unless the sales channel's default
   forbids indexing. Its canonical address is its own, without sorting, page size or campaign
-  parameters.
+  parameters. An ordinary category or catalogue listing with two or more filters is different: it stays
+  out of search unless the SEO module's setting *Do not index filtered listings* is *Never* or that
+  module is off.
 - Its language alternates name the versions that can be opened and list products.
 - **A page that lists no product** still opens, with its content and an empty list, but asks not to be
   indexed and names no canonical address and no alternates.

@@ -16,6 +16,7 @@ vi.mock('../../lib/redirects/lazy-resolve', () => ({
     throw new Error('404');
   },
 }));
+vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock('next/navigation', () => ({
   permanentRedirect: (to: string) => {
     throw new Error(`308 ${to}`);

@@ -114,6 +114,8 @@ na `/llms.txt` „nie znaleziono”, ponieważ cały ten plik należy do tej fun
 pozostaje zapisana, jej ustawienie przechodzi w tryb tylko do odczytu, a po ponownym włączeniu
 modułu plik jest znów serwowany.
 
+Wycofywana jest też dyrektywa na [filtrowanych listach](#filtered-listings).
+
 ### Dwa ograniczenia
 
 - **Pliki serwowane przez backend nie są objęte.** Zdjęcia produktów i inne przesłane media
@@ -161,6 +163,53 @@ Statusy należy traktować różnie. `503` z `error.code: "MODULE_DISABLED"` ora
 polityki nie udało się odczytać: należy zachować ostatnio odczytaną. Punkt końcowy odpowiada
 `500`, a nie „brak ograniczeń", gdy zapisana wartość nie jest jedną z czterech opcji — do czego
 trzeba wiersza zapisanego z pominięciem API ustawień.
+
+## Filtrowane listy {#filtered-listings}
+
+Strona kategorii i `/catalog` mają osobny adres dla każdej kombinacji filtrów, a każda z nich
+pokazuje część tych samych produktów. **Ustawienia → SEO → Nie indeksuj filtrowanych list** usuwa te
+kombinacje z wyników wyszukiwania:
+
+| Wybór | Lista kategorii lub katalogu z co najmniej dwoma filtrami |
+| --- | --- |
+| *Co najmniej dwa filtry* (domyślnie) | prosi wyszukiwarki, aby jej nie indeksowały, ale podążały za jej linkami (`noindex, follow`), i nie ma linku kanonicznego ani wersji językowych |
+| *Nigdy* | wskazuje jako kanoniczną listę bez filtrów, razem z wersjami językowymi, tak jak lista z jednym filtrem |
+
+**Co liczy się jako filtr:** każda wybrana wartość atrybutu oraz zakres cen, zawsze jako jeden filtr,
+z jedną granicą czy z dwiema. Kolejność, liczba produktów na stronie, widok i numer strony się nie
+liczą. Lista z jednym filtrem zachowuje link kanoniczny do listy bez filtrów.
+
+**Dlaczego bez linku kanonicznego.** `noindex` mówi „nie pokazuj tej strony w wynikach”, a link
+kanoniczny mówi „pokaż w zamian tamtą, są takie same”. Wyszukiwarka, która dostaje obie informacje,
+musi wybrać i może przenieść `noindex` na samą listę. Wersje językowe dotyczą stron indeksowanych,
+więc też znikają.
+
+**Strony filtrów są zawsze indeksowalne**, niezależnie od liczby wartości filtrów, które
+reprezentują: operator utworzył taką stronę po to, żeby można ją było znaleźć. To ustawienie ich nie
+zmienia.
+
+**Katalog z szukaną frazą** (`/catalog?q=…`) ma zawsze `noindex, follow`, bez linku kanonicznego i
+bez wersji językowych. Pokazuje wyniki wyszukiwania, więc mówi o tym sama strona sklepu: nie ma tu
+ustawienia, a wyłączenie modułu niczego w tym nie zmienia.
+
+Ustawienie ma wartość dla wszystkich kanałów sprzedaży i wartości dla poszczególnych kanałów, a
+zmiana działa w sklepie w ciągu minuty lub dwóch. **Wyłączenie modułu `seo` je wycofuje**: listy z co
+najmniej dwoma filtrami znów mają link kanoniczny i wersje językowe. Tak samo zachowuje się świeżo
+uruchomiony sklep, dopóki pierwszy raz nie odczyta polityki.
+
+**Dla własnego sklepu** regułą jest opcjonalne pole `listings` w odpowiedzi
+`GET /api/v1/storefront/seo/robots-policy`:
+
+```json
+{ "data": { "index": true, "follow": true, "listings": { "noindexFromFilterCount": 2 } } }
+```
+
+`null` oznacza „nigdy”, a odpowiedź bez tego pola pochodzi ze starszego backendu i oznacza brak reguły.
+Gdy backend nie potrafi odczytać zapisanej wartości, odpowiada `null` i zapisuje to w logu. Funkcja
+`listingIsNoindex` z `@endora-commerce/contracts` rozstrzyga na podstawie polityki o jednym stanie
+listy, a `@endora-commerce/contracts/seo-listing-robots.vectors` zawiera przypadki do testów.
+Middleware referencyjnego sklepu przekazuje tę liczbę stronie w nagłówku żądania, który zapisuje albo
+usuwa przy każdym żądaniu, więc odwiedzający nie może go ustawić.
 
 ## Własne instrukcje `robots.txt`
 

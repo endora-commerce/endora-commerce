@@ -117,6 +117,28 @@ describe('a document', () => {
     expect(forwarded(response).get('x-pathname')).toBe('/cart');
   });
 
+  /** Spec 218, `contracts/seo-listing-robots.md` §4: written or deleted on every request, as the directive is. */
+  it('hands the filtered-listings threshold to the render, never a client\u2019s own', async () => {
+    const client = { 'x-robots-filtered-listings': '1' };
+    state.policy = { kind: 'value', value: { index: true, follow: true, listings: { noindexFromFilterCount: 2 } } };
+    for (const path of ['/c/pumps', '/icons/icon-192.png']) {
+      const answer = await middleware(request(path, client));
+      expect(forwarded(answer).get('x-robots-filtered-listings'), path).toBe('2');
+      expect(answer.headers.has('X-Robots-Tag'), path).toBe(false);
+    }
+    for (const policy of [
+      { kind: 'none' },
+      { kind: 'unknown' },
+      { kind: 'value', value: { index: true, follow: true } },
+      { kind: 'value', value: { index: true, follow: true, listings: { noindexFromFilterCount: null } } },
+    ] as const) {
+      state.policy = policy;
+      for (const path of ['/c/pumps', '/icons/icon-192.png']) {
+        expect(forwarded(await middleware(request(path, client))).has('x-robots-filtered-listings'), path).toBe(false);
+      }
+    }
+  });
+
   it('is asked about for the channel the request names', async () => {
     await middleware(request('/', { 'x-sales-channel': 'pl_retail' }));
     await middleware(request('/'));

@@ -4,6 +4,7 @@ import { permanentRedirect, redirect } from 'next/navigation';
 import { CategoryContent } from '../../../../components/CategoryContent';
 import { CategoryListing } from '../../../../components/CategoryListing';
 import { LandingPageLinks } from '../../../../components/LandingPageLinks';
+import { listingNoindex } from '../../../../lib/seo/listing-metadata';
 import { withSeoMetaOverrides } from '../../../../lib/seo/seo-meta-overrides';
 import { getSeoMetaOverrides } from '../../../../lib/api/seo-meta';
 import {
@@ -72,6 +73,10 @@ interface PageProps {
  * of its own: the channel's default robots is the middleware's, as on page 1 (FR-024). Whether page N
  * exists is never decided here — the page component reads it for the visitor (FR-003); a `page` that
  * is malformed is not found whatever the listing holds, so its head is `missing`.
+ *
+ * `specs/218-filter-landing-pages/` (`contracts/seo-listing-robots.md`) — with as many filters as the
+ * channel's *Do not index filtered listings* names (two, unless an operator chose *Never*), a state is
+ * `noindex, follow` and carries no canonical and no alternates.
  */
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -82,7 +87,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     robots: { index: false, follow: false },
   };
   // A caller that passes no query (a test, a tool) asks for page 1.
-  const pageRequest = readListingPageRequest((await searchParams) ?? {}, { textQuery: false });
+  const search = (await searchParams) ?? {};
+  const pageRequest = readListingPageRequest(search, { textQuery: false });
   if (pageRequest.param.kind === 'not-found') return missing;
   const { page } = pageRequest;
   let resolution: CategoryKeyResolution;
@@ -106,6 +112,9 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     page,
     t,
   );
+  if (await listingNoindex('category', search)) {
+    return { title: head.title, description: head.description, openGraph: head.openGraph, robots: { index: false, follow: true } };
+  }
   return {
     title: head.title,
     description: head.description,
