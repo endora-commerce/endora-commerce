@@ -79,6 +79,7 @@
   "verification.source": "Verified by the previous shop",
   "verification.none": "Not verified",
   "verification.notConfirmed": "Not confirmed",
+  "verification.noLongerConfirmed": "No longer confirmed",
   "verification.lastChecked": "Last checked {date}",
   "verification.openOrder": "Open the order",
   "rating.label": "Rated {rating} out of 5",

@@ -79,6 +79,7 @@
   "verification.source": "Zakup zweryfikowany przez poprzedni sklep",
   "verification.none": "Bez weryfikacji",
   "verification.notConfirmed": "Niepotwierdzony",
+  "verification.noLongerConfirmed": "Już niepotwierdzony",
   "verification.lastChecked": "Ostatnio sprawdzono {date}",
   "verification.openOrder": "Otwórz zamówienie",
   "rating.label": "Ocena {rating} na 5",

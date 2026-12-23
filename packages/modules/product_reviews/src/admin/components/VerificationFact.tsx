@@ -12,8 +12,8 @@ import { verificationLabels } from '../lib/labels.js';
  * - confirmed by an order: *Verified purchase*, a link to that order **only when the API answers its
  *   id** (it does not for an order outside the operator's reach), and the last check;
  * - confirmed by the shop an imported review came from: *Verified by the previous shop*;
- * - not confirmed: an imported review is *Not verified*; a storefront review is *Not confirmed* and the
- *   date of the last check — nothing else, no reason and no order, also when it lost the mark.
+ * - not confirmed: an imported review is *Not verified*; a storefront review is *Not confirmed*, or *No
+ *   longer confirmed* when it lost the mark, and the date of the last check — no reason and no order.
  *
  * `compact` is the list's cell: the label alone.
  */
@@ -21,14 +21,14 @@ export function VerificationFact({
   review,
   compact = false,
 }: {
-  readonly review: Pick<ProductReviewAdminRow, 'verification' | 'verifiedOrderId' | 'verifiedCheckedAt' | 'source'>;
+  readonly review: Pick<ProductReviewAdminRow, 'verification' | 'verifiedOrderId' | 'verifiedCheckedAt' | 'verificationLost' | 'source'>;
   readonly compact?: boolean;
 }): ReactNode {
   const t = useTranslation('product_reviews');
   const { language } = useTranslationContext();
   const label =
     review.verification === 'none' && review.source === 'storefront'
-      ? t('verification.notConfirmed')
+      ? t(review.verificationLost ? 'verification.noLongerConfirmed' : 'verification.notConfirmed')
       : verificationLabels.label(t, review.verification);
   if (compact) return <span>{label}</span>;
   const checked =

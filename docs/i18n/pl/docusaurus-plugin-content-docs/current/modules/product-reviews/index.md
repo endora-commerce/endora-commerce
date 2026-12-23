@@ -193,8 +193,10 @@ Zakup jest pokazany jako:
 - **Zakup zweryfikowany przez poprzedni sklep** — przy zaimportowanej opinii, którą poprzedni sklep
   zweryfikował;
 - **Niepotwierdzony**, z datą ostatniego sprawdzenia — przy opinii napisanej w sklepie bez
-  kwalifikującego się zamówienia, także gdy miała oznaczenie i je straciła. Powód utraty ani
-  zamówienie nie są pokazywane;
+  kwalifikującego się zamówienia;
+- **Już niepotwierdzony**, z datą ostatniego sprawdzenia — gdy opinia miała oznaczenie i je straciła.
+  Powód ani zamówienie nie są pokazywane. Jeśli autor później zmieni opinię, jest ona sprawdzana jak
+  nowy tekst, więc pokazuje **Zweryfikowany zakup** albo **Niepotwierdzony**;
 - **Bez weryfikacji** — przy zaimportowanej opinii.
 
 **Decyzja o wielu opiniach naraz.** Zaznacz opinie na stronie i wybierz **Zatwierdź zaznaczone** albo

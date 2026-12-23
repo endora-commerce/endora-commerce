@@ -82,6 +82,7 @@ export function row(overrides: Partial<ProductReviewAdminRow> = {}): ProductRevi
     verificationBasis: 'order',
     verifiedOrderId: ORDER_ID,
     verifiedCheckedAt: '2026-12-21T08:00:00.000Z',
+    verificationLost: false,
     redactedAt: null,
     redactionReason: null,
     externalSource: null,

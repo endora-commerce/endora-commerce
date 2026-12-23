@@ -367,6 +367,8 @@ export const productReviewAdminRowSchema = productReviewPublicSchema
     /** The order that verified the purchase, for an operator who may open it. */
     verifiedOrderId: z.string().uuid().nullable(),
     verifiedCheckedAt: isoDateTimeSchema.nullable(),
+    /** The purchase behind the current text was confirmed once and is not any more. Never with a reason or an order. */
+    verificationLost: z.boolean(),
     redactedAt: isoDateTimeSchema.nullable(),
     redactionReason: productReviewRedactionReasonSchema.nullable(),
     externalSource: z.string().nullable(),

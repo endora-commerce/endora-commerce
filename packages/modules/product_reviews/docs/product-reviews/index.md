@@ -190,8 +190,10 @@ The purchase is shown as:
 - **Verified purchase**, with a link to the order when the administrator can open it;
 - **Verified by the previous shop**, for an imported review the former shop had verified;
 - **Not confirmed**, with the date of the last check, for a review written in the shop without a
-  qualifying order — also when it had the marker and lost it. The reason it was lost and the order
-  are not shown;
+  qualifying order;
+- **No longer confirmed**, with the date of the last check, when the review had the marker and lost
+  it. The reason and the order are not shown. If the author edits the review afterwards, it is checked
+  as a new text, so it then shows **Verified purchase** or **Not confirmed**;
 - **Not verified**, for an imported review.
 
 **Deciding many reviews at once.** Select reviews on the page and choose **Approve selected** or

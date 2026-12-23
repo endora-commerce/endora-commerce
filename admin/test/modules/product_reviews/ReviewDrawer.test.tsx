@@ -95,6 +95,17 @@ describe('ReviewDrawer — what it shows', () => {
     expect(within(view).queryByText(/refund|cancel|return|revoked/i)).toBeNull();
   });
 
+  it('says that a purchase confirmed before is not confirmed any more — still no reason, no order', async () => {
+    current = detail({ verification: 'none', verificationBasis: null, verifiedOrderId: null, verificationLost: true });
+    mount();
+    const view = await drawer();
+    expect(await within(view).findByText('No longer confirmed')).toBeTruthy();
+    expect(within(view).queryByText(en('verification.notConfirmed'))).toBeNull();
+    expect(within(view).getByText(/^Last checked /)).toBeTruthy();
+    expect(within(view).queryByRole('link', { name: en('verification.openOrder') })).toBeNull();
+    expect(within(view).queryByText(/refund|cancel|return|revoked/i)).toBeNull();
+  });
+
   it('shows an imported review as verified by the previous shop, and its source', async () => {
     current = detail({ source: 'import', verification: 'source', verificationBasis: 'source', verifiedOrderId: null, externalSource: 'Old shop' });
     mount();

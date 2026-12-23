@@ -388,6 +388,8 @@ export class AdminReviewService {
         verificationBasis: confirmed ? review.verificationBasis! : null,
         verifiedOrderId: confirmed && review.verifiedOrderId && reachedOrders.has(review.verifiedOrderId) ? review.verifiedOrderId : null,
         verifiedCheckedAt: iso(review.verifiedCheckedAt),
+        // A dropped mark keeps its order's id; a review that never had one, or was edited since, holds none.
+        verificationLost: !confirmed && review.verifiedOrderId != null,
         redactedAt: iso(review.redactedAt),
         redactionReason: review.redactionReason ?? null,
         externalSource: review.externalSource ?? null,
