@@ -7,7 +7,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 /**
  * `specs/217-sitemap-index/` T043 — every blog write that changes what the storefront blog shows
  * publishes `blog.content_changed.v1` once it committed, naming the channels the post or category
- * was assigned to before or after it (every channel for a URL key or a platform-wide setting), and
+ * was assigned to before or after it (every channel for a platform-wide setting), and
  * a refused write publishes nothing. Drives the real admin routes and reads the payloads off the bus.
  */
 describe('blog writes report their channels on blog.content_changed.v1 (217)', () => {
@@ -161,7 +161,7 @@ describe('blog writes report their channels on blog.content_changed.v1 (217)', (
     expect((await write('DELETE', `/api/v1/admin/blog/categories/${id}`, { version: await version('categories', id) })).reported).toEqual([sorted(A.id, B.id)]);
   });
 
-  it('a URL key reports every channel', async () => {
+  it('a URL key, and a former key forgotten, report the channels of the post', async () => {
     const made = await write('POST', '/api/v1/admin/blog/posts', {
       name: { 'pl-PL': 'Klucz', 'en-US': 'Key' },
       slug: `${run}-key`,
@@ -174,7 +174,16 @@ describe('blog writes report their channels on blog.content_changed.v1 (217)', (
       keys: [{ languageCode: 'en-US', key: `${run}-key-en` }],
       version: await version('posts', made.data.id),
     });
-    expect(put.reported).toEqual([null]);
+    expect(put.reported).toEqual([[A.id]]);
+    await write('PUT', `/api/v1/admin/blog/posts/${made.data.id}/url-keys`, {
+      keys: [{ languageCode: 'en-US', key: `${run}-key-en-2` }],
+      version: await version('posts', made.data.id),
+    });
+    const former = (await h.em().getConnection().execute<Array<{ id: string }>>(
+      'select id::text as id from blog_url_redirects where entity_id = ? order by created_at limit 1',
+      [made.data.id],
+    ))[0]!;
+    expect((await write('DELETE', `/api/v1/admin/blog/posts/${made.data.id}/url-redirects/${former.id}`)).reported).toEqual([[A.id]]);
   });
 
   it('a blog setting reports the channels it was written for, or every channel', async () => {

@@ -234,10 +234,9 @@ export function registerModule(ctx: ModuleContext): void {
             channelById: (id) => lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(id),
             prefixFor: async (salesChannelId, languageCode) =>
               prefixFor(await blogSettingsResolver.getResolved(salesChannelId), languageCode),
-            invalidate: async () => {
+            invalidate: async (channelIds) => {
               await blogCacheService?.invalidateAll();
-              // A key is the entity's address on each of its channels.
-              await contentChanged(null);
+              await contentChanged(channelIds);
             },
           }),
       )

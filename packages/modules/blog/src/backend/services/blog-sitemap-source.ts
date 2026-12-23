@@ -58,6 +58,10 @@ interface EntityRow {
 
 type Raw = { key: string; kind: 'index' } | { key: string; kind: BlogUrlKeyEntityKind; row: EntityRow };
 
+/**
+ * The range bounds are text, which the primary key index cannot serve, so each page sorts every
+ * matching row: a sort of a blog's posts, not of a catalogue's products.
+ */
 const KIND = {
   category: {
     prefix: 'c:',
