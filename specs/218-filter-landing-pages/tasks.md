@@ -294,7 +294,7 @@ lists them.
 
 ## Phase 6: Documentation, core (PR-8)
 
-- [ ] T051 [P] `FLP/docs/filter-landing-pages.md` (English): what a landing page is, address rules
+- [x] T051 [P] `FLP/docs/filter-landing-pages.md` (English): what a landing page is, address rules
   `[OQ-1]`, filters and the no-price rule `[OQ-4]`, redirect of the query form and the bare canonical
   `[OQ-5]`, landing pages are always indexable and other filtered states follow the SEO module's setting
   (named, not linked) `[OQ-2]`, pagination and follow-up #2698 `[OQ-3]`, content `[OQ-6]`, sitemap
@@ -303,8 +303,11 @@ lists them.
   cached a 308 from the category route keeps following it after a landing page is switched off **and
   after the module itself is switched off**, and that a temporary URL redirects rule is the remedy, the custom-storefront
   contract; no link to a sibling module page or the site tree
-  (`specs/conventions/module-documentation.md`).
-- [ ] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
+  (`specs/conventions/module-documentation.md`). *Done for what is built. The pull request that ships a
+  part writes its section, English and Polish: PR-5 the sitemap, PR-6 automatic redirects, PR-7 the file
+  and the Magento mapping, PR-9 the other filtered states. The cached-308 remedy is left out: the storefront
+  sends the redirect with `no-store` (`contracts/storefront-api.md` §5), so no browser keeps it.*
+- [x] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
   `check:docs-translations`.
 - [x] T053 Upgrade note in the open release's `docs/docs/upgrading-an-instance/<version>.md` + Polish:
   **Operators** (new module, on by default, no storefront change until a landing page is defined
@@ -312,7 +315,7 @@ lists them.
   canonical, cache tags; an unchanged custom storefront serves no landing pages and keeps today's
   behaviour); **Module authors** (`reachableStorefrontPaths`, the event, the zone). The filtered-listing
   robots section is PR-9's (T111), in the same file. *Done with PR-3b.*
-- [ ] T054 `check:module-docs`, `build:docs`; changesets completed; PR-8 verification.
+- [x] T054 `check:module-docs`, `build:docs`; changesets completed; PR-8 verification.
 
 ## Phase 7: Sitemap source (PR-5) — US4
 
