@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
   type AssetReadPort,
+  type AssetReferenceRegistryPort,
   type CatalogAttributeReadPort,
   type CatalogCategoryReadPort,
   type CatalogProductFilterPort,
@@ -29,6 +30,7 @@ import {
   type LandingIndexPublisher,
   type LandingIndexSubscriber,
 } from './services/landing-page-index.js';
+import { registerLandingPageAssetReferences } from './services/landing-page-asset-references.js';
 import { anyLandingPage, createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
 import { createCategoryChangeHandler, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS } from './subscribers.js';
@@ -48,6 +50,8 @@ export interface FilterLandingPagesCradle {
   readonly commandBus: CommandBus;
   readonly eventBus: EventBus;
   readonly requireAdmin: RequireAdminFactory;
+  /** Owned by `assets_library`: refuses deleting a file a record still embeds. */
+  readonly assetReferenceRegistry: AssetReferenceRegistryPort;
   readonly redis: LandingIndexPublisher;
   /** The shared subscriber connection of the composition. */
   readonly redisSubscriber: LandingIndexSubscriber;
@@ -171,6 +175,16 @@ export function registerModule(ctx: ModuleContext): void {
       }),
     );
   }
+
+  /**
+   * The files the Page Builder documents embed, for `assets_library`'s reference registry. A
+   * **contribution** hook with no presence probe: switched off, the module still owns its pages, so
+   * deleting a file they embed must still be refused.
+   */
+  ctx.onBoot(() => {
+    const { assetReferenceRegistry, emFactory } = ctx.cradle<FilterLandingPagesCradle>();
+    registerLandingPageAssetReferences(assetReferenceRegistry, emFactory);
+  });
 
   /** Other processes' drops arrive on the changed channel. */
   ctx.onBoot(async () => {

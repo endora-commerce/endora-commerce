@@ -24,6 +24,7 @@ export const assetReferenceKindLabels = defineEnumLabels<AssetReferenceKind>({
   task_attachment: 'detail.referenceKind.task_attachment',
   admin_user_avatar: 'detail.referenceKind.admin_user_avatar',
   product_content: 'detail.referenceKind.product_content',
+  filter_landing_page_content: 'detail.referenceKind.filter_landing_page_content',
 });
 
 /**
