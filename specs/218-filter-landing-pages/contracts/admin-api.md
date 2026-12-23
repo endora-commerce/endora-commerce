@@ -79,7 +79,10 @@ and in `validate` when it is sent one:
 - a block's `customCss` the render would drop, or that leaves its block, is refused with
   `422 PAGE_BUILDER_BLOCK_CSS_INVALID` (spec 195 FR-005);
 - a library file the save newly embeds and the caller may not see — hidden or missing — is refused with
-  `404 ASSET_NOT_FOUND`; a file the page already stores is kept (spec 166 FR-006, issue #544).
+  `404 ASSET_NOT_FOUND`; a file the page already stores is kept (spec 166 FR-006, issue #544);
+- the files a stored document embeds are references (`assetReferenceRegistry`, kind
+  `filter_landing_page_content`), so `assets_library` refuses to delete them. The descriptor answers
+  while the module is off: its pages still exist.
 
 The category picker uses the existing catalogue tree endpoint (hence the advisory `requires:
 ['catalog:read']`).
