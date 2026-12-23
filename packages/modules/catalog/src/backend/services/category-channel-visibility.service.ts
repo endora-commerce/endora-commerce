@@ -10,7 +10,8 @@ const MAX_ANCESTOR_DEPTH = 64;
 /**
  * Issue #2680 — how a category stands on every sales channel, for the admin's category editor
  * (`categoryChannelVisibilitySchema`): whether it is assigned, whether the channel has any category
- * assignment, and the ancestors of an assigned category that the channel lacks, root first.
+ * assignment, how many categories are assigned to the channel, and the ancestors of an assigned
+ * category that the channel lacks, root first.
  *
  * It reads the same membership the storefront rule reads (`categoriesShownInChannel`): a channel
  * with at least one category assignment shows a category only when the category and every
@@ -41,14 +42,22 @@ export class CategoryChannelVisibilityService {
     const entries: CategoryChannelVisibility['channels'] = [];
     for (const channel of channels) {
       const assigned = assignedTo.has(channel.id);
-      const channelHasCategoryAssignments =
-        assigned || (await this.membership.listEntityIdsForChannel(channel.id, 'category', 0, 1)).total > 0;
+      // One page of one row: only the total is read.
+      const assignedCategoryCount = (await this.membership.listEntityIdsForChannel(channel.id, 'category', 0, 1)).total;
+      const channelHasCategoryAssignments = assigned || assignedCategoryCount > 0;
       let unassignedAncestors: CategoryChannelVisibility['channels'][number]['unassignedAncestors'] = [];
       if (assigned && ancestorIds.length > 0) {
         const present = new Set(await this.membership.filterEntityIdsInChannel(channel.id, 'category', ancestorIds));
         unassignedAncestors = ancestors.filter((ancestor) => !present.has(ancestor.id));
       }
-      entries.push({ channelId: channel.id, code: channel.code, assigned, channelHasCategoryAssignments, unassignedAncestors });
+      entries.push({
+        channelId: channel.id,
+        code: channel.code,
+        assigned,
+        channelHasCategoryAssignments,
+        assignedCategoryCount,
+        unassignedAncestors,
+      });
     }
     return { categoryId: category.id, channels: entries };
   }

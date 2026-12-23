@@ -523,6 +523,14 @@ function CategoriesTreeScreen({
     });
   };
 
+  /**
+   * Ruling Q1 — the URL-key tie warning's link, and a zone's (issue #2680): opens another
+   * category in the panel through the unsaved-changes guard, as a row's name.
+   */
+  const openFromZone = (id: string): void => {
+    if (categoryById.has(id)) requestEdit(id);
+  };
+
   /** "New root category" or a row's "+": the create form in the panel. */
   const startCreate = (parentId: string): void => {
     if (editing === null && createUnderId === parentId) {
@@ -836,11 +844,7 @@ function CategoriesTreeScreen({
                     canWrite={canWrite}
                     urlKeyErrors={urlKeyErrors}
                     urlKeysRevision={urlKeysRevision}
-                    onOpenCategory={(id): void => {
-                      // Ruling Q1 — the tie warning's link, and a zone's (issue #2680); through the
-                      // unsaved-changes guard, as a row's name.
-                      if (categoryById.has(id)) requestEdit(id);
-                    }}
+                    onOpenCategory={openFromZone}
                     saveSession={session.handle}
                     changeCount={totalUnsaved}
                     saving={saving || session.saving}
@@ -862,6 +866,13 @@ function CategoriesTreeScreen({
                   <CategoryMainImage
                     mainImageAssetId={editingRecord.mainImageAssetId ?? null}
                     onChange={(assetId): void => void handleMainImage(editingRecord.id, assetId)}
+                  />
+                  {/* Issue #2680, part 3b — the contributed sections that write at once, after
+                      the main image and outside what Save covers: `sales_channels`' channel
+                      membership. They join no save session, so the zone carries none. */}
+                  <AdminZone
+                    name="category.editor.immediate"
+                    props={{ categoryId: editingRecord.id, openCategory: openFromZone }}
                   />
                 </>
               ) : createUnderId !== null ? (
@@ -1063,7 +1074,7 @@ function EditForm({
   urlKeysRevision: number;
   /**
    * Feature 214 (ruling Q1) — opens another category in the panel: the URL-key tie warning's link,
-   * and `category.editor.after`'s `openCategory` (issue #2680).
+   * and the zones' `openCategory` (issue #2680).
    */
   onOpenCategory: (categoryId: string) => void;
   /** The editor's save session, handed to `category.editor.after` (FR-050). */

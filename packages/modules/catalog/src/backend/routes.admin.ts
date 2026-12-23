@@ -1367,7 +1367,8 @@ export async function registerCatalogAdminRoutes(
     // Channel and Channel × language keys, the effective key at every sales channel × language
     // with its source and storefront path, and what the upgrade renamed.
     // Issue #2680 — per channel: whether the category is assigned, whether the channel has any
-    // category assignment, and the ancestors of an assigned category that the channel lacks.
+    // category assignment, how many categories are assigned to it, and the ancestors of an
+    // assigned category that the channel lacks.
     const visibilityService = deps.categoryChannelVisibilityService;
     if (visibilityService) {
       app.get<{ Params: { id: string } }>(

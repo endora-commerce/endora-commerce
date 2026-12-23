@@ -11,6 +11,9 @@ import { uuidSchema } from './common.js';
  * - `channelHasCategoryAssignments` — the channel has any category assignment. Assigning a
  *   category to a channel where this is `false` restricts that channel to it, and every other
  *   category disappears from that channel's storefront;
+ * - `assignedCategoryCount` — how many categories are assigned to the channel. Removing the
+ *   category from a channel where it is assigned and this is `1` leaves the channel with no
+ *   category assignment, so the channel shows every category again;
  * - `unassignedAncestors` — for an assigned category, the ancestors not assigned to the channel,
  *   root first: while any is listed the category is not shown there. Empty otherwise.
  *
@@ -29,6 +32,7 @@ export const categoryChannelVisibilityEntrySchema = z.object({
   code: z.string(),
   assigned: z.boolean(),
   channelHasCategoryAssignments: z.boolean(),
+  assignedCategoryCount: z.number().int().nonnegative(),
   unassignedAncestors: z.array(categoryChannelVisibilityAncestorSchema),
 });
 export type CategoryChannelVisibilityEntry = z.infer<typeof categoryChannelVisibilityEntrySchema>;

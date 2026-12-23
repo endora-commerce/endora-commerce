@@ -34,9 +34,10 @@
  * `organization.detail.after`; feature 154 withdrew it when `organizations`
  * took the assignment into a panel of its own.
  *
- * **Issue #2680 added the category editor's**, over the same component, to
- * `category.editor.after`: a category's channels decide which storefronts show
- * it, and the panel says how.
+ * **Issue #2680 added the category editor's**, over the same component: a
+ * category's channels decide which storefronts show it, and the panel says how.
+ * Part 3b moved it from `category.editor.after` to `category.editor.immediate`,
+ * after the editor's Save row, because its writes apply at once.
  *
  * **This entry exports data and nothing else** (R2); every component is a
  * dynamic-import factory (R6).
@@ -151,12 +152,14 @@ export const contributions: AdminContributions = {
       },
     ),
     zoneComponent(
-      'category.editor.after',
+      'category.editor.immediate',
       () => import('./zones/CategoryChannelMembership.js'),
       {
-        // After `price_lists`' display-mode row (100): the editor's own
-        // fields, then how the category is priced, then where it is shown.
-        weight: 200,
+        // After the category editor's Save row, among the sections that write
+        // at once (issue #2680, part 3b). The only contribution to this place
+        // today; declared so a second contributor arrives beside it rather than
+        // ahead of it by accident.
+        weight: 100,
         requiredPermission: READ_PERMISSION,
       },
     ),
