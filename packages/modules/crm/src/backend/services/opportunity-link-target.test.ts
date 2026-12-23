@@ -15,11 +15,12 @@ describe('createOpportunityLinkTargets', () => {
     seller: ['crm:read'],
   };
 
-  function resolver() {
+  function resolver(hiddenFrom: readonly string[] = []) {
     const listPermissions = vi.fn(async (adminUserId: string) => held[adminUserId] ?? []);
     const target = createOpportunityLinkTargets({
       activeQuotes: async (ids) => new Map([...quotes].filter(([id]) => ids.includes(id))),
       permissions: { listPermissions },
+      quoteVisibleTo: async (adminUserId) => !hiddenFrom.includes(adminUserId),
     });
     return { target, listPermissions };
   }
@@ -36,5 +37,11 @@ describe('createOpportunityLinkTargets', () => {
     expect(await target('opp-quote', 'owner')).toEqual({ quoteRequestId: 'quote-1', mayOpen: true });
     expect(await target('opp-quote', 'seller')).toEqual({ quoteRequestId: 'quote-1', mayOpen: false });
     expect(listPermissions.mock.calls).toEqual([['handler'], ['owner'], ['seller']]);
+  });
+
+  it('does not name a quote hidden from the recipient', async () => {
+    const { target } = resolver(['handler']);
+    expect(await target('opp-quote', 'handler')).toBeNull();
+    expect(await target('opp-quote', 'owner')).toEqual({ quoteRequestId: 'quote-1', mayOpen: true });
   });
 });

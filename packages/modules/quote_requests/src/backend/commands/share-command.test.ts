@@ -62,6 +62,7 @@ function rig(
   };
   const sharedEvent = { id: 'evt', eventType: 'shared', payload: {}, createdAt: NOW };
   const deps = {
+    quoteVisibility: { sees: async () => true },
     salesRepScope: { canSeeOrganization: vi.fn(async () => options.canSee ?? true) },
     isPlatformAdmin: () => false,
     eventService: { append: vi.fn(async () => sharedEvent) },

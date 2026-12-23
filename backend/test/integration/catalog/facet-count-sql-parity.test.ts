@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { attributeScopeSet, type AttributeValueType, type ScopeLevel } from '@endora-commerce/contracts';
+import { ANONYMOUS_PRODUCT_AUDIENCE, attributeScopeSet, type AttributeValueType, type ScopeLevel } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
@@ -17,6 +17,7 @@ import {
 } from '../../helpers/product-scope-fixture.js';
 import { tapStatements } from '../../helpers/statement-tap.js';
 import { countFacets } from '../../../../packages/modules/catalog/src/backend/services/facet-count-reference.testing.js';
+import type { CatalogQueryContext, CatalogQueryService } from '../../../../packages/modules/catalog/src/backend/services/catalog-query.service.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import {
   effectiveAttributeValues,
@@ -50,6 +51,8 @@ const VALUE_TYPES: Record<Kind, AttributeValueType> = {
   num: 'number',
   price: 'price',
 };
+/** Values only another channel holds. */
+const FOREIGN: Record<Kind, string> = { text: '"FOREIGN"', tags: '["FOREIGN"]', flag: '"FOREIGN"', num: '-666666', price: '666666' };
 /** What the list attribute's definition offers; `zz` is on no product. */
 const TAG_OPTIONS = ['a', 'b', '1', 'zz'];
 const VISIBLE = 72;
@@ -80,6 +83,7 @@ describe('filter counts in SQL against the in-memory rule and the listing [integ
   const ids: string[] = [];
   const hidden: Record<string, string> = {};
   let channelId = '';
+  let otherChannelId = '';
   let languagesBefore: unknown;
   const attributes = KINDS.map((kind) => ({
     key: keyOf(kind),
@@ -100,6 +104,7 @@ describe('filter counts in SQL against the in-memory rule and the listing [integ
       [channelId],
     );
     await setLanguages(['pl-PL', 'en-US']);
+    [{ id: otherChannelId }] = await em.execute<[{ id: string }]>(`select id from sales_channels where id <> ? order by code limit 1`, [channelId]);
     for (const kind of KINDS) {
       // The flag stays Global only: one attribute of the statement reads no override.
       const scopable = kind !== 'flag';
@@ -145,11 +150,11 @@ describe('filter counts in SQL against the in-memory rule and the listing [integ
       await em.execute(`update products set attribute_values = ?::jsonb where id = ?`, [`{${entries.join(',')}}`, product.id]);
       return product.id;
     };
-    const override = (id: string, kind: Kind, language: string | null, value: string) =>
+    const override = (id: string, kind: Kind, language: string | null, value: string, channel = channelId) =>
       em.execute(
         `insert into product_value_overrides (id, product_id, attribute_key, channel_id, language_code, value, created_at, updated_at)
          values (gen_random_uuid(), ?, ?, ?, ?, ?::jsonb, now(), now())`,
-        [id, keyOf(kind), channelId, language, `{"v":${value}}`],
+        [id, keyOf(kind), channel, language, `{"v":${value}}`],
       );
 
     for (let i = 0; i < VISIBLE; i++) {
@@ -158,6 +163,10 @@ describe('filter counts in SQL against the in-memory rule and the listing [integ
         // An override of the flag is written too: a Global-only attribute must not read it.
         if (random() < 0.25) await override(id, kind, null, pick<string | null>(POOLS[kind]) ?? 'null');
         if (random() < 0.25) await override(id, kind, 'pl-PL', pick<string | null>(POOLS[kind]) ?? 'null');
+        if (random() < 0.15) await override(id, kind, 'en-US', pick<string | null>(POOLS[kind]) ?? 'null');
+        // Another channel's value, which nothing here may show.
+        if (random() < 0.25) await override(id, kind, null, FOREIGN[kind], otherChannelId);
+        if (random() < 0.25) await override(id, kind, 'pl-PL', FOREIGN[kind], otherChannelId);
       }
       if (i % 3 === 0) {
         await em.execute(`insert into product_categories (product_id, category_id) values (?, ?)`, [id, category.id]);
@@ -242,17 +251,19 @@ describe('filter counts in SQL against the in-memory rule and the listing [integ
   };
   const facets = async (ask: Ask): Promise<Record<string, unknown>> => {
     const { data } = await get<{ data: Definition[] }>('filters', ask);
-    return Object.fromEntries(
+    return byKind(data);
+  };
+  const byKind = (data: Definition[]): Record<string, unknown> =>
+    Object.fromEntries(
       KINDS.flatMap((kind) => {
         const def = data.find((d) => d.attributeKey === keyOf(kind));
         if (def === undefined) return [];
         return [[kind, def.options ? { options: def.options.map(({ value, count }) => ({ value, count })) } : { range: def.range }]];
       }),
     );
-  };
-  /** The reference over what the listing shows with nothing selected. */
-  const expected = async (ask: Ask): Promise<Record<string, unknown>> => {
-    const shown = await listed({ ...ask, selected: {} });
+  /** The reference over what the listing shows with nothing selected, or over those of them `named`. */
+  const expected = async (ask: Ask, named?: readonly string[]): Promise<Record<string, unknown>> => {
+    const shown = (await listed({ ...ask, selected: {} })).filter((id) => named === undefined || named.includes(id));
     const em = h.em();
     const rows = await em.execute<Array<{ id: string; bag: string }>>(
       `select id, attribute_values::text as bag from products where id in (${shown.map(() => '?').join(',')})`,
@@ -323,6 +334,23 @@ describe('filter counts in SQL against the in-memory rule and the listing [integ
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(['k', 'n', 'v']);
   });
 
+  it('counts as the rule does over the products a search index named', async () => {
+    const service = (h.container.cradle as unknown as { catalogQueryPort: CatalogQueryService }).catalogQueryPort;
+    const context: CatalogQueryContext = {
+      resolvedChannel: { id: channelId, code: 'pl_retail', defaultCurrency: 'PLN', defaultLanguage: 'pl-PL', languages: ['pl-PL', 'en-US'] },
+      audience: ANONYMOUS_PRODUCT_AUDIENCE,
+      preferredLanguage: 'pl-PL',
+    };
+    const shown = await listed({ language: 'pl-PL' });
+    // Every second product, and two a visitor may not see: the index is not the judge of that.
+    const named = [...shown.filter((_, i) => i % 2 === 0), hidden['inactive']!, hidden['organization']!];
+    for (const [, selected] of SELECTIONS) {
+      const attributeFilters = Object.fromEntries(Object.entries(selected).map(([k, v]) => [keyOf(k as Kind), v]));
+      const counted = await service.getFilterDefinitions(context, { ids: named, attributeFilters });
+      expect(byKind(counted as Definition[])).toEqual(await expected({ language: 'pl-PL', selected }, named));
+    }
+  });
+
   it('counts as the rule does for a signed-in buyer, who sees more', async () => {
     const ask: Ask = { language: 'pl-PL', cookies: SIGNED_IN };
     const shown = await listed(ask);
@@ -339,6 +367,7 @@ describe('filter counts in SQL against the in-memory rule and the listing [integ
       const answer = JSON.stringify(await facets({ language }));
       expect(answer).not.toContain('HIDDEN');
       expect(answer).not.toMatch(/777777|888888/);
+      expect(answer).not.toMatch(/FOREIGN|666666/);
     }
   });
 

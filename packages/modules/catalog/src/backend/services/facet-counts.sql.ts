@@ -82,6 +82,10 @@ function maybeNumber(v: string): string {
  * `select v0, v1, …`: the effective value of every attribute (`effective-value.sql.ts`' chain) of
  * each product of `from products p <joins> where <where>`.
  *
+ * **Change both.** This is a second statement of the chain in `effectiveAttributeSql`
+ * (`effective-value.sql.ts`), which the listing filters by; that file says why, and
+ * `backend/test/integration/catalog/facet-count-sql-parity.test.ts` holds the two to one answer.
+ *
  * Three levels, because PostgreSQL keeps whatever sits above a correlated subquery on one process:
  * the Global values are taken out of the attribute bag in the innermost one, which may run in
  * parallel; the override rows are read in the next, once per product rather than twice per

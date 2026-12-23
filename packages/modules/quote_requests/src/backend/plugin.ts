@@ -48,6 +48,7 @@ import {
   type AdminContextResolver,
 } from './routes.admin.js';
 import { registerQuoteRequestsSalesRepRoutes } from './routes.sales-reps.js';
+import type { QuoteVisibility } from './services/quote-visibility.js';
 import type { QuoteLineVisibility } from './services/admin-product-visibility.js';
 import type { LineCatalog } from './services/line-catalog.js';
 import type { AccessorySuggestions } from './services/accessory-suggestions.js';
@@ -224,6 +225,8 @@ export interface QuoteRequestsModuleOptions {
    * `organizations`', so it is resolved, not rebuilt.
    */
   salesRepAssignment: SalesRepAssignmentPort;
+  /** `specs/222-quote-request-visibility/` — the one rule over the setting `quote_requests.visibility`. */
+  quoteVisibility: QuoteVisibility;
   /**
    * Feature 153 — the quote PDF's service (choices, remembered template,
    * download, e-mail), resolved when the routes are mounted. Absent: the four
@@ -350,6 +353,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       salesRepAssignment: options.salesRepAssignment,
       adminUsers: options.adminUsers,
       permissions: options.permissions,
+      quoteVisibility: options.quoteVisibility,
     }),
   );
   // `specs/147-saved-views/` (US3) — the Quote Request list's saved views.
@@ -384,6 +388,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     notificationService,
     ...(options.notificationKick ? { notificationKick: options.notificationKick } : {}),
     salesRepAssignment,
+    quoteVisibility: options.quoteVisibility,
     catalogProducts: options.catalogProducts,
     channelMembership: options.channelMembership,
     catalogAvailability: options.catalogAvailability,
@@ -436,6 +441,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     notificationService,
     ...(options.notificationKick ? { notificationKick: options.notificationKick } : {}),
     salesRepAssignment,
+    quoteVisibility: options.quoteVisibility,
     catalogProducts: options.catalogProducts,
     catalogAvailability: options.catalogAvailability,
     customerAccounts: options.customerAccounts,
@@ -545,6 +551,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
         emFactory: options.emFactory,
         requireAdmin: options.requireAdmin,
         salesRepAssignment,
+        quoteVisibility: options.quoteVisibility,
         organizations: options.organizations,
       });
 

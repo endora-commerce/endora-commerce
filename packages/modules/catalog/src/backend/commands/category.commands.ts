@@ -20,6 +20,7 @@ import { Category } from '../entities/category.entity.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import type { CategoryEvents } from '../services/category-admin.service.js';
 import { CategoryUrlKeyService, lockNotAvailable, type CategoryUrlKeyEffects } from '../services/category-url-key.service.js';
+import { boundedCategoryCommand, categoryTreeBusy } from '../services/category-write-wait.js';
 import {
   requireLinkableAsset,
   requireLinkableContentAssets,
@@ -169,15 +170,6 @@ export const CATEGORY_TREE_LOCK_KEY = 'catalog.category-tree';
 /** How long a move or a categories file waits for the tree: as long as a whole file may take (feature 214, SC-006). */
 const TREE_LOCK_TIMEOUT = '30s';
 
-/** `409 CATEGORY_TREE_BUSY`: a move waited past its time for a categories file, or another move, to finish. */
-function categoryTreeBusy(): HttpError {
-  return new HttpError(
-    409,
-    ERROR_CODES.CATEGORY_TREE_BUSY,
-    'A categories file is being imported, or another category is being moved. Nothing was changed; try again in a moment.',
-  );
-}
-
 /**
  * Takes {@link CATEGORY_TREE_LOCK_KEY}; must run inside the write's transaction. A wait longer than
  * `timeout` throws `refusal()` (issue #2811) — before it had a bound, a move hung for as long as a
@@ -268,7 +260,7 @@ export function makeCreateCategoryCommand(
 ): Command<Category> {
   const id = randomUUID();
   const writer = deps.urlKeys ?? new CategoryUrlKeyService();
-  return {
+  return boundedCategoryCommand({
     action: 'category.create',
     objectType: 'category',
     objectId: id,
@@ -321,7 +313,7 @@ export function makeCreateCategoryCommand(
       };
     },
     event: (cat) => categoryCreatedEvent(cat.id),
-  };
+  });
 }
 
 /** {@link makeUpdateCategoryCommand}'s input. */
@@ -363,7 +355,7 @@ export function makeUpdateCategoryCommand(
   // that names nothing); `category.url_keys.updated.v1` alone for a Channel or Channel × language
   // key change; nothing for a key-only patch that changed nothing.
   let announce: 'updated' | 'url_keys' | 'none' = 'updated';
-  return {
+  return boundedCategoryCommand({
     action: 'category.update',
     objectType: 'category',
     objectId: id,
@@ -452,7 +444,7 @@ export function makeUpdateCategoryCommand(
     // changes no product document and announces only the key event.
     event: (cat) =>
       announce === 'updated' ? categoryUpdatedEvent(cat.id) : announce === 'url_keys' ? categoryUrlKeysUpdatedEvent(cat.id) : undefined,
-  };
+  });
 }
 
 /** {@link makeSetCategoryUrlKeysCommand}'s result: one outcome per write, in the order given. */
@@ -473,7 +465,7 @@ export function makeSetCategoryUrlKeysCommand(
 ): Command<SetCategoryUrlKeysResult> {
   const id = input.categoryId;
   let changed = false;
-  return {
+  return boundedCategoryCommand({
     action: 'category.url_keys.set',
     objectType: 'category',
     objectId: id,
@@ -497,7 +489,7 @@ export function makeSetCategoryUrlKeysCommand(
       };
     },
     event: () => (changed ? categoryUrlKeysUpdatedEvent(id) : undefined),
-  };
+  });
 }
 
 /**
@@ -512,7 +504,7 @@ export function makeDeleteCategoryCommand(
   deps: { urlKeys?: CategoryUrlKeyWriter | undefined } = {},
 ): Command<Category> {
   const id = input.categoryId;
-  return {
+  return boundedCategoryCommand({
     action: 'category.delete',
     objectType: 'category',
     objectId: id,
@@ -539,7 +531,7 @@ export function makeDeleteCategoryCommand(
       };
     },
     event: (cat) => categoryDeletedEvent(cat.id),
-  };
+  });
 }
 
 /** {@link makeDisableFormerSpellingCommand}'s result: the row, and the revert record it kept in the row. */
@@ -577,7 +569,7 @@ const formerSpellingState = (row: CategoryUpgradeSlugRename) => ({
  */
 export function makeDisableFormerSpellingCommand(input: { categoryId: string; renameId: string }): Command<DisableFormerSpellingResult> {
   const { categoryId, renameId } = input;
-  return {
+  return boundedCategoryCommand({
     action: 'category.former_spelling.disable',
     objectType: 'category',
     objectId: categoryId,
@@ -602,7 +594,7 @@ export function makeDisableFormerSpellingCommand(input: { categoryId: string; re
       };
     },
     event: () => categoryUrlKeysUpdatedEvent(categoryId),
-  };
+  });
 }
 
 /**
@@ -616,12 +608,16 @@ export function makeDisableFormerSpellingCommand(input: { categoryId: string; re
 export function makeUndoDisableFormerSpellingCommand(input: { categoryId: string; renameId: string }): Command<UndoResult> {
   const { categoryId, renameId } = input;
   let restored = false;
-  return {
+  return boundedCategoryCommand({
     action: 'category.former_spelling.disable.undo',
     objectType: 'category',
     objectId: categoryId,
     run: async ({ em }) => {
-      const kept = isUuidShape(renameId) ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId }) : null;
+      // Both ids are checked before the read, so a malformed one answers the same 404 as an unknown one.
+      const kept =
+        isUuidShape(renameId) && isUuidShape(categoryId)
+          ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId })
+          : null;
       const revert = kept?.legacyRedirectRevert ?? null;
       if (!kept || !revert) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This former spelling of the category has no disable to undo.');
@@ -649,7 +645,7 @@ export function makeUndoDisableFormerSpellingCommand(input: { categoryId: string
       };
     },
     event: () => (restored ? categoryUrlKeysUpdatedEvent(categoryId) : undefined),
-  };
+  });
 }
 
 /**
@@ -661,7 +657,7 @@ export function makeSetCategoryContentCommand(
   deps: { contentAssets: LinkableAssetReader | undefined },
   input: { categoryId: string; content: CategoryContentEnvelope },
 ): Command<Category> {
-  return {
+  return boundedCategoryCommand({
     action: 'category.content.update',
     objectType: 'category',
     objectId: input.categoryId,
@@ -683,7 +679,7 @@ export function makeSetCategoryContentCommand(
       return { result: found, before, after: { contentLanguages: contentLanguagesOf(input.content) } };
     },
     event: (cat) => categoryContentUpdatedEvent(cat.id),
-  };
+  });
 }
 
 type ThresholdState = {
@@ -713,7 +709,7 @@ export function makeSetCategoryInventoryThresholdsCommand(input: {
   patch: CategoryInventoryThresholdPatch;
 }): Command<Category> {
   const { categoryId: id, patch } = input;
-  return {
+  return boundedCategoryCommand({
     action: 'category.inventory_thresholds.set',
     objectType: 'category',
     objectId: id,
@@ -729,5 +725,5 @@ export function makeSetCategoryInventoryThresholdsCommand(input: {
       await em.flush();
       return { result: cat, before, after };
     },
-  };
+  });
 }

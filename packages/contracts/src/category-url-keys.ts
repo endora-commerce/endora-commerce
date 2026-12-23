@@ -150,7 +150,7 @@ export type CategoryUpgradeRenameReason = z.infer<typeof categoryUpgradeRenameRe
 
 /** One row of `category_upgrade_slug_renames` for the category (ruling OQ-1, OQ-5). */
 export const categoryUpgradeRenameSchema = z.object({
-  /** The record row; addresses `POST …/former-spellings/:renameId/disable`. */
+  /** The record row; addresses `POST …/former-spellings/:renameId/disable` and its `…/disable/undo`. */
   id: uuidSchema,
   oldSlug: z.string(),
   newSlug: z.string(),
@@ -178,6 +178,18 @@ export const categoryUpgradeRenameSchema = z.object({
    * language (delta review F4); empty when `legacyRedirect` is false.
    */
   legacyRedirectPaths: z.array(z.object({ channelId: uuidSchema, languageCode: languageCodeSchema, path: z.string() })),
+  /**
+   * FR-030 — when an operator switched the old spelling's redirect off; `null` while it redirects,
+   * and for a spelling the upgrade itself left without one. Additive, so a response without it
+   * still parses.
+   */
+  legacyRedirectDisabledAt: isoDateTimeSchema.nullable().optional(),
+  /**
+   * FR-030 — the switch-off can be undone (`POST …/former-spellings/:renameId/disable/undo`): the
+   * row keeps the disable's revert record. `false` while it redirects, once undone, and for a
+   * spelling the upgrade itself left without a redirect. Additive, like the field above.
+   */
+  legacyRedirectUndoable: z.boolean().optional(),
 });
 export type CategoryUpgradeRename = z.infer<typeof categoryUpgradeRenameSchema>;
 
@@ -212,6 +224,23 @@ export const categoryUrlKeysResponseSchema = z.object({
   }),
 });
 export type CategoryUrlKeysResponse = z.infer<typeof categoryUrlKeysResponseSchema>;
+
+// --- Admin write — POST …/categories/:id/former-spellings/:renameId/disable/undo (FR-030) ---
+
+/**
+ * The undo of a former spelling's switch-off, in the shape of the other admin undo routes
+ * (`bulkOperationUndoResponseSchema`): the undo state, how many rows it restored, and the rows it
+ * left alone. The route answers `409 VERSION_CONFLICT` instead of a body that restored nothing, so
+ * a `200` carries `reverted: 1` and no conflict.
+ */
+export const categoryFormerSpellingUndoResponseSchema = z.object({
+  data: z.object({
+    undoStatus: z.enum(['none', 'reverted', 'partially_reverted']),
+    reverted: z.number().int().nonnegative(),
+    conflicts: z.array(z.object({ recordId: z.string(), reason: z.string() })),
+  }),
+});
+export type CategoryFormerSpellingUndoResponse = z.infer<typeof categoryFormerSpellingUndoResponseSchema>;
 
 // --- Refusal details (admin-api §3) ----------------------------------------------------
 
