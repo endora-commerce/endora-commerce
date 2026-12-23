@@ -162,6 +162,7 @@ import { CatalogCategoryReadService } from './services/catalog-category-read.ser
 import { CatalogProductFilterService } from './services/catalog-product-filter.service.js';
 import { CatalogProductReadService } from './services/catalog-product-read.service.js';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
+import { ProductCountCache, readAllowListedOrganizationIds } from './services/product-count-cache.js';
 import { CatalogQuickSearchService } from './services/catalog-quick-search.service.js';
 import { AttributeValueKeyService } from './services/attribute-value-key.service.js';
 import type { CatalogAttributeValueKeyApi } from '../ports/index.js';
@@ -380,6 +381,8 @@ export interface CatalogCradle {
   readonly catalogCategoryRevalidator: StorefrontRevalidator;
   readonly catalogProductPageRevalidation: ProductPageRevalidation;
   readonly catalog: ReturnType<typeof catalogModule>;
+  /** `specs/221-numbered-pagination/` — the product count's cache, handed to the public routes. */
+  readonly catalogProductCountCache: ProductCountCache;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -811,6 +814,22 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
+    /**
+     * `specs/221-numbered-pagination/` (research R-9) — the product count's cache, on the process
+     * connection `redis` (the cache is a value, not a queue). The allow-listed set it keys an
+     * organisation's count by is read from this module's own tables.
+     */
+    catalogProductCountCache: ctx
+      .asFunction(
+        ({ redis, emFactory }: CatalogCradle) =>
+          new ProductCountCache({
+            redis,
+            allowListedOrganizationIds: (channelId) => readAllowListedOrganizationIds(emFactory(), channelId),
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
     catalog: ctx
       .asFunction(
         ({
@@ -821,6 +840,7 @@ export function registerModule(ctx: ModuleContext): void {
           moduleQueueRedis,
           catalogRunBulkOperationWorker,
           cursorSeal,
+          catalogProductCountCache,
         }: CatalogCradle) =>
           catalogModule({
             emFactory,
@@ -828,6 +848,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             auditLogService,
             cursorSeal,
+            productCountCache: catalogProductCountCache,
             ...(moduleQueueRedis === undefined ? {} : { redis: moduleQueueRedis }),
             runBulkOperationWorker: catalogRunBulkOperationWorker,
             // `specs/193-admin-form-extensions/` D-300.1, FR-127 — `?extensions=` on the admin

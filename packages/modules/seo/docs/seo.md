@@ -564,7 +564,11 @@ information. A refused field refuses the whole save. The generic `PUT` and
 (`reason: product_seo_saved_with_product`); the SEO screen's editor links to the product editor
 for a product. While `seo` is switched off, a product save that names SEO fields is refused with
 `503 MODULE_DISABLED`; one that does not is unaffected. Duplicating a product copies its metadata
-at every scope.
+at every scope, but not its robots directive or its canonical page: a copied "no index" would
+silently hide the new page from search.
+
+A canonical page is best chosen as a product, a category or a CMS page: it keeps working when the
+address of that page changes. A typed storefront path stops applying once its page moves.
 
 **Reading it.** `GET /api/v1/admin/seo/meta/product/:id` (`catalog:read`) answers, at the
 scope named by `channelId` and `languageCode`, each field's own value or its inheritance, the

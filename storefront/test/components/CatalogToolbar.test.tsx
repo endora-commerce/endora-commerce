@@ -14,12 +14,13 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/search',
 }));
 
-function rangeLine(shown: number, locale: string): string {
+function rangeLine(shown: number, locale: string, paging: { page?: number; limit?: 24 | 48 | 96 } = {}): string {
   const html = renderToString(
     <CatalogToolbar
       shown={shown}
+      {...(paging.page !== undefined ? { page: paging.page } : {})}
       sort="relevance"
-      limit={24}
+      limit={paging.limit ?? 24}
       view="grid"
       baseQuery={{ q: 'bearing' }}
       locale={locale}
@@ -47,5 +48,27 @@ describe('CatalogToolbar — the range line', () => {
     ['pl-PL', 'Wyświetlono 1–12 wyników'],
   ])('keeps the range when there are results (%s)', (locale, expected) => {
     expect(rangeLine(12, locale)).toBe(expected);
+  });
+});
+
+/**
+ * `specs/221-numbered-pagination/` FR-015 — on page N of a numbered listing the
+ * line shows the page's own positions in the whole listing.
+ */
+describe('CatalogToolbar — the range line on a numbered page (FR-015)', () => {
+  it.each([
+    ['en-US', 'Showing 25–48 results'],
+    ['pl-PL', 'Wyświetlono 25–48 wyników'],
+  ])('page 2 of 24 a page shows 25–48 (%s)', (locale, expected) => {
+    expect(rangeLine(24, locale, { page: 2, limit: 24 })).toBe(expected);
+  });
+
+  it('a short last page ends at its last position', () => {
+    expect(rangeLine(5, 'en-US', { page: 3, limit: 48 })).toBe('Showing 97–101 results');
+  });
+
+  it('page 1, or no page, starts at 1 as before', () => {
+    expect(rangeLine(24, 'en-US', { page: 1, limit: 24 })).toBe('Showing 1–24 results');
+    expect(rangeLine(24, 'en-US', { limit: 48 })).toBe('Showing 1–24 results');
   });
 });
