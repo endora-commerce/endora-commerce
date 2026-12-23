@@ -263,6 +263,7 @@ async function fetchPage(
     declaredJsonLd: page.jsonLd,
     // url-shape §8: `canonical = url(p, L)`, the prefix included when the language has one.
     expectedCanonical: servedAt(canonicalPath(page.route, { slug: page.subject?.segments }), language),
+    shopDescription: page.subject === null ? null : tForLocale(locale)('chrome.layout.description'),
     domainContent:
       kind === 'product'
         ? {
