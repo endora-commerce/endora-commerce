@@ -18,6 +18,8 @@ import {
   productReviewReportInputSchema,
   productReviewsPageQuerySchema,
   productReviewsPageSchema,
+  productReviewRequestConsentGrantSchema,
+  productReviewRequestConsentStateSchema,
   productReviewSummariesQuerySchema,
   productReviewSummariesResponseSchema,
   productReviewSummarySchema,
@@ -357,6 +359,38 @@ describe('PRODUCT_REVIEWS_SETTING_CODES (data-model §6)', () => {
       VERIFICATION_STATEMENT: 'product_reviews.verification_statement',
       BLOCKED_TERMS: 'product_reviews.blocked_terms',
       NOTIFY_PENDING: 'product_reviews.notify_pending',
+      REQUESTS_ENABLED: 'product_reviews.requests_enabled',
+      REQUEST_TRIGGER_STATUS: 'product_reviews.request_trigger_status',
+      REQUEST_DELAY_DAYS: 'product_reviews.request_delay_days',
     });
+  });
+});
+
+describe('the review-request consent (contracts/storefront-api.md §2)', () => {
+  const textHash = 'a'.repeat(64);
+  const orderId = '55555555-5555-4555-8555-555555555555';
+
+  it.each([
+    [{ source: 'checkout', orderId, textHash }],
+    [{ source: 'checkout', textHash }],
+    [{ source: 'account', textHash }],
+  ])('accepts %j', (body) => {
+    expect(productReviewRequestConsentGrantSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    ['an order without a checkout', { source: 'account', orderId, textHash }],
+    ['another source', { source: 'phone', textHash }],
+    ['no hash of the text shown', { source: 'account' }],
+    ['a text instead of its hash', { source: 'account', textHash, text: 'I agree' }],
+    ['an account named by the body', { source: 'account', textHash, customerAccountId: orderId }],
+  ])('refuses %s', (_name, body) => {
+    expect(productReviewRequestConsentGrantSchema.safeParse(body).success).toBe(false);
+  });
+
+  it('answers the state and nothing about whose it is', () => {
+    const state = { offered: true, active: false, grantedAt: null, source: null, text: 'I agree', textHash };
+    expect(productReviewRequestConsentStateSchema.parse(state)).toEqual(state);
+    expect(productReviewRequestConsentStateSchema.safeParse({ ...state, customerAccountId: orderId }).success).toBe(false);
   });
 });

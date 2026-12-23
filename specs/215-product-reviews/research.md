@@ -60,7 +60,7 @@ validator is contributed to `settings`' `settingWriteValidatorRegistry` from a c
 hook (the `blog` shape).
 
 `transactional_emails` is a plain dependency, so the boot-time push of the
-`product_reviews.review_request` template defaults into `emailDefaultsPort`
+`product_review_request` template defaults into `emailDefaultsPort`
 (`EmailDefaultsRegistryPort`, `packages/contracts/src/transactional-emails.ts`) needs no separate
 entry — the `carts` shape (`packages/modules/carts/src/manifest.ts`, issue #651).
 
@@ -618,7 +618,7 @@ runs a bounded sweep (≤ 200 due rows, oldest first): each row in its own trans
 settings, **an active consent granted before now** (else `skipped/no_consent`), order not cancelled,
 ≤ 14 days past due (else `skipped/late`), compute the order's products still available on the channel
 and not yet reviewed by the customer, send through `templateEmailPort.trySend`
-(`code: 'product_reviews.review_request'`, the customer's preferred language, the order's channel,
+(`code: 'product_review_request'`, the customer's preferred language, the order's channel,
 `messageId` = the request id for idempotency), mark `sent` / `skipped`. Every e-mail carries a
 withdrawal link to the **register's** `/consent/withdraw/link?token=…` (a route handler that moves the
 token into a cookie and 303s to the clean `/consent/withdraw`, so no token reaches analytics), the

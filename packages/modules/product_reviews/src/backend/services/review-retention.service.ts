@@ -12,7 +12,7 @@ export class ReviewRetentionService {
 
   /** Whether anything is past its period at `now` — yes or no, so the run can ask outside a scope. */
   async hasWork(now: Date): Promise<boolean> {
-    const { reportsResolvedBefore, rejectedBefore, writtenBefore } = retentionCutoffs(now);
+    const { reportsResolvedBefore, rejectedBefore, requestsClosedBefore, writtenBefore } = retentionCutoffs(now);
     const rows = (await this.deps
       .emFactory()
       .getConnection()
@@ -20,8 +20,9 @@ export class ReviewRetentionService {
         `select exists (select 1 from "product_review_reports" where "status" <> 'open' and "resolved_at" < ?)
              or exists (select 1 from "product_reviews"
                          where "status" = 'rejected' and "internal_note" is not null and "status_changed_at" < ?)
+             or exists (select 1 from "product_review_requests" where "status" <> 'scheduled' and "updated_at" < ?)
              or exists (select 1 from "product_review_author_writes" where "at" < ?) as "any"`,
-        [reportsResolvedBefore, rejectedBefore, writtenBefore],
+        [reportsResolvedBefore, rejectedBefore, requestsClosedBefore, writtenBefore],
       )) as Array<{ any: boolean }>;
     return rows[0]?.any === true;
   }

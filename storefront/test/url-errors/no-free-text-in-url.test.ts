@@ -51,6 +51,10 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     kind: 'code',
     why: 'a join-request withdrawal refusal code, worded by `JOIN_REQUEST_NOTICE_ERRORS` (`specs/191-membership-join-requests/`)',
   },
+  requestsError: {
+    kind: 'code',
+    why: 'a refusal code of the consent to review requests, worded by `REQUEST_CONSENT_ERRORS` (`specs/215-product-reviews/`)',
+  },
   formsReason: { kind: 'code', why: 'a form-submission outcome code' },
   newsletter: { kind: 'code', why: 'a newsletter sign-up outcome code' },
   status: { kind: 'code', why: 'an outcome code (`pending` / `active` / `error`, `created` / `removed` / `default`)' },

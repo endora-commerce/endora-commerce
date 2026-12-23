@@ -87,17 +87,26 @@ export const myCommunicationConsentsResponseSchema = z.object({ data: myCommunic
 
 // --- ports ---------------------------------------------------------------------
 
+/** Where a consent text is shown: a purpose may word it by language and by sales channel. */
+export interface CommunicationConsentTextScope {
+  readonly language: string;
+  /** The resolved channel of the request the text is shown in. */
+  readonly salesChannelId: string;
+}
+
 /** One reason to send e-mail that a customer has to agree to, declared by the module that sends it. */
 export interface CommunicationConsentPurpose {
   /** `<contributorModuleId>.<snake_case>`; the registry refuses a code without the contributor's prefix. */
   readonly code: string;
   readonly contributorModuleId: string;
   /**
-   * The consent text shown to the customer, in `language`, with the deployment's wording. The register
+   * The consent text shown to the customer, in `shown.language` on `shown.salesChannelId`, with the
+   * deployment's wording. It is asked for when the text is shown and again when the consent is given, so
+   * the same scope must answer the same text. The register
    * hashes and stores exactly this string; an empty one, or one longer than
    * {@link COMMUNICATION_CONSENT_TEXT_MAX_LENGTH}, is not offered.
    */
-  resolveText(language: string): Promise<string>;
+  resolveText(shown: CommunicationConsentTextScope): Promise<string>;
   /** The purpose's short name for the customer's list: a key of the `scope` module's bundle. */
   readonly labelMessage: { readonly scope: string; readonly key: string };
 }
@@ -120,7 +129,7 @@ export interface CommunicationConsentState {
   /** When the active consent was given; `null` while none is active. */
   readonly grantedAt: Date | null;
   readonly source: CommunicationConsentSource | null;
-  /** The current text in the language asked for, and its hash, which a grant echoes back. */
+  /** The current text for the language and the channel asked for, and its hash, which a grant echoes back. */
   readonly text: string;
   readonly textHash: string;
 }
@@ -131,6 +140,7 @@ export interface CommunicationConsentGrantInput {
   readonly source: CommunicationConsentSource;
   /** The language the text was shown in, at most {@link COMMUNICATION_CONSENT_LANGUAGE_MAX_LENGTH} characters. */
   readonly language: string;
+  /** The channel the text was shown on. */
   readonly salesChannelId: string;
   /** The hash of the text the customer saw. */
   readonly textHash: string;
@@ -148,7 +158,7 @@ export interface CommunicationConsentPort {
    * The account's state for one purpose. `COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` (422) for a purpose
    * nobody declares or whose module is off.
    */
-  state(customerAccountId: string, purposeCode: string, language: string): Promise<CommunicationConsentState>;
+  state(customerAccountId: string, purposeCode: string, shown: CommunicationConsentTextScope): Promise<CommunicationConsentState>;
   /**
    * Records a grant (Command `communication_consent.grant`) and answers the state after it. The text is
    * resolved again: a `textHash` that does not match refuses `COMMUNICATION_CONSENT_TEXT_CHANGED` (409)
