@@ -65,6 +65,8 @@ export class InventoryReservationApplyService implements InventoryReservationApp
    * rows stay inside this module — the port answers records (D-77).
    */
   readonly #lockedForPlacement = new WeakMap<EntityManager, Map<string, StockLevel | null>>();
+  /** The `EntityManager`s with a reservation that may not be flushed yet. */
+  readonly #reservedOn = new WeakSet<EntityManager>();
 
   async lockStockForPlacement(
     em: EntityManager,
@@ -80,6 +82,17 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       ).values(),
     ].sort((a, b) => compareIds(a.productId, b.productId) || compareVariants(a.variantId, b.variantId));
     if (lines.length === 0 || warehouseIds.length === 0) return [];
+
+    // A caller that locks line by line (the deprecated method below) comes back
+    // here with an earlier line's reservation still unflushed, and `refresh`
+    // would overwrite it with the stored row — two lines of one product could
+    // then promise the same units. The ORM's own auto-flush covers a row the
+    // reservation opened but not one it only changed, so it is written here.
+    // Placement locks once, before it reserves, and never takes this branch.
+    if (this.#reservedOn.has(em)) {
+      await em.flush();
+      this.#reservedOn.delete(em);
+    }
 
     // One read, `for update`, ascending by (product, variant with no variant
     // first, warehouse): the order `releaseForOrderItems` below and a stock
@@ -171,6 +184,7 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     // writes are the admin adjustments in `StockLevelService`, which are
     // decisions in their own right.
     const locked = this.#lockedForPlacement.get(em);
+    if (input.allocations.length > 0) this.#reservedOn.add(em);
     for (const allocation of input.allocations) {
       const key = levelKey(input.productId, input.variantId, allocation.warehouseId);
       // The row `lockStockForPlacement` read and locked on this `em`, written

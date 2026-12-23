@@ -145,7 +145,9 @@ export interface InventoryReservationApplyPort {
    * once. `em` is required and must be inside the caller's open transaction
    * (D-169): the lock is held until the order commits, and
    * {@link InventoryReservationApplyPort.reserveForPlacement} on the same `em`
-   * writes to the rows read here without reading them again.
+   * writes to the rows read here without reading them again. Called again on an
+   * `em` that has reserved since, it flushes that `em` first, so the answer
+   * includes the reservation.
    *
    * A very large basket is read in several statements of at most 1000 lines,
    * issued in the same order, so the bind parameters stay far below

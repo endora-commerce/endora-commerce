@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
@@ -13,7 +14,7 @@ import {
   SEED_PAYMENT_METHOD_ID,
 } from '../../helpers/seed-commerce.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { cartWritePortOf } from '../../helpers/orders-neighbour-ports.js';
+import { cartWritePortOf, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import {
   buyerChannelIds,
@@ -253,6 +254,51 @@ describe('placement reads its stock rows once (issue #2898) [integration]', () =
     expect(a.reserved).toBeLessThanOrEqual(5);
     expect(b.reserved).toBeLessThanOrEqual(10);
   });
+
+  /**
+   * A caller still on the deprecated per-line method locks, reserves, and locks
+   * again on one transaction. The locking read refreshes the rows, so it must
+   * answer what the reservation before it left, and never drop it.
+   */
+  it.each(['lockAvailabilityForPlacement', 'lockStockForPlacement'] as const)(
+    'keeps a reservation made between two locking reads of one transaction (%s)',
+    async (method) => {
+      const [stocked, empty] = (await createWarehouses(2)) as [string, string];
+      const [product] = (await createProducts(1)) as [MinimumProductFixture];
+      await setLevel(product.id, stocked, 10);
+      const inventory = orderServiceNeighbours(h.em).inventory();
+      if (inventory === null) throw new Error('the rig must hand back a live `inventory` here');
+      const port = inventory.reservationApply;
+      const line = { productId: product.id, variantId: null };
+
+      await h.em().transactional(async (tx) => {
+        const em = tx as EntityManager;
+        const available = async (): Promise<Record<string, number>> => {
+          const warehouseIds = [stocked, empty];
+          const rows =
+            method === 'lockStockForPlacement'
+              ? await port.lockStockForPlacement(em, { lines: [line], warehouseIds })
+              : await port.lockAvailabilityForPlacement(em, { ...line, warehouseIds });
+          return Object.fromEntries(rows.map((row) => [row.warehouseId, row.available]));
+        };
+        const reserve = (warehouseId: string, quantity: number) =>
+          port.reserveForPlacement(em, { ...line, allocations: [{ warehouseId, quantity }] });
+        expect(await available()).toEqual({ [stocked]: 10, [empty]: 0 });
+        // Only an existing row changed: no new row is persisted, so the
+        // ORM's auto-flush does not write the change out before the next read.
+        await reserve(stocked, 4);
+        expect(await available()).toEqual({ [stocked]: 6, [empty]: 0 });
+        // A row opened by the reservation.
+        await reserve(empty, 1);
+        expect(await available()).toEqual({ [stocked]: 6, [empty]: -1 });
+        await reserve(stocked, 3);
+        await reserve(empty, 1);
+      });
+
+      expect(await level(product.id, stocked)).toEqual({ on_hand: 10, reserved: 7 });
+      expect(await level(product.id, empty)).toEqual({ on_hand: 0, reserved: 2 });
+    },
+  );
 
   /**
    * Must-stay-true 1, held deterministically: a placement whose basket lists
