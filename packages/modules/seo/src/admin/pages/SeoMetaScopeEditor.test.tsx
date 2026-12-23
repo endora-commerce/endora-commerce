@@ -59,6 +59,10 @@ function tr(key: string, values: Record<string, string> = {}, bundle: Record<str
 const CATEGORY = '33333333-3333-4333-8333-333333333301';
 const RETAIL = '11111111-1111-4111-8111-111111111101';
 const TARGET = '22222222-2222-4222-8222-222222222201';
+const TITLE = 'Drills';
+const NEW_TITLE = 'Cordless drills';
+const NOINDEX_FOLLOW = 'NOINDEX, FOLLOW';
+const NOINDEX_NOFOLLOW = 'NOINDEX, NOFOLLOW';
 
 interface Stored {
   title?: string | null;
@@ -78,7 +82,7 @@ function serve(rows: Record<string, Stored | null>, status: SeoDirectiveStatus[]
       const row = rows[locale] ?? null;
       return {
         data: {
-          resolved: { title: 'Drills', description: null, openGraph: { title: 'Drills', description: null, image: null }, source: 'rule', locale },
+          resolved: { title: TITLE, description: null, openGraph: { title: TITLE, description: null, image: null }, source: 'rule', locale },
           sources: {},
           override: row
             ? { title: row.title ?? null, description: null, ogTitle: null, ogDescription: null, ogImageUrl: null, robots: row.robots ?? null, canonical: row.canonical ?? null }
@@ -144,7 +148,7 @@ afterEach(() => {
 describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
   it('shows the stored robots directive and canonical page of the language row, and where it applies', async () => {
     serve(
-      { 'en-US': { robots: 'NOINDEX, FOLLOW', canonical: `product:${TARGET}` } },
+      { 'en-US': { robots: NOINDEX_FOLLOW, canonical: `product:${TARGET}` } },
       statusOf({ state: 'inactive', reason: 'target_noindex', target: { entityType: 'product', entityId: TARGET } }),
     );
     renderEditor();
@@ -157,7 +161,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
   });
 
   it('saves a changed robots directive with the metadata, and leaves an unchanged canonical out', async () => {
-    serve({ 'en-US': { title: 'Drills', canonical: `product:${TARGET}` } });
+    serve({ 'en-US': { title: TITLE, canonical: `product:${TARGET}` } });
     const user = userEvent.setup();
     renderEditor();
     const region = await section();
@@ -166,28 +170,28 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
     expect(putSpy.mock.calls[0]![0]).toBe(`/api/v1/admin/seo/meta/category/${CATEGORY}`);
     const body = lastPutBody();
-    expect(body).toMatchObject({ locale: 'en-US', title: 'Drills', robots: 'NOINDEX, FOLLOW' });
+    expect(body).toMatchObject({ locale: 'en-US', title: TITLE, robots: NOINDEX_FOLLOW });
     expect(body).not.toHaveProperty('canonical');
   });
 
   it('a metadata save sends no directive, so stored directives are kept', async () => {
-    serve({ 'en-US': { title: 'Drills', robots: 'NOINDEX, FOLLOW', canonical: '/en/c/power-tools' } });
+    serve({ 'en-US': { title: TITLE, robots: NOINDEX_FOLLOW, canonical: '/en/c/power-tools' } });
     const user = userEvent.setup();
     renderEditor();
     await section();
     const title = screen.getByLabelText(CORE['seo.meta.field.title']);
     await user.clear(title);
-    await user.type(title, 'Cordless drills');
+    await user.type(title, NEW_TITLE);
     await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
     const body = lastPutBody();
-    expect(body).toMatchObject({ title: 'Cordless drills' });
+    expect(body).toMatchObject({ title: NEW_TITLE });
     expect(body).not.toHaveProperty('robots');
     expect(body).not.toHaveProperty('canonical');
   });
 
   it('a directive save keeps the metadata and inherit sends null', async () => {
-    serve({ 'en-US': { title: 'Drills', robots: 'NOINDEX, FOLLOW', canonical: 'self' } });
+    serve({ 'en-US': { title: TITLE, robots: NOINDEX_FOLLOW, canonical: 'self' } });
     const user = userEvent.setup();
     renderEditor();
     const region = await section();
@@ -195,7 +199,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await user.selectOptions(canonicalKind(region), tr('directives.canonical.kind.inherit'));
     await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
-    expect(lastPutBody()).toMatchObject({ title: 'Drills', robots: null, canonical: null });
+    expect(lastPutBody()).toMatchObject({ title: TITLE, robots: null, canonical: null });
   });
 
   it('an unfinished canonical choice neither overwrites nor clears the stored value', async () => {
@@ -210,7 +214,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
     const body = lastPutBody();
-    expect(body).toMatchObject({ robots: 'NOINDEX, NOFOLLOW' });
+    expect(body).toMatchObject({ robots: NOINDEX_NOFOLLOW });
     expect(body).not.toHaveProperty('canonical');
   });
 
@@ -271,7 +275,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
   });
 
   it('flags the CMS page chosen as home: its directives have no effect', async () => {
-    serve({ 'en-US': { robots: 'NOINDEX, FOLLOW' } }, statusOf({ state: 'none' }, true));
+    serve({ 'en-US': { robots: NOINDEX_FOLLOW } }, statusOf({ state: 'none' }, true));
     renderEditor('en', 'cms_page');
     const region = await section();
     expect(within(region).getByText(tr('directives.screen.home'))).toBeTruthy();
@@ -313,7 +317,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
   });
 
   it('counts a directive change as unsaved, and names the directives among what "use inherited" removes', async () => {
-    serve({ 'en-US': { robots: 'NOINDEX, FOLLOW' }, 'de-DE': null });
+    serve({ 'en-US': { robots: NOINDEX_FOLLOW }, 'de-DE': null });
     const user = userEvent.setup();
     renderEditor();
     const region = await section();
@@ -332,7 +336,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
 
   it('is read-only without catalog:write', async () => {
     permissions.write = false;
-    serve({ 'en-US': { robots: 'NOINDEX, FOLLOW', canonical: '/en/c/a' } });
+    serve({ 'en-US': { robots: NOINDEX_FOLLOW, canonical: '/en/c/a' } });
     renderEditor();
     const region = await section();
     expect(robotsSelect(region).disabled).toBe(true);
@@ -346,7 +350,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     ['pl', plBundle],
   ] as const)('has no axe violations with the warning and the status list (%s)', async (language, bundle) => {
     serve(
-      { 'en-US': { robots: 'NOINDEX, FOLLOW', canonical: '/en/c/a' } },
+      { 'en-US': { robots: NOINDEX_FOLLOW, canonical: '/en/c/a' } },
       statusOf({ state: 'active', path: '/en/c/a', verified: false, target: null }),
     );
     const { container } = renderEditor(language);

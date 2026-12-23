@@ -559,7 +559,7 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, fi
   const isHome = view.status.some((element) => element.isHome);
 
   return (
-    <section aria-labelledby={headingId} className="space-y-4 rounded-md border p-4">
+    <section aria-labelledby={headingId} className="space-y-4 border-t pt-4">
       <div className="space-y-1">
         <h3 id={headingId} className="text-sm font-semibold">
           {t('directives.screen.title')}
