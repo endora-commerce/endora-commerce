@@ -222,6 +222,11 @@ export const ERROR_CODES = {
   CATEGORY_HAS_CHILDREN: 'CATEGORY_HAS_CHILDREN',
   /** 409 — a category is moved beneath its own descendant (`details.categoryId`, `parentCategoryId`). */
   CATEGORY_MOVE_CYCLE: 'CATEGORY_MOVE_CYCLE',
+  /**
+   * 409 — a category move waited its 30 s for the category tree, which a categories file with parent
+   * categories, or another move, holds (issue #2811). Nothing was written; retryable. No details.
+   */
+  CATEGORY_TREE_BUSY: 'CATEGORY_TREE_BUSY',
   /** 409 — the child is already in the group (`details.parentProductId`, `childProductId`, `childSku`). */
   GROUPED_ITEM_ALREADY_EXISTS: 'GROUPED_ITEM_ALREADY_EXISTS',
   /**
@@ -1434,6 +1439,8 @@ export const ERROR_CODES = {
   PRODUCT_FEED_CURRENCY_NOT_OFFERED: 'PRODUCT_FEED_CURRENCY_NOT_OFFERED',
   /** 400 — another feed already uses the slug (`details.field`, `slug`). */
   PRODUCT_FEED_SLUG_TAKEN: 'PRODUCT_FEED_SLUG_TAKEN',
+  /** 422 — `product_feeds.taxonomy_fetch_cron` was given a value that is not a 5-field cron expression. */
+  PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the

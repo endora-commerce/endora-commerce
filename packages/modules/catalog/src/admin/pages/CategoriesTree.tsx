@@ -209,7 +209,8 @@ function CategoriesTreeScreen({
   const [createDirty, setCreateDirty] = useState(false);
   const { hasPermission } = useAuth();
   const canSeeCustomFields = hasPermission('custom_fields:read');
-  // Feature 214 (FR-022) — the URL key and its section are read-only without `catalog:write`.
+  // Without `catalog:write`, which every category write asks for, the screen is read-only
+  // (feature 214, FR-022; issue #2800).
   const canWrite = hasPermission('catalog:write');
   // Feature 214 (FR-021) — the last write's refused keys, by scope id (`urlKeyFieldErrors`).
   const [urlKeyErrors, setUrlKeyErrors] = useState<Record<string, string>>({});
@@ -645,7 +646,9 @@ function CategoriesTreeScreen({
   const createParent = createUnderId !== null && createUnderId !== ROOT_PARENT ? categoryById.get(createUnderId) : undefined;
   const panelTitle =
     editingRecord !== undefined
-      ? t('categories.panel.editTitle', { name: label(editingRecord.name, editingRecord.slug) })
+      ? t(canWrite ? 'categories.panel.editTitle' : 'categories.panel.viewTitle', {
+          name: label(editingRecord.name, editingRecord.slug),
+        })
       : createParent !== undefined
         ? t('categories.panel.createChildTitle', { name: label(createParent.name, createParent.slug) })
         : t('categories.action.newRoot');
@@ -658,10 +661,12 @@ function CategoriesTreeScreen({
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <InlineStatus {...statusProps} />
-            <Button type="button" onClick={(): void => startCreate(ROOT_PARENT)}>
-              <Plus />
-              {t('categories.action.newRoot')}
-            </Button>
+            {canWrite ? (
+              <Button type="button" onClick={(): void => startCreate(ROOT_PARENT)}>
+                <Plus />
+                {t('categories.action.newRoot')}
+              </Button>
+            ) : null}
           </div>
         }
       />
@@ -749,21 +754,23 @@ function CategoriesTreeScreen({
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center justify-end gap-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              aria-label={t('categories.action.newChildOf', { name })}
-                              title={t('categories.action.newChildOf', { name })}
-                              onClick={(): void => startCreate(c.id)}
-                            >
-                              <Plus aria-hidden="true" />
-                            </Button>
+                            {canWrite ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8"
+                                aria-label={t('categories.action.newChildOf', { name })}
+                                title={t('categories.action.newChildOf', { name })}
+                                onClick={(): void => startCreate(c.id)}
+                              >
+                                <Plus aria-hidden="true" />
+                              </Button>
+                            ) : null}
                             <RowActionMenu label={t('categories.action.menu', { name })}>
                               <RowActionMenuItem onSelect={(): void => requestEdit(c.id)}>
-                                <Pencil aria-hidden="true" />
-                                {t('categories.action.edit')}
+                                {canWrite ? <Pencil aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                                {canWrite ? t('categories.action.edit') : t('categories.action.view')}
                               </RowActionMenuItem>
                               {hasContentEditor ? (
                                 <RowActionMenuItem asChild>
@@ -773,17 +780,21 @@ function CategoriesTreeScreen({
                                   </Link>
                                 </RowActionMenuItem>
                               ) : null}
-                              <RowActionMenuItem onSelect={(): void => void handleToggleActive(c.id, !isActive)}>
-                                {isActive ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                                {isActive
-                                  ? t('categories.action.deactivate')
-                                  : t('categories.action.activate')}
-                              </RowActionMenuItem>
-                              <RowActionMenuSeparator />
-                              <RowActionMenuItem destructive onSelect={(): void => void handleDelete(c)}>
-                                <Trash2 aria-hidden="true" />
-                                {t('categories.action.delete')}
-                              </RowActionMenuItem>
+                              {canWrite ? (
+                                <>
+                                  <RowActionMenuItem onSelect={(): void => void handleToggleActive(c.id, !isActive)}>
+                                    {isActive ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                                    {isActive
+                                      ? t('categories.action.deactivate')
+                                      : t('categories.action.activate')}
+                                  </RowActionMenuItem>
+                                  <RowActionMenuSeparator />
+                                  <RowActionMenuItem destructive onSelect={(): void => void handleDelete(c)}>
+                                    <Trash2 aria-hidden="true" />
+                                    {t('categories.action.delete')}
+                                  </RowActionMenuItem>
+                                </>
+                              ) : null}
                             </RowActionMenu>
                           </div>
                         </TableCell>
@@ -860,6 +871,7 @@ function CategoriesTreeScreen({
                       not one of the changes Save counts (feature 180, FR-052). */}
                   <CategoryMainImage
                     mainImageAssetId={editingRecord.mainImageAssetId ?? null}
+                    canWrite={canWrite}
                     onChange={(assetId): void => void handleMainImage(editingRecord.id, assetId)}
                   />
                 </>
@@ -1054,7 +1066,7 @@ function EditForm({
   /** The category's stored custom-field bag, the embedded panel's start. */
   values: Record<string, unknown>;
   customFields: CustomFieldsSlot | null;
-  /** Feature 214 (FR-022) — without `catalog:write` the URL key and its section are read-only. */
+  /** Without `catalog:write` every field is read-only (feature 214, FR-022; issue #2800). */
   canWrite: boolean;
   /** Feature 214 (FR-021) — the last Save's refused keys, by scope id. */
   urlKeyErrors: Readonly<Record<string, string>>;
@@ -1095,12 +1107,14 @@ function EditForm({
       }}
     >
       {summary}
+      {canWrite ? null : <p className="text-sm text-muted-foreground">{t('categories.readOnly')}</p>}
       <LocalizedTextFields
         idBase={`${fieldId}-name`}
         fieldLabel={(name): string => t('categories.field.nameIn', { language: name })}
         offer={offerContentLanguages(channelLanguages, Object.keys(category.name), contentLanguageFallback(Object.keys(category.name), language))}
         values={draft.names}
         onChange={(code, value): void => onDraft({ names: { ...draft.names, [code]: value } })}
+        disabled={!canWrite}
       />
       {/* An existing slug is the category's storefront address: it is not re-derived from a
           renamed category, only lower-cased as typed. */}
@@ -1131,7 +1145,12 @@ function EditForm({
       />
       <div className="space-y-2">
         <Label htmlFor={`${fieldId}-parent`}>{t('categories.field.parent')}</Label>
-        <Select id={`${fieldId}-parent`} value={draft.parentId} onChange={(e): void => onDraft({ parentId: e.target.value })}>
+        <Select
+          id={`${fieldId}-parent`}
+          value={draft.parentId}
+          disabled={!canWrite}
+          onChange={(e): void => onDraft({ parentId: e.target.value })}
+        >
           <option value="">{t('categories.field.parentRoot')}</option>
           {categories
             .filter((c) => c.id !== category.id)
@@ -1151,6 +1170,7 @@ function EditForm({
           entityType="category"
           values={draft.customFieldValues === undefined ? values : { ...values, ...draft.customFieldValues }}
           onChange={(bag): void => onDraft({ customFieldValues: bag })}
+          readOnly={!canWrite}
           fieldErrors={customFields.errors}
           language={language}
         />
@@ -1171,20 +1191,24 @@ function EditForm({
           <AdminZone name="category.editor.after" props={{ categoryId: category.id, saveSession }} />
         </div>
       ) : null}
-      <div className="flex gap-2">
-        <Button
-          type="submit"
-          // aria-disabled, not disabled: focus stays on Save after it has saved (WCAG 2.4.3).
-          aria-disabled={inert}
-          aria-busy={saving || undefined}
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-        >
-          {saveLabel}
-        </Button>
-        <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
-          {t('categories.action.cancel')}
-        </Button>
-      </div>
+      {/* Without `catalog:write` Save covers only what a contributed panel staged: its write has
+          its own permission, so it is offered once there is such a change. */}
+      {canWrite || changeCount > 0 ? (
+        <div className="flex gap-2">
+          <Button
+            type="submit"
+            // aria-disabled, not disabled: focus stays on Save after it has saved (WCAG 2.4.3).
+            aria-disabled={inert}
+            aria-busy={saving || undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          >
+            {saveLabel}
+          </Button>
+          <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
+            {t('categories.action.cancel')}
+          </Button>
+        </div>
+      ) : null}
     </form>
   );
 }
@@ -1229,15 +1253,18 @@ function CategoryThumbnail({ assetId }: { assetId: string | null }): ReactNode {
 
 function CategoryMainImage({
   mainImageAssetId,
+  canWrite,
   onChange,
 }: {
   mainImageAssetId: string | null;
+  /** Without `catalog:write` the image is shown with nothing to change it. */
+  canWrite: boolean;
   onChange: (id: string | null) => void;
 }): ReactNode {
   const t = useTranslation('catalog');
   const [pickerOpen, setPickerOpen] = useState(false);
   return (
-    <EditorSection as="h3" title={t('categories.mainImage.title')} action={<ImmediateBadge />}>
+    <EditorSection as="h3" title={t('categories.mainImage.title')} action={canWrite ? <ImmediateBadge /> : null}>
       <div className="flex flex-wrap items-center gap-3">
         {mainImageAssetId ? (
           <img
@@ -1250,21 +1277,23 @@ function CategoryMainImage({
         ) : (
           <span className="text-sm text-muted-foreground">{t('categories.mainImage.none')}</span>
         )}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-expanded={pickerOpen}
-          onClick={(): void => setPickerOpen((v) => !v)}
-        >
-          <ImageIcon aria-hidden="true" />
-          {pickerOpen
-            ? t('categories.action.cancel')
-            : mainImageAssetId
-              ? t('categories.mainImage.change')
-              : t('categories.mainImage.pick')}
-        </Button>
-        {mainImageAssetId ? (
+        {canWrite ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-expanded={pickerOpen}
+            onClick={(): void => setPickerOpen((v) => !v)}
+          >
+            <ImageIcon aria-hidden="true" />
+            {pickerOpen
+              ? t('categories.action.cancel')
+              : mainImageAssetId
+                ? t('categories.mainImage.change')
+                : t('categories.mainImage.pick')}
+          </Button>
+        ) : null}
+        {canWrite && mainImageAssetId ? (
           <Button type="button" variant="ghost" size="sm" onClick={(): void => onChange(null)}>
             {t('categories.mainImage.clear')}
           </Button>

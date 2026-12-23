@@ -111,22 +111,40 @@ function pathsOf(rows: readonly KeyRowLike[], slug: string, channel: CategoryPat
   return new Map(languages.map((languageCode) => [languageCode, categoryLogicalPath(effectiveKeyAt(rows, slug, channel.id, languageCode))]));
 }
 
+/** A reachable category, as {@link reachableCategories} answers it. */
+export type ReachableCategory = Readonly<ReachableRow>;
+
+/**
+ * The **reachable** categories among the ids: the tree's rule, which no channel changes. One walk,
+ * so a caller that reads several channels walks once and passes the answer to
+ * {@link storefrontPathsOfReachable} per channel.
+ */
+export async function reachableCategories(em: EntityManager, categoryIds: readonly string[]): Promise<ReachableCategory[]> {
+  const ids = [...new Set(categoryIds)];
+  if (ids.length === 0) return [];
+  return em.execute<ReachableRow[]>(`${REACHABLE} select "id"::text as "id", "slug" from "reach" where "id" = any(array[?]::uuid[])`, [ids]);
+}
+
+/** Effective logical path per channel language of each category given, already known reachable: one read of the channel's key rows. */
+export async function storefrontPathsOfReachable(
+  em: EntityManager,
+  reachable: readonly ReachableCategory[],
+  channel: CategoryPathsChannel,
+): Promise<Map<string, Map<string, string>>> {
+  const out = new Map<string, Map<string, string>>();
+  if (reachable.length === 0) return out;
+  const rows = await keyRows(em, channel.id, reachable.map((row) => row.id));
+  for (const category of reachable) out.set(category.id, pathsOf(rows.get(category.id) ?? [], category.slug, channel));
+  return out;
+}
+
 /** Effective logical path per channel language of every **reachable** category among the ids. */
 export async function categoryStorefrontPaths(
   em: EntityManager,
   categoryIds: readonly string[],
   channel: CategoryPathsChannel,
 ): Promise<Map<string, Map<string, string>>> {
-  const out = new Map<string, Map<string, string>>();
-  const ids = [...new Set(categoryIds)];
-  if (ids.length === 0) return out;
-  const reachable = await em.execute<ReachableRow[]>(
-    `${REACHABLE} select "id"::text as "id", "slug" from "reach" where "id" = any(array[?]::uuid[])`,
-    [ids],
-  );
-  const rows = await keyRows(em, channel.id, reachable.map((row) => row.id));
-  for (const category of reachable) out.set(category.id, pathsOf(rows.get(category.id) ?? [], category.slug, channel));
-  return out;
+  return storefrontPathsOfReachable(em, await reachableCategories(em, categoryIds), channel);
 }
 
 /** How deep the upward walk of {@link listCategoryStorefrontPaths} goes before it calls a chain a cycle. */

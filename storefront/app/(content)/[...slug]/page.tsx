@@ -98,7 +98,8 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   const t = tForLocale(locale);
   const [page, { cmsPageSlug }] = await Promise.all([
     getCmsPageBySlug(path, ctx),
-    getHomepageConfig(ctx),
+    // Only asks whether this page's address is `/`; unread, the page keeps its own, and a missing one its 404.
+    getHomepageConfig(ctx).catch(() => ({ cmsPageSlug: null })),
   ]);
   // Spec 213 — every path no other route claims ends here: a rule only this visitor may
   // follow can still answer it.

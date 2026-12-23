@@ -35,7 +35,12 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 /** Where the screen went: the path and query of the Task route. */
 function Where(): ReactNode {
   const location = useLocation();
-  return <p>{`${location.pathname}${location.search}`}</p>;
+  return (
+    <>
+      <p>{`${location.pathname}${location.search}`}</p>
+      {location.state ? <p>{`state ${JSON.stringify(location.state)}`}</p> : null}
+    </>
+  );
 }
 
 const { TaskCreate } = await import('../../../../packages/modules/tasks/src/admin/pages/TaskCreate');
@@ -98,6 +103,62 @@ describe('TaskCreate', () => {
     await userEvent.type(screen.getByLabelText(new RegExp(en('field.title'))), 'Call the buyer');
     await userEvent.click(screen.getByRole('button', { name: en('create.submit') }));
     expect(await screen.findByText(`/tasks/${taskDetail().id}?returnTo=${encodeURIComponent('/orders/o-1')}`)).toBeTruthy();
+  });
+
+  it('says a Task belongs to no record only when it is opened from none', async () => {
+    renderPage();
+    expect(await screen.findByText(en('create.description'))).toBeTruthy();
+  });
+
+  it.each([
+    ['a record it links to (`?link=`)', 'link=quote_request:0f8d6c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f', 'create.link.quote_request'],
+    ['a record it is placed in (`?context=`)', 'context=projects_project:0f8d6c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f', 'create.context'],
+  ])('does not say it belongs to no record when it is opened from %s', async (_case, query, sentence) => {
+    renderTasks(
+      <Routes>
+        <Route path="/tasks/new" element={<TaskCreate />} />
+      </Routes>,
+      { path: `/tasks/new?${query}` },
+    );
+    expect(await screen.findByText(en(sentence))).toBeTruthy();
+    expect(screen.queryByText(en('create.description'))).toBeNull();
+  });
+
+  describe('opened from a record with a way back (`?link=` / `?context=` and `?returnTo=`)', () => {
+    const RECORD = '0f8d6c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f';
+    const BACK = `/quote-requests/${RECORD}`;
+
+    function renderFromRecord(query: string): void {
+      renderTasks(
+        <Routes>
+          <Route path="/tasks/new" element={<TaskCreate />} />
+          <Route path="/tasks/:id" element={<Where />} />
+          <Route path="/quote-requests/:id" element={<Where />} />
+        </Routes>,
+        { path: `/tasks/new?${query}&returnTo=${encodeURIComponent(BACK)}` },
+      );
+    }
+
+    it.each([
+      ['link', `link=quote_request:${RECORD}`],
+      ['context', `context=projects_project:${RECORD}`],
+    ])('returns to the record once the Task is created (%s)', async (_case, query) => {
+      postSpy.mockResolvedValue({ data: taskDetail() });
+      renderFromRecord(query);
+      await userEvent.type(screen.getByLabelText(new RegExp(en('field.title'))), 'Call the buyer');
+      await userEvent.click(screen.getByRole('button', { name: en('create.submit') }));
+      expect(await screen.findByText(BACK)).toBeTruthy();
+      // The record's Tasks panel is told which Task was created.
+      expect(screen.getByText(`state ${JSON.stringify({ tasksCreatedTask: taskDetail().number })}`)).toBeTruthy();
+    });
+
+    it('opens a draft, which is still to be finished, with Back leading to the record', async () => {
+      postSpy.mockResolvedValue({ data: taskDetail() });
+      renderFromRecord(`link=quote_request:${RECORD}`);
+      await userEvent.type(screen.getByLabelText(new RegExp(en('field.title'))), 'Call the buyer');
+      await userEvent.click(screen.getByRole('button', { name: en('create.saveDraft') }));
+      expect(await screen.findByText(`/tasks/${taskDetail().id}?returnTo=${encodeURIComponent(BACK)}`)).toBeTruthy();
+    });
   });
 
   it('ignores a returnTo that is not a path of this application', async () => {

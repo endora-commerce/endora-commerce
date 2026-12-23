@@ -1394,6 +1394,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'duplicate. It was `VALIDATION_FAILED`: the request is well formed, and the sentence has ' +
       'to tell the operator to choose another slug.',
   },
+  PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted for a value of `product_feeds.taxonomy_fetch_cron` that is not a five-field cron ' +
+      'expression. `VALIDATION_FAILED` is not reused, because the sentence has to say what a ' +
+      'valid value looks like.',
+  },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
     reason:
@@ -3385,6 +3392,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'namespace shared is refused the same way (ruling after PR #2809). The noun is the category ' +
       'URL key namespace, a `catalog` lock; the raise sites are the category key writer and the ' +
       'categories import.',
+  },
+  CATEGORY_TREE_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
+      'held by a categories file with parent categories or by another move. The noun is the category ' +
+      'tree, a `catalog` lock; the one raise site is `category.update`.',
   },
   CATEGORY_URL_KEY_WRITE_CONTENDED: {
     to: 'catalog',
