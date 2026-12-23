@@ -63,6 +63,8 @@ const TITLE = 'Drills';
 const NEW_TITLE = 'Cordless drills';
 const NOINDEX_FOLLOW = 'NOINDEX, FOLLOW';
 const NOINDEX_NOFOLLOW = 'NOINDEX, NOFOLLOW';
+/** The server's own wording of a refused robots value: never shown. */
+const SERVER_REFUSAL = 'robots: Invalid option';
 
 interface Stored {
   title?: string | null;
@@ -408,9 +410,8 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
 
   it('ties a refused robots directive to the robots select', async () => {
     serve({ 'en-US': null });
-    const serverText = 'robots: Invalid option';
     const refusal = tr('directives.problem.robots_invalid');
-    putSpy.mockRejectedValue(new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: serverText, details: [{ path: 'robots', issue: 'invalid_value' }] } } as never));
+    putSpy.mockRejectedValue(new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: SERVER_REFUSAL, details: [{ path: 'robots', issue: 'invalid_value' }] } } as never));
     const user = userEvent.setup();
     renderEditor();
     const region = await section();
@@ -422,7 +423,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(robots.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
     expect(screen.queryByRole('alert')).toBeNull();
     // The server's own wording is not shown: the field says what to do.
-    expect(screen.queryByText(serverText)).toBeNull();
+    expect(screen.queryByText(SERVER_REFUSAL)).toBeNull();
     await user.selectOptions(robots, tr('directives.robots.choice.indexNofollow'));
     expect(within(region).queryByText(refusal)).toBeNull();
   });
