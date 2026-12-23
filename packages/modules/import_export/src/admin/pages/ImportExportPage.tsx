@@ -283,7 +283,7 @@ function EntityCard({
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           {entity.canExport && entity.name === 'products' && seoPresent ? (
-            <ProductsExport href={exportHref} />
+            <ProductsExport path={`/api/v1/admin/export/${entity.name}.csv`} />
           ) : entity.canExport ? (
             <Button asChild variant="outline" size="sm">
               <a href={exportHref} download>

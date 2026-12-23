@@ -376,7 +376,9 @@ refused with `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` (`details: { columns, limit }`
 In the admin, the products card of the Import / Export screen offers the choice under **Columns to
 export**: **Catalog only** (preselected, no `columns`), **Catalog and SEO** (`columns=all`) and
 **SEO only** (`columns=seo`), then **Export CSV**. When the export is too wide, the screen says how
-many columns it would have and offers **Export catalog only** and **Export SEO only** as buttons. While
+many columns it would have and offers **Export catalog only** and **Export SEO only** as buttons. The
+two files with SEO columns are named `products-catalog-seo-<date>.csv` and `products-seo-<date>.csv`,
+with the date of the computer that downloads them; the catalog file keeps the server's name. While
 the SEO module is switched off there is no choice: **Export CSV** downloads the catalog file.
 
 With `all` or `seo` the file starts with a UTF-8 byte order mark, so a spreadsheet opens it as UTF-8;

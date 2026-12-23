@@ -387,7 +387,9 @@ W panelu karta produktów na ekranie Import / eksport oferuje ten wybór pod nag
 eksportu**: **Tylko katalog** (zaznaczone domyślnie, bez `columns`), **Katalog i SEO** (`columns=all`)
 i **Tylko SEO** (`columns=seo`), a następnie **Eksportuj CSV**. Gdy eksport byłby za szeroki, ekran
 podaje, ile kolumn miałby plik, i oferuje przyciski **Eksportuj tylko katalog** i **Eksportuj tylko
-SEO**. Gdy moduł SEO jest wyłączony, nie ma wyboru: **Eksportuj CSV** pobiera plik katalogu.
+SEO**. Oba pliki z kolumnami SEO mają nazwy `products-catalog-seo-<data>.csv`
+i `products-seo-<data>.csv`, z datą komputera, który je pobiera; plik katalogu zachowuje nazwę nadaną
+przez serwer. Gdy moduł SEO jest wyłączony, nie ma wyboru: **Eksportuj CSV** pobiera plik katalogu.
 
 Przy `all` lub `seo` plik zaczyna się znacznikiem kolejności bajtów UTF-8 (BOM), dzięki czemu arkusz
 kalkulacyjny otwiera go jako UTF-8; domyślny plik `catalog` go nie ma, tak jak dotąd. Import akceptuje
