@@ -125,10 +125,10 @@ resolving this port adds no new edge and no cycle; `customer_accounts` learns no
 
 | Method | Path | Caller | Answer |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ consents: Array<{ purposeCode, label: string \| null, grantedAt, source, text }>, offered: boolean }` — the caller's **active** consents, the stored text as granted; `label` from the purpose's message only while its contributor is present, else `null` (F1); `offered` is true when at least one registered purpose's contributor is present |
+| `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ data: { consents: Array<{ purposeCode, label: string \| null, grantedAt, source, text }>, offered: boolean } }` — the caller's **active** consents, the stored text as granted; `label` from the purpose's message only while its contributor is present, else `null` (F1); `offered` is true when at least one registered purpose's contributor is present |
 | `DELETE` | `/api/v1/me/communication-consents/:purposeCode` | signed-in customer | `204`; withdraws with source `account`; nothing active → `204`, nothing written |
 | `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (a `cursorSeal` token, base64url, bounded length). The seal is opened **first**, before any database read. The token binds **one grant**: its payload is the consent row's id, and a renewed consent is a new row with a new id (§4), so a token can only ever name the grant whose e-mail carried it. After the seal opens, the row is read by that id: **active** → withdrawn (`email_link`), `204`; **withdrawn, and no consent of the same account and purpose is active** → `204`, nothing written (idempotent success, the same answer); **withdrawn, and a later consent of the same account and purpose is active** (superseded; amendment WL-1, review S-2) → `422`, nothing written — the link cannot withdraw the new grant (re-review N-d1) and must not confirm a withdrawal the active consent contradicts; **row gone** — deleted with its account, or by anonymisation (§6) → `204`, nothing written: no consent exists and nothing will be sent, so the confirmation is true (as merged; WL-1 review S-3). A token that does not open (mangled, forged, another purpose's, or sealed under a session key since rotated) or a malformed body → `422 COMMUNICATION_CONSENT_LINK_INVALID`, one code and one body for every `422` class, so the storefront lands the customer on *This link no longer works* (§9) and never shows a false confirmation (re-review K2). A refusal reveals nothing usable: the token is authenticated encryption under a purpose-bound derived key, and only the holder of a genuine e-mail reaches the row lookup. Rate-limited **per visitor address** — see the check route. |
-| `POST` | `/api/v1/communication-consents/withdraw/check` | anonymous | Amendment WL-1, research R-32. The same body and the same verification as `withdraw` — seal opened first, then the row looked up — and **no write, no Command, no audit entry**. `204` when `withdraw` would answer `204`, `422 COMMUNICATION_CONSENT_LINK_INVALID` when it would answer `422`. It tells the caller nothing `withdraw` does not, so it adds no oracle; it exists so the storefront can land an unusable link on §9 **before** asking the customer to confirm. `POST`, never `GET`, so the token never sits in a URL or an access log. Both anonymous routes are rate-limited **per visitor address**, under one ceiling (`config.rateLimit`, the `returns` guest-route pattern in `packages/modules/returns/src/backend/routes.guest.ts`). Both are called server-side by the storefront, so the socket peer is the storefront server: the storefront forwards the visitor's address as `x-forwarded-for` on **both** calls (§7), as `storefront/lib/api/returns-guest.ts` does for the guest complaint routes (`storefront/lib/api/returns-guest.ts:31` states the rule, `headersFor` sets the header at line 50; the route handler takes the address with `forwardedForOf(request)`, `storefront/lib/returns/guest.ts`, and the server action, which has no `Request`, from `headers()` as `storefront/app/(auth)/register/actions.ts` does in its `forwardedFor()`), and the backend resolves the client from it through its trusted-proxy configuration (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`, `packages/platform/src/http/trusted-proxy.ts`). Without that configuration every visitor shares the storefront's bucket and one flood would deny withdrawal to all (review S-1); the documentation says so (T120). A limited request answers `429`, which the storefront treats as *unavailable*, never as *invalid*. |
+| `POST` | `/api/v1/communication-consents/withdraw/check` | anonymous | Amendment WL-1, research R-32. The same body and the same verification as `withdraw` — seal opened first, then the row looked up — and **no write, no Command, no audit entry**. `204` when `withdraw` would answer `204`, `422 COMMUNICATION_CONSENT_LINK_INVALID` when it would answer `422`. It tells the caller nothing `withdraw` does not, so it adds no oracle; it exists so the storefront can land an unusable link on §9 **before** asking the customer to confirm. `POST`, never `GET`, so the token never sits in a URL or an access log. Both anonymous routes are rate-limited **per visitor address**, under one ceiling (one limiter instance in both routes' `onRequest`: `config.rateLimit` on each would give every route its own store). Both are called server-side by the storefront, so the socket peer is the storefront server: the storefront forwards the visitor's address as `x-forwarded-for` on **both** calls (§7), as `storefront/lib/api/returns-guest.ts` does for the guest complaint routes (`storefront/lib/api/returns-guest.ts:31` states the rule, `headersFor` sets the header at line 50; the route handler takes the address with `forwardedForOf(request)`, `storefront/lib/returns/guest.ts`, and the server action, which has no `Request`, from `headers()` as `storefront/app/(auth)/register/actions.ts` does in its `forwardedFor()`), and the backend resolves the client from it through its trusted-proxy configuration (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`, `packages/platform/src/http/trusted-proxy.ts`). Without that configuration every visitor shares the storefront's bucket and one flood would deny withdrawal to all (review S-1); the documentation says so (T120). A limited request answers `429`, which the storefront treats as *unavailable*, never as *invalid*. |
 
 Granting has no route of the register's own: a purpose's module grants through the port from its own
 route, where it checks what only it can check (for reviews: the channel offers requests, the `orderId`
@@ -150,7 +150,7 @@ no organisation column, no merge participation):
 | `source` | varchar(16) | no | `check (source in ('checkout','account'))` |
 | `sales_channel_id` | uuid | no | by value |
 | `provenance_kind`, `provenance_id` | varchar(32), uuid | yes | set together; opaque |
-| `language` | varchar(16) | no | |
+| `language` | varchar(35) | no | the longest tag BCP 47 asks an implementation to hold |
 | `text` | text | no | exactly as shown, override-resolved, ≤ 2 000 |
 | `text_hash` | char(64) | no | SHA-256 hex of `text` |
 | `withdrawn_at` | timestamptz | yes | |
@@ -231,13 +231,19 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
   …: the request cannot succeed as sent), or a token of the wrong shape, it answers `303` to *This link no longer works* (`/consent/withdraw/invalid`,
   built with `localizePath`) and sets no cookie; on `204` — **or on a `5xx`, a `429` or a network
   failure, which are not link failures** — it stores the token in a cookie `consent_withdraw_token` (`HttpOnly`,
-  `Secure`, `SameSite=Strict`, **`Path=/`** — a path-scoped cookie would not be sent to a
+  `Secure` by the storefront's one rule for its cookies (`secureCookie`,
+  `storefront/lib/session.ts`), `SameSite=Strict`, **`Path=/`** — a path-scoped cookie would not be sent to a
   language-prefixed `/pl/consent/withdraw` — `Max-Age=900`) and answers `303` to the clean withdrawal
   page **built with `localizePath`** (`storefront/lib/i18n/locale-path.ts`) for the request's URL
   language state, so a prefixed channel lands on its own prefixed page (re-review K3), with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The query
   parameter `token` is masked in the platform's request log (`LOG_MASKED_PARAMETERS`,
   `packages/platform/src/http/log-redaction.ts`) and is checked to be masked in the storefront's own
-  request logging (re-review N-d3).
+  request logging (re-review N-d3; the storefront keeps no request log of its own, so there is nothing to
+  mask there). The outage notice is answered at the address asked for, so that address is on the list of
+  those no analytics tag is loaded at (`storefront/lib/analytics/secret-paths.ts`).
+- **A store closed to visitors does not close the link.** Both anonymous routes declare
+  `salesChannelAccess: 'open'`, the closed-store redirect lets `/consent/withdraw` and what is under it
+  through, and the root layout does not put its access notice in their place.
 - `storefront/app/consent/withdraw/page.tsx` — the clean URL, so analytics sees no token. One
   *Withdraw consent* button posting through a server action (no withdrawal on page load, so a mail
   scanner cannot withdraw). The page does not need the cookie to render (the cookie is `Strict` and is
@@ -336,7 +342,10 @@ logic in pure exported functions).
   forward and validate it again; a refused value falls back to `/account`. The fragment survives
   `sanitiseNext` (query and fragment are kept as written) and reaches the browser in the `Location` of
   the final redirect, where it selects the focus target. Federated sign-in may drop the fragment; the
-  list's heading is then still the first heading of the page.
+  list's heading is then still the first
+  heading of the page. So does a password sign-in with JavaScript: Next.js drops the fragment of a
+  redirect a server action answers, so the customer arrives on the list without the focus on its heading.
+  Without JavaScript, and from the signed-in action of the page, the fragment and the focus are kept.
 - After sign-in, `localeRedirect(next)` adds the language prefix the visitor signed in under.
 
 ### 9.5 Messages — `storefront/lib/i18n/messages/communication-consents.ts`
