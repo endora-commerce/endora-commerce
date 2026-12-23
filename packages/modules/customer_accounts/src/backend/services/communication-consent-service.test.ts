@@ -190,6 +190,13 @@ describe('the communication-consent register', () => {
       expect(h.rows[1]).toMatchObject({ withdrawnAt: null, provenanceKind: null, provenanceId: null });
     });
 
+    it('refuses a language no tag of which fits the column, before anything is read', async () => {
+      h.reads.length = 0;
+      await expect(h.grant({ language: 'x'.repeat(36) })).rejects.toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
+      expect(h.reads).toEqual([]);
+      expect(h.resolveText).not.toHaveBeenCalled();
+    });
+
     it('refuses an account that is gone or deleted', async () => {
       const account = h.accounts[0] as CustomerAccount;
       account.deletedAt = new Date();
@@ -258,6 +265,13 @@ describe('the communication-consent register', () => {
     expect((await h.inScope(() => h.service.listOwn(OTHER_ACCOUNT, 'pl-PL'))).consents).toEqual([]);
   });
 
+  it('lists a consent whose label cannot be read without it, and the others whole', async () => {
+    await h.grant();
+    h.translate.mockRejectedValueOnce(new Error('bundle unreadable'));
+    const mine = await h.inScope(() => h.service.listOwn(ACCOUNT, 'pl-PL'));
+    expect(mine.consents).toMatchObject([{ purposeCode: CODE, label: null, text: TEXT }]);
+  });
+
   it('withdraw records the time and the source once, and nothing when none is active', async () => {
     await h.inScope(() => h.service.withdraw(ACCOUNT, CODE, 'account'));
     expect(h.audited).toEqual([]);
@@ -278,6 +292,17 @@ describe('the communication-consent register', () => {
     h.reads.length = 0;
     expect(await h.inScope(() => h.service.activeAmong([], CODE))).toEqual(new Set());
     expect(h.reads).toEqual([]);
+  });
+
+  it('activeAmong leaves out an account that was deleted, whose consent comes back with a restore', async () => {
+    await h.grant();
+    await h.grant({ customerAccountId: OTHER_ACCOUNT });
+    const account = h.accounts[0] as CustomerAccount;
+    account.deletedAt = new Date();
+    const active = () => h.inScope(() => h.service.activeAmong([ACCOUNT, OTHER_ACCOUNT], CODE));
+    expect(await active()).toEqual(new Set([OTHER_ACCOUNT]));
+    account.deletedAt = null;
+    expect(await active()).toEqual(new Set([ACCOUNT, OTHER_ACCOUNT]));
   });
 
   describe('the withdrawal link', () => {
@@ -329,7 +354,7 @@ describe('the communication-consent register', () => {
     });
   });
 
-  it('audits names and codes only: no text, hash, token or account', async () => {
+  it('audits names and codes only: no text, hash, token, language or account', async () => {
     await h.grant();
     const token = h.links.token(h.rows[0]?.id as string);
     await h.service.withdrawByLink({ token });
@@ -337,13 +362,13 @@ describe('the communication-consent register', () => {
     expect(h.audited[0]).toMatchObject({
       objectId: h.rows[0]?.id,
       stateBefore: null,
-      stateAfter: { purposeCode: CODE, source: 'checkout', language: 'pl-PL', salesChannelId: CHANNEL, provenanceKind: 'order' },
+      stateAfter: { purposeCode: CODE, source: 'checkout', salesChannelId: CHANNEL, provenanceKind: 'order' },
     });
     expect(h.audited[1]).toMatchObject({
       objectId: h.rows[0]?.id,
       stateAfter: { purposeCode: CODE, withdrawalSource: 'email_link' },
     });
     const states = JSON.stringify(h.audited.map((entry) => [entry.stateBefore, entry.stateAfter]));
-    for (const value of ['SENTINEL', hashOf(TEXT), token, ACCOUNT]) expect(states).not.toContain(value);
+    for (const value of ['SENTINEL', hashOf(TEXT), token, ACCOUNT, 'pl-PL']) expect(states).not.toContain(value);
   });
 });

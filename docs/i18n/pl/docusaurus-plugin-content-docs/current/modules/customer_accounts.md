@@ -210,7 +210,7 @@ nigdy jego wartości:
   flagę `subtreeRollupEnabled` przed zmianą i po niej. To polecenie, więc wpis
   powstaje w transakcji zmiany;
 - zgoda na e-maile (`communication_consent.grant`, `.withdraw`) zapisuje cel,
-  źródło, język i kanał zgody, nigdy jej treść.
+  źródło i kanał zgody, nigdy jej treść ani język.
 
 Wartości przechowuje samo konto.
 
@@ -390,16 +390,22 @@ treścią. Przy anonimizacji konta jego zgody są usuwane razem z nim.
 
 - **Linkiem z e-maila.** Otwiera on stronę z jednym przyciskiem i nie wymaga logowania. Samo otwarcie strony
   niczego nie wycofuje, więc program pocztowy, który sprawdza linki, nie wycofa zgody. Link użyty ponownie
-  znów potwierdza i niczego nie zapisuje.
+  znów potwierdza i niczego nie zapisuje. Naciśnięcie przycisku później niż 15 minut po otwarciu linku albo w
+  przeglądarce, która nie zapisuje plików cookie, kończy się prośbą o ponowne otwarcie linku.
 - **Na koncie**, na stronie *Zgody na e-maile*, która pokazuje aktywne zgody z treścią, na którą klient się
   zgodził, i przyciskiem *Wycofaj* przy każdej. Menu konta pokazuje tę stronę, gdy jest na niej jakaś zgoda
   albo gdy włączony jest moduł, który o zgodę prosi.
+
+**Zgody udziela tylko klient.** Administrator zalogowany jako klient nie może udzielić zgody w jego imieniu, może ją
+wycofać. Do usuniętego konta nic nie jest wysyłane, dopóki można je jeszcze przywrócić.
 
 **Gdy moduł, który poprosił o zgodę, jest wyłączony**, niczego nie wysyła. Jego zgody pozostają ważne, można je
 zobaczyć i wycofać, a po włączeniu modułu znów obowiązują.
 
 **Gdy link już nie działa**, klient widzi jedną stronę, w języku e-maila, która o tym mówi i prowadzi do strony
-*Zgody na e-maile*, w razie potrzeby przez logowanie. Strona nie podaje powodu. Link przestaje działać, gdy:
+*Zgody na e-maile*, w razie potrzeby przez logowanie. Strona nie podaje powodu. Klient, którego konto nie ma
+dostępu do kanału sprzedaży, zamiast tego dowiaduje się, że ma skontaktować się ze sklepem; zgodę może wtedy wycofać
+administrator zalogowany jako klient. Link przestaje działać, gdy:
 
 - zmieniono klucz sesji instancji (`SESSION_COOKIE_SECRET`). Unieważnia to wszystkie wysłane linki, tak samo jak
   wylogowuje wszystkich i unieważnia linki gości modułu `returns`. Na stronie konta nadal można wycofać zgodę;
@@ -442,10 +448,10 @@ Kod to identyfikator modułu, kropka i nazwa w `snake_case`. Treść może mieć
 - `state(accountId, code, language)` zwraca aktualną treść, jej skrót i informację, czy zgoda jest aktywna. Pokaż tę
   treść i odeślij skrót razem z decyzją klienta;
 - `grant(…)` zapisuje zgodę. Skrót innej treści jest odrzucany kodem `409 COMMUNICATION_CONSENT_TEXT_CHANGED`, więc
-  zapisana treść to zawsze ta, którą pokazano. O tym, kto może udzielić zgody, decyduje trasa twojego modułu; port
-  nie sprawdza sesji. `state` i `grant` odpowiadają `422 COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` dla celu, którego
+  zapisana treść to zawsze ta, którą pokazano. Sesja otwarta przez administratora w imieniu klienta jest odrzucana kodem
+  `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; o tym, kto poza tym może udzielić zgody, decyduje trasa twojego modułu. `state` i `grant` odpowiadają `422 COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` dla celu, którego
   moduł jest wyłączony;
-- `activeAmong(accountIds, code)` zwraca konta, które się zgodziły. Pytaj o to tuż przed wysłaniem;
+- `activeAmong(accountIds, code)` zwraca konta, które się zgodziły, bez usuniętych. Pytaj o to tuż przed wysłaniem;
 - `withdrawalToken(accountId, code)` zwraca token do linku w e-mailu albo `null`, gdy żadna zgoda nie jest aktywna.
   Link to `/consent/withdraw/link?token=…` w sklepie danego kanału, z prefiksem URL języka e-maila.
 

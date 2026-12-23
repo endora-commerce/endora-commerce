@@ -38,6 +38,9 @@ export const COMMUNICATION_CONSENT_WITHDRAWAL_SOURCES = communicationConsentWith
 /** The longest consent text the register stores; a longer one is not offered. */
 export const COMMUNICATION_CONSENT_TEXT_MAX_LENGTH = 2_000;
 
+/** The longest language tag BCP 47 asks an implementation to hold; a grant with a longer one is refused. */
+export const COMMUNICATION_CONSENT_LANGUAGE_MAX_LENGTH = 35;
+
 /** SHA-256 of the text exactly as shown, as lowercase hexadecimal. */
 export const communicationConsentTextHashSchema = z.string().length(64).regex(/^[0-9a-f]{64}$/);
 
@@ -126,7 +129,7 @@ export interface CommunicationConsentGrantInput {
   readonly customerAccountId: string;
   readonly purposeCode: string;
   readonly source: CommunicationConsentSource;
-  /** The language the text was shown in. */
+  /** The language the text was shown in, at most {@link COMMUNICATION_CONSENT_LANGUAGE_MAX_LENGTH} characters. */
   readonly language: string;
   readonly salesChannelId: string;
   /** The hash of the text the customer saw. */
@@ -150,19 +153,23 @@ export interface CommunicationConsentPort {
    * Records a grant (Command `communication_consent.grant`) and answers the state after it. The text is
    * resolved again: a `textHash` that does not match refuses `COMMUNICATION_CONSENT_TEXT_CHANGED` (409)
    * and stores nothing. A grant while one is active writes nothing. An account that does not exist or is
-   * deleted refuses `CUSTOMER_NOT_FOUND` (404).
+   * deleted refuses `CUSTOMER_NOT_FOUND` (404). A session an administrator opened on the customer's
+   * behalf refuses `COMMUNICATION_CONSENT_ON_BEHALF_REFUSED` (403): only the customer can agree.
    */
   grant(input: CommunicationConsentGrantInput): Promise<CommunicationConsentState>;
   /**
    * Withdraws the active consent (Command `communication_consent.withdraw`); writes nothing when none is
-   * active. Never depends on the purpose's module.
+   * active. An administrator may do it on the customer's behalf. Never depends on the purpose's module.
    */
   withdraw(
     customerAccountId: string,
     purposeCode: string,
     source: CommunicationConsentWithdrawalSource,
   ): Promise<void>;
-  /** For senders: which of the accounts hold an active consent for the purpose. */
+  /**
+   * For senders: which of the accounts hold an active consent for the purpose. A deleted account is left
+   * out while it can still be restored; its consent applies again after a restore.
+   */
   activeAmong(customerAccountIds: readonly string[], purposeCode: string): Promise<ReadonlySet<string>>;
   /**
    * The token of the withdrawal link for the account's active consent, or `null` when none is active.

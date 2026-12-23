@@ -1,22 +1,25 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  COMMUNICATION_CONSENT_LANGUAGE_MAX_LENGTH,
   COMMUNICATION_CONSENT_TEXT_MAX_LENGTH,
   ERROR_CODES,
   communicationConsentWithdrawBodySchema,
   type CommunicationConsentGrantInput,
   type CommunicationConsentPort,
+  type CommunicationConsentPurpose,
   type CommunicationConsentState,
   type CommunicationConsentWithdrawalSource,
   type MyCommunicationConsents,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
   makeGrantCommunicationConsentCommand,
   makeWithdrawCommunicationConsentCommand,
 } from '../commands/communication-consent.commands.js';
+import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
 import type { CommunicationConsentPurposeRegistry } from './communication-consent-purpose-registry.js';
 import type { ConsentWithdrawalLinks } from './consent-withdrawal-links.js';
@@ -58,6 +61,16 @@ export class CommunicationConsentService implements CommunicationConsentPort {
   }
 
   async grant(input: CommunicationConsentGrantInput): Promise<CommunicationConsentState> {
+    if (getTenantContext()?.impersonation) {
+      throw new HttpError(
+        403,
+        ERROR_CODES.COMMUNICATION_CONSENT_ON_BEHALF_REFUSED,
+        'Only the customer can give this consent. It cannot be given from a session opened on their behalf.',
+      );
+    }
+    if (input.language.length > COMMUNICATION_CONSENT_LANGUAGE_MAX_LENGTH) {
+      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The language of the consent is not a language tag.');
+    }
     const offered = await this.offeredText(input.purposeCode, input.language);
     if (offered.textHash !== input.textHash) {
       throw new HttpError(
@@ -90,7 +103,15 @@ export class CommunicationConsentService implements CommunicationConsentPort {
         { customerAccountId: { $in: [...customerAccountIds] }, purposeCode, withdrawnAt: null },
         { fields: ['customerAccountId'] },
       );
-    return new Set(rows.map((row) => row.customerAccountId));
+    if (rows.length === 0) return new Set();
+    const accounts = await this.deps
+      .emFactory()
+      .find(
+        CustomerAccount,
+        { id: { $in: rows.map((row) => row.customerAccountId) }, deletedAt: null, anonymizedAt: null },
+        { fields: ['id'] },
+      );
+    return new Set(accounts.map((account) => account.id));
   }
 
   async withdrawalToken(customerAccountId: string, purposeCode: string): Promise<{ readonly token: string } | null> {
@@ -108,7 +129,7 @@ export class CommunicationConsentService implements CommunicationConsentPort {
         const label = this.deps.purposes.available(row.purposeCode)?.labelMessage;
         return {
           purposeCode: row.purposeCode,
-          label: label ? await this.deps.translate(label.scope, label.key, language) : null,
+          label: label ? await this.labelOf(label, language) : null,
           grantedAt: row.grantedAt.toISOString(),
           source: row.source,
           text: row.text,
@@ -116,6 +137,15 @@ export class CommunicationConsentService implements CommunicationConsentPort {
       }),
     );
     return { consents, offered: this.deps.purposes.offered() };
+  }
+
+  /** One unreadable name must not take the list, and with it the way to withdraw, from the customer. */
+  private async labelOf(label: CommunicationConsentPurpose['labelMessage'], language: string): Promise<string | null> {
+    try {
+      return await this.deps.translate(label.scope, label.key, language);
+    } catch {
+      return null;
+    }
   }
 
   /** What {@link withdrawByLink} would answer for this request body; writes nothing. */

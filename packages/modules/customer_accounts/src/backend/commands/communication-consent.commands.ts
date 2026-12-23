@@ -12,7 +12,8 @@ import { CustomerCommunicationConsent } from '../entities/customer-communication
 /**
  * The writes of the communication-consent register
  * (`specs/215-product-reviews/contracts/communication-consents.md` §5). Their audit state holds codes and
- * ids only (`specs/conventions/audit-state.md`): never the text, its hash, the link's token or the account.
+ * ids only (`specs/conventions/audit-state.md`): never the text, its hash, the link's token, the language
+ * the customer reads or the account. So the account's anonymisation finds nothing in them to erase.
  */
 
 const OBJECT_TYPE = 'customer_communication_consent';
@@ -70,7 +71,6 @@ export function makeGrantCommunicationConsentCommand(
         after: {
           purposeCode: row.purposeCode,
           source: row.source,
-          language: row.language,
           salesChannelId: row.salesChannelId,
           provenanceKind: row.provenanceKind,
         },
