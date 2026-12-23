@@ -72,7 +72,7 @@ export type ReviewRequestSweepReport = Record<ReviewRequestCloseOutcome | 'faile
 
 /** What one sweep learns on its way and does not ask again. */
 interface SweepRun {
-  /** No e-mail can go out now: switched off, or no mail server. */
+  /** No e-mail can go out now, on any channel: switched off, or no mail server. */
   mailOff: boolean;
   /** The storefront address by channel. */
   readonly addresses: Map<string, string | null>;
@@ -93,15 +93,16 @@ export class ReviewRequestService {
 
   /**
    * One sweep, in its caller's system scope. A request that fails stays due and stops no other. One that
-   * waits does not count towards the limit and is read past, so it holds back no other channel's; every
-   * request is closed after {@link REQUEST_LATE_AFTER_MS}, which bounds how many can wait.
+   * waits for its channel's storefront address does not count towards the limit and is read past, so it
+   * holds back no other channel's. One that finds the e-mail off ends the sweep: it is off for all of
+   * them. Every request is closed after {@link REQUEST_LATE_AFTER_MS}, which bounds how many can wait.
    */
   async sweep(now: Date): Promise<ReviewRequestSweepReport> {
     const report: ReviewRequestSweepReport = { sent: 0, skipped: 0, cancelled: 0, postponed: 0, taken: 0, failed: 0 };
     const run: SweepRun = { mailOff: false, addresses: new Map() };
     let handled = 0;
     for await (const id of this.#eachDue(now)) {
-      if (handled >= REQUEST_SWEEP_LIMIT || !this.deps.isPresent()) break;
+      if (handled >= REQUEST_SWEEP_LIMIT || run.mailOff || !this.deps.isPresent()) break;
       try {
         const outcome = await this.deps.commandBus.run(closeReviewRequestCommand(id, (request) => this.#deliver(request, now, run)));
         report[outcome] += 1;
@@ -162,7 +163,7 @@ export class ReviewRequestService {
     const order = await this.deps.orders().findById(request.orderId);
     if (order === null || order.status === 'cancelled') return { status: 'cancelled', reason: 'order_cancelled' };
     const address = await this.#addressOf(salesChannelId, run);
-    if (address === null || run.mailOff) return { status: 'postponed' };
+    if (address === null) return { status: 'postponed' };
 
     const account = await this.deps.customerAccounts().findById(customerAccountId);
     const language = scopeLanguageOf(channel, account?.preferredLanguage);
@@ -229,7 +230,10 @@ export class ReviewRequestService {
     now: Date,
   ): Promise<Array<{ name: string; path: string }>> {
     const items = await this.deps.orders().listItems(order.id);
-    const returned = this.deps.returnsPresent() ? await returnedUnits(this.deps.returns(), order.id) : new Map<string, number>();
+    const returnsPresent = this.deps.returnsPresent();
+    // Without `returns` nothing says what a customer who got all the money back kept.
+    if (!returnsPresent && order.paymentStatus === 'refunded') return [];
+    const returned = returnsPresent ? await returnedUnits(this.deps.returns(), order.id) : new Map<string, number>();
     const kept = items.filter((item) => item.quantity > (returned.get(item.id) ?? 0));
     const bought = [...new Set(kept.map((item) => item.productId))];
     if (bought.length === 0) return [];
