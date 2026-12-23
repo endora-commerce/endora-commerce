@@ -179,7 +179,7 @@
   "urlRedirects.columnRefused": "The value in the \"{column}\" column is not one this file format accepts.",
   "urlRedirects.truncated": "{shown} rows are listed; {count} more are not.",
   "entity.product-reviews": "Product reviews",
-  "productReviews.hint": "One row per review, at most 20,000. A review already imported is left as it is; an import changes and deletes nothing.",
+  "productReviews.hint": "One row per review, at most 20,000. Reviews already imported stay as they are.",
   "productReviews.checked": "Checked: {count} reviews would be added; {refused} rows refused.",
   "productReviews.review.scope": "Nothing has changed yet. Apply adds the new reviews; refused rows are left out, and reviews already imported stay as they are. An import cannot be undone as a whole.",
   "productReviews.applied": "Applied: {count} reviews added; {refused} rows refused."

@@ -84,10 +84,11 @@ describe('the product_reviews manifest', () => {
     expect(manifest.settings!.groups.map((group) => group.code)).toEqual(['product_reviews']);
   });
 
-  it('declares the two permissions its admin routes are gated by, and moderation requires reading', () => {
+  it('declares its permissions, and moderating and importing require reading', () => {
     expect(manifest.permissions).toEqual([
       { code: 'product_reviews:read', label: 'View product reviews', module: 'product_reviews' },
       { code: 'product_reviews:moderate', label: 'Moderate product reviews', module: 'product_reviews', requires: ['product_reviews:read'] },
+      { code: 'product_reviews:import', label: 'Import product reviews', module: 'product_reviews', requires: ['product_reviews:read'] },
     ]);
   });
 
