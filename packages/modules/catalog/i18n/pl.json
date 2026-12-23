@@ -1530,7 +1530,7 @@
   "productEditor.scopeOverview.field.seoOgTitle": "Tytuł w mediach społecznościowych",
   "productEditor.scopeOverview.field.seoOgDescription": "Opis w mediach społecznościowych",
   "productEditor.scopeOverview.field.seoOgImageUrl": "Obraz w mediach społecznościowych",
-  "productEditor.scopeOverview.field.seoRobots": "Dyrektywa robots",
+  "productEditor.scopeOverview.field.seoRobots": "Dyrektywa dla robotów",
   "productEditor.scopeOverview.field.seoCanonical": "Strona kanoniczna",
   "productEditor.gallery.itemOption": "{item} · {file}",
   "productEditor.scopeOverview.wholeChannelColumn": "Cały kanał",

@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { SeoEntityType } from '@endora-commerce/contracts';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CategorySelect, CmsPagePicker, ProductPicker } from '@endora-commerce/admin-kit/components';
-import { FormField, Input, Select } from '@endora-commerce/admin-kit/ui';
+import { Badge, FormField, Input, Select } from '@endora-commerce/admin-kit/ui';
+import type { RobotsSource } from './RobotsSelect.js';
 import {
   CANONICAL_KINDS,
   canonicalFieldProblem,
@@ -32,6 +33,10 @@ export interface CanonicalTargetFieldProps {
    * `cms.read`, the gate of its list endpoint — the host decides, as the SEO screen does.
    */
   cmsPages: boolean;
+  /** Where the canonical in force comes from, shown as a badge beside the label as `RobotsSelect` shows it. */
+  source?: RobotsSource;
+  /** Ids of further descriptions the host renders beside the field (an *In force here* note). */
+  describedBy?: string;
   disabled?: boolean;
 }
 
@@ -43,8 +48,11 @@ export interface CanonicalTargetFieldProps {
  * page itself are shown inline before any save; a refusal the server answered is shown the same way,
  * and one this build does not know is shown as refused, without a reason (`@extensible`).
  */
-export function CanonicalTargetField({ page, value, onChange, refusal, error: saveError, cmsPages, disabled }: CanonicalTargetFieldProps): ReactNode {
+export function CanonicalTargetField({ page, value, onChange, refusal, error: saveError, cmsPages, source, describedBy, disabled }: CanonicalTargetFieldProps): ReactNode {
   const t = useTranslation('seo');
+  // The badge and the host's notes describe the kind select, so a screen reader hears them.
+  const badgeId = useId();
+  const described = [source !== undefined ? badgeId : undefined, describedBy].filter(Boolean).join(' ');
   const [kind, setKind] = useState<CanonicalKind>(() => canonicalKindOf(value));
   const [pathText, setPathText] = useState(() => (canonicalKindOf(value) === 'path' ? (value ?? '') : ''));
   const problem = canonicalFieldProblem(value, page) ?? refusal ?? null;
@@ -65,12 +73,26 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
   const pick = (entityType: SeoEntityType) => (id: string | null) => onChange(id === null ? undefined : `${entityType}:${id}`);
   // A picker shows the stored target only when it is of the picker's kind.
   const targetId = pickerTargetId(value, kind);
+  // A kind without its page yet is not saved: said here, or the choice would vanish without a word.
+  const pendingId = useId();
+  const pending = hasInput && (kind === 'path' ? pathText === '' : targetId === null);
+  const pendingNote = pending ? { describedBy: pendingId } : {};
 
   return (
     <div className="space-y-4">
       <FormField
         label={t('directives.canonical.kind.label')}
         hint={t('directives.canonical.hint')}
+        {...(source !== undefined
+          ? {
+              labelAddon: (
+                <Badge id={badgeId} variant="outline">
+                  {t(`directives.source.${source}`)}
+                </Badge>
+              ),
+            }
+          : {})}
+        {...(described !== '' ? { describedBy: described } : {})}
         {...(hasInput ? {} : inputError)}
       >
         <Select value={kind} disabled={disabled} onChange={(event) => chooseKind(event.target.value as CanonicalKind)}>
@@ -83,7 +105,7 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
       </FormField>
 
       {kind === 'path' ? (
-        <FormField label={t('directives.canonical.path.label')} hint={t('directives.canonical.path.hint')} {...inputError}>
+        <FormField label={t('directives.canonical.path.label')} hint={t('directives.canonical.path.hint')} {...pendingNote} {...inputError}>
           <Input
             value={pathText}
             disabled={disabled}
@@ -104,7 +126,7 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
       ) : null}
 
       {kind === 'product' || kind === 'category' || (kind === 'cms_page' && cmsPages) ? (
-        <FormField label={t(`directives.canonical.target.${kind}`)} hint={t('directives.canonical.target.hint')} {...inputError}>
+        <FormField label={t(`directives.canonical.target.${kind}`)} hint={t('directives.canonical.target.hint')} {...pendingNote} {...inputError}>
           {(control) => {
             const marked = {
               invalid: control['aria-invalid'] === true,
@@ -126,6 +148,12 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
             );
           }}
         </FormField>
+      ) : null}
+
+      {pending ? (
+        <p id={pendingId} className="text-sm text-muted-foreground">
+          {t('directives.canonical.pending')}
+        </p>
       ) : null}
     </div>
   );

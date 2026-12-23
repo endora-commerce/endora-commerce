@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { CircleCheck, CircleDashed, CircleSlash, House } from 'lucide-react';
 import type { SeoDirectiveStatus, SeoEntityType } from '@endora-commerce/contracts';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { Badge } from '@endora-commerce/admin-kit/ui';
+import { Badge, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { inactiveReasonKey } from '../lib/directives.js';
 
 export interface DirectiveStatusListProps {
@@ -17,6 +17,8 @@ export interface DirectiveStatusListProps {
   canonicalIsPath?: boolean;
   /** A change is staged and not saved: the list, read from the server, does not show it yet. */
   unsaved?: boolean;
+  /** The id of the host's heading for the list: it names the region, so its text is not repeated. */
+  labelledBy?: string;
   /** A target page's name, where the host has it; without one the page's type is named. */
   targetLabel?: (target: { entityType: SeoEntityType; entityId: string }) => string | undefined;
 }
@@ -29,7 +31,7 @@ export interface DirectiveStatusListProps {
  * siblings' alternates. For a path, the page it resolves to on that channel and language (T029).
  * Each state is an icon **and** a sentence, never colour alone.
  */
-export function DirectiveStatusList({ status, channelLabel, canonicalIsPath = false, unsaved = false, targetLabel }: DirectiveStatusListProps): ReactNode {
+export function DirectiveStatusList({ status, channelLabel, canonicalIsPath = false, unsaved = false, labelledBy, targetLabel }: DirectiveStatusListProps): ReactNode {
   const t = useTranslation('seo');
   const savedNote = unsaved ? <p className="mb-2 text-sm text-muted-foreground">{t('directives.status.unsaved')}</p> : null;
   if (status.length === 0) {
@@ -41,7 +43,7 @@ export function DirectiveStatusList({ status, channelLabel, canonicalIsPath = fa
     );
   }
   return (
-    <section aria-label={t('directives.status.title')}>
+    <section {...(labelledBy !== undefined ? { 'aria-labelledby': labelledBy } : { 'aria-label': t('directives.status.title') })}>
       {savedNote}
       <ul className="space-y-2">
         {status.map((element) => (
@@ -111,5 +113,19 @@ function ResolvesTo({ element, targetLabel }: { element: SeoDirectiveStatus; tar
     <span className="text-muted-foreground">
       {name === undefined ? t('directives.status.resolvesToType', { type }) : t('directives.status.resolvesTo', { type, name })}
     </span>
+  );
+}
+
+/**
+ * The status list while the channel names load: one placeholder row per status row, in a region
+ * marked busy and named by the host's heading, so no channel id is shown in the meantime.
+ */
+export function DirectiveStatusSkeleton({ rows, labelledBy }: { rows: number; labelledBy: string }): ReactNode {
+  return (
+    <section aria-labelledby={labelledBy} aria-busy="true" className="space-y-2">
+      {Array.from({ length: rows }, (_, index) => (
+        <Skeleton key={index} className="h-5 w-72 max-w-full" />
+      ))}
+    </section>
   );
 }

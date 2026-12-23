@@ -104,6 +104,24 @@ describe('RobotsSelect', () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
+  it.each([
+    ['en', enBundle],
+    ['pl', plBundle],
+  ] as const)('says each choice in plain words, with the token in brackets (%s)', (_language, bundle) => {
+    for (const token of ['INDEX, FOLLOW', 'NOINDEX, FOLLOW', 'INDEX, NOFOLLOW', 'NOINDEX, NOFOLLOW']) {
+      const key = {
+        'INDEX, FOLLOW': 'directives.robots.choice.indexFollow',
+        'NOINDEX, FOLLOW': 'directives.robots.choice.noindexFollow',
+        'INDEX, NOFOLLOW': 'directives.robots.choice.indexNofollow',
+        'NOINDEX, NOFOLLOW': 'directives.robots.choice.noindexNofollow',
+      }[token]!;
+      const label = tr(key, {}, bundle);
+      expect(label.endsWith(` (${token})`)).toBe(true);
+      // Words before the token, not the token restated.
+      expect(label.slice(0, -` (${token})`.length).toUpperCase()).not.toBe(token);
+    }
+  });
+
   it('says where the value in force comes from', () => {
     withBundle(<RobotsSelect value={null} source="inherited_channel" onChange={() => undefined} />);
     expect(screen.getByText(tr('directives.source.inherited_channel'))).toBeTruthy();
@@ -218,6 +236,11 @@ describe('CanonicalTargetField', () => {
     expect(path.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
   });
 
+  it('says where the canonical in force comes from, as the robots select does', () => {
+    withBundle(<CanonicalTargetField page={PAGE} value={null} source="inherited_channel" cmsPages onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.source.inherited_channel'))).toBeTruthy();
+  });
+
   it('opens a picker for an identity kind and shows the stored target as chosen', async () => {
     withBundle(<Host initial={`product:${TARGET}`} onChange={() => undefined} />);
     expect((screen.getByLabelText(tr('directives.canonical.kind.label')) as HTMLSelectElement).value).toBe('product');
@@ -239,6 +262,15 @@ describe('CanonicalTargetField', () => {
     // An unknown reason (@extensible): refused, without a reason.
     withBundle(<Host initial={`product:${TARGET}`} refusal="target_somewhere_else" onChange={() => undefined} />);
     expect(screen.getByText(tr('directives.problem.unknown'))).toBeTruthy();
+  });
+
+  it('ties a refusal under This page or Not set to the kind select, never a loose paragraph', async () => {
+    withBundle(<Host initial="self" refusal="target_missing" onChange={() => undefined} />);
+    const kind = screen.getByLabelText(tr('directives.canonical.kind.label'));
+    expect(kind.getAttribute('aria-invalid')).toBe('true');
+    const message = screen.getByText(tr('directives.problem.target_missing'));
+    expect(kind.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('offers CMS pages only where the host can list them, and says why a stored one cannot be changed', async () => {
@@ -304,6 +336,18 @@ describe('DirectiveStatusList', () => {
     const unknown = [{ ...status[2]!, canonical: { state: 'inactive', reason: 'target_elsewhere', target: null } }] as unknown as SeoDirectiveStatus[];
     withBundle(<DirectiveStatusList status={unknown} channelLabel={channelLabel} />);
     expect(screen.getByRole('listitem').textContent).toContain(tr('directives.status.inactive'));
+  });
+
+  it('is named by the host heading it is given, not by a second copy of its text', () => {
+    withBundle(
+      <>
+        <h3 id="status-heading">{tr('directives.status.title')}</h3>
+        <DirectiveStatusList status={status} channelLabel={channelLabel} labelledBy="status-heading" />
+      </>,
+    );
+    const region = screen.getByRole('region', { name: tr('directives.status.title') });
+    expect(region.getAttribute('aria-labelledby')).toBe('status-heading');
+    expect(region.hasAttribute('aria-label')).toBe(false);
   });
 
   it('says so when no channel shows the page in this language', () => {

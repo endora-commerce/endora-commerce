@@ -20,6 +20,7 @@ import pl from '../../../i18n/pl.json' with { type: 'json' };
 const PRODUCT = '33333333-3333-4333-8333-333333333301';
 const RETAIL = '11111111-1111-4111-8111-111111111101';
 const TARGET = '22222222-2222-4222-8222-222222222201';
+const TARGET_NAME = 'Drill 1-pack';
 
 const getSpy = vi.fn();
 
@@ -80,6 +81,12 @@ function serve(directives: Directives | null): void {
     }
     if (url.startsWith('/api/v1/admin/sales-channels')) {
       return { items: [{ id: RETAIL, code: 'retail', name: { 'en-US': 'Retail' } }], total: 1, page: 1, pageSize: 100 };
+    }
+    if (url === `/api/v1/admin/catalog/products/${TARGET}`) {
+      return { data: { id: TARGET, sku: 'D-1', name: TARGET_NAME, status: 'active', type: 'simple' } };
+    }
+    if (url === '/api/v1/admin/catalog/categories') {
+      return { data: [{ id: TARGET, name: { 'en-US': TARGET_NAME }, slug: 'drills', parentId: null }] };
     }
     return { data: [], nextCursor: null };
   });
@@ -225,13 +232,34 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     const indexing = await group();
     for (const [label, message] of [
       ['directives.canonical.kind.label', 'The chosen page no longer exists.'],
-      ['directives.robots.label', 'Not a robots value.'],
+      // A refused robots choice says what to do, not the server's wording.
+      ['directives.robots.label', tr('directives.problem.robots_invalid')],
     ] as const) {
       const control = within(indexing).getByLabelText(tr(label));
       expect(control.getAttribute('aria-invalid')).toBe('true');
       const described = control.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent);
       expect(described.join(' ')).toContain(message);
     }
+    expect(within(indexing).queryByText('Not a robots value.')).toBeNull();
+  });
+
+  it('lets a screen reader hear where each value comes from and what is in force', async () => {
+    serve({ robots: view('NOINDEX, FOLLOW', 'inherited_global'), canonical: view('/pl/c/x', 'inherited_channel'), status: [] });
+    renderSection();
+    const indexing = await group();
+    const describedText = (label: string): string =>
+      within(indexing)
+        .getByLabelText(tr(label))
+        .getAttribute('aria-describedby')!
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join(' | ');
+    const robots = describedText('directives.robots.label');
+    expect(robots).toContain(tr('directives.source.inherited_global'));
+    expect(robots).toContain(tr('directives.productTab.inForce', { value: tr('directives.robots.choice.noindexFollow') }));
+    const canonical = describedText('directives.canonical.kind.label');
+    expect(canonical).toContain(tr('directives.source.inherited_channel'));
+    expect(canonical).toContain(tr('directives.productTab.inForce', { value: '/pl/c/x' }));
   });
 
   it('says the status list shows the saved settings while a directive is staged', async () => {
@@ -241,6 +269,15 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     expect(within(indexing).queryByText(tr('directives.status.unsaved'))).toBeNull();
     rerender({ staged: new Map([['robots', { op: 'set', value: 'NOINDEX, FOLLOW' }]]) });
     expect(await within(indexing).findByText(tr('directives.status.unsaved'))).toBeTruthy();
+  });
+
+  it('shows where the canonical comes from, and names the status list by its heading', async () => {
+    serve({ robots: view(null, 'absent'), canonical: view('/pl/c/x', 'inherited_global'), status: statusOf({ state: 'none' }) });
+    renderSection();
+    const indexing = await group();
+    expect(within(indexing).getByText(tr('directives.source.inherited_global'))).toBeTruthy();
+    const region = await within(indexing).findByRole('region', { name: tr('directives.status.title') });
+    expect(region.hasAttribute('aria-label')).toBe(false);
   });
 
   it('is read-only without write', async () => {
@@ -265,6 +302,35 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     renderSection();
     await screen.findByLabelText(tr('productSeo.field.title'));
     expect(screen.queryByRole('heading', { name: tr('directives.productTab.title') })).toBeNull();
+  });
+
+  it.each(['product', 'category'] as const)('names the chosen %s in force here, not only its kind', async (entityType) => {
+    serve({ robots: view(null, 'absent'), canonical: view(`${entityType}:${TARGET}`, 'inherited_channel'), status: [] });
+    renderSection();
+    const indexing = await group();
+    const named = tr('directives.canonical.named', { type: tr(`entityType.${entityType}`), name: TARGET_NAME });
+    expect(await within(indexing).findByText(tr('directives.productTab.inForce', { value: named }))).toBeTruthy();
+  });
+
+  it('shows no channel id while the channel names load', async () => {
+    serve({ robots: view(null, 'absent'), canonical: view('/pl/c/x', 'set'), status: statusOf({ state: 'active', path: '/pl/c/x', verified: false, target: null }) });
+    const answered = getSpy.getMockImplementation()!;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/v1/admin/sales-channels')) await held;
+      return answered(url);
+    });
+    renderSection();
+    const indexing = await group();
+    expect(indexing.textContent).not.toContain(RETAIL);
+    const busy = indexing.querySelector('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(busy!.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
+    release();
+    expect(await within(indexing).findByText(/Retail · pl-PL/)).toBeTruthy();
   });
 
   it('names the kind of page a stored path resolves to (T029)', async () => {

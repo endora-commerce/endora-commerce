@@ -31,7 +31,7 @@ dowiadują się o całym sklepie danego kanału sprzedaży.
 
 ## Roboty wyszukiwarek
 
-**Ustawienia → SEO → Domyślne robots** decyduje o tym, co wyszukiwarki dowiadują się o każdej
+**Ustawienia → SEO → Domyślna dyrektywa dla robotów** decyduje o tym, co wyszukiwarki dowiadują się o każdej
 stronie sklepu danego kanału sprzedaży. To przełącznik, którym można wyłączyć cały sklep
 z wyników wyszukiwania — kopię testową, wersję demonstracyjną, sklep przed otwarciem — bez
 zmieniania jakiejkolwiek strony.
@@ -79,7 +79,7 @@ przed wprowadzeniem tego ustawienia.
 
 ### Dlaczego `robots.txt` pozostaje otwarty
 
-*Domyślne robots* nie zmienia pliku `robots.txt`, a kanał z `NOINDEX` nie może go zamykać wpisem
+*Domyślna dyrektywa dla robotów* nie zmienia pliku `robots.txt`, a kanał z `NOINDEX` nie może go zamykać wpisem
 `Disallow: /`. Robot musi pobrać stronę, żeby odczytać, że nie wolno jej indeksować; strona,
 której nie wolno mu pobrać, nadal może trafić do wyników — po samym adresie — jeśli linkują do
 niej inne witryny.
@@ -141,7 +141,7 @@ zostaną zaktualizowane: ekran Ustawień pokazuje wybór i tekst, a nic w takim 
 stosuje — jego `robots.txt` pozostaje plikiem, z którym sklep został zbudowany, a pliku
 `llms.txt` nie ma wcale. Ekran Ustawień
 informuje o tym tam, gdzie ma na to dowód: gdy sklep odpowiada backendowi, nie potwierdzając,
-że obsługuje te ustawienia, wiersz *Domyślne robots* i oba podglądy informują, że sklep może
+że obsługuje te ustawienia, wiersz *Domyślna dyrektywa dla robotów* i oba podglądy informują, że sklep może
 działać w starszej wersji, która ich nie stosuje. Lista plików do
 skopiowania oraz plik do usunięcia są podane w informacjach o wydaniu: sklep, który zachowa stary
 plik `app/robots.ts` obok nowej trasy, nadal serwuje stary plik, a build tego nie zgłasza.
@@ -245,7 +245,7 @@ mające własną wartość — tekst dla wszystkich kanałów ich nie dotyczy, a
 z nich podgląd pokazuje plik, który ten kanał faktycznie serwuje. Administratorowi, który nie
 może wyświetlać listy kanałów sprzedaży, pokazywany jest domyślny kanał systemowy.
 
-W kanale sprzedaży, w którym *Domyślne robots* ma wartość `NOINDEX`, podgląd informuje, że
+W kanale sprzedaży, w którym *Domyślna dyrektywa dla robotów* ma wartość `NOINDEX`, podgląd informuje, że
 `robots.txt` celowo pozostaje otwarty, i ostrzega, gdy Twój tekst zabrania wszystkim robotom
 pobierania czegokolwiek (`Disallow: /`) — zobacz
 [dlaczego `robots.txt` pozostaje otwarty](#dlaczego-robotstxt-pozostaje-otwarty).
@@ -262,7 +262,7 @@ przypadków Twój własny tekst jest nadal widoczny, osobno, a zapisywanie dzia�
 | --- | --- | --- |
 | *Nie udało się połączyć ze sklepem* | Sklep nie odpowiedział w ciągu trzech sekund, odrzucił połączenie, odpowiedział błędem lub przekierowaniem albo czymś, co nie jest tekstowym plikiem `robots.txt` | Sprawdź, czy sklep działa i czy **Storefront URL** kanału to jego rzeczywisty adres — taki, pod którym sklep sam odpowiada, a nie taki, który do niego przekierowuje. **Sprawdź ponownie** pyta jeszcze raz. Przyczynę podaje log serwera |
 | *Ten kanał sprzedaży nie ma skonfigurowanego adresu sklepu* | Nie ustawiono ani ustawienia **Storefront URL** kanału, ani zmiennej `STOREFRONT_BASE_URL`, więc nie ma adresu, pod który można zapytać | Ustaw **Ustawienia → Sales Channels → Storefront URL** dla tego kanału |
-| *Ten sklep nie potwierdził, że obsługuje własne instrukcje* | Sklep odpowiedział plikiem `robots.txt`, ale bez nagłówka, którym przedstawia się aktualny sklep. Najczęściej działa w wersji sprzed tej funkcji, która serwuje wyłącznie reguły generowane — pokazane jako plik — i ignoruje Twój tekst oraz *Domyślne robots*. Tak samo wygląda serwer proxy usuwający ten nagłówek oraz sklep zaktualizowany tylko częściowo | Zaktualizuj sklep — zobacz [sklep utworzony przed tą funkcją](#sklep-utworzony-przed-tą-funkcją) — i sprawdź poleceniem `curl -sI <sklep>/robots.txt`, czy dociera nagłówek `X-Endora-Crawler-Files`. Odpowiadający komunikat pojawia się w wierszu *Domyślne robots* |
+| *Ten sklep nie potwierdził, że obsługuje własne instrukcje* | Sklep odpowiedział plikiem `robots.txt`, ale bez nagłówka, którym przedstawia się aktualny sklep. Najczęściej działa w wersji sprzed tej funkcji, która serwuje wyłącznie reguły generowane — pokazane jako plik — i ignoruje Twój tekst oraz *Domyślna dyrektywa dla robotów*. Tak samo wygląda serwer proxy usuwający ten nagłówek oraz sklep zaktualizowany tylko częściowo | Zaktualizuj sklep — zobacz [sklep utworzony przed tą funkcją](#sklep-utworzony-przed-tą-funkcją) — i sprawdź poleceniem `curl -sI <sklep>/robots.txt`, czy dociera nagłówek `X-Endora-Crawler-Files`. Odpowiadający komunikat pojawia się w wierszu *Domyślna dyrektywa dla robotów* |
 | *Ten adres jest wspólny dla wszystkich kanałów sprzedaży* | Adres pochodzi ze zmiennej `STOREFRONT_BASE_URL`, jednej dla wszystkich kanałów, więc podgląd dotyczy tego wspólnego sklepu | Nic, jeśli instancja ma jeden sklep. Gdy każdy kanał ma własny sklep, ustaw **Storefront URL** każdego kanału |
 
 #### O co backend pyta sklep
@@ -294,7 +294,7 @@ Plik `robots.txt` określa, co robot może **pobrać**. Nie określa, co wyszuki
 Strona, której nie wolno pobrać, nadal może pojawić się w wynikach — po samym adresie, bez
 opisu — jeśli linkują do niej inne witryny.
 
-Aby wyłączyć sklep z wyników wyszukiwania, ustaw *Domyślne robots* na `NOINDEX`. I nie dodawaj do
+Aby wyłączyć sklep z wyników wyszukiwania, ustaw *Domyślna dyrektywa dla robotów* na `NOINDEX`. I nie dodawaj do
 tego `Disallow: /`: robot, któremu nie wolno pobrać strony, nigdy nie odczyta umieszczonego na
 niej `noindex`, więc reguła, która wygląda na mocniejszą, wyłącza tę, która działa. Nic, co
 zostanie tu wpisane, nie sprawi, że strona deklarująca `noindex` stanie się indeksowalna; może
@@ -383,14 +383,14 @@ robi, zależy od tego, który plik jej potrzebuje:
 
 - nieczytelne instrukcje `robots.txt` — wartość, która nie jest tekstem albo jest dłuższa, niż
   można zapisać — powodują błąd całej odpowiedzi, `500`, zamiast odpowiedzi z pustym tekstem;
-- nieczytelna wartość ustawienia *Domyślne robots* albo nieczytelna treść `llms.txt` jest
+- nieczytelna wartość ustawienia *Domyślna dyrektywa dla robotów* albo nieczytelna treść `llms.txt` jest
   **wymieniana z nazwy** w dodatkowym polu, `"unreadable": ["policy"]` albo
   `["llmsTxtAdditional"]`, a reszta odpowiedzi jest podawana. `index` i `follow` mają wtedy
   wartość `false`, a `llmsTxtAdditional` jest puste; żadnego z nich nie należy brać za zapisaną
   wartość.
 
 Dlatego plik `robots.txt`, który nie potrzebuje żadnej z tych rzeczy, jest nadal serwowany
-w kanale, którego wiersz *Domyślne robots* zawiera coś, czego nikt nie potrafi zinterpretować,
+w kanale, którego wiersz *Domyślna dyrektywa dla robotów* zawiera coś, czego nikt nie potrafi zinterpretować,
 a plik `llms.txt`, który potrzebuje obu, nie jest: dopóki którakolwiek jest wymieniona, należy
 odpowiadać `503`. Pola nie ma, gdy wszystko udało się odczytać; nieznane nazwy należy pomijać.
 Sam punkt `robots-policy` nadal odpowiada dla takiego wiersza `500`, więc strony zachowują
@@ -462,7 +462,7 @@ tyle, ile instrukcje `robots.txt`, a dłuższy jest odrzucany z komunikatem, kt�
 
 ### Kiedy plik `llms.txt` nie jest serwowany
 
-**Kanał sprzedaży, którego ustawienie *Domyślne robots* ma wartość `NOINDEX`, nie ma pliku
+**Kanał sprzedaży, którego ustawienie *Domyślna dyrektywa dla robotów* ma wartość `NOINDEX`, nie ma pliku
 `llms.txt`**, niezależnie od dodatkowej treści: sklep odpowiada na `/llms.txt` „nie znaleziono”.
 Sklep, który prosi wyszukiwarki, aby trzymały się z daleka, nie zaprasza jednocześnie asystentów
 AI. Tekst pozostaje zapisany i jest znów serwowany, gdy tylko kanał zezwoli na indeksowanie.
@@ -484,9 +484,9 @@ nagłówkiem **llms.txt serwowany obecnie** albo — gdy pole różni się od za
 z własną wartością oraz komunikaty dla sklepu, z którym nie można się połączyć albo który nie ma
 skonfigurowanego adresu, są takie same jak tam.
 
-W kanale sprzedaży, którego ustawienie *Domyślne robots* ma wartość `NOINDEX`, nie ma pliku do
+W kanale sprzedaży, którego ustawienie *Domyślna dyrektywa dla robotów* ma wartość `NOINDEX`, nie ma pliku do
 pokazania i podgląd informuje o tym zamiast bloku: **llms.txt nie jest serwowany**, wraz
-z przyczyną. Zmiana ustawienia *Domyślne robots* z powrotem i jej zapisanie przywraca blok.
+z przyczyną. Zmiana ustawienia *Domyślna dyrektywa dla robotów* z powrotem i jej zapisanie przywraca blok.
 
 Komunikat *Ten sklep nie potwierdził, że serwuje plik llms.txt* oznacza, że sklep odpowiedział
 bez nagłówka, którym przedstawia się aktualny sklep — najczęściej dlatego, że działa w wersji,
@@ -502,7 +502,7 @@ którym odpowiada jakiś serwer WWW, da się więc odróżnić od adresu, pod kt
 
 ### Ile trwa wprowadzenie zmiany i co się dzieje, gdy pliku nie da się odczytać
 
-Tak jak w przypadku `robots.txt`: zapisana zmiana — tekstu albo ustawienia *Domyślne robots* —
+Tak jak w przypadku `robots.txt`: zapisana zmiana — tekstu albo ustawienia *Domyślna dyrektywa dla robotów* —
 jest serwowana w ciągu około dwóch minut, a plik jest wysyłany z nagłówkami
 `Cache-Control: public, max-age=60` i `Vary: X-Sales-Channel`, więc to, co stoi
 [przed sklepem](#za-serwerem-proxy-lub-siecią-cdn), musi traktować `/llms.txt` tak samo jak
@@ -540,7 +540,7 @@ pobrania, umieszczenia w wynikach ani przeczytania i nie ma on mapy witryny. Pli
 własne instrukcje `robots.txt`, ani dodatkowa treść `llms.txt`: grupa napisana dla jednego robota
 zastąpiłaby dla niego `Disallow: /` i otworzyła mu sklep, a dodatkowa treść wskazywałaby strony,
 których nikt anonimowo nie przeczyta. Oba teksty są zachowywane i wracają do plików, gdy tylko
-sklep zostanie otwarty dla anonimowych odwiedzających. Z tego samego powodu *Domyślne robots* nie
+sklep zostanie otwarty dla anonimowych odwiedzających. Z tego samego powodu *Domyślna dyrektywa dla robotów* nie
 ma tu wpływu na żaden z plików: zamknięty sklep ustawiony na `NOINDEX` nadal ma swój `llms.txt`,
 bo ten plik nikogo do niczego nie zaprasza.
 
@@ -659,7 +659,7 @@ Kanał nie udostępnia mapy witryny, a jej trasy odpowiadają `404`, gdy:
 | Powód (`reason`) | Kiedy |
 | --- | --- |
 | `closed` | Kanał jest nieaktywny albo zamknięty dla anonimowych odwiedzających |
-| `noindex` | Ustawienie *Domyślne robots* zaczyna się od `NOINDEX` |
+| `noindex` | Ustawienie *Domyślna dyrektywa dla robotów* zaczyna się od `NOINDEX` |
 | `origin_unconfigured` | Kanał nie ma adresu sklepu: ani w ustawieniach, ani w `STOREFRONT_BASE_URL` |
 
 Decyzja zapada przy każdym żądaniu, więc zmiana nie czeka na budowanie.
