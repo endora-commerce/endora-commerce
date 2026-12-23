@@ -241,6 +241,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'on a return are documented by a note, and one that documents nothing is refused before ' +
       'any money moves. New with the debit notes; no earlier answer.',
   },
+  DEBIT_NOTE_AMOUNT_CHANGED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for a debit note asked again for a return case with other amounts than ' +
+      'the note already issued for it states: a settlement retried after a failed commit with other ' +
+      'damages is refused before any document is issued or money moves, and the sentence names the ' +
+      'issued note. Before it, the issued note was answered and disagreed with the stored damages.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:
@@ -3351,6 +3359,54 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
       'read the running storefront (502); the stored copy stays. Sits in the platform block.',
+  },
+  // `specs/214-category-url-keys/` — category URL keys per channel and language.
+  CATEGORY_URL_KEY_TAKEN: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (`contracts/admin-api.md` §3) for a Channel or Channel × language ' +
+      'category key another live category holds on that channel, or as its Global key. The noun ' +
+      'is a category URL key, a `catalog` row; the one raise site is the category key writer.',
+  },
+  CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (review of PR #2797, follow-up) for a category key write that waited ' +
+      'its 30 s for the category key namespace, which a categories file past the lock bound holds ' +
+      'exclusively. The noun is the category URL key namespace, a `catalog` lock; the one raise ' +
+      'site is the category key writer.',
+  },
+  CATEGORIES_IMPORT_IN_PROGRESS: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (coordinator ruling on PR-6) for a categories file past the lock bound ' +
+      'that waited its 30 s for the category key namespace exclusively, held by another such file ' +
+      'or by key writes in flight; the whole file is refused. A smaller file that waited out the ' +
+      'namespace shared is refused the same way (ruling after PR #2809). The noun is the category ' +
+      'URL key namespace, a `catalog` lock; the raise sites are the category key writer and the ' +
+      'categories import.',
+  },
+  CATEGORY_URL_KEY_WRITE_CONTENDED: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (ruling after PR #2809) for a category key write that waited its 5 s ' +
+      'for the category row lock or one of its key locks, held by another save of the same category ' +
+      'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
+      'key writer.',
+  },
+  CATEGORY_NOT_FOUND: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (`contracts/admin-api.md` §3a) for a former-spelling route naming no ' +
+      'live category, apart from the row it addresses (`NOT_FOUND`). The noun is the category.',
+  },
+  CATEGORY_URL_KEY_SHADOWS_REDIRECT: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (ruling OQ-4a, research R-19) for an admin category save whose new key ' +
+      'gives the category an address where an enabled URL redirects rule starts, not confirmed in ' +
+      '`confirmRedirectShadows`. The noun is a category URL key, a `catalog` row; the one raise site ' +
+      'is the category admin service.',
   },
   // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
   STOCK_SYNC_NOT_FOUND: {

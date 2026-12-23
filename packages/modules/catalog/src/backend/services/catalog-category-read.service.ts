@@ -9,6 +9,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
+import { CategoryUrlKeyService } from './category-url-key.service.js';
 
 /** The host name side-table loaders register against (`specs/187-side-table-extensions/`). */
 const HOST = 'catalog.Category';
@@ -83,6 +84,14 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
       { orderBy: { sortOrder: 'asc', slug: 'asc' } },
     );
     return this.#attach(categories.map(toCatalogCategoryRecord), options, em);
+  }
+
+  /**
+   * Feature 214 (`contracts/ports-and-events.md` §1) — the effective key per channel language of every
+   * live category among the ids; no reachability filter; an unknown channel answers an empty map.
+   */
+  async effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
+    return new CategoryUrlKeyService().effectiveKeysFor(this.emFactory(), categoryIds, channelId);
   }
 
   async listWithInventoryThresholds(): Promise<CatalogCategoryRecord[]> {

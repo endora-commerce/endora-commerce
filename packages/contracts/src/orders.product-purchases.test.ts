@@ -22,7 +22,7 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T036)', () => {
       (
         customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
         productId: string,
-        options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean },
+        options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
       ) => Promise<OrderProductPurchase[]>
     >();
   });

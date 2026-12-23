@@ -296,7 +296,8 @@ stored `order` verification when something happens to the verifying order:
      or without an organisation → the purchase is not confirmed;
   2. R-5 for the organisation of **that account row**, never of the review. Under a system scope
      `orders` pins the read to the organisation it is given, so it never answers wider than the
-     customer's own request. Only this step grants or moves a badge;
+     customer's own request. The stored order is asked about by itself first, so newer orders that
+     do not count cannot push it out of the list. Only this step grants or moves a badge;
   3. nothing found, and the stored `verified_order_id` belongs to **another** organisation: that one
      order is read (`orderReadPort.findById`, `listItems`) with the terms of R-5. It may keep the
      badge, drop it, or give it back to a review that had earned it with this very order; it never

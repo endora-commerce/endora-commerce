@@ -1585,7 +1585,9 @@ export interface OrderReadPort {
    * or any of its variants), are not cancelled (this module's own status definition), and whose
    * `paymentStatus` is `paid` or `deferred` — so an order awaiting payment, with a failed payment,
    * or refunded as a whole is not answered, unless `options.includeRefunded` asks for the refunded
-   * ones too, each marked `refunded` (money given back says nothing about the goods). `deferred` is `orders`' own classification of an order
+   * ones too, each marked `refunded` (money given back says nothing about the goods).
+   * `options.orderId` asks about that one order by the same terms, however many newer ones there are.
+   * `deferred` is `orders`' own classification of an order
    * placed on deferred payment terms (assigned at placement from the payment method, e.g.
    * `credit_limit`). Newest first, at most `options.limit` (1–20); a `limit` outside that range is
    * refused with a `RangeError`, a programming error rather than an answer.
@@ -1599,7 +1601,7 @@ export interface OrderReadPort {
   listPurchasesOfProductForCustomer(
     customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
     productId: string,
-    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean },
+    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
   ): Promise<OrderProductPurchase[]>;
 }
 

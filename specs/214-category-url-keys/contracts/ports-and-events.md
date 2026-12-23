@@ -72,8 +72,41 @@ interface CategoryImportRow {
 existing feature-174 shape for "this cell was refused, the row's other fields apply" — so it does not
 make `imported` 0. A key written over a url_redirects rule's source is a `warnings` entry
 `{ kind: 'url_key_shadows_redirect', index, column, key, ruleIds }` (ruling OQ-4a; `warnings` already
-exists on the report — the entry kind is new and is added to its union). Its doc comment widens from "products imports only" to "products and categories
-imports". A row error (unknown parent, a taken Global key on create, `NULL` in a key cell) still
+exists on the report — the entry kind is new). Its doc comment widens from "products imports only" to "products and categories
+imports".
+
+**The warning type is flattened (owner ruling D-307, 2026-12-18).** Adding the kind to the per-kind
+object union widened the return type of `CatalogBulkImportPort.importCategories`,
+`CatalogBulkImportPort.importProducts` and `InventoryStockImportPort.importStockLevels`, which
+`check:release-intent` reports as `contract-changed-without-deprecation`. The break is taken in this
+release, ledgered in `backend/scripts/ledgers/contract-surface-breaks.ts` and announced under
+`{#after-0-117-0-import-report-warnings}` in the 0.117.0 upgrade notes, in a shape that keeps later
+kinds compatible:
+
+```ts
+/** @extensible unknown values: show the row and column it names, otherwise a generic warning, and ignore fields you do not know. */
+export type BulkImportWarningKind = 'unmapped_locale' | 'url_key_shadows_redirect';
+
+export interface BulkImportWarning {
+  kind: BulkImportWarningKind;
+  index?: number;
+  column?: string;
+  locale?: string;                // unmapped_locale
+  sourceChannel?: string | null;  // unmapped_locale
+  products?: number;              // unmapped_locale
+  key?: string;                   // url_key_shadows_redirect
+  ruleIds?: string[];             // url_key_shadows_redirect
+}
+
+interface BulkImportReport {
+  // …
+  warnings?: BulkImportWarning[];
+}
+```
+
+Each kind fills the fields it names and leaves the others absent. The admin products import screen
+shows `unmapped_locale` with its sentence and any other kind by the row and column it names, else as
+a generic warning. A row error (unknown parent, a taken Global key on create, `NULL` in a key cell) still
 stops the whole file, as today.
 
 ## 4. The category address functions — the seam shared with spec 213 (catalog-internal)

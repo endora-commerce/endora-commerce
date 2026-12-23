@@ -81,7 +81,8 @@ describe('product_reviews — purchase marks from real orders and returns, and p
   };
 
   /** A return of `quantity` of the order's line, filed by the customer and settled for money. */
-  async function settleReturn(orderId: string, quantity: number): Promise<void> {
+  /** `refund` is what the units cost: a smaller amount is a deduction, which has rules of its own (#2787). */
+  async function settleReturn(orderId: string, quantity: number, refund: number): Promise<void> {
     const [item] = await readRows<{ id: string }>(h, `select "id" from "order_items" where "order_id" = ?`, [orderId]);
     const filed = await h.app.inject({
       method: 'POST',
@@ -97,7 +98,7 @@ describe('product_reviews — purchase marks from real orders and returns, and p
     const settled = await admin(`/api/v1/admin/returns/${detail.id}/settlement`, {
       resolutionType: 'refund',
       refundPaymentMethodId: randomUUID(),
-      lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: 1 }],
+      lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: refund }],
     });
     expect(settled.statusCode, settled.body).toBe(200);
   }
@@ -116,12 +117,12 @@ describe('product_reviews — purchase marks from real orders and returns, and p
 
   it('an order returned in full and settled for money gives no mark; one returned in part keeps it', async () => {
     const full = await purchase({ quantity: 1 });
-    await settleReturn(full, 1);
+    await settleReturn(full, 1, 10);
     expect((await submit()).verification).toBe('none');
     await clearProductReviews(h);
 
     const partial = await purchase({ quantity: 2 });
-    await settleReturn(partial, 1);
+    await settleReturn(partial, 1, 5);
     expect((await submit()).verification).toBe('order');
   });
 

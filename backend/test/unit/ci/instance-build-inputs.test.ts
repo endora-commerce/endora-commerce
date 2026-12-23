@@ -92,7 +92,7 @@ const TARGETS = Object.keys(JOBS) as BuildTarget[];
  * GitLab jobs, so that when 129 T045 retires `build:*` (plan W7.11) this file
  * loses a source rather than gaining its first check of the workflow.
  *
- * Each target's text is the run lines from its `docker build -f <target>/…` up
+ * Each target's text is the run lines from its image build (`… -f <target>/Dockerfile`) up
  * to the next one: the job builds all three images in one job, one step each.
  */
 const DEMO_WORKFLOW_PATH = join(REPO_ROOT, '.github/workflows/demo.yml');
@@ -105,9 +105,9 @@ function demoBuilds(): Readonly<Record<BuildTarget, string>> {
   const builds: Record<BuildTarget, string> = { ...empty };
   let current: BuildTarget | null = null;
   for (const line of lines) {
-    const opener = /^docker build -f (backend|admin|storefront)\/Dockerfile\b/.exec(line);
+    const opener = /\bdocker (?:buildx )?build (?:--\S+ )*-f (backend|admin|storefront)\/Dockerfile\b/.exec(line);
     if (opener !== null) current = opener[1] as BuildTarget;
-    else if (line.startsWith('docker build')) current = null;
+    else if (/\bdocker (?:buildx )?build\b/.test(line)) current = null;
     if (current !== null) builds[current] += `${line}\n`;
   }
   return builds;

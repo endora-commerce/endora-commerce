@@ -20,6 +20,7 @@ Resolve it per use with
 | `delete(id, options?)` | `category.delete` | `DELETE /api/v1/admin/catalog/categories/:id` |
 | `setCustomFieldValues(id, merge, options?)` | `category.update` | the same `PATCH`, with custom-field values only |
 | `setInventoryThresholds(id, { high?, medium?, low? }, options?)` | `category.inventory_thresholds.set` | the category rows of `PATCH /api/v1/admin/inventory/thresholds` |
+| `setUrlKeys(id, writes, options?)` | `category.url_keys.set` | the `channelUrlKeys` of the same `PATCH`, as an integration: a taken key is reported, not refused |
 
 To read categories — the tree, one category, its ancestors — use
 `catalogCategoryReadPort`.
@@ -40,7 +41,12 @@ refusals are the endpoints' errors with their codes:
 - `422 VALIDATION_FAILED` — an input outside the endpoint's rules, for example
   a slug that is not lower-case words joined by hyphens;
 - `404 NOT_FOUND` — an unknown or deleted category or parent;
-- `409 CATEGORY_SLUG_TAKEN` — the slug is already used under that parent;
+- `409 CATEGORY_SLUG_TAKEN` — the slug is already another live category's URL
+  key. Since feature 214 a category's slug — its Global URL key — is unique
+  across the **whole tree**, not only under one parent, so a slug that another
+  parent's child already uses is refused where it used to be accepted. Channel
+  and Channel × language keys are written with `setUrlKeys`; see *URL keys and
+  redirects*;
 - `409 CATEGORY_MOVE_CYCLE` — the new parent is the category itself or one of
   its descendants;
 - `409 CATEGORY_HAS_CHILDREN` — `delete` of a category that still has
@@ -112,6 +118,55 @@ non-integer is refused with `422 VALIDATION_FAILED`. A call that changes
 nothing records nothing. The Inventory module's threshold screen writes the category rows
 through this method, and its own `low_stock_threshold.update` entry records
 only the global and per-product thresholds.
+
+## URL keys {#url-keys}
+
+`setUrlKeys(id, writes, options?)` writes a category's URL keys the way an
+integration should: it never forces a key. Each write is
+`{ channelId, languageCode, key }`:
+
+- `channelId` `null` is the Global key (the category's slug), with
+  `languageCode` `null`;
+- a `channelId` with `languageCode` `null` is the Channel key, and with a
+  language it is the Channel × language key;
+- `key` `null` removes the category's own key at that scope, so the key above
+  it applies there again. The Global key cannot be removed.
+
+Keys are normalised (Unicode NFC, then lower case) and must be lower-case
+words joined by hyphens, at most 160 characters. The answer is
+`{ outcomes }`, one per write in the order given, each with the scope and the
+normalised key:
+
+- `{ written: true }` — the key is stored;
+- `{ written: false, issue: { kind: "current", heldByCategoryId } }` — another
+  live category already holds the key there, so it is not written; the call
+  goes on with the other writes;
+- `{ written: false, issue: { kind: "limit_reached" } }` — one call reserves at
+  most 1 000 new keys; the writes beyond that are not made.
+
+Every other refusal applies to the whole call, which then writes nothing:
+`404 NOT_FOUND` for an unknown or deleted category, `422 SCOPE_INVALID` for a
+channel that does not exist or a language it does not offer, and
+`422 VALIDATION_FAILED` for a key outside the grammar or one scope named twice.
+While a categories file of more than 64 keys is importing, a call that changes
+a key waits for it for up to 30 seconds; after that it is refused with
+`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, writes nothing, and can be sent
+again once the import has finished. A call whose keys all equal the stored
+ones does not wait. A call that waits more than 5 seconds for another save of
+the same category, or of a key it writes, is refused with
+`409 CATEGORY_URL_KEY_WRITE_CONTENDED`, writes nothing, and can be sent again
+in a moment.
+
+A call that changes a key is one `category.url_keys.set` entry, recording the
+keys before and after and the keys that were not written; it announces
+`category.url_keys.updated.v1`, and `category.updated.v1` too when the Global
+key changed. A call that changes nothing records nothing. `update` with a new
+`slug` also changes the Global key, but refuses a taken one with
+`409 CATEGORY_SLUG_TAKEN` instead of reporting it.
+
+To read the keys back, `catalogCategoryReadPort.effectiveUrlKeys(categoryIds,
+channelId)` answers each category's effective key in every language of the
+channel. The key model is described in *URL keys and redirects*.
 
 ## Not offered
 

@@ -1,20 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   isUuidShape,
+  type CategoryChannelUrlKeyWrite,
   type CategoryContentEnvelope,
   type CategoryInventoryThresholdPatch,
+  type CategoryUrlKeyWrite,
+  type CategoryUrlKeyWriteOutcome,
   type CreateCategoryRequest,
   type CustomFieldMerge,
   type UpdateCategoryInput,
+  type UpdateCategoryRequest,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
+import { applyUndo, type Command, type CommandEvent, type RevertRecord, type UndoResult } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
+import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import type { CategoryEvents } from '../services/category-admin.service.js';
+import { CategoryUrlKeyService, type CategoryUrlKeyEffects } from '../services/category-url-key.service.js';
 import {
   requireLinkableAsset,
   requireLinkableContentAssets,
@@ -52,6 +57,56 @@ function categoryUpdatedEvent(categoryId: string): CommandEvent<CategoryEvents['
     payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId },
   };
 }
+
+function categoryUrlKeysUpdatedEvent(categoryId: string): CommandEvent<CategoryEvents['category.url_keys.updated.v1']> {
+  return {
+    eventName: 'category.url_keys.updated.v1',
+    payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId },
+  };
+}
+
+/**
+ * Feature 214 — what the Commands need of the one key writer (`CategoryUrlKeyService`). A
+ * dependency so the narrow tests can stand in for it; every composition passes none and gets the
+ * service, which is stateless.
+ */
+export type CategoryUrlKeyWriter = Pick<CategoryUrlKeyService, 'createCategory' | 'lockAndCheck' | 'releaseAll'>;
+
+/**
+ * Feature 214 — a second event of one Command (a Command declares one): emitted inside `run`, so
+ * the Command Bus's `EventBus.run` scope buffers it and dispatches it on commit with the Command's
+ * own, and drops it on rollback.
+ */
+export type CategoryEventEmitter = (event: CommandEvent) => void;
+
+/** The key-writing options a route adds: the language a refusal names the holder in. */
+export interface CategoryKeyWriteOptions {
+  readonly language?: string | undefined;
+  /**
+   * Ruling OQ-4a — the redirect shadows the operator confirmed with `confirmRedirectShadows`, as the
+   * audit entry records them (`after.confirmedRedirectShadows`, data-model §6). Found by the admin
+   * route's pre-flight before the Command; absent or empty, nothing is recorded.
+   */
+  readonly confirmedRedirectShadows?: ReadonlyArray<{ key: string; ruleIds: string[] }> | undefined;
+}
+
+/** `after.confirmedRedirectShadows` when the operator confirmed any (ruling OQ-4a), else nothing. */
+const confirmedShadowsOf = (options: CategoryKeyWriteOptions | undefined) =>
+  options?.confirmedRedirectShadows !== undefined && options.confirmedRedirectShadows.length > 0
+    ? { confirmedRedirectShadows: options.confirmedRedirectShadows.map((entry) => ({ key: entry.key, ruleIds: [...entry.ruleIds] })) }
+    : {};
+
+/** `channelUrlKeys` (the admin encoding, `{ inherit: true }` = remove) as the writer's writes. */
+export function channelUrlKeyWrites(list: readonly CategoryChannelUrlKeyWrite[] | undefined): CategoryUrlKeyWrite[] {
+  return (list ?? []).map((entry) => ({
+    channelId: entry.channelId,
+    languageCode: entry.languageCode ?? null,
+    key: typeof entry.key === 'string' ? entry.key : null,
+  }));
+}
+
+const interactive = (options: CategoryKeyWriteOptions | undefined) =>
+  ({ mode: 'interactive', ...(options?.language !== undefined ? { language: options.language } : {}) }) as const;
 
 function categoryCreatedEvent(categoryId: string): CommandEvent<CategoryEvents['category.created.v1']> {
   return {
@@ -175,10 +230,16 @@ export function makeCreateCategoryCommand(
      * the Command without sales channels; every composition provides it.
      */
     salesChannelMembership?: Pick<SalesChannelMembershipPort, 'bindToDefaultIfEmpty'> | undefined;
+    /** Feature 214 — the one key writer; the service when absent. */
+    urlKeys?: CategoryUrlKeyWriter | undefined;
+    /** Feature 214 — emits `category.url_keys.updated.v1` beside `category.created.v1`. */
+    emit?: CategoryEventEmitter | undefined;
   },
   input: CreateCategoryRequest,
+  options?: CategoryKeyWriteOptions,
 ): Command<Category> {
   const id = randomUUID();
+  const writer = deps.urlKeys ?? new CategoryUrlKeyService();
   return {
     action: 'category.create',
     objectType: 'category',
@@ -190,27 +251,25 @@ export function makeCreateCategoryCommand(
       // definition is refused even when no value is sent, and the audit row
       // below carries what was stored.
       const customFieldValues = await deps.mergeCustomFields({}, input.customFieldValues ?? {});
-      const created = em.create(Category, {
-        id,
-        ...(input.parentCategoryId !== undefined ? { parentCategoryId: input.parentCategoryId } : {}),
-        name: input.name,
-        slug: input.slug,
-        sortOrder: input.sortOrder ?? 0,
-        // Feature 068 — omitted means active (the column default).
-        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-        customFieldValues,
-      });
-      try {
-        await em.flush();
-      } catch (err) {
-        if (err instanceof UniqueConstraintViolationException) {
-          throw new HttpError(409, ERROR_CODES.CATEGORY_SLUG_TAKEN, `Slug "${input.slug}" already exists under this parent.`, {
-            slug: input.slug,
-            parentCategoryId: input.parentCategoryId ?? null,
-          });
-        }
-        throw err;
-      }
+      // Feature 214 — the row, its Global key and its scoped keys are written by the one key
+      // writer, under its locks and checks; a taken key refuses the whole create.
+      const writes = channelUrlKeyWrites(input.channelUrlKeys);
+      const { category: created, effects } = await writer.createCategory(
+        em,
+        {
+          id,
+          ...(input.parentCategoryId !== undefined ? { parentCategoryId: input.parentCategoryId } : {}),
+          name: input.name,
+          sortOrder: input.sortOrder ?? 0,
+          // Feature 068 — omitted means active (the column default).
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          customFieldValues,
+        },
+        input.slug,
+        writes,
+        interactive(options),
+      );
+      if (effects.after.urlKeys.length > 0) deps.emit?.(categoryUrlKeysUpdatedEvent(id));
       // After the row is written, on this `em`: the writer enlists in the open
       // transaction, so the bridge row and its audit entry commit or roll back
       // with the category.
@@ -228,6 +287,8 @@ export function makeCreateCategoryCommand(
           sortOrder: created.sortOrder,
           isActive: created.isActive,
           customFieldValues: created.customFieldValues,
+          ...(effects.after.urlKeys.length > 0 ? { urlKeys: effects.after.urlKeys } : {}),
+          ...confirmedShadowsOf(options),
         },
       };
     },
@@ -238,8 +299,11 @@ export function makeCreateCategoryCommand(
 /** {@link makeUpdateCategoryCommand}'s input. */
 export interface UpdateCategoryCommandInput {
   readonly categoryId: string;
-  /** The columns; an absent key is left alone. The custom-field bag is {@link customFields}. */
-  readonly patch: Omit<UpdateCategoryInput, 'customFieldValues'>;
+  /**
+   * The columns; an absent key is left alone. The custom-field bag is {@link customFields}.
+   * Feature 214 — `slug` (the Global key) and `channelUrlKeys` are written by the one key writer.
+   */
+  readonly patch: Omit<UpdateCategoryInput, 'customFieldValues'> & Pick<UpdateCategoryRequest, 'channelUrlKeys' | 'confirmRedirectShadows'>;
   /**
    * The custom-field write, when there is one: the caller's merge over a copy
    * of the stored bag, its answer stored. The admin path's merge validates a
@@ -255,10 +319,22 @@ export interface UpdateCategoryCommandInput {
  * storefront's category cache is flushed.
  */
 export function makeUpdateCategoryCommand(
-  deps: { linkableAssets: () => LinkableAssetReader },
+  deps: {
+    linkableAssets: () => LinkableAssetReader;
+    /** Feature 214 — the one key writer; the service when absent. */
+    urlKeys?: CategoryUrlKeyWriter | undefined;
+    /** Feature 214 — emits `category.url_keys.updated.v1` beside `category.updated.v1`. */
+    emit?: CategoryEventEmitter | undefined;
+  },
   input: UpdateCategoryCommandInput,
+  options?: CategoryKeyWriteOptions,
 ): Command<Category> {
   const { categoryId: id, patch } = input;
+  // Feature 214 — which event the write announces, decided in `run` (ports-and-events §5):
+  // `category.updated.v1` for any other field or a Global key change (and, as before, for a patch
+  // that names nothing); `category.url_keys.updated.v1` alone for a Channel or Channel × language
+  // key change; nothing for a key-only patch that changed nothing.
+  let announce: 'updated' | 'url_keys' | 'none' = 'updated';
   return {
     action: 'category.update',
     objectType: 'category',
@@ -275,6 +351,30 @@ export function makeUpdateCategoryCommand(
         sortOrder: cat.sortOrder,
         isActive: cat.isActive,
       };
+      // Feature 214 — the keys first, through the one writer: it locks the category row, then
+      // re-reads it and its key rows, then locks the key texts (nothing else of this patch is
+      // pending yet, so the re-read loses nothing): the Global key and the scoped keys.
+      const keyWrites: CategoryUrlKeyWrite[] = [
+        ...(patch.slug !== undefined ? [{ channelId: null, languageCode: null, key: patch.slug }] : []),
+        ...channelUrlKeyWrites(patch.channelUrlKeys),
+      ];
+      const keyed = patch.slug !== undefined || patch.channelUrlKeys !== undefined;
+      const effects: CategoryUrlKeyEffects | null = keyed
+        ? await (deps.urlKeys ?? new CategoryUrlKeyService()).lockAndCheck(em, id, keyWrites, interactive(options))
+        : null;
+      const otherFields =
+        patch.parentCategoryId !== undefined ||
+        patch.name !== undefined ||
+        patch.sortOrder !== undefined ||
+        patch.isActive !== undefined ||
+        patch.mainImageAssetId !== undefined ||
+        input.customFields !== undefined;
+      if (effects && !otherFields && !effects.changed) {
+        announce = 'none';
+        return { result: cat, skipAudit: true };
+      }
+      announce = effects && !otherFields && !effects.slugChanged ? 'url_keys' : 'updated';
+      if (effects?.changed && announce === 'updated') deps.emit?.(categoryUrlKeysUpdatedEvent(id));
       if (patch.parentCategoryId !== undefined) {
         if (patch.parentCategoryId !== null) {
           await assertParentExists(em, patch.parentCategoryId);
@@ -283,7 +383,6 @@ export function makeUpdateCategoryCommand(
         cat.parentCategoryId = patch.parentCategoryId;
       }
       if (patch.name !== undefined) cat.name = patch.name;
-      if (patch.slug !== undefined) cat.slug = patch.slug;
       if (patch.sortOrder !== undefined) cat.sortOrder = patch.sortOrder;
       if (patch.isActive !== undefined) cat.isActive = patch.isActive;
       if (patch.mainImageAssetId !== undefined) {
@@ -299,33 +398,77 @@ export function makeUpdateCategoryCommand(
         // A copy, so a merge that mutates its argument cannot rewrite the stored bag in place.
         cat.customFieldValues = await input.customFields({ ...(cat.customFieldValues ?? {}) });
       }
-      try {
-        await em.flush();
-      } catch (err) {
-        if (err instanceof UniqueConstraintViolationException) {
-          throw new HttpError(409, ERROR_CODES.CATEGORY_SLUG_TAKEN, 'Another category already uses this slug under that parent.', {
-            slug: cat.slug,
-            parentCategoryId: cat.parentCategoryId ?? null,
-          });
-        }
-        throw err;
-      }
+      await em.flush();
+      const after = {
+        name: cat.name,
+        slug: cat.slug,
+        parentCategoryId: cat.parentCategoryId ?? null,
+        sortOrder: cat.sortOrder,
+        isActive: cat.isActive,
+      };
+      if (!effects) return { result: cat, before, after };
+      // Feature 214 (data-model §6) — a key write records the key lists and names what changed.
+      const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
+        (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
+      ) as string[];
+      if (effects.changed) changedFields.push('urlKeys');
       return {
         result: cat,
-        before,
-        after: {
-          name: cat.name,
-          slug: cat.slug,
-          parentCategoryId: cat.parentCategoryId ?? null,
-          sortOrder: cat.sortOrder,
-          isActive: cat.isActive,
-        },
+        before: { ...before, urlKeys: effects.before.urlKeys },
+        after: { ...after, urlKeys: effects.after.urlKeys, changedFields: changedFields.sort(), ...confirmedShadowsOf(options) },
       };
     },
     // Feature 068 — the subtree's products carry this category's slug and
     // (through the activation flag) their reachability, so every update has to
-    // reach the search index.
-    event: (cat) => categoryUpdatedEvent(cat.id),
+    // reach the search index. Feature 214 — a write of the scoped keys alone
+    // changes no product document and announces only the key event.
+    event: (cat) =>
+      announce === 'updated' ? categoryUpdatedEvent(cat.id) : announce === 'url_keys' ? categoryUrlKeysUpdatedEvent(cat.id) : undefined,
+  };
+}
+
+/** {@link makeSetCategoryUrlKeysCommand}'s result: one outcome per write, in the order given. */
+export interface SetCategoryUrlKeysResult {
+  readonly outcomes: CategoryUrlKeyWriteOutcome[];
+}
+
+/**
+ * Feature 214 — `category.url_keys.set`, the command port's `setUrlKeys`: the category's keys at the
+ * scopes named, in the writer's **integration** mode — a key another category holds is skipped and
+ * reported, at most the run's limit of new keys is written. One audit entry, `{ slug, urlKeys }`
+ * before and after, plus the skipped keys as `after.issues`; nothing recorded when nothing changed.
+ * Emits `category.url_keys.updated.v1`, and `category.updated.v1` too when the Global key changed.
+ */
+export function makeSetCategoryUrlKeysCommand(
+  deps: { urlKeys?: CategoryUrlKeyWriter | undefined; emit?: CategoryEventEmitter | undefined },
+  input: { categoryId: string; writes: readonly CategoryUrlKeyWrite[]; limit?: number },
+): Command<SetCategoryUrlKeysResult> {
+  const id = input.categoryId;
+  let changed = false;
+  return {
+    action: 'category.url_keys.set',
+    objectType: 'category',
+    objectId: id,
+    run: async ({ em }) => {
+      await loadLiveCategory(em, id);
+      const effects = await (deps.urlKeys ?? new CategoryUrlKeyService()).lockAndCheck(em, id, input.writes, {
+        mode: 'integration',
+        ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      });
+      const result = { outcomes: effects.outcomes };
+      changed = effects.changed;
+      if (!changed) return { result, skipAudit: true };
+      if (effects.slugChanged) deps.emit?.(categoryUpdatedEvent(id));
+      const issues = effects.outcomes.flatMap((outcome) =>
+        outcome.written ? [] : [{ channelId: outcome.channelId, languageCode: outcome.languageCode, key: outcome.key, issue: outcome.issue }],
+      );
+      return {
+        result,
+        before: { slug: effects.before.slug, urlKeys: effects.before.urlKeys },
+        after: { slug: effects.after.slug, urlKeys: effects.after.urlKeys, issues },
+      };
+    },
+    event: () => (changed ? categoryUrlKeysUpdatedEvent(id) : undefined),
   };
 }
 
@@ -336,7 +479,10 @@ export function makeUpdateCategoryCommand(
  * their documents drop its slug. A category with live children is refused, so
  * the deleted subtree is the category itself.
  */
-export function makeDeleteCategoryCommand(input: { categoryId: string }): Command<Category> {
+export function makeDeleteCategoryCommand(
+  input: { categoryId: string },
+  deps: { urlKeys?: CategoryUrlKeyWriter | undefined } = {},
+): Command<Category> {
   const id = input.categoryId;
   return {
     action: 'category.delete',
@@ -353,11 +499,128 @@ export function makeDeleteCategoryCommand(input: { categoryId: string }): Comman
           { categoryId: id, childCount },
         );
       }
+      // Feature 214 — the delete releases the category's key rows (the exclusion constraint does not
+      // see `deleted_at`), listed in the entry's before-state.
+      const released = await (deps.urlKeys ?? new CategoryUrlKeyService()).releaseAll(em, id);
       cat.deletedAt = new Date();
       await em.flush();
-      return { result: cat, before: { name: cat.name, slug: cat.slug }, after: { deletedAt: cat.deletedAt } };
+      return {
+        result: cat,
+        before: { name: cat.name, slug: cat.slug, ...(released.length > 0 ? { urlKeys: released } : {}) },
+        after: { deletedAt: cat.deletedAt },
+      };
     },
     event: (cat) => categoryDeletedEvent(cat.id),
+  };
+}
+
+/** {@link makeDisableFormerSpellingCommand}'s result: the row, and the revert record it kept in the row. */
+export interface DisableFormerSpellingResult {
+  readonly categoryId: string;
+  readonly renameId: string;
+  /**
+   * The pre-state, kept in the row's `legacyRedirectRevert` (`audit-state.md` §4: the Command's own
+   * operation row, never the audit entry) — the route answers 204 and returns nothing.
+   */
+  readonly revert: RevertRecord;
+}
+
+/** The live category a former-spelling write names: `404 CATEGORY_NOT_FOUND` otherwise (`admin-api.md` §3a). */
+async function loadCategoryForFormerSpelling(em: EntityManager, categoryId: string): Promise<Category> {
+  const cat = isUuidShape(categoryId) ? await em.findOne(Category, { id: categoryId, deletedAt: null }) : null;
+  if (!cat) throw new HttpError(404, ERROR_CODES.CATEGORY_NOT_FOUND, 'Category not found.');
+  return cat;
+}
+
+const formerSpellingState = (row: CategoryUpgradeSlugRename) => ({
+  legacyRedirect: row.legacyRedirect,
+  legacyRedirectDisabledAt: row.legacyRedirectDisabledAt ? new Date(row.legacyRedirectDisabledAt).toISOString() : null,
+});
+
+/**
+ * Feature 214 (ruling OQ-5, research R-21 point 3, `contracts/admin-api.md` §3a) —
+ * `category.former_spelling.disable`: switches off the 308 an upgrade-renamed category's old
+ * spelling answers. Sets `legacy_redirect = false` and `legacy_redirect_disabled_at`; the row is
+ * never deleted — it is the migration's audit substitute. `404 CATEGORY_NOT_FOUND` for an unknown
+ * category, `404 NOT_FOUND` for a row that is not this category's or no longer redirects. The
+ * revert record {@link makeUndoDisableFormerSpellingCommand} takes is kept in the row itself
+ * (`legacyRedirectRevert`, audit-state §4), in the same transaction, and returned too. Emits
+ * `category.url_keys.updated.v1`, so the storefront drops its cached answer for that spelling.
+ */
+export function makeDisableFormerSpellingCommand(input: { categoryId: string; renameId: string }): Command<DisableFormerSpellingResult> {
+  const { categoryId, renameId } = input;
+  return {
+    action: 'category.former_spelling.disable',
+    objectType: 'category',
+    objectId: categoryId,
+    run: async ({ em }) => {
+      await loadCategoryForFormerSpelling(em, categoryId);
+      const row = isUuidShape(renameId) ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId }) : null;
+      if (!row || !row.legacyRedirect) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This former spelling of the category does not redirect.');
+      }
+      const before = formerSpellingState(row);
+      row.legacyRedirect = false;
+      row.legacyRedirectDisabledAt = new Date();
+      const after = formerSpellingState(row);
+      const revert: RevertRecord = { recordId: renameId, before, after };
+      row.legacyRedirectRevert = revert;
+      await em.flush();
+      const identity = { renameId, categoryId, oldSlug: row.oldSlug };
+      return {
+        result: { categoryId, renameId, revert },
+        before: { ...identity, legacyRedirect: true },
+        after: { ...identity, legacyRedirect: false, disabledAt: after.legacyRedirectDisabledAt },
+      };
+    },
+    event: () => categoryUrlKeysUpdatedEvent(categoryId),
+  };
+}
+
+/**
+ * Feature 214 — the undo of {@link makeDisableFormerSpellingCommand}, from the revert record that
+ * Command kept in the row (never from its audit entry): sets the flag back, clears the timestamp
+ * and spends the record when the row still carries what the disable wrote; a row changed since is
+ * a conflict and is left alone. A row with no kept record (never disabled, or already undone) is
+ * `404 NOT_FOUND`. Safe for the partial unique index: an old spelling has no other holder and can
+ * never be a key. Emits `category.url_keys.updated.v1` when it restored the row.
+ */
+export function makeUndoDisableFormerSpellingCommand(input: { categoryId: string; renameId: string }): Command<UndoResult> {
+  const { categoryId, renameId } = input;
+  let restored = false;
+  return {
+    action: 'category.former_spelling.disable.undo',
+    objectType: 'category',
+    objectId: categoryId,
+    run: async ({ em }) => {
+      const kept = isUuidShape(renameId) ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId }) : null;
+      const revert = kept?.legacyRedirectRevert ?? null;
+      if (!kept || !revert) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This former spelling of the category has no disable to undo.');
+      }
+      const rowOf = (rec: RevertRecord) => em.findOne(CategoryUpgradeSlugRename, { id: rec.recordId, categoryId });
+      const result = await applyUndo(em, [revert], {
+        readCurrent: async (_em, rec) => {
+          const row = await rowOf(rec);
+          return row ? formerSpellingState(row) : null;
+        },
+        restore: async (_em, rec) => {
+          const row = (await rowOf(rec))!;
+          row.legacyRedirect = rec.before['legacyRedirect'] === true;
+          row.legacyRedirectDisabledAt = null;
+          row.legacyRedirectRevert = null;
+          restored = true;
+        },
+      });
+      if (!restored) return { result, skipAudit: true };
+      await em.flush();
+      return {
+        result,
+        before: { renameId: revert.recordId, categoryId, legacyRedirect: false, disabledAt: revert.after['legacyRedirectDisabledAt'] ?? null },
+        after: { renameId: revert.recordId, categoryId, legacyRedirect: true },
+      };
+    },
+    event: () => (restored ? categoryUrlKeysUpdatedEvent(categoryId) : undefined),
   };
 }
 
