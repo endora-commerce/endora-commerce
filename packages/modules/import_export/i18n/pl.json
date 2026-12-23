@@ -139,6 +139,8 @@
   "report.warning.genericColumn": "Kolumna {column}: import zgłosił ostrzeżenie ({kind}).",
   "report.warning.generic": "Import zgłosił ostrzeżenie ({kind}).",
   "report.fieldErrors.title": "Odrzucone komórki (reszta wiersza została zapisana)",
+  "products.fieldErrors.title.check": "Odrzucone komórki (reszta wiersza zostanie zapisana)",
+  "products.fieldErrors.title.applied": "Odrzucone komórki (reszta wiersza została zapisana)",
   "report.fieldErrors.column": "Kolumna",
   "report.rowErrors.title": "Wiersze, które zatrzymały import",
   "report.warnings.title": "Ostrzeżenia",

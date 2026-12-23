@@ -370,7 +370,7 @@ describe('RecentImports — undo (FR-031)', () => {
     ).toBeTruthy();
     expect(within(items[0]!).getByText('pl-PL')).toBeTruthy();
     expect(within(items[0]!).getByRole('link').getAttribute('href')).toBe(
-      `/seo?entityType=category&entityId=${CATEGORY}`,
+      `/seo?entityType=category&entityId=${CATEGORY}&language=pl-PL`,
     );
     // With a key, the key is the link's text; without one, the type and the id are.
     expect(within(items[0]!).getByRole('link').textContent).toBe('narzedzia');
@@ -379,7 +379,7 @@ describe('RecentImports — undo (FR-031)', () => {
     );
     expect(within(items[1]!).getByText(tr('recentImports.conflicts.reason.missing'))).toBeTruthy();
     expect(within(items[1]!).getByRole('link').getAttribute('href')).toBe(
-      `/seo?entityType=cms_page&entityId=${PAGE}`,
+      `/seo?entityType=cms_page&entityId=${PAGE}&language=en-US`,
     );
     expect(screen.getByText(tr('recentImports.conflicts.more', { count: 1 }))).toBeTruthy();
   });

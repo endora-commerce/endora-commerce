@@ -392,6 +392,8 @@ open the import/export centre and the import profile dialog.
   overrides changed since — including a removed override's page and language taken by a new one —
   which MUST be left as they are and listed as conflicts; it MUST be one audited operation. An undo
   that restored nothing leaves the import undoable; one that restored anything is final.
+  Each listed conflict MUST link to the SEO editor on its page **and language** (coordinator ruling of
+  2026-12-23 on the conflict link's language, § *Rulings*).
 - **FR-032**: An import already undone, or no longer among the 20 most recent, MUST refuse undo with
   a translated sentence.
 - **FR-033**: Products file imports have no whole-import undo; the documentation MUST advise
@@ -639,3 +641,14 @@ as well as the admin, so the upgrade note says so outside the SEO section.
 
 Amended with them: FR-045, `contracts/admin-api.md`, `contracts/seo-meta-sheet.md` §1 and
 `data-model.md`.
+
+**Coordinator ruling of 2026-12-23 (not an owner ruling) — the language of a conflict link, option
+A.** A conflict listed after an undo links to the SEO editor with the conflict's language
+(`/seo?entityType=…&entityId=…&language=…`), and the editor opens in that language. A missing,
+empty or malformed language falls back to the editor's default, as a link without one does. A
+well-formed language the shop no longer offers is **not** refused: the conflict's language comes
+from an override that exists, and opening the editor in it is what the operator needs to resolve
+the conflict. The editor loads no list of offered languages for this. Every click on a conflict link
+re-applies it — language, scroll and heading focus — including the same link twice and the same
+page in another language. Amended with it: FR-031 (the conflict links).
+
