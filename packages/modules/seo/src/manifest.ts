@@ -137,7 +137,7 @@ export const manifest = defineModuleManifest({
   // The refusals this module raises; each sentence is `errors.<code>` in
   // `i18n/{en,pl}.json`. A crawler text over the size limit names the limit
   // from the raise's own `details`.
-  errorCodes: [{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }, { code: 'SITEMAP_NOT_BUILT' }],
+  errorCodes: [{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }, { code: 'SITEMAP_NOT_BUILT' }, { code: 'SITEMAP_NOT_ADVERTISED' }],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   activation: { settingCode: 'seo.enabled', default: true },
@@ -152,7 +152,7 @@ export const manifest = defineModuleManifest({
       targetRoute: '/seo',
       // The code the screen's own routes are gated by.
       requiredPermission: 'catalog:write',
-      keywords: ['seo', 'sitemap', 'meta', 'search engines'],
+      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },
