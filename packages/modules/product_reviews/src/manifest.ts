@@ -311,6 +311,8 @@ export const manifest = defineModuleManifest({
         host: 'organization',
         key: 'product-reviews',
         phase: 'records',
+        // `product_review_request.schedule` writes by SQL and asks before it does.
+        freeze: 'guarded',
         references: [
           { entity: 'ProductReview', property: 'organizationId', disposition: 're_point' },
           { entity: 'ProductReviewReport', property: 'organizationId', disposition: 're_point' },

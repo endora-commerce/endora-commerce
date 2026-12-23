@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Command } from '@endora-commerce/platform/commands';
+import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 
 export const PRODUCT_REVIEW_REQUEST_SCHEDULE_ACTION = 'product_review_request.schedule';
 
@@ -25,6 +26,7 @@ export function scheduleReviewRequestCommand(draft: ReviewRequestDraft): Command
     objectType: 'product_review_request',
     objectId: id,
     run: async ({ em }) => {
+      assertMergeWritable('organization', draft.organizationId);
       const inserted = (await em.getConnection().execute(
         `insert into "product_review_requests"
            ("id", "order_id", "customer_account_id", "organization_id", "sales_channel_id", "due_at")

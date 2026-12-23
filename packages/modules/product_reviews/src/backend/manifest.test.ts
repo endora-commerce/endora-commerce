@@ -118,6 +118,7 @@ describe('the product_reviews manifest', () => {
         host: 'organization',
         key: 'product-reviews',
         phase: 'records',
+        freeze: 'guarded',
         references: [
           { entity: 'ProductReview', property: 'organizationId', disposition: 're_point' },
           { entity: 'ProductReviewReport', property: 'organizationId', disposition: 're_point' },
