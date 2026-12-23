@@ -51,9 +51,9 @@ export async function lockedReviewOrRefuse(em: EntityManager, reviewId: string):
   return review;
 }
 
-/** Refuses a write whose version is stale. No version named (one bulk id) compares nothing. */
-export function assertVersion(review: ProductReview, expectedVersion: number | undefined): void {
-  if (expectedVersion === undefined || review.version === expectedVersion) return;
+/** Refuses a write whose version is stale. */
+export function assertVersion(review: ProductReview, expectedVersion: number): void {
+  if (review.version === expectedVersion) return;
   throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The review was changed since it was read.', {
     currentVersion: review.version,
   });
@@ -101,8 +101,7 @@ function statusChanged(review: ProductReview, from: ProductReviewStatus, now: Da
 
 export interface ApproveReviewInput {
   readonly reviewId: string;
-  /** Omitted for one id of a bulk request: each is decided on the row as it is. */
-  readonly expectedVersion?: number | undefined;
+  readonly expectedVersion: number;
   readonly summaries: SummaryRecount;
   readonly now?: Date;
 }
@@ -140,7 +139,7 @@ export function approveReviewCommand(input: ApproveReviewInput): Command<Product
 
 export interface RejectReviewInput {
   readonly reviewId: string;
-  readonly expectedVersion?: number | undefined;
+  readonly expectedVersion: number;
   readonly reason: ProductReviewRejectionReason;
   readonly internalNote?: string | undefined;
   readonly summaries: SummaryRecount;
