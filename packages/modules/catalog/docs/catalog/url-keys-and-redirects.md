@@ -109,8 +109,11 @@ language:
 
 `GET /api/v1/catalog/products/:idOrSlug` accepts an id, a current key at the request's channel and
 language, or a product's Global key — never a redirect. The product detail carries
-`paths: { canonical, alternates }`: the page's URL at the request's channel and language, and one
-per channel language where the product is available to anonymous visitors. `slug` on the listing,
+`paths: { canonical, alternates, xDefault }`: the page's URL at the request's channel and language,
+one per channel language where the product is available to anonymous visitors, and the address
+without a language prefix for `hreflang="x-default"`. `xDefault` is `null` when the product is not
+available to anonymous visitors in the channel's default language, because that address answers
+not found; write no `x-default` link then. The sitemap leaves it out in the same case. `slug` on the listing,
 the product detail, grouped and bundle children and product-link tiles is the effective key at the
 request's channel and language.
 

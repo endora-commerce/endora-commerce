@@ -90,7 +90,8 @@ przenoszony jest każdy parametr, a parametr nazwany w samym celu ma pierwszeńs
 
 Źródło nie może być technicznym adresem sklepu ani niczym pod nim: `/api`, `/_next`,
 `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, `/auth/federated`,
-`/service-unavailable` i `/gone`. Odrzucane są też pierwsze segmenty wymienione w
+`/service-unavailable`, `/gone` i `/seo-sitemaps`, a także plik mapy witryny w katalogu głównym, na
+przykład `/sitemap-products-3.xml` albo `/sitemap-pages.xml`. Odrzucane są też pierwsze segmenty wymienione w
 `cms.reserved_slug_segments` (na przykład `cart`, `checkout`), z wyjątkiem segmentów produktów i
 kategorii `p` i `c` oraz prefiksów adresów bloga, bo ich stare adresy to właśnie to, co migracja
 przekierowuje.
@@ -215,16 +216,16 @@ zapisana liczba przestaje rosnąć przy 9 007 199 254 740 991.
 
 ## Mapy witryny {#sitemaps}
 
-Ani mapa witryny backendu (`seo`), ani własna `/sitemap.xml` sklepu nie zawiera adresu, który
-reguła obowiązująca w kanale by przekierowała albo dla którego odpowiedziałaby `410` — tylko w tym
-języku: reguła na `/en/old` pomija adres angielski, nie polski. Obie mapy pytają ten sam mechanizm
-dopasowania co sklep, na publicznych regułach kanału. Reguła, której cel widzą tylko niektórzy
-zalogowani kupujący, do nich nie należy: nigdy nie działa na działającej stronie, więc działająca
-strona będąca źródłem takiej reguły zostaje w obu mapach, a zapis tej reguły zwraca ostrzeżenie
-`LAZY_RULE_OVER_LIVE_PAGE`. Zmiana reguły i każda zmiana skompilowanej mapy przekierowań kanału
-oznacza wszystkie mapy witryny backendu w pamięci podręcznej jako nieaktualne; sklep pobiera mapę
-przekierowań od nowa przy każdym budowaniu swojej mapy witryny. Gdy Przekierowania URL są
-wyłączone, obie mapy zawierają wszystkie adresy, jak dotąd.
+Mapa witryny (`seo`) nie zawiera adresu, który reguła obowiązująca w kanale by przekierowała albo
+dla którego odpowiedziałaby `410` — tylko w tym języku: reguła na `/en/old` pomija adres angielski,
+nie polski. Tak samo sprawdzane są stałe strony sklepu. Mapa pyta ten sam mechanizm dopasowania co
+sklep, na publicznych regułach kanału. Reguła, której cel widzą tylko niektórzy zalogowani
+kupujący, do nich nie należy: nigdy nie działa na działającej stronie, więc działająca strona
+będąca źródłem takiej reguły zostaje w mapie, a zapis tej reguły zwraca ostrzeżenie
+`LAZY_RULE_OVER_LIVE_PAGE`. Zmiana reguły oraz włączenie lub wyłączenie Przekierowań URL trafia do
+mapy witryny najpóźniej po 2 minutach i jednym odświeżeniu kanału. Gdy reguł nie da się odczytać,
+mapa nie jest budowana od nowa: nadal serwowana jest poprzednia, a budowanie powtarza się samo. Gdy
+Przekierowania URL są wyłączone, mapa zawiera wszystkie adresy.
 
 ## W sklepie {#on-the-storefront}
 
