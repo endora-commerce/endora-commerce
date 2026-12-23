@@ -60,7 +60,6 @@ vi.mock('../../lib/api/homepage', () => ({ getHomepageConfig: async () => ({ cms
 vi.mock('../../lib/api/cms', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api/cms')>()),
   getCmsPageBySlug: async () => null,
-  getCmsPageIndex: async () => ({ pages: [] }),
 }));
 vi.mock('../../lib/api/blog', () => ({ getBlogIndex: async () => null }));
 vi.mock('../../lib/api/shop', () => ({ getShopInfo: async () => ({ supportEmail: '', contactEmail: '', phone: '' }) }));

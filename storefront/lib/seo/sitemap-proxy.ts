@@ -33,7 +33,7 @@
 
 import { SITEMAP_FILE_NAME_RE, SITEMAP_REQUEST_HOST_HEADER, renderSitemapIndex } from '@endora-commerce/contracts/seo-sitemap';
 
-import { channelHeaders } from '../channel/channel-header';
+import { SALES_CHANNEL_HEADER, channelHeaders } from '../channel/channel-header';
 import { requestChannelCode } from './crawler-file-response';
 import { SITEMAP_STATIC_ROUTES } from './sitemap-routes';
 
@@ -58,6 +58,8 @@ const MISMATCH_LOG_EVERY_MS = 60_000;
 const XML_CONTENT_TYPE = 'application/xml; charset=utf-8';
 const INDEX_CACHE_CONTROL = 'public, max-age=300';
 const FILE_CACHE_CONTROL = 'public, no-cache';
+/** Every answer a cache may keep is one sales channel's, at an address the channels share. */
+const VARY = { Vary: SALES_CHANNEL_HEADER } as const;
 
 export interface SitemapProxyDeps {
   readonly fetch: (input: string, init?: RequestInit) => Promise<Response>;
@@ -92,7 +94,7 @@ function notFound(): Response {
   // Five minutes, like the index, so a policy change is seen within them (review S1).
   return new Response('Not found.\n', {
     status: 404,
-    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': INDEX_CACHE_CONTROL },
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': INDEX_CACHE_CONTROL, ...VARY },
   });
 }
 
@@ -253,7 +255,7 @@ export async function sitemapIndexResponse(request: Request, deps: SitemapProxyD
   if (files.length === 0) return notFound();
   return new Response(renderSitemapIndex(files), {
     status: 200,
-    headers: { 'Content-Type': XML_CONTENT_TYPE, 'Cache-Control': INDEX_CACHE_CONTROL },
+    headers: { 'Content-Type': XML_CONTENT_TYPE, 'Cache-Control': INDEX_CACHE_CONTROL, ...VARY },
   });
 }
 
@@ -334,7 +336,7 @@ function entityTags(value: string | null): string[] {
 }
 
 function fileHeaders(etag: string | null, lastModified: string | null): Headers {
-  const headers = new Headers({ 'Content-Type': XML_CONTENT_TYPE, 'Cache-Control': FILE_CACHE_CONTROL });
+  const headers = new Headers({ 'Content-Type': XML_CONTENT_TYPE, 'Cache-Control': FILE_CACHE_CONTROL, ...VARY });
   if (etag !== null) headers.set('ETag', etag);
   if (lastModified !== null) headers.set('Last-Modified', lastModified);
   return headers;

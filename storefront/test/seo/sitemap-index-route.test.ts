@@ -76,6 +76,8 @@ describe('/sitemap.xml — a channel with a sitemap', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/xml; charset=utf-8');
     expect(response.headers.get('cache-control')).toBe('public, max-age=300');
+    // One address, one document per sales channel: a cache has to keep them apart.
+    expect(response.headers.get('vary')).toBe('X-Sales-Channel');
     const body = await response.text();
     expect(body).toBe(
       renderSitemapIndex([
@@ -155,6 +157,7 @@ describe('/sitemap.xml — a channel that advertises none, or cannot be asked', 
       const response = await sitemapIndexResponse(request(), deps);
       expect(response.status).toBe(404);
       expect(response.headers.get('cache-control')).toBe('public, max-age=300');
+      expect(response.headers.get('vary')).toBe('X-Sales-Channel');
       expect(await response.text()).not.toContain('<sitemapindex');
     },
   );

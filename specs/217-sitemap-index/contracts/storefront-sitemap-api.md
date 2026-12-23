@@ -118,7 +118,7 @@ an unconfigured origin. Absent from an older backend.
 
 | Address | Served by | Answer |
 | --- | --- | --- |
-| `/sitemap.xml` | `storefront/app/sitemap.xml/route.ts` | §1 `ready` ⇒ index of `sitemap-pages.xml` + §1 files, `Cache-Control: public, max-age=300`; **`none` ⇒ `404`**, `public, max-age=300` (S1); `pending` ⇒ `503` `Retry-After: 120`; `MODULE_DISABLED` ⇒ `404`; unreachable ⇒ `503` `Retry-After: 300`; **origin mismatch ⇒ `503` `Retry-After: 300`** and a `sitemapOriginMismatch` log line (S2). |
+| `/sitemap.xml` | `storefront/app/sitemap.xml/route.ts` | §1 `ready` ⇒ index of `sitemap-pages.xml` + §1 files, `Cache-Control: public, max-age=300`; every answer a cache may keep, here and in the next row, carries `Vary: X-Sales-Channel`; **`none` ⇒ `404`**, `public, max-age=300` (S1); `pending` ⇒ `503` `Retry-After: 120`; `MODULE_DISABLED` ⇒ `404`; unreachable ⇒ `503` `Retry-After: 300`; **origin mismatch ⇒ `503` `Retry-After: 300`** and a `sitemapOriginMismatch` log line (S2). |
 | `/sitemap-pages.xml` | rewrite → `storefront/app/seo-sitemaps/[file]/route.ts` | stream of §2a with `SITEMAP_STATIC_ROUTES` as `path`s (S3), forwarding `ETag`/`If-None-Match`/`304` and `Cache-Control`; same `404`/`503` and origin rules (it asks §1 for `origin` and state). |
 | `/sitemap-<type>-<n>.xml` | rewrite → same route | stream of §2, forwarding `ETag`/`If-None-Match`/`304`, `Last-Modified`, `Cache-Control`; §2 `404` ⇒ `404`; same origin rule. |
 
