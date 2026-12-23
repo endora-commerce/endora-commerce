@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  BLOG_CONTENT_CHANGED_EVENT,
   addressClassKey,
   blogDefaultPath,
   permissionsNotHeld,
@@ -24,8 +25,8 @@ import { prefixFor } from './blog-storefront-resolver.js';
  * address is `public`. Blog keeps its own former keys (`blog_url_redirects`), so `tracksMoves` is
  * `false`.
  *
- * Blog emits no change events of its own, so `changeEvents` is empty: a blog change reaches the
- * map at the next compile another change causes (tasks.md T043 note).
+ * `blog.content_changed.v1` asks for a compile of every channel after a blog write, as
+ * `cms.content_changed.v1` does; with no move to track the source reads no ids from its payload.
  *
  * An administrator sees a post or a category here as on the blog's own lists (T159): with
  * `blog.read`. `visibleToAdmin`, `resolveKeys` and `labels` apply that rule; `labels` answers the
@@ -143,7 +144,7 @@ function createBlogAddressSource(kind: BlogUrlKeyEntityKind, deps: BlogAddressSo
 
   return {
     entityType: k.entityType,
-    changeEvents: [],
+    changeEvents: [BLOG_CONTENT_CHANGED_EVENT],
     tracksMoves: false,
 
     async compileAddresses(channelId, ids) {
