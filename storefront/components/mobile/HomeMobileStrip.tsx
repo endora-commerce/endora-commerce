@@ -22,7 +22,7 @@ export function HomeMobileStrip(props: {
             key={b.label}
             className="inline-flex shrink-0 items-center gap-[6px] whitespace-nowrap font-mono text-[11px] text-fg-soft"
           >
-            <span className="text-accent" aria-hidden="true">
+            <span className="text-accent-text" aria-hidden="true">
               <BenefitIcon kind={b.icon} />
             </span>
             {b.label}
