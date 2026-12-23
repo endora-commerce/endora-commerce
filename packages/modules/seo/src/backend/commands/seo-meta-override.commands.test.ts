@@ -95,6 +95,18 @@ describe('the whole state of an override', () => {
     ogTitle: 'OG title',
     ogDescription: 'OG description',
     ogImageUrl: '/image.png',
+    robots: 'NOINDEX, FOLLOW',
+    canonicalKind: 'path',
+    canonicalEntityType: 'cms_page',
+    canonicalEntityId: ENTITY,
+    canonicalPath: '/pl/c/wiertarki',
+  };
+  /** The kind says which of the canonical's columns count, so each is set with the others its kind needs. */
+  const COMPANIONS: Record<string, Record<string, unknown>> = {
+    canonicalKind: { canonicalPath: '/pl/c/wiertarki' },
+    canonicalPath: { canonicalKind: 'path' },
+    canonicalEntityType: { canonicalKind: 'entity', canonicalEntityId: ENTITY },
+    canonicalEntityId: { canonicalKind: 'entity', canonicalEntityType: 'cms_page' },
   };
   const NOT_A_VALUE = ['id', 'entityType', 'entityId', 'salesChannelId', 'locale', 'createdAt', 'updatedAt'];
   const metadata = (SeoMetaOverride as unknown as Record<symbol, EntityMetadata>)[MetadataStorage.META_SYMBOL]!;
@@ -105,7 +117,7 @@ describe('the whole state of an override', () => {
   });
 
   it.each(columns)('%s changes the state and is written back by its inverse', (column) => {
-    const row = Object.assign(blank(), { [column]: FIXTURES[column] });
+    const row = Object.assign(blank(), COMPANIONS[column], { [column]: FIXTURES[column] });
     const state = seoMetaOverrideAuditState(row);
     expect(changedSeoMetaKeys(empty(), state)).not.toEqual([]);
     const written = blank();
@@ -118,8 +130,12 @@ describe('the whole state of an override', () => {
     const row = Object.assign(blank(), { title: 'Old', ogTitle: 'Old' });
     applySeoMetaOverrideState(row, { title: 'New' });
     expect(seoMetaOverrideAuditState(row)).toMatchObject({ title: 'New', ogTitle: null, locale: 'pl-PL' });
-    expect(() => applySeoMetaOverrideState(row, { robots: 'NOINDEX, FOLLOW' })).toThrow(/robots/);
-    applySeoMetaOverrideState(row, { title: 'T', robots: null });
+    expect(() => applySeoMetaOverrideState(row, { later: 'x' })).toThrow(/later/);
+    applySeoMetaOverrideState(row, { title: 'T', later: null });
+    expect(() => applySeoMetaOverrideState(row, { canonical: 'nowhere' })).toThrow(/canonical/);
+    applySeoMetaOverrideState(row, { canonical: `cms_page:${ENTITY}` });
+    applySeoMetaOverrideState(row, { title: 'T' });
+    expect(row).toMatchObject({ canonicalKind: null, canonicalEntityType: null, canonicalEntityId: null, canonicalPath: null });
   });
 });
 
@@ -239,7 +255,7 @@ describe('directive fields on the override Commands (220 T006)', () => {
     ]);
     expect(payload.salesChannelIds).toBeNull();
     // The reverse lookup asks for identity overrides naming exactly this page.
-    expect(store.lookups).toEqual([{ canonicalKind: 'entity', canonicalEntityType: 'category', canonicalEntityId: ENTITY }]);
+    expect(store.lookups).toEqual([{ canonicalKind: 'entity', canonicalEntityType: 'category', canonicalEntityId: { $in: [ENTITY] } }]);
   });
 
   it('announces nothing when only the title changed, or a directive was written unchanged', async () => {

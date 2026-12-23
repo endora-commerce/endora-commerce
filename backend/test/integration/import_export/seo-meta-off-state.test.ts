@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
@@ -57,4 +58,22 @@ describe('216 — the SEO metadata sheet while seo is off (T077)', () => {
       expect((await post()).statusCode).toBe(200);
     });
   }
+
+  it('is not offered while cms is off, and an undo still answers, its CMS pages without a key', async () => {
+    const page = randomUUID();
+    const slug = `off-page-${f.run}`;
+    await f.sql(`insert into cms_pages (id, title, slug, path, created_at, updated_at) values (?, '{"en-US":"Off"}'::jsonb, ?, ?, now(), now())`, [page, slug, slug]);
+    try {
+      const { importId } = await f.import([{ entityType: 'cms_page', id: page, language: 'pl-PL', cells: { title: set('New') } }]);
+      await f.sql(`update seo_meta_overrides set title = 'Later' where entity_id = ?`, [page]);
+      await withModuleOff('cms', 'deactivated', async () => {
+        expect(await offered()).not.toContain('seo-meta');
+        const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/seo/meta-imports/${importId}/revert`, ...admin });
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.json().data).toMatchObject({ reverted: 0, conflicts: [{ entityType: 'cms_page', entityId: page, key: null }] });
+      });
+    } finally {
+      await f.sql(`delete from cms_pages where id = ?`, [page]);
+    }
+  });
 });

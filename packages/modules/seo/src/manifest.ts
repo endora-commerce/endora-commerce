@@ -36,8 +36,8 @@ export const manifest = defineModuleManifest({
       name: 'cmsPageReadPort',
       kind: 'degrades-without',
       whenAbsent:
-        'Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap ' +
-        'while CMS is off; the sitemap stays served.',
+        'CMS pages get no meta tags and are withheld from the sitemap, which stays served. The SEO ' +
+        'metadata sheet is not offered, and undoing its import names no CMS page by key.',
       reason:
         'Spec 217 (FR-075, ruling NF-3). SEO reads a CMS page only to describe it or to edit its ' +
         'metadata, and with CMS absent there is no such page: presence is asked before the port, ' +

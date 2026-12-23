@@ -773,16 +773,18 @@ describe('the SEO metadata sheet (spec 216, seo-meta-sheet.md §2, §2a)', () =>
     expect(SEO_META_IMPORT_UNDO_DEPTH).toBe(20);
   });
 
-  it('holds the five value columns after the identity columns, NULL refused in each', () => {
+  it('holds the value columns after the identity columns, NULL refused in each', () => {
     expect(SEO_META_SHEET_VALUE_COLUMNS).toEqual([
       { field: 'title', column: 'title', position: 5, nullCell: 'not_emptyable', displayLength: SEO_TITLE_DISPLAY_LENGTH },
       { field: 'description', column: 'description', position: 6, nullCell: 'not_emptyable', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
       { field: 'ogTitle', column: 'ogTitle', position: 7, nullCell: 'not_emptyable' },
       { field: 'ogDescription', column: 'ogDescription', position: 8, nullCell: 'not_emptyable' },
       { field: 'ogImageUrl', column: 'ogImageUrl', position: 9, nullCell: 'not_emptyable' },
+      { field: 'robots', column: 'robots', position: 10, nullCell: 'not_emptyable' },
+      { field: 'canonical', column: 'canonical', position: 11, nullCell: 'not_emptyable' },
     ]);
     expect(SEO_META_SHEET_COLUMNS).toEqual([
-      'entity_type', 'id', 'key', 'language', 'title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl',
+      'entity_type', 'id', 'key', 'language', 'title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl', 'robots', 'canonical',
     ]);
     expectTypeOf(SEO_META_SHEET_VALUE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
     expectTypeOf(SEO_META_SHEET_COLUMNS).toEqualTypeOf<readonly string[]>();

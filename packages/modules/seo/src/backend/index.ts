@@ -52,7 +52,7 @@ import { createCrawlerTextValidator } from './services/crawler-text-validator.js
 import { SeoMetaOverride } from './entities/seo-meta-override.entity.js';
 import { SeoMetaImport } from './entities/seo-meta-import.entity.js';
 import { SeoMetaImportItem } from './entities/seo-meta-import-item.entity.js';
-import { seoMetaPagesAnnouncer } from './commands/seo-meta-import.commands.js';
+import { seoMetaPagesAnnouncer, seoPageDirectivesAnnouncer } from './commands/seo-meta-import.commands.js';
 import { createAdminNameReader } from './services/admin-names.js';
 import { SeoMetaImportService } from './services/seo-meta-import.service.js';
 import { SitemapChannelHostCheck } from './entities/sitemap-channel-host-check.entity.js';
@@ -403,7 +403,7 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
 
     // Spec 216 — the SEO metadata sheet. Every import and undo hands its changes to the announcers
-    // once, after its writes; spec 220 adds one for the robots directives and canonical addresses.
+    // once, after its writes: the pages, and those whose robots directive or canonical page changed.
     seoMetaImports: ctx
       .asFunction(
         ({ emFactory, commandBus, eventBus }: SeoCradle) =>
@@ -414,7 +414,11 @@ export function registerModule(ctx: ModuleContext): void {
             pages: lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
             channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
             lookup: pageExistenceLookup(ctx),
-            announcers: [seoMetaPagesAnnouncer((eventName, payload) => eventBus.emit(eventName, payload))],
+            announcers: [
+              seoMetaPagesAnnouncer((eventName, payload) => eventBus.emit(eventName, payload)),
+              seoPageDirectivesAnnouncer((eventName, payload) => eventBus.emit(eventName, payload)),
+            ],
+            cmsPresent: () => effectiveState.isPresent('cms'),
             // `degrades-without` (`manifest.ts`): presence is asked per call, before the port.
             adminNames: createAdminNameReader({
               isPresent: () => effectiveState.isPresent('admin_users'),

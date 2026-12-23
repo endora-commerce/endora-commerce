@@ -51,8 +51,8 @@ describe('seo manifest — CMS edge (spec 217, FR-075)', () => {
         name: 'cmsPageReadPort',
         kind: 'degrades-without',
         whenAbsent:
-          'Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap ' +
-          'while CMS is off; the sitemap stays served.',
+          'CMS pages get no meta tags and are withheld from the sitemap, which stays served. The SEO ' +
+          'metadata sheet is not offered, and undoing its import names no CMS page by key.',
       }),
     );
   });
@@ -354,9 +354,9 @@ describe('seo manifest — page robots and canonical (220)', () => {
     expect(polish).toEqual(expect.arrayContaining(['noindex', 'kanoniczny']));
   });
 
-  it('adds no edge, and the redirect edge says what it now also withholds', () => {
+  it('binds to no further module, and the redirect edge says what it now also withholds', () => {
     expect(manifest.dependencies).toEqual(['auth', 'catalog']);
-    expect(manifest.nonBindingDependencies?.map((edge) => edge.moduleId)).toEqual(['cms', 'url_redirects']);
+    expect(manifest.nonBindingDependencies?.map((edge) => edge.moduleId)).toEqual(['cms', 'url_redirects', 'admin_users']);
     const redirects = manifest.nonBindingDependencies?.find((edge) => edge.moduleId === 'url_redirects');
     expect(redirects?.reason).toMatch(/and a canonical override whose target redirects is not active/);
   });

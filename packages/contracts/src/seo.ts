@@ -882,6 +882,8 @@ export const SEO_META_SHEET_VALUE_COLUMNS: readonly SeoFileColumn[] = Object.fre
   Object.freeze({ field: 'ogTitle', column: 'ogTitle', position: 7, nullCell: 'not_emptyable' }),
   Object.freeze({ field: 'ogDescription', column: 'ogDescription', position: 8, nullCell: 'not_emptyable' }),
   Object.freeze({ field: 'ogImageUrl', column: 'ogImageUrl', position: 9, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'robots', column: 'robots', position: 10, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'canonical', column: 'canonical', position: 11, nullCell: 'not_emptyable' }),
 ] satisfies SeoFileColumn[]);
 
 /** The sheet's header: the identity columns, then {@link SEO_META_SHEET_VALUE_COLUMNS} by position. */
@@ -893,8 +895,11 @@ export const SEO_META_SHEET_COLUMNS: readonly string[] = Object.freeze([
   ...[...SEO_META_SHEET_VALUE_COLUMNS].sort((a, b) => a.position - b.position).map((column) => column.column),
 ]);
 
-/** What one value cell of the sheet asks for. An empty cell is not sent; `NULL` is refused before the port. */
-export type SeoSheetCellOp = { readonly op: 'set'; readonly value: string } | { readonly op: 'inherit' };
+/**
+ * What one value cell of the sheet asks for. An empty cell is not sent. `NULL` is sent as `empty` only
+ * for a column whose `nullCell` is `empty_value`; of any other it is refused before the port.
+ */
+export type SeoSheetCellOp = { readonly op: 'set'; readonly value: string } | { readonly op: 'inherit' } | { readonly op: 'empty' };
 
 /**
  * One data row of the sheet, its position the array index. The identity is the file's own text,

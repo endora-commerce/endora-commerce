@@ -167,6 +167,8 @@ pliku, przed zastosowaniem sprawdź go przez API z `?dryRun=true`.
 | `title`, `ogTitle` | opcjonalna | Najwyżej 160 znaków |
 | `description`, `ogDescription` | opcjonalna | Najwyżej 400 znaków |
 | `ogImageUrl` | opcjonalna | Adres `http(s)` bez nazwy użytkownika i hasła albo ścieżka zaczynająca się od jednego `/`; najwyżej 2 048 znaków |
+| `robots` | opcjonalna | `INDEX, FOLLOW`, `NOINDEX, FOLLOW`, `INDEX, NOFOLLOW` albo `NOINDEX, NOFOLLOW`, dowolną wielkością liter; eksport zapisuje wielkimi |
+| `canonical` | opcjonalna | `self` (sama strona), strona jako `<typ>:<id>`, gdzie typ to `product`, `category` albo `cms_page`, lub ścieżka sklepu z prefiksem języka, na przykład `/en/c/drills`; najwyżej 2 048 znaków |
 
 Kolumna, której nie ma w pliku, pozostaje bez zmian. Nieznana kolumna, brak wymaganej albo ta sama
 kolumna podana dwa razy powodują odrzucenie całego pliku, z jednym wpisem
@@ -215,7 +217,7 @@ sprawdzeniu lub gdy nic się nie zmieniło, ma wartość `null`. Kody odrzuconyc
 | `product_in_products_file` | Wiersz `product`: użyj pliku produktów. |
 | `DUPLICATE_IN_FILE` | Dwa wiersze wskazują tę samą stronę i język; oba są odrzucane. |
 
-Odrzucona komórka ma kod `too_long`, `unsafe_url` albo `not_emptyable`, a pozostałe komórki wiersza są
+Odrzucona komórka ma kod `too_long`, `unsafe_url`, `not_emptyable` albo [kod dyrektywy](#directive-cells), a pozostałe komórki wiersza są
 zapisywane. Ostrzeżenia niczego nie odrzucają: `seo_display_length` jak w pliku produktów,
 `language_not_offered` (żaden kanał sprzedaży nie oferuje tego języka) i `key_differs { rowNumber }`
 (`key` wskazuje inną stronę niż `id`, które zostało użyte). Raport wymienia najwyżej 1 000 odrzuconych
@@ -232,6 +234,29 @@ niezmienionego pliku z eksportu niczego nie zmienia.
 to `description`, a `language` to język widoku sklepu. Podaj `id` kategorii w tym systemie albo jako
 `key` jej `url_key` przy `store_id = 0`; własny `url_key` widoku sklepu nie identyfikuje kategorii.
 Wiersz `cms_page` przyjmuje jako `key` slug strony w tym systemie.
+
+### Komórki dyrektywy dla robotów i strony kanonicznej {#directive-cells}
+
+Kolumny `robots` i `canonical` w tym pliku oraz `seo:robots` i `seo:canonical` w pliku produktów zawierają
+dwa ustawienia opisane w sekcji
+*Dyrektywa dla robotów i strona kanoniczna pojedynczej strony* na stronie modułu SEO. Ich komórki
+są sprawdzane tak samo w sprawdzeniu bez zapisu i przy zapisie:
+
+| Kod | Znaczenie |
+| --- | --- |
+| `invalid_robots` | Wartość inna niż cztery wartości robots. |
+| `canonical_malformed` | Ani `self`, ani strona jako `<typ>:<id>`, ani ścieżka. Pełny adres, na przykład `https://…`, też jest odrzucany. |
+| `canonical_unsafe_path` | Ścieżka, która mogłaby prowadzić poza sklep albo nie jest zwykłą ścieżką. |
+| `canonical_has_query` | Ścieżka zawiera `?` albo `#`. |
+| `canonical_protected_path` | Ścieżka jest zarezerwowana przez system. |
+| `canonical_too_long` | Ponad 2 048 znaków. |
+| `canonical_target_self` | Strona wskazuje siebie swoim id; użyj `self`. |
+| `canonical_target_missing` | Taka strona nie istnieje. |
+
+Ścieżka jest zapisywana tak, jak ją podano, i nigdy nie jest zamieniana na stronę, do której prowadzi; to,
+czy strona kanoniczna obowiązuje, pokazuje edytor SEO, a nie raport. Wyeksportowana komórka, której strona
+została od tego czasu usunięta, jest przy ponownym imporcie odrzucana z kodem `canonical_target_missing`.
+Zapisana wartość zostaje; aby ją zmienić, wpisz `INHERIT` albo inną stronę.
 
 ## Import produktów
 
@@ -347,7 +372,7 @@ Kolumny SEO korzystają z tej samej składni zakresów co pozostałe kolumny:
 
 | Kolumna | Znaczenie |
 | --- | --- |
-| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl` | Wartość SEO na poziomie **globalnym**. |
+| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl`, `seo:robots`, `seo:canonical` | Wartość SEO na poziomie **globalnym**. |
 | `seo:<field>@<channel code>` | Wartość **kanału**, na przykład `seo:title@pl_b2b_vip`. |
 | `seo:<field>@<channel code>/<language>` | Wartość **kanału i języka**, na przykład `seo:description@pl_retail/en-US`. |
 | `seo:<field>[<locale>]`, `seo:<field>[<locale>\|<source channel>]` | Wartość języka źródłowego, zapisywana tam, dokąd profil mapuje ten język. |
@@ -377,6 +402,12 @@ importowana:
 | `unsafe_url` | `seo:ogImageUrl`, który nie jest ani adresem `http`/`https` bez nazwy użytkownika i hasła, ani ścieżką zaczynającą się od jednego `/`. |
 | `inherit_at_global` | `INHERIT` w kolumnie globalnej. |
 | `not_supported` | SEO zostało wyłączone między sprawdzeniem a zapisem. |
+| `not_emptyable` | `NULL` w `seo:robots` albo `seo:canonical`, które nie mają celowo pustej wartości. |
+| `invalid_robots`, `canonical_*` | Zobacz [komórki dyrektywy dla robotów i strony kanonicznej](#directive-cells). |
+
+Na poziomie globalnym nie ma czego dziedziczyć, więc `INHERIT` nie usunie tam dyrektywy. Wpisz
+`INDEX, FOLLOW` w `seo:robots` albo `self` w `seo:canonical`: każda z tych wartości działa dokładnie jak
+brak wartości.
 
 Tytuł dłuższy niż 60 znaków albo opis dłuższy niż 160 znaków jest importowany, a raport ostrzega
 `seo_display_length`: wyniki wyszukiwania zwykle skracają takie teksty. Ostrzeżenie podaje kolumnę,

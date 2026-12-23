@@ -88,10 +88,10 @@ describe('products grammar — SEO columns (216 T018)', () => {
     expect(errors(['seo:testOnly'])).toEqual(['seo:testOnly: not a column of the products file']);
   });
 
-  it('takes NULL where the row is empty_value: the shipped five are emptyable', () => {
+  it('takes NULL where the row is empty_value: every column but the two page directives', () => {
     for (const column of parsed(SEO_PRODUCT_FILE_COLUMNS.map((row) => row.column))) {
       if (column.kind !== 'scoped') throw new Error('not scoped');
-      expect(column.info.spec.emptyable).toBe(true);
+      expect(column.info.spec.emptyable, column.info.field).toBe(!['seo:robots', 'seo:canonical'].includes(column.info.field));
     }
   });
 });
