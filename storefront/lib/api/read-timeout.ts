@@ -36,7 +36,7 @@ export class BackendReadTimeoutError extends Error {
   override readonly name = 'TimeoutError';
 
   constructor(path: string) {
-    super(`The backend did not answer ${path} in time`);
+    super(`[storefront] the backend did not answer ${path} in time`);
   }
 }
 
