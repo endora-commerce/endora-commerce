@@ -999,7 +999,7 @@ is already the gate (R-6 step 2). The admin row shows `advertised: 'origin_uncon
 build, a refresh or a manifest request meets it.
 
 **Decision — a failed rebuild is visible (OQ-12, FR-066)**: `sitemap_channel_state` records
-`last_failure_code` (`source_missing` | `interrupted` | `render_error` | `error`) and, for
+`last_failure_code` (`source_missing` | `interrupted` | `redirects_unreadable` | `render_error` | `error`) and, for
 `source_missing`, `last_failure_type` and `last_failure_module` — **written in the failure transition,
 under the holder's token** (R-3 *Fencing*): a fenced-out holder records no failure, and `interrupted`
 is written by the next holder under its own token during recovery. The admin row shows the code, the type

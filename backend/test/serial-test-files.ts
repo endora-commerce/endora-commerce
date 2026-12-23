@@ -55,6 +55,12 @@ export const SERIAL_TEST_FILES: readonly SerialTestEntry[] = [
       'listing degrades to Postgres; while the variable is set, the shared search instance is in play.',
   },
   {
+    pattern: 'test/contract/catalog/product-list-page.test.ts',
+    reason:
+      'Feature 221 — its search case sets CATALOG_SEARCH_BACKEND=meilisearch and asserts that numbered ' +
+      'pages still come from Postgres; while the variable is set, the shared search instance is in play.',
+  },
+  {
     pattern: 'test/integration/catalog/category-url-keys-emitters.test.ts',
     reason:
       'Feature 214 (T037) — writes product documents into the one shared Meilisearch instance and ' +

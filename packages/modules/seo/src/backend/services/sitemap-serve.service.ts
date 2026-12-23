@@ -2,13 +2,15 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   SITEMAP_FILE_NAME_RE,
   renderSitemapIndex,
+  type SitemapChannelFile,
   type SitemapChannelStatus,
   type SitemapHostCheck,
   type SitemapHostCheckState,
   type SitemapManifest,
 } from '@endora-commerce/contracts';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapBuildService } from './sitemap-build.service.js';
+import { SitemapRedirectsUnreadableError } from './sitemap-redirect-filter.js';
 import type { SitemapChannelContext, SitemapChannels } from './sitemap-channels.js';
 import type { SitemapWork } from './sitemap-work.js';
 
@@ -45,6 +47,7 @@ interface FileRow {
   readonly url_count: number;
   readonly byte_size: number;
   readonly content_changed_at: Date | string;
+  readonly rendered_at: Date | string;
 }
 
 interface AdminStateRow {
@@ -59,6 +62,14 @@ interface AdminStateRow {
   readonly mismatch_host: string | null;
   readonly mismatch_at: Date | string | null;
   readonly match_at: Date | string | null;
+}
+
+/** A rebuild asked of a channel that lists no sitemap; `advertised` says why. */
+export class SitemapNotAdvertisedError extends Error {
+  constructor(readonly advertised: string) {
+    super(`The sales channel lists no sitemap (${advertised}).`);
+    this.name = 'SitemapNotAdvertisedError';
+  }
 }
 
 const HOST_CHECK_WRITE_EVERY_MS = 60_000;
@@ -82,7 +93,7 @@ export class SitemapServeService {
       indexUrl: `${context.origin}/sitemap.xml`,
     };
     if (context.advertised !== 'yes') return { ...base, state: 'none', reason: context.advertised, pagesUrlCount: 0, files: [] };
-    const pagesUrlCount = options.paths.length === 0 ? 0 : (await this.deps.build.renderPages(context, options.paths)).urlCount;
+    const pagesUrlCount = await this.pagesUrlCount(context, options.paths);
     const files = await this.servedFiles(context);
     if (files === null) return { ...base, state: 'pending', pagesUrlCount, files: [] };
     return {
@@ -103,6 +114,26 @@ export class SitemapServeService {
     };
   }
 
+  /**
+   * How many addresses the fixed pages would list. While the redirect rules cannot be read that is not
+   * known, and it must not take the stored files down with it: the index keeps naming the pages file,
+   * which answers an error until the rules can be read.
+   */
+  private async pagesUrlCount(context: SitemapChannelContext, paths: readonly string[]): Promise<number> {
+    if (paths.length === 0) return 0;
+    try {
+      return (await this.deps.build.renderPages(context, paths)).urlCount;
+    } catch (err) {
+      rethrowIfModuleDisabled(err);
+      if (!(err instanceof SitemapRedirectsUnreadableError)) throw err;
+      this.deps.log.warn(
+        { module: 'seo', event: 'seo.sitemap.redirects_unreadable', salesChannelId: context.channel.id, err },
+        'seo: the redirect rules could not be read; the sitemap index names the pages file without counting it',
+      );
+      return paths.length;
+    }
+  }
+
   /** The index of the stored files, for a storefront that proxies it whole. */
   async index(channelId: string): Promise<SitemapIndexAnswer> {
     return this.indexOf(await this.context(channelId));
@@ -113,7 +144,7 @@ export class SitemapServeService {
    * A file that was emptied is still answered, empty: an index a crawler holds may name it.
    */
   async file(channelId: string, name: string): Promise<SitemapDocument | null> {
-    const address = SITEMAP_FILE_NAME_RE.test(name) ? /^sitemap-([a-z0-9]+)-([0-9]+)\.xml$/.exec(name) : null;
+    const address = fileAddress(name);
     if (address === null) return null;
     if ((await this.context(channelId)).advertised !== 'yes') return null;
     const [row] = await this.deps.emFactory().execute<Array<{ contributor_module_id: string; payload: string; content_hash: string; content_changed_at: Date | string }>>(
@@ -156,9 +187,13 @@ export class SitemapServeService {
     return this.statusOf(context, await Promise.all(active.map((channel) => this.deps.channels.describe(channel))));
   }
 
-  /** Ask for a new generation; without a queue it is built before the answer. Derived data, so no Command. */
+  /**
+   * Ask for a new generation; without a queue it is built before the answer. Derived data, so no Command.
+   * A channel that lists no sitemap is refused: its pass builds nothing and would report the old one.
+   */
   async rebuild(channelCode: string): Promise<SitemapChannelStatus> {
     const context = await this.deps.channels.describeByCode(channelCode);
+    if (context.advertised !== 'yes') throw new SitemapNotAdvertisedError(context.advertised);
     await this.deps.work.requestGeneration(context.channel.id);
     if (!this.deps.work.queued) await this.deps.work.ensureFresh(context);
     return this.status(channelCode);
@@ -167,6 +202,52 @@ export class SitemapServeService {
   /** The index as the shop would serve it. */
   async adminIndex(channelCode: string): Promise<SitemapIndexAnswer> {
     return this.indexOf(await this.deps.channels.describeByCode(channelCode));
+  }
+
+  /**
+   * Every file of the served generation that lists an address, a switched-off module's included and
+   * marked `withheld`: the operator sees what is kept as well as what is served.
+   */
+  async adminFiles(channelCode: string): Promise<SitemapChannelFile[]> {
+    const context = await this.deps.channels.describeByCode(channelCode);
+    const served = (await this.adminState(context.channel.id))?.served_generation ?? null;
+    if (served === null) return [];
+    return (await this.fileRows(context.channel.id, served))
+      .filter((file) => file.url_count > 0)
+      .map((file) => ({
+        name: fileName(file),
+        type: file.type,
+        part: file.part,
+        contributorModuleId: file.contributor_module_id,
+        urlCount: file.url_count,
+        byteSize: file.byte_size,
+        lastModified: new Date(file.content_changed_at).toISOString(),
+        renderedAt: new Date(file.rendered_at).toISOString(),
+        withheld: !this.deps.isPresent(file.contributor_module_id),
+      }));
+  }
+
+  /**
+   * One stored file of the served generation, for the operator's preview: withheld or not, and
+   * whether or not the channel advertises it now. Never built: as the index answers.
+   */
+  async adminFile(channelCode: string, name: string): Promise<SitemapIndexAnswer> {
+    const context = await this.deps.channels.describeByCode(channelCode);
+    const advertised = context.advertised === 'yes';
+    if (advertised && !this.deps.work.queued) await this.deps.work.ensureFresh(context);
+    const served = (await this.adminState(context.channel.id))?.served_generation ?? null;
+    if (served === null) {
+      if (!advertised) return { state: 'none' };
+      if (this.deps.work.queued) await this.deps.work.requestFirstBuild(context.channel.id);
+      return { state: 'pending' };
+    }
+    const address = fileAddress(name);
+    if (address === null) return { state: 'none' };
+    const [row] = await this.deps.emFactory().execute<Array<{ payload: string }>>(
+      `select payload from sitemap_file where sales_channel_id = ? and generation = ? and type = ? and part = ?`,
+      [context.channel.id, served, address[1], Number(address[2])],
+    );
+    return row === undefined ? { state: 'none' } : { state: 'ready', payload: row.payload };
   }
 
   // -- Internals ---------------------------------------------------------------
@@ -203,7 +284,7 @@ export class SitemapServeService {
   /** Every column but the payload, which is megabytes. */
   private async fileRows(channelId: string, generation: number): Promise<FileRow[]> {
     return this.deps.emFactory().execute<FileRow[]>(
-      `select type, part, contributor_module_id, url_count, byte_size, content_changed_at from sitemap_file
+      `select type, part, contributor_module_id, url_count, byte_size, content_changed_at, rendered_at from sitemap_file
         where sales_channel_id = ? and generation = ? order by type collate "C", part`,
       [channelId, generation],
     );
@@ -306,6 +387,11 @@ export class SitemapServeService {
     );
     return 'mismatch';
   }
+}
+
+/** The type and part a stored file's name gives; `null` for any other name. */
+function fileAddress(name: string): RegExpExecArray | null {
+  return SITEMAP_FILE_NAME_RE.test(name) ? /^sitemap-([a-z0-9]+)-([0-9]+)\.xml$/.exec(name) : null;
 }
 
 function fileName(file: Pick<FileRow, 'type' | 'part'>): string {

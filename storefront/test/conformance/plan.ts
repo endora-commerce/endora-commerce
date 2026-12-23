@@ -11,7 +11,7 @@ import ts from 'typescript';
  * are is not decided here. Every indexable route ships a `seo.ts` beside its
  * `page.tsx` — that is what `check:storefront-indexability` refuses a route for
  * not having (`undeclared-structured-data`), and what it reconciles against
- * `app/sitemap.ts` in both directions. So this job **reads that declaration**
+ * `lib/seo/sitemap-routes.ts` in both directions. So this job **reads that declaration**
  * and derives nothing of its own: it does not re-read a `page.tsx`'s metadata,
  * it does not consult the sitemap, and it holds no list of routes. A second
  * derivation of the classification would be a second author for a fact Phase 2

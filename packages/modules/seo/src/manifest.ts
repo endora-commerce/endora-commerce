@@ -13,10 +13,11 @@ export const manifest = defineModuleManifest({
   name: 'SEO',
   // The platform modules screen renders this sentence verbatim beside the
   // switch, so what switching the module off withdraws is said here
-  // (`specs/144-seo-search-engine-robots/`, FR-033).
+  // (`specs/144-seo-search-engine-robots/`, FR-033), the sitemap and its
+  // `Sitemap:` line included (`specs/217-sitemap-index/`, FR-074).
   description:
     // Spec 220 adds the page directives: every page's own robots directive and canonical override.
-    "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; custom robots.txt instructions, llms.txt and every page's own robots directive and canonical override are withdrawn with it, and nothing is deleted.",
+    "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; it also withdraws every channel's sitemap and the Sitemap: line in robots.txt, so search engines lose the shop's sitemap-based discoverability; custom robots.txt instructions, llms.txt and every page's own robots directive and canonical override are withdrawn with it, and nothing is deleted.",
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port the admin routes are gated by. Feature
   // 072 made it a container resolution rather than a constructor argument.
@@ -141,6 +142,7 @@ export const manifest = defineModuleManifest({
   errorCodes: [
     { code: 'SEO_CRAWLER_TEXT_TOO_LARGE' },
     { code: 'SITEMAP_NOT_BUILT' },
+    { code: 'SITEMAP_NOT_ADVERTISED' },
     // Spec 220 — a canonical override cell refused by the admin write (`contracts/directives-api.md` §2).
     { code: 'SEO_CANONICAL_INVALID' },
   ],
@@ -159,7 +161,7 @@ export const manifest = defineModuleManifest({
       // The code that opens the screen, read-only at least (issue #2926); its meta editor's read.
       requiredPermission: 'catalog:read',
       entryApiRoute: '/api/v1/admin/seo/meta/:entityType/:entityId',
-      keywords: ['seo', 'sitemap', 'meta', 'search engines', 'noindex', 'canonical'],
+      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines', 'noindex', 'canonical'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },

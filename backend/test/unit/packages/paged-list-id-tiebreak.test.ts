@@ -35,6 +35,8 @@ const COMPUTED_ORDER_BY: Readonly<Record<string, string>> = {
     '`sortClause`; its `id` tie-breaker is #1621 (PR #1752)',
   'packages/modules/carts/src/backend/services/cart-organization-visibility-service.ts':
     '`sortClause` ends every sort on `id` (#1760)',
+  'packages/modules/catalog/src/backend/services/catalog-query.service.ts':
+    '`#keysetFor`: both `orderBy` shapes, by name and by creation date, end on `id` (feature 221)',
   'packages/modules/customer_accounts/src/backend/services/customer-account-lifecycle-ports.ts':
     'both `orderBy` assignments end on `id` (#1760)',
   'packages/modules/product_feeds/src/backend/routes.admin.ts':

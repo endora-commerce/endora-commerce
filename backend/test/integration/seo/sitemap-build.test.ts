@@ -17,6 +17,8 @@ import {
 import { createRedisSitemapLeaseStore, type SitemapLeaseStore } from '../../../../packages/modules/seo/src/backend/services/sitemap-lease.js';
 import { createSitemapIndexability } from '../../../../packages/modules/seo/src/backend/services/sitemap-indexability.js';
 import { SitemapPipeline, type SitemapIndexability } from '../../../../packages/modules/seo/src/backend/services/sitemap-pipeline.js';
+import { createSitemapRedirectFilter } from '../../../../packages/modules/seo/src/backend/services/sitemap-redirect-filter.js';
+import { SitemapServeService } from '../../../../packages/modules/seo/src/backend/services/sitemap-serve.service.js';
 import { SitemapSourceRegistry } from '../../../../packages/modules/seo/src/backend/services/sitemap-source-registry.js';
 import { SitemapWork, type SitemapWorkDeps } from '../../../../packages/modules/seo/src/backend/services/sitemap-work.js';
 import { createSitemapQueue, createSitemapWake, startSitemapWorker } from '../../../../packages/modules/seo/src/backend/workers/sitemap-worker.js';
@@ -38,6 +40,7 @@ describe('the sitemap builder and its work loop (217)', () => {
   let registry: SitemapSourceRegistry;
   let redirected: Set<string>;
   let redirectCalls: string[][];
+  let redirectsUnreadable: boolean;
   let log: { info: Mock<PlatformLogger['info']>; warn: Mock<PlatformLogger['warn']>; error: Mock<PlatformLogger['error']> };
   let settings: Record<string, unknown>;
   /** Step 4 of the pipeline; drops every address naming `unlisted` unless a case says otherwise. */
@@ -84,10 +87,16 @@ describe('the sitemap builder and its work loop (217)', () => {
   const make = (over: Partial<SitemapWorkDeps> = {}, target = 4, reg = registry, maxBytes?: number) => {
     const emFactory = () => h.em().fork();
     const pipeline = new SitemapPipeline({
-      redirectFilter: async (_channel, entries) => {
-        redirectCalls.push(entries.map((e) => e.address.rawPath));
-        return entries.filter((e) => !redirected.has(e.address.rawPath));
-      },
+      redirectFilter: createSitemapRedirectFilter({
+        isPresent: () => isPresent('url_redirects'),
+        redirects: {
+          redirectSources: async (_channel, items) => {
+            if (redirectsUnreadable) throw new Error('select secret from url_redirect_rules');
+            redirectCalls.push(items.map((item) => item.rawPath));
+            return items.map((item) => redirected.has(item.rawPath));
+          },
+        },
+      }),
       indexability: (part) => indexability(part),
       log,
     });
@@ -133,6 +142,8 @@ describe('the sitemap builder and its work loop (217)', () => {
     registry = newRegistry();
     redirected = new Set();
     redirectCalls = [];
+    redirectsUnreadable = false;
+    presence['url_redirects'] = 'present';
     settings = { origin: ORIGIN, 'seo.default_robots': 'INDEX, FOLLOW' };
     indexability = async ({ entities }) => new Set(entities.flatMap((e) => e.entries).filter((e) => e.path.includes('unlisted')));
   });
@@ -194,6 +205,59 @@ describe('the sitemap builder and its work loop (217)', () => {
       await work.requestGeneration(channelId);
       expect(await work.runChannel(channelId)).toBe('built');
       expect(await state()).toMatchObject({ served_generation: 3, status: 'idle', last_failure_code: null, last_error: null });
+    });
+  });
+
+  describe('redirect rules that cannot be read', () => {
+    const PAGES = ['/', '/kontakt'];
+    const serving = (made: ReturnType<typeof make>) =>
+      new SitemapServeService({ emFactory: () => h.em().fork(), channels: made.channels, build: made.build, work: made.work, isPresent, log });
+    const waited = () => sql(`update sitemap_channel_state set last_failed_at = now() - interval '6 minutes', generation_requested_at = generation_requested_at - interval '6 minutes' where sales_channel_id = ?`, [channelId]);
+
+    it('fails the build under its own code, keeps the previous sitemap in the index, and recovers by itself', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      const made = make();
+      await made.work.runChannel(channelId);
+      const read = () => serving(made).manifest(channelId, { paths: PAGES, requestHost: undefined });
+      const before = await read();
+      expect(before).toMatchObject({ state: 'ready', pagesUrlCount: 4 });
+
+      redirectsUnreadable = true;
+      await made.work.requestGeneration(channelId);
+      expect(await made.work.runChannel(channelId)).toBe('failed');
+      expect(await state()).toMatchObject({ served_generation: 1, status: 'failed', last_failure_code: 'redirects_unreadable' });
+      expect((await state())['last_error']).not.toContain('secret');
+      // The index still names the stored files, and the pages file it cannot count.
+      const during = await read();
+      expect(during).toMatchObject({ state: 'ready', files: before.files, pagesUrlCount: PAGES.length });
+      await expect(serving(made).pages(channelId, PAGES)).rejects.toThrow();
+
+      redirectsUnreadable = false;
+      expect(await made.work.dueChannels()).not.toContain(channelId);
+      await waited();
+      expect(await made.work.dueChannels()).toContain(channelId);
+      expect(await made.work.runChannel(channelId)).toBe('built');
+      expect(await state()).toMatchObject({ status: 'idle', last_failure_code: null, last_error: null });
+    });
+
+    it('answers a channel that never had a sitemap as never built, not with an empty one', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      const made = make();
+      redirectsUnreadable = true;
+      expect(await made.work.runChannel(channelId)).toBe('failed');
+      expect(await files()).toEqual([]);
+      expect(await serving(made).manifest(channelId, { paths: PAGES, requestHost: undefined })).toMatchObject({ state: 'pending', files: [] });
+      expect(await serving(made).index(channelId)).toEqual({ state: 'pending' });
+    });
+
+    it('builds with every address when URL redirects is off: there are no rules to read', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      presence['url_redirects'] = 'off';
+      redirectsUnreadable = true;
+      const made = make();
+      expect(await made.work.runChannel(channelId)).toBe('built');
+      expect(await locs()).toEqual(['/w/a', '/en/w/a']);
+      expect(await serving(made).manifest(channelId, { paths: PAGES, requestHost: undefined })).toMatchObject({ state: 'ready', pagesUrlCount: 4 });
     });
   });
 

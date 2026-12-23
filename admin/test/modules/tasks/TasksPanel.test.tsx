@@ -68,11 +68,12 @@ let answer: () => Promise<unknown>;
 
 function renderZone(
   entry: (typeof ZONES)[number],
-  options: { permissions?: readonly string[]; present?: readonly string[] } = {},
+  options: { permissions?: readonly string[]; present?: readonly string[]; state?: unknown } = {},
 ): HTMLElement {
   cleanup();
   const { container } = renderTasks(<AdminZone name={entry.zone as AdminZoneName} props={entry.props as never} />, {
     path: RECORD_SCREEN,
+    ...(options.state === undefined ? {} : { state: options.state }),
     permissions: options.permissions ?? ['tasks:read', 'tasks:write'],
     present: options.present ?? ['tasks'],
     contributions: REGISTRY,
@@ -132,6 +133,18 @@ describe('tasks contributes the Tasks panel', () => {
       expect(getSpy).toHaveBeenCalledWith(listPath(entry.kind));
     });
   }
+
+  it('says which Task was just added from this record, once the list is there', async () => {
+    renderZone(ZONES[0], { state: { tasksCreatedTask: 'TSK-000007' } });
+    const status = await screen.findByText(en('panel.created', { number: 'TSK-000007' }));
+    expect(status).toHaveAttribute('role', 'status');
+  });
+
+  it('says nothing of the kind when it was not arrived at from Add task', async () => {
+    renderZone(ZONES[0], { state: { somethingElse: 'TSK-000007' } });
+    await screen.findByRole('list', { name: en('panel.title') });
+    expect(screen.queryByText(en('panel.created', { number: 'TSK-000007' }))).toBeNull();
+  });
 
   it('says when no Task is linked, and still offers Add task', async () => {
     answer = () => Promise.resolve({ items: [], nextCursor: null });

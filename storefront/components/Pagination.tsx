@@ -91,7 +91,7 @@ export function listingPageHref(basePath: string, query: Record<string, string>,
 }
 
 /**
- * A 44 × 44 px floor in px, not `min-h-11`: the storefront's root is 14 px, so
+ * A 44 × 44 px floor in px, not a `rem` size: the storefront's root is 14 px, so
  * `rem` spacing would land at 38.5 px, under the touch floor (Fitts).
  */
 const TARGET = 'min-h-[44px] min-w-[44px] justify-center';

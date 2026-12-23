@@ -21,10 +21,11 @@ sitemap, and what search engines are told about a sales channel's storefront as 
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | storefront | A category's or CMS page's overrides in force at a language of the request's sales channel (`?language=`, else the request's `Accept-Language`, each matched against the channel's languages), field by field; `null` where none is. Only a page a shopper can open on that channel is described: a category that is not active or sits under an inactive category, a CMS page that is not published and active or that the channel does not serve, a language the channel does not serve, and a product answer `404` |
 | `GET /api/v1/storefront/seo/directives/:entityType/:entityId` | storefront | A product's, category's or CMS page's own robots directive, the address of its canonical page where that applies, and the language versions it keeps out of the sitemap, at a language of the request's sales channel (`?language=`, else `Accept-Language`). `404` for a page or a language the channel does not serve — see [for a custom storefront](#page-robots-and-canonical-custom-storefront) |
 | `GET /api/v1/admin/seo/crawler-files/preview` | admin (`settings:read`) | The preview of a sales channel's `robots.txt` or `llms.txt` — the system default channel when none is named: the part its storefront generates, asked of that storefront, beside the saved text |
-| `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, whether a sitemap is advertised and why not, the state of its build, the last failure, and the files with their page counts and sizes |
-| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Ask for a complete rebuild of that channel: `202` once it is queued, `200` when it was built during the request |
+| `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, whether a sitemap is advertised and why not, the state of its build, the last failure, the host its sitemap requests reported, and its number of files, addresses and size |
+| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Ask for a complete rebuild of that channel: `202` once it is queued, `200` with the state it ended in when it was built during the request; `409 SITEMAP_NOT_ADVERTISED` (`details.advertised` says why) for a channel that lists no sitemap, and nothing is asked for |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | admin (`catalog:write`) | The same row for one channel |
-| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, inline or as a download (`?download=1`) |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/files` | admin (`catalog:write`) | The files of that channel's sitemap, each with its type, module, addresses, size and last change; a file of a module that is off is marked `withheld` |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, or one of its files (`?file=`), inline or as a download (`?download=1`); `409 SITEMAP_NOT_BUILT` before the first build |
 | `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from; `directives` holds the robots directive and canonical page at that scope and where the canonical page applies |
 | `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:read` or `catalog:write`; a CMS page also needs `cms.read` or `catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
@@ -834,8 +835,8 @@ channel; a request naming no language is the `en-US` override. A `channelId` on 
 CMS page is refused with `422 VALIDATION_FAILED`. Each field is resolved from the language's
 override, then from the page itself: a category's name, or a CMS page's own meta title and
 description. A category has no description of its own: without an override the screen shows
-none, and the storefront's category page keeps the shop's general description. An override
-never answers for another language.
+none, and the storefront's category page has none. An override never
+answers for another language.
 
 **In the admin.** The SEO screen's meta-tag editor loads a category's or a page's language as soon
 as it is chosen (**Load** reads it again). Leaving a language with unsaved changes asks first, and
@@ -844,8 +845,11 @@ as it is chosen (**Load** reads it again). Leaving a language with unsaved chang
 **The storefront serves them.** A category page and a CMS page take their title, description and
 Open Graph title, description and image from these overrides at the language the page is served
 in, field by field; a field without an override keeps the page's own value — the category's name
-as the title, the CMS page's own meta title, description and sharing image. A CMS page selected as
-the home page carries its overrides at `/`. Saving or removing an override drops the storefront's
+as the title, the CMS page's own meta title, description and sharing image. A category without a
+description override, and a CMS page with neither an override nor a meta description, has no
+description: the shop's general sentence is never shown as theirs. A CMS page selected as
+the home page carries its overrides at `/`, and there the general sentence fills a missing
+description. Saving or removing an override drops the storefront's
 cached copy of that category's or page's overrides, so the change is on the next request once the
 storefront's revalidation is configured (`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`), and within
 five minutes otherwise. While `seo` is switched off both pages show their own metadata, and every
@@ -905,8 +909,9 @@ Only what an anonymous visitor can open:
 - **CMS pages** — published, active and assigned to the channel, in each language it is served in.
 
 An address that a public redirect rule in force on the channel would redirect is left out, in that
-language. While *URL redirects* is off, no address is left out for that reason. An address two pages
-share is listed once. When the version in the default language is left out, the others name no
+language. While *URL redirects* is off, no address is left out for that reason. While it is on and its
+rules cannot be read, nothing is rebuilt: the last sitemap stays, and the build is retried by itself.
+An address two pages share is listed once. When the version in the default language is left out, the others name no
 `x-default`.
 
 The redirects that products, categories and blog posts keep from their former URL keys follow this module's
@@ -967,6 +972,38 @@ The files of a module that is off are left out of the index at once and answer `
 and return as soon as the module is on. With `cms` off, the metadata of CMS pages answers `404` too.
 With `seo` off there is no sitemap, and nothing is built. Once it is on again, the robots directives
 and canonical pages stored meanwhile apply to the sitemap as before.
+
+### On the SEO screen
+
+The *Sitemap* card has a row per active sales channel: the index address and where the storefront
+address comes from, whether `robots.txt` names the sitemap, the state of its build (not built,
+queued, building, built, failed), the last build, and its files, addresses and size. Expanding a row
+lists the files with their type, addresses, size and last change; each can be previewed or
+downloaded; the index itself is previewed or downloaded from the row's action menu. A file of a
+module that is off is shown greyed as *withheld*: it is kept, not served. *Rebuild* asks for a new
+build and answers at once; the row follows the build until it is done, and the screen says how it
+ended — rebuilt with its figures, failed, or ended without a new sitemap, which the row explains. If
+the row's state cannot be read three times in a row, the screen stops following it and says so on
+the row. While a build is queued, *Rebuild* is unavailable; one asked for during a build runs after
+it. On a channel that lists no sitemap *Rebuild* is unavailable too, and the row's message says why.
+On a narrow screen the number of files and the size are shown in the opened row, and a row's actions
+stay at the right edge of the table while it scrolls sideways.
+
+A problem is shown on the row itself, as a badge and a message that names the fix:
+
+| Message | What to do |
+| --- | --- |
+| *Storefront URL not set* | Enter the channel's *Storefront URL* in *Settings → Sales channels*, or have the deployment's default storefront address (`STOREFRONT_BASE_URL`) set |
+| *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must forward the original `Host` header. The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
+| *Redirect rules could not be read* | The sitemap was not rebuilt, because it could have listed addresses that redirect. It is retried by itself within minutes; if the message stays, look for `seo.sitemap.build_failed` in the server log |
+| *Sitemap rebuild failed* or *was interrupted* | The message names the reason — a module's content with no sitemap source, a worker that stopped, an error — and how old the sitemap still served is |
+
+*Host not checked*, a quiet line in the opened row and not a problem, means that no sitemap request
+in the last 24 hours reported the address it came in on, so the screen cannot confirm the storefront
+address. That is normal when nobody has asked for the sitemap: open the sitemap's address and look
+again. A storefront reports the address by sending the `x-sitemap-request-host` header with its
+sitemap requests; one that does not send it is never checked, and the line stays. Two channels on the
+same storefront host are both warned that only one sitemap can be advertised there.
 
 ## Entities
 

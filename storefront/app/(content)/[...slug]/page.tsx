@@ -77,7 +77,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const head = withSeoMetaOverrides(
     {
       title: social.title,
-      description: page.meta.description ?? undefined,
+      // `null`: a page about one thing has its own description or none, never the layout's (issue #2955).
+      description: page.meta.description ?? null,
       openGraph: social.openGraph,
       twitter: social.twitter,
     },
@@ -85,9 +86,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   );
   return {
     title: head.title,
-    // Absent rather than `undefined`: a key present with `undefined` replaces the layout's
-    // default description with nothing (#2836 review).
-    ...(head.description !== undefined ? { description: head.description } : {}),
+    description: head.description,
     keywords: page.meta.keywords ?? undefined,
     // Indexable (FR-010/FR-012). R24 + feature 167: each language at its own URL. Spec 220 —
     // `resolvePageHead` over them (`page-head-resolution.md` §3b).
@@ -109,7 +108,8 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   const t = tForLocale(locale);
   const [page, { cmsPageSlug }] = await Promise.all([
     getCmsPageBySlug(path, ctx),
-    getHomepageConfig(ctx),
+    // Only asks whether this page's address is `/`; unread, the page keeps its own, and a missing one its 404.
+    getHomepageConfig(ctx).catch(() => ({ cmsPageSlug: null })),
   ]);
   // Spec 213 — every path no other route claims ends here: a rule only this visitor may
   // follow can still answer it.

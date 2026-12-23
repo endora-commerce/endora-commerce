@@ -49,7 +49,7 @@
   },
   "scripts": {
     "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json && tsc -p tsconfig.ui.build.json",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json --noEmit && tsc -p tsconfig.ui.test.json --noEmit",
     "lint": "eslint src",
     "test": "vitest run"
   },
@@ -65,10 +65,22 @@
     "bullmq": "^5",
     "fastify": "^5.11.0",
     "ioredis": "^5",
+    "lucide-react": "^1",
+    "react": "^19",
+    "react-router-dom": "^7",
     "zod": "^4"
   },
   "peerDependenciesMeta": {
     "@endora-commerce/admin-kit": {
+      "optional": true
+    },
+    "lucide-react": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-router-dom": {
       "optional": true
     }
   },
@@ -83,9 +95,13 @@
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
     "bullmq": "^5.76.1",
     "fastify": "^5.12.8",
     "ioredis": "^5.10.1",
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1",
+    "react-router-dom": "^7.18.7",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"

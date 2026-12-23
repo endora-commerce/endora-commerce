@@ -91,7 +91,7 @@ export function withPageSuffix(t: Translator, text: string, page: number): strin
 /**
  * Page N's title, description and sharing card (FR-023): each followed by " – page N" from page 2,
  * after any SEO override has been laid over them, and the card's title and description equal to the
- * page's. Page 1's head is returned as it is.
+ * page's. A page without a description gets none. Page 1's head is returned as it is.
  */
 export function listingPageHeadFields<T extends Pick<Metadata, 'title' | 'description' | 'openGraph'>>(
   head: T,
