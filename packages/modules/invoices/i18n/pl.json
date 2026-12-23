@@ -158,6 +158,7 @@
   "debitNote.heading": "Nota księgowa (obciążeniowa) nr {number}",
   "debitNote.line": "Odszkodowanie ({reason}) — zwrot {rma}: {product}",
   "debitNote.lineUnreferenced": "Odszkodowanie ({reason}) — zwrot: {product}",
+  "debitNote.reasonGeneric": "związane ze zwrotem towaru",
   "debitNote.lineDeliveryRefused": "Odszkodowanie za nieodebranie przesyłki — zwrot {rma}: {product}",
   "debitNote.lineDeliveryRefusedUnreferenced": "Odszkodowanie za nieodebranie przesyłki — zwrot: {product}",
   "debitNote.references": "Dotyczy: {references}",

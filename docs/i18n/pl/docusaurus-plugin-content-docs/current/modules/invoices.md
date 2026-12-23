@@ -140,7 +140,9 @@ nigdy nie jest fakturą. Moduł `returns` prosi o nią, gdy rozliczenie zatrzymu
 przez `debitNotePort`, a ten moduł sprawdza ją przed jakimkolwiek ruchem pieniędzy i wystawia po
 zwrocie pieniędzy i po korekcie. Jedna nota na sprawę zwrotu, jedna pozycja na pozycję zamówienia,
 każda z numerem RMA sprawy, produktem i powodem podanym przez operatora; przy odmowie przyjęcia
-przesyłki *Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: produkt*. Nota zapisuje
+przesyłki *Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: produkt*. Nota wystawiona po
+usunięciu danych klienta nie ma już powodu, więc jej pozycja podaje zamiast niego *związane ze
+zwrotem towaru* (`debitNote.reasonGeneric`). Nota zapisuje
 sprzedawcę i nabywcę tak jak w zamówieniu, numer zamówienia, sprawę, dzień jej rozliczenia oraz
 fakturę VAT i fakturę korygującą zamówienia, jeśli istnieją; nota wystawiona przed pierwszą fakturą
 VAT nie wskazuje żadnej z nich. Podaje, że została rozliczona potrąceniem ze zwrotem.

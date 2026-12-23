@@ -21,7 +21,10 @@ export interface DebitNoteLineInput {
   readonly productName: string;
   /** The damages withheld on the line, gross, a two-place decimal string above 0. */
   readonly amount: string;
-  /** What was withheld, in the operator's words. */
+  /**
+   * What was withheld, in the operator's words; empty once erased with the
+   * customer's data, and the note then states a generic wording.
+   */
   readonly reason: string;
 }
 

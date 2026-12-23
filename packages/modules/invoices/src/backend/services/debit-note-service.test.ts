@@ -190,6 +190,17 @@ describe('DebitNoteService (#2787, PR 3)', () => {
     expect(pl.tables.get(DebitNoteLine)![0]!.name).toBe('Odszkodowanie za nieodebranie przesyłki — zwrot: Bolt');
   });
 
+  // Backend review of #2818 — a note retried after the customer's data was
+  // erased has no reason left; its line states a generic one, never "()".
+  it('names a line whose reason was erased in the generic wording, in the document language', async () => {
+    const en = harness();
+    await en.service.issueForReturn(input({ lines: [{ ...input().lines[0]!, reason: '' }] }));
+    expect(en.tables.get(DebitNoteLine)![0]!.name).toBe('Damages (return-related), return RMA-7: Bolt');
+    const pl = harness({ language: 'pl' });
+    await pl.service.issueForReturn(input({ lines: [{ ...input().lines[0]!, reason: '  ' }] }));
+    expect(pl.tables.get(DebitNoteLine)![0]!.name).toBe('Odszkodowanie (związane ze zwrotem towaru) — zwrot RMA-7: Bolt');
+  });
+
   it('refuses a note with no line, or a line with no amount, writing nothing', async () => {
     for (const lines of [[], [{ ...input().lines[0]!, amount: '0.00' }]]) {
       const { service, tables, next } = harness();

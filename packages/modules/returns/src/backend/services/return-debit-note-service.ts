@@ -107,6 +107,7 @@ export class ReturnDebitNoteService {
             productName: it.productName,
             kind: it.deductionKind!,
             amount: it.deductionAmount ?? '0.00',
+            // Erased with the customer's data: `invoices` states a generic wording.
             reason: it.deductionReason ?? '',
           })),
         isoDay(current.resolvedAt ?? new Date(), timeZone),

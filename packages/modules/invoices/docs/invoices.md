@@ -155,7 +155,9 @@ through `debitNotePort`, and this module checks it before any money moves and
 issues it after the refund and the correction. One note per return case, one
 line per order line, each naming the case's RMA number, the product and the
 operator's reason; on a refused parcel
-*Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: product*. The note records the seller and the buyer as
+*Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: product*. A note issued
+after the customer's data was erased has no reason left, and its line states
+*związane ze zwrotem towaru* (`debitNote.reasonGeneric`) instead. The note records the seller and the buyer as
 on the order, the order's number, the case, the day it was settled, and the VAT
 invoice and corrective invoice of the order when they exist; a note issued
 before the first VAT invoice names neither. It states that it was settled by

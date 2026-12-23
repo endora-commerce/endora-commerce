@@ -158,6 +158,7 @@
   "debitNote.heading": "Debit note No. {number}",
   "debitNote.line": "Damages ({reason}), return {rma}: {product}",
   "debitNote.lineUnreferenced": "Damages ({reason}), return: {product}",
+  "debitNote.reasonGeneric": "return-related",
   "debitNote.lineDeliveryRefused": "Damages for not taking delivery, return {rma}: {product}",
   "debitNote.lineDeliveryRefusedUnreferenced": "Damages for not taking delivery, return: {product}",
   "debitNote.references": "Refers to: {references}",

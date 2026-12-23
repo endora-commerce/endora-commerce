@@ -92,9 +92,11 @@ export class DebitNoteService implements DebitNotePort {
         : rma
           ? 'debitNote.line'
           : 'debitNote.lineUnreferenced';
+      // A reason erased with the customer's data before a retry: the generic wording.
+      const reason = line.reason.trim() === '' ? await invoicesProse(translate, 'debitNote.reasonGeneric', language, {}) : line.reason;
       // The column's width.
       names.push(
-        (await invoicesProse(translate, key, language, { reason: line.reason, product: line.productName, ...(rma ? { rma } : {}) })).slice(0, 512),
+        (await invoicesProse(translate, key, language, { reason, product: line.productName, ...(rma ? { rma } : {}) })).slice(0, 512),
       );
     }
 

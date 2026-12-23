@@ -81,6 +81,8 @@ export const INVOICES_PROSE_EN = {
   'debitNote.heading': 'Debit note No. {number}',
   'debitNote.line': 'Damages ({reason}), return {rma}: {product}',
   'debitNote.lineUnreferenced': 'Damages ({reason}), return: {product}',
+  // What fills `{reason}` when the case has none left: erased with the customer's data.
+  'debitNote.reasonGeneric': 'return-related',
   'debitNote.lineDeliveryRefused': 'Damages for not taking delivery, return {rma}: {product}',
   'debitNote.lineDeliveryRefusedUnreferenced': 'Damages for not taking delivery, return: {product}',
   'debitNote.references': 'Refers to: {references}',
