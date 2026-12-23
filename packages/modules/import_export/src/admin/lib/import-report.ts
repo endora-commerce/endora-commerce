@@ -41,6 +41,24 @@ export function warningLabel(warning: BulkImportWarning, t: Translate): string {
   ) {
     return t('report.warning.urlKeyShadowsRedirect', { row, column, key: warning.key, rules: warning.ruleIds.length });
   }
+  // Spec 216 — the products file's own SEO warnings, which no owner port answers (their fields are
+  // the centre report's, `importExportImportReportSchema`).
+  const fields = warning as unknown as Record<string, unknown>;
+  const numbers = (value: unknown): number[] | undefined =>
+    Array.isArray(value) && value.every((entry) => typeof entry === 'number') ? (value as number[]) : undefined;
+  if (String(warning.kind) === 'seo_columns_ignored' && Array.isArray(fields['columns']) && typeof fields['cells'] === 'number') {
+    return t('report.warning.seoColumnsIgnored', { columns: (fields['columns'] as unknown[]).map(String).join(', '), cells: fields['cells'] });
+  }
+  const firstRows = numbers(fields['firstRows']);
+  if (
+    String(warning.kind) === 'seo_display_length' &&
+    column !== undefined &&
+    typeof fields['limit'] === 'number' &&
+    typeof fields['rows'] === 'number' &&
+    firstRows !== undefined
+  ) {
+    return t('report.warning.seoDisplayLength', { column, limit: fields['limit'], rows: fields['rows'], firstRows: firstRows.join(', ') });
+  }
   const kind = String(warning.kind);
   if (row !== undefined && column !== undefined) return t('report.warning.genericAt', { row, column, kind });
   if (row !== undefined) return t('report.warning.genericRow', { row, kind });
@@ -61,6 +79,8 @@ export const fieldErrorLabels = defineEnumLabels({
   not_emptyable: 'fieldError.not_emptyable',
   required_empty: 'fieldError.required_empty',
   too_long: 'fieldError.too_long',
+  // Spec 216 — an Open Graph image URL that is neither an http(s) address nor a site path.
+  unsafe_url: 'fieldError.unsafe_url',
   language_not_offered: 'fieldError.language_not_offered',
   not_supported: 'fieldError.not_supported',
   subject_not_found: 'fieldError.subject_not_found',

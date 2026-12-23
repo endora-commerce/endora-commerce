@@ -101,7 +101,8 @@ product changed, no audit entry written.
 **Acceptance Scenarios**:
 
 1. **Given** products holding own SEO values at Global, Channel and Channel × language, **When** the
-   products file is exported, **Then** it carries one `seo:<field>`, `seo:<field>@<channel>` or
+   products file is exported with its SEO columns asked for (`?columns=all` or `?columns=seo`; the
+   default export is catalog-only and unchanged, ruling of 2026-12-23), **Then** it carries one `seo:<field>`, `seo:<field>@<channel>` or
    `seo:<field>@<channel>/<language>` column wherever any product holds an own value, with the value,
    `NULL` for a deliberately empty one, `INHERIT` where that product inherits at a Channel or
    Channel × language column, and an empty cell where it holds no Global value.
@@ -332,7 +333,9 @@ open the import/export centre and the import profile dialog.
 
 **Products file — export**
 
-- **FR-015**: The products export MUST write one SEO column per field and scope at which any product
+- **FR-015**: A products export that asks for its SEO columns (`?columns=all` or `?columns=seo`; the
+  default is `catalog`, which MUST stay byte for byte today's export, ruling of 2026-12-23) MUST
+  write one SEO column per field and scope at which any product
   holds an own value, each product's own value there and `NULL` for a deliberately empty one; where
   a product holds none, a Channel or Channel × language cell is `INHERIT` and a **Global** cell is
   **empty** (no change — Global has nothing to inherit from, and the import refuses `INHERIT` there).
@@ -343,8 +346,8 @@ open the import/export centre and the import profile dialog.
 - **FR-018**: A products export MUST be refused for its width only when its SEO columns take it
   past the import's 500-column limit — that is, when the same file without SEO columns would have
   500 columns or fewer — with a sentence naming the count and offering a catalog-only export and an SEO-only export (`sku` plus
-  SEO columns). The catalog-only export MUST behave exactly as today's export and MUST NOT be
-  refused for its width. An SEO-only export wider than 500 columns MUST be refused the same way.
+  SEO columns). The catalog-only export is the default (ruling of 2026-12-23); it MUST behave exactly
+  as today's export and MUST NOT be refused for its width. An SEO-only export wider than 500 columns MUST be refused the same way.
 
 **SEO sheet**
 
@@ -408,8 +411,13 @@ open the import/export centre and the import profile dialog.
 
 **Encoding, access and side effects**
 
-- **FR-045**: Both files MUST be UTF-8; their exports MUST begin with a UTF-8 byte order mark so a
-  spreadsheet opens them in UTF-8, and imports MUST accept it with or without one.
+- **FR-045**: Both files MUST be UTF-8, and imports MUST accept them with or without a UTF-8 byte
+  order mark. A body that fails a strict UTF-8 decode MUST be refused as a whole, naming its first
+  such CSV row (`code: 'not_utf8'`, `row`); U+FFFD inside a cell is valid UTF-8 and MUST be accepted
+  (rulings of 2026-12-23 on review of #2987). The SEO sheet's export MUST begin with one so a spreadsheet opens it in UTF-8. The
+  products export MUST begin with one only when its SEO columns are asked for (`?columns=all` or
+  `?columns=seo`); its default export carries none, so an existing caller gets today's bytes (ruling
+  of 2026-12-23).
 - **FR-046**: The products file with SEO columns MUST stay refused to a narrowed administrator
   (spec 202), as the products file is today; the SEO sheet MUST be allowed to them.
 - **FR-047**: Every change the SEO sheet import or its undo makes MUST be announced to the
@@ -597,3 +605,33 @@ exact-list comparison before the change (none compares the whole list; the reade
     lands the `catalog` side for the import and the save alike; 220 narrows its handler.
   - **C** — `catalog` emits a separate product directive event: a second event for one write, and a
     contract of its own; rejected as heavier than B for the same information.
+
+**Coordinator ruling of 2026-12-23 (not an owner ruling) — new export content is asked for, option A.**
+A caller that asks for nothing new gets exactly the bytes it gets today. So the products export's
+default is `?columns=catalog`: with `seo` on or off it is byte for byte the export before 216 — no
+byte order mark, no SEO column. `?columns=all` and `?columns=seo` add the SEO columns **and** the byte
+order mark. The rule protects existing API callers; the SEO sheet has none, so FR-045's byte order
+mark stays as written for it. The categories export exists on `master` (feature 214's URL-key
+columns) and 216 does not change it: its default export stays as it is, with no byte order mark.
+PR-4a lets the operator choose the columns in the admin export (T086, T087), so nobody has to know
+the parameter; until then the module documentation (English and Polish) names it. Amended with it:
+US2 scenario 1, FR-015, FR-018, FR-045 and `contracts/products-csv-seo.md` §6.
+
+**Coordinator rulings of 2026-12-23 (not owner rulings) — the not-UTF-8 refusal, on review of
+#2987.** The refusal stays, for every entity's import, and it is a change of behaviour for API callers
+as well as the admin, so the upgrade note says so outside the SEO section.
+
+- **It tells the operator what to do.** The detail carries `code: 'not_utf8'` and `row`; the English
+  message names "CSV UTF-8", and the admin import screens word the code themselves (English and
+  Polish): save the file in Excel as "CSV UTF-8" and upload it again.
+- **Only bytes that fail a strict UTF-8 decode are refused; U+FFFD is not.** U+FFFD is a valid
+  character, and earlier Windows-1250 imports left it in stored data, so an export re-imported
+  unchanged must not be refused. The U+FFFD scan existed only because the admin read the file with
+  `file.text()`; the admin screens now send the file as its bytes (`Content-Type: text/csv`, through
+  the admin kit's client, which sends a `Blob` as it is). A body sent as a JSON string is read as text,
+  as before; a JSON body that is not a string is `400 VALIDATION_FAILED`, not a `500`.
+- **`row` is the CSV row, not the file's line.** It is counted by the CSV quoting rule (the header is
+  row 1; a line break inside a quoted cell does not start a row), so it is the row a spreadsheet shows.
+
+Amended with them: FR-045, `contracts/admin-api.md`, `contracts/seo-meta-sheet.md` §1 and
+`data-model.md`.

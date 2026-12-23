@@ -48,6 +48,7 @@ import type {
   CatalogProductAvailabilityPort,
   CatalogProductUrlKeyReadPort,
   SeoProductMetaPort,
+  SeoMetaOverrideReadPort,
   SeoProductMetaWritePort,
   ScopeRef,
   ScopedWriteOp,
@@ -564,6 +565,8 @@ export function registerModule(ctx: ModuleContext): void {
    */
   const seoProductMetaRead = lazyPort<SeoProductMetaPort>(ctx, 'seoProductMetaPort');
   const seoProductMetaWrite = lazyPort<SeoProductMetaWritePort<EntityManager>>(ctx, 'seoProductMetaWritePort');
+  // Spec 216 — the stored product overrides for the products export, resolved per call after the probe.
+  const seoMetaOverrideRead = lazyPort<SeoMetaOverrideReadPort>(ctx, 'seoMetaOverrideReadPort');
   const copySeoProductMeta: CatalogSeoProductMetaCopy = async (em, { sourceProductId, targetProductId }) => {
     if (!effectiveState.isPresent('seo')) return 'not-present';
     let copied = 0;
@@ -1158,6 +1161,9 @@ export function registerModule(ctx: ModuleContext): void {
               requestTableMaintenance: () => catalogTableMaintenance.request(),
               // Feature 214 — a categories import posts `catalog:categories` once, however many keys it changed.
               categoryRevalidator: catalogCategoryRevalidator,
+              // Spec 216 (`contracts/ports.md` §4) — the products export's SEO columns, read from `seo`
+              // only while it is present (`degrades-without`: absent, the file carries no SEO column).
+              seoRead: { isPresent: () => effectiveState.isPresent('seo'), port: () => seoMetaOverrideRead },
             },
             // Feature 172 (FR-041) — which keys are Page Builder content attributes.
             attributes,

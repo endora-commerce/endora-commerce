@@ -10,6 +10,7 @@ import {
   type CatalogProductUrlKeyReadPort,
   type CmsPageReadPort,
   type SeoMetaOverrideCommandPort,
+  type SeoMetaOverrideReadPort,
   type SeoProductMetaPort,
   type SeoProductMetaWritePort,
   type SettingWriteValidatorRegistryPort,
@@ -48,6 +49,7 @@ import { SeoMetaImportService } from './services/seo-meta-import.service.js';
 import { marksSitemapStale } from './services/sitemap-staleness.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
+import { createSeoMetaOverrideReadPort } from './services/seo-meta-override-read.js';
 import type { SeoPageExistenceLookup } from './services/seo-file-columns.js';
 import { seoPageExistenceLookup } from './services/seo-page-existence.js';
 import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
@@ -254,6 +256,16 @@ export function registerModule(ctx: ModuleContext): void {
           createSeoProductMetaWritePort({ lookup: pageExistenceLookup(ctx) }),
       )
       .singleton(),
+  );
+
+  /**
+   * Spec 216 (`contracts/ports.md` §1) — the stored product overrides, own values only, paged, for
+   * `catalog`'s products export. `catalog` declares the edge `degrades-without` and probes `seo`'s
+   * presence before resolving it, so with `seo` off the export carries no SEO column.
+   */
+  ctx.di.providePort<SeoMetaOverrideReadPort>(
+    'seoMetaOverrideReadPort',
+    ctx.asFunction(({ emFactory }: SeoCradle): SeoMetaOverrideReadPort => createSeoMetaOverrideReadPort(emFactory)).singleton(),
   );
 
   /**

@@ -34,6 +34,7 @@ export function toImportProfileView(row: ImportProfile): ImportProfileView {
     entity: row.entity,
     sourceLanguageForGlobal: row.sourceLanguageForGlobal ?? null,
     localeMapping: row.localeMapping,
+    allowSeoColumns: row.allowSeoColumns,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -93,6 +94,7 @@ export class ImportProfileService {
         entity: body.entity,
         sourceLanguageForGlobal: body.sourceLanguageForGlobal,
         localeMapping: body.localeMapping,
+        allowSeoColumns: body.allowSeoColumns ?? false,
       }),
     );
     return toImportProfileView(row);

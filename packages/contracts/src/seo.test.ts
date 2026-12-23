@@ -30,7 +30,10 @@ import {
   type SeoMetaOverrideCommandPort,
   type SeoMetaSheetRow,
   type SeoProductCellCheck,
+  type SeoMetaOverrideReadPort,
+  type SeoProductMetaOwnValue,
   type SeoProductMetaWritePort,
+  type SeoProductOverrideRow,
 } from './seo.js';
 import { PRODUCT_FIELD_SCOPE_SETS, type FieldScopeSpec } from './product-scope-model.js';
 
@@ -708,6 +711,29 @@ describe('SeoProductMetaWritePort.checkCells (spec 216, ports.md §11.3)', () =>
     expectTypeOf<ReturnType<SeoProductMetaWritePort['checkCells']>>().toEqualTypeOf<Promise<SeoCellCheckAnswer[]>>();
     expectTypeOf<Extract<SeoCellCheckAnswer, { ok: false }>['code']>().toEqualTypeOf<string>();
     expect(await port.checkCells({ cells: [cell, cell] })).toEqual(answers);
+  });
+});
+
+/**
+ * Spec 216 (`contracts/ports.md` §1; T038) — the read port of the override aggregate, products half:
+ * `listProductOverrides` pages every product override row, its values keyed by the projection key
+ * as stored (open, so a later column's value is listed with no type change). `exportSheetRows`
+ * arrives with the sheet.
+ */
+describe('SeoMetaOverrideReadPort.listProductOverrides (spec 216, ports.md §1)', () => {
+  it('pages SeoProductOverrideRow records whose values are an open record', async () => {
+    const row: SeoProductOverrideRow = {
+      productId: 'p',
+      channelId: null,
+      languageCode: null,
+      values: { title: { own: 'T' }, description: { own: { empty: true } }, keywords: { own: 'drill' } },
+    };
+    const port = {
+      listProductOverrides: async (cursor: string | null, limit: number) => ({ rows: cursor === null && limit > 0 ? [row] : [], next: null }),
+    } satisfies SeoMetaOverrideReadPort;
+    expect(await port.listProductOverrides(null, 500)).toEqual({ rows: [row], next: null });
+    expectTypeOf<SeoProductOverrideRow['values']>().toEqualTypeOf<Readonly<Record<string, SeoProductMetaOwnValue>>>();
+    expectTypeOf<keyof SeoMetaOverrideReadPort>().toEqualTypeOf<'listProductOverrides'>();
   });
 });
 

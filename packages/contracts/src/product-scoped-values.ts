@@ -19,6 +19,7 @@ import { SCOPED_SOURCES, type ScopeRef, type ScopedSource } from './product-scop
 import { fieldPathSchema, scopeMissingValueSchema, scopeRequestSchema, scopeWarningSchema } from './product-scopes.js';
 import { PRODUCT_URL_KEY_MAX, productSlugSchema, URL_KEY_TAKEOVER_MAX } from './product-url-keys.js';
 import { scopeVersionTokenSchema, scopedWrite } from './scoped-write-encoding.js';
+import { ogImageUrlSchema } from './seo.js';
 
 // --- Bounds (R21) -----------------------------------------------------------------------------
 
@@ -371,7 +372,9 @@ export const scopedValueChangesSchema = z
         description: scopedWrite(textValue(SEO_PRODUCT_META_MAX.description)),
         ogTitle: scopedWrite(textValue(SEO_PRODUCT_META_MAX.ogTitle)),
         ogDescription: scopedWrite(textValue(SEO_PRODUCT_META_MAX.ogDescription)),
-        ogImageUrl: scopedWrite(httpUrlSchema),
+        // Spec 216, ruling OQ-4 — the shared rule of the editor, the products file and the SEO
+        // screen: an http(s) address without credentials, or a path starting with a single `/`.
+        ogImageUrl: scopedWrite(ogImageUrlSchema),
       })
       .strict()
       .optional(),

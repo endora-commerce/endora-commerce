@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  SEO_DESCRIPTION_DISPLAY_LENGTH,
+  SEO_TITLE_DISPLAY_LENGTH,
   channelLanguageNamed,
   requestScopeLanguage,
   resolveScoped,
@@ -61,8 +63,9 @@ import {
  */
 
 const FALLBACK_LOCALE = 'en-US';
-const TITLE_MAX = 60;
-const DESCRIPTION_MAX = 160;
+/** Spec 216 — the displayed lengths the products import warns above, shared with the trim here. */
+const TITLE_MAX = SEO_TITLE_DISPLAY_LENGTH;
+const DESCRIPTION_MAX = SEO_DESCRIPTION_DISPLAY_LENGTH;
 
 const FIELDS: readonly SeoProductMetaField[] = ['title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl'];
 

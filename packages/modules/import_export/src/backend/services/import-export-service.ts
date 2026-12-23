@@ -6,12 +6,20 @@ import {
   type BulkImportReport,
   type BulkImportRowErrorDetail,
   type ImportExportEntity,
+  type ImportExportReportWarning,
   type ImportProfile,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState } from '@endora-commerce/platform/kernel';
-import { ImportFileError, type AdapterImportReport, type AdapterReportRow, type ImportExportAdapter, type ImportExportPorts } from './adapter.js';
+import {
+  ImportFileError,
+  type AdapterImportReport,
+  type AdapterImportWarning,
+  type AdapterReportRow,
+  type ImportExportAdapter,
+  type ImportExportPorts,
+} from './adapter.js';
 import { productsAdapter } from './adapters/products.adapter.js';
 import { categoriesAdapter } from './adapters/categories.adapter.js';
 import { stockAdapter } from './adapters/stock.adapter.js';
@@ -50,7 +58,8 @@ export interface ImportReport {
   /** Feature 174 (`import-profiles-and-csv.md` §2.3) — products imports only. */
   dryRun?: boolean;
   cellCounts?: BulkImportReport['cellCounts'];
-  warnings?: BulkImportReport['warnings'];
+  /** Spec 216 — `importExportImportReportSchema`'s warnings: the owners' and the products file's own. */
+  warnings?: ImportExportReportWarning[];
   fieldErrors?: Array<{ rowNumber: number; column: string; code: string }>;
   /** Present when the lists were cut at their cap: how many row and field errors there were in all. */
   truncated?: { errors: number; fieldErrors: number };
@@ -76,6 +85,19 @@ export interface ImportRunOptions {
   readonly fileName?: string | undefined;
   /** Spec 213 (T081a) — the request's language, for the URL redirects report's sentences. */
   readonly language?: TranslationLanguage | undefined;
+}
+
+/**
+ * Spec 216 — an adapter's warning as the centre answers it: unchanged in kind, a displayed-length
+ * warning's 0-based positions as spreadsheet rows (`index + 2`, as every other position here). An
+ * owner's warning is passed through as the owner answered it.
+ */
+function reportWarning(warning: AdapterImportWarning): ImportExportReportWarning {
+  if (warning.kind === 'seo_display_length') {
+    const { firstIndexes, ...rest } = warning;
+    return { ...rest, firstRows: firstIndexes.map((index) => index + 2) };
+  }
+  return warning as ImportExportReportWarning;
 }
 
 export class ImportExportService {
@@ -170,18 +192,20 @@ export class ImportExportService {
    */
   async exportFile(entity: string, query: Readonly<Record<string, unknown>> = {}): Promise<{ csv: string; omittedNotVisible: number | null }> {
     const adapter = this.adapterFor(entity);
+    // Spec 216 — an adapter that declares it, or a table that asks for it, gets a UTF-8 byte order mark first.
+    const bom = adapter.exportByteOrderMark === true ? '\uFEFF' : '';
     // An adapter whose columns depend on the data (feature 163 — one scoped-status
     // column per sales channel and language) answers the whole table.
     if (adapter.exportTable) {
       const table = await adapter.exportTable(query);
       return {
-        csv: serializeCsv([table.header, ...table.rows], { neutralise: adapter.guardsOwnCells !== true }),
+        csv: (table.byteOrderMark === true ? '\uFEFF' : bom) + serializeCsv([table.header, ...table.rows], { neutralise: adapter.guardsOwnCells !== true }),
         omittedNotVisible: table.omittedNotVisible ?? null,
       };
     }
     const rows = await adapter.exportRows();
     return {
-      csv: serializeCsv([Array.from(adapter.exportHeader), ...rows], { neutralise: adapter.guardsOwnCells !== true }),
+      csv: bom + serializeCsv([Array.from(adapter.exportHeader), ...rows], { neutralise: adapter.guardsOwnCells !== true }),
       omittedNotVisible: null,
     };
   }
@@ -271,7 +295,12 @@ export class ImportExportService {
           400,
           ERROR_CODES.VALIDATION_FAILED,
           err.message,
-          err.fileErrors.map((issue) => ({ path: 'header', issue })),
+          err.fileErrors.map((issue, index) => {
+            const detail = err.issueDetails[index];
+            return detail === undefined
+              ? { path: 'header', issue }
+              : { path: 'header', issue, code: detail.code, ...(detail.column !== undefined ? { column: detail.column } : {}) };
+          }),
         );
       }
       throw err;
@@ -280,7 +309,7 @@ export class ImportExportService {
       imported: report.imported,
       ...(options.dryRun === true ? { dryRun: true } : {}),
       ...(report.cellCounts ? { cellCounts: report.cellCounts } : {}),
-      ...(report.warnings ? { warnings: report.warnings } : {}),
+      ...(report.warnings ? { warnings: report.warnings.map(reportWarning) } : {}),
       ...(report.truncated ? { truncated: report.truncated } : {}),
       ...(report.summary ? { summary: report.summary } : {}),
       ...(report.rows

@@ -13,13 +13,14 @@ resolution, validation against stored data and the write are `seo`'s (`seoMetaOv
 
 ## 1. File
 
-- UTF-8, with or without a byte order mark. A body that is not valid UTF-8, or that contains
-  U+FFFD (what a lossy re-encoding leaves), is refused as a whole: `400 VALIDATION_FAILED`,
-  `details: [{ path: 'body', issue: 'not UTF-8 from row <n>' }]`. The check is the centre's, for
-  every entity's import: `import_export` registers its `text/csv` parser with `parseAs: 'buffer'`
-  (today `'string'`, which makes Fastify decode lossily before the route sees a byte —
-  `packages/modules/import_export/src/backend/index.ts`), and `importCsv` decodes the buffer with a
-  fatal `TextDecoder`, then scans for U+FFFD (a file re-saved lossily before upload).
+- UTF-8, with or without a byte order mark. A body that fails a strict UTF-8 decode is refused as
+  a whole: `400 VALIDATION_FAILED`, `details: [{ path: 'body', issue: 'row <n>: not valid UTF-8',
+  code: 'not_utf8', row: <n> }]`, `<n>` the first such CSV row (header = row 1). U+FFFD inside a cell
+  is valid UTF-8 and is accepted (rulings of 2026-12-23 on review of #2987). The check is the
+  centre's, for every entity's import: `import_export` registers its `text/csv` parser with
+  `parseAs: 'buffer'` (before, `'string'`, which made Fastify decode lossily before the route saw a
+  byte), the route decodes the buffer with a fatal `TextDecoder`, and the admin screens send the file
+  as its bytes.
 - Body ≤ 10 MiB (`413`, Fastify's body limit); ≤ 50 000 data rows, else `400 VALIDATION_FAILED` —
   checked by the adapter before the port is called (the port refuses the same with the same status
   as a defence).
