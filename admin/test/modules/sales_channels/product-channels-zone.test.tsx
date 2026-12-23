@@ -65,6 +65,8 @@ const BUNDLE = passthroughBundle('sales_channels', [
   'badge.systemDefault',
   'status.inactive',
 ]);
+// Interpolated, so a test can tell which channel a Remove names.
+BUNDLE['sales_channels']!['membership.action.removeFrom'] = 'remove from {code}';
 
 function renderZone(options: { readonly permissions?: readonly string[] }): HTMLElement {
   const { container } = renderWithI18n(
@@ -116,10 +118,11 @@ describe('sales_channels contributes the product editor channels zone', () => {
     // a panel of its own, and two editors of one assignment on one page would
     // disagree about who may change it. Asserted as an equality so that it
     // cannot quietly come back. Issue #2680 added the category editor's
-    // membership, driven by `category-channels-zone.test.tsx`.
+    // membership, driven by `category-channels-zone.test.tsx`; part 3b moved it after the
+    // editor's Save row, to `category.editor.immediate`.
     expect((salesChannels.contributions.zones ?? []).map((zone) => zone.zone)).toEqual([
       'product.editor.channels',
-      'category.editor.after',
+      'category.editor.immediate',
     ]);
   });
 
@@ -249,6 +252,17 @@ describe('sales_channels contributes the product editor channels zone', () => {
       expect(add.className.split(/\s+/)).not.toContain('bg-primary');
       expect(add.className.split(/\s+/)).toContain('border-input');
       expect(container.textContent).toContain('saveSession.immediateBadge');
+    });
+
+    it('names each Remove by its channel (issue #2680)', async () => {
+      getSpy.mockImplementation(TWO_CHANNELS);
+      const container = renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      await waitFor(() => expect(container.textContent).toContain('b2b'));
+      const removes = [...container.querySelectorAll('li button')];
+      expect(removes.map((button) => button.getAttribute('aria-label'))).toEqual([
+        'remove from retail',
+        'remove from b2b',
+      ]);
     });
 
     it('puts the immediate badge beside the heading, not inside it (review of PR #2905)', async () => {
