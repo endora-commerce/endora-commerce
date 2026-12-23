@@ -50,8 +50,8 @@ samych reguł; odmowy to błędy tych punktów końcowych z ich kodami:
   języka zapisuje się przez `setUrlKeys`; zob. *Klucze URL i przekierowania*;
 - `409 CATEGORY_MOVE_CYCLE` — nowa kategoria nadrzędna jest tą samą kategorią
   lub jednym z jej potomków;
-- `409 CATEGORY_TREE_BUSY` — przeniesienie czekało 30 sekund na zakończenie
-  importu pliku kategorii albo innego przeniesienia;
+- `409 CATEGORY_TREE_BUSY` — zapis czekał 30 sekund na zakończenie importu
+  pliku kategorii, przeniesienia albo innego zapisu tej samej kategorii;
 - `409 CATEGORY_HAS_CHILDREN` — `delete` kategorii, która ma jeszcze
   podkategorie;
 - `422 CUSTOM_FIELD_VALUE_INVALID` — wartość pola własnego odrzucona przez
@@ -102,6 +102,13 @@ zwykle na plik kategorii z kolumną `parent_slug`, jest odrzucane z
 `409 CATEGORY_TREE_BUSY`, niczego nie zapisuje i można je wysłać ponownie za
 chwilę. Plik kategorii z tą kolumną, który nadal czeka na przeniesienie albo na
 inny taki plik, jest odrzucany w całości z `409 CATEGORIES_IMPORT_IN_PROGRESS`.
+
+Każdy inny zapis kategorii — `create`, `update`, `delete`, jej treść i progi
+stanów magazynowych — także czeka najwyżej 30 sekund na każdy wiersz, który
+trzyma inna transakcja, na przykład plik kategorii zmieniający tę samą
+kategorię. Potem jest odrzucany z tym samym `409 CATEGORY_TREE_BUSY` i niczego
+nie zapisuje. Zapis kluczy URL zachowuje własne, krótsze czekanie i własne
+kody; zob. *Klucze URL i przekierowania*.
 
 Import kategorii podlega tej samej zasadzie dla całego pliku: jego powiązania z
 kategoriami nadrzędnymi, zastosowane razem z resztą drzewa, nie mogą tworzyć

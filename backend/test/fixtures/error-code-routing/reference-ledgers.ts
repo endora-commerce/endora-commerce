@@ -3361,8 +3361,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'catalog',
     reason:
       'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
-      'held by a categories file with parent categories or by another move. The noun is the category ' +
-      'tree, a `catalog` lock; the one raise site is `category.update`.',
+      'held by a categories file with parent categories or by another move; issue #2949 widens it to ' +
+      'any category write that waited its 30 s for a row another transaction holds. The noun is the ' +
+      'category tree, a `catalog` aggregate; the raise site is the one refusal in ' +
+      '`services/category-write-wait.ts`, which every category Command goes through.',
   },
   CATEGORY_URL_KEY_WRITE_CONTENDED: {
     to: 'catalog',
