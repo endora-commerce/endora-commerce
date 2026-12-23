@@ -9,13 +9,14 @@ import {
   type SeoPageRobotsToken,
   type UpsertSeoMetaOverrideRequest,
 } from '@endora-commerce/contracts';
-import { ApiError, apiClient, useAdminName, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
   Button,
   Input,
   Label,
+  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -23,13 +24,14 @@ import {
   TableHeader,
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
-import { listScopeSalesChannels, ModalDialog } from '@endora-commerce/admin-kit/components';
+import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CanonicalTargetField } from '../components/CanonicalTargetField.js';
 import { DirectiveStatusList } from '../components/DirectiveStatusList.js';
 import { NoindexCanonicalWarning } from '../components/NoindexCanonicalWarning.js';
 import { RobotsSelect } from '../components/RobotsSelect.js';
 import { canonicalFieldProblem, canonicalKindOf } from '../lib/directives.js';
+import { useChannelNames } from '../lib/use-channel-names.js';
 
 /**
  * Feature 163 (T128, US8; `contracts/seo-media-attachments.md` §1) — one entity's meta
@@ -534,25 +536,13 @@ interface IndexingSectionProps {
 function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, fieldKey }: IndexingSectionProps): ReactNode {
   const t = useTranslation('seo') as Translate;
   const headingId = useId();
-  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const { isPresent } = useModulePresence();
   const readOnly = !hasPermission('catalog:write');
   const cmsPages = isPresent('cms') && hasPermission('cms.read');
 
-  // Channel names for the status list; a channel the list cannot name shows by its id.
-  const [channelNames, setChannelNames] = useState<ReadonlyMap<string, string>>(new Map());
-  useEffect(() => {
-    let live = true;
-    listScopeSalesChannels()
-      .then((res) => {
-        if (live) setChannelNames(new Map(res.items.map((channel) => [channel.id, adminName(channel.name, channel.code)])));
-      })
-      .catch(() => undefined);
-    return (): void => {
-      live = false;
-    };
-  }, [adminName]);
+  // Channel names for the status list: none shown by id while they load (`null`).
+  const channelNames = useChannelNames();
 
   // A canonical with a problem the field already shows is not in force; the warning waits for a valid one.
   const canonicalShown = canonicalFieldProblem(draft.canonical, page) === null ? draft.canonical : null;
@@ -583,12 +573,16 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, fi
       <NoindexCanonicalWarning robots={draft.robots} canonical={canonicalShown} />
       <div className="space-y-2">
         <h4 className="text-sm font-medium">{t('directives.status.title')}</h4>
-        <DirectiveStatusList
-          status={view.status}
-          channelLabel={(id) => channelNames.get(id) ?? id}
-          // The stored value, as the status is: a change is evaluated once it is saved.
-          canonicalIsPath={canonicalKindOf(view.canonical) === 'path'}
-        />
+        {channelNames === null && view.status.length > 0 ? (
+          <Skeleton className="h-5 w-64" aria-hidden="true" />
+        ) : (
+          <DirectiveStatusList
+            status={view.status}
+            channelLabel={(id) => channelNames?.get(id) ?? id}
+            // The stored value, as the status is: a change is evaluated once it is saved.
+            canonicalIsPath={canonicalKindOf(view.canonical) === 'path'}
+          />
+        )}
       </div>
     </section>
   );

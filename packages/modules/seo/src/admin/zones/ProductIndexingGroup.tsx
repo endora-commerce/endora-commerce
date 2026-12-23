@@ -9,15 +9,16 @@ import {
   type SeoPageRobotsToken,
   type SeoProductDirectiveField,
 } from '@endora-commerce/contracts';
-import { listScopeSalesChannels } from '@endora-commerce/admin-kit/components';
-import { useAdminName, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
-import { EditorSection } from '@endora-commerce/admin-kit/ui';
+import { useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { EditorSection, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CanonicalTargetField } from '../components/CanonicalTargetField.js';
 import { DirectiveStatusList } from '../components/DirectiveStatusList.js';
 import { NoindexCanonicalWarning } from '../components/NoindexCanonicalWarning.js';
 import { RobotsSelect, type RobotsSource } from '../components/RobotsSelect.js';
 import { canonicalFieldProblem, canonicalKindOf, robotsChoiceKey } from '../lib/directives.js';
+import { useChannelNames } from '../lib/use-channel-names.js';
+import { usePageName } from '../lib/use-page-name.js';
 
 /** The product SEO read's directives member (`directives-api.md` §3). */
 export interface ProductDirectivesRead {
@@ -86,7 +87,6 @@ function inForce(view: ScopedFieldView<string>, op: ScopedWriteOp<string> | unde
 export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNode {
   const { productId, scope, directives, staged, onStage, readOnly, errors, version } = props;
   const t = useTranslation('seo');
-  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const { isPresent } = useModulePresence();
   const cmsPages = isPresent('cms') && hasPermission('cms.read');
@@ -97,19 +97,8 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
   const robotsOp = staged.get('robots');
   const canonicalOp = staged.get('canonical');
 
-  // Channel names for the status list; a channel the list cannot name shows by its id.
-  const [channelNames, setChannelNames] = useState<ReadonlyMap<string, string>>(new Map());
-  useEffect(() => {
-    let live = true;
-    listScopeSalesChannels()
-      .then((res) => {
-        if (live) setChannelNames(new Map(res.items.map((channel) => [channel.id, adminName(channel.name, channel.code)])));
-      })
-      .catch(() => undefined);
-    return (): void => {
-      live = false;
-    };
-  }, [adminName]);
+  // Channel names for the status list: none shown by id while they load (`null`).
+  const channelNames = useChannelNames();
 
   // A canonical the field holds that is not staged: a cell with a problem, kept so the field shows it.
   const [draft, setDraft] = useState<string | null>(null);
@@ -168,9 +157,17 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
 
   const inheritedNote = (shown: string | null, value: string | null, label: (value: string) => string): ReactNode =>
     shown === null && value !== null ? <p className="text-sm text-muted-foreground">{t('directives.productTab.inForce', { value: label(value) })}</p> : null;
+  // The page an inherited identity override names, by its name once it is read.
+  const inForceParsed = canonicalInForce !== null ? parseSeoCanonicalOverride(canonicalInForce) : null;
+  const inForceTarget = inForceParsed?.ok && inForceParsed.value.kind === 'entity' ? inForceParsed.value : null;
+  const inForceName = usePageName(canonicalShown === null ? inForceTarget : null, cmsPages);
   const canonicalLabel = (cell: string): string => {
     const parsed = parseSeoCanonicalOverride(cell);
-    return parsed.ok && parsed.value.kind === 'path' ? parsed.value.path : t(`directives.canonical.kind.${canonicalKindOf(cell)}`);
+    if (parsed.ok && parsed.value.kind === 'path') return parsed.value.path;
+    if (parsed.ok && parsed.value.kind === 'entity' && inForceName !== undefined) {
+      return t('directives.canonical.named', { type: t(`entityType.${parsed.value.entityType}`), name: inForceName });
+    }
+    return t(`directives.canonical.kind.${canonicalKindOf(cell)}`);
   };
   const refusal = (field: SeoProductDirectiveField): ReactNode =>
     errors[field] ? (
@@ -209,12 +206,16 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
         <NoindexCanonicalWarning robots={robots} canonical={canonicalInForce} />
         <div className="space-y-2">
           <h3 className="text-sm font-medium">{t('directives.status.title')}</h3>
-          <DirectiveStatusList
-            status={directives.status}
-            channelLabel={(id) => channelNames.get(id) ?? id}
-            // The read's own value, as the status is: a staged change is evaluated once it is saved.
-            canonicalIsPath={canonicalKindOf(canonicalView.value) === 'path'}
-          />
+          {channelNames === null && directives.status.length > 0 ? (
+            <Skeleton className="h-5 w-64" aria-hidden="true" />
+          ) : (
+            <DirectiveStatusList
+              status={directives.status}
+              channelLabel={(id) => channelNames?.get(id) ?? id}
+              // The read's own value, as the status is: a staged change is evaluated once it is saved.
+              canonicalIsPath={canonicalKindOf(canonicalView.value) === 'path'}
+            />
+          )}
         </div>
       </div>
     </EditorSection>

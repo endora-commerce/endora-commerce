@@ -264,6 +264,38 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(await within(region).findByText(tr('directives.problem.unknown'))).toBeTruthy();
   });
 
+  it('ties a refusal under This page to the kind select', async () => {
+    serve({ 'en-US': { canonical: 'self' } });
+    putSpy.mockRejectedValue(new ApiError(422, { error: { code: 'SEO_CANONICAL_INVALID', message: 'refused', details: { reason: 'target_missing' } } } as never));
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.indexNofollow'));
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    const message = await within(region).findByText(tr('directives.problem.target_missing'));
+    const kind = canonicalKind(region);
+    expect(kind.getAttribute('aria-invalid')).toBe('true');
+    expect(kind.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
+  });
+
+  it('shows no channel id while the channel names load', async () => {
+    serve({ 'en-US': { canonical: '/en/c/a' } }, statusOf({ state: 'active', path: '/en/c/a', verified: false, target: null }));
+    const answered = getSpy.getMockImplementation()!;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/v1/admin/sales-channels')) await held;
+      return answered(url);
+    });
+    renderEditor();
+    const region = await section();
+    expect(region.textContent).not.toContain(RETAIL);
+    release();
+    expect(await within(region).findByText(/Retail · en-US/)).toBeTruthy();
+  });
+
   it('warns that the canonical page has no effect while the page is noindex', async () => {
     serve({ 'en-US': { canonical: `product:${TARGET}` } });
     const user = userEvent.setup();
