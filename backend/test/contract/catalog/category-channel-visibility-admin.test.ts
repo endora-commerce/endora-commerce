@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { categoryChannelVisibilityResponseSchema, type CategoryChannelVisibilityEntry } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { seedProductScopesAdmins } from '../../helpers/product-scopes-admins.js';
+import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
 const READER = { cookies: { b2b_session: 'stub-product-scopes-reader-session' } };
@@ -11,8 +12,8 @@ const URL = '/api/v1/admin/catalog/categories';
 
 /**
  * Issue #2680 — `GET /api/v1/admin/catalog/categories/:id/channel-visibility`: per channel, whether
- * the category is assigned, whether the channel has any category assignment, and the ancestors of
- * an assigned category that the channel lacks, root first.
+ * the category is assigned, whether the channel has any category assignment, how many categories
+ * are assigned to it, and the ancestors of an assigned category that the channel lacks, root first.
  *
  *   root ── middle ── leaf
  *
@@ -20,6 +21,9 @@ const URL = '/api/v1/admin/catalog/categories';
  *   `none-up` assigns leaf alone: leaf is hidden there, root then middle are named
  *   `full`    assigns all three: leaf is shown there
  *   `open`    assigns nothing: the channel shows every category
+ *   `only-gone` assigns `gone` alone, a deleted category: the channel shows every category
+ *
+ *   `partial` also assigns `gone`, which is not counted (owner ruling on PR #2921)
  */
 describe('catalog — a category’s channel visibility on the admin API (#2680) [contract]', () => {
   let h: BackendServerHandle;
@@ -79,8 +83,11 @@ describe('catalog — a category’s channel visibility on the admin API (#2680)
     await insertCategory('root', null);
     await insertCategory('middle', 'root');
     await insertCategory('leaf', 'middle');
-    for (const label of ['partial', 'none-up', 'full', 'open']) await insertChannel(label);
-    await assign('partial', 'root', 'leaf');
+    await insertCategory('gone', null);
+    await sql(`update categories set deleted_at = now() where id = ?`, [ids['gone']]);
+    for (const label of ['partial', 'none-up', 'full', 'open', 'only-gone']) await insertChannel(label);
+    await assign('partial', 'root', 'leaf', 'gone');
+    await assign('only-gone', 'gone');
     await assign('none-up', 'leaf');
     await assign('full', 'root', 'middle', 'leaf');
   });
@@ -91,7 +98,7 @@ describe('catalog — a category’s channel visibility on the admin API (#2680)
     await connection.execute(`delete from sales_channel_categories where sales_channel_id = any(?::uuid[])`, [
       `{${Object.values(channels).join(',')}}`,
     ]);
-    for (const name of ['leaf', 'middle', 'root']) await connection.execute(`delete from categories where id = ?`, [ids[name]]);
+    for (const name of ['leaf', 'middle', 'root', 'gone']) await connection.execute(`delete from categories where id = ?`, [ids[name]]);
     for (const id of Object.values(channels)) await connection.execute(`delete from sales_channels where id = ?`, [id]);
     await teardownBackendServer(h);
   });
@@ -102,6 +109,30 @@ describe('catalog — a category’s channel visibility on the admin API (#2680)
     expect(leaf['partial']!.unassignedAncestors).toEqual([{ id: ids['middle'], name: { 'en-US': 'middle' } }]);
     expect(leaf['none-up']!.unassignedAncestors.map((a) => a.id)).toEqual([ids['root'], ids['middle']]);
     expect(leaf['full']).toMatchObject({ assigned: true, channelHasCategoryAssignments: true, unassignedAncestors: [] });
+  });
+
+  it('counts, per channel, the categories assigned to it — assigned or not, the category asked about', async () => {
+    const leaf = await entries('leaf');
+    expect(leaf['partial']!.assignedCategoryCount).toBe(2);
+    expect(leaf['none-up']!.assignedCategoryCount).toBe(1);
+    expect(leaf['full']!.assignedCategoryCount).toBe(3);
+    expect(leaf['open']!.assignedCategoryCount).toBe(0);
+    const middle = await entries('middle');
+    expect(middle['partial']).toMatchObject({ assigned: false, assignedCategoryCount: 2 });
+    expect(middle['none-up']).toMatchObject({ assigned: false, assignedCategoryCount: 1 });
+  });
+
+  it('counts no assignment of a deleted category: a channel whose only one is deleted has none', async () => {
+    const leaf = await entries('leaf');
+    expect(leaf['partial']).toMatchObject({ channelHasCategoryAssignments: true, assignedCategoryCount: 2 });
+    expect(leaf['only-gone']).toMatchObject({
+      assigned: false,
+      channelHasCategoryAssignments: false,
+      assignedCategoryCount: 0,
+      unassignedAncestors: [],
+    });
+    const root = await entries('root');
+    expect(root['only-gone']).toMatchObject({ channelHasCategoryAssignments: false, assignedCategoryCount: 0 });
   });
 
   it('answers every channel: one the category is not on, with whether that channel has any category assignment', async () => {
@@ -128,5 +159,35 @@ describe('catalog — a category’s channel visibility on the admin API (#2680)
     expect(missing.statusCode, missing.body).toBe(404);
     const forbidden = await read(ids['leaf']!, NO_CATALOG);
     expect(forbidden.statusCode, forbidden.body).toBe(403);
+  });
+
+  /**
+   * Issue #2680 part 3b — the route's off state. It is registered only when `catalog` is composed
+   * with the sales-channel membership port, and that port is `sales_channels`'. That module has no
+   * off state on either axis (`module-activation.md`): it declares `activation.nonDeactivatable`,
+   * so the operator flip is refused and the module is required to be present, and `catalog`
+   * declares it in `dependencies`, so a platform without it does not compose `catalog` at all.
+   * The route therefore has no "sales channels off" form to answer in; what is pinned is that the
+   * flip is refused with the module's own reason and the route keeps answering after it.
+   */
+  it('has no sales-channels-off form: the flip is refused and the route keeps answering', async () => {
+    const salesChannels = REGISTERED_MANIFESTS.find((entry) => entry.manifest.id === 'sales_channels')?.manifest;
+    const reason = (salesChannels?.activation as { reason?: string } | undefined)?.reason;
+    expect(reason, 'sales_channels declares no non-deactivatable reason').toBeTruthy();
+    const catalog = REGISTERED_MANIFESTS.find((entry) => entry.manifest.id === 'catalog')?.manifest;
+    expect(catalog?.dependencies ?? []).toContain('sales_channels');
+
+    const flip = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/modules/sales_channels/activation',
+      payload: { active: false },
+      ...ADMIN,
+    });
+    expect(flip.statusCode, flip.body).toBe(409);
+    expect(flip.json().error.code).toBe('MODULE_NOT_DEACTIVATABLE');
+    expect(flip.json().error.message).toBe(reason);
+
+    const after = await read(ids['leaf']!);
+    expect(after.statusCode, after.body).toBe(200);
   });
 });

@@ -739,13 +739,21 @@ export class SearchIndexer {
   }
 
   /**
-   * Issue #2680 — whether `channelId` has any category assignment now: on a channel with none every
-   * category is shown, on one with any only the assigned ones (`categoriesShownInChannel`). The
-   * subscriber compares it with the state recorded for the channel's documents.
+   * Issue #2680 — whether `channelId` has any assignment of a live category now: on a channel with
+   * none every category is shown, on one with any only the assigned ones. Asked of the catalogue
+   * (`channelRestrictsCategories`), which alone can tell that an assignment of a deleted category
+   * does not count. The subscriber compares it with the state recorded for the channel's documents.
    */
   async channelHasCategoryAssignments(channelId: string): Promise<boolean> {
-    const { total } = await this.channelMembership.listEntityIdsForChannel(channelId, 'category', 0, 1);
-    return total > 0;
+    return this.categories.channelRestrictsCategories(channelId);
+  }
+
+  /**
+   * Issue #2680 — the ids of the channels a category is assigned to. A deleted category keeps its
+   * channel rows, so on `category.deleted.v1` this names the channels whose scope may have changed.
+   */
+  async categoryChannelIds(categoryId: string): Promise<string[]> {
+    return (await this.channelMembership.listChannelsForEntity('category', categoryId)).map((channel) => channel.id);
   }
 
   /** Issue #2680 — every product the channel carries: what a change of its category scope re-projects. */

@@ -93,7 +93,7 @@ describe('catalog — the categories a sales channel shows (#2680) [integration]
     if (h) {
       for (const channel of channels) await sql(`delete from sales_channels where id = ?`, [channel]);
       if (ids['loop-a']) await sql(`update categories set parent_category_id = null where id in (?, ?)`, [ids['loop-a'], ids['loop-b']]);
-      for (const name of ['grandchild', 'child', 'sibling', 'root', 'lone', 'under-off', 'off', 'loop-a', 'loop-b']) {
+      for (const name of ['grandchild', 'child', 'sibling', 'root', 'lone', 'under-off', 'off', 'loop-a', 'loop-b', 'gone']) {
         if (ids[name]) await sql(`delete from categories where id = ?`, [ids[name]]);
       }
       await teardownBackendServer(h);
@@ -123,6 +123,37 @@ describe('catalog — the categories a sales channel shows (#2680) [integration]
       await sql(`delete from sales_channel_categories where sales_channel_id = ? and category_id = ?`, [restricted, ids.child]);
     }
     expect(await port().servedOnChannel([], restricted)).toEqual(new Set());
+  });
+
+  // Owner ruling on PR #2921: deleting a category soft-deletes it and leaves its channel rows, and
+  // such a row is no assignment — neither for "the channel has assignments" nor for the walk.
+  describe('an assignment of a deleted category does not count', () => {
+    let onlyGone: string;
+    let liveAndGone: string;
+
+    beforeAll(async () => {
+      await insertCategory('gone', null);
+      await sql(`update categories set deleted_at = now() where id = ?`, [ids.gone]);
+      onlyGone = await insertChannel('only-gone');
+      liveAndGone = await insertChannel('live-and-gone');
+      await assign(onlyGone, 'gone');
+      await assign(liveAndGone, 'gone', 'lone');
+    });
+
+    it('a channel whose only assigned category is deleted shows every reachable category', async () => {
+      expect(await served(onlyGone)).toEqual(['child', 'grandchild', 'lone', 'root', 'sibling']);
+    });
+
+    it('a channel with one live and one deleted assignment shows only the live one’s subtree', async () => {
+      expect(await served(liveAndGone)).toEqual(['lone']);
+    });
+
+    it('channelRestrictsCategories answers whether the channel has an assignment of a live category', async () => {
+      expect(await port().channelRestrictsCategories(liveAndGone)).toBe(true);
+      expect(await port().channelRestrictsCategories(restricted)).toBe(true);
+      expect(await port().channelRestrictsCategories(onlyGone)).toBe(false);
+      expect(await port().channelRestrictsCategories(unrestricted)).toBe(false);
+    });
   });
 
   it('a channel id that names no channel shows nothing', async () => {

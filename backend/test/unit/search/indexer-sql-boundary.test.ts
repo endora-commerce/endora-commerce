@@ -157,6 +157,7 @@ function ports(recorder: Recorder, product: CatalogProductRecord | null): {
       },
       // Issue #2680 — every assigned category is shown on the channel.
       servedOnChannel: async (categoryIds: readonly string[]) => new Set(categoryIds),
+      channelRestrictsCategories: async () => false,
     } as unknown as CatalogCategoryReadPort,
     channelMembership: {
       listChannelsForEntity: async (_type: string, entityId: string) => {

@@ -14,7 +14,7 @@ import {
   type SalesChannelResolutionPort,
 } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
-import { categoriesShownInChannel } from './category-channel-scope.js';
+import { categoriesShownInChannel, liveAssignedCategories } from './category-channel-scope.js';
 import { CategoryUrlKeyService } from './category-url-key.service.js';
 
 /** The host name side-table loaders register against (`specs/187-side-table-extensions/`). */
@@ -50,7 +50,7 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
     private readonly emFactory: () => EntityManager,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
-    /** The kernel's channel-membership accessor; absent in a hand-built service, which cannot answer {@link servedOnChannel}. */
+    /** The kernel's channel-membership accessor; absent in a hand-built service, which cannot answer {@link servedOnChannel} or {@link channelRestrictsCategories}. */
     private readonly membership?: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
     /**
      * The kernel's channel lookup: {@link servedOnChannel} takes a channel id from its caller, and an
@@ -81,6 +81,19 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
       [ids, ...shown.params],
     );
     return new Set(rows.map((row) => row.id));
+  }
+
+  /** Issue #2680 — whether the channel has a live category assignment; see the port's contract. */
+  async channelRestrictsCategories(channelId: string): Promise<boolean> {
+    if (this.membership === undefined) {
+      throw new Error('channelRestrictsCategories needs the channel-membership accessor');
+    }
+    const live = liveAssignedCategories(this.membership, channelId);
+    const rows = await this.emFactory().execute<Array<{ restricts: boolean }>>(
+      `select exists (${live.sql}) as "restricts"`,
+      live.params,
+    );
+    return rows[0]?.restricts === true;
   }
 
   async findById(id: string, options?: LookupOptions): Promise<Extended | null> {

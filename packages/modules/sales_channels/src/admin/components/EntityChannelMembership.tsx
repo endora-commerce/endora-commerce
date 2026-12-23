@@ -13,6 +13,7 @@ import {
   Badge,
   Button,
   EditorSection,
+  type EditorSectionHeading,
   InlineStatus,
   Select,
   useInlineStatus,
@@ -72,7 +73,12 @@ import { DefaultChannelBadge } from './DefaultChannelBadge.js';
  * `confirmAdd` and `emptyText` let that mount explain how a channel's category assignments
  * decide what it shows, warn under a channel the category is still hidden on, ask before the
  * first assignment restricts a channel, and say what a category in no channel shows. The
- * product mount passes none of them.
+ * product mount passes none of them. Part 3b added `confirmRemove`, asked before the category
+ * mount removes a channel's only assigned category, and `headingLevel`, an `h3` there, where the
+ * section sits inside the editor panel's titled card; the product tab keeps the default `h2`.
+ *
+ * Each *Remove* is named by its channel ("Remove from retail"), so a list of them reads apart
+ * to a screen reader (WCAG 2.4.6).
  *
  * "Applies immediately" is the section's `action`, right-aligned beside the heading as on the
  * category editor's main image, not part of the heading's text. The picker and *Add* share a
@@ -101,6 +107,10 @@ export interface EntityChannelMembershipProps {
   rowNote?: (channel: SalesChannelSummary) => ReactNode;
   /** Asked before a channel is added; `false` cancels the add and nothing is written. */
   confirmAdd?: (channel: SalesChannelSummary) => Promise<boolean>;
+  /** Asked before a channel is removed; `false` cancels the remove and nothing is written. */
+  confirmRemove?: (channel: SalesChannelSummary) => Promise<boolean>;
+  /** The section heading's level; `h2` unless the mount sits under a titled card or section. */
+  headingLevel?: EditorSectionHeading;
   /** Shown when the entity is in no channel, instead of the generic text. */
   emptyText?: ReactNode;
 }
@@ -115,6 +125,8 @@ export function EntityChannelMembership({
   description,
   rowNote,
   confirmAdd,
+  confirmRemove,
+  headingLevel,
   emptyText,
 }: EntityChannelMembershipProps): ReactNode {
   const t = useTranslation('sales_channels');
@@ -205,6 +217,9 @@ export function EntityChannelMembership({
   const handleRemove = useCallback(
     async (code: string): Promise<void> => {
       if (!entityId) return;
+      const target = channels.find((c) => c.code === code);
+      // Asked before the controls are disabled, so the question hands focus back to Remove.
+      if (confirmRemove && target && !(await confirmRemove(target))) return;
       const path = `${BASE}/${encodeURIComponent(code)}/${entityType}/${encodeURIComponent(entityId)}`;
       setBusy(true);
       setError(null);
@@ -244,13 +259,17 @@ export function EntityChannelMembership({
         setBusy(false);
       }
     },
-    [entityType, entityId, refresh, onChanged, confirm, announcement, t],
+    [entityType, entityId, channels, confirmRemove, refresh, onChanged, confirm, announcement, t],
   );
 
   if (!entityId) return null;
 
   return (
-    <EditorSection title={t('membership.title')} action={readOnly ? null : <ImmediateBadge />}>
+    <EditorSection
+      title={t('membership.title')}
+      {...(headingLevel ? { as: headingLevel } : {})}
+      action={readOnly ? null : <ImmediateBadge />}
+    >
       {description ? <div className="mb-4 text-sm text-muted-foreground">{description}</div> : null}
       {/* Mounted before it has text, so the first announcement is read (WCAG 4.1.3). */}
       <InlineStatus visuallyHidden {...announcement.props} />
@@ -305,6 +324,7 @@ export function EntityChannelMembership({
                           variant="ghost"
                           size="sm"
                           disabled={busy}
+                          aria-label={t('membership.action.removeFrom', { code: c.code })}
                           onClick={() => void handleRemove(c.code)}
                         >
                           {t('membership.action.remove')}

@@ -96,7 +96,7 @@ describe('catalog — the storefront’s category reads follow the channel (#268
     if (h) {
       if (productId) await sql(`delete from products where id = ?`, [productId]);
       for (const channel of channels) await sql(`delete from sales_channels where id = ?`, [channel.id]);
-      for (const name of ['grandchild', 'child', 'root', 'lone']) if (ids[name]) await sql(`delete from categories where id = ?`, [ids[name]]);
+      for (const name of ['grandchild', 'child', 'root', 'lone', 'solo']) if (ids[name]) await sql(`delete from categories where id = ?`, [ids[name]]);
       await teardownBackendServer(h);
     }
   });
@@ -108,6 +108,23 @@ describe('catalog — the storefront’s category reads follow the channel (#268
 
     const onOpen = await get(`/api/v1/catalog/categories?channel=${open.code}`, open);
     expect(mine(idsIn((onOpen.json() as { data: CategoryNode[] }).data))).toEqual(['child', 'grandchild', 'lone', 'root']);
+  });
+
+  // Owner ruling on PR #2921: deleting a category leaves its channel rows, and an assignment of a
+  // deleted category is no assignment — so deleting a channel's last assigned category makes the
+  // channel show every category again.
+  it('deleting a channel’s last assigned category makes its tree show every category', async () => {
+    await insertCategory('solo', null);
+    const single = await insertChannel('single');
+    await sql(`insert into sales_channel_categories (sales_channel_id, category_id) values (?, ?)`, [single.id, ids.solo]);
+    const tree = async () => {
+      const res = await get(`/api/v1/catalog/categories?channel=${single.code}`, single);
+      expect(res.statusCode, res.body).toBe(200);
+      return mine(idsIn((res.json() as { data: CategoryNode[] }).data));
+    };
+    expect(await tree()).toEqual(['solo']);
+    await sql(`update categories set deleted_at = now() where id = ?`, [ids.solo]);
+    expect(await tree()).toEqual(['child', 'grandchild', 'lone', 'root']);
   });
 
   it('the tree and the content refuse a channel discriminator the request did not resolve to', async () => {

@@ -42,7 +42,10 @@ import { describeSearchError } from './search-error-detail.js';
  *      product document under it, so a rename or a deactivation has to reach
  *      the index)
  *   - `category.deleted.v1` → mark the category subtree's products (issue
- *      #1971: the same projection drops a deleted category's slug)
+ *      #1971: the same projection drops a deleted category's slug), and on
+ *      each channel the category was assigned to compare the channel's
+ *      category scope as a category joining or leaving it does (issue #2680:
+ *      an assignment of a deleted category does not count)
  *   - `searchReindexPort.reindexProducts` (an organisation merge) → mark
  *   - `attribute.updated.v1` → refreshAttributeSettings (index settings, not
  *      per-product: unchanged)
@@ -242,7 +245,16 @@ export class SearchEventSubscriber {
    * failed mark leaves the old one and the next change does the work again.
    */
   private async onCategoryChannelChanged(categoryId: string, channelId: string): Promise<void> {
-    const eventName = 'sales_channels.membership_changed';
+    await this.reprojectCategoryOnChannel(categoryId, channelId, 'sales_channels.membership_changed');
+  }
+
+  /**
+   * The per-channel step of {@link onCategoryChannelChanged}, shared with {@link onCategoryDeleted}:
+   * compare the channel's recorded category scope with the one now, re-project the whole channel
+   * when it flipped and the category's subtree when it did not, and record the new scope only once
+   * the marks are stored.
+   */
+  private async reprojectCategoryOnChannel(categoryId: string, channelId: string, eventName: string): Promise<void> {
     let productIds: string[];
     let restricted: boolean;
     try {
@@ -317,16 +329,32 @@ export class SearchEventSubscriber {
    * re-projected. The structural subtree walk still finds them, and the
    * projection no longer includes a soft-deleted category. Marked like
    * `category.updated.v1` (spec 202, R-22).
+   *
+   * Issue #2680 (owner ruling on PR #2921) — an assignment of a deleted
+   * category does not count, so deleting a channel's last assigned category
+   * makes that channel show every category. The category's channel rows stay,
+   * so its channels are listed and each takes the same step as a category
+   * leaving it: the whole channel re-projected when its scope flipped.
    */
   async onCategoryDeleted(categoryId: string): Promise<void> {
+    const eventName = 'category.deleted.v1';
     let productIds: string[];
     try {
       productIds = await this.deps.indexer.categorySubtreeProductIds(categoryId);
     } catch (err) {
-      this.log(err, 'category.deleted.v1');
+      this.log(err, eventName);
       return;
     }
-    if (productIds.length > 0) await this.mark(productIds, 'category.deleted.v1');
+    if (productIds.length > 0) await this.mark(productIds, eventName);
+
+    let channelIds: string[];
+    try {
+      channelIds = await this.deps.indexer.categoryChannelIds(categoryId);
+    } catch (err) {
+      this.log(err, eventName);
+      return;
+    }
+    for (const channelId of channelIds) await this.reprojectCategoryOnChannel(categoryId, channelId, eventName);
   }
 
   /**

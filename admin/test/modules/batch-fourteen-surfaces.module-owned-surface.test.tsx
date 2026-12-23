@@ -272,8 +272,8 @@ const SUBJECTS: readonly Subject[] = [
     // P7a and P7b gave it two while its screens were still `App.tsx`'s, and
     // feature 154 withdrew P7b's when `organizations` took the Organization's
     // channels into a panel of its own. Issue #2680 added the category
-    // editor's channel membership.
-    zones: ['product.editor.channels', 'category.editor.after'],
+    // editor's channel membership, after that editor's Save row since part 3b.
+    zones: ['product.editor.channels', 'category.editor.immediate'],
     mounts: [
       ['sales_channels/src/admin/pages/SalesChannelEditPage.tsx', 'sales_channel.editor.after'],
     ],

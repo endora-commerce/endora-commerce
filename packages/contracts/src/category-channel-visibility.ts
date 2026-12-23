@@ -5,12 +5,16 @@ import { uuidSchema } from './common.js';
  * Issue #2680 — how a category stands on every sales channel, for the admin's category editor.
  *
  * A channel with no category assignment shows every category. A channel with at least one shows a
- * category only when the category and every ancestor of it are assigned there. So, per channel:
+ * category only when the category and every ancestor of it are assigned there. An assignment of a
+ * deleted category does not count, here or in that rule. So, per channel:
  *
  * - `assigned` — the category is assigned to the channel;
- * - `channelHasCategoryAssignments` — the channel has any category assignment. Assigning a
- *   category to a channel where this is `false` restricts that channel to it, and every other
+ * - `channelHasCategoryAssignments` — the channel has any assignment of a live category. Assigning
+ *   a category to a channel where this is `false` restricts that channel to it, and every other
  *   category disappears from that channel's storefront;
+ * - `assignedCategoryCount` — how many live categories are assigned to the channel. Removing the
+ *   category from a channel where it is assigned and this is `1` leaves the channel with no
+ *   category assignment, so the channel shows every category again;
  * - `unassignedAncestors` — for an assigned category, the ancestors not assigned to the channel,
  *   root first: while any is listed the category is not shown there. Empty otherwise.
  *
@@ -29,6 +33,7 @@ export const categoryChannelVisibilityEntrySchema = z.object({
   code: z.string(),
   assigned: z.boolean(),
   channelHasCategoryAssignments: z.boolean(),
+  assignedCategoryCount: z.number().int().nonnegative(),
   unassignedAncestors: z.array(categoryChannelVisibilityAncestorSchema),
 });
 export type CategoryChannelVisibilityEntry = z.infer<typeof categoryChannelVisibilityEntrySchema>;

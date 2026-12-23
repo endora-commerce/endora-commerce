@@ -2,11 +2,31 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import type { ListingCondition } from './product-availability.sql.js';
 
 /**
- * Which categories a sales channel shows (ruling on issue #2680): on a channel with category
- * assignments in `sales_channel_categories`, a category that is assigned **and whose every
+ * The ids of the **live** categories assigned to a sales channel, as a subquery for a caller's own
+ * statement. Deleting a category soft-deletes it and leaves its rows in `sales_channel_categories`;
+ * such a row is no assignment (owner ruling on PR #2921): it counts neither towards "the channel
+ * has assignments" nor in the walk below, nor in the admin's assigned-category count. Executes
+ * nothing; `?` in `sql` binds `params` in order.
+ */
+export function liveAssignedCategories(
+  membership: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
+  channelId: string,
+): { sql: string; params: string[] } {
+  const assigned = membership.entityIdsInChannelSubquery(channelId, 'category');
+  return {
+    sql: `select c."id" from "categories" c where c."deleted_at" is null and c."id" in (${assigned.sql})`,
+    params: [...assigned.params],
+  };
+}
+
+/**
+ * Which categories a sales channel shows (ruling on issue #2680): on a channel with live category
+ * assignments ({@link liveAssignedCategories}), a category that is assigned **and whose every
  * ancestor is assigned** — an assigned child under an unassigned parent is hidden, not promoted —
- * and **every** category on a channel that has none assigned. Whether a channel has assignments
- * is asked by the statement itself, per request; nothing is stored.
+ * and **every** category on a channel that has no live assignment. An assignment of a deleted
+ * category does not count, so deleting a channel's last assigned category makes it show every
+ * category again. Whether a channel has live assignments is asked by the statement itself, per
+ * request; nothing is stored.
  *
  * The one statement of that rule. A reader that lists a channel's categories places it in its own
  * statement, so the storefront and the sitemap cannot disagree about it. It says nothing of
@@ -28,7 +48,7 @@ export function categoriesShownInChannel(
   membership: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
   channelId: string,
 ): ListingCondition {
-  const assigned = membership.entityIdsInChannelSubquery(channelId, 'category');
+  const assigned = liveAssignedCategories(membership, channelId);
   return {
     sql: (alias) => `(not exists (${assigned.sql}) or ${alias}."id" in (
       with recursive "shown_down" ("id") as (

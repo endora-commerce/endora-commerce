@@ -228,6 +228,10 @@ describe('CategoriesTree — the editor panel (#1507)', () => {
  * another category in this panel through the editor's own unsaved-changes guard. `sales_channels`'
  * note under a channel links each parent category that is not assigned there; following it opens
  * that parent here, and over unsaved edits asks once, in the editor's dialog.
+ *
+ * Part 3b — the channels write at once, so they are contributed to `category.editor.immediate`,
+ * mounted after the Save row among the sections that write at once, which also receives
+ * `openCategory`.
  */
 describe('CategoriesTree — a zone opens another category (issue #2680)', () => {
   const CHAIRS = '33333333-3333-4333-8333-333333333303';
@@ -278,9 +282,23 @@ describe('CategoriesTree — a zone opens another category (issue #2680)', () =>
 
   async function openChairs(): Promise<HTMLElement> {
     fireEvent.click(await screen.findByRole('button', { name: 'Chairs' }));
-    const form = (await screen.findByLabelText(NAME_EN)).closest('form') as HTMLElement;
-    return within(form).findByRole('link', { name: 'Furniture' });
+    const panel = (await screen.findByLabelText(NAME_EN)).closest('[role="region"]') as HTMLElement;
+    return within(panel).findByRole('link', { name: 'Furniture' });
   }
+
+  it('mounts the channels after the Save row and the main image, outside the form Save covers (part 3b)', async () => {
+    renderWithChannels();
+    const link = await openChairs();
+    const form = screen.getByLabelText(NAME_EN).closest('form') as HTMLElement;
+    expect(form.contains(link)).toBe(false);
+    const sections = [...(form.closest('[role="region"]') as HTMLElement).querySelectorAll('section[data-slot="editor-section"]')];
+    const mainImage = sections.findIndex((section) => section.textContent?.includes(en['categories.mainImage.title']!));
+    const channels = sections.findIndex((section) => section.contains(link));
+    expect(mainImage).toBeGreaterThanOrEqual(0);
+    expect(channels).toBeGreaterThan(mainImage);
+    expect(form.compareDocumentPosition(sections[channels]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sections[channels]!.querySelector('h3')).not.toBeNull();
+  });
 
   it('opens the parent category in the editor when its link is followed', async () => {
     renderWithChannels();

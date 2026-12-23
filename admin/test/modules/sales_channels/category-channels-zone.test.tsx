@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
-import { INERT_SAVE_SESSION } from '@endora-commerce/admin-kit/lib';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
@@ -20,6 +21,11 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
  * `catalog:read`. Without that code, or when the read fails, the list renders without notes —
  * and an add asks anyway, because whether the channel already has a category assigned is then
  * unknown (review of PR #2905). An add made while the read is still on its way waits for it.
+ *
+ * Part 3b: the section is contributed to `category.editor.immediate`, after the editor's Save row
+ * among the sections that write at once, under an `h3`. Removing a channel's only assigned
+ * category asks first, as the remove makes that channel show every category again; the section
+ * lists the channels the category is not assigned on, and each Remove is named by its channel.
  */
 
 const getSpy = vi.fn();
@@ -64,6 +70,7 @@ const BUNDLE: Bundle = {
     'membership.empty': 'membership.empty',
     'membership.action.add': 'membership.action.add',
     'membership.action.remove': 'membership.action.remove',
+    'membership.action.removeFrom': 'remove from {code}',
     'membership.action.pickChannel': 'membership.action.pickChannel',
     'membership.defaultSuffix': '',
     'membership.announce.added': 'added to {code}',
@@ -78,6 +85,10 @@ const BUNDLE: Bundle = {
     'categoryChannels.firstAssignment.title': 'first on {channel}',
     'categoryChannels.firstAssignment.body': 'restricts {channel}',
     'categoryChannels.firstAssignment.confirm': 'categoryChannels.firstAssignment.confirm',
+    'categoryChannels.lastAssignment.title': 'every category on {channel}',
+    'categoryChannels.lastAssignment.body': 'only one on {channel}',
+    'categoryChannels.lastAssignment.confirm': 'categoryChannels.lastAssignment.confirm',
+    'categoryChannels.notAssignedOn': 'not assigned on: {channels}',
   },
 };
 
@@ -88,6 +99,7 @@ interface Entry {
   code: string;
   assigned: boolean;
   channelHasCategoryAssignments: boolean;
+  assignedCategoryCount: number;
   unassignedAncestors: { id: string; name: Record<string, string> }[];
 }
 
@@ -111,13 +123,14 @@ function channel(id: string, code: string): Record<string, unknown> {
 function renderZone(
   permissions: readonly string[] = ALL_WRITE,
   openCategory?: (categoryId: string) => void,
+  bundle: Bundle = BUNDLE,
 ): HTMLElement {
   const { container } = renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={['/catalog/categories']}>
         <AdminZone
-          name="category.editor.after"
-          props={{ categoryId: CATEGORY_ID, saveSession: INERT_SAVE_SESSION, ...(openCategory ? { openCategory } : {}) }}
+          name="category.editor.immediate"
+          props={{ categoryId: CATEGORY_ID, ...(openCategory ? { openCategory } : {}) }}
         />
       </MemoryRouter>,
       {
@@ -126,10 +139,13 @@ function renderZone(
         contributions: REGISTRY,
       },
     ),
-    BUNDLE,
+    bundle,
   );
   return container;
 }
+
+const removeOf = (code: string): HTMLElement =>
+  within(rowOf(code)).getByRole('button', { name: `remove from ${code}` });
 
 function rowOf(code: string): HTMLElement {
   const row = [...document.querySelectorAll('li')].find((li) => li.textContent?.includes(code));
@@ -153,9 +169,9 @@ describe('sales_channels contributes the category editor channels zone (issue #2
     vi.clearAllMocks();
     membership = [{ id: RETAIL, code: 'retail' }];
     visibility = [
-      { channelId: RETAIL, code: 'retail', assigned: true, channelHasCategoryAssignments: true, unassignedAncestors: [] },
-      { channelId: B2B, code: 'b2b', assigned: false, channelHasCategoryAssignments: true, unassignedAncestors: [] },
-      { channelId: EXPORT, code: 'export', assigned: false, channelHasCategoryAssignments: false, unassignedAncestors: [] },
+      { channelId: RETAIL, code: 'retail', assigned: true, channelHasCategoryAssignments: true, assignedCategoryCount: 2, unassignedAncestors: [] },
+      { channelId: B2B, code: 'b2b', assigned: false, channelHasCategoryAssignments: true, assignedCategoryCount: 4, unassignedAncestors: [] },
+      { channelId: EXPORT, code: 'export', assigned: false, channelHasCategoryAssignments: false, assignedCategoryCount: 0, unassignedAncestors: [] },
     ];
     visibilityGate = null;
     getSpy.mockImplementation(async (url: string) => {
@@ -190,13 +206,13 @@ describe('sales_channels contributes the category editor channels zone (issue #2
     });
   });
 
-  it('declares the member at weight 200 behind the read code, after price_lists', () => {
-    const zone = (salesChannels.contributions.zones ?? []).find(
-      (candidate) => candidate.zone === 'category.editor.after',
-    );
+  it('declares the member after the Save row, behind the read code, and not before it', () => {
+    const zones = salesChannels.contributions.zones ?? [];
+    const zone = zones.find((candidate) => candidate.zone === 'category.editor.immediate');
     expect(zone).toBeDefined();
+    expect(zones.some((candidate) => candidate.zone === 'category.editor.after')).toBe(false);
     expect(zone!.match).toBeUndefined();
-    expect(zone!.weight).toBe(200);
+    expect(zone!.weight).toBe(100);
     expect(zone!.requiredPermission).toBe('sales_channels:read');
     expect(typeof zone!.component).toBe('function');
   });
@@ -209,6 +225,71 @@ describe('sales_channels contributes the category editor channels zone (issue #2
     expect(section.textContent).toContain('categoryChannels.description');
   });
 
+  it('heads the section with an h3, as the editor\'s other sections after the Save row', async () => {
+    const container = renderZone();
+    await waitFor(() => expect(container.textContent).toContain('retail'));
+    const section = container.querySelector('section[data-slot="editor-section"]')!;
+    expect(section.querySelector('h3')).toHaveTextContent('membership.title');
+    expect(section.querySelector('h2')).toBeNull();
+  });
+
+  it('says in its description that removing a category also hides its subcategories unless it was the only one, in both languages', async () => {
+    const read = (language: string): Record<string, string> =>
+      JSON.parse(
+        readFileSync(resolve(process.cwd(), `../packages/modules/sales_channels/i18n/${language}.json`), 'utf8'),
+      ) as Record<string, string>;
+    const en = read('en');
+    const pl = read('pl');
+    expect(en['categoryChannels.description']).toMatch(
+      / Removing a category from a channel also hides its subcategories there, unless it was the channel's only assigned category\.$/,
+    );
+    expect(pl['categoryChannels.description']).toMatch(
+      / Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie, chyba że była jedyną kategorią przypisaną do tego kanału\.$/,
+    );
+    expect(en['categoryChannels.notAssignedOn']).toBe('Not assigned on: {channels}');
+    expect(pl['categoryChannels.notAssignedOn']).toBe('Nieprzypisana w kanałach: {channels}');
+    expect(en['categoryChannels.notShownOn']).toBeUndefined();
+    expect(pl['membership.action.removeFrom']).toBe('Usuń z kanału {code}');
+    const container = renderZone(ALL_WRITE, undefined, { sales_channels: { ...BUNDLE['sales_channels'], ...en } });
+    await waitFor(() => expect(container.textContent).toContain('also hides its subcategories'));
+  });
+
+  it('names each Remove by its channel', async () => {
+    renderZone();
+    await waitFor(() => expect(removeOf('retail')).toBeDefined());
+    expect(removeOf('retail').textContent).toBe('membership.action.remove');
+  });
+
+  it('lists the channels the category is not assigned on: unassigned where the channel has category assignments', async () => {
+    visibility = [
+      ...(visibility as Entry[]).filter((entry) => entry.code !== 'export'),
+      { channelId: EXPORT, code: 'export', assigned: false, channelHasCategoryAssignments: true, assignedCategoryCount: 1, unassignedAncestors: [] },
+    ];
+    renderZone();
+    const line = await screen.findByText(/^not assigned on:/);
+    expect(line.textContent).toBe('not assigned on: b2b and export');
+  });
+
+  it('leaves out a channel with no category assignment, which shows every category', async () => {
+    renderZone();
+    const line = await screen.findByText(/^not assigned on:/);
+    expect(line.textContent).toBe('not assigned on: b2b');
+  });
+
+  it('says nothing about where the category is not shown when it is shown everywhere', async () => {
+    visibility = (visibility as Entry[]).filter((entry) => entry.code !== 'b2b');
+    const container = renderZone();
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith(VISIBILITY_URL));
+    await waitFor(() => expect(rowOf('retail')).toBeDefined());
+    expect(container.textContent).not.toContain('not assigned on');
+  });
+
+  it('says nothing about where the category is not shown without catalog:read', async () => {
+    const container = renderZone(['sales_channels:read']);
+    await waitFor(() => expect(rowOf('retail')).toBeDefined());
+    expect(container.textContent).not.toContain('not assigned on');
+  });
+
   it('names every unassigned parent, root first, each a link to its category', async () => {
     visibility = [
       {
@@ -216,6 +297,7 @@ describe('sales_channels contributes the category editor channels zone (issue #2
         code: 'retail',
         assigned: true,
         channelHasCategoryAssignments: true,
+        assignedCategoryCount: 2,
         unassignedAncestors: [ancestor(1), ancestor(2)],
       },
     ];
@@ -237,6 +319,7 @@ describe('sales_channels contributes the category editor channels zone (issue #2
         code: 'retail',
         assigned: true,
         channelHasCategoryAssignments: true,
+        assignedCategoryCount: 2,
         unassignedAncestors: [1, 2, 3, 4, 5].map(ancestor),
       },
     ];
@@ -253,6 +336,7 @@ describe('sales_channels contributes the category editor channels zone (issue #2
         code: 'retail',
         assigned: true,
         channelHasCategoryAssignments: true,
+        assignedCategoryCount: 2,
         unassignedAncestors: [ancestor(1), ancestor(2)],
       },
     ];
@@ -275,6 +359,7 @@ describe('sales_channels contributes the category editor channels zone (issue #2
         code: 'retail',
         assigned: true,
         channelHasCategoryAssignments: true,
+        assignedCategoryCount: 2,
         unassignedAncestors: [ancestor(1)],
       },
     ];
@@ -298,6 +383,7 @@ describe('sales_channels contributes the category editor channels zone (issue #2
         code: 'retail',
         assigned: true,
         channelHasCategoryAssignments: true,
+        assignedCategoryCount: 2,
         unassignedAncestors: [ancestor(1)],
       },
     ];
@@ -357,14 +443,14 @@ describe('sales_channels contributes the category editor channels zone (issue #2
   it('asks when the channel lost its only category and the read after the remove has not landed yet', async () => {
     renderZone();
     await waitFor(() => expect(getSpy).toHaveBeenCalledWith(VISIBILITY_URL));
-    await waitFor(() => expect(within(rowOf('retail')).getByRole('button', { name: 'membership.action.remove' })).toBeDefined());
+    await waitFor(() => expect(removeOf('retail')).toBeDefined());
     // After the remove, retail has no category assigned; the read that says so is held back.
     visibility = [
-      { channelId: RETAIL, code: 'retail', assigned: false, channelHasCategoryAssignments: false, unassignedAncestors: [] },
+      { channelId: RETAIL, code: 'retail', assigned: false, channelHasCategoryAssignments: false, assignedCategoryCount: 0, unassignedAncestors: [] },
     ];
     const open = gate();
     await act(async () => {
-      fireEvent.click(within(rowOf('retail')).getByRole('button', { name: 'membership.action.remove' }));
+      fireEvent.click(removeOf('retail'));
     });
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledTimes(1));
     await pickAndAdd('retail');
@@ -444,12 +530,99 @@ describe('sales_channels contributes the category editor channels zone (issue #2
     expect(list.hasAttribute('data-focused-by-write')).toBe(false);
 
     await act(async () => {
-      fireEvent.click(within(rowOf('b2b')).getByRole('button', { name: 'membership.action.remove' }));
+      fireEvent.click(removeOf('b2b'));
     });
     await waitFor(() => expect(status.textContent).toContain('removed from b2b'));
     await waitFor(() =>
       expect(document.querySelector('ul')!.contains(document.activeElement)).toBe(true),
     );
+  });
+
+  describe('removing a channel\'s only assigned category', () => {
+    function onlyOnRetail(): void {
+      visibility = (visibility as Entry[]).map((entry) =>
+        entry.code === 'retail' ? { ...entry, assignedCategoryCount: 1 } : entry,
+      );
+    }
+
+    it('asks first, naming the channel, and cancelling writes nothing', async () => {
+      onlyOnRetail();
+      renderZone();
+      await waitFor(() => expect(getSpy).toHaveBeenCalledWith(VISIBILITY_URL));
+      await waitFor(() => expect(removeOf('retail')).toBeDefined());
+      fireEvent.click(removeOf('retail'));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('every category on retail');
+      expect(dialog.textContent).toContain('only one on retail');
+      fireEvent.click(within(dialog).getByRole('button', { name: /cancel/i }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(deleteSpy).not.toHaveBeenCalled();
+    });
+
+    it('opens the question with focus on Cancel, as a destructive one, and removes on confirm', async () => {
+      onlyOnRetail();
+      renderZone();
+      await waitFor(() => expect(getSpy).toHaveBeenCalledWith(VISIBILITY_URL));
+      await waitFor(() => expect(removeOf('retail')).toBeDefined());
+      fireEvent.click(removeOf('retail'));
+      const dialog = await screen.findByRole('dialog');
+      const cancel = within(dialog).getByRole('button', { name: /cancel/i });
+      await waitFor(() => expect(document.activeElement).toBe(cancel));
+      const confirmButton = within(dialog).getByRole('button', { name: 'categoryChannels.lastAssignment.confirm' });
+      expect(confirmButton.className.split(/\s+/)).toContain('bg-destructive');
+      fireEvent.click(confirmButton);
+      await waitFor(() =>
+        expect(deleteSpy).toHaveBeenCalledWith(`/api/v1/admin/sales-channels/retail/category/${CATEGORY_ID}`),
+      );
+    });
+
+    it('removes without asking when the channel has other categories assigned', async () => {
+      renderZone();
+      await waitFor(() => expect(getSpy).toHaveBeenCalledWith(VISIBILITY_URL));
+      await waitFor(() => expect(removeOf('retail')).toBeDefined());
+      await act(async () => {
+        fireEvent.click(removeOf('retail'));
+      });
+      await waitFor(() => expect(deleteSpy).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('waits for a visibility read still on its way, then asks', async () => {
+      onlyOnRetail();
+      const open = gate();
+      renderZone();
+      await waitFor(() => expect(getSpy).toHaveBeenCalledWith(VISIBILITY_URL));
+      await waitFor(() => expect(removeOf('retail')).toBeDefined());
+      fireEvent.click(removeOf('retail'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(deleteSpy).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await act(async () => open());
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('every category on retail');
+      expect(deleteSpy).not.toHaveBeenCalled();
+    });
+
+    it('asks anyway when the visibility read failed', async () => {
+      visibility = new Error('boom');
+      renderZone();
+      await waitFor(() => expect(getSpy).toHaveBeenCalledWith(VISIBILITY_URL));
+      await waitFor(() => expect(removeOf('retail')).toBeDefined());
+      fireEvent.click(removeOf('retail'));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('every category on retail');
+      expect(deleteSpy).not.toHaveBeenCalled();
+    });
+
+    it('asks anyway without catalog:read, which leaves the visibility unread', async () => {
+      renderZone(['sales_channels:read', 'sales_channels:write', 'catalog:write']);
+      await waitFor(() => expect(removeOf('retail')).toBeDefined());
+      fireEvent.click(removeOf('retail'));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('every category on retail');
+      expect(getSpy).not.toHaveBeenCalledWith(VISIBILITY_URL);
+      expect(deleteSpy).not.toHaveBeenCalled();
+    });
   });
 
   it('is read-only without the write permissions', async () => {
