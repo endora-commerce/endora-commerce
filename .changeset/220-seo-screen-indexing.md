@@ -9,3 +9,10 @@ The SEO screen's editor of a category or CMS page has an *Indexing* section per 
 - A warning when a `noindex` page names a canonical page; where the canonical applies, per channel and language, from the `GET`'s `directives.status`, and a note when the CMS page is the home page, whose directives have no effect.
 - *Use inherited* names the two directives among what it removes. Without `catalog:write` the section is read-only.
 - New bundle keys `directives.screen.title`, `.hint`, `.home`, `.readOnly` (English and Polish).
+
+In both directive editors (this screen and the product editor's SEO tab):
+
+- The robots choices say what they do in plain words, with the stored token in brackets (`Keep out of search, follow links (NOINDEX, FOLLOW)`).
+- `CanonicalTargetField`: a refusal under *This page* or *Not set* is the kind select's error (`aria-invalid`, `aria-describedby`) rather than a paragraph beside it.
+- The product tab's *In force here* note names an inherited canonical page by its name (new key `directives.canonical.named`).
+- No channel id is shown while the channel names load.
