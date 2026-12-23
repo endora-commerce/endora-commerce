@@ -786,6 +786,9 @@ the room: under its default heap limit the worker process grew by 1.7 GB during 
 | A sitemap not built yet | `503`, `Retry-After: 120`, `Cache-Control: no-store` |
 | The backend cannot be reached, or the host does not match | `503`, `Retry-After: 300`, `Cache-Control: no-store` |
 
+The answers a cache may keep carry `Vary: X-Sales-Channel`, because the sales channels can share an
+address.
+
 A cache in front of the storefront may keep a file, but asks again each time it uses it, so it never
 pairs an index with a file the index did not name. A file that an index named keeps answering for
 five minutes after a rebuild replaced it. The reference storefront keeps the files it passed through

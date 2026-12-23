@@ -806,6 +806,9 @@ budowania o 1,7 GB, a z `NODE_OPTIONS=--max-old-space-size=1024` o 385 MB, w tym
 | Mapa jeszcze niezbudowana | `503`, `Retry-After: 120`, `Cache-Control: no-store` |
 | Backend jest nieosiągalny albo host się nie zgadza | `503`, `Retry-After: 300`, `Cache-Control: no-store` |
 
+Odpowiedzi, które pamięć podręczna może przechowywać, mają `Vary: X-Sales-Channel`, bo kanały
+sprzedaży mogą mieć wspólny adres.
+
 Pamięć podręczna przed sklepem może przechowywać plik, ale przy każdym użyciu pyta o niego
 ponownie, więc nigdy nie połączy indeksu z plikiem, którego ten indeks nie wskazał. Plik wskazany
 przez indeks odpowiada jeszcze przez pięć minut po tym, jak nowe budowanie go zastąpiło. Sklep
