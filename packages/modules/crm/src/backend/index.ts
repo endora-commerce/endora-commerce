@@ -1832,6 +1832,9 @@ const QUOTE_REQUEST_VALUE_EVENTS = [
   'rfq.canceled.v1',
   'rfq.modified.v1',
   'rfq.expired.v1',
+  // `specs/219-quote-base-document/` (FR-030 – FR-032, research R-09) — a base quote closed by the
+  // share of a quote derived from it: its value, its Opportunity, then the `superseded` trigger.
+  'rfq.superseded.v1',
 ] as const;
 
 /** `specs/209-quote-led-crm/` research R-06 — the quote event each value event also is. */
@@ -1840,6 +1843,7 @@ const QUOTE_REQUEST_TRIGGER_EVENTS: Readonly<Record<(typeof QUOTE_REQUEST_VALUE_
   'rfq.canceled.v1': 'canceled',
   'rfq.modified.v1': 'modified',
   'rfq.expired.v1': 'expired',
+  'rfq.superseded.v1': 'superseded',
 };
 
 /** One uuid-shaped field of a payload the bus hands over untyped, or `null`. */

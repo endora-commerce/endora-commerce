@@ -30,6 +30,14 @@ describe('quote request status names (issue #455)', () => {
     expect(await quoteRequestStatusName(bundleTranslate, 'Pending', 'pl')).toBe('Oczekujące');
   });
 
+  it('has a bundle key for every status of the closed set, so none answers by its code', async () => {
+    const translate = vi.fn(bundleTranslate);
+    for (const status of rfqStatusSchema.options) {
+      await quoteRequestStatusName(translate, status, 'pl');
+      expect(translate, status).toHaveBeenCalledTimes(rfqStatusSchema.options.indexOf(status) + 1);
+    }
+  });
+
   it('answers a code outside the set as it is', async () => {
     const translate = vi.fn(bundleTranslate);
     expect(await quoteRequestStatusName(translate, 'Archived', 'pl')).toBe('Archived');

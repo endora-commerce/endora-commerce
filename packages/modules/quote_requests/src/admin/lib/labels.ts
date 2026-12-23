@@ -24,6 +24,7 @@ export const rfqStatusLabels = defineEnumLabels<RfqStatus>({
   Approved: 'rfq.status.approved',
   Completed: 'rfq.status.completed',
   Expired: 'rfq.status.expired',
+  Superseded: 'rfq.status.superseded',
 });
 
 /**

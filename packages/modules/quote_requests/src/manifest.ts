@@ -396,6 +396,16 @@ export const manifest = defineModuleManifest({
         'the event that triggers it cannot be emitted by an absent orders module, so the ' +
         'acknowledged edge adds no refusal that was reachable before.',
     },
+    {
+      moduleId: 'orders',
+      port: 'orderQuoteSourcePort',
+      reason:
+        'specs/219-quote-base-document/ (research R-06): sharing a quote based on another one closes the ' +
+        'base under the lock order placement takes before it relies on a quote, so the share asks orders ' +
+        'for that lock on its own transaction. Declaring it closes a cycle through carts, as for ' +
+        'orderReadPort. The seam fails closed: with orders absent, a share that would close its base ' +
+        'fails and writes nothing rather than closing it without the lock; a share that keeps it open never asks.',
+    },
   ],
   // This module offers two of its events to outbound webhooks by pushing their
   // names into `webhooks`' registry from a contribution-only boot hook. A push,
@@ -617,7 +627,7 @@ export const manifest = defineModuleManifest({
     // `specs/192-quote-request-draft-share/` (research R-8) — `share`: a share
     // refused while a line has no agreed price; `details.lines` names them.
     { code: 'QUOTE_INCOMPLETE', tokens: ['share'] },
-    { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable'] },
+    { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable', 'superseded'] },
     { code: 'RFQ_ALREADY_CLAIMED' },
     { code: 'RFQ_EMPTY' },
     { code: 'RFQ_EXPIRED' },
@@ -660,6 +670,13 @@ export const manifest = defineModuleManifest({
       tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact', 'head_office_contact_basket'],
     },
     { code: 'RFQ_CHANNEL_MISMATCH', tokens: ['unnamed'] },
+    // `specs/219-quote-base-document/` — the base-document chain. Minted by this feature;
+    // owner and reason in `MINTED_ERROR_CODES`.
+    { code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' },
+    { code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' },
+    { code: 'RFQ_SUPERSEDED' },
+    { code: 'RFQ_BASE_QUOTE_ACCEPTED' },
+    { code: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries

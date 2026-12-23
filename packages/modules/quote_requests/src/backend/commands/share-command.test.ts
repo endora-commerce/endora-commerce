@@ -18,6 +18,9 @@ const QUOTE = '00000000-0000-4000-8000-000000000003';
 const ROOT = '00000000-0000-4000-8000-0000000000a0';
 const STALE_PAYER = '00000000-0000-4000-8000-0000000000c9';
 const NOW = new Date('2026-11-24T12:00:00.000Z');
+/** The base quote A; a lower id than the derived quote's, so the locked rows come A first. */
+const BASE = '00000000-0000-4000-8000-000000000000';
+const OTHER_ORG = '00000000-0000-4000-8000-0000000000ef';
 
 function rig(
   options: {
@@ -26,6 +29,10 @@ function rig(
     lines?: Array<{ agreedUnitPrice: string | null }>;
     account?: Record<string, unknown> | null;
     expectedVersion?: number | null;
+    /** `specs/219-quote-base-document/` — the base quote A's row, as the share's locked read sees it. */
+    base?: { status: string; organizationId?: string } | null;
+    /** The choice as the share's first, plain read saw it, when it differs from the locked row's. */
+    choiceAtStart?: 'close' | 'keep_open' | null;
   } = {},
 ) {
   const quote =
@@ -55,7 +62,31 @@ function rig(
     createdAt: NOW,
     ...line,
   }));
+  const baseRow =
+    options.base && quote
+      ? { id: BASE, organization_id: options.base.organizationId ?? ORG, status: options.base.status, base_quote_request_id: null, base_quote_on_share: null }
+      : null;
+  const statements: string[] = [];
+  const quoteRow = () =>
+    quote
+      ? {
+          id: QUOTE,
+          organization_id: quote.organizationId,
+          status: quote.status,
+          base_quote_request_id: quote.baseQuoteRequestId ?? null,
+          base_quote_on_share: quote.baseQuoteOnShare ?? null,
+        }
+      : null;
   const em = {
+    // The plain read of B (step 1), then both rows `for update` in id order (step 3).
+    execute: vi.fn(async (sql: string) => {
+      statements.push(sql);
+      const b = quoteRow();
+      if (!/for update/.test(sql)) {
+        return b ? [{ ...b, base_quote_on_share: options.choiceAtStart !== undefined ? options.choiceAtStart : b.base_quote_on_share }] : [];
+      }
+      return [b, baseRow].filter((row) => row !== null).sort((x, y) => x!.id.localeCompare(y!.id));
+    }),
     findOne: vi.fn(async () => quote),
     find: vi.fn(async (entity: { name?: string }) => (String(entity?.name ?? '').includes('Group') ? [] : lines)),
     flush: vi.fn(async () => undefined),
@@ -90,13 +121,25 @@ function rig(
       }),
     },
     now: () => NOW,
+    orderQuoteSource: { lockForSupersession: vi.fn(async () => ({ orderExists: false })) },
+    log: { warn: vi.fn() },
   };
   const command = makeShareQuoteRequestCommand(
-    { quoteRequestId: QUOTE, expectedVersion: options.expectedVersion ?? null, roleLabel: 'Sales representative' },
+    {
+      quoteRequestId: QUOTE,
+      expectedVersion: options.expectedVersion ?? null,
+      roleLabel: 'Sales representative',
+    },
     deps as never,
   );
-  const ctx = { em, actor: { kind: 'admin', actorAdminUserId: ADMIN, impersonatedCustomerAccountId: null } } as never;
-  return { quote, em, deps, command, ctx };
+  /** The child Commands the share ran, by action. */
+  const children: Array<{ action: string; objectId: string }> = [];
+  const run = vi.fn(async (child: { action: string; objectId: string }) => {
+    children.push({ action: child.action, objectId: child.objectId });
+    return undefined;
+  });
+  const ctx = { em, run, actor: { kind: 'admin', actorAdminUserId: ADMIN, impersonatedCustomerAccountId: null } } as never;
+  return { quote, em, deps, command, ctx, children, statements };
 }
 
 async function refusal(promise: Promise<unknown>): Promise<Record<string, unknown>> {
@@ -189,5 +232,39 @@ describe('quote_request.share (contracts/admin-api.md §1)', () => {
     const { command, ctx, quote } = rig({ account: { organizationId: ROOT, subtreeRollupEnabled: true } });
     await command.run(ctx);
     expect(quote).toMatchObject({ sharedWithCustomer: true, payerFixedAt: NOW });
+  });
+
+  describe('closing the base quote (spec 219, research R-06)', () => {
+    const derived = (base: { status: string; organizationId?: string }, extra: Record<string, unknown> = {}) =>
+      rig({ quote: { baseQuoteRequestId: BASE, baseQuoteOnShare: 'close' } as never, base, ...extra });
+
+    it('A of another Organization: B is shared with its link only, a warning names both, and no status of A refuses it', async () => {
+      const { command, ctx, children, deps, quote } = derived({ status: 'Approved', organizationId: OTHER_ORG });
+      await command.run(ctx);
+      expect(quote!.sharedWithCustomer).toBe(true);
+      expect(children).toEqual([]);
+      expect(deps.log.warn).toHaveBeenCalledWith(expect.objectContaining({ quoteRequestId: QUOTE, baseQuoteRequestId: BASE }), expect.any(String));
+    });
+
+    it('a caller who may not see B is answered 404 before any lock: neither the orders lock nor a row lock', async () => {
+      const { command, ctx, deps, statements } = derived({ status: 'Pending' }, { canSee: false });
+      expect(await refusal(command.run(ctx))).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
+      expect(deps.orderQuoteSource.lockForSupersession).not.toHaveBeenCalled();
+      expect(statements.filter((sql) => /for update/.test(sql))).toEqual([]);
+      // Control: the same share by a caller who sees B takes the orders lock on A.
+      const seen = derived({ status: 'Pending' });
+      await seen.command.run(seen.ctx);
+      expect(seen.deps.orderQuoteSource.lockForSupersession).toHaveBeenCalledTimes(1);
+    });
+
+    it('a choice that became keep open after the first read applies: A is left open', async () => {
+      const { command, ctx, children } = rig({
+        quote: { baseQuoteRequestId: BASE, baseQuoteOnShare: 'keep_open' } as never,
+        base: { status: 'Pending' },
+        choiceAtStart: 'close',
+      });
+      await command.run(ctx);
+      expect(children).toEqual([]);
+    });
   });
 });
