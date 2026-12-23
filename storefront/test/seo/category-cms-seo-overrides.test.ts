@@ -53,6 +53,9 @@ vi.mock('../../lib/api/client', async (importActual) => ({
   ...(await importActual<typeof import('../../lib/api/client')>()),
   apiGet: (path: string, ctx: unknown, options: unknown) => apiGet(path, ctx, options),
 }));
+// Spec 220 — the page directives read is held by `page-directives-heads.test.ts`; here it answers
+// none, so the only read these tests see is the meta overrides' one.
+vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => null }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     ctx: { locale: 'pl-PL', salesChannelCode: 'web' },

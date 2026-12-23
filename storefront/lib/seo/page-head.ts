@@ -22,8 +22,17 @@ export interface PageHeadMetadata {
   readonly alternates: { readonly canonical: string | null; readonly languages?: Readonly<Record<string, string>> };
 }
 
-export function pageHeadMetadata(own: PageHeadInput['own'], input: Omit<PageHeadInput, 'own'>): PageHeadMetadata {
-  const head = resolvePageHead({ ...input, own });
+/** S: the state's own canonical and alternates, as a route holds them (`undefined` = none). */
+export interface PageHeadOwn {
+  readonly canonical: string;
+  readonly languages?: Readonly<Record<string, string>> | undefined;
+}
+
+export function pageHeadMetadata(own: PageHeadOwn, input: Omit<PageHeadInput, 'own'>): PageHeadMetadata {
+  const head = resolvePageHead({
+    ...input,
+    own: own.languages === undefined ? { canonical: own.canonical } : { canonical: own.canonical, languages: own.languages },
+  });
   const alternates = { canonical: head.canonical, ...(head.languages !== null ? { languages: head.languages } : {}) };
   if (head.robots === null) return { alternates };
   const robots: PageHeadRobotsMetadata = head.robots.index ? { follow: false } : { index: false, follow: head.robots.follow };
