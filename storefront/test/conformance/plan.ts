@@ -108,7 +108,7 @@ export const ROUTE_TYPES_WITHOUT_A_SUBJECT: Readonly<
       'A filter landing page exists only once an operator creates one (specs/218-filter-landing-pages, ' +
       'FR-053: the module changes no storefront answer until then), and the demo seed creates none. Its ' +
       'body is the category page\'s listing component, which `/c/[slug]` measures.',
-    retiredBy: 'a filter landing page in the demo seed, named as the `filterLandingPage` subject',
+    retiredBy: 'a filter landing page in the demo seed, named as the `filterLandingPage` subject (issue #2977)',
   },
   // It opened with one entry, since retired. `/[...slug]` fetched
   // `GET /api/v1/cms/pages/{path}`, an endpoint no commit in this repository

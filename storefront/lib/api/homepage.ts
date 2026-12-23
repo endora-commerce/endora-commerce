@@ -4,14 +4,13 @@ import { isModuleDisabled } from './module-absence';
 
 /**
  * Resolved storefront home-page configuration for the active sales channel.
- * Returns `{ cmsPageSlug: null }` (built-in landing page) when the setting is
- * unconfigured or the backend is unreachable — the home page must always
- * render.
+ * `{ cmsPageSlug: null }` (built-in landing page) means there is no operator's
+ * page: the setting is unconfigured, its module is switched off (feature 073),
+ * or the backend has no such setting (404).
  *
- * Feature 073: a switched-off module resolves to the same built-in landing
- * page, and it resolves there because the projection said so, not because a
- * 503 was swallowed. The branch is spelled out so the two reasons stay
- * distinguishable in the code.
+ * Any other failure throws. It says nothing about which page the operator
+ * chose, and the built-in page answered with 200 in its place would be indexed
+ * as the shop's home page.
  */
 export async function getHomepageConfig(
   ctx: RequestContext = {},
@@ -25,7 +24,7 @@ export async function getHomepageConfig(
     return res.data;
   } catch (err) {
     if (isModuleDisabled(err)) return { cmsPageSlug: null };
-    if (err instanceof StorefrontApiError) return { cmsPageSlug: null };
+    if (err instanceof StorefrontApiError && err.status === 404) return { cmsPageSlug: null };
     throw err;
   }
 }

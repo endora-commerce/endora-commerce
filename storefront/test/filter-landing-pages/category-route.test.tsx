@@ -123,6 +123,13 @@ describe('the links', () => {
     expect(hrefs(markup)).toContain('/c/wiertarki?minPrice=5&filter%5Battr.brand%5D=bosch');
   });
 
+  it.each(['//evil.example/x', '/cart'])('never lead to %s', async (path) => {
+    shop.getCategoryLandingPages.mockResolvedValue([{ ...BOSCH, path }]);
+    const chips = [...html(await open({ [BRAND]: 'bosch', [VOLTAGE]: '18v' })).matchAll(/<a [^>]*aria-label="Usuń filtr: [^"]*"[^>]*>/g)].map((match) => hrefs(match[0])[0]);
+    expect(chips).toContain('/c/wiertarki?filter%5Battr.brand%5D=bosch');
+    expect(chips).not.toContain(path);
+  });
+
   it('list the first 24 landing pages in the operator\'s order as popular selections', async () => {
     shop.getCategoryLandingPages.mockResolvedValue(Array.from({ length: 30 }, (_, i) => indexEntry(i)));
     const markup = html(await open());

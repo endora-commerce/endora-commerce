@@ -35,6 +35,7 @@ vi.mock('../../components/PageBuilderRender', () => ({
 vi.mock('../../lib/api/catalog', async () => (await import('./harness')).shop);vi.mock('../../lib/api/filter-landing-pages', async () => (await import('./harness')).shop);
 
 const route = await import('../../app/(catalog)/c/[slug]/[landing]/page');
+const category = await import('../../app/(catalog)/c/[slug]/page');
 
 type Search = Record<string, string | string[] | undefined>;
 const props = (slug: string, segment: string, search: Search) =>
@@ -71,6 +72,13 @@ describe('what the address answers', () => {
     shop.resolveLandingPage.mockResolvedValue(landing());
     shop.getCategoryTree.mockResolvedValue([]);
     expect(await status(open())).toBe('404');
+  });
+
+  it.each(['abc', '0', '-1', '1.5', '99999999', ['2', '3']])('is not found for page %j, as the category is', async (page) => {
+    expect(await status(open({ page }))).toBe('404');
+    expect((await head({ page })).robots).toEqual({ index: false, follow: false });
+    expect(await status(category.default({ params: Promise.resolve({ slug: 'wiertarki' }), searchParams: Promise.resolve({ page }) } as never))).toBe('404');
+    expect(shop.resolveLandingPage).not.toHaveBeenCalled();
   });
 
   it('is not found with the module off, and asks nothing', async () => {
@@ -115,6 +123,11 @@ describe('filters in the query of the landing address (spec.md § Edge Cases)', 
   it('lead straight to the landing page of the state they make', async () => {
     shop.getCategoryLandingPages.mockResolvedValue([BOSCH, indexEntry(3, { signature: 'brand=bosch;voltage=18v' })]);
     expect(await status(open({ [VOLTAGE]: '18v', sort: 'name' }))).toBe('307 /c/wiertarki/b3?sort=name');
+  });
+
+  it.each(['//evil.example/x', '/cart', '/c/wiertarki'])('never lead to %s', async (path) => {
+    shop.getCategoryLandingPages.mockResolvedValue([indexEntry(3, { signature: 'brand=bosch;voltage=18v', path })]);
+    expect(await status(open({ [VOLTAGE]: '18v' }))).toBe('307 /c/wiertarki?filter%5Battr.brand%5D=bosch&filter%5Battr.voltage%5D=18v');
   });
 
   it('change nothing where they repeat the page\'s own', async () => {

@@ -13,9 +13,12 @@ import { listingSearchParams, withListingQuery, type ListingSearchParams } from 
  * FR-015): compared as a set, by the signature the backend stored.
  */
 
-/** The address of the landing page a set of filter values equals, or `null`: what the listing's links ask. */
+/**
+ * The address of the landing page a set of filter values equals, or `null`: what the listing's links and
+ * the landing page's own redirect ask. Only a landing page's address, whatever a backend answered.
+ */
 export function landingHrefOf(pages: readonly CategoryLandingPage[]): (selected: Readonly<Record<string, readonly string[]>>) => string | null {
-  const paths = new Map(pages.map((page) => [page.signature, page.path]));
+  const paths = new Map(pages.filter((page) => isLandingPagePath(page.path)).map((page) => [page.signature, page.path]));
   return (selected) => {
     const signature = requestLandingSignature({ attributeFilters: selected, hasPriceBound: false });
     return signature === null ? null : (paths.get(signature) ?? null);

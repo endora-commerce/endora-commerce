@@ -301,7 +301,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       vatInvoiceIssuer: vi.fn(async () => opts.vatInvoiceIssuer ?? null),
       commandBus: { run: vi.fn() },
       // Issue #2787 (PR 3) — the debit note damages are documented on.
-      debitNote: { validateForReturn: vi.fn(), issueForReturn: vi.fn() },
+      debitNote: { validateForReturn: vi.fn(), validateNoNoteForReturn: vi.fn(), issueForReturn: vi.fn() },
       debitNoteAvailable: vi.fn(() => true),
     };
     const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
@@ -711,6 +711,7 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       },
       debitNote: {
         validateForReturn: vi.fn(),
+        validateNoNoteForReturn: vi.fn(),
         issueForReturn: vi.fn(async () => ({ id: 'eeeeeeee-0000-4000-8000-0000000000d1', number: 'NK 1/2026' })),
       },
       debitNoteAvailable: vi.fn(() => true),
@@ -853,13 +854,48 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       expect(audited.find((a) => a.action === 'return.settled')!.after).toMatchObject({ debitNote: 'unavailable' });
     });
 
-    it('asks for no note, and records none, when only a fee is withheld', async () => {
+    it('issues no note, and records none, when only a fee is withheld — asking first that the case has none', async () => {
       const { service, rc, deps, audited } = settled();
       await settle(service, [{ approvedRefundAmount: 8, deductionReason: 'Opened' }, {}]);
       expect(deps.debitNote.validateForReturn).not.toHaveBeenCalled();
       expect(deps.debitNote.issueForReturn).not.toHaveBeenCalled();
+      expect(deps.debitNote.validateNoNoteForReturn).toHaveBeenCalledWith(CASE_ID);
       expect(rc['debitNoteOutcome'] ?? null).toBeNull();
       expect(audited.find((a) => a.action === 'return.settled')!.after).not.toHaveProperty('debitNote');
+    });
+
+    // Review of #2932 (issue #2903) — a retry after a failed commit that
+    // withholds no damages, while the failed attempt's note stands.
+    it('withholding no damages, asks that the case has no note before any money moves', async () => {
+      const { service, deps } = settled();
+      await settle(service, [{}, {}]);
+      expect(deps.debitNote.validateNoNoteForReturn).toHaveBeenCalledWith(CASE_ID);
+      const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0]!;
+      expect(order(deps.debitNote.validateNoNoteForReturn)).toBeLessThan(order(deps.paymentRefund.refund));
+    });
+
+    it('a note already issued for a case withholding no damages refuses the settlement, with nothing moved', async () => {
+      const { service, deps } = settled();
+      const refusal = Object.assign(new Error('note issued'), { statusCode: 422, code: 'DEBIT_NOTE_AMOUNT_CHANGED' });
+      deps.debitNote.validateNoNoteForReturn.mockRejectedValueOnce(refusal);
+      await expect(settle(service, [{}, {}])).rejects.toBe(refusal);
+      expect(deps.paymentRefund.refund).not.toHaveBeenCalled();
+      expect(deps.correctiveInvoice.createCorrection).not.toHaveBeenCalled();
+      expect(deps.commandBus.run).not.toHaveBeenCalled();
+    });
+
+    it('with invoices absent, a settlement withholding no damages asks nothing and settles', async () => {
+      const { service, deps } = settled();
+      deps.debitNoteAvailable.mockReturnValue(false);
+      await settle(service, [{}, {}]);
+      expect(deps.debitNote.validateNoNoteForReturn).not.toHaveBeenCalled();
+      expect(deps.commandBus.run).toHaveBeenCalled();
+    });
+
+    it('a settlement asking damages does not also ask that the case has no note', async () => {
+      const { service, deps } = settled();
+      await settle(service, DAMAGES);
+      expect(deps.debitNote.validateNoNoteForReturn).not.toHaveBeenCalled();
     });
   });
 });

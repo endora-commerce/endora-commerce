@@ -448,6 +448,9 @@ first reports, row by row, what would be created or updated and what is refused.
   redirect to the address; a slug of another language of the same page MUST answer one temporary
   redirect to the address in the requested language; a current but not effective category key MUST
   answer one permanent redirect to the landing address under the effective key — never two hops.
+  *(Accepted exception, PR-4: an address typed by hand that has both a former key or slug **and** a
+  filter in its query takes two — first to the page's address, then to the state the filter makes. No
+  link the platform renders has that form.)*
 - **FR-014**: A category request whose filter state equals an active landing page's filter set,
   in a language the page is served in, MUST answer one permanent redirect to the landing address,
   carrying every non-filter parameter over *(ruling OQ-5)*. The redirect MUST NOT be storable by any cache
