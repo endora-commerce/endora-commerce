@@ -100,6 +100,25 @@ describe('TaskCreate', () => {
     expect(await screen.findByText(`/tasks/${taskDetail().id}?returnTo=${encodeURIComponent('/orders/o-1')}`)).toBeTruthy();
   });
 
+  it('says a Task belongs to no record only when it is opened from none', async () => {
+    renderPage();
+    expect(await screen.findByText(en('create.description'))).toBeTruthy();
+  });
+
+  it.each([
+    ['a record it links to (`?link=`)', 'link=quote_request:0f8d6c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f', 'create.link.quote_request'],
+    ['a record it is placed in (`?context=`)', 'context=projects_project:0f8d6c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f', 'create.context'],
+  ])('does not say it belongs to no record when it is opened from %s', async (_case, query, sentence) => {
+    renderTasks(
+      <Routes>
+        <Route path="/tasks/new" element={<TaskCreate />} />
+      </Routes>,
+      { path: `/tasks/new?${query}` },
+    );
+    expect(await screen.findByText(en(sentence))).toBeTruthy();
+    expect(screen.queryByText(en('create.description'))).toBeNull();
+  });
+
   it('ignores a returnTo that is not a path of this application', async () => {
     renderTasks(
       <Routes>

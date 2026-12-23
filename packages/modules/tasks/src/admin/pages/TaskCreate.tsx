@@ -156,7 +156,8 @@ export function TaskCreate(): ReactNode {
     <>
       <PageHeader
         title={t('create.title')}
-        description={t('create.description')}
+        // Opened from a record, the form says which record instead (`create.link.*`, `create.context`).
+        description={link || context ? undefined : t('create.description')}
         back={returnTo ? { label: tCore('common.action.back'), to: returnTo } : { label: t('create.back'), to: '/tasks' }}
       />
       <Card className="max-w-3xl">
