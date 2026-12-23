@@ -29,6 +29,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Module | Binding | What it means |
 | --- | --- | --- |
+| `admin_roles` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `customer_accounts` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -50,7 +51,10 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 ## Command palette
 
-_None._
+| Action | Opens | Permission |
+| --- | --- | --- |
+| `open-product-reviews` | `/product-reviews` | `product_reviews:read` |
+| `open-reported-product-reviews` | `/product-reviews/reported` | `product_reviews:read` |
 
 ## Settings
 

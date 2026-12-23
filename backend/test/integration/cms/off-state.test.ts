@@ -8,6 +8,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
+import { withSitemapOrigin } from '../../helpers/sitemap.js';
 
 /**
  * `cms` off-state — Constitution XVII item 6.
@@ -207,4 +208,64 @@ describe('cms off-state (Constitution XVII)', () => {
       },
     });
   }
+
+  /** Spec 217 (T025a, FR-075, ruling NF-3) — `seo` degrades without `cms`. */
+  it('leaves SEO present: the sitemap withholds the CMS file, and a CMS page is one that does not exist', async () => {
+    const admin = { b2b_session: 'stub-admin-session' };
+    const headers = { 'x-sales-channel': 'pl_retail' };
+    const em = h.em().fork();
+    const [channel] = await em.execute<Array<{ id: string }>>(`select id from sales_channels where code = 'pl_retail'`);
+    const pageId = randomUUID();
+    const slug = `off-state-${pageId.slice(0, 8)}`;
+    await em.execute(
+      `insert into cms_pages (id, path, status, name, slug, active, content, languages, version, created_at, updated_at)
+       select ?, ?, 'published', 'Off state', ?, true,
+              jsonb_build_object('languages', jsonb_object_agg(l.code, '{"content":[],"root":{}}'::jsonb)), jsonb_agg(l.code), 1, now(), now()
+         from sales_channels c, jsonb_array_elements_text(c.languages || jsonb_build_array(c.default_language)) as l(code) where c.id = ?`,
+      [pageId, slug, slug, channel!.id],
+    );
+    await em.execute(`insert into cms_page_sales_channels (sales_channel_id, page_id, slug) values (?, ?, ?)`, [channel!.id, pageId, slug]);
+    const meta = `/api/v1/admin/seo/meta/cms_page/${pageId}`;
+    const manifest = async () => {
+      const res = await h.app.inject({ method: 'GET', url: '/api/v1/storefront/seo/sitemap', headers });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: { state: string; files: Array<{ type: string }> } }).data;
+    };
+    const override = () => em.execute(`select title from seo_meta_overrides where entity_id = ?`, [pageId]);
+    const stored = () => em.execute(`select content_hash from sitemap_file where sales_channel_id = ? and type = 'cms' and url_count > 0`, [channel!.id]);
+    const save = (title: string) => h.app.inject({ method: 'PUT', url: meta, cookies: admin, payload: { title } });
+    try {
+      await withSitemapOrigin(async () => {
+        expect((await save('Kept')).statusCode).toBe(200);
+        expect((await manifest()).files.map((file) => file.type)).toContain('cms');
+        const files = await stored();
+        expect(files).toHaveLength(1);
+
+        await withModuleOff('cms', 'deactivated', async () => {
+          const off = await manifest();
+          expect(off.state).toBe('ready');
+          expect(off.files.length).toBeGreaterThan(0);
+          expect(off.files.map((file) => file.type)).not.toContain('cms');
+          expect((await h.app.inject({ method: 'GET', url: '/api/v1/storefront/seo/sitemap/files/sitemap-cms-1.xml', headers })).statusCode).toBe(404);
+          expect(await stored()).toEqual(files);
+
+          for (const res of [
+            await h.app.inject({ method: 'GET', url: meta, cookies: admin }),
+            await save('Changed'),
+            await h.app.inject({ method: 'DELETE', url: meta, cookies: admin }),
+          ]) {
+            expect(res.statusCode, res.body).toBe(404);
+          }
+          expect(await override()).toEqual([{ title: 'Kept' }]);
+        });
+        expect((await manifest()).files.map((file) => file.type)).toContain('cms');
+        const back = await h.app.inject({ method: 'GET', url: meta, cookies: admin });
+        expect((back.json() as { data: { resolved: { title: string } } }).data.resolved.title).toBe('Kept');
+      });
+    } finally {
+      await em.execute(`delete from seo_meta_overrides where entity_id = ?`, [pageId]);
+      await em.execute(`delete from cms_page_sales_channels where page_id = ?`, [pageId]);
+      await em.execute(`delete from cms_pages where id = ?`, [pageId]);
+    }
+  });
 });

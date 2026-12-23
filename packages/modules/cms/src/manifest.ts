@@ -271,6 +271,15 @@ export const manifest = defineModuleManifest({
         'is read back: the registry enumerates only sources whose module is effectively present. ' +
         'Not `dependencies`: either module may be switched off without the other.',
     },
+    {
+      moduleId: 'seo',
+      name: 'seoSitemapSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'Lists this module’s pages in each channel’s sitemap: a push, from its contribution-only ' +
+        'boot hook, of the `cms` source. Nothing is read back. Not `dependencies`: either module ' +
+        'may be switched off without the other.',
+    },
   ],
   /**
    * Error codes this module owns — feature 090, Phase 3

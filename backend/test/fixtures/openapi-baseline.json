@@ -8909,6 +8909,15 @@
         }
       }
     },
+    "/api/v1/admin/seo/sitemap/{channelCode}/files": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/seo/sitemap/{channelCode}/regenerate": {
       "post": {
         "responses": {
@@ -10480,6 +10489,15 @@
       }
     },
     "/api/v1/catalog/filters": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/product-count": {
       "get": {
         "responses": {
           "200": {
@@ -12381,6 +12399,15 @@
         }
       }
     },
+    "/api/v1/storefront/seo/directives/{entityType}/{entityId}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/storefront/seo/meta/{entityType}/{entityId}": {
       "get": {
         "responses": {
@@ -12391,6 +12418,33 @@
       }
     },
     "/api/v1/storefront/seo/robots-policy": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/storefront/seo/sitemap": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/storefront/seo/sitemap/files/{name}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/storefront/seo/sitemap/pages": {
       "get": {
         "responses": {
           "200": {

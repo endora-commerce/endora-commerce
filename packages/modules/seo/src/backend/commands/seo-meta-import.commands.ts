@@ -5,11 +5,13 @@ import {
   SEO_META_CHANGED_EVENT,
   SEO_META_IMPORT_LIST_MAX,
   SEO_META_IMPORT_UNDO_DEPTH,
+  SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
   chunkSeoMetaChangedTargets,
   type SeoMetaChangedEvent,
   type SeoMetaImportOutcomes,
   type SeoMetaImportRevertResult,
   type SeoMetaImportUndoStatus,
+  type SeoPageDirectivesChangedEvent,
 } from '@endora-commerce/contracts';
 import { applyUndo, type Command, type RevertHandlers, type RevertRecord, type UndoResult } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -19,6 +21,8 @@ import { SeoMetaOverride } from '../entities/seo-meta-override.entity.js';
 import {
   applySeoMetaOverrideState,
   changedSeoMetaKeys,
+  directiveAnnouncements,
+  pagesNaming,
   seoMetaOverrideAuditState,
   seoMetaOverrideHoldsNothing,
   type SeoMetaOverrideAddress,
@@ -83,6 +87,19 @@ export function seoMetaPagesAnnouncer(emit: (eventName: string, payload: SeoMeta
     for (const chunk of chunkSeoMetaChangedTargets(targets)) {
       emit(SEO_META_CHANGED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString(), targets: chunk });
     }
+  };
+}
+
+/**
+ * Spec 220 — the announcement of the pages whose robots directive or canonical page an import or its
+ * undo changed, and of the pages whose stored canonical names one of them: what the SEO editor's
+ * save announces for one page.
+ */
+export function seoPageDirectivesAnnouncer(emit: (eventName: string, payload: SeoPageDirectivesChangedEvent) => void): SeoMetaRowChangeAnnouncer {
+  return async (changes, em) => {
+    const pages = changes.filter(({ changedKeys }) => changedKeys.includes('robots') || changedKeys.includes('canonical')).map(({ address }) => address);
+    if (pages.length === 0) return;
+    for (const event of directiveAnnouncements([...pages, ...(await pagesNaming(em, pages))])) emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event);
   };
 }
 

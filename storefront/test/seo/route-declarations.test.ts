@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { canonicalPath } from '../../lib/seo/route-seo';
 import { absoluteUrl, siteUrl } from '../../lib/seo/site-url';
-import { SITEMAP_DYNAMIC_ROUTES, SITEMAP_STATIC_ROUTES } from '../../app/sitemap';
+import { SITEMAP_DYNAMIC_ROUTES, SITEMAP_STATIC_ROUTES } from '../../lib/seo/sitemap-routes';
 import { ROBOTS_SYSTEM_RULES, robotsSitemapUrl } from '../../lib/seo/robots-system-rules';
 
 /**
@@ -37,8 +37,8 @@ describe('canonicalPath', () => {
   });
 
   it('drops an optional catch-all nobody supplied — the blog index is `/blog`', () => {
-    // This is why the sitemap can advertise `/blog` as a static URL while the
-    // file that serves it is `blog/[[...slug]]/page.tsx`.
+    // The file that serves the blog index is `blog/[[...slug]]/page.tsx`, whose
+    // empty case is `/blog`.
     expect(canonicalPath('/blog/[[...slug]]', {})).toBe('/blog');
     expect(canonicalPath('/', {})).toBe('/');
   });
@@ -94,7 +94,7 @@ describe('the sitemap declaration', () => {
     // The check parses this file's source text rather than importing it, so
     // that it needs no services. The two readings must not come apart.
     const source = readFileSync(
-      fileURLToPath(new URL('../../app/sitemap.ts', import.meta.url)),
+      fileURLToPath(new URL('../../lib/seo/sitemap-routes.ts', import.meta.url)),
       'utf8',
     );
     for (const route of [...SITEMAP_STATIC_ROUTES, ...SITEMAP_DYNAMIC_ROUTES]) {

@@ -175,6 +175,15 @@ export const manifest = defineModuleManifest({
         'enumerates only sources whose module is effectively present. Not `dependencies`: either ' +
         'module may be switched off without the other.',
     },
+    {
+      moduleId: 'seo',
+      name: 'seoSitemapSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'Lists this module’s index, categories and posts in each channel’s sitemap: a push, from its ' +
+        'contribution-only boot hook, of the `blog` source. Nothing is read back. Not `dependencies`: ' +
+        'either module may be switched off without the other.',
+    },
   ],
   settings,
   // Feature 074 (Constitution XVII) — a control this module never had. Before

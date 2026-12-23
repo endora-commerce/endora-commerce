@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { JsonLd } from '../lib/seo/JsonLd';
-import { absoluteUrl } from '../lib/seo/site-url';
+import { siteUrl } from '../lib/seo/site-url';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import { tForLocale } from '../lib/i18n/messages';
+import { BreadcrumbListJsonLd } from './seo/BreadcrumbListJsonLd';
 
 export interface BreadcrumbCrumb {
   /**
@@ -42,7 +42,8 @@ const SCHEME_CURRENT_CLASS = 'text-[color:var(--cmsb-fg,#15202b)]';
  * pick the structured data up directly (Principle VII / FR-103).
  *
  * The JSON-LD `item` is absolute (`siteUrl()`), as schema.org's `ListItem`
- * expects; the visible links stay paths, like every other link here.
+ * expects, and carries the page's language prefix as the visible link does
+ * (issue #2879); the visible links stay paths, like every other link here.
  */
 export function Breadcrumbs(props: {
   crumbs: BreadcrumbCrumb[];
@@ -52,16 +53,6 @@ export function Breadcrumbs(props: {
 }): ReactNode {
   if (props.crumbs.length === 0) return null;
   const painted = props.scheme !== undefined && props.scheme !== 'light';
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: props.crumbs.map((c, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: c.label,
-      ...(c.href !== null ? { item: absoluteUrl(c.href) } : {}),
-    })),
-  };
   return (
     <nav aria-label={tForLocale(props.locale)('chrome.breadcrumbs.label')}>
       {/*
@@ -94,7 +85,7 @@ export function Breadcrumbs(props: {
           </li>
         ))}
       </ol>
-      <JsonLd data={jsonLd} />
+      <BreadcrumbListJsonLd crumbs={props.crumbs} origin={siteUrl().toString()} />
     </nav>
   );
 }

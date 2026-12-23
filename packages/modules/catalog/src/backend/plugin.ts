@@ -75,6 +75,7 @@ import { AttributeScopePreviewService } from './services/attribute-scope-preview
 import { ScopedValuesService } from './services/scoped-values.service.js';
 import { ProductValueResolverService } from './services/product-value-resolver.service.js';
 import { pricedContext as readCatalogContext, registerCatalogPublicRoutes } from './routes.public.js';
+import type { ProductCountCache } from './services/product-count-cache.js';
 import { registerCatalogUrlKeyPublicRoutes } from './routes.public.url-keys.js';
 import { UrlKeyResolutionService } from './services/url-key-resolution.service.js';
 import { CategoryUrlKeyResolutionService } from './services/category-url-key-resolution.service.js';
@@ -316,6 +317,12 @@ export interface CatalogModuleOptions {
    * is a no-op and queued rows stay `pending` for direct-driven assertions.
    */
   redis?: Redis;
+  /**
+   * `specs/221-numbered-pagination/` — the product count's cache, registered in `index.ts` as
+   * `catalogProductCountCache`. Absent (a composition that wires none), every count is computed
+   * per request.
+   */
+  productCountCache?: ProductCountCache;
   /** Feature 054 — enables bulk-edit undo (capture revert state + audited undo). */
   commandBus?: CommandBus;
   /**
@@ -570,6 +577,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       // mode off the same container the ordering comes from.
       ...(options.pricingService ? { listingPriceOrder: options.pricingService } : {}),
       ...(options.productTaxRates ? { productTaxRates: options.productTaxRates } : {}),
+      ...(options.productCountCache ? { productCountCache: options.productCountCache } : {}),
     });
     // Feature 163 (R12) — which product a storefront key names at (C, L). It asks
     // the product page's own reachability decision, so a key never resolves to a

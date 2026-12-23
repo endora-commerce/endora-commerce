@@ -88,21 +88,23 @@ describe('export', () => {
     stored = [
       row({ title: '=SUM(A1)', description: 'NULL', ogTitle: null, ogDescription: 'a "b", c', ogImageUrl: '/a.png' }),
       row({ title: '-50%' }, { language: 'en-US' }),
+      row({ robots: 'NOINDEX, FOLLOW', canonical: '/en/p/about' }, { language: 'de-DE' }),
       // Only a value the sheet has no column for: still a row.
-      row({ robots: 'NOINDEX, FOLLOW' }, { entityType: 'cms_page', key: 'about-us' }),
+      row({ later: 'x' }, { entityType: 'cms_page', key: 'about-us' }),
     ];
     const csv = await service.exportToCsv(ENTITY);
     expect(csv.startsWith('\uFEFFentity_type,')).toBe(true);
     expect(parseCsv(csv)).toEqual([
       [...SEO_META_SHEET_COLUMNS],
-      ['category', ID, 'drills', 'pl-PL', "'=SUM(A1)", '\\NULL', '', 'a "b", c', '/a.png'],
-      ['category', ID, 'drills', 'en-US', "'-50%", '', '', '', ''],
-      ['cms_page', ID, 'about-us', 'pl-PL', '', '', '', '', ''],
+      ['category', ID, 'drills', 'pl-PL', "'=SUM(A1)", '\\NULL', '', 'a "b", c', '/a.png', '', ''],
+      ['category', ID, 'drills', 'en-US', "'-50%", '', '', '', '', '', ''],
+      ['category', ID, 'drills', 'de-DE', '', '', '', '', '', 'NOINDEX, FOLLOW', '/en/p/about'],
+      ['cms_page', ID, 'about-us', 'pl-PL', '', '', '', '', '', '', ''],
     ]);
   });
 
   it('reads its own file back as it was stored', async () => {
-    stored = [row({ title: '=SUM(A1)', description: 'INHERIT', ogTitle: "'quoted", ogDescription: ' two\nlines ', ogImageUrl: '/a.png' }, { key: '-odd' })];
+    stored = [row({ title: '=SUM(A1)', description: 'INHERIT', ogTitle: "'quoted", ogDescription: ' two\nlines ', ogImageUrl: '/a.png', robots: 'INDEX, NOFOLLOW', canonical: 'self' }, { key: '-odd' })];
     await service.importFromCsv(ENTITY, await service.exportToCsv(ENTITY));
     const { key, entityType, id, language, values } = stored[0]!;
     expect(sent()).toEqual([
@@ -114,7 +116,7 @@ describe('export', () => {
 describe('the header', () => {
   it.each([
     ['a missing column', 'id,title', [{ code: 'missing_column', column: 'entity_type' }, { code: 'missing_column', column: 'language' }]],
-    ['an unknown column', 'entity_type,language,robots', [{ code: 'unknown_column', column: 'robots' }]],
+    ['an unknown column', 'entity_type,language,hreflang', [{ code: 'unknown_column', column: 'hreflang' }]],
     ['a column twice', 'entity_type,language,title,title', [{ code: 'duplicate_column', column: 'title' }]],
   ])('refuses the whole file for %s', async (_name, header, issues) => {
     await expect(service.importFromCsv(ENTITY, `${header}\ncategory,pl-PL,A,B`)).rejects.toMatchObject({
@@ -191,19 +193,26 @@ describe('import', () => {
   });
 });
 
-/** FR-060, FR-064: a column spec 220 adds is a table row and nothing else. */
+/** FR-060, FR-064: a later column is a table row and nothing else. */
 describe('the column table', () => {
-  const extra: SeoFileColumn = { field: 'robots', column: 'x-robots', position: 5.5, nullCell: 'not_emptyable' };
+  const extra: SeoFileColumn = { field: 'later', column: 'x-later', position: 5.5, nullCell: 'not_emptyable' };
   const adapter = seoMetaAdapter(ports, { columns: [...SEO_META_SHEET_VALUE_COLUMNS, extra] });
 
   it('gives a new row its column, guard, NULL refusal and export at its position', async () => {
-    expect(adapter.exportHeader.slice(3, 7)).toEqual(['language', 'title', 'x-robots', 'description']);
-    stored = [row({ robots: '=X' })];
+    expect(adapter.exportHeader.slice(3, 7)).toEqual(['language', 'title', 'x-later', 'description']);
+    stored = [row({ later: '=X' })];
     expect((await adapter.exportRows())[0]!.slice(4, 6)).toEqual(['', "'=X"]);
     const record = { entity_type: 'category', key: 'drills', language: 'pl-PL' };
-    const report = await adapter.importRows!([{ ...record, 'x-robots': "'=X" }, { ...record, 'x-robots': 'NULL' }], { header: ['entity_type', 'key', 'language', 'x-robots'] });
-    expect(sent()[0]!.cells).toEqual({ robots: { op: 'set', value: '=X' } });
-    expect(report.fieldErrors).toEqual([{ index: 1, column: 'x-robots', code: 'not_emptyable' }]);
+    const report = await adapter.importRows!([{ ...record, 'x-later': "'=X" }, { ...record, 'x-later': 'NULL' }], { header: ['entity_type', 'key', 'language', 'x-later'] });
+    expect(sent()[0]!.cells).toEqual({ later: { op: 'set', value: '=X' } });
+    expect(report.fieldErrors).toEqual([{ index: 1, column: 'x-later', code: 'not_emptyable' }]);
+  });
+
+  it("sends NULL to the owner where the row's nullCell says it is a value", async () => {
+    const emptyable = seoMetaAdapter(ports, { columns: [{ ...extra, nullCell: 'empty_value' }] });
+    const report = await emptyable.importRows!([{ entity_type: 'category', key: 'drills', language: 'pl-PL', 'x-later': 'NULL' }], { header: ['entity_type', 'key', 'language', 'x-later'] });
+    expect(sent()[0]!.cells).toEqual({ later: { op: 'empty' } });
+    expect(report.fieldErrors).toEqual([]);
   });
 });
 

@@ -367,12 +367,15 @@ export const productReviewAdminRowSchema = productReviewPublicSchema
     /** The order that verified the purchase, for an operator who may open it. */
     verifiedOrderId: z.string().uuid().nullable(),
     verifiedCheckedAt: isoDateTimeSchema.nullable(),
+    /** The purchase behind the current text was confirmed once and is not any more. Never with a reason or an order. */
+    verificationLost: z.boolean(),
     redactedAt: isoDateTimeSchema.nullable(),
     redactionReason: productReviewRedactionReasonSchema.nullable(),
     externalSource: z.string().nullable(),
     externalId: z.string().nullable(),
     /** Null for an imported or an anonymised review. */
     customerAccountId: z.string().uuid().nullable(),
+    /** The account's name, for an administrator who also holds `customers:read`; null for anybody else. */
     customerName: z.string().nullable(),
     openReportCount: z.number().int().nonnegative(),
     moderatedByAdminUserId: z.string().uuid().nullable(),

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   CRAWLER_TEXT_MAX_BYTES,
   storefrontCrawlerFilesResponseSchema,
@@ -100,6 +100,7 @@ describe('GET /api/v1/storefront/seo/crawler-files', () => {
         llmsTxtAdditional: '## About\n\nWe sell bolts.\n',
         shop: { name: 'Endora Demo' },
         anonymousAccess: true,
+        sitemapUrl: null,
       },
     });
     // The schema drops what it does not know, so it cannot see an extra member.
@@ -112,6 +113,7 @@ describe('GET /api/v1/storefront/seo/crawler-files', () => {
       'llmsTxtAdditional',
       'robotsTxtCustom',
       'shop',
+      'sitemapUrl',
     ]);
     expect(Object.keys(raw.data.shop)).toEqual(['name']);
     // The stored spelling of the robots choice stays the module's own.
@@ -186,10 +188,41 @@ describe('GET /api/v1/storefront/seo/crawler-files', () => {
       }
     });
 
+    it('names the sitemap of an open, indexable channel with a configured address, and none otherwise (spec 217, T025)', async () => {
+      const sitemapUrl = async (): Promise<unknown> => {
+        const res = await h.app.inject({ method: 'GET', url: URL, headers: { 'x-sales-channel': 'default' } });
+        expect(res.statusCode, res.body).toBe(200);
+        return storefrontCrawlerFilesResponseSchema.parse(res.json()).data.sitemapUrl;
+      };
+      const robots = async (value: string | null): Promise<void> => {
+        const base = '/api/v1/admin/settings/seo.default_robots';
+        const res = await h.app.inject(
+          value === null
+            ? { method: 'DELETE', url: `${base}/values?salesChannelCodes=default`, cookies: { b2b_session: 'stub-admin-session' } }
+            : { method: 'PUT', url: `${base}/value`, cookies: { b2b_session: 'stub-admin-session' }, payload: { scope: 'subset', salesChannelCodes: ['default'], value } },
+        );
+        expect(res.statusCode, res.body).toBeLessThan(300);
+      };
+      try {
+        await setChannelAnonymousAccess(h, 'default', true);
+        vi.stubEnv('STOREFRONT_BASE_URL', '');
+        expect(await sitemapUrl(), 'nobody configured an address').toBeNull();
+        vi.stubEnv('STOREFRONT_BASE_URL', 'https://shop.example.com/');
+        expect(await sitemapUrl()).toBe('https://shop.example.com/sitemap.xml');
+        await robots('NOINDEX, FOLLOW');
+        expect(await sitemapUrl(), 'noindex').toBeNull();
+        await robots(null);
+        await setChannelAnonymousAccess(h, 'default', false);
+        expect(await sitemapUrl(), 'closed').toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it('leaves a closed channel’s other anonymous reads refused', async () => {
       // The control: the channel really is closed, and only this read is open.
       await setChannelAnonymousAccess(h, 'default', false);
-      const res = await h.app.inject({ method: 'GET', url: '/api/v1/catalog/sitemap.xml' });
+      const res = await h.app.inject({ method: 'GET', url: '/api/v1/storefront/seo/meta/category/00000000-0000-4000-8000-000000000000' });
       expect(res.statusCode).toBe(403);
       expect((res.json() as { error: { code: string } }).error.code).toBe(
         'SALES_CHANNEL_SIGN_IN_REQUIRED',
