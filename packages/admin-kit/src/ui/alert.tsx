@@ -9,7 +9,7 @@ const alertVariants = cva(
       variant: {
         default: 'bg-background text-foreground',
         destructive:
-          'border-destructive/50 bg-destructive/10 text-destructive [&>svg]:text-destructive',
+          'border-destructive/50 bg-[var(--danger-soft)] text-[var(--danger-soft-fg)] [&>svg]:text-[var(--danger-soft-fg)]',
         success:
           'border-[var(--success)]/40 bg-[var(--success-soft)] text-[var(--success-soft-fg)] [&>svg]:text-[var(--success-soft-fg)]',
         warning:

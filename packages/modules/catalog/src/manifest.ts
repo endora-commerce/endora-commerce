@@ -412,7 +412,7 @@ export const manifest = defineModuleManifest({
       name: 'seoProductMetaWritePort',
       kind: 'refuses-without',
       whenAbsent:
-        'a product save that changes SEO fields is refused while SEO is off; saves without SEO changes, and duplicates, are unaffected',
+        'while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected',
       reason:
         'Feature 174. The editor saves the product and its SEO fields as one Command: the SEO rows ' +
         'are written on that Command\'s EntityManager, so an SEO refusal rolls the catalog rows back ' +

@@ -18,6 +18,7 @@ import { randomUUID } from 'crypto';
  */
 @TransitivelyScoped('Order', 'orderId')
 @Entity({ tableName: 'order_items' })
+@Index({ name: 'order_items_product_id_order_id_index', properties: ['productId', 'orderId'] })
 export class OrderItem {
   [OptionalProps]?:
     | 'id'

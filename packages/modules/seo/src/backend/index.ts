@@ -52,6 +52,8 @@ import { SitemapFile } from './entities/sitemap-file.entity.js';
 import { SitemapSourceRegistry } from './services/sitemap-source-registry.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
+import type { SeoPageExistenceLookup } from './services/seo-file-columns.js';
+import { seoPageExistenceLookup } from './services/seo-page-existence.js';
 import { seoMetaChangedHandler, seoPageDirectivesChangedHandler } from './services/storefront-revalidation.js';
 import { DIRECTIVE_TARGET_CHANGE_EVENTS, directiveTargetChangedHandler } from './services/directive-target-changes.js';
 import { PageDirectiveResolver } from './services/page-directive-resolver.service.js';
@@ -419,9 +421,10 @@ export function registerModule(ctx: ModuleContext): void {
     'seoProductMetaWritePort',
     ctx
       .asFunction(
-        ({ seoMetaResolver }: SeoCradle): SeoProductMetaWritePort<EntityManager> =>
-          // Spec 220 — a canonical target is checked through its owner's read port, as the SEO screen's write does.
-          createSeoProductMetaWritePort({ targetExists: (target) => seoMetaResolver.canonicalTargetExists(target) }),
+        (): SeoProductMetaWritePort<EntityManager> =>
+          // Which pages exist, through their owners' read ports: asked by an import cell's check
+          // (spec 216, `contracts/ports.md` §11.2) and by a save that names a canonical page (spec 220).
+          createSeoProductMetaWritePort({ lookup: pageExistenceLookup(ctx) }),
       )
       .singleton(),
   );
@@ -567,6 +570,21 @@ export function registerModule(ctx: ModuleContext): void {
       'settingWriteValidatorRegistry',
     );
     validators.register(createCrawlerTextValidator());
+  });
+}
+
+/**
+ * Spec 216 (FR-062) — the SEO import files' page-existence lookup over the owners' read ports, each
+ * resolved per call. A switched-off owner is probed first and answers "none exists" rather than
+ * reaching its port's 503, and every read names at most 1 000 ids (`seo-page-existence.ts`). Live
+ * rows only: a deleted product or category is not a page an override may name.
+ */
+function pageExistenceLookup(ctx: ModuleContext): SeoPageExistenceLookup {
+  return seoPageExistenceLookup({
+    isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+    products: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+    categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+    pages: lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
   });
 }
 

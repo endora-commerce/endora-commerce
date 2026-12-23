@@ -87,7 +87,7 @@ export function RolePermissionsFields({
               const note = noteFor(p.code);
               return (
                 <li key={p.code}>
-                  <label htmlFor={id} className="flex min-h-11 cursor-pointer items-start gap-3 py-1">
+                  <label htmlFor={id} className="flex min-h-touch cursor-pointer items-start gap-3 py-1">
                     <input
                       id={id}
                       type="checkbox"

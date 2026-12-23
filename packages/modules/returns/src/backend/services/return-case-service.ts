@@ -1103,6 +1103,11 @@ export class ReturnCaseService {
         approvedRefundAmount: Number(it.approvedRefundAmount),
         returnableAtPurchase: it.orderItemId ? (returnableAtPurchase.get(it.orderItemId) ?? null) : null,
         serialNumber: it.serialNumber ?? null,
+        // Issue #2787 (PR 3) — what the settlement withheld on the line, and
+        // why: the operator's, never the buyer's view.
+        ...(!opts.customerView && it.deductionKind && it.deductionAmount != null
+          ? { deduction: { kind: it.deductionKind, amount: Number(it.deductionAmount), reason: it.deductionReason ?? null } }
+          : {}),
       })),
       comments: visibleComments.map((c) => ({
         id: c.id,
@@ -1133,6 +1138,11 @@ export class ReturnCaseService {
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
       // Issue #2787 — the refused-parcel mark, on the operator's view only.
       ...(opts.customerView ? {} : { deliveryRefused: rc.deliveryRefused === true }),
+      // Issue #2787 (PR 3) — the debit note the case's damages are documented
+      // by, as the case recorded it: readable while `invoices` is off.
+      ...(!opts.customerView && rc.debitNoteOutcome
+        ? { debitNote: { outcome: rc.debitNoteOutcome, id: rc.debitNoteId ?? null, number: rc.debitNoteNumber ?? null } }
+        : {}),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,
       authorizedBy,

@@ -9,6 +9,7 @@ import type {
   DocumentRenderPort,
   DocumentTypeRegistryPort,
   CorrectiveInvoicePort,
+  DebitNotePort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
   ErpSaleDocumentWritePort,
@@ -69,6 +70,8 @@ import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
 import { InvoiceNumberCounter } from './entities/invoice-number-counter.entity.js';
+import { DebitNote } from './entities/debit-note.entity.js';
+import { DebitNoteLine } from './entities/debit-note-line.entity.js';
 import { createInvoiceDocumentType, INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
 import type { InvoicesTranslate } from './invoices-prose.js';
 import { GRANT_DONE_SETTING, grantDocumentTemplatesAccess } from './document/document-templates-grant.js';
@@ -348,6 +351,16 @@ export function registerModule(ctx: ModuleContext): void {
       })
       .singleton(),
   );
+  /**
+   * Issue #2787 (PR 3) — the debit note a return's damages are documented by.
+   * Gated like every name here: with `invoices` off, resolving it answers
+   * `MODULE_DISABLED`, and `returns` (a `degrades-without` edge) records the
+   * note `unavailable` instead of asking.
+   */
+  ctx.di.providePort<DebitNotePort>(
+    'debitNotePort',
+    ctx.asFunction(({ invoices }: InvoicesCradle) => invoices.handle.debitNoteService).singleton(),
+  );
   ctx.di.providePort(
     'invoiceNumberGenerator',
     ctx.asFunction(({ invoices }: InvoicesCradle) => invoices.handle.numberGenerator).singleton(),
@@ -624,6 +637,8 @@ export function registerModule(ctx: ModuleContext): void {
 export const entities = [
   InvoiceLine,
   InvoiceNumberCounter,
+  DebitNote,
+  DebitNoteLine,
   InvoiceExternalAttachment,
   Invoice,
 ];

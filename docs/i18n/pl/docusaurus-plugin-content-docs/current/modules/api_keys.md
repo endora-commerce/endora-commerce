@@ -37,6 +37,7 @@ Przy tworzeniu zakresy są sprawdzane względem typowanego katalogu w
 | `catalog:write` | Zapis PIM według SKU — **tylko klucze niepowiązane** |
 | `orders:read` | Odczyt zamówień przez zewnętrzne API — **tylko klucze powiązane** |
 | `orders:write` | Przyjmowanie zamówień przez zewnętrzne API — **tylko klucze powiązane** |
+| `inventory:write` | Pełna synchronizacja stanów magazynowych wysyłana przez ERP (`/api/v1/external/inventory/stock-syncs`) — **tylko klucze niepowiązane** |
 | `platform.api_description.read` | Opis API — `GET /api/v1/_openapi.json` i `GET /api/v1/_docs` |
 
 Egzekwowanie nadal sprawdza tylko obecność zakresu na liście, więc dawne, dowolnie zapisane zakresy
@@ -44,7 +45,7 @@ w istniejących kluczach nadal są odczytywane i egzekwowane — walidacji podle
 
 Klucz działa z zakresami, które otrzymał, dlatego administrator może utworzyć klucz tylko z zakresami,
 które ma jego własna rola; posiadacz symbolu wieloznacznego `*` może nadać dowolny zakres.
-`integrations:manage` otwiera ekran kluczy, ale sam nie daje `catalog:write` ani `orders:*`. Zakres,
+`integrations:manage` otwiera ekran kluczy, ale sam nie daje `catalog:write`, `inventory:write` ani `orders:*`. Zakres,
 którego tworzący nie ma, jest odrzucany z `403 API_KEY_SCOPE_NOT_HELD`, a brakujące zakresy są
 wymienione w `details.scopes`.
 
@@ -57,7 +58,7 @@ po stronie serwera i pokazywane od razu w formularzu w panelu:
 | Reguła | Szczegóły |
 | --- | --- |
 | B1 | Dowolny zakres `orders:*` ⇒ powiązanie jest wymagane |
-| B2 | Klucz powiązany ⇒ `catalog:write` jest zabronione (zapisy PIM pozostają wyłącznie dla kluczy niepowiązanych) |
+| B2 | Klucz powiązany ⇒ `catalog:write` i `inventory:write` są zabronione (zapisy PIM i synchronizacja stanów magazynowych pozostają wyłącznie dla kluczy niepowiązanych) |
 | B3 | Techniczne konto klienta musi być aktywne i należeć do powiązanej organizacji |
 | B4 | Organizacja i kanał sprzedaży muszą istnieć (kanał nie musi być aktywny przy tworzeniu — klucz po prostu odmawia działania, dopóki kanał jest nieaktywny) |
 | B5 | `expiresAt`, jeśli podane, musi wskazywać chwilę w przyszłości |

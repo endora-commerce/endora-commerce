@@ -51,7 +51,7 @@ export function UpsellStrip({ upsells, locale, strings }: UpsellStripProps): Rea
               <span
                 className={
                   u.unitPrice
-                    ? 'font-mono text-[13px] font-medium text-accent'
+                    ? 'font-mono text-[13px] font-medium text-accent-text'
                     : 'font-mono text-[13px] font-normal italic text-muted'
                 }
               >

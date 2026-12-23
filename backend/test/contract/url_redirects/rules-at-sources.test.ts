@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
+import { storefrontPagePath, type UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { withModuleOff } from '../../helpers/off-state.js';
 import {
@@ -14,7 +14,9 @@ import {
  * `urlRedirectRuleReadPort.rulesAtSources`, the read spec 214's redirect-shadow check makes before
  * a category URL key is saved: per item, the enabled exact rules at that source on the channel or
  * on all channels, in that language or language-neutral, without those targeting `exceptTarget`.
- * Resolved from the container as a consumer resolves it; gated like the rest of the port.
+ * A language-neutral rule sits at the item's page path in the browser — under the language's
+ * prefix where the channel has one — and a language rule at the logical path, as the storefront
+ * matches them. Resolved from the container as a consumer resolves it; gated like the rest of the port.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -27,6 +29,8 @@ describe('urlRedirectRuleReadPort.rulesAtSources (#2682)', () => {
   let lang: string;
   const tag = randomUUID().slice(0, 8);
   const path = (name: string): string => `/c/shadow-${tag}-${name}`;
+  /** The page path of `path(name)` in the default channel's own language, as a browser asks for it. */
+  let browser: (name: string) => string;
   const port = (): UrlRedirectRuleReadPort => h.container.resolve<UrlRedirectRuleReadPort>('urlRedirectRuleReadPort');
 
   async function createRule(body: Record<string, unknown>): Promise<string> {
@@ -50,13 +54,14 @@ describe('urlRedirectRuleReadPort.rulesAtSources (#2682)', () => {
     const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
     channelId = channel.id;
     lang = channel.defaultLanguage;
-    always = await createRule({ source: path('always') });
-    ifNotFound = await createRule({ source: path('lazy'), applies: 'if_not_found' });
-    allChannels = await createRule({ source: path('always'), salesChannelId: null, target: { kind: 'path', path: '/elsewhere' } });
+    browser = (name) => storefrontPagePath({ path: path(name), languageCode: lang, channel });
+    always = await createRule({ source: browser('always') });
+    ifNotFound = await createRule({ source: browser('lazy'), applies: 'if_not_found' });
+    allChannels = await createRule({ source: browser('always'), salesChannelId: null, target: { kind: 'path', path: '/elsewhere' } });
     language = await createRule({ source: path('language'), languageCode: lang });
     // Not answered: a prefix rule, a disabled rule, a rule bound to a query.
-    await createRule({ source: path('always'), matchType: 'prefix', target: { kind: 'path', path: '/prefix' } });
-    const disabled = await createRule({ source: path('disabled') });
+    await createRule({ source: browser('always'), matchType: 'prefix', target: { kind: 'path', path: '/prefix' } });
+    const disabled = await createRule({ source: browser('disabled') });
     // Switched off in storage: only `enabled` matters to this read, not how it was set.
     await h.em().getConnection().execute('update url_redirect_rules set enabled = false where id = ?', [disabled]);
   }, 60_000);
@@ -117,6 +122,60 @@ describe('urlRedirectRuleReadPort.rulesAtSources (#2682)', () => {
       entityId: productId,
     });
     expect(kept).toEqual([{ ruleId: allChannels, applies: 'always' }]);
+  });
+
+  describe('on a channel serving Polish unprefixed and English under /en', () => {
+    let seeded: string;
+
+    beforeAll(async () => {
+      const em = h.em();
+      const channel = em.create(SalesChannel, {
+        code: `ras-${tag}`,
+        name: { 'pl-PL': `Rules at sources ${tag}` },
+        languages: ['pl-PL', 'en-US'],
+        defaultLanguage: 'pl-PL',
+        currencies: ['PLN'],
+        defaultCurrency: 'PLN',
+        active: true,
+        systemDefault: false,
+        status: 'active',
+        prefixDefaultLanguage: false,
+      });
+      await em.persist(channel).flush();
+      seeded = channel.id;
+      await h.salesChannels.cache.invalidateAll();
+    });
+
+    afterAll(async () => {
+      const sql = h.em().getConnection();
+      await sql.execute('delete from url_redirect_rules where sales_channel_id = ?', [seeded]);
+      await sql.execute('delete from sales_channels where id = ?', [seeded]);
+      await h.salesChannels.cache.invalidateAll();
+    });
+
+    it('answers a rule with no language at the browser path, and a language rule at the logical path', async () => {
+      const on = { salesChannelId: seeded };
+      const english = await createRule({ ...on, source: `/en${path('cordless')}` });
+      const bare = await createRule({ ...on, source: path('bare') });
+      const akku = await createRule({ ...on, source: path('akku'), languageCode: 'en-US' });
+      await createRule({ ...on, source: `/en${path('akku')}`, languageCode: 'en-US' });
+
+      const [enCordless, plCordless, enBare, plBare, enAkku, deBare] = await port().rulesAtSources(seeded, [
+        { languageCode: 'en-US', logicalPath: path('cordless') },
+        { languageCode: 'pl-PL', logicalPath: path('cordless') },
+        { languageCode: 'en-US', logicalPath: path('bare') },
+        { languageCode: 'pl-PL', logicalPath: path('bare') },
+        { languageCode: 'en-US', logicalPath: path('akku') },
+        // A language the channel does not serve: language rules only, and no error.
+        { languageCode: 'de-DE', logicalPath: path('bare') },
+      ]);
+      expect(enCordless).toEqual([{ ruleId: english, applies: 'always' }]);
+      expect(plCordless).toEqual([]);
+      expect(enBare).toEqual([]);
+      expect(plBare).toEqual([{ ruleId: bare, applies: 'always' }]);
+      expect(enAkku).toEqual([{ ruleId: akku, applies: 'always' }]);
+      expect(deBare).toEqual([]);
+    });
   });
 
   it('is gated: with url_redirects off it refuses with MODULE_DISABLED', async () => {

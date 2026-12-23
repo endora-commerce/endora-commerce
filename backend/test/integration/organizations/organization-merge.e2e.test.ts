@@ -224,6 +224,7 @@ describe('Organization merge — end to end (T072)', () => {
     const apiKeyId = id();
     const quoteRequestId = id();
     const quoteEventId = id();
+    const reviewId = id();
     const returnCases = [id(), id()];
 
     await seedRows(h, [
@@ -323,6 +324,16 @@ describe('Organization merge — end to end (T072)', () => {
       [
         `insert into "comparisons" ("id","share_token","customer_account_id","sales_channel_id","organization_id") values (?, ?, ?, ?, ?)`,
         [id(), id().replace(/-/g, ''), loserAdmin, channelId, loserId],
+      ],
+      // product_reviews: a member's review, and an abuse report the loser's administrator sent about it
+      [
+        `insert into "product_reviews" ("id","product_id","customer_account_id","organization_id","sales_channel_id","language","rating","display_name","status","source")
+         values (?, ?, ?, ?, ?, 'en', 4, 'E2E', 'approved', 'storefront')`,
+        [reviewId, id(), loserMember, loserId, channelId],
+      ],
+      [
+        `insert into "product_review_reports" ("id","product_review_id","customer_account_id","organization_id","reason") values (?, ?, ?, ?, 'spam')`,
+        [id(), reviewId, loserAdmin, loserId],
       ],
       // credit_limits: both hold a limit (survivor wins); exposure on the loser's moves
       [`insert into "credit_limits" ("id","organization_id","granted_amount","currency","created_at","updated_at") values (?, ?, 1000, 'PLN', now(), now())`, [survivorLimit, survivorId]],

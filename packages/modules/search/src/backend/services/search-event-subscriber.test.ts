@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { SEARCH_ATTRIBUTE_SETTINGS_WAIT_MS, SearchEventSubscriber } from './search-event-subscriber.js';
+import { SEARCH_ATTRIBUTE_SETTINGS_WAIT_MS, SearchEventSubscriber, isSeoOnlyProductChange } from './search-event-subscriber.js';
 import { SearchIndexBusy } from './search-index-sync.js';
 import { SearchIndexTaskFailed, type SearchIndexer } from './search-indexer.js';
 
@@ -323,4 +323,33 @@ describe('SearchEventSubscriber.onCategoryDeletedEvent', () => {
     expect(String((err as Error).message)).toMatch(/malformed payload/);
     expect(String((err as Error).message)).toMatch(/categoryId/);
   });
+});
+
+/**
+ * Spec 216 (FR-047; OQ-7 ruled B on 2026-12-23) — `search` indexes no SEO field, so a
+ * `product.updated.v1` whose changed fields are only SEO ones queues no re-index: `seo`, which every
+ * product SEO write names, and `seo:<field>`, which names each SEO field it changed. A 30 000-row
+ * products import of titles then marks nothing. Any other field, no `changedFields` at all, or an
+ * empty list re-indexes as before.
+ */
+describe('SearchEventSubscriber.onProductUpdated — SEO-only changes are skipped (spec 216)', () => {
+  it.each([[['seo']], [['seo', 'seo:title']], [['seo', 'seo:title', 'seo:ogImageUrl']], [['seo:robots']]])(
+    'changedFields %j queues no re-index',
+    async (changedFields) => {
+      const h = harness();
+      await h.subscriber.onProductUpdated({ productId: 'product-1', changedFields });
+      expect(h.mark).not.toHaveBeenCalled();
+      expect(isSeoOnlyProductChange(changedFields)).toBe(true);
+    },
+  );
+
+  it.each([[['seo', 'name']], [['seo', 'seo:title', 'urlKeys']], [['name']], [[]], [undefined], [['seoTitle']], [['seo_title']]])(
+    'changedFields %j re-indexes as today',
+    async (changedFields) => {
+      const h = harness();
+      await h.subscriber.onProductUpdated({ productId: 'product-1', ...(changedFields !== undefined ? { changedFields } : {}) });
+      expect(h.mark.mock.calls).toEqual([[['product-1']]]);
+      expect(isSeoOnlyProductChange(changedFields)).toBe(false);
+    },
+  );
 });

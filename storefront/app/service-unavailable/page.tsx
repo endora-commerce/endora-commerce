@@ -140,10 +140,6 @@ export default async function ServiceUnavailablePage(): Promise<ReactNode> {
             </svg>
             {t('serviceUnavailable.retry')}
           </a>
-          {/* `text-muted`, not `text-subtle`: measured, `--ink-400` on `--bg` is
-              2.56:1 in the light token set and fails WCAG 2.2 AA at this size,
-              while `--ink-500` is 4.83:1. Both are comfortable in the dark set,
-              which is exactly why the light one is the case to check. */}
           <span className="text-[13px] text-muted">{t('serviceUnavailable.retryHint')}</span>
         </p>
 

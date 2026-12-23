@@ -14,8 +14,8 @@ import { revalidateInCalls, type SeoStorefrontRevalidator } from './storefront-r
  * The events are the owners' own, the ones spec 213's address sources already react to; a payload
  * this handler cannot read asks for every page naming that type rather than for none.
  *
- * A `product.updated.v1` whose `changedFields` names `seo` is the product's **own** directive change:
- * `catalog` writes it and cannot say which SEO field moved. It is announced as
+ * A `product.updated.v1` whose `changedFields` names `seo:robots` or `seo:canonical` is the product's
+ * **own** directive change, which `catalog` writes. It is announced as
  * `SEO_PAGE_DIRECTIVES_CHANGED_EVENT` for the product and the pages naming it
  * (`contracts/directives-api.md` §5), whose subscriber drops the cache.
  */
@@ -54,10 +54,10 @@ function changedIds(entityType: SeoEntityType, payload: unknown): readonly strin
   return typeof id === 'string' ? [id] : '*';
 }
 
-/** Whether a product event reports a change of the product's own SEO fields. */
-function changesOwnSeo(entityType: SeoEntityType, payload: unknown): boolean {
+/** Whether a product event reports a change of the product's own robots directive or canonical. */
+function changesOwnDirectives(entityType: SeoEntityType, payload: unknown): boolean {
   const fields = (payload as { changedFields?: unknown } | null)?.changedFields;
-  return entityType === 'product' && Array.isArray(fields) && fields.includes('seo');
+  return entityType === 'product' && Array.isArray(fields) && (fields.includes('seo:robots') || fields.includes('seo:canonical'));
 }
 
 export function directiveTargetChangedHandler(event: string, deps: DirectiveTargetChangeDeps): (payload: unknown) => Promise<void> {
@@ -67,7 +67,7 @@ export function directiveTargetChangedHandler(event: string, deps: DirectiveTarg
     const ids = changedIds(entityType, payload);
     if (ids !== '*' && ids.length === 0) return;
     const namers = await deps.namers(entityType, ids);
-    if (ids !== '*' && changesOwnSeo(entityType, payload)) {
+    if (ids !== '*' && changesOwnDirectives(entityType, payload)) {
       const changed = ids.map((entityId) => ({ entityType, entityId }));
       for (const event of directiveAnnouncements([...changed, ...namers])) deps.announce(event);
       return;

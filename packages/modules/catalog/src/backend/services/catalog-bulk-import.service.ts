@@ -26,6 +26,9 @@ import {
   type ProductImportRow,
   type ScopedExportValue,
   type ScopedValuesExport,
+  type ScopedWriteOp,
+  type SeoCellCheckAnswer,
+  type SeoProductCellCheck,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -57,7 +60,14 @@ import {
 import type { KeyRowLike } from './url-key.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
 import { withDeferredCategoryRevalidation, type CategoryRevalidator } from './category-revalidation-batch.js';
-import { firstDuplicateCell, planScopedImport, runScopedImport, type ScopedImportDeps } from './scoped-values-import.js';
+import {
+  firstDuplicateCell,
+  planScopedImport,
+  runScopedImport,
+  seoColumnField,
+  type ScopedImportDeps,
+  type SeoImportAnswers,
+} from './scoped-values-import.js';
 
 /**
  * Bulk import of catalogue rows (feature 075, D-74).
@@ -651,8 +661,16 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
    * `dryRun` plans every row the same way and writes nothing; it asks the field-rule check the
    * Command would run (D-300.95, `CommandBus.checkFieldRules`), so a row a rule refuses gets the
    * same row error, `code` and `details` included, as on the real run.
+   *
+   * Spec 216 (FR-005, FR-061, FR-062; `contracts/products-csv-seo.md` §2a) — `seo:<field>` cells are
+   * written only with `writeSeo`, through `seo`'s write port inside the row's Command; with `seo`
+   * absent they are refused `not_supported` and the rest applies. Before any row is planned, every SEO
+   * cell of the call is checked **once** (`seoProductMetaWritePort.checkCells`), the same in the dry
+   * run and the run: a refused cell is a field error with the check's code as text, the row's other
+   * cells applying. `writeSeo` is not on `CatalogBulkImportPort` yet (PR-1 step B adds it), so no
+   * caller of the port passes it: until then the products file writes no SEO value.
    */
-  async importProducts(rows: readonly ProductImportRow[], options: { dryRun?: boolean } = {}): Promise<BulkImportReport> {
+  async importProducts(rows: readonly ProductImportRow[], options: { dryRun?: boolean; writeSeo?: boolean } = {}): Promise<BulkImportReport> {
     if (rows.length === 0) return { imported: 0, errors: [] };
     const scoped = this.#requireScoped();
     const em = scoped.emFactory();
@@ -663,6 +681,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       { fields: ['id', 'sku'] },
     );
     const idBySku = new Map(products.map((product) => [product.sku, product.id]));
+    const seoAnswers = await this.#checkSeoCells(rows, idBySku, options.writeSeo === true, scoped.importDeps);
 
     const errors: BulkImportRowError[] = [];
     const fieldErrors: NonNullable<BulkImportReport['fieldErrors']> = [];
@@ -682,15 +701,19 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         continue;
       }
       const extras = row.visibility !== undefined ? { visibility: row.visibility } : undefined;
+      const seo = seoAnswers === undefined ? undefined : { answers: seoAnswers.get(index) ?? new Map() };
       try {
         const result = options.dryRun
-          ? await planScopedImport(this.commandBus, scoped.emFactory(), scoped.importDeps, productId, cells, extras)
+          ? await planScopedImport(this.commandBus, scoped.emFactory(), scoped.importDeps, productId, cells, extras, seo)
           : await runScopedImport(this.commandBus, scoped.importDeps, productId, cells, {
               source: 'import_export',
               path: 'import',
               ...(extras ? { extras } : {}),
+              ...(seo ? { seo } : {}),
             });
-        for (const refusal of result.refused) {
+        // The catalog's refusals and the SEO check's, in the row's cell order.
+        const refusals: Array<{ index: number; code: string }> = [...result.refused, ...(result.seoRefused ?? [])].sort((a, b) => a.index - b.index);
+        for (const refusal of refusals) {
           fieldErrors.push({ index, column: columnOf(cells[refusal.index]!), code: refusal.code });
         }
         const urlKeyCells = cells.filter((cell) => cell.field === 'urlKey' && !result.refused.some((r) => cells[r.index] === cell));
@@ -703,7 +726,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // A row counts as imported unless every one of its cells was refused (a field error each):
         // a cell that writes what the scope already holds is not a refusal, so an unchanged
         // re-import still counts its rows (`contracts/import-profiles-and-csv.md` §2.3).
-        if (cells.length - result.refused.length - takenUrlKeys > 0 || extras !== undefined) imported += 1;
+        if (cells.length - refusals.length - takenUrlKeys > 0 || extras !== undefined) imported += 1;
       } catch (error) {
         // Spec 202 T070 — a closed `productRuleGovernancePort` gate (resolved while present) is
         // the run's failure, never one row's error.
@@ -809,6 +832,44 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       );
     });
     return { columns, values };
+  }
+
+  /**
+   * Spec 216 (FR-061, FR-062; `contracts/ports.md` §11.3) — the check step of a products call: every
+   * SEO cell of every row whose product exists and whose family the column table holds, in **one**
+   * `checkCells` call, before any row is planned. Answers by row index, then by the cell's index in
+   * the row. `undefined` without `writeSeo` or with `seo` not effectively present: the planner then
+   * refuses every SEO cell `not_supported`. A call with no such cell asks nothing.
+   */
+  async #checkSeoCells(
+    rows: readonly ProductImportRow[],
+    idBySku: ReadonlyMap<string, string>,
+    writeSeo: boolean,
+    deps: ScopedImportDeps,
+  ): Promise<Map<number, SeoImportAnswers> | undefined> {
+    if (!writeSeo || !deps.seo?.isPresent()) return undefined;
+    const checks: SeoProductCellCheck[] = [];
+    const positions: Array<{ row: number; cell: number }> = [];
+    for (const [row, { sku, cells }] of rows.entries()) {
+      const productId = idBySku.get(sku);
+      if (productId === undefined) continue;
+      for (const [index, cell] of (cells ?? []).entries()) {
+        const field = seoColumnField(cell.field);
+        if (field === null) continue;
+        checks.push({ productId, scope: cell.scope, field, op: cell.op as ScopedWriteOp<string> });
+        positions.push({ row, cell: index });
+      }
+    }
+    const answers = new Map<number, Map<number, SeoCellCheckAnswer>>();
+    if (checks.length === 0) return answers;
+    const outcomes = await deps.seo.port().checkCells({ cells: checks });
+    positions.forEach(({ row, cell }, position) => {
+      let byCell = answers.get(row);
+      if (!byCell) answers.set(row, (byCell = new Map()));
+      const outcome = outcomes[position];
+      if (outcome !== undefined) byCell.set(cell, outcome);
+    });
+    return answers;
   }
 
   #requireScoped(): { emFactory: () => EntityManager; importDeps: ScopedImportDeps } {
