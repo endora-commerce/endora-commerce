@@ -33,16 +33,16 @@ export interface CommunicationConsentPurpose {
   /** `<contributorModuleId>.<snake_case>`; the registry refuses a code not prefixed by the contributor. */
   code: string;
   contributorModuleId: string;
-  /** The consent text the customer is shown, in `language`, resolved by the contributor with the
+  /** The consent text the customer is shown, by language and sales channel, resolved by the contributor with the
    *  deployment's translation overrides (spec 206). The register hashes exactly this string. */
-  resolveText(language: string): Promise<string>;
+  resolveText(shown: { language: string; salesChannelId: string }): Promise<string>;
   /** Short label for the account list, from the contributor's bundle. */
   labelMessage: { scope: string; key: string };
 }
 ```
 
 `product_reviews` registers `{ code: 'product_reviews.review_requests', contributorModuleId:
-'product_reviews', resolveText: (lang) => <its requestConsent.text, override-resolved>, labelMessage:
+'product_reviews', resolveText: ({ language }) => <its requestConsent.text, override-resolved>, labelMessage:
 { scope: 'product_reviews', key: 'consentPurpose.reviewRequests.label' } }`.
 
 **Contributor presence (re-review F1).** The register asks `effectiveState.isPresent(contributorModuleId)`
@@ -88,7 +88,7 @@ export interface CommunicationConsentState {
 export interface CommunicationConsentPort {
   /** The caller's state for one purpose. Refuses an unregistered purpose or an absent contributor
    *  (`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`) without calling its `resolveText`. */
-  state(customerAccountId: string, purposeCode: string, language: string): Promise<CommunicationConsentState>;
+  state(customerAccountId: string, purposeCode: string, shown: { language: string; salesChannelId: string }): Promise<CommunicationConsentState>;
   /**
    * Records a grant (Command `communication_consent.grant`). Re-resolves the text; a `textHash` that
    * does not match → `COMMUNICATION_CONSENT_TEXT_CHANGED` (409), nothing stored. A grant while one

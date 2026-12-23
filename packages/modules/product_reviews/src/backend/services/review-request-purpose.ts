@@ -17,7 +17,7 @@ export function createReviewRequestPurpose(
   return {
     code: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE,
     contributorModuleId: MODULE_ID,
-    resolveText: (language) => translate(MODULE_ID, 'requestConsent.text', translationLanguageOf(language) ?? 'en'),
+    resolveText: ({ language }) => translate(MODULE_ID, 'requestConsent.text', translationLanguageOf(language) ?? 'en'),
     labelMessage: { scope: MODULE_ID, key: 'consentPurpose.reviewRequests.label' },
   };
 }

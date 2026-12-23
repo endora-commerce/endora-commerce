@@ -154,7 +154,7 @@ describe('product_reviews off-state (Constitution XVII)', () => {
     const salesChannelId = await channelIdOf(h, PR_CHANNEL_A);
     const grant = () =>
       inSystem(async () => {
-        const { textHash } = await consents.state(TEST_CUSTOMER_ID, PURPOSE, 'pl-PL');
+        const { textHash } = await consents.state(TEST_CUSTOMER_ID, PURPOSE, { language: 'pl-PL', salesChannelId });
         await consents.grant({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PURPOSE, source: 'account', language: 'pl-PL', salesChannelId, textHash });
         return (await consents.withdrawalToken(TEST_CUSTOMER_ID, PURPOSE))!.token;
       });

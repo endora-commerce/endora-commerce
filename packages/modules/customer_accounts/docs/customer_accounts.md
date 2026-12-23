@@ -446,17 +446,18 @@ ctx.onBoot(() => {
   purposes.register({
     code: 'my_module.follow_up',
     contributorModuleId: 'my_module',
-    resolveText: (language) => i18n.translate('my_module', 'followUp.consentText', language),
+    resolveText: ({ language }) => i18n.translate('my_module', 'followUp.consentText', language),
     labelMessage: { scope: 'my_module', key: 'followUp.consentLabel' },
   });
 });
 ```
 
 The code is the module's id, a dot and a name in `snake_case`. The text may have up to 2 000 characters.
+`resolveText` also gets `salesChannelId`, so the text can name the shop.
 Then use `communicationConsentPort` (`CommunicationConsentPort` in `@endora-commerce/contracts`):
 
-- `state(accountId, code, language)` answers the current text, its hash and whether a consent is active.
-  Show that text and send the hash back with the customer's decision;
+- `state(accountId, code, { language, salesChannelId })` answers the current text, its hash and whether a consent is active.
+  Show that text and send the hash back with the customer's decision, for the same language and channel;
 - `grant(…)` records the consent. A hash of another text is refused with `409
   COMMUNICATION_CONSENT_TEXT_CHANGED`, so what is stored is always what was shown. A session an administrator opened
   on the customer's behalf is refused with `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; whom else your

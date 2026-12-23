@@ -435,17 +435,18 @@ ctx.onBoot(() => {
   purposes.register({
     code: 'my_module.follow_up',
     contributorModuleId: 'my_module',
-    resolveText: (language) => i18n.translate('my_module', 'followUp.consentText', language),
+    resolveText: ({ language }) => i18n.translate('my_module', 'followUp.consentText', language),
     labelMessage: { scope: 'my_module', key: 'followUp.consentLabel' },
   });
 });
 ```
 
-Kod to identyfikator modułu, kropka i nazwa w `snake_case`. Treść może mieć do 2 000 znaków. Następnie użyj
+Kod to identyfikator modułu, kropka i nazwa w `snake_case`. Treść może mieć do 2 000 znaków.
+`resolveText` dostaje też `salesChannelId`, więc treść może wymienić nazwę sklepu. Następnie użyj
 `communicationConsentPort` (`CommunicationConsentPort` w `@endora-commerce/contracts`):
 
-- `state(accountId, code, language)` zwraca aktualną treść, jej skrót i informację, czy zgoda jest aktywna. Pokaż tę
-  treść i odeślij skrót razem z decyzją klienta;
+- `state(accountId, code, { language, salesChannelId })` zwraca aktualną treść, jej skrót i informację, czy zgoda jest aktywna. Pokaż tę
+  treść i odeślij skrót razem z decyzją klienta, dla tego samego języka i kanału;
 - `grant(…)` zapisuje zgodę. Skrót innej treści jest odrzucany kodem `409 COMMUNICATION_CONSENT_TEXT_CHANGED`, więc
   zapisana treść to zawsze ta, którą pokazano. Sesja otwarta przez administratora w imieniu klienta jest odrzucana kodem
   `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; o tym, kto poza tym może udzielić zgody, decyduje trasa twojego modułu. `state` i `grant` odpowiadają `422 COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` dla celu, którego

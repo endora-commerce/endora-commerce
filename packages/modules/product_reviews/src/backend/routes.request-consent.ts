@@ -62,7 +62,7 @@ export async function registerRequestConsentRoutes(app: FastifyInstance, deps: R
   app.get(PATH, signedIn, async (request, reply) => {
     const { customer, salesChannelId, language } = callerOf(request);
     const offered = await deps.requestsOffered(salesChannelId);
-    return answer(reply, offered, await deps.consents().state(customer.customerAccountId, PURPOSE, language));
+    return answer(reply, offered, await deps.consents().state(customer.customerAccountId, PURPOSE, { language, salesChannelId }));
   });
 
   app.post(PATH, signedIn, async (request, reply) => {
@@ -102,6 +102,6 @@ export async function registerRequestConsentRoutes(app: FastifyInstance, deps: R
     const { customer, salesChannelId, language } = callerOf(request);
     await deps.consents().withdraw(customer.customerAccountId, PURPOSE, 'account');
     const offered = await deps.requestsOffered(salesChannelId);
-    return answer(reply, offered, await deps.consents().state(customer.customerAccountId, PURPOSE, language));
+    return answer(reply, offered, await deps.consents().state(customer.customerAccountId, PURPOSE, { language, salesChannelId }));
   });
 }

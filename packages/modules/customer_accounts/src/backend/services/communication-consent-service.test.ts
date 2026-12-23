@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommunicationConsentTextScope } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
@@ -20,6 +21,7 @@ const OTHER_ACCOUNT = '00000000-0000-4000-8000-0000000c0a02';
 const CHANNEL = '00000000-0000-4000-8000-0000000c0a03';
 const ORDER = '00000000-0000-4000-8000-0000000c0a04';
 const CODE = 'product_reviews.review_requests';
+const SHOWN = { language: 'en-US', salesChannelId: CHANNEL };
 const TEXT = 'SENTINEL-TEXT ask me for a review';
 const hashOf = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -86,7 +88,7 @@ function harness() {
   const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: () => undefined };
   let present = true;
   let text = TEXT;
-  const resolveText = vi.fn(async (_language: string) => text);
+  const resolveText = vi.fn(async (_shown: CommunicationConsentTextScope) => text);
   const translate = vi.fn(async () => 'Review requests');
   const registry = new CommunicationConsentPurposeRegistry(() => present);
   registry.register({
@@ -143,11 +145,20 @@ describe('the communication-consent register', () => {
     h = harness();
   });
 
+  it('asks for the text of the channel it is shown on, the same when it is read and when it is granted', async () => {
+    h.resolveText.mockImplementation(async ({ language, salesChannelId }) => `${language} on ${salesChannelId}`);
+    const shown = { language: 'pl-PL', salesChannelId: CHANNEL };
+    const { text, textHash } = await h.inScope(() => h.service.state(ACCOUNT, CODE, shown));
+    expect(text).toBe(`pl-PL on ${CHANNEL}`);
+    await expect(h.grant({ ...shown, textHash })).resolves.toMatchObject({ active: true });
+    await expect(h.grant({ ...shown, salesChannelId: ORDER, textHash })).rejects.toMatchObject({ code: 'COMMUNICATION_CONSENT_TEXT_CHANGED' });
+  });
+
   describe('grant', () => {
     it('stores the text as the contributor resolved it, its hash and where the consent came from', async () => {
       h.setText('A wording this deployment wrote');
       const state = await h.grant({ textHash: hashOf('A wording this deployment wrote') });
-      expect(h.resolveText).toHaveBeenCalledWith('pl-PL');
+      expect(h.resolveText).toHaveBeenCalledWith({ language: 'pl-PL', salesChannelId: CHANNEL });
       expect(h.rows).toHaveLength(1);
       expect(h.rows[0]).toMatchObject({
         customerAccountId: ACCOUNT,
@@ -222,7 +233,7 @@ describe('the communication-consent register', () => {
     ])('%s: state and grant refuse, and nothing of the contributor is read', async (_name, purposeCode) => {
       h.setPresent(false);
       const refusal = { statusCode: 422, code: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE' };
-      await expect(h.inScope(() => h.service.state(ACCOUNT, purposeCode, 'en-US'))).rejects.toMatchObject(refusal);
+      await expect(h.inScope(() => h.service.state(ACCOUNT, purposeCode, SHOWN))).rejects.toMatchObject(refusal);
       await expect(h.grant({ purposeCode })).rejects.toMatchObject(refusal);
       expect(h.resolveText).not.toHaveBeenCalled();
       expect(h.rows).toEqual([]);
@@ -247,10 +258,10 @@ describe('the communication-consent register', () => {
   });
 
   it('state answers the current text and hash, and the active grant if there is one', async () => {
-    const before = await h.inScope(() => h.service.state(ACCOUNT, CODE, 'en-US'));
+    const before = await h.inScope(() => h.service.state(ACCOUNT, CODE, SHOWN));
     expect(before).toEqual({ purposeCode: CODE, active: false, grantedAt: null, source: null, text: TEXT, textHash: hashOf(TEXT) });
     await h.grant();
-    const after = await h.inScope(() => h.service.state(ACCOUNT, CODE, 'en-US'));
+    const after = await h.inScope(() => h.service.state(ACCOUNT, CODE, SHOWN));
     expect(after).toMatchObject({ active: true, source: 'checkout', grantedAt: h.rows[0]?.grantedAt });
   });
 

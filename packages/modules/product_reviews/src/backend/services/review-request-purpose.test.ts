@@ -29,7 +29,7 @@ describe('the review-request consent purpose', () => {
     ['x-private', 'en'],
   ])('its text for %s is the bundle’s, with the deployment’s wording, in %s', async (tag, language) => {
     const translate = vi.fn(async () => 'the wording');
-    expect(await createReviewRequestPurpose(translate).resolveText(tag)).toBe('the wording');
+    expect(await createReviewRequestPurpose(translate).resolveText({ language: tag, salesChannelId: 'channel-1' })).toBe('the wording');
     expect(translate).toHaveBeenCalledWith('product_reviews', 'requestConsent.text', language);
   });
 });
