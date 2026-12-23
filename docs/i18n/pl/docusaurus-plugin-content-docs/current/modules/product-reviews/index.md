@@ -439,6 +439,8 @@ Sprawdzenie odbywa się co 15 minut i tuż przed wysłaniem ocenia wszystko jesz
 - zamówienie zostało anulowane;
 - każdy produkt z zamówienia klient już ocenił, zwrócił albo nie widzi go już w kanale;
 - konto klienta jest zablokowane lub usunięte;
+- zamówienie nie jest opłacone albo zwrócono za nie całą kwotę bez reklamacji; gdy moduł Zwroty jest wyłączony, każde
+  zamówienie, za które zwrócono całą kwotę;
 - prośba jest spóźniona o ponad 14 dni, na przykład dlatego, że moduł był wyłączony.
 
 Zamówienie dostaje jeden e-mail. Tylko gdy proces serwera zatrzyma się dokładnie między wysłaniem go

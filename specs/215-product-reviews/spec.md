@@ -815,7 +815,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-061**: A due request MUST be sent once, through an operator-editable e-mail template in
   English and Polish, in the customer's preferred language on the order's channel, only if the
   customer's consent is still active; it lists only products available on that channel and not yet
-  reviewed by the customer, of which at least one unit was not returned; with none, nothing is sent.
+  reviewed by the customer, whose purchase would count as verified (FR-012 (d)–(f)); with none, nothing
+  is sent.
   While the operator has the e-mail switched off, no mail server is configured or the channel has no
   storefront address, a due request waits, holds back no other channel's, and is not recorded as sent.
   A process that dies between the mail server's acceptance and the commit sends that e-mail again.

@@ -434,6 +434,8 @@ every 15 minutes and looks at everything again just before sending. Nothing is s
 - the customer has reviewed every product of the order, sent it back, or cannot see it on the channel any
   more;
 - the customer's account is blocked or deleted;
+- the order is not paid, or was refunded in full without a complaint; while the Returns module is off, any order
+  refunded in full;
 - the request is more than 14 days overdue, for example because the module was off.
 
 An order gets one e-mail. Only if a server process stops in the moment between sending it and noting that it
