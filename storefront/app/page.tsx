@@ -217,7 +217,7 @@ export default async function HomePage({
               ))}
             </div>
           </div>
-          <div className="relative overflow-hidden rounded-xl bg-[var(--ink-900)] p-[24px] text-[#f4f4f5]">
+          <div className="relative overflow-hidden rounded-xl bg-[#18181b] p-[24px] text-[#f4f4f5] dark:border dark:border-line">
             <div className="mb-[18px] flex items-baseline justify-between font-mono text-[12px] text-[#a1a1aa]">
               <span className="font-medium text-white">
                 {format(t('chrome.home.demo.sku'), { sku: DEMO_SKU, brand: DEMO_BRAND })}
