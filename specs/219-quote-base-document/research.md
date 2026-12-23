@@ -791,6 +791,8 @@ T050's (block C).
 - **The orders index migration is re-stamped** `20261217T111325` → `20261222T064211`: master added
   `20261217T180424_orders_child_foreign_keys` to the same module, which sorted after ours. The quote_requests migration
   `20261216T084045` still sorts after every quote_requests migration on master (`20261210T155458`) and keeps its stamp.
+  Re-stamped again on 2026-12-23, `20261222T064211` → `20261223T082202`, when master added
+  `20261222T202120_orders_order_items_product_order_idx` (an index on order lines, independent of ours).
 - **Audit caller source**: master records a port caller's `source` in the entry's own `callerSource` column instead of
   in the after state (`withSource` is gone). The create Command's base fields were kept in master's shape; none of our
   Commands put `source` in their state.

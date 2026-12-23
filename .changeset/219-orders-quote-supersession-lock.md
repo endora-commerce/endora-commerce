@@ -8,7 +8,7 @@ lock once for the sorted, distinct set of its basket's mark and every quote a li
 any of them. A basket relying on a `Superseded` quote is refused `410 QUOTE_VALIDITY_ENDED` with
 `details.code: 'superseded'`, in placement and in the preview total.
 
-Migration `Migration20261222T064211OrdersSourceQuoteRequestIndex` adds the partial index
+Migration `Migration20261223T082202OrdersSourceQuoteRequestIndex` adds the partial index
 `orders_source_quote_request_id_index` (`where source_quote_request_id is not null`), so the count taken
 under that lock reads by index. It sets a three-second lock timeout and holds a `share` lock on `orders`
 while it builds: stop every API and worker process first, and run it again after a timeout.

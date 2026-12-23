@@ -1,7 +1,7 @@
 # Data model: base-document chain
 
 Two migrations. The schema of the chain is one, in `packages/modules/quote_requests/src/migrations/` (§4). The
-other is `orders`' own, `20261222T064211_orders_source_quote_request_index`: a partial index
+other is `orders`' own, `20261223T082202_orders_source_quote_request_index`: a partial index
 `orders_source_quote_request_id_index` on `orders ("source_quote_request_id") where … is not null`, so the count of
 Orders naming a quote, which placement and `lockForSupersession` take under `orders`' advisory lock, reads by index
 instead of scanning every order (block B review). It sets the same `lock_timeout` of three seconds. No new table.
