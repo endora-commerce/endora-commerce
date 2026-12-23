@@ -300,6 +300,7 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_FEED_CURRENCY_NOT_OFFERED' },
     { code: 'PRODUCT_FEED_LANGUAGE_INACTIVE' },
     { code: 'PRODUCT_FEED_SLUG_TAKEN' },
+    { code: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID' },
   ],
   permissions: [
     {

@@ -453,6 +453,16 @@ interface QuoteRequestSourceAssessment {
 }
 
 /**
+ * A basket line's stock identity: product and variant (issue #2898). Lower
+ * case, the spelling PostgreSQL answers a `uuid` in and `inventory` matches by.
+ */
+const stockLineKey = (productId: string, variantId: string | null): string =>
+  `${productId}|${variantId ?? ''}`.toLowerCase();
+/** A line's stock row in one warehouse, as `lockStockForPlacement` answers it. */
+const stockLevelKey = (productId: string, variantId: string | null, warehouseId: string): string =>
+  `${stockLineKey(productId, variantId)}|${warehouseId.toLowerCase()}`;
+
+/**
  * Issue #167 — the refusal of a basket priced at a quote that no longer binds:
  * `410 QUOTE_VALIDITY_ENDED`, the code `convert-to-order` answers for the same
  * deadline, with the reason in `details.code` — the envelope's refusal token,
@@ -1827,7 +1837,7 @@ export class OrderService {
    * exemption is granted under the same lock that makes "no Order names it yet"
    * true, and the lock is held to commit. A placement therefore takes, in this
    * order: the request's advisory lock (only for a basket that carries a mark),
-   * then the `stock_levels` row locks (`lockAvailabilityForPlacement`), then the
+   * then the `stock_levels` row locks (`lockStockForPlacement`), then the
    * business-id sequence and its own rows. An ordinary basket never takes the
    * advisory lock, and no placement takes it after a row lock, so no
    * transaction waits for the advisory lock while holding a row another one
@@ -2445,7 +2455,8 @@ export class OrderService {
         //      which wins over the channel setting and the platform default.
         //   2. Snapshot `available = onHand - reserved` for every
         //      candidate warehouse for the channel under PESSIMISTIC_WRITE
-        //      so concurrent placers can't double-allocate.
+        //      so concurrent placers can't double-allocate — once, for the
+        //      whole basket, before the first line is planned (issue #2898).
         //   3. Ask the same port for the allocation plan.
         //   4. If `ok=false`, raise 409 STOCK_UNAVAILABLE unless the
         //      product allows backorder.
@@ -2535,28 +2546,39 @@ export class OrderService {
             ]),
           );
 
-          // Lock order (`specs/219-erp-stock-sync/`): every stock row this
-          // placement can take is locked first, ascending by (product, variant,
-          // warehouse) — the order a stock synchronisation's completion and a
-          // cancellation's release take `stock_levels` rows in. The loop below
-          // then locks per line, in basket order, rows this transaction already
-          // holds, so it waits for nothing. Without this, a basket's lines in an
-          // order opposite to those rows' could deadlock with either.
+          // Lock order (`specs/219-erp-stock-sync/`, issue #2898): every stock
+          // row this placement can take is locked first, in **one** read,
+          // ascending by (product, variant, warehouse) — the order a stock
+          // synchronisation's completion and a cancellation's release take
+          // `stock_levels` rows in, so a basket whose lines run opposite to
+          // those rows' order cannot deadlock with either. The read is taken by
+          // the module that owns `stock_levels`, on **this** transaction's
+          // `EntityManager`, so every lock is held until the order commits
+          // (feature 080, T048; D-169); what comes back is a record per line
+          // and warehouse, never a managed row (D-77's first narrowing).
+          // Unmanaged lines (FR-022) are not named, so they lock nothing.
           const managedLines = new Map<string, { productId: string; variantId: string | null }>();
           for (const item of items) {
             const flags = productFlagsById.get(item.productId);
             if (flags && !flags.manageStock) continue;
             const variantId = item.variantId ?? null;
-            managedLines.set(`${item.productId}|${variantId ?? ''}`, { productId: item.productId, variantId });
+            managedLines.set(stockLineKey(item.productId, variantId), { productId: item.productId, variantId });
           }
-          const warehouseIdsAscending = candidateWarehouses.map((row) => row.warehouseId).sort();
-          for (const [, line] of [...managedLines].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-            await inventory.reservationApply.lockAvailabilityForPlacement(tx, {
-              productId: line.productId,
-              variantId: line.variantId,
-              warehouseIds: warehouseIdsAscending,
-            });
-          }
+          const lockedStock =
+            managedLines.size === 0
+              ? []
+              : await inventory.reservationApply.lockStockForPlacement(tx, {
+                  lines: [...managedLines.values()],
+                  warehouseIds: candidateWarehouses.map((row) => row.warehouseId),
+                });
+          // What each line may still take from each warehouse. Read once, so the
+          // loop below takes every line's allocations off it as it goes: a
+          // second line of the same product and variant plans against what the
+          // first one left, exactly as it did when each line re-read its rows
+          // after the one before had raised `reserved`.
+          const availableByStockKey = new Map(
+            lockedStock.map((row) => [stockLevelKey(row.productId, row.variantId, row.warehouseId), row.available]),
+          );
 
           for (const item of items) {
             const flags = productFlagsById.get(item.productId);
@@ -2566,26 +2588,12 @@ export class OrderService {
               continue;
             }
 
-            // Snapshot per-candidate availability under a write lock, taken by
-            // the module that owns `stock_levels` and on **this** transaction's
-            // `EntityManager`, so it is held until the order commits (feature
-            // 080, T048; D-169). What comes back is a record per warehouse — no
-            // managed row crosses the seam, which is what stops this module
-            // moving a column of somebody else's aggregate on a transaction it
-            // happens to hold (D-77's first narrowing).
-            const snapshot = await inventory.reservationApply.lockAvailabilityForPlacement(tx, {
-              productId: item.productId,
-              variantId: item.variantId ?? null,
-              warehouseIds: candidateWarehouses.map((row) => row.warehouseId),
-            });
-            const availableByWarehouseId = new Map(
-              snapshot.map((row) => [row.warehouseId, row.available]),
-            );
+            const variantId = item.variantId ?? null;
             const candidates = candidateWarehouses.map((row) => ({
               warehouseId: row.warehouseId,
               warehouseCode: row.warehouseCode,
               isDefault: row.isDefault,
-              available: availableByWarehouseId.get(row.warehouseId) ?? 0,
+              available: availableByStockKey.get(stockLevelKey(item.productId, variantId, row.warehouseId)) ?? 0,
             }));
 
             // Precedence: Product → Organization → Sales Channel → platform default.
@@ -2655,9 +2663,13 @@ export class OrderService {
               }));
             await inventory.reservationApply.reserveForPlacement(tx, {
               productId: item.productId,
-              variantId: item.variantId ?? null,
+              variantId,
               allocations: allocationsForLine,
             });
+            for (const allocation of allocationsForLine) {
+              const key = stockLevelKey(item.productId, variantId, allocation.warehouseId);
+              availableByStockKey.set(key, (availableByStockKey.get(key) ?? 0) - allocation.quantity);
+            }
             allocationPlan.push(allocationsForLine);
           }
         }
