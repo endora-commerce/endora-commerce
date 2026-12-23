@@ -580,7 +580,7 @@ export function RfqDetail(): ReactNode {
       shareStarted.current = false;
     }
   };
-  const shareAsked = async (rfq: AdminRfqDetail): Promise<void> => {
+  const shareAsked = async (rfq: AdminRfqDetail, acceptedMeanwhile = false): Promise<void> => {
     // `specs/219-quote-base-document/` (FR-053, FR-055) — what the share does to the base, said in
     // the question; nothing about a base out of reach.
     const baseSentence = baseQuoteShareSentence(tPdf, (status) => rfqStatusLabels.label(t, status as RfqStatus), {
@@ -600,6 +600,10 @@ export function RfqDetail(): ReactNode {
           language,
         })}
           </p>
+          {/* Review round 4: asked again because the customer accepted the base meanwhile — said first. */}
+          {acceptedMeanwhile && rfq.baseQuote ? (
+            <p className="mt-2 font-medium">{tPdf('base.share.acceptedMeanwhile', { id: rfq.baseQuote.businessId })}</p>
+          ) : null}
           {baseSentence !== null ? <p className="mt-2">{baseSentence}</p> : null}
         </>
       ),
@@ -630,11 +634,20 @@ export function RfqDetail(): ReactNode {
         return;
       }
       if (refusal.code === ERROR_CODES.RFQ_BASE_QUOTE_ACCEPTED) {
-        // Nothing was shared: read the quote again and ask again, now with the base accepted.
-        const fresh = await apiClient.get<{ data: AdminRfqDetail }>(`/api/v1/admin/quote-requests/${rfq.id}`);
+        // Nothing was shared: read the quote again and ask again, now with the base accepted and
+        // saying so. A re-read that fails says the server's refusal instead, in the page alert.
+        let fresh: AdminRfqDetail;
+        try {
+          fresh = (await apiClient.get<{ data: AdminRfqDetail }>(`/api/v1/admin/quote-requests/${rfq.id}`)).data;
+        } catch (readError) {
+          console.error('[quote_requests] re-read after RFQ_BASE_QUOTE_ACCEPTED failed', { quoteRequestId: rfq.id, error: readError });
+          setShareRefusal(refusal);
+          setFocusAlert((n) => n + 1);
+          return;
+        }
         await refresh();
         setBusy(false);
-        await shareAsked(fresh.data);
+        await shareAsked(fresh, true);
         return;
       }
       if (shareRefusalNeedsReread(refusal)) {

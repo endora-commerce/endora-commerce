@@ -419,11 +419,31 @@ describe('RfqDetail — conflicts on the choice and the share (T041, T043)', () 
     await userEvent.click(await shareButton());
     await answerConfirm(true);
     const again = await screen.findByRole('dialog');
+    // Review round 4: the second question says why it is asked again.
+    expect(again).toHaveTextContent(quote('base.share.acceptedMeanwhile', { id: BASE.businessId }));
     expect(again).toHaveTextContent(quote('base.share.closes', { id: BASE.businessId }));
     await answerConfirm(true);
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(2));
     expect(postSpy.mock.calls.map(([, body]) => body)).toEqual([{ confirmedBaseQuoteStatus: 'Pending' }, { confirmedBaseQuoteStatus: 'Approved' }]);
     expect(closeRadio()).toBeEnabled();
+  });
+
+  it('RFQ_BASE_QUOTE_ACCEPTED and the re-read fails: the refusal is said in the page alert, nothing asked again', async () => {
+    postSpy.mockRejectedValueOnce(
+      refusal(409, 'RFQ_BASE_QUOTE_ACCEPTED', 'The customer accepted the base quote in the meantime.', { status: 'Approved' }),
+    );
+    let reads = 0;
+    getSpy.mockImplementation((url: string) => {
+      if (url !== DETAIL) return Promise.resolve({ data: [] });
+      reads += 1;
+      return reads === 1 ? Promise.resolve({ data: payload() }) : Promise.reject(new Error('network down'));
+    });
+    renderDetail();
+    await userEvent.click(await shareButton());
+    await answerConfirm(true);
+    await waitFor(() => expect(pageAlert()).toHaveTextContent('The customer accepted the base quote in the meantime.'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(postSpy).toHaveBeenCalledTimes(1);
   });
 
   it.each([

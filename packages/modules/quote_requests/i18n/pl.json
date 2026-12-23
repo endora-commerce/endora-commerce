@@ -457,6 +457,7 @@
   "base.choice.closedBeforeShare": "Oferta {id} była już zamknięta ({status}), gdy tę ofertę udostępniono.",
   "base.share.closes": "Oferta {id} otrzyma status Zastąpione; klient nie będzie mógł jej zaakceptować ani zamówić.",
   "base.share.keeps": "Oferta {id} pozostaje otwarta.",
+  "base.share.acceptedMeanwhile": "Klient w międzyczasie zaakceptował ofertę {id}.",
   "base.panel.basedOn": "Na bazie",
   "base.panel.derived": "Oferty pochodne",
   "base.panel.outOfReach": "Powiązana oferta jest poza Twoim dostępem.",

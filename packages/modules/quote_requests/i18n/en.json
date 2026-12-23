@@ -449,6 +449,7 @@
   "base.choice.closedBeforeShare": "Quote {id} was already closed ({status}) when this quote was shared.",
   "base.share.closes": "Quote {id} will become Superseded; the customer can no longer accept or order it.",
   "base.share.keeps": "Quote {id} stays open.",
+  "base.share.acceptedMeanwhile": "The customer accepted quote {id} in the meantime.",
   "base.panel.basedOn": "Based on",
   "base.panel.derived": "Derived quotes",
   "base.panel.outOfReach": "A related quote exists outside your access.",
