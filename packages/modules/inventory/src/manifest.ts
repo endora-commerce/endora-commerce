@@ -224,6 +224,20 @@ export const manifest = defineModuleManifest({
         'optional assistant undeactivatable for as long as stock is tracked.',
     },
     {
+      // `specs/219-erp-stock-sync/` FR-020, FR-024.
+      moduleId: 'api_keys',
+      name: 'requireApiKey',
+      kind: 'refuses-without',
+      whenAbsent:
+        'an ERP can no longer push stock: the stock synchronisation endpoints answer 503 until API keys are switched back on',
+      reason:
+        'The gate on `/api/v1/external/inventory/stock-syncs`, the only caller of which is a machine holding an ' +
+        '`inventory:write` key. Not `dependencies`: that would make API keys impossible to switch off while stock ' +
+        'is tracked, and an operator who has no integration must keep that switch. Not `degrades-without` with a ' +
+        '401 either: an ERP reads 401 as a revoked key and stops, while 503 says the door is shut on purpose and ' +
+        'to come back. No other surface of this module reads the gate.',
+    },
+    {
       moduleId: 'product_visibility_rules',
       name: 'adminProductVisibilityPort',
       kind: 'degrades-without',
@@ -272,11 +286,14 @@ export const manifest = defineModuleManifest({
     { code: 'inventory:write', label: 'Manage stock and warehouses' },
   ],
   /**
-   * The thirteen error codes this module owns — feature 090 Phase 3
+   * The error codes this module owns — feature 090 Phase 3
    * (`specs/090-module-owned-error-codes/contracts/error-code-declaration.md`
    * §1.1). This is where the sentence for each is looked up from: `errors.<CODE>`
-   * in this module's own `i18n/{en,pl}.json`, which already holds all thirteen in
+   * in this module's own `i18n/{en,pl}.json`, which holds every one of them in
    * both languages.
+   *
+   * The six `STOCK_SYNC_*` codes are new with `specs/219-erp-stock-sync/` and
+   * owned here from the start; the paragraph below is about the rest.
    *
    * The list is answer-preserving, not a judgement (§6.2 and §6.5): it is exactly
    * what the prefix chain that used to route error codes sent here, copied from
@@ -308,6 +325,13 @@ export const manifest = defineModuleManifest({
     { code: 'CHANNEL_WAREHOUSE_NOT_FOUND' },
     { code: 'STOCK_IMPORT_INVALID_FILE' },
     { code: 'STOCK_LEVEL_NOT_FOUND' },
+    // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
+    { code: 'STOCK_SYNC_DUPLICATE_SKU' },
+    { code: 'STOCK_SYNC_EMPTY' },
+    { code: 'STOCK_SYNC_INCOMPLETE' },
+    { code: 'STOCK_SYNC_NOT_FOUND' },
+    { code: 'STOCK_SYNC_NOT_OPEN' },
+    { code: 'STOCK_SYNC_SNAPSHOT_INVALID' },
     { code: 'STOCK_UNAVAILABLE' },
     { code: 'THRESHOLDS_INVALID' },
     { code: 'WAREHOUSE_CANNOT_DELETE_DEFAULT' },
@@ -463,6 +487,11 @@ export const recentActivity = defineModuleRecentActivity({
       action: 'stock_level.bulk_import',
       icon: 'Upload',
       labelKey: 'activity.verb.stock_level.bulk_import',
+    },
+    {
+      action: 'stock_sync.complete',
+      icon: 'Boxes',
+      labelKey: 'activity.verb.stock_sync.complete',
     },
     {
       action: 'low_stock_threshold.create',

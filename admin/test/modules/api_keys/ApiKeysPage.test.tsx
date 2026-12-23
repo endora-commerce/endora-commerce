@@ -199,7 +199,7 @@ describe('ApiKeysPage — the key kind is a choice, not a paragraph (issue #1551
 
     expect(screen.getByRole('radio', { name: /core\.apiKeys\.create\.kind\.platform\.label/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /core\.apiKeys\.create\.kind\.organization\.label/ })).not.toBeChecked();
-    expect(offeredScopes()).toEqual(['catalog:read', 'catalog:write', 'platform.api_description.read']);
+    expect(offeredScopes()).toEqual(['catalog:read', 'catalog:write', 'inventory:write', 'platform.api_description.read']);
     expect(screen.queryByText('integrations:manage')).not.toBeInTheDocument();
     // No binding pickers on a platform key, and no prose explaining the model.
     expect(screen.queryByLabelText('mock-org-picker')).not.toBeInTheDocument();
