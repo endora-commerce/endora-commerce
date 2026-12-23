@@ -50,7 +50,10 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 ## Command palette
 
-_None._
+| Action | Opens | Permission |
+| --- | --- | --- |
+| `open-product-reviews` | `/product-reviews` | `product_reviews:read` |
+| `open-reported-product-reviews` | `/product-reviews/reported` | `product_reviews:read` |
 
 ## Settings
 

@@ -135,6 +135,27 @@ describe('product_reviews off-state (Constitution XVII)', () => {
     });
   });
 
+  /** The palette entries this module advertises to an administrator, in id order (T058). */
+  const actionIds = async (): Promise<string[]> => {
+    const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/admin-actions?language=en', cookies: ADMIN });
+    expect(res.statusCode, 'the palette registry must answer').toBe(200);
+    const body = res.json() as { data: { data: Array<{ actionId: string; moduleId: string }> } };
+    return body.data.data
+      .filter((action) => action.moduleId === MODULE_ID)
+      .map((action) => action.actionId)
+      .sort();
+  };
+
+  it.each(AXES)('advertises its two palette actions while on and none while off, restored afterwards (%s)', async (axis) => {
+    // The positive control first: an empty list proves nothing until the full one has been seen.
+    const both = ['open-product-reviews', 'open-reported-product-reviews'];
+    expect(await actionIds()).toEqual(both);
+    await withModuleOff(MODULE_ID, axis, async () => {
+      expect(await actionIds()).toEqual([]);
+    });
+    expect(await actionIds()).toEqual(both);
+  });
+
   it.each(AXES)('hears no event, runs no maintenance and keeps every row while off (%s)', async (axis) => {
     expect(effectiveState.isPresent('product_reviews')).toBe(true);
     const before = await everyRow();
