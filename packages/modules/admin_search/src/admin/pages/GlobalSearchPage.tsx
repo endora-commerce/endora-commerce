@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { AdminSearchCapability, AdminSearchGroup } from '@endora-commerce/contracts';
+import { isAdminSearchTextLongEnough, type AdminSearchCapability, type AdminSearchGroup } from '@endora-commerce/contracts';
 import {
   Alert,
   AlertDescription,
@@ -80,7 +80,7 @@ export function GlobalSearchPage(): ReactNode {
   const trimmed = q.trim();
   useEffect(() => {
     latest.current = trimmed;
-    if (capability === null || trimmed.length < minimum) {
+    if (capability === null || !isAdminSearchTextLongEnough(trimmed, minimum)) {
       setOutcome({ kind: 'idle' });
       return;
     }

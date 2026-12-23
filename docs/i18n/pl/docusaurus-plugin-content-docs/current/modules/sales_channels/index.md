@@ -40,6 +40,8 @@ zabezpieczenia cyklu życia chroniące platformę przed danymi bez kanału.
   `isPublic`, która ukrywała ceny także przed zalogowanymi klientami, została wycofana na jego
   rzecz.
 
+- **Adres sklepu** — ustawienie kanału `sales_channels.storefront_url`, czyli adres, pod którym odpowiada sklep tego kanału; kanał bez niego korzysta z `STOREFRONT_BASE_URL`. Używają go linki w e-mailach, podgląd `robots.txt` na ekranie SEO i mapa witryny: każdy adres w mapie witryny kanału leży pod tym adresem, a `robots.txt` wskazuje mapę właśnie tam. Kanał bez obu adresów nie udostępnia mapy witryny — `/sitemap.xml` odpowiada „nie znaleziono”, a `robots.txt` nie wskazuje żadnej mapy.
+
 - **Dostęp klientów** — organizacje obsługiwane przez kanał (przypisanie `organization`) to kanały,
   w których członkowie danej organizacji mogą się logować i kupować. Brak przypisania oznacza brak
   dostępu.

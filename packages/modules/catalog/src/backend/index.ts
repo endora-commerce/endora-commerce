@@ -1658,8 +1658,8 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe('product.updated.v1', sitemapChanges.productChanged);
   ctx.subscribe('product.archived.v1', sitemapChanges.productChanged);
   ctx.subscribe('product.deleted.v1', sitemapChanges.productChanged);
-  ctx.subscribe('category.created.v1', sitemapChanges.categoryListed);
-  ctx.subscribe('category.deleted.v1', sitemapChanges.categoryListed);
+  ctx.subscribe('category.created.v1', sitemapChanges.categoryCreated);
+  ctx.subscribe('category.deleted.v1', sitemapChanges.categoryDeleted);
   ctx.subscribe('category.updated.v1', sitemapChanges.categoryMoved);
   ctx.subscribe('category.url_keys.updated.v1', sitemapChanges.categoryMoved);
   ctx.subscribe('sales_channels.membership_changed', sitemapChanges.membershipChanged);
