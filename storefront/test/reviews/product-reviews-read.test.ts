@@ -15,7 +15,8 @@ vi.mock('../../lib/api/client', async (original) => ({
   ...(await original<typeof import('../../lib/api/client')>()),
   apiGetForViewer: async (path: string, _ctx: unknown, options: never) => {
     reads.push({ path, options });
-    return await answer(path);
+    // The API's envelope; `apiGetAuthed` below takes it off itself.
+    return { data: await answer(path) };
   },
 }));
 vi.mock('../../lib/api/mutations', () => ({

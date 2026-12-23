@@ -145,7 +145,7 @@ export function ReviewForm({
                     checked={values.rating === rating}
                     onChange={(): void => setValues((now) => ({ ...now, rating }))}
                   />
-                  <Star filled />
+                  <Star fill="full" />
                   <span>{format(t('reviews.form.ratingOption'), { rating: String(rating) })}</span>
                 </label>
               ))}

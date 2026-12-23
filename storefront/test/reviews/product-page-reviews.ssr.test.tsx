@@ -34,7 +34,7 @@ vi.mock('../../lib/api/client', async (original) => ({
   ...(await original<typeof import('../../lib/api/client')>()),
   apiGetForViewer: async (path: string) => {
     reads.push(path);
-    return await answer(path);
+    return { data: await answer(path) };
   },
 }));
 vi.mock('../../app/(catalog)/p/[slug]/resolution', () => ({

@@ -22,10 +22,12 @@ const OWN_REVIEWS = '/api/v1/me/product-reviews';
 
 /** One page of a product's published reviews, with its summary and what the statement needs. */
 export async function getProductReviewsPage(productId: string, page: number, ctx: RequestContext): Promise<ProductReviewsPage> {
-  return await apiGetForViewer<ProductReviewsPage>(`${REVIEWS}/products/${encodeURIComponent(productId)}?page=${page}`, ctx, {
-    revalidate: 60,
-    tags: [TAGS.product(productId), TAGS.all],
-  });
+  const { data } = await apiGetForViewer<{ data: ProductReviewsPage }>(
+    `${REVIEWS}/products/${encodeURIComponent(productId)}?page=${page}`,
+    ctx,
+    { revalidate: 60, tags: [TAGS.product(productId), TAGS.all] },
+  );
+  return data;
 }
 
 /** The average and count of each of up to 60 products; one without reviews is absent. */
@@ -33,12 +35,12 @@ export async function getProductReviewSummaries(
   productIds: readonly string[],
   ctx: RequestContext,
 ): Promise<ProductReviewSummariesResponse['summaries']> {
-  const { summaries } = await apiGetForViewer<ProductReviewSummariesResponse>(
+  const { data } = await apiGetForViewer<{ data: ProductReviewSummariesResponse }>(
     `${REVIEWS}/summaries?productIds=${productIds.map(encodeURIComponent).join(',')}`,
     ctx,
     { revalidate: 60, tags: [TAGS.summaries, TAGS.all] },
   );
-  return summaries;
+  return data.summaries;
 }
 
 /** What the signed-in customer may do with a product's reviews. */
