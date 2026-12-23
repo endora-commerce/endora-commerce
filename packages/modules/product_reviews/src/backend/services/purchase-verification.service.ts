@@ -60,7 +60,10 @@ export interface PurchaseVerificationDeps {
 }
 
 export interface VerifyOptions {
-  /** Answered before the newest one while it still counts, so a good badge does not move. */
+  /**
+   * Asked about by itself and first, so a good badge neither moves nor drops because newer orders
+   * fill the list.
+   */
   readonly prefer?: string | null;
   /** Only this order may answer. */
   readonly only?: string;
@@ -80,22 +83,27 @@ export class PurchaseVerificationService {
     cutOff: Date,
     options: VerifyOptions = {},
   ): Promise<PurchaseVerification> {
-    const found = await this.deps
-      .orders()
-      .listPurchasesOfProductForCustomer(
-        { customerAccountId: author.customerAccountId, organizationId: author.organizationId },
-        productId,
-        { placedAtOrBefore: cutOff, limit: PURCHASE_CANDIDATE_LIMIT, includeRefunded: true },
-      );
-    const candidates =
-      options.only === undefined
-        ? [...found.filter((order) => order.orderId === options.prefer), ...found.filter((order) => order.orderId !== options.prefer)]
-        : found.filter((order) => order.orderId === options.only);
     const returnsChecked = this.deps.returnsPresent();
-    for (const candidate of candidates) {
-      if ((await this.#counts(candidate, returnsChecked)) === true) {
-        return { verified: true, verifiedOrderId: candidate.orderId, returnsChecked };
+    const customer = { customerAccountId: author.customerAccountId, organizationId: author.organizationId };
+    const terms = { placedAtOrBefore: cutOff, includeRefunded: true };
+    const first = async (candidates: readonly OrderProductPurchase[]): Promise<PurchaseVerification | null> => {
+      for (const candidate of candidates) {
+        if ((await this.#counts(candidate, returnsChecked)) === true) {
+          return { verified: true, verifiedOrderId: candidate.orderId, returnsChecked };
+        }
       }
+      return null;
+    };
+    const stored = options.only ?? options.prefer ?? null;
+    if (stored !== null) {
+      const named = await this.deps.orders().listPurchasesOfProductForCustomer(customer, productId, { ...terms, limit: 1, orderId: stored });
+      const answer = await first(named);
+      if (answer !== null) return answer;
+    }
+    if (options.only === undefined) {
+      const newest = await this.deps.orders().listPurchasesOfProductForCustomer(customer, productId, { ...terms, limit: PURCHASE_CANDIDATE_LIMIT });
+      const answer = await first(newest.filter((order) => order.orderId !== stored));
+      if (answer !== null) return answer;
     }
     return { verified: false, verifiedOrderId: null, returnsChecked };
   }
