@@ -11,6 +11,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { channelPaths, loadChannelPageNodes } from './page-paths.js';
+import { cmsPagesAtPaths } from './url-address-source.js';
 
 /**
  * The `cms` sitemap source (`specs/217-sitemap-index/contracts/sitemap-sources.md` §2): the pages the
@@ -63,6 +64,10 @@ export function createCmsSitemapSource(deps: CmsSitemapSourceDeps): CmsSitemapSo
     type: 'cms',
     seoEntityType: 'cms_page',
     contributorModuleId: 'cms',
+
+    // Feature 220 (ruling OQ-1): the lookup `classifyPaths` of the `cms_page` address source runs.
+    entitiesAtPaths: (channel, items) =>
+      cmsPagesAtPaths(deps.emFactory(), { id: channel.id, languages: channel.languages.map((language) => language.languageCode) }, items),
 
     async list(channel, range, limit) {
       const em = deps.emFactory();

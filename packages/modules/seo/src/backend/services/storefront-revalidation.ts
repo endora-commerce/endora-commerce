@@ -64,7 +64,7 @@ export function seoPageDirectivesChangedHandler(
 }
 
 /** Each tag once, in calls of at most {@link TAGS_PER_CALL}. */
-async function revalidateInCalls(revalidator: () => SeoStorefrontRevalidator, all: readonly string[]): Promise<void> {
+export async function revalidateInCalls(revalidator: () => SeoStorefrontRevalidator, all: readonly string[]): Promise<void> {
   const tags = [...new Set(all)];
   for (let i = 0; i < tags.length; i += TAGS_PER_CALL) {
     await revalidator().revalidate(tags.slice(i, i + TAGS_PER_CALL));

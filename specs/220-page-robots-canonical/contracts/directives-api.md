@@ -215,7 +215,7 @@ export const SEO_PAGE_DIRECTIVES_CHANGED_EVENT = 'seo.page_directives.changed';
 
 - Emitted after commit by `seo_meta_override.upsert` / `.delete` when `robots` or `canonical` changed
   (category / CMS page), and by `seo`'s existing `product.updated.v1` subscriber
-  (`packages/modules/seo/src/backend/index.ts`) when the event's `changedFields` contains `seo` — it
+  (`packages/modules/seo/src/backend/services/directive-target-changes.ts`) when the event's `changedFields` contains `seo` — it
   cannot tell which SEO field moved, so it treats every such save as a directive change of that product
   (one cache drop and one sitemap mark; cheap). Never emitted by `catalog`.
 - `targets` = the written page **plus every page whose stored canonical names it by identity** (reverse
@@ -224,6 +224,15 @@ export const SEO_PAGE_DIRECTIVES_CHANGED_EVENT = 'seo.page_directives.changed';
   answer follows within the storefront's 300 s and the sitemap's bounds (`sitemap-indexability.md` §3).
 - `seo` answers it itself: drops `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity` of each target through the
   existing storefront revalidation, and marks the sitemap (`sitemap-indexability.md` §3).
+- **A target's own change (PR-1p, review of PR-1).** When an owner reports that a page changed —
+  `product.updated.v1`, `.archived.v1`, `.deleted.v1`; `category.updated.v1`, `.url_keys.updated.v1`,
+  `.deleted.v1`; `cms.content_changed.v1` with its `pageIds` (every CMS page without them, none for a
+  block, template, hook or assets change) — `seo` drops `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity` of
+  every page whose stored canonical names it by identity (the same reverse lookup), so a target's new
+  address, its loss of availability or its deletion reaches those pages at once rather than within 300 s
+  (`packages/modules/seo/src/backend/services/directive-target-changes.ts`). It does not emit this
+  event: the pages' own directives did not change. Pages naming the target by a **path** are not found
+  and still follow within the 300 s.
 - Internal (in-process EventBus), not offered to webhooks: added to the internal list of
   `webhook-offered-events.test.ts`.
 

@@ -139,6 +139,8 @@
   "directives.status.none": "Nie ustawiono strony kanonicznej",
   "directives.status.home": "Strona główna: jej dyrektywy nie działają",
   "directives.status.excluded": "Pominięta w mapie witryny",
+  "directives.status.resolvesTo": "Wskazuje stronę: {type} „{name}”",
+  "directives.status.resolvesToType": "Wskazuje stronę typu: {type}",
   "directives.reason.target_missing": "strona już nie istnieje",
   "directives.reason.target_unavailable": "odwiedzający nie mogą tu otworzyć tej strony",
   "directives.reason.target_self": "wskazuje tę stronę",

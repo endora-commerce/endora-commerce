@@ -139,6 +139,8 @@
   "directives.status.none": "No canonical page set",
   "directives.status.home": "Home page: its directives have no effect",
   "directives.status.excluded": "Left out of the sitemap",
+  "directives.status.resolvesTo": "Resolves to {type} “{name}”",
+  "directives.status.resolvesToType": "Resolves to a page of type {type}",
   "directives.reason.target_missing": "the page no longer exists",
   "directives.reason.target_unavailable": "visitors cannot open the page here",
   "directives.reason.target_self": "it points to this page",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SeoEntityType, SitemapCandidate } from '@endora-commerce/contracts';
+import type { AddressClass, SeoEntityType, SitemapCandidate, SitemapSource } from '@endora-commerce/contracts';
 import {
   PageDirectiveResolver,
   type DirectiveChannel,
@@ -10,12 +10,12 @@ import {
 /**
  * `specs/220-page-robots-canonical/` T010, T010a — `contracts/page-head-resolution.md` §2 and §4 over
  * fake owner ports: the scope walk, the canonical override state C for identity targets (products,
- * categories, CMS pages) and for paths (unverified until PR-1p), one hop, the home rule, the excluded
- * language versions, the batching and the presence gates.
+ * categories, CMS pages) and for paths (the page address lookup of step 3.2, T029, and the rest of
+ * step 3), one hop, the home rule, the excluded language versions, the batching and the presence gates.
  */
 
-const RETAIL: DirectiveChannel = { id: '10000000-0000-4000-8000-000000000001', languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: false };
-const B2B: DirectiveChannel = { id: '10000000-0000-4000-8000-000000000002', languages: ['pl-PL', 'en-US'], defaultLanguage: 'en-US', prefixDefaultLanguage: false };
+const RETAIL: DirectiveChannel = { id: '10000000-0000-4000-8000-000000000001', code: 'retail', languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: false };
+const B2B: DirectiveChannel = { id: '10000000-0000-4000-8000-000000000002', code: 'b2b', languages: ['pl-PL', 'en-US'], defaultLanguage: 'en-US', prefixDefaultLanguage: false };
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const A = id(1); // the page under test (a product unless stated)
@@ -47,6 +47,11 @@ function world() {
   const homeSlug: Record<string, string> = {};
   const redirected = new Set<string>();
   const present = new Set(['catalog', 'cms', 'url_redirects']);
+  /** Who holds a path: `channel|language|logical path` → the holder, answered by its type's source. */
+  const holders = new Map<string, { entityType: SeoEntityType; entityId: string; class: AddressClass }>();
+  /** Types whose source does not implement `entitiesAtPaths`. */
+  const withoutLookup = new Set<SeoEntityType>();
+  const asked: Array<{ type: SeoEntityType; channel: string; items: string[] }> = [];
   const calls: Record<string, number> = {};
   const count = (name: string) => {
     calls[name] = (calls[name] ?? 0) + 1;
@@ -136,6 +141,29 @@ function world() {
       };
     },
     isPresent: (moduleId) => present.has(moduleId),
+    pathSources: () => {
+      count('pathSources');
+      const types: SeoEntityType[] = ['product', 'category', 'cms_page'];
+      const sources: Array<Pick<SitemapSource, 'seoEntityType' | 'entitiesAtPaths'>> = types.map((type) =>
+        withoutLookup.has(type)
+          ? { seoEntityType: type }
+          : {
+              seoEntityType: type,
+              entitiesAtPaths: async (channel, items) => {
+                count(`entitiesAtPaths:${type}`);
+                asked.push({ type, channel: channel.id, items: items.map((item) => `${item.languageCode}|${item.logicalPath}`) });
+                const out = new Map<string, { entityId: string; class: AddressClass }>();
+                for (const item of items) {
+                  const held = holders.get(`${channel.id}|${item.languageCode}|${item.logicalPath}`);
+                  if (held?.entityType === type) out.set(`${item.languageCode}\n${item.logicalPath}`, { entityId: held.entityId, class: held.class });
+                }
+                return out;
+              },
+            },
+      );
+      // A source with no SEO entity type answers for no page, whatever it implements.
+      return [...sources, { entitiesAtPaths: async () => { throw new Error('a source without seoEntityType is never asked'); } }];
+    },
   };
   const row = (over: Partial<DirectiveRow> & Pick<DirectiveRow, 'entityType' | 'entityId'>): void => {
     rows.push({
@@ -149,7 +177,7 @@ function world() {
       ...over,
     });
   };
-  return { deps, rows, row, products, categories, cms, homeSlug, redirected, present, calls, resolver: new PageDirectiveResolver(deps) };
+  return { deps, rows, row, products, categories, cms, homeSlug, redirected, present, holders, withoutLookup, asked, calls, resolver: new PageDirectiveResolver(deps) };
 }
 
 type World = ReturnType<typeof world>;
@@ -383,7 +411,7 @@ describe('category identity targets (T010a)', () => {
   });
 });
 
-describe('path targets — unverified until PR-1p (T010)', () => {
+describe('path targets that no page holds (T010; step 3.3)', () => {
   function withPath(path: string) {
     const w = world();
     product(w, A, 'a');
@@ -512,5 +540,170 @@ describe('servedIn (T013 — one status element per channel that serves the page
     const w = world();
     product(w, A, 'a');
     expect(await w.resolver.servedIn({ entityType: 'product', entityId: A }, RETAIL, 'de-DE')).toBe(false);
+  });
+});
+
+describe('path targets — the page address lookup (T029; step 3.2, ruling OQ-1)', () => {
+  const P = { entityType: 'product' as const, entityId: A };
+  const productB = { entityType: 'product' as const, entityId: B };
+
+  /** A stores `/en/p/b-en` as written; on RETAIL product B holds it as its current English address. */
+  function held(path = '/en/p/b-en') {
+    const w = world();
+    product(w, A, 'a');
+    product(w, B, 'b');
+    w.row({ entityType: 'product', entityId: A, canonicalKind: 'path', canonicalPath: path });
+    w.holders.set(`${RETAIL.id}|en-US|/p/b-en`, { entityType: 'product', entityId: B, class: 'live' });
+    return w;
+  }
+
+  it('a path that is product B\'s current address is evaluated as B: active, verified, target B, the path as stored', async () => {
+    const w = held();
+    expect(await stateOf(w, P, RETAIL, 'en-US')).toMatchObject({
+      canonical: { state: 'active', path: '/en/p/b-en', verified: true, target: productB },
+      excluded: true,
+    });
+    expect(w.asked).toEqual([
+      { type: 'product', channel: RETAIL.id, items: ['en-US|/p/b-en'] },
+      { type: 'category', channel: RETAIL.id, items: ['en-US|/p/b-en'] },
+      { type: 'cms_page', channel: RETAIL.id, items: ['en-US|/p/b-en'] },
+    ]);
+  });
+
+  it.each([
+    ['target_missing', (w: World): unknown => w.products.delete(B)],
+    ['target_unavailable', (w: World): unknown => (w.products.get(B)!.live[RETAIL.id] = ['pl-PL'])],
+    ['target_unavailable', (w: World): unknown => (w.products.get(B)!.visibility = 'logged_in_only')],
+    ['target_noindex', (w: World): unknown => w.row({ entityType: 'product', entityId: B, robots: 'NOINDEX, FOLLOW' })],
+    ['target_canonicalised', (w: World): unknown => w.row({ entityType: 'product', entityId: B, ...canonicalTo('product', id(99)) })],
+    ['target_redirected', (w: World): unknown => w.redirected.add(`${RETAIL.id}|en-US|/en/p/b-en`)],
+  ] as const)('every §4 reason applies to the holder: %s, with target B', async (reason, arrange) => {
+    const w = held();
+    arrange(w);
+    expect((await stateOf(w, P, RETAIL, 'en-US')).canonical).toEqual({ state: 'inactive', reason, target: productB });
+  });
+
+  it('target_self, with the target reported, when the holder is the page itself', async () => {
+    const w = held('/en/p/a-en');
+    w.holders.set(`${RETAIL.id}|en-US|/p/a-en`, { entityType: 'product', entityId: A, class: 'live' });
+    expect((await stateOf(w, P, RETAIL, 'en-US')).canonical).toEqual({ state: 'inactive', reason: 'target_self', target: P });
+  });
+
+  it('the home rule: a path the home CMS page holds is active, its own directives not consulted', async () => {
+    const w = held('/start');
+    w.cms.set(HOME, { slug: 'start', links: { [RETAIL.id]: {} } });
+    w.homeSlug[RETAIL.id] = 'start';
+    w.row({ entityType: 'cms_page', entityId: HOME, locale: 'pl-PL', robots: 'NOINDEX, FOLLOW' });
+    w.holders.set(`${RETAIL.id}|pl-PL|/start`, { entityType: 'cms_page', entityId: HOME, class: 'live' });
+    expect((await stateOf(w, P, RETAIL, 'pl-PL')).canonical).toEqual({
+      state: 'active',
+      path: '/start',
+      verified: true,
+      target: { entityType: 'cms_page', entityId: HOME },
+    });
+  });
+
+  it('the same stored path on another channel, held by no page there, is active and unverified', async () => {
+    const w = held();
+    expect((await stateOf(w, P, B2B, 'en-US')).canonical).toEqual({ state: 'active', path: '/en/p/b-en', verified: false, target: null });
+  });
+
+  it('a page that later takes the path there makes it verified, with no new save', async () => {
+    const w = held();
+    expect((await stateOf(w, P, B2B, 'en-US')).canonical).toMatchObject({ verified: false });
+    w.holders.set(`${B2B.id}|en-US|/p/b-en`, { entityType: 'product', entityId: B, class: 'live' });
+    expect((await stateOf(w, P, B2B, 'en-US')).canonical).toEqual({ state: 'active', path: '/en/p/b-en', verified: true, target: productB });
+    expect(w.rows.find((row) => row.entityId === A)?.canonicalPath).toBe('/en/p/b-en');
+  });
+
+  it('a former key B\'s owner keeps is target_redirected with target B, also with url_redirects off', async () => {
+    const w = held();
+    w.holders.set(`${RETAIL.id}|en-US|/p/b-en`, { entityType: 'product', entityId: B, class: 'former' });
+    w.present.delete('url_redirects');
+    expect((await stateOf(w, P, RETAIL, 'en-US')).canonical).toEqual({ state: 'inactive', reason: 'target_redirected', target: productB });
+    expect(w.calls['redirects.resolve']).toBeUndefined();
+    // The stored value is never rewritten.
+    expect(w.rows.find((row) => row.entityId === A)?.canonicalPath).toBe('/en/p/b-en');
+  });
+
+  it('a source without the member leaves its paths unverified; the others are still asked', async () => {
+    const w = held();
+    w.withoutLookup.add('product');
+    expect((await stateOf(w, P, RETAIL, 'en-US')).canonical).toEqual({ state: 'active', path: '/en/p/b-en', verified: false, target: null });
+    expect(w.asked.map((call) => call.type)).toEqual(['category', 'cms_page']);
+  });
+
+  it('asks each source once per evaluation, for every language\'s path together; never without a path', async () => {
+    const w = held();
+    w.row({ entityType: 'product', entityId: A, salesChannelId: RETAIL.id, locale: 'pl-PL', canonicalKind: 'path', canonicalPath: '/p/b-pl/' });
+    await w.resolver.evaluate(P, RETAIL);
+    expect(w.calls).toMatchObject({ pathSources: 1, 'entitiesAtPaths:product': 1, 'entitiesAtPaths:category': 1, 'entitiesAtPaths:cms_page': 1 });
+    // The lookup is asked for the path as the router reads it: no trailing slash.
+    expect(w.asked[0]!.items.sort()).toEqual(['en-US|/p/b-en', 'pl-PL|/p/b-pl']);
+
+    const bare = world();
+    product(bare, A, 'a');
+    bare.row({ entityType: 'product', entityId: A, ...canonicalTo('product', A) });
+    await bare.resolver.evaluate(P, RETAIL);
+    expect(bare.calls['pathSources']).toBeUndefined();
+  });
+});
+
+describe('target_self for a path, compared as the storefront router compares paths (review of PR-1)', () => {
+  const P = { entityType: 'product' as const, entityId: A };
+  function withPath(path: string) {
+    const w = world();
+    w.products.set(A, {
+      keys: { [RETAIL.id]: { 'pl-PL': 'wiertarka-ż', 'en-US': 'drill-en' } },
+      live: { [RETAIL.id]: ['pl-PL', 'en-US'] },
+    });
+    w.row({ entityType: 'product', entityId: A, canonicalKind: 'path', canonicalPath: path });
+    return w;
+  }
+
+  it.each([
+    ['letter case', '/EN/p/Drill-EN', 'en-US'],
+    ['a trailing slash', '/en/p/drill-en/', 'en-US'],
+    ['percent-encoding', '/p/wiertarka-%C5%BC', 'pl-PL'],
+    ['percent-encoding of an unreserved character', '/en/p/drill%2Den', 'en-US'],
+    ['the default language\'s prefix, which the router drops', '/pl/p/wiertarka-ż', 'pl-PL'],
+  ] as const)('%s: %s is the page\'s own address', async (_what, path, language) => {
+    expect((await stateOf(withPath(path), P, RETAIL, language)).canonical).toEqual({ state: 'inactive', reason: 'target_self', target: null });
+  });
+
+  it('another address stays active and unverified', async () => {
+    expect((await stateOf(withPath('/en/p/drill-en-2'), P, RETAIL, 'en-US')).canonical).toMatchObject({ state: 'active', verified: false });
+  });
+});
+
+describe('statusWhereServed (review of PR-1 — one evaluation per channel)', () => {
+  it('answers the status where the page is served, nothing where it is not, from one evaluation', async () => {
+    const w = world();
+    w.categories.set(C, { live: true, paths: { [RETAIL.id]: { 'pl-PL': '/c/wiertarki' } } });
+    w.row({ entityType: 'category', entityId: C, locale: 'pl-PL', canonicalKind: 'path', canonicalPath: '/c/inne' });
+    const status = await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, 'pl-PL');
+    expect(status).toEqual([
+      {
+        channelId: RETAIL.id,
+        languageCode: 'pl-PL',
+        canonical: { state: 'active', path: '/c/inne', verified: false, target: null },
+        excluded: true,
+        isHome: false,
+      },
+    ]);
+    expect(w.calls['rows:category']).toBe(1);
+    expect(w.calls['categories.reachableStorefrontPaths:member']).toBe(1);
+    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, 'en-US')).toEqual([]);
+    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, B2B, 'pl-PL')).toEqual([]);
+    expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, 'de-DE')).toEqual([]);
+  });
+
+  it('the home CMS page is served at its home address', async () => {
+    const w = world();
+    w.cms.set(HOME, { slug: 'start', links: {} });
+    w.homeSlug[RETAIL.id] = 'start';
+    expect(await w.resolver.statusWhereServed({ entityType: 'cms_page', entityId: HOME }, RETAIL, 'en-US')).toEqual([
+      { channelId: RETAIL.id, languageCode: 'en-US', canonical: { state: 'none' }, excluded: false, isHome: true },
+    ]);
   });
 });

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { CircleCheck, CircleDashed, CircleSlash, House } from 'lucide-react';
-import type { SeoDirectiveStatus } from '@endora-commerce/contracts';
+import type { SeoDirectiveStatus, SeoEntityType } from '@endora-commerce/contracts';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Badge } from '@endora-commerce/admin-kit/ui';
 import { inactiveReasonKey } from '../lib/directives.js';
@@ -10,6 +10,13 @@ export interface DirectiveStatusListProps {
   status: readonly SeoDirectiveStatus[];
   /** A channel's name, for its id. */
   channelLabel: (channelId: string) => string;
+  /**
+   * The stored canonical is a path (T029, FR-007): each element whose evaluation found the page
+   * holding it there names that page. Identity overrides name their target in the picker already.
+   */
+  canonicalIsPath?: boolean;
+  /** A target page's name, where the host has it; without one the page's type is named. */
+  targetLabel?: (target: { entityType: SeoEntityType; entityId: string }) => string | undefined;
 }
 
 /**
@@ -17,9 +24,10 @@ export interface DirectiveStatusListProps {
  * language, the canonical override's state — active (with the address it names), active but not
  * checked (a path that is no page address there), not active and why, or the home page, whose
  * directives have no effect — and whether that version is left out of the sitemap and of its
- * siblings' alternates. Each state is an icon **and** a sentence, never colour alone.
+ * siblings' alternates. For a path, the page it resolves to on that channel and language (T029).
+ * Each state is an icon **and** a sentence, never colour alone.
  */
-export function DirectiveStatusList({ status, channelLabel }: DirectiveStatusListProps): ReactNode {
+export function DirectiveStatusList({ status, channelLabel, canonicalIsPath = false, targetLabel }: DirectiveStatusListProps): ReactNode {
   const t = useTranslation('seo');
   if (status.length === 0) {
     return <p className="text-sm text-muted-foreground">{t('directives.status.empty')}</p>;
@@ -33,6 +41,7 @@ export function DirectiveStatusList({ status, channelLabel }: DirectiveStatusLis
               {channelLabel(element.channelId)} · {element.languageCode}
             </span>
             <StatusText element={element} />
+            {canonicalIsPath ? <ResolvesTo element={element} targetLabel={targetLabel} /> : null}
             {element.excluded ? <Badge variant="secondary">{t('directives.status.excluded')}</Badge> : null}
           </li>
         ))}
@@ -71,4 +80,18 @@ function StatusText({ element }: { element: SeoDirectiveStatus }): ReactNode {
     );
   }
   return <span className="text-muted-foreground">{t('directives.status.none')}</span>;
+}
+
+/** The page a path resolves to there, whatever the override's state; nothing when no page holds it. */
+function ResolvesTo({ element, targetLabel }: { element: SeoDirectiveStatus; targetLabel: DirectiveStatusListProps['targetLabel'] }): ReactNode {
+  const t = useTranslation('seo');
+  const canonical = element.canonical;
+  if (canonical.state === 'none' || canonical.target === null) return null;
+  const type = t(`entityType.${canonical.target.entityType}`);
+  const name = targetLabel?.(canonical.target);
+  return (
+    <span className="text-muted-foreground">
+      {name === undefined ? t('directives.status.resolvesToType', { type }) : t('directives.status.resolvesTo', { type, name })}
+    </span>
+  );
 }
