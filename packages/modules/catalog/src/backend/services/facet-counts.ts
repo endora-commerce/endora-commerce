@@ -1,5 +1,4 @@
 import type { AttributeValueType } from '@endora-commerce/contracts';
-import { attributeFilterMatches } from './attribute-filter-match.js';
 
 /** One filterable attribute, as far as counting it goes. */
 export interface FacetAttribute {
@@ -59,26 +58,31 @@ const OPTION_TYPES: ReadonlySet<AttributeValueType> = new Set<AttributeValueType
 ]);
 const RANGE_TYPES: ReadonlySet<AttributeValueType> = new Set<AttributeValueType>(['number', 'price', 'date']);
 
+export const isOptionFacet = (a: FacetAttribute): boolean => OPTION_TYPES.has(a.valueType);
+export const isRangeFacet = (a: FacetAttribute): boolean => RANGE_TYPES.has(a.valueType);
+
+/** What was counted, by attribute key: an option's text to its products, and a range's bounds. */
+export interface FacetTally {
+  options: Map<string, Map<string, number>>;
+  ranges: Map<string, { min: number; max: number }>;
+}
+
 /**
  * Issue #1380 — the filter panel's counts, **disjunctive**: an option of facet
  * X counts the products that pass every selected filter except X's own and
  * carry that option. That is the listing's own rule — OR within a key, AND
- * across keys, each key judged by {@link attributeFilterMatches} — so the
- * number beside an option is the number of products the listing shows with
- * every other facet's selection kept and that option as its own facet's only
- * selected value. A range facet is taken the same way:
- * under every selection but its own.
+ * across keys — so the number beside an option is the number of products the
+ * listing shows with every other facet's selection kept and that option as its
+ * own facet's only selected value. A range facet is taken the same way: under
+ * every selection but its own.
  *
- * `products` are the effective attribute values (feature 163, FR-017 b) of
- * the products the listing is cut from — availability, the category and the
- * text match already applied. The selection is applied here, per facet,
- * because each facet needs a different subset of it: one pass over the
- * products, `O(products × (selected + attributes))`, and no statement.
- *
- * What is returned, per attribute key, and what is left out:
+ * The counting itself is one statement (`facet-counts.sql.ts`, issue #2853).
+ * This is its last step, over what was counted. What is returned, per attribute
+ * key, and what is left out:
  *  - an option is the value rendered as `String` renders it, as the listing
  *    filter compares it; a multiselect contributes each of its items, and a
  *    product counts **once** per option however often an item repeats;
+ *  - an emptied value (`null`) is no option, and no number of a range;
  *  - a selected value is returned — with `0` when nothing under the other
  *    selections carries it — so the panel keeps it checked and deselectable,
  *    provided it is a value the attribute can take (see {@link echoable}):
@@ -91,57 +95,15 @@ const RANGE_TYPES: ReadonlySet<AttributeValueType> = new Set<AttributeValueType>
  *    its place in that order. The option's label is its value, so the order
  *    is the one the panel shows.
  */
-export function countFacets(
+export function facetResults(
   attributes: readonly FacetAttribute[],
-  products: ReadonlyArray<Readonly<Record<string, unknown>>>,
+  tally: FacetTally,
   selected: Readonly<Record<string, readonly string[]>>,
 ): Map<string, FacetResult> {
-  const selection = Object.entries(selected);
-  const optionCounts = new Map<string, Map<string, number>>();
-  const ranges = new Map<string, { min: number; max: number }>();
-  for (const a of attributes) {
-    if (OPTION_TYPES.has(a.valueType)) optionCounts.set(a.key, new Map());
-  }
-
-  for (const values of products) {
-    // The one selected key this product fails, if it fails exactly one: it is
-    // then counted under that facet alone. Failing two, it is counted nowhere.
-    let failed: string | null = null;
-    let failures = 0;
-    for (const [key, wanted] of selection) {
-      if (attributeFilterMatches(values[key], wanted)) continue;
-      failures += 1;
-      failed = key;
-      if (failures > 1) break;
-    }
-    if (failures > 1) continue;
-
-    for (const a of attributes) {
-      if (failures === 1 && failed !== a.key) continue;
-      const value = values[a.key];
-      const counts = optionCounts.get(a.key);
-      if (counts !== undefined) {
-        if (value === undefined || value === null) continue;
-        const rendered = Array.isArray(value) ? new Set(value.map((item) => String(item))) : [String(value)];
-        for (const option of rendered) counts.set(option, (counts.get(option) ?? 0) + 1);
-      } else if (RANGE_TYPES.has(a.valueType)) {
-        // As the panel has always read a range: `Number` of whatever is stored.
-        const n = typeof value === 'number' ? value : Number(value);
-        if (!Number.isFinite(n)) continue;
-        const range = ranges.get(a.key);
-        if (range === undefined) ranges.set(a.key, { min: n, max: n });
-        else {
-          if (n < range.min) range.min = n;
-          if (n > range.max) range.max = n;
-        }
-      }
-    }
-  }
-
   const out = new Map<string, FacetResult>();
   for (const a of attributes) {
-    const counts = optionCounts.get(a.key);
-    if (counts !== undefined) {
+    if (isOptionFacet(a)) {
+      const counts = new Map(tally.options.get(a.key));
       const missing = (selected[a.key] ?? []).filter((value) => !counts.has(value));
       for (const value of echoable(a, missing)) counts.set(value, 0);
       if (counts.size === 0) continue;
@@ -152,7 +114,7 @@ export function countFacets(
       });
       continue;
     }
-    const range = ranges.get(a.key);
+    const range = tally.ranges.get(a.key);
     if (range !== undefined) out.set(a.key, { range });
   }
   return out;

@@ -39,6 +39,7 @@ vi.mock('../../lib/blog/blog-routing', async (importActual) => ({
 }));
 
 const { pageLanguagePaths } = await import('../../lib/i18n/page-languages');
+const { productById, productIdForKey } = await import('../../app/(catalog)/p/[slug]/resolution');
 
 function visit(path: string, extra: Record<string, string> = {}): Promise<Readonly<Record<string, string>>> {
   requestHeaders.set('x-pathname', path);
@@ -69,13 +70,17 @@ describe('pageLanguagePaths', () => {
     expect(api.resolveCategoryKey).toHaveBeenCalledWith('drill-drivers', ctx);
   });
 
-  it('answers a product from the anonymous read, without the viewer\'s session', async () => {
+  it('answers a product from the two reads the product page itself makes, so the page waits for no other', async () => {
     api.resolveProductKey.mockResolvedValue({ kind: 'product', productId: 'id-1', key: 'drill' });
     api.getProductBySlug.mockResolvedValue({ paths: { alternates: alternates('/pl/p/wiertarka', '/en/p/drill') } });
     expect(await visit('/p/drill')).toEqual(pair('/pl/p/wiertarka', '/en/p/drill'));
-    const { viewerSession: _dropped, ...anonymous } = ctx;
-    expect(api.resolveProductKey).toHaveBeenCalledWith('drill', anonymous);
-    expect(api.getProductBySlug).toHaveBeenCalledWith('id-1', anonymous);
+
+    const page = context.ctx as unknown as Parameters<typeof productById>[1];
+    await productById(await productIdForKey('drill', page), page);
+    for (const read of [api.resolveProductKey, api.getProductBySlug]) {
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(read.mock.calls[1]).toEqual(read.mock.calls[0]);
+    }
   });
 
   it('answers a blog entry under the operator\'s own blog prefix, on the page of the list asked for', async () => {

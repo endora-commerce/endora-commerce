@@ -168,6 +168,12 @@ do którego dokument należy: jego numer jako odnośnik, tytuł, stan oraz bież
 etap z terminem. Dokument spoza projektów albo z projektu, którego nie możesz
 zobaczyć, nie pokazuje żadnego panelu.
 
+**Na ekranie tworzenia zapytania ofertowego otwartym z projektu** (*Nowe zapytanie
+ofertowe* na karcie **Powiązane dokumenty** projektu) wiersz nad formularzem podaje
+numer i tytuł projektu oraz mówi, że zapytanie zostanie z nim powiązane, jeśli jego
+oddział należy do organizacji projektu (*Kiedy powiązanie powstaje* niżej). Wiersza nie
+ma, gdy projektu nie da się odczytać.
+
 **Na ekranie organizacji** sekcja **Projekty** na karcie **Sprzedaż** wymienia projekty tej organizacji,
 które możesz zobaczyć, od najnowszych — dziesięć najnowszych; gdy jest ich
 więcej, panel podaje, ile ich jest, i prowadzi odnośnikiem *Wszystkie projekty*
@@ -539,7 +545,7 @@ modułu Zapytania ofertowe z:
   kilku oddział wybierasz w formularzu;
 - drogą powrotu do zakładki **Powiązane dokumenty** tego projektu.
 
-Sam ekran tworzenia się nie zmienia. Po zapisaniu zapytania ofertowego wracasz
+Nad formularzem ekran tworzenia podaje ten projekt. Po zapisaniu zapytania ofertowego wracasz
 do projektu, a grupa informuje, że trwa podpinanie, a potem że zapytanie — z
 jego numerem — zostało utworzone i podpięte do tego projektu; albo że zostało
 utworzone, ale nie jest podpięte do tego projektu, być może dlatego, że trafiło
