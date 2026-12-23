@@ -349,6 +349,24 @@ describe('the SEO metadata sheet import (T092)', () => {
     expect(await screen.findByText(expected)).toBeTruthy();
   });
 
+  it('words a refused robots cell and a refused canonical cell (spec 220 columns)', async () => {
+    postSpy.mockResolvedValue({
+      data: report({
+        fieldErrors: [
+          { rowNumber: 3, column: 'robots', code: 'invalid_robots' },
+          { rowNumber: 4, column: 'canonical', code: 'canonical_target_missing' },
+        ],
+      }),
+    });
+    renderImport();
+    await check();
+    const cells = await screen.findByRole('table', { name: tr('seoMeta.fieldErrors.title.check') });
+    expect(within(cells).getByText(tr('fieldError.invalid_robots'))).toBeTruthy();
+    expect(within(cells).getByText(tr('fieldError.canonical_target_missing'))).toBeTruthy();
+    expect(within(cells).queryByText('invalid_robots')).toBeNull();
+    expect(within(cells).queryByText('canonical_target_missing')).toBeNull();
+  });
+
   it('words the row with neither id nor key', async () => {
     postSpy.mockResolvedValue({
       data: report({ errors: [{ rowNumber: 9, reason: 'missing_identity', code: 'missing_identity' }] }),
