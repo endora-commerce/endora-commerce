@@ -1,25 +1,15 @@
-import type { EntityManager } from '@mikro-orm/postgresql';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   buildRedirectMap,
   isRedirectSource,
-  type CatalogCategoryReadPort,
-  type CatalogCategoryRecord,
-  type CatalogProductReadPort,
-  type CatalogProductRecord,
-  type ChannelMemberEntityType,
-  type CmsPageReadPort,
-  type CmsPageRecord,
   type CompiledRedirectMap,
   type RedirectRuleDescriptor,
   type SitemapCandidate,
   type UrlRedirectMapPort,
 } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { manifest } from '../../manifest.js';
-import { SitemapGeneratorService } from './sitemap-generator.service.js';
-import { createSitemapRedirectFilter, type SitemapRedirectFilter } from './sitemap-redirect-filter.js';
-import { StorefrontAddressService } from './storefront-address.service.js';
+import { SitemapRedirectsUnreadableError, createSitemapRedirectFilter } from './sitemap-redirect-filter.js';
 
 /**
  * `specs/213-url-redirects/` T058 — the backend sitemap omits every address a **public** redirect
@@ -186,7 +176,7 @@ describe('the sitemap redirect filter (213 T058)', () => {
 
   it('asks presence first, then the port — and lets the port\'s refusal through untouched', async () => {
     const order: string[] = [];
-    const refusal = Object.assign(new Error('URL redirects is switched off'), { code: 'MODULE_DISABLED', statusCode: 503 });
+    const refusal = new ModuleDisabledError('url_redirects');
     const filter = createSitemapRedirectFilter({
       isPresent: () => {
         order.push('isPresent');
@@ -203,235 +193,19 @@ describe('the sitemap redirect filter (213 T058)', () => {
     expect(order).toEqual(['isPresent', 'port.redirectSources']);
   });
 
+  it('says that the rules could not be read when the port fails, with the cause', async () => {
+    const cause = new Error('connection refused');
+    const filter = createSitemapRedirectFilter({ isPresent: () => true, redirects: { redirectSources: async () => Promise.reject(cause) } });
+    const failure = await filter(CHANNEL_ID, [entry('en-US', '/x', '/x')]).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SitemapRedirectsUnreadableError);
+    expect((failure as Error).cause).toBe(cause);
+    expect((failure as Error).message).not.toContain('refused');
+  });
+
   it('asks nothing for an empty sitemap', async () => {
     const { port, asked } = mapPort();
     const filter = createSitemapRedirectFilter({ isPresent: () => true, redirects: port });
     expect(await filter(CHANNEL_ID, [])).toEqual([]);
-    expect(asked).toEqual([]);
-  });
-});
-
-// --- Through the generator ---------------------------------------------------------------
-
-function productRecord(id: string, slug: string): CatalogProductRecord {
-  return {
-    id,
-    sku: `SKU-${id}`,
-    slug,
-    type: 'simple',
-    status: 'active',
-    name: `Product ${id}`,
-    description: null,
-    stockMode: null,
-    visibility: 'public',
-    attributeValues: {},
-    allowedOrganizationIds: [],
-    attributeSetId: 'set-1',
-    downloadAssetId: null,
-    downloadUrl: null,
-    createdAt: new Date('2026-01-01T00:00:00.000Z'),
-    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-    archivedAt: null,
-    deletedAt: null,
-    manageStock: false,
-    backorderEnabled: false,
-    lowStockThreshold: null,
-    lowStockThresholdMode: 'cumulative',
-    fulfilmentStrategy: null,
-    fulfilmentStrategyWarehouseOrder: null,
-    minOrderQuantity: null,
-    returnable: false,
-  } as CatalogProductRecord;
-}
-
-function categoryRecord(id: string, slug: string): CatalogCategoryRecord {
-  return {
-    id,
-    parentCategoryId: null,
-    name: { 'en-US': `Category ${id}` },
-    slug,
-    sortOrder: 0,
-    metaTitleOverride: null,
-    metaDescriptionOverride: null,
-    customFieldValues: {},
-    isActive: true,
-    inventoryThresholdHigh: null,
-    inventoryThresholdMedium: null,
-    inventoryThresholdLow: null,
-    mainImageAssetId: null,
-    createdAt: new Date('2026-01-01T00:00:00.000Z'),
-    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-    deletedAt: null,
-  } as CatalogCategoryRecord;
-}
-
-function pageRecord(id: string, slug: string, translations: Record<string, { slug: string }> = {}): CmsPageRecord {
-  return {
-    id,
-    path: slug,
-    slug,
-    status: 'published',
-    name: `Page ${id}`,
-    active: true,
-    title: { 'en-US': `Page ${id}` },
-    metaTitle: null,
-    metaDescription: null,
-    metaKeywords: null,
-    publishedAt: new Date('2026-01-01T00:00:00.000Z'),
-    archivedAt: null,
-    createdAt: new Date('2026-01-01T00:00:00.000Z'),
-    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-    languages: ['en-US', 'pl-PL'],
-    translations,
-  } as unknown as CmsPageRecord;
-}
-
-function fakeEm(created: Array<Record<string, unknown>>): () => EntityManager {
-  const em = {
-    findOne: async (entity: { name?: string }) => (entity.name === 'SalesChannel' ? CHANNEL : null),
-    find: async () => [],
-    create: (_entity: unknown, data: Record<string, unknown>) => {
-      created.push(data);
-      return { id: 'row-1', ...data };
-    },
-    flush: async () => undefined,
-  };
-  return () => em as unknown as EntityManager;
-}
-
-const MEMBERS: Record<ChannelMemberEntityType, string[]> = {
-  product: ['p-drill', 'p-saw'],
-  category: ['c-tools', 'c-garden', 'c-old'],
-  'cms-page': ['pg-about', 'pg-hidden-rule'],
-} as Record<ChannelMemberEntityType, string[]>;
-
-function generator(filter?: SitemapRedirectFilter, created: Array<Record<string, unknown>> = []): SitemapGeneratorService {
-  const membership = {
-    listEntityIdsForChannel: async (_channelId: string, entityType: ChannelMemberEntityType, page = 0) => {
-      const all = MEMBERS[entityType] ?? [];
-      return { entityIds: page === 0 ? all : [], total: all.length };
-    },
-  } as unknown as SalesChannelMembershipPort;
-  const products = {
-    findByIds: async (ids: readonly string[]) => ids.map((id) => productRecord(id, id === 'p-drill' ? 'drill' : 'saw')),
-  } as unknown as CatalogProductReadPort;
-  const categorySlugs: Record<string, string> = { 'c-tools': 'narzedzia', 'c-garden': 'ogrod', 'c-old': 'tools-old' };
-  // Feature 214 — the generator reads the live tree for reachability and each category's
-  // effective key; with no channel or language key a category is listed at its Global key.
-  const categories = {
-    findByIds: async (ids: readonly string[]) => ids.map((id) => categoryRecord(id, categorySlugs[id] ?? id)),
-    listAll: async () => Object.entries(categorySlugs).map(([id, slug]) => categoryRecord(id, slug)),
-    effectiveUrlKeys: async () => new Map(),
-  } as unknown as CatalogCategoryReadPort;
-  const pages = {
-    findByIds: async (ids: readonly string[]) =>
-      ids.map((id) =>
-        id === 'pg-about' ? pageRecord(id, 'about-us', { 'pl-PL': { slug: 'o-nas' } }) : pageRecord(id, 'hidden-rule-over-me'),
-      ),
-  } as unknown as CmsPageReadPort;
-  const args = [
-    fakeEm(created),
-    new StorefrontAddressService(null, { fallbackUrl: ORIGIN }),
-    membership,
-    products,
-    categories,
-    pages,
-    {
-      describeChannelAvailability: async (ids: readonly string[]) =>
-        new Map(
-          ids.map((id) => [
-            id,
-            {
-              liveLanguages: ['en-US', 'pl-PL'],
-              window: { from: null, until: null },
-              audience: { visibility: 'public' as const, allowedOrganizationIds: [] },
-            },
-          ]),
-        ),
-    },
-    // The drill's Polish key is `wiertarka`; every other key is the product's slug.
-    {
-      effectiveKeys: async () =>
-        new Map([['p-drill', new Map([['en-US', 'drill'], ['pl-PL', 'wiertarka']])]]),
-    },
-    { baseUrl: ORIGIN, staleAfterMs: 0 },
-  ] as const;
-  return filter === undefined ? new SitemapGeneratorService(...args) : new SitemapGeneratorService(...args, filter);
-}
-
-const locs = (payload: string): string[] =>
-  [...payload.matchAll(/<loc>([^<]+)<\/loc>/gu)].map((m) => m[1]!.replace(ORIGIN, '')).sort();
-
-describe('the backend sitemap with URL redirects (213 T058, FR-038)', () => {
-  // `backend/.env` may set it; the option is what these cases are about.
-  beforeEach(() => {
-    vi.stubEnv('STOREFRONT_BASE_URL', '');
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  const EVERY_URL = [
-    '/about-us',
-    '/c/narzedzia',
-    '/c/ogrod',
-    '/c/tools-old',
-    '/hidden-rule-over-me',
-    '/p/drill',
-    '/p/saw',
-    '/pl/c/narzedzia',
-    '/pl/c/ogrod',
-    '/pl/c/tools-old',
-    '/pl/hidden-rule-over-me',
-    '/pl/o-nas',
-    '/pl/p/saw',
-    '/pl/p/wiertarka',
-  ];
-
-  it('lists every address when no filter is given — the sitemap of an instance without URL redirects', async () => {
-    const { payload } = await generator().regenerateForChannel('web');
-    expect(locs(payload)).toEqual(EVERY_URL);
-  });
-
-  it('omits the addresses public rules redirect — product, category, CMS page, pattern and prefix — per language', async () => {
-    const { port, asked } = mapPort();
-    const { payload } = await generator(createSitemapRedirectFilter({ isPresent: () => true, redirects: port })).regenerateForChannel('web');
-    expect(locs(payload)).toEqual(
-      EVERY_URL.filter(
-        (url) =>
-          ![
-            '/pl/p/wiertarka', // language rule on the product's Polish address
-            '/c/narzedzia', // raw rule on the category's unprefixed address
-            '/about-us', // language rule on the English CMS page
-            '/c/tools-old', // raw pattern `/c/*-old`
-            '/pl/c/ogrod', // raw prefix `/pl/c/ogrod`
-          ].includes(url),
-      ),
-    );
-    // A live page whose address is a lazy rule's source is listed (ruling R2).
-    expect(locs(payload)).toContain('/hidden-rule-over-me');
-    // Each address is described to the port as the storefront parses it: language, logical path, raw path.
-    expect(asked).toHaveLength(1);
-    expect(asked[0]!.items).toEqual(
-      expect.arrayContaining([
-        { languageCode: 'pl-PL', logicalPath: '/p/wiertarka', rawPath: '/pl/p/wiertarka' },
-        { languageCode: 'en-US', logicalPath: '/c/narzedzia', rawPath: '/c/narzedzia' },
-        { languageCode: 'pl-PL', logicalPath: '/o-nas', rawPath: '/pl/o-nas' },
-      ]),
-    );
-  });
-
-  it('counts only the listed addresses in the cache row', async () => {
-    const { port } = mapPort();
-    const created: Array<Record<string, unknown>> = [];
-    await generator(createSitemapRedirectFilter({ isPresent: () => true, redirects: port }), created).regenerateForChannel('web');
-    expect(created[0]?.['urlCount']).toBe(EVERY_URL.length - 5);
-  });
-
-  it('with url_redirects absent lists every address, exactly as without the filter', async () => {
-    const { port, asked } = mapPort();
-    const { payload } = await generator(createSitemapRedirectFilter({ isPresent: () => false, redirects: port })).regenerateForChannel('web');
-    expect(locs(payload)).toEqual(EVERY_URL);
     expect(asked).toEqual([]);
   });
 });

@@ -59,6 +59,8 @@ const catalog = vi.hoisted(() => ({
   getCategoryTree: vi.fn(),
   listProducts: vi.fn(),
   getFilters: vi.fn(async () => []),
+  // Spec 221 — numbered pages read the product count beside the listing; unknown here.
+  getProductCount: async () => null,
   getCategoryPageContent: vi.fn(async () => null),
 }));
 vi.mock('../../lib/api/catalog', () => catalog);

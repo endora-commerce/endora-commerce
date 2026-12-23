@@ -19,6 +19,8 @@ vi.mock('../../lib/session', () => ({ getSessionCookie: async () => 'sess' }));
 vi.mock('../../lib/api/catalog', () => ({
   listProducts: async () => ({ data: products, pagination: { cursor: null, hasMore: false } }),
   getFilters: async () => [],
+  // Spec 221 — numbered pages read the product count beside the listing; unknown here.
+  getProductCount: async () => null,
   getCategoryTree: async () => [
     { id: 'c1', slug: 'bolts', urlKey: 'bolts', name: 'Bolts', productCount: 3, children: [] },
   ],

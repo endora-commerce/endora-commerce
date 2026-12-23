@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { matchRedirect, type CompiledRedirectMap } from '@endora-commerce/contracts';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { cmsPageSeeder, type CmsPageSeeder } from './helpers.js';
+import { cmsPageSeeder, confineReconcile, type CmsPageSeeder } from './helpers.js';
 
 /**
  * `specs/213-url-redirects/` T088 (US4 scenarios 1–10; FR-023 – FR-025) — automatic redirects end to
@@ -12,8 +12,12 @@ import { cmsPageSeeder, type CmsPageSeeder } from './helpers.js';
  * periodic reconcile is run by hand, as its job would. Scenario 7 (a lost change event) and the
  * fast path are `automatic-durability.test.ts`'s.
  *
- * Where a scenario names a category, a CMS page stands in; the category variants are T041b's
- * (ruling 2026-12-19).
+ * Where a scenario names a category, a CMS page stands in above; the category variants of
+ * scenarios 1, 3, 4 and 9 follow (T041b; ruling 2026-12-19), through catalog's `category` source.
+ * Categories have an address on every channel (spec 214 §7.2), so a category's moves reach both.
+ *
+ * The reconcile is confined to this file's channels, pages and categories (`confineReconcile`): the
+ * database is shared, and a pass would otherwise read and record every category on every channel.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -44,6 +48,16 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     held: randomUUID(),
     heldPl: randomUUID(),
   };
+  const categories = { drills: randomUUID(), abc: randomUUID(), promo: randomUUID(), taker: randomUUID() };
+  /** A root category at a slug of this file's: `/c/<slug>` on every channel and in every language. */
+  const category = (id: string, name: string) =>
+    sql(
+      `insert into categories (id, name, slug, sort_order, is_active, custom_field_values, created_at, updated_at)
+       values (?, '{"en-US":"Automatic"}'::jsonb, ?, 0, true, '{}'::jsonb, now(), now())`,
+      [id, slug(name)],
+    );
+  /** A Global key change by SQL, as a save whose change event was lost would leave it. */
+  const renameCategory = (id: string, name: string) => sql(`update categories set slug = ?, updated_at = now() where id = ?`, [slug(name), id]);
   const slug = (name: string) => `${name}-${tag}`;
   const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
   const reconcile = () => h.container.resolve<{ periodic(): Promise<unknown> }>('urlRedirectReconcileService').periodic();
@@ -70,6 +84,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
         [id, `ura-${id.slice(0, 8)}`],
       );
     }
+    confineReconcile(h, { channelIds: [channelX, channelY], ownIds: () => [...Object.values(ids), ...Object.values(categories)] });
     pages = cmsPageSeeder(h, [channelX]);
     await pages.page(ids.drills, slug('drills'), { languages: ['en-US', 'pl-PL'], channels: [channelX, channelY] });
     await pages.page(ids.services, slug('services'));
@@ -82,12 +97,18 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     await pages.page(ids.cmsOff, slug('cms-off'));
     await pages.page(ids.held, slug('held'), { languages: ['en-US', 'pl-PL'] });
     await pages.page(ids.heldPl, slug('held-pl'), { languages: ['en-US', 'pl-PL'] });
+    await category(categories.drills, 'cat-drills');
+    await category(categories.abc, 'cat-a');
+    await category(categories.promo, 'cat-promo');
     await reconcile();
   });
 
   afterAll(async () => {
     if (h) {
       await pages.remove(Object.values(ids));
+      // The reconcile is confined to this file's channels: deleting by channel below removes every rule and known row.
+      const all = Object.values(categories);
+      await sql(`delete from categories where id in (${all.map(() => '?').join(',')})`, all);
       await sql(`delete from url_redirect_rules where sales_channel_id in (?, ?) or source_display like ?`, [channelX, channelY, `%${tag}%`]);
       await sql(`delete from url_redirect_known_addresses where sales_channel_id in (?, ?)`, [channelX, channelY]);
       await sql(`delete from url_redirect_channel_states where sales_channel_id in (?, ?)`, [channelX, channelY]);
@@ -272,5 +293,64 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     });
     await purge();
     expect(await ruleOf(channelX, `/${slug('cms-off')}`)).toBeUndefined();
+  });
+
+  describe('with a category (T041b)', () => {
+    it('1 — a renamed category answers a permanent redirect from its former address on both channels and in every language', async () => {
+      await renameCategory(categories.drills, 'cat-power-drills');
+      await reconcile();
+      for (const channelId of [channelX, channelY]) {
+        const { publicMap } = await compile(channelId);
+        expect(matchRedirect(publicMap, en(`/c/${slug('cat-drills')}`))).toMatchObject({ kind: 'redirect', status: 308, location: `/c/${slug('cat-power-drills')}` });
+        expect(matchRedirect(publicMap, pl(`/c/${slug('cat-drills')}`))).toMatchObject({ kind: 'redirect', status: 308, location: `/pl/c/${slug('cat-power-drills')}` });
+      }
+      const rule = await ruleOf(channelX, `/c/${slug('cat-drills')}`);
+      expect(rule?.target_entity_id).toBe(categories.drills);
+    });
+
+    it('3 — a → b → c: both former addresses redirect straight to the current one', async () => {
+      await renameCategory(categories.abc, 'cat-b');
+      await reconcile();
+      await renameCategory(categories.abc, 'cat-c');
+      await reconcile();
+      const { publicMap } = await compile(channelX);
+      expect(matchRedirect(publicMap, en(`/c/${slug('cat-a')}`))).toMatchObject({ location: `/c/${slug('cat-c')}` });
+      expect(matchRedirect(publicMap, en(`/c/${slug('cat-b')}`))).toMatchObject({ location: `/c/${slug('cat-c')}` });
+      expect(matchRedirect(publicMap, pl(`/c/${slug('cat-b')}`))).toMatchObject({ location: `/pl/c/${slug('cat-c')}` });
+    });
+
+    it('4 — a new category that takes a former slug is served there: the automatic rule never hides a live page', async () => {
+      await category(categories.taker, 'cat-drills');
+      await reconcile();
+      for (const channelId of [channelX, channelY]) {
+        const x = await compile(channelId);
+        expect(matchRedirect(x.publicMap, en(`/c/${slug('cat-drills')}`))).toBeNull();
+        expect(matchRedirect(x.publicMap, pl(`/c/${slug('cat-drills')}`))).toBeNull();
+        const rule = await ruleOf(channelId, `/c/${slug('cat-drills')}`);
+        expect(x.warnings).toContainEqual({ ruleId: rule!.id, code: 'shadowed_by_live_page' });
+      }
+    });
+
+    it('9 — a manual rule to a moved category address is served in one hop to the new one and flagged target_moved', async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/url-redirects/rules',
+        cookies: ADMIN,
+        payload: {
+          salesChannelId: channelX,
+          languageCode: null,
+          matchType: 'exact',
+          source: `/cat-campaign-${tag}`,
+          target: { kind: 'path', path: `/c/${slug('cat-promo')}` },
+        },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const manualId = (res.json() as { data: { id: string } }).data.id;
+      await renameCategory(categories.promo, 'cat-promo-new');
+      await reconcile();
+      const x = await compile(channelX);
+      expect(matchRedirect(x.publicMap, en(`/cat-campaign-${tag}`))).toMatchObject({ location: `/c/${slug('cat-promo-new')}` });
+      expect(x.warnings).toContainEqual({ ruleId: manualId, code: 'target_moved' });
+    });
   });
 });

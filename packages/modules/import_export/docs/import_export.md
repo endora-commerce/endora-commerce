@@ -119,6 +119,11 @@ saved. A large file that cannot start in that time is refused as a whole with
 refusal of the whole file. Import it again in a moment, and import large categories files one at a
 time.
 
+A file with a `parent_slug` column, whatever its size, waits in the same way for another such file or
+for a category being moved, and is refused with the same code after 30 seconds. While it imports, a
+category cannot be moved: a move waits for up to 30 seconds and is then refused with
+`409 CATEGORY_TREE_BUSY`, and nothing is changed.
+
 A file that changes the keys of a category while another save of that category or of the same key is
 in progress waits for it for up to 5 seconds. A file still waiting is refused as a whole with
 `409 CATEGORY_URL_KEY_WRITE_CONTENDED`: nothing is imported and there is no report. Import it again
@@ -149,7 +154,7 @@ filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`
 `GET /api/v1/admin/export/seo-meta.csv` and `POST /api/v1/admin/import/seo-meta` carry the SEO
 overrides of categories and CMS pages, one row per page and language. Products are not here: their
 SEO metadata travels in the products file ([SEO columns](#seo-columns)). The import/export centre
-checks and applies the file in two steps ([In the admin](#in-the-admin)); over the API, send it with
+checks and applies the file in two steps ([In the admin](#sheet-in-the-admin)); over the API, send it with
 `?dryRun=true` first.
 
 | Column | Import | Meaning |
@@ -161,6 +166,8 @@ checks and applies the file in two steps ([In the admin](#in-the-admin)); over t
 | `title`, `ogTitle` | optional | At most 160 characters |
 | `description`, `ogDescription` | optional | At most 400 characters |
 | `ogImageUrl` | optional | An `http(s)` address without a user name or password, or a path starting with a single `/`; at most 2 048 characters |
+| `robots` | optional | `INDEX, FOLLOW`, `NOINDEX, FOLLOW`, `INDEX, NOFOLLOW` or `NOINDEX, NOFOLLOW`, in any letter case; exported in upper case |
+| `canonical` | optional | `self` (the page itself), a page as `<type>:<id>` with the type `product`, `category` or `cms_page`, or a storefront path with its language prefix, such as `/en/c/drills`; at most 2 048 characters |
 
 A column the file lacks is left alone. An unknown column, a missing required one or the same column
 twice refuses the whole file, with one `{ path: 'header', issue, code, column }` per column; `code` is
@@ -208,7 +215,8 @@ on a dry run or when nothing changed. A row is refused with:
 | `product_in_products_file` | A `product` row: use the products file. |
 | `DUPLICATE_IN_FILE` | Two rows name the same page and language; both are refused. |
 
-A refused cell is `too_long`, `unsafe_url` or `not_emptyable`, and the row's other cells are written.
+A refused cell is `too_long`, `unsafe_url`, `not_emptyable` or a [directive's code](#directive-cells), and the
+row's other cells are written.
 The warnings refuse nothing: `seo_display_length` as in the products file, `language_not_offered` (no
 sales channel offers the language) and `key_differs { rowNumber }` (the `key` names another page than
 the `id`, which was used). At most 1 000 refused rows and 1 000 refused cells are listed; with more,
@@ -225,7 +233,30 @@ mark, and holds no override of a deleted page. An exported file imports back unc
 `url_key` at `store_id = 0`; a store view's own `url_key` does not identify the category. A
 `cms_page` row takes the page's slug here as `key`.
 
-### In the admin
+### Robots directive and canonical page cells {#directive-cells}
+
+The columns `robots` and `canonical` here, and `seo:robots` and `seo:canonical` in the products file,
+hold the two settings described under
+*Robots directive and canonical page of a single page* on the SEO module's page. Their cells are
+checked in the dry run as when they are applied:
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_robots` | Not one of the four robots values. |
+| `canonical_malformed` | Neither `self`, a page as `<type>:<id>`, nor a path. A full address such as `https://…` is refused too. |
+| `canonical_unsafe_path` | A path that could lead out of the shop, or that is not a plain path. |
+| `canonical_has_query` | The path has a `?` or a `#`. |
+| `canonical_protected_path` | The path is reserved by the system. |
+| `canonical_too_long` | Longer than 2 048 characters. |
+| `canonical_target_self` | The page names itself by its id; use `self`. |
+| `canonical_target_missing` | No such page exists. |
+
+A path is stored as written, and is never turned into the page it leads to; whether a canonical page
+applies is shown in the SEO editor, not in the report. An exported cell whose page was deleted since is
+refused with `canonical_target_missing` when the file is imported again. The stored value stays; write
+`INHERIT`, or another page, to replace it.
+
+### In the admin {#sheet-in-the-admin}
 
 The *SEO metadata* card, offered while `seo` is on and to an administrator holding `catalog:write`,
 imports the sheet in two steps, as the products import does.
@@ -354,7 +385,7 @@ use the same scope grammar as the other columns:
 
 | Column | Meaning |
 | --- | --- |
-| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl` | The **Global** SEO value. |
+| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl`, `seo:robots`, `seo:canonical` | The **Global** SEO value. |
 | `seo:<field>@<channel code>` | The **Channel** value, for example `seo:title@pl_b2b_vip`. |
 | `seo:<field>@<channel code>/<language>` | The **Channel × language** value, for example `seo:description@pl_retail/en-US`. |
 | `seo:<field>[<locale>]`, `seo:<field>[<locale>\|<source channel>]` | A source-locale value, written where the profile maps that locale. |
@@ -384,6 +415,11 @@ imported:
 | `unsafe_url` | `seo:ogImageUrl` that is neither an `http`/`https` address without a user name or password nor a path starting with a single `/`. |
 | `inherit_at_global` | `INHERIT` in a Global column. |
 | `not_supported` | SEO was switched off between the check and the write. |
+| `not_emptyable` | `NULL` in `seo:robots` or `seo:canonical`, which have no deliberately empty value. |
+| `invalid_robots`, `canonical_*` | See [robots directive and canonical page cells](#directive-cells). |
+
+At Global there is nothing to inherit from, so `INHERIT` cannot clear a directive there. Write
+`INDEX, FOLLOW` in `seo:robots`, or `self` in `seo:canonical`: each behaves exactly as no value.
 
 A title longer than 60 characters, or a description longer than 160, is imported, and the report
 warns with `seo_display_length`: search results usually shorten such texts. The warning names the

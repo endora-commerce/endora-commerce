@@ -64,8 +64,10 @@ export function debitNoteInputOf(
  * the order's returns lock, as a settlement holds it, and from what the
  * settlement stored of each line's damages. `invoices` keys the note by the
  * case, so a note issued by an attempt that failed afterwards is answered,
- * never issued twice. A refusal is answered as it is, and the case keeps its
- * outcome; an issued note is recorded through `return_case.debit_note.record`.
+ * never issued twice — and refused with `DEBIT_NOTE_AMOUNT_CHANGED` when its
+ * amounts are not the stored damages (issue #2903). A refusal is answered as
+ * it is, and the case keeps its outcome; an issued note is recorded through
+ * `return_case.debit_note.record`.
  */
 export class ReturnDebitNoteService {
   constructor(private readonly deps: ReturnDebitNoteServiceDeps) {}

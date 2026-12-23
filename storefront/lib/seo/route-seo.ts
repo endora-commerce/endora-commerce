@@ -40,7 +40,7 @@ export interface RouteSeo {
    * The route **pattern** this declaration is about, spelled as the Next file
    * tree produces it — `/catalog`, `/c/[slug]`, `/blog/[[...slug]]`.
    *
-   * It is the vocabulary `app/sitemap.ts` speaks, so the reconciliation
+   * It is the vocabulary `lib/seo/sitemap-routes.ts` speaks, so the reconciliation
    * compares like with like, and it is what a static route's `page.tsx` hands
    * straight to `alternates.canonical`. A dynamic route composes its own
    * canonical **path** from its resolved segment; the canonical is always a

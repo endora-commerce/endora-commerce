@@ -34,6 +34,10 @@ export interface CategorySelectProps {
   ariaLabel?: string;
   id?: string;
   className?: string;
+  /** The field fails the host's check: `aria-invalid` on it. The message is the host's. */
+  invalid?: boolean | undefined;
+  /** Ids of the host's text that describes the field, such as its error. */
+  ariaDescribedBy?: string | undefined;
 }
 
 export function CategorySelect(props: CategorySelectProps): ReactNode {
@@ -92,6 +96,8 @@ export function CategorySelect(props: CategorySelectProps): ReactNode {
       ariaLabel={props.ariaLabel ?? t('categorySelect.ariaLabel')}
       id={props.id ?? ''}
       className={props.className ?? ''}
+      {...(props.invalid === true ? { invalid: true } : {})}
+      {...(props.ariaDescribedBy !== undefined ? { ariaDescribedBy: props.ariaDescribedBy } : {})}
     />
   );
 }

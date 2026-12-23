@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SEO_META_CHANGED_EVENT, seoMetaImportRevertResponseSchema, type SeoMetaImportRevertResult } from '@endora-commerce/contracts';
+import { SEO_META_CHANGED_EVENT, SEO_PAGE_DIRECTIVES_CHANGED_EVENT, seoMetaImportRevertResponseSchema, type SeoMetaImportRevertResult } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { SeoMetaSheetFixture, inherit, set } from '../../helpers/seo-meta-sheet-fixture.js';
 
@@ -60,6 +60,34 @@ describe('seo_meta_override.import.revert', () => {
     expect(announced).toHaveLength(1);
     expect((announced[0]![1] as { targets: Array<{ entityId: string }> }).targets.map((t) => t.entityId)).toEqual([created, updated, removed]);
     await expectRefused(importId!);
+  });
+
+  it('writes and restores the robots directive and the canonical page, announcing the pages they concern (220)', async () => {
+    const [page, target, namer, plain] = (await f.categories(4)) as [string, string, string, string];
+    await f.override(page, { title: 'T', robots: 'NOINDEX, FOLLOW', canonical_kind: 'path', canonical_path: '/pl/c/wiertarki' });
+    await f.override(namer, { canonical_kind: 'entity', canonical_entity_type: 'category', canonical_entity_id: page });
+    const before = await f.overridesOf(page);
+    const spy = vi.spyOn(h.container.cradle['eventBus'] as { emit: (name: string, payload: unknown) => void }, 'emit');
+    const announced = () => {
+      const calls = spy.mock.calls.filter(([name]) => name === SEO_PAGE_DIRECTIVES_CHANGED_EVENT);
+      spy.mockClear();
+      return calls.map(([, payload]) => (payload as { targets: Array<{ entityId: string }> }).targets.map((t) => t.entityId));
+    };
+
+    const { importId, fieldErrors } = await f.import([
+      f.row(page, { robots: inherit, canonical: set(`category:${target}`) }),
+      f.row(plain, { title: set('New') }),
+    ]);
+    expect(fieldErrors).toEqual([]);
+    expect(await f.overridesOf(page)).toMatchObject([
+      { title: 'T', robots: null, canonical_kind: 'entity', canonical_entity_type: 'category', canonical_entity_id: target, canonical_path: null },
+    ]);
+    // The page and the one naming it; not the page whose title alone changed.
+    expect(announced()).toEqual([[page, namer]]);
+
+    expect(await revert(importId!)).toMatchObject({ reverted: 2, conflictCount: 0 });
+    expect(await f.overridesOf(page)).toEqual(before);
+    expect(announced()).toEqual([[page, namer]]);
   });
 
   it('leaves an override changed since, whichever value changed, and restores the rest', async () => {

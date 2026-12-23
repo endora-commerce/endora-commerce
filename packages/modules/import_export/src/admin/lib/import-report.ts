@@ -129,6 +129,15 @@ export const fieldErrorLabels = defineEnumLabels({
   CATEGORY_URL_KEY_TAKEN: 'fieldError.CATEGORY_URL_KEY_TAKEN',
   CATEGORY_SLUG_TAKEN: 'fieldError.CATEGORY_SLUG_TAKEN',
   limit_reached: 'fieldError.limit_reached',
+  // Feature 220 (`contracts/import-export-columns.md`) — the robots and canonical cells.
+  invalid_robots: 'fieldError.invalid_robots',
+  canonical_malformed: 'fieldError.canonical_malformed',
+  canonical_unsafe_path: 'fieldError.canonical_unsafe_path',
+  canonical_has_query: 'fieldError.canonical_has_query',
+  canonical_protected_path: 'fieldError.canonical_protected_path',
+  canonical_too_long: 'fieldError.canonical_too_long',
+  canonical_target_self: 'fieldError.canonical_target_self',
+  canonical_target_missing: 'fieldError.canonical_target_missing',
 });
 
 /**

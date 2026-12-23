@@ -27,7 +27,7 @@ export default mergeConfig(
       // Both roots the layout contract allows: co-located beside the source,
       // and the package-owned `test/unit/` tree it declares in §1.
       // `src/**/*.test.tsx` — the admin layer's component tests, which opt into jsdom per file
-      // (`// @vitest-environment jsdom`), as `catalog` and `invoices` do.
+      // (`// @vitest-environment jsdom`), as `catalog` does.
       include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'test/**/*.test.ts'],
     },
   }),

@@ -439,11 +439,21 @@ export const manifest = defineModuleManifest({
       name: 'urlAddressSourceRegistry',
       kind: 'contributes-to',
       reason:
-        'A push, from this module’s contribution-only boot hook, of the `product` address source ' +
-        'that URL redirects resolves entity targets through, built over its own URL keys, ' +
-        'availability and former keys. Nothing is read back: the registry enumerates only sources ' +
+        'A push, from this module’s contribution-only boot hook, of the `product` and `category` ' +
+        'address sources that URL redirects resolves entity targets through and, for categories, ' +
+        'records automatic redirects from, built over its own URL keys, availability, former product ' +
+        'keys and category paths. Nothing is read back: the registry lists only sources ' +
         'whose module is effectively present. Not `dependencies`: this module is ' +
         'non-deactivatable, so that would make `url_redirects.enabled` a dead switch.',
+    },
+    {
+      moduleId: 'seo',
+      name: 'seoSitemapSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'Lists this module’s pages in each channel’s sitemap: a push, from its contribution-only ' +
+        'boot hook, of the `products` and `categories` sources. Nothing is read back. Not ' +
+        '`dependencies`: `seo` declares this module, and this module is non-deactivatable.',
     },
     {
       moduleId: 'admin_search',
@@ -729,6 +739,8 @@ export const manifest = defineModuleManifest({
     // Issue #624 (#86) — the category refusals, which were `VALIDATION_FAILED`.
     { code: 'CATEGORY_HAS_CHILDREN' },
     { code: 'CATEGORY_MOVE_CYCLE' },
+    // Issue #2811 — a move that waited its 30 s for a categories file, or another move, holding the tree.
+    { code: 'CATEGORY_TREE_BUSY' },
     { code: 'CATEGORY_SLUG_TAKEN' },
     // Feature 214 — the category URL keys: a Channel or Channel × language key another category
     // holds, and an unknown category on the routes that name one apart from the Global key's.
@@ -796,7 +808,19 @@ export const manifest = defineModuleManifest({
     // Feature 214 — `category`: a category key write naming an unknown channel or a language the
     // channel does not offer (the base sentence speaks of a product's channels).
     { code: 'SCOPE_INVALID', tokens: ['category'] },
-    { code: 'SCOPED_VALUE_INVALID' },
+    // Spec 220 — a refused canonical page of a product save names its reason.
+    {
+      code: 'SCOPED_VALUE_INVALID',
+      tokens: [
+        'canonical_malformed',
+        'canonical_unsafe_path',
+        'canonical_has_query',
+        'canonical_protected_path',
+        'canonical_too_long',
+        'canonical_target_self',
+        'canonical_target_missing',
+      ],
+    },
     { code: 'SELECTION_TOO_LARGE' },
     // Issue #624 (#86) — a grouped product naming itself as a child, and a
     // SKU rename onto a SKU a product or a variant holds (was `400

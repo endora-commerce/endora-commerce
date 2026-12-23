@@ -38,6 +38,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `credentials` | nie | degrades-without `credentialsService` — tłumaczenie w Page Builderze zgłasza, że jest niedostępne; pozostałe funkcje CMS działają dalej. |
+| `seo` | nie | contributes-to `seoSitemapSourceRegistry` |
 | `url_redirects` | nie | contributes-to `urlAddressSourceRegistry` |
 
 ## Uprawnienia

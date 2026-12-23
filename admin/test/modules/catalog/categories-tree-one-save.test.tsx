@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import {
   adminSession,
@@ -277,5 +278,50 @@ describe('category editor — price_lists not installed (feature 180, US5)', () 
     expect(screen.queryByLabelText(MODE_LABEL)).toBeNull();
     expect(getSpy.mock.calls.map((call) => String(call[0])).filter((url) => url.includes('/pricing/'))).toEqual([]);
     expect(saveButton()).toHaveTextContent(/^Save$/);
+  });
+});
+
+/** Issue #2800 — every category write asks for `catalog:write`; without it nothing on the screen offers one. */
+describe('category screen — read-only without catalog:write', () => {
+  const READER = ['catalog:read', 'custom_fields:read', 'price_lists:read'];
+
+  it('offers no action that writes a category', async () => {
+    renderTree({ permissions: READER });
+    await screen.findByRole('button', { name: 'Furniture' });
+    expect(screen.queryByRole('button', { name: en['categories.action.newRoot']! })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^New subcategory/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Furniture' }));
+    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+    expect(items[0]).toBe('View');
+    for (const key of ['edit', 'activate', 'deactivate', 'delete']) expect(items).not.toContain(en[`categories.action.${key}`]);
+  });
+
+  it('shows the category with nothing to change and no Save', async () => {
+    stored[0]!['mainImageAssetId'] = '55555555-5555-4555-8555-555555555501';
+    renderTree({ permissions: READER });
+    fireEvent.click(await screen.findByRole('button', { name: 'Furniture' }));
+    const panel = await screen.findByRole('region', { name: 'Furniture' });
+    expect(within(panel).getByText(en['categories.readOnly']!)).toBeInTheDocument();
+    for (const input of within(panel).getAllByRole('textbox')) {
+      expect((input as HTMLInputElement).readOnly || (input as HTMLInputElement).disabled).toBe(true);
+    }
+    expect(within(panel).getByLabelText(NAME_EN)).toHaveValue('Furniture');
+    for (const select of within(panel).queryAllByRole('combobox')) expect(select).toBeDisabled();
+    expect(within(panel).queryByRole('button', { name: /^Save/ })).toBeNull();
+    for (const key of ['action.cancel', 'mainImage.change', 'mainImage.clear']) {
+      expect(within(panel).queryByRole('button', { name: en[`categories.${key}`]! })).toBeNull();
+    }
+    expect(within(panel).getByRole('img', { name: en['categories.mainImage.title']! })).toBeInTheDocument();
+    fireEvent.submit(form());
+    expect(writes).toEqual([]);
+  });
+
+  it('still saves the display mode for an operator who may write price lists, and only that', async () => {
+    renderTree({ permissions: [...READER, 'price_lists:write'] });
+    await openEdit();
+    expect(within(form()).queryByRole('button', { name: /^Save/ })).toBeNull();
+    await chooseMode('net_only');
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(writes).toEqual([`PUT ${modeUrl(FURNITURE)}`]));
   });
 });

@@ -11,10 +11,11 @@ channel and the language it was written in.
 
 :::note
 
-This version of the module has the storefront API and the admin API: signed-in customers can write,
-edit and delete reviews, anyone can read the published ones, and administrators can approve, reject,
-answer and redact reviews through the [admin API](#admin-api). It has no admin screen and no
-storefront page yet, so moderation is done through the API only.
+This version of the module has the storefront API, the admin API and the admin screens: signed-in
+customers can write, edit and delete reviews through the API, anyone can read the published ones, and
+administrators approve, reject, answer and redact reviews in the admin panel
+([Moderating in the admin panel](#moderating-in-the-admin)) or through the [admin API](#admin-api).
+It has no storefront page yet.
 
 :::
 
@@ -163,6 +164,60 @@ and has to be made again on the review as it is now.
 
 The internal note is never shown to the customer or to shoppers.
 
+## Moderating in the admin panel {#moderating-in-the-admin}
+
+The module adds two entries to the **Catalog** section of the sidebar, both also found by typing
+*reviews* in the command palette (⌘K / Ctrl+K):
+
+- **Reviews** (`/product-reviews`) — every review, in the tabs *Pending*, *Approved*, *Rejected* and
+  *All*. It opens on *Pending*, the oldest review first, and says how long ago the oldest waiting review
+  was written. The bell's notification about reviews to moderate opens this screen.
+- **Reported reviews** (`/product-reviews/reported`) — the reviews of every status with an open abuse
+  report, the most reported first.
+
+The lists can be searched by title, text and public name, and filtered by sales channel, language,
+verification, source and open reports. On every tab except *Pending* they can also be filtered by
+rating and sorted by rating; *Pending* offers neither, so the queue cannot be worked through by rating.
+
+Clicking a review opens it in a side panel: the rating, the text, the product, the sales channel and
+language, the public name, the customer account (for an administrator with **View customers**), the purchase
+verification, the shop's edit, the
+abuse reports counted by reason (never who sent them), the internal note and the shop's answer. An
+administrator with **Moderate product reviews** approves, rejects, answers, redacts, dismisses reports
+and deletes from there. Each of these is saved at once.
+
+The purchase is shown as:
+
+- **Verified purchase**, with a link to the order when the administrator can open it;
+- **Verified by the previous shop**, for an imported review the former shop had verified;
+- **Not confirmed**, with the date of the last check, for a review written in the shop without a
+  qualifying order;
+- **No longer confirmed**, with the date of the last check, when the review had the marker and lost
+  it. The reason and the order are not shown. If the author edits the review afterwards, it is checked
+  as a new text, so it then shows **Verified purchase** or **Not confirmed**;
+- **Not verified**, for an imported review.
+
+**Deciding many reviews at once.** Select reviews on the page and choose **Approve selected** or
+**Reject selected**; a rejection asks for one reason for all of them. Only the selected rows are
+decided — there is no choice that decides every review matching the filters. Neither is
+available while the list is filtered or sorted by rating, because deciding a group chosen by its rating
+is the practice the [warning](#moderation) describes. After the decision the list says how many were
+decided and marks each review that was not, with the reason.
+
+**When a review changed in the meantime.** Each decision names the version of the review the list or
+the panel loaded. When the customer or another administrator changed the review after that, it is not
+decided: the screen says the review changed since it was loaded and loads it again, so that the
+administrator reads it before deciding.
+
+**The Reviews tab.** A product's editor and a customer's record have a **Reviews** tab for
+administrators with **View product reviews**. On a product it shows, per sales channel, the number of
+approved reviews, their average, how many gave each rating, how many gave each rating among the
+rejected reviews, the verified and the waiting ones — and below, the product's reviews in every
+status. On a customer it shows the reviews that customer's account wrote. Both tabs offer the same
+actions as the list, and each is saved at once, apart from the record's own **Save**. A product with
+no review yet says so plainly. While the module is off, neither the screens, the tabs nor the palette
+entries are there.
+
 ## Redaction {#redaction}
 
 An administrator with the **Moderate product reviews** permission can replace a review's title, text
@@ -184,7 +239,7 @@ as *edited by the shop*. When its author edits the review afterwards, the marker
 When a review starts waiting for moderation, every administrator gets a notification in the bell of
 the admin panel. It names the product and the sales channel and says when the oldest waiting review
 was written; it never contains the review's text. A review gives at most one notification a day,
-however often its author edits it.
+however often its author edits it. The notification opens the **Reviews** screen.
 
 The notification needs the **Admin notifications** module. Without it a review is stored and waits
 as usual, and nobody is notified. The **Notify about reviews to moderate** setting switches the
@@ -194,13 +249,13 @@ notification off for the whole platform.
 
 | Permission | Allows |
 | --- | --- |
-| View product reviews (`product_reviews:read`) | Reading reviews, their reports and the summaries through the admin API |
-| Moderate product reviews (`product_reviews:moderate`) | Everything above, and approving, rejecting, answering, redacting, dismissing reports and deleting. It includes *View product reviews* |
+| View product reviews (`product_reviews:read`) | Opening the **Reviews** and **Reported reviews** screens and the **Reviews** tabs, and reading reviews, their reports and the summaries through the admin API |
+| Moderate product reviews (`product_reviews:moderate`) | Everything above, and approving, rejecting, answering, redacting, dismissing reports and deleting, on those screens or through the API. It includes *View product reviews*. Without it the screens show the reviews and offer no action |
 
 An administrator limited to chosen organizations sees and moderates only the reviews written by
 customers of those organizations. A review of a product the administrator may not see is not shown to
 them either. The order that verified a purchase is shown only to an administrator who can open that
-order.
+order, and the name on the customer's account only to one who also has **View customers**.
 
 ## What shoppers see {#what-shoppers-see}
 

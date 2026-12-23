@@ -66,6 +66,8 @@ export interface SeoMetaImportServiceDeps {
   readonly lookup: SeoPageExistenceLookup;
   readonly announcers: readonly SeoMetaRowChangeAnnouncer[];
   readonly adminNames: AdminNameReader;
+  /** Asked before `pages` by the undo, which stays offered while CMS is off. */
+  readonly cmsPresent: () => boolean;
   /** Tests pass a reduced table or a binding of their own; production passes neither. */
   readonly columns?: readonly SeoFileColumn[];
   readonly bindings?: ReadonlyMap<string, SeoColumnBinding>;
@@ -169,13 +171,13 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
     return { ...result, conflicts: result.conflicts.map((conflict) => ({ ...conflict, key: keys.get(conflict.entityId) ?? null })) };
   }
 
-  /** The export's key of each page that still exists. */
+  /** The export's key of each page that still exists; a CMS page has none while CMS is off. */
   async #keysOf(pages: ReadonlyArray<{ entityType: string; entityId: string }>): Promise<Map<string, string>> {
     const idsOf = (entityType: SheetEntityType) => [...new Set(pages.flatMap((page) => (page.entityType === entityType ? [page.entityId] : [])))];
     const [categoryIds, pageIds] = [idsOf('category'), idsOf('cms_page')];
     const found = [
       ...(categoryIds.length > 0 ? await this.#deps.categories.findByIds(categoryIds, { liveOnly: true }) : []),
-      ...(pageIds.length > 0 ? await this.#deps.pages.findByIds(pageIds) : []),
+      ...(pageIds.length > 0 && this.#deps.cmsPresent() ? await this.#deps.pages.findByIds(pageIds) : []),
     ];
     return new Map(found.map(({ id, slug }) => [id, slug]));
   }

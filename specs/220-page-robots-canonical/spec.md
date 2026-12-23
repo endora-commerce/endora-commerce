@@ -204,8 +204,10 @@ canonical override, whether it is active on each channel and language and why no
    other changes in one audited transaction.
 3. **Given** a canonical override that is not active somewhere, **Then** the editor lists each
    channel × language where it is not, with the reason.
-4. **Given** an administrator without `catalog:write`, **Then** the directives are read-only, exactly as
-   the other SEO fields.
+4. **Given** an administrator without `catalog:write`, **Then** the product editor shows the directives
+   read-only, exactly as the other SEO fields; with `catalog:read` the SEO screen opens read-only too
+   (issue #2926): every field is disabled, nothing offers to save or remove, and the sitemap card is
+   not shown. A CMS page there also takes `cms.read`, since the screen shows the page's own texts.
 
 ---
 
@@ -257,6 +259,8 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
   the page"), whether or not URL redirects is on. A path that no page held and that a URL redirect rule
   now redirects is not active either; one that nothing redirects stays unverified. The editor
   recommends identity targets for these reasons.
+- **A product is duplicated**: the copy gets neither directive. A copied `noindex` would silently hide
+  the new page, and a copied canonical would point it at the original's target.
 - **The home page** `/`: no directive applies to it (FR-018). A CMS page chosen as home keeps its stored
   directives, which have no effect while it is home — its own address answers a permanent redirect to
   `/` today (`storefront/app/(content)/[...slug]/page.tsx`), and the editor says so; they apply again
@@ -402,7 +406,8 @@ file, through the SEO sheet and the products file of `specs/216-seo-metadata-imp
 - **SC-004**: After a target's URL key change, 100 % of identity overrides name the new address within
   the storefront cache window.
 - **SC-005**: A head render of a page with an active canonical override adds no more than 15 ms at p95
-  to the same render without one (cached).
+  to the same render without one (cached): the p95 of the paired differences, with the storefront's
+  Data Cache warm. The backend's cost on a cache miss is reported, not limited.
 - **SC-006**: With `seo` off, the answers to a fixed list of 100 addresses equal those of an instance
   with no override stored; switching it on restores them with no data loss.
 

@@ -82,6 +82,25 @@ With the defaults, a server that stops answering is ended within about
 `FAILURES × (INTERVAL + TIMEOUT) + KILL_GRACE` = 3 × (10 + 5) + 5 = **50 seconds**, plus the time
 the container takes to start again.
 
+## When the backend is slow or fails
+
+The supervisor watches the storefront's own process. What a visitor sees when the *backend* is the
+problem is decided page by page:
+
+| State of the backend | Answer |
+| --- | --- |
+| It cannot be reached | `503` with `Retry-After`, and an outage page |
+| It does not answer the page's main read in time, or answers it with an error | `500` marked `noindex`, and a page that says so and offers a retry |
+| It does not answer an optional part in time (stock, related products) | The page without that part |
+| It answers that the page does not exist | `404` |
+
+A page waits 10 seconds for one read and 20 seconds for all its reads together. Neither is
+configurable. Writes, such as placing an order, have no limit: a write that was given up on might
+still succeed. A few pages read the backend in their own way and have no limit yet: the cart,
+product comparisons, returns made without an account and the files attached to a return.
+
+The page with the retry is drawn by JavaScript. Without JavaScript the `500` document is empty.
+
 ## Run it with an init
 
 Without an init process the supervisor is PID 1 of the container. It handles the signals it

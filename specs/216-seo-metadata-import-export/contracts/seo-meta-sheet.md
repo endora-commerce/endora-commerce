@@ -5,7 +5,7 @@ Entity slug `seo-meta`, kebab-case as `url-redirects`: it is a segment of the st
 *(2026-12-23, PR-3: was `seo_meta`.)*
 
 Adapter: `packages/modules/import_export/src/backend/services/adapters/seo-meta.adapter.ts`,
-`owners: ['seo']`, `exportPermission: 'catalog:write'`, `importPermission: 'catalog:write'` (ruling
+`owners: ['seo', 'catalog', 'cms']`, `exportPermission: 'catalog:write'`, `importPermission: 'catalog:write'` (ruling
 OQ-6), `requiresProfile: false`, `refusedToNarrowedProductScopes: false` (it carries no product),
 `guardsOwnCells: true`, `exportByteOrderMark: true`. Parsing with `parseCsv`, the file-level checks
 (§1), row numbering, the `400`/`404`/`405` envelope and the entity list are the centre's; key
@@ -75,7 +75,8 @@ and check are `seo`'s binding of the row's `field`; the reader reads the overrid
 (`contracts/ports.md` §11.2), giving it the row's page (resolved by §4) and language, in the dry run
 and the apply alike, per batch of 1 000 rows; a stored-data check (row 11's target) looks up once per
 page type per batch. A refused cell is a field error naming its column and code; the row's other
-cells apply. The adapter refuses `NULL` from the row's `nullCell` before the port.
+cells apply. The adapter refuses `NULL` from the row's `nullCell` before the port; where a row's
+`nullCell` is `empty_value`, it sends the port `{ op: 'empty' }`.
 
 ## 3. Cells of the value columns
 
