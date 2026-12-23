@@ -136,7 +136,7 @@ async function regionOf(code: string): Promise<HTMLElement> {
 
 /** The card header's live region, where an action's result is said. */
 function headerStatus(): HTMLElement {
-  return within(screen.getByText(tr('sitemap.title')).parentElement!).getByRole('status');
+  return within(screen.getByText(tr('sitemap.title')).closest<HTMLElement>('.justify-between')!).getByRole('status');
 }
 
 /** The live region of one channel, where its own actions' failures are said. */
@@ -567,14 +567,15 @@ describe('the design review of the sitemap card (217 T063a)', () => {
     expect(within(main).getAllByText('—').length).toBeGreaterThan(0);
   });
 
-  it('explains the address source behind a help button on the address column, in operator words', async () => {
+  it('explains the address source behind a help button beside the title, outside the table that would cut it off', async () => {
     serve([row()]);
     renderCard();
     await rowOf('retail');
     expect(screen.queryByText(/sales_channels\.storefront_url/)).toBeNull();
-    const header = screen.getByRole('columnheader', { name: new RegExp(tr('sitemap.column.address')) });
-    fireEvent.click(within(header).getByRole('button'));
-    expect(within(header).getByText(tr('sitemap.help'))).toBeTruthy();
+    const heading = screen.getByText(tr('sitemap.title')).parentElement!;
+    fireEvent.click(within(heading).getByRole('button'));
+    const tip = within(heading).getByText(tr('sitemap.help'));
+    expect(tip.closest('table')).toBeNull();
   });
 
   it('frames the server message of a failed build as quoted, in Polish too', async () => {

@@ -70,7 +70,7 @@ describe('SEO sitemap card — regeneration result (SALES-17)', () => {
       { seo: seoEn as Record<string, string>, core: coreEn as Record<string, string> },
     );
     const title = await screen.findByText(seoEn['sitemap.title']);
-    const region = within(title.parentElement!).getByRole('status');
+    const region = within(title.closest<HTMLElement>('.justify-between')!).getByRole('status');
     expect(region.textContent).toBe('');
     fireEvent.click(await screen.findByRole('button', { name: seoEn['sitemap.rebuildChannel'].replace('{channel}', 'B2B') }));
     await waitFor(() => expect(region.textContent).toContain('B2B'));

@@ -338,7 +338,11 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
   return (
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
-        <CardTitle>{t('sitemap.title')}</CardTitle>
+        <div className="flex items-center gap-1.5">
+          <CardTitle id="sitemap-heading">{t('sitemap.title')}</CardTitle>
+          {/* Beside the title: a tip in the table is cut off by its scroll container on a phone. */}
+          <HelpTip subjectId="sitemap-heading">{t('sitemap.help')}</HelpTip>
+        </div>
         <InlineStatus {...statusProps} />
       </CardHeader>
       {/* A container, so a notice under a row can be bounded by the visible width of the table. */}
@@ -373,12 +377,7 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
             <TableHeader>
               <TableRow>
                 <TableHead>{t('sitemap.column.channel')}</TableHead>
-                <TableHead>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span id="sitemap-address-heading">{t('sitemap.column.address')}</span>
-                    <HelpTip subjectId="sitemap-address-heading">{t('sitemap.help')}</HelpTip>
-                  </span>
-                </TableHead>
+                <TableHead>{t('sitemap.column.address')}</TableHead>
                 <TableHead>{t('sitemap.column.state')}</TableHead>
                 <TableHead>{t('sitemap.column.lastBuilt')}</TableHead>
                 <TableHead className="text-right">{t('sitemap.column.files')}</TableHead>
