@@ -191,31 +191,59 @@ lists them.
 
 ## Phase 4: Admin UI (PR-3) — US5
 
-- [ ] T030 [P] [US5] Failing admin tests `FLP/src/admin/pages/FilterLandingPagesList.test.tsx`: columns,
+- [x] T030 [P] [US5] Failing admin tests `FLP/src/admin/pages/FilterLandingPagesList.test.tsx`: columns,
   filters (channel, category, state, language missing), state badges and reasons, read-only for
-  `:read`, empty state.
-- [ ] T031 [P] [US5] Failing `FLP/src/admin/pages/FilterLandingPageEditor.test.tsx`: create flow
+  `:read`, empty state. *Note (PR-3):* the screen tests sit in
+  `admin/test/modules/filter_landing_pages/` (`FilterLandingPagesList.test.tsx`,
+  `FilterLandingPageEditor.test.tsx`, `off-state.test.tsx`), beside `url_redirects`' and on the admin
+  project's shared session and i18n helpers, rather than in the package; the package holds the pure
+  request rules (`FLP/src/admin/lib/draft.test.ts`).
+- [x] T031 [P] [US5] Failing `FLP/src/admin/pages/FilterLandingPageEditor.test.tsx`: create flow
   (channel, category picker, attribute/value picker, language tabs), live `validate` (addresses,
   matching products, refusals under the field naming the holder), slug-change notice (redirect while URL
   redirects is on, else "not found"), `428` confirmation dialog naming the rules, delete confirmation
   offering a new redirect rule when URL redirects is present, unsaved-changes prompt, the content zone
   mounted per language and slot, the sentence shown when no contributor fills the zone.
-- [ ] T032 Implement `FilterLandingPagesList.tsx` (admin-kit data table, saved views); T030 green.
-- [ ] T033 Implement `FilterLandingPageEditor.tsx` (kit fields, `ContentLanguageTabs`, `AdminZone`
+  *Deferred to PR-6:* the `428` confirmation dialog — the server does not answer `428` before PR-6, so
+  nothing is built for it; the `LANDING_ADDRESS_SHADOWS_REDIRECT` warning is shown as a warning. The
+  automatic redirect of a changed or deleted landing address also arrives with PR-6, so the
+  slug-change notice and the delete confirmation say only what is true today — the old addresses
+  answer "not found" — and the delete dialog offers no redirect rule. Both sentences change in PR-6.
+  The rest of T031 stands and is green, plus: the live check is sent once per settled change, without
+  the Page Builder documents, and an older answer is dropped; a save refusal is placed by
+  `details.field`, a Page Builder refusal (`422 PAGE_BUILDER_BLOCK_CSS_INVALID`, `404 ASSET_NOT_FOUND`)
+  by its language and content area; read-only for `:read`. No undo for landing pages in this release.
+- [x] T032 Implement `FilterLandingPagesList.tsx` (admin-kit data table, saved views); T030 green.
+  *Saved views deferred:* they need a store, routes and contract schemas `contracts/admin-api.md` does
+  not declare; the list keeps its filters and search in its address instead, as `url_redirects` does,
+  and hands it to the editor as `?returnTo=`.
+- [x] T033 Implement `FilterLandingPageEditor.tsx` (kit fields, `ContentLanguageTabs`, `AdminZone`
   `filter_landing_page.content.editor`, saves once per `specs/conventions/module-admin-surfaces.md`
-  § Zone-panel editors) `[OQ-6]`; T031 green.
-- [ ] T034 [P] Failing then green: `CMS/src/admin/zones/FilterLandingPageContentEditor.tsx` +
+  § Zone-panel editors) `[OQ-6]`; T031 green. *Note (PR-3):* the server's live check reads the category
+  subtree once per request and the category-wide count once per counted language (held by
+  `FLP/src/backend/services/landing-page-admin.service.test.ts`); a request with no offered language
+  now reads no subtree at all. A save refusal now carries its input's path in `details.field`.
+- [x] T034 [P] Failing then green: `CMS/src/admin/zones/FilterLandingPageContentEditor.tsx` +
   contribution in `CMS/src/admin/index.ts` (same canvas as `CategoryContentEditor`, `READ_PERMISSION`);
   `check:admin-zones` clean (rendered by this module, filled by `cms`).
-- [ ] T035 `FLP/src/admin/index.ts`: routes, nav entry (catalogue group), breadcrumbs; manifest actions
+- [x] T035 `FLP/src/admin/index.ts`: routes, nav entry (catalogue group), breadcrumbs; manifest actions
   `open-filter-landing-pages` and `new-filter-landing-page` with keywords and Polish `keywordsKey`; run
   `palette-coverage.test.ts`, `check:action-route-permissions`, `registered-bundles-shape.test.ts`.
-- [ ] T036 [P] Every admin string in `FLP/i18n/{en,pl}.json` (flat), per
+  *Note (PR-3):* both permissions also advise `sales_channels:read` (D-175): the screens name a page's
+  channel and offer its languages from the sales-channel reads; without it a channel shows as unknown.
+  The palette half is held by `backend/test/contract/filter_landing_pages/palette-actions.test.ts`.
+- [x] T036 [P] Every admin string in `FLP/i18n/{en,pl}.json` (flat), per
   `specs/conventions/module-i18n.md`; `i18n:hardcoded` clean.
-- [ ] T037 [P] [US8] Failing then green: admin off-state test — no nav entry, no palette action, no
+- [x] T037 [P] [US8] Failing then green: admin off-state test — no nav entry, no palette action, no
   settings group, routes absent while off; restored when on.
-- [ ] T038 Designer review of list and editor (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`);
-  fold findings.
+- [x] T038 Designer review of list and editor (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`);
+  fold findings. *Done (PR-3):* both blocking findings (the category and filter values linked to their
+  errors — `CategorySelect` forwards `invalid`, `ariaDescribedBy` and `ariaRequired`; no canvas for an
+  operator without `:write`, one sentence instead), Enter saving through an empty associated form
+  outside the canvases, and the should-fix and optional findings except those below. *Deferred:* saved
+  views (T032 note); category as a primary list filter (review O5); linking the holder's code in the
+  `SLUG_TAKEN` and `DUPLICATE_FILTERS` messages (O7); a read-only canvas through the zone contract,
+  which the category content page lacks too.
 - [ ] T039 PR-3 verification incl. `pnpm --filter admin run test` and the `cms` package tests.
 
 ## Phase 5: Reference storefront (PR-4) — US1, US2, US3, US8

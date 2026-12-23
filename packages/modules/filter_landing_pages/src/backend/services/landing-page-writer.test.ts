@@ -422,3 +422,34 @@ describe('the Page Builder documents hold what other page content holds (specs 1
     await expect(w.prepareUpdate(existing, input)).resolves.toBeDefined();
   });
 });
+
+describe('a save refusal names the field it concerns (the editor places it under that field)', () => {
+  it('carries the request path of the refused input in its details, as validate does', async () => {
+    const { writer: w, store } = writer();
+    store.slugs.set(`${CHANNEL}|${CATEGORY}|en-us|drills-bosch`, { id: HOLDER, code: 'other' });
+    const taken = await refusal(
+      w.prepareCreate(create({ languages: [version(), version({ languageCode: 'en-US', slug: 'drills-bosch' })] })),
+    );
+    expect(taken.details).toMatchObject({ field: 'languages.1.slug', languageCode: 'en-US', holderCode: 'other' });
+
+    const css = await refusal(
+      w.prepareCreate(
+        create({
+          languages: [version({ footerContent: { root: { props: {} }, content: [{ type: 'Text', props: { id: 't', customCss: '} body {' } }] } })],
+        }),
+      ),
+    );
+    expect(css.details).toMatchObject({ field: 'languages.0.footerContent', languageCode: 'pl-PL' });
+
+    const asset = await refusal(
+      w.prepareCreate(
+        create({
+          languages: [
+            version({ introContent: { root: { props: {} }, content: [{ type: 'cms.Image', props: { id: 'i', nested: [{ iconAssetId: HIDDEN_ASSET }] } }] } }),
+          ],
+        }),
+      ),
+    );
+    expect(asset.details).toMatchObject({ field: 'languages.0.introContent', assetId: HIDDEN_ASSET });
+  });
+});

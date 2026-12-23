@@ -45,7 +45,7 @@ describe('the description beside the switch (ruling OQ-9, FR-052)', () => {
     expect(polish).toBeDefined();
     expect(polish).not.toBe(manifest.description);
     expect(polish).toMatch(/nie znaleziono/);
-    expect(polish).toMatch(/strony docelow/i);
+    expect(polish).toMatch(/strony filtrów/i);
     expect(polish).toMatch(/przekierowa/i);
     expect(plBundle['module.name']).toBeDefined();
     expect(plBundle['module.name']).not.toBe(manifest.name);
@@ -74,10 +74,10 @@ describe('activation and settings (ruling OQ-10, research R-18)', () => {
 });
 
 describe('permissions and error codes (FR-040, contracts/admin-api.md §4)', () => {
-  it('declares read and write, each advising catalog:read for the pickers', () => {
+  it('declares read and write, each advising catalog:read for the pickers and sales_channels:read for the channel and its languages', () => {
     expect(manifest.permissions).toEqual([
-      { code: 'filter_landing_pages:read', label: 'View filter landing pages', requires: ['catalog:read'] },
-      { code: 'filter_landing_pages:write', label: 'Manage filter landing pages', requires: ['catalog:read'] },
+      { code: 'filter_landing_pages:read', label: 'View filter landing pages', requires: ['catalog:read', 'sales_channels:read'] },
+      { code: 'filter_landing_pages:write', label: 'Manage filter landing pages', requires: ['catalog:read', 'sales_channels:read'] },
     ]);
   });
 

@@ -55,9 +55,35 @@ export const manifest = defineModuleManifest({
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   permissions: [
-    // Advisory (D-175): the editor's category and attribute pickers read catalogue data.
-    { code: 'filter_landing_pages:read', label: 'View filter landing pages', requires: ['catalog:read'] },
-    { code: 'filter_landing_pages:write', label: 'Manage filter landing pages', requires: ['catalog:read'] },
+    // Advisory (D-175): the editor's category and attribute pickers read catalogue data, and the
+    // screens name a page's sales channel and offer its languages from the sales-channel reads.
+    { code: 'filter_landing_pages:read', label: 'View filter landing pages', requires: ['catalog:read', 'sales_channels:read'] },
+    { code: 'filter_landing_pages:write', label: 'Manage filter landing pages', requires: ['catalog:read', 'sales_channels:read'] },
+  ],
+  // Constitution XVI: the list and a new page are reachable under the command palette.
+  actions: [
+    {
+      id: 'open-filter-landing-pages',
+      labelKey: 'actions.openFilterLandingPages.label',
+      descriptionKey: 'actions.openFilterLandingPages.description',
+      icon: 'Search',
+      targetRoute: '/filter-landing-pages',
+      requiredPermission: 'filter_landing_pages:read',
+      keywords: ['landing pages', 'landing page', 'filter', 'facet', 'seo'],
+      keywordsKey: 'actions.openFilterLandingPages.keywords',
+      weight: 90,
+    },
+    {
+      id: 'new-filter-landing-page',
+      labelKey: 'actions.newFilterLandingPage.label',
+      descriptionKey: 'actions.newFilterLandingPage.description',
+      icon: 'Search',
+      targetRoute: '/filter-landing-pages/new',
+      requiredPermission: 'filter_landing_pages:write',
+      keywords: ['new landing page', 'add landing page', 'seo'],
+      keywordsKey: 'actions.newFilterLandingPage.keywords',
+      weight: 85,
+    },
   ],
   activation: { settingCode: 'filter_landing_pages.enabled', default: true },
 });

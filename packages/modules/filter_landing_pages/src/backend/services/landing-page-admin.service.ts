@@ -266,7 +266,12 @@ export class LandingPageAdminService {
     }
 
     if (categoryPaths === null) return { paths, refusals, warnings: [], matchingProducts: null };
+    // Nothing to count: no language of the request is one the channel offers. The subtree is the
+    // dearest read here, so it is not taken for an answer that would carry no count.
+    if (languages.length === 0) return { paths, refusals, warnings: [], matchingProducts: [] };
 
+    // One request, every language: the subtree and its channel membership are read once, and each
+    // language costs one filtered and one category-wide count (research R-11).
     const attributes = await this.deps.catalog.attributes();
     const filters = landingProductFilter(
       input.filters.map((filter) => ({ attributeKey: filter.attributeKey, values: [...new Set(filter.values)] })),

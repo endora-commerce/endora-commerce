@@ -803,6 +803,25 @@ export const AdminZoneNameSchema = z.enum([
    */
   'product.content.editor',
   /**
+   * The editor of one filter landing page version's Page Builder document — its
+   * introduction or its footer — one language at a time
+   * (`specs/218-filter-landing-pages/` research R-6, `contracts/admin-api.md` §6).
+   *
+   * Mounted by `filter_landing_pages`' landing page editor
+   * (`FilterLandingPageEditor.tsx`) once per slot of the language on screen, and
+   * named from the host's own words (Z14): the record is the *filter landing
+   * page*, the place is its *content editor*. Props:
+   * {@link FilterLandingPageContentEditorZoneProps}.
+   *
+   * **The direction of `category.content.editor`, for the same reason.**
+   * `filter_landing_pages` owns the documents, their storage and their one save;
+   * the module that owns a Page Builder contributes the canvas and reports edits
+   * through `onChange`. `cms` is switchable, so the host names no module and
+   * compiles against none: with no contributor it shows its own sentence, and the
+   * stored documents stay stored. The contributor never saves.
+   */
+  'filter_landing_page.content.editor',
+  /**
    * Below the field of one setting on the Settings screen.
    *
    * Mounted **once per setting row** by `settings`' row editor
@@ -1332,6 +1351,29 @@ export interface CategoryContentEditorZoneProps {
 }
 
 /**
+ * A zone mounted on the filter landing page editor, around one slot's Page
+ * Builder document in one language (`specs/218-filter-landing-pages/`
+ * `contracts/admin-api.md` §6).
+ *
+ * {@link CategoryContentEditorZoneProps}' terms plus the slot: the document is
+ * `unknown` on both sides of the seam, the host re-mounts the zone per language
+ * and slot, and the host holds the draft and saves both documents with the rest
+ * of the page in one request.
+ */
+export interface FilterLandingPageContentEditorZoneProps {
+  /** The landing page, or `null` while it is being created. */
+  readonly landingPageId: string | null;
+  /** Which of the version's two documents: above the product grid or below it. */
+  readonly slot: 'intro' | 'footer';
+  /** The content language of the version being edited. */
+  readonly language: string;
+  /** That slot's Page Builder document, or `null` when none is stored. */
+  readonly data: unknown;
+  /** Reports the edited document. The host saves; the contributor never does. */
+  readonly onChange: (data: unknown) => void;
+}
+
+/**
  * A zone mounted once on the product content screen, around one content
  * attribute's Page Builder document in one language.
  *
@@ -1709,6 +1751,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'ledger.section.tabs': LedgerSectionTabsZoneProps;
   'category.content.editor': CategoryContentEditorZoneProps;
   'product.content.editor': ProductContentEditorZoneProps;
+  'filter_landing_page.content.editor': FilterLandingPageContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
   'settings.setting.input': SettingsSettingInputZoneProps;
   'task.detail.after': TaskDetailZoneProps;

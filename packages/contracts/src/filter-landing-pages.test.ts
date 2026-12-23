@@ -27,6 +27,7 @@ import {
   type LandingRedirectPart,
 } from './filter-landing-pages.js';
 import * as signatureSubpath from './filter-landing-page-signature.js';
+import { AdminZoneNameSchema, type AdminZoneProps } from './admin-contributions.js';
 import {
   LANDING_PARSE_EQUIVALENCE_VECTORS,
   LANDING_PARSE_ERROR_VECTORS,
@@ -476,5 +477,27 @@ describe('landing page versions (review of the module core)', () => {
     const languages = (count: number) => Array.from({ length: count }, (_, index) => version({ languageCode: `x${index}` }));
     expect(createFilterLandingPageRequestSchema.safeParse(create({ languages: languages(FILTER_LANDING_PAGE_LANGUAGES_MAX) })).success).toBe(true);
     expect(createFilterLandingPageRequestSchema.safeParse(create({ languages: languages(FILTER_LANDING_PAGE_LANGUAGES_MAX + 1) })).success).toBe(false);
+  });
+});
+
+describe('the content editor zone (admin-api.md §6, research R-6)', () => {
+  it('declares filter_landing_page.content.editor, which this module renders and cms fills', () => {
+    expect(AdminZoneNameSchema.options).toContain('filter_landing_page.content.editor');
+  });
+
+  it('carries the page, the slot, the language and the document in; the edited document out', () => {
+    const changes: unknown[] = [];
+    const props: AdminZoneProps<'filter_landing_page.content.editor'> = {
+      landingPageId: null,
+      slot: 'intro',
+      language: 'pl-PL',
+      data: null,
+      onChange: (data) => changes.push(data),
+    };
+    props.onChange({ root: { props: {} }, content: [] });
+    expect(changes).toHaveLength(1);
+    // @ts-expect-error -- only the two documents a landing page version stores are slots.
+    const other: AdminZoneProps<'filter_landing_page.content.editor'>['slot'] = 'body';
+    expect(other).toBe('body');
   });
 });
