@@ -11,4 +11,6 @@ any of them. A basket relying on a `Superseded` quote is refused `410 QUOTE_VALI
 Migration `Migration20261223T082202OrdersSourceQuoteRequestIndex` adds the partial index
 `orders_source_quote_request_id_index` (`where source_quote_request_id is not null`), so the count taken
 under that lock reads by index. It sets a three-second lock timeout and holds a `share` lock on `orders`
-while it builds: stop every API and worker process first, and run it again after a timeout.
+while it builds: stop every API and worker process first, and run it again after a timeout. It is
+`create index if not exists`: on a large table, build the index `concurrently` under that name before
+the upgrade, as the 0.117.0 upgrade note shows, and the migration changes nothing.

@@ -237,6 +237,25 @@ describe('orders — the lock a quote’s closure and an order placed at its pri
     expect(after?.after).toBe(after?.before);
   });
 
+  it('the index migration is a no-op over an index an operator built beforehand, concurrently, under its name', async () => {
+    // Review round 4: a large `orders` table can be prepared before the upgrade, as the upgrade note says.
+    const migration = new Migration20261223T082202OrdersSourceQuoteRequestIndex(h.orm.em.getDriver(), h.orm.config);
+    await migration.up();
+    const statements = migration.getQueries().map((query) => String(query));
+    const outcome = await h.orm.em
+      .fork()
+      .transactional(async (tx) => {
+        // The test database already has the index, as an instance prepared out of band would.
+        const [present] = await tx.execute<Array<{ n: number }>>(
+          `select count(*)::int as "n" from pg_indexes where indexname = 'orders_source_quote_request_id_index'`,
+        );
+        for (const statement of statements) await tx.execute(statement);
+        throw Object.assign(new Error('rollback'), { outcome: { present: present!.n, ran: true } });
+      })
+      .catch((error: { outcome?: { present: number; ran: boolean }; message?: string }) => error.outcome ?? { failed: error.message });
+    expect(outcome).toEqual({ present: 1, ran: true });
+  });
+
   it('a basket relying on two quotes locks both, in id order, before it reads either', async () => {
     const a = await buyer('two-a');
     const b = await buyer('two-b');
