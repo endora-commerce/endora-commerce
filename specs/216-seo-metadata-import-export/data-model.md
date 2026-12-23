@@ -60,7 +60,8 @@ import). Written in the same transaction as the overrides, in batches of 1 000. 
 `SeoMetaImportItem`, `@GlobalEntity()`. Size: ≤ 50 000 rows per import, ≈ 1 KB each typically
 (*2026-12-23*: at the field maxima one state is ≈ 3.2 KB for the five fields and ≈ 5.3 KB with spec
 220's canonical path, before and after doubling it — T101 measures); the 20 kept imports bound the table at ≈ 1 M rows / ≈ 1 GB in the worst case and a few MB
-in practice (T065 measures it).
+in practice. *Measured 2026-12-23* (T101): ≈ 0.35 KB per state for ordinary texts, 72 MB after two imports
+of 50 000 rows, so 20 such imports hold just under 1 GB.
 
 **Retention**: the import Command deletes the items of every import beyond the 20 most recent
 (`SEO_META_IMPORT_UNDO_DEPTH`) and sets `revertible = false` on it; the `seo_meta_imports` row stays
