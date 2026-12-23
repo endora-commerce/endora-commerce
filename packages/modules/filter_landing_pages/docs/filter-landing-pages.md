@@ -48,15 +48,18 @@ shares refuses every row of that page; a fault in one language refuses that row.
   also where a page uses an attribute, a category or a language that has since gone.
 - **URL keys and filter sets must be free after the whole file is applied**, so two pages can
   exchange theirs in one file. When two rows want the same one, the earlier row gets it.
-- A category is found only by an administrator who may read the catalogue (`catalog:read`).
+- Naming a category and changing the filters take `catalog:read` beside `filter_landing_pages:write`.
+  Without it such a row is refused for that reason; other edits work.
 
 Two warnings do not stop a row: no product matches the page's filters now (a new page, or changed
-filters), and the sales channel no longer offers the language (an existing version).
+filters; the check looks for this, the import itself does not), and the sales channel no longer offers
+the language (an existing version).
 
 An applied import is one entry in the audit log, `filter_landing_page.import`, with the file's name,
 the counts and the pages it changed. **It cannot be undone as a whole.** Export the pages first if you
-may need them back; importing that file restores the texts, filters and switches of the pages in it,
-but does not delete pages the import created.
+may need them back. Importing that export restores the texts, filters and switches of the pages in it,
+with two limits. It does not delete the pages and language versions the import added. And it refuses an
+old URL key or filter set that an added page now holds: delete that page first.
 
 A file holds at most 50 000 rows and 20 MiB; the report lists the first 1 000 rows worth reading,
 refused ones first. Checking 10 000 new rows takes about half a minute on categories of a thousand

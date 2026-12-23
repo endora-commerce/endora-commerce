@@ -435,6 +435,7 @@ export const FILTER_LANDING_PAGE_IMPORT_REFUSALS = [
   'language_not_offered',
   'duplicate_row',
   'conflicting_page_columns',
+  'catalog_not_readable',
   'unknown_category',
   'category_mismatch',
   'filters_syntax',
@@ -470,7 +471,7 @@ export interface FilterLandingPageImportReport {
   readonly updated: number;
   readonly unchanged: number;
   readonly refused: number;
-  /** Rows with at least one warning. */
+  /** Rows with at least one warning. `no_matching_products` is asked on a dry run only, so an applied file is not warned of it. */
   readonly warned: number;
   /** In file order; when not all fit, refused rows are kept first, then warned, then changed ones. */
   readonly rows: readonly FilterLandingPageImportReportRow[];

@@ -85,6 +85,7 @@ const EMPTINESS_READS = 4;
 
 /** The warnings a plan does not know: rows whose listing shows no product, by their line. */
 type EmptyLines = ReadonlySet<number>;
+const NOT_ASKED: EmptyLines = new Set();
 
 function warningsOf(row: PlannedRow, empty: EmptyLines): FilterLandingPageImportWarning[] {
   return row.outcome !== 'refused' && empty.has(row.line) ? [...row.warnings, 'no_matching_products'] : row.warnings;
@@ -112,8 +113,9 @@ export class LandingPageImportService {
     assertCallerSource(options);
     const references = await this.references(rows);
     const planned = await planLandingImport(rows, references, createLandingImportStore(this.deps.emFactory(), { lock: false }));
-    const empty = await this.emptyListings(planned);
-    if (options.dryRun || planned.pages.length === 0) return this.report(planned, empty, options);
+    // Only the check asks which listings are empty: it is the slow part, and the operator has read it by now.
+    if (options.dryRun) return this.report(planned, await this.emptyListings(planned), options);
+    if (planned.pages.length === 0) return this.report(planned, NOT_ASKED, options);
 
     const importId = randomUUID();
     const command = withCallerOptions(
@@ -121,7 +123,6 @@ export class LandingPageImportService {
         importId,
         fileName: options.fileName,
         plan: (em) => planLandingImport(rows, references, createLandingImportStore(em, { lock: true })),
-        warned: (plan) => plan.rows.filter((row) => warningsOf(row, empty).length > 0).length,
         emit: this.deps.emit,
       }),
       options,
@@ -129,7 +130,7 @@ export class LandingPageImportService {
     for (let attempt = 1; ; attempt += 1) {
       try {
         const written = await this.deps.commandBus.run(command);
-        const report = await this.report(written, empty, options);
+        const report = await this.report(written, NOT_ASKED, options);
         return written.pages.length === 0 ? report : { ...report, importId };
       } catch (error) {
         // An editor's save took a slug, a filter set or a code between the plan and the write. It
@@ -182,9 +183,9 @@ export class LandingPageImportService {
   private async references(rows: readonly FilterLandingPageCsvRow[]): Promise<LandingImportReferences> {
     const channels = new Map((await this.deps.channels()).map((channel) => [channel.code, channel]));
     // Without the catalogue permission no category and no attribute is confirmed to exist.
-    if (!(await this.deps.mayReadCatalog(resolveCommandActor().actorAdminUserId))) return { channels, categories: new Map(), attributes: [] };
+    if (!(await this.deps.mayReadCatalog(resolveCommandActor().actorAdminUserId))) return { catalogReadable: false, channels, categories: new Map(), attributes: [] };
     const cells = [...new Set(rows.flatMap((row) => (row.category === undefined ? [] : [row.category])))];
-    return { channels, categories: await this.categoriesByCell(cells), attributes: await this.deps.attributes() };
+    return { catalogReadable: true, channels, categories: await this.categoriesByCell(cells), attributes: await this.deps.attributes() };
   }
 
   /** A category id; else a slug path from the root when the cell has a `/`; else a Global key. */

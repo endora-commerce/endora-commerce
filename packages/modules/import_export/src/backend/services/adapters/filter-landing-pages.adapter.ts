@@ -129,9 +129,11 @@ export function filterLandingPagesAdapter(ports: ImportExportPorts): ImportExpor
           : {}),
         ...(warnings !== undefined ? { warnings: warnings.map(({ code }) => code), warningMessages: warnings.map((warning) => ({ ...warning })) } : {}),
       }));
-      // The owner caps its own list; the rows refused here have the same cap.
-      const listed = local.slice(0, FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX);
-      const leftOut = (report.truncated ?? 0) + local.length - listed.length;
+      // One list for both, with the owner's order of worth: refused, then warned, then the rest.
+      const rank = (row: AdapterReportRow): number => (row.outcome === 'refused' ? 0 : row.warnings !== undefined ? 1 : row.outcome === 'unchanged' ? 3 : 2);
+      const found = [...local, ...owned].sort((a, b) => rank(a) - rank(b) || a.index - b.index);
+      const listed = found.slice(0, FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX);
+      const leftOut = (report.truncated ?? 0) + found.length - listed.length;
       return {
         imported: report.created + report.updated,
         // A refused row does not stop the run, so nothing is an `errors` entry (`url-redirects.adapter.ts`).
@@ -144,7 +146,7 @@ export function filterLandingPagesAdapter(ports: ImportExportPorts): ImportExpor
           skipped: 0,
           refused: report.refused + local.length,
         },
-        rows: [...listed, ...owned].sort((a, b) => a.index - b.index),
+        rows: listed.sort((a, b) => a.index - b.index),
         ...(leftOut > 0 ? { rowsTruncated: leftOut } : {}),
         ...(report.importId !== undefined ? { importId: report.importId } : {}),
       };

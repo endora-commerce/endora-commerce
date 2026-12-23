@@ -27,6 +27,7 @@ const attribute = (key: string, values: string[], isFilterable = true, valueType
   ({ key, valueType, isFilterable, options: values.map((value) => ({ value })) }) as unknown as CatalogAttributeView;
 
 const references: LandingImportReferences = {
+  catalogReadable: true,
   channels: new Map([['web', { id: WEB, languages: ['pl-PL', 'en-US'] }]]),
   categories: new Map([
     ['drills', DRILLS],
@@ -185,6 +186,15 @@ describe('planLandingImport — refusals', () => {
     expect(await outcomes([withoutCategory, withoutFilters])).toEqual(['unknown_category', 'filters_syntax']);
   });
 
+  it('says it is the permission, not the value, when the administrator may not read the catalogue', async () => {
+    const stored = page('one', 'brand=bosch', { 'pl-PL': 'one' });
+    const unread = { ...references, catalogReadable: false, categories: new Map(), attributes: [] };
+    const file = [...exported(stored, { title: 'New' }), ...exported(stored, { filters: 'brand=makita', category: undefined }).map((cells) => ({ ...cells, code: 'two', slug: 'two' }))];
+    const two = page('two', 'brand=v1', { 'pl-PL': 'two' });
+    const { rows } = await planLandingImport([...file, row('new', 'pl-PL', 'new')], unread, store([stored, two]));
+    expect(rows.map(({ code, outcome }) => code ?? outcome)).toEqual(['updated', 'catalog_not_readable', 'catalog_not_readable']);
+  });
+
   it('refuses the whole page when its rows disagree, naming the columns', async () => {
     const { rows } = await plan([row('a', 'pl-PL', 'a', { position: 1 }), row('a', 'en-US', 'a-en', { position: 2, filters: 'brand=makita' })]);
     expect(rows.map(({ code, details }) => [code, details])).toEqual(Array(2).fill(['conflicting_page_columns', { columns: 'filters, position' }]));
@@ -255,6 +265,74 @@ describe('planLandingImport — uniqueness after the file', () => {
   it('stops at the channel’s limit, in file order', async () => {
     const rows = [row('a', 'pl-PL', 'a'), row('b', 'pl-PL', 'b', { filters: 'brand=makita' })];
     expect(await outcomes(rows, [], FILTER_LANDING_PAGES_PER_CHANNEL_MAX - 1)).toEqual(['created', 'limit_reached']);
+  });
+
+  it('gives a slug to the next row when the one that had it first is refused for its filters', async () => {
+    const stored = page('one', 'brand=bosch', { 'pl-PL': 'one' });
+    const file = [row('a', 'pl-PL', 'same'), row('b', 'pl-PL', 'same', { filters: 'brand=makita' })];
+    expect(await outcomes(file, [stored])).toEqual(['duplicate_filters', 'created']);
+    // The same with the filters lost to a row of the file.
+    expect(await outcomes([row('first', 'pl-PL', 'first'), ...file])).toEqual(['created', 'duplicate_filters', 'created']);
+  });
+
+  it('counts only pages that are created against the limit, and lets none it refuses hold a slug', async () => {
+    const file = [
+      row('a', 'pl-PL', 'a'),
+      row('b', 'pl-PL', 'b'),
+      row('c', 'pl-PL', 'c', { filters: 'brand=makita' }),
+      row('d', 'pl-PL', 'd', { filters: 'colour=red' }),
+    ];
+    expect(await outcomes(file, [], FILTER_LANDING_PAGES_PER_CHANNEL_MAX - 2)).toEqual(['created', 'duplicate_filters', 'created', 'limit_reached']);
+    const stored = page('one', 'colour=blue', { 'pl-PL': 'one' });
+    const full = await plan([row('new', 'pl-PL', 'free'), ...exported(stored, { slug: 'free' })], [stored], FILTER_LANDING_PAGES_PER_CHANNEL_MAX);
+    expect(full.rows.map(({ code, outcome }) => code ?? outcome)).toEqual(['limit_reached', 'updated']);
+  });
+
+  it('judges a row again when the page it lost to is itself put back by a later refusal', async () => {
+    const stored = [
+      page('holder', 'colour=blue', { 'pl-PL': 'held' }),
+      page('late', 'brand=makita', { 'pl-PL': 'late' }),
+    ];
+    const { rows, pages } = await plan(
+      [
+        // Accepted first: takes the filters `late` is leaving, and the slug the next row wants.
+        row('a', 'pl-PL', 'wanted', { filters: 'brand=makita' }),
+        row('b', 'pl-PL', 'wanted', { filters: 'colour=red' }),
+        // Refused for its slug, so `late` keeps its filters and `a` loses them.
+        row('late', 'pl-PL', 'held', { filters: 'brand=bosch' }),
+      ],
+      stored,
+    );
+    expect(rows.map(({ code, outcome }) => code ?? outcome)).toEqual(['duplicate_filters', 'created', 'slug_taken']);
+    expect(rows[0]!.details).toEqual({ holderCode: 'late' });
+    expect(pages.map(({ code }) => code)).toEqual(['b']);
+  });
+
+  it('never leaves two pages on one address, and names the page that holds the value', async () => {
+    let seed = 7;
+    const pick = (n: number): number => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const values = ['bosch', 'makita', 'v0', 'v1', 'v2'];
+    for (let run = 0; run < 400; run += 1) {
+      const stored = Array.from({ length: pick(5) }, (_, i) => page(`p${i}`, `brand=${values[i]}`, { 'pl-PL': `s${i}` }));
+      const codes = ['p0', 'p1', 'p2', 'p3', 'p4', 'n0', 'n1', 'n2'].filter(() => pick(3) > 0);
+      const wanted = codes.map((code) => row(code, 'pl-PL', `s${pick(6)}`, { filters: `brand=${values[pick(5)]!}` }));
+      const { rows, pages } = await plan(
+        wanted,
+        stored,
+        FILTER_LANDING_PAGES_PER_CHANNEL_MAX - 2,
+      );
+      const after = new Map(stored.map((one) => [one.code, { slug: one.versions[0]!.slug, signature: one.filterSignature }]));
+      for (const one of pages) after.set(one.code, { slug: one.versions[0]?.slug ?? after.get(one.code)!.slug, signature: one.filterSignature });
+      const held = [...after.values()];
+      expect(new Set(held.map(({ slug }) => slug)).size, `run ${run}`).toBe(held.length);
+      expect(new Set(held.map(({ signature }) => signature)).size, `run ${run}`).toBe(held.length);
+      expect(pages.filter(({ isNew }) => isNew).length).toBeLessThanOrEqual(2);
+      for (const { line, code, details } of rows) {
+        const holder = after.get(details?.['holderCode'] as string);
+        if (code === 'slug_taken') expect(holder?.slug, `run ${run}, row ${line}`).toBe(details!['slug']);
+        if (code === 'duplicate_filters') expect(holder?.signature, `run ${run}, row ${line}`).toBe(wanted[line - 1]!.filters);
+      }
+    }
   });
 
   it('settles a long chain of moves in one pass over it', async () => {

@@ -24,7 +24,6 @@ export const FILTER_LANDING_PAGE_IMPORT_AUDIT_KEYS = [
   'updated',
   'unchanged',
   'refused',
-  'warned',
   'landingPageIds',
 ] as const;
 
@@ -33,8 +32,6 @@ export interface ImportFilterLandingPagesInput {
   readonly fileName: string;
   /** Plans the file over the rows this transaction locks. */
   readonly plan: (em: EntityManager) => Promise<LandingImportPlan>;
-  /** The rows the finished plan warns of. */
-  readonly warned: (plan: LandingImportPlan) => number;
   /** The event bus, which holds what is emitted until the Command commits. */
   readonly emit: (event: FilterLandingPagesChangedEvent) => void;
 }
@@ -63,7 +60,6 @@ export function makeImportFilterLandingPagesCommand(input: ImportFilterLandingPa
           importId: input.importId,
           fileName: input.fileName,
           ...countOutcomes(plan),
-          warned: input.warned(plan),
           landingPageIds: plan.pages.map((page) => page.id),
         },
       };

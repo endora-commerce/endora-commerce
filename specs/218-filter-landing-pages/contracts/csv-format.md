@@ -36,7 +36,8 @@ imported new version starts with none.
 - A refused row or group does not stop the others. A fault in a shared column refuses its group, a fault
   in a version refuses its row.
 - Slugs and filter sets are judged on the state after the file, so pages may exchange them; of two rows
-  that want one, the earlier row gets it.
+  that want one, the earlier row that is accepted gets it; a refused row holds nothing and does not count
+  towards the channel's limit.
 - `category` of an existing page must name its current category (a category cannot change); otherwise
   `category_mismatch`.
 - A version (group, `language`) present in the file is created or updated; a version absent from the
@@ -48,12 +49,13 @@ imported new version starts with none.
 ## 3. Dry run and report
 
 Per row: `created`, `updated`, `unchanged`, or `refused` with one reason — `unknown_channel`,
-`language_not_offered`, `unknown_category`, `category_mismatch`, `filters_syntax`,
+`language_not_offered`, `catalog_not_readable` (a category named or filters changed without `catalog:read`),
+`unknown_category`, `category_mismatch`, `filters_syntax`,
 `attribute_not_filterable`, `unknown_value`, `too_many_values`, `slug_invalid`, `slug_taken`
 (names the holder), `duplicate_filters` (names the page), `code_invalid`, `conflicting_page_columns`,
 `duplicate_row` (same group and language twice), `limit_reached`; warnings —
 `shadows_redirect` (rule id and `applies`, only while URL redirects is present), `language_not_offered_any_more` (existing
-versions only), `no_matching_products` (new versions and changed filters only). A dry run writes nothing; an applied import writes every
+versions only), `no_matching_products` (new versions and changed filters, on a dry run only). A dry run writes nothing; an applied import writes every
 non-refused group in one `filter_landing_page.import` Command. At most 50 000 rows and
 20 MiB per file; the report lists at most 1 000 rows, the refused ones first. A concurrent save is planned
 again, up to three times, then `409 FILTER_LANDING_PAGE_VERSION_CONFLICT`. An import has no undo of its own.

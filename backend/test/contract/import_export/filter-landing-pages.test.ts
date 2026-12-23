@@ -165,7 +165,7 @@ describe('Import/Export — filter-landing-pages (218 US7)', () => {
 
   it('refuses a category to an administrator who may not read the catalogue', async () => {
     const report = await importRows([row('unread', 'pl-PL', 'unread')], '?dryRun=true', WRITER);
-    expect(report.rows).toEqual([expect.objectContaining({ outcome: 'refused', code: 'unknown_category' })]);
+    expect(report.rows).toEqual([expect.objectContaining({ outcome: 'refused', code: 'catalog_not_readable' })]);
   });
 
   it('reports a dry run in the language of the request, and writes nothing', async () => {
@@ -215,7 +215,7 @@ describe('Import/Export — filter-landing-pages (218 US7)', () => {
       [report.importId],
     );
     expect(entries).toHaveLength(1);
-    expect(entries[0]!.state_after).toMatchObject({ fileName: 'pages.csv', created: 3, updated: 0, unchanged: 0, refused: 1, warned: 1 });
+    expect(entries[0]!.state_after).toMatchObject({ fileName: 'pages.csv', created: 3, updated: 0, unchanged: 0, refused: 1 });
     expect(entries[0]!.state_after['landingPageIds']).toHaveLength(2);
     expect(heard).toHaveLength(1);
     expect(heard[0]).toMatchObject({ salesChannelIds: [channel.id], categoryIds: [categoryId] });

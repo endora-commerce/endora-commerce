@@ -184,6 +184,7 @@
   "import.refusal.language_not_offered": "The sales channel does not offer the language “{language}”.",
   "import.refusal.duplicate_row": "An earlier row already describes this landing page in this language.",
   "import.refusal.conflicting_page_columns": "The rows of this landing page disagree in: {columns}. These columns must be the same in every language.",
+  "import.refusal.catalog_not_readable": "Naming a category or changing the filters takes permission to read the catalogue (catalog:read).",
   "import.refusal.unknown_category": "There is no category “{category}” you can use. Give its id, its Global URL key or its path from the top category.",
   "import.refusal.category_mismatch": "This landing page belongs to another category than “{category}”, and its category cannot change. Create a new landing page instead.",
   "import.refusal.filters_syntax": "The filters are missing or not written as attribute=value|value;attribute=value.",

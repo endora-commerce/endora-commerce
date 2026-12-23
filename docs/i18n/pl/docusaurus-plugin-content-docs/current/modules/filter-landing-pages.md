@@ -48,15 +48,17 @@ dla strony odrzuca wszystkie jej wiersze; błąd w jednym języku odrzuca ten wi
   zmian*, także gdy strona używa atrybutu, kategorii lub języka, których już nie ma.
 - **Klucze URL i zestawy filtrów muszą być wolne po zastosowaniu całego pliku**, więc dwie strony mogą
   się nimi wymienić w jednym pliku. Gdy dwa wiersze chcą tego samego, dostaje go wcześniejszy.
-- Kategorię znajdzie tylko administrator, który może czytać katalog (`catalog:read`).
+- Wskazanie kategorii i zmiana filtrów wymagają `catalog:read` obok `filter_landing_pages:write`. Bez
+  tego uprawnienia taki wiersz jest z tego powodu odrzucany; inne zmiany działają.
 
 Dwa ostrzeżenia nie zatrzymują wiersza: żaden produkt nie pasuje teraz do filtrów strony (nowa strona
-lub zmienione filtry) oraz kanał sprzedaży nie ma już tego języka (istniejąca wersja).
+lub zmienione filtry; szuka tego sprawdzenie, a nie sam import) oraz kanał sprzedaży nie ma już tego języka (istniejąca wersja).
 
 Zastosowany import to jeden wpis w dzienniku audytu, `filter_landing_page.import`, z nazwą pliku,
 liczbami i zmienionymi stronami. **Nie można go cofnąć w całości.** Jeśli obecne strony mogą być
-potrzebne, najpierw je wyeksportuj; import tego pliku przywróci teksty, filtry i przełączniki stron,
-które w nim są, ale nie usunie stron utworzonych przez import.
+potrzebne, najpierw je wyeksportuj. Import tego eksportu przywraca teksty, filtry i przełączniki stron,
+które w nim są, z dwoma ograniczeniami. Nie usuwa stron ani wersji językowych dodanych przez import. I
+odrzuca dawny klucz URL lub zestaw filtrów, który ma teraz dodana strona: najpierw ją usuń.
 
 Plik ma najwyżej 50 000 wierszy i 20 MiB; raport wymienia pierwsze 1 000 wierszy wartych przeczytania,
 zaczynając od odrzuconych. Sprawdzenie 10 000 nowych wierszy trwa około pół minuty przy kategoriach z

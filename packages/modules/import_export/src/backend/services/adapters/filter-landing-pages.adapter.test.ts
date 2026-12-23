@@ -122,6 +122,15 @@ describe('the import', () => {
     expect(report.rowsTruncated).toBe(FILTER_LANDING_PAGE_IMPORT_ROWS_MAX - FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX);
     expect(importRows).not.toHaveBeenCalled();
   });
+
+  it('keeps the cap over its own refusals and the owner’s together, refused rows first', async () => {
+    const owned = Array.from({ length: FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX }, (_, i) => ({ line: i + 1, outcome: i === 999 ? ('refused' as const) : ('created' as const) }));
+    importRows.mockResolvedValue({ ...EMPTY, created: 1_499, refused: 1, rows: owned, truncated: 500 });
+    const report = await service.importFromCsv(ENTITY, `channel,code,language,slug,title,heading\n${'web,a,pl-PL,a,A,A\n'.repeat(1_500)}web,a,pl-PL,a,,A\nweb,a,pl-PL,a,,A\n`);
+    expect(report.rows).toHaveLength(FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX);
+    expect(report.rowsTruncated).toBe(502);
+    expect(report.rows!.filter(({ outcome }) => outcome === 'refused').map(({ rowNumber }) => rowNumber)).toEqual([1_001, 1_502, 1_503]);
+  });
 });
 
 describe('who is offered the entity', () => {

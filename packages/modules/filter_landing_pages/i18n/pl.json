@@ -184,6 +184,7 @@
   "import.refusal.language_not_offered": "Kanał sprzedaży nie ma języka „{language}”.",
   "import.refusal.duplicate_row": "Wcześniejszy wiersz opisuje już tę stronę filtrów w tym języku.",
   "import.refusal.conflicting_page_columns": "Wiersze tej strony filtrów różnią się w kolumnach: {columns}. Muszą one być takie same w każdym języku.",
+  "import.refusal.catalog_not_readable": "Wskazanie kategorii i zmiana filtrów wymagają uprawnienia do odczytu katalogu (catalog:read).",
   "import.refusal.unknown_category": "Nie ma kategorii „{category}”, której możesz użyć. Podaj jej identyfikator, globalny klucz URL albo ścieżkę od kategorii głównej.",
   "import.refusal.category_mismatch": "Ta strona filtrów należy do innej kategorii niż „{category}”, a kategorii nie można zmienić. Utwórz nową stronę filtrów.",
   "import.refusal.filters_syntax": "Brakuje filtrów albo nie mają postaci atrybut=wartość|wartość;atrybut=wartość.",
