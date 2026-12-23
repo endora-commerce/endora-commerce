@@ -234,15 +234,19 @@ product count.
   redirect the storefront already answers for the request (spec 214's key redirect, spec 218 FR-013
   and FR-014) MUST carry the normalised query in the same hop; the redirect is temporary when any part
   of it is, otherwise permanent. No request takes two redirects because of this feature.
-- **FR-005**: An address carrying `cursor` and no `page` MUST be served as today.
+- **FR-005**: An address carrying `cursor` and no `page` MUST be served from the cursor's position, as
+  today, at the page size FR-011 names.
 
 **Listing content**
 
 - **FR-010**: Page N MUST list the products at positions (N − 1) × size + 1 … N × size of the listing
   in its order, for the requesting visitor, with every visibility and pricing rule the listing applies
   today.
-- **FR-011**: The default page size is 24 (48 and 96 offered); only 24 is canonical.
-- **FR-012**: Every listing that is not numbered (FR-001) MUST keep "Next page" by cursor.
+- **FR-011**: The default page size is 24 (48 and 96 offered); only 24 is canonical. Every storefront
+  listing without a chosen size — filtered, re-sorted, searched and cursor listings included — MUST
+  read 24 products, sent explicitly; the API's own default (50) does not change.
+- **FR-012**: Every listing that is not numbered (FR-001) MUST keep "Next page" by cursor. `/search`
+  has no page numbers: it MUST ignore `page`, with no redirect.
 - **FR-013**: The product count MUST be the count for the requesting visitor's audience and MUST never
   be served to another audience.
 - **FR-014**: Introduction content (a category's; a landing page's introduction and footer) MUST be
@@ -348,8 +352,8 @@ product count.
   carry the status, canonical, alternates, robots and title of `contracts/listing-pages.md` §3, and
   none carries both a `noindex` and a canonical.
 - **SC-002**: On the reference benchmark (research R-3, 300 000 products), at the median: page 1 of
-  any listing ≤ 5 ms of database time; pages 1 – 100 of a 160 000-product category ≤ 150 ms; its count
-  ≤ 1 s; no numbered read or count above the 5 s limit.
+  an unfiltered listing (`/catalog`, a category) ≤ 10 ms of database time; pages 1 – 100 of a
+  160 000-product category ≤ 150 ms; its count ≤ 1 s; no numbered read or count above the 5 s limit.
 - **SC-003**: With the count failing or timing out, 100 % of numbered pages render their products with
   previous and next links, and page 1 renders no later than it does today; with the count pending,
   slow or failing, 100 % of pages past the end answer HTTP status 404.

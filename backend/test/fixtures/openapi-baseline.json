@@ -10518,6 +10518,15 @@
         }
       }
     },
+    "/api/v1/catalog/product-count": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/catalog/products": {
       "get": {
         "responses": {
