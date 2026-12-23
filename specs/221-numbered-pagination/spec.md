@@ -60,9 +60,11 @@ read each page's status, product list and head.
    and the result line reads "25–48".
 2. **Given** the same page, **When** its head is read, **Then** the canonical is
    `/c/wiertarki?page=2` (under the channel's language prefix), the title is the category's title
-   followed by " – page 2" (Polish " – strona 2"), the description likewise, the robots directive is
+   followed by " – page 2" (Polish " – strona 2"), the description likewise when an SEO override
+   gives one and absent otherwise (FR-023), the robots directive is
    page 1's, and there are no language alternates.
-3. **Given** page 1, **Then** its head is exactly today's.
+3. **Given** page 1, **Then** its head is exactly today's, except for the borrowed description
+   (FR-023).
 4. **Given** `/c/wiertarki?page=1`, **Then** the answer is one permanent redirect (308) to
    `/c/wiertarki`, keeping every other parameter.
 5. **Given** `/c/wiertarki?page=126` (past the last page), or `?page=2` of an empty category, **Then**
@@ -263,7 +265,11 @@ product count.
 - **FR-022**: Page N ≥ 2 MUST have no language alternates and no `x-default` of its own.
 - **FR-023**: Page N ≥ 2 MUST carry its title, and its meta description when it has one, followed by
   " – page N" (Polish " – strona N"), after any SEO override; its social-preview title and description
-  MUST equal them.
+  MUST equal them. A category page has a description only when an SEO override gives it one, on every
+  page number: the shop's general sentence MUST NOT appear on it, neither as the description nor on
+  the sharing card. The same holds for every page about one thing — a product, a content page, a blog
+  entry, a filter landing page. The shop's own pages keep the sentence, `/catalog` with its suffix. *(Coordinator ruling of
+  2026-12-23, issue #2955; page N used to carry the general sentence with the suffix.)*
 - **FR-024**: Page N's robots, canonical and alternates MUST be spec 220's `resolvePageHead` with page
   N's own head (FR-020 – FR-022) as S and the other inputs from their owners; until spec 220 is
   delivered, page N's own head with the inputs that exist (spec 218's E; the channel's default robots).
@@ -393,7 +399,8 @@ Recorded 2026-12-22 (technical by the coordinator, business by the owner).
 - **OQ-7 — how page N is found**: plain `OFFSET` with a cached count, no page map. This **replaces the
   earlier premise** that every page cost about 2 s: that was the planner misestimating the
   availability condition, fixed in #2848, and the numbers in research R-3 are the new basis.
-- **OQ-8 — suffix**: " – page N" / " – strona N" on title and description.
+- **OQ-8 — suffix**: " – page N" / " – strona N" on the title, and on the description where there is
+  one (FR-023 as amended on 2026-12-23).
 - **OQ-9 — page size**: only the default page size is canonical.
 - **OQ-10 — delivery**: never the API alone. Every part (contracts, catalog, storefront) goes on
   `integration/221-numbered-pagination`, cut from `integration/217-sitemap-index`, and reaches

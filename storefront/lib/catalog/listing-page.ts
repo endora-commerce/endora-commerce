@@ -43,12 +43,19 @@ export function listingSearchParams(raw: ListingSearchParams): URLSearchParams {
 /**
  * Reads `page` from the raw query, before anything else is read (FR-004). `textQuery` says whether
  * the request carries a non-blank text query — `/catalog`'s `q`; the category page has none.
+ *
+ * `landingPage`: the request is for a filter landing page (`specs/218-filter-landing-pages/`), whose
+ * own filters do not end the numbering. The query's filters are not counted then: they repeat the
+ * page's own, or make another state, which the landing page answers with a redirect without `page`.
  */
-export function readListingPageRequest(raw: ListingSearchParams, options: { readonly textQuery: boolean }): ListingPageRequest {
+export function readListingPageRequest(
+  raw: ListingSearchParams,
+  options: { readonly textQuery: boolean; readonly landingPage?: boolean },
+): ListingPageRequest {
   const numbered = isNumberedListing({
     sort: parseSortParam(raw['sort']),
     priceBound: parsePriceBound(raw['minPrice']) !== undefined || parsePriceBound(raw['maxPrice']) !== undefined,
-    attributeFilterCount: Object.keys(raw).filter((name) => raw[name] !== undefined && /^filter\[attr\.[^\]]+\]$/.test(name)).length,
+    attributeFilterCount: options.landingPage ? 0 : Object.keys(raw).filter((name) => raw[name] !== undefined && /^filter\[attr\.[^\]]+\]$/.test(name)).length,
     q: options.textQuery,
   });
   const limit = typeof raw['limit'] === 'string' ? Number(raw['limit']) : undefined;
@@ -91,7 +98,7 @@ export function withPageSuffix(t: Translator, text: string, page: number): strin
 /**
  * Page N's title, description and sharing card (FR-023): each followed by " – page N" from page 2,
  * after any SEO override has been laid over them, and the card's title and description equal to the
- * page's. Page 1's head is returned as it is.
+ * page's. A page without a description gets none. Page 1's head is returned as it is.
  */
 export function listingPageHeadFields<T extends Pick<Metadata, 'title' | 'description' | 'openGraph'>>(
   head: T,

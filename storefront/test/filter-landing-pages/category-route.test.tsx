@@ -95,8 +95,7 @@ describe('the redirect of a filter state', () => {
   });
 
   it('is one hop with the redirect a page number asks for', async () => {
-    const without = await status(open({ [BRAND]: 'makita', page: '3' }));
-    expect(await status(open({ [BRAND]: 'bosch', page: '3' }))).toBe(`${without.slice(0, 3)} /c/wiertarki/bosch`);
+    expect(await status(open({ [BRAND]: 'bosch', page: '03' }))).toBe('308 /c/wiertarki/bosch?page=3');
     expect(await status(open({ [BRAND]: 'bosch', page: 'x' }))).toBe(await status(open({ [BRAND]: 'makita', page: 'x' })));
   });
 
