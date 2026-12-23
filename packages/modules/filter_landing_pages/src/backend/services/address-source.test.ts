@@ -114,6 +114,10 @@ const PAGES: LandingAddressPage[] = [
   page(ON_SHUT, 'shut', { salesChannelId: SHUT }),
 ];
 
+/** An administrator who holds `filter_landing_pages:read`, and one who does not. */
+const READER = '21800000-0000-4000-8000-0000000006ad';
+const OUTSIDER = '21800000-0000-4000-8000-0000000006ae';
+
 function harness(pages: LandingAddressPage[] = PAGES): { source: UrlAddressSource; reads: string[] } {
   const reads: string[] = [];
   const sorted = [...pages].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
@@ -142,13 +146,20 @@ function harness(pages: LandingAddressPage[] = PAGES): { source: UrlAddressSourc
     store,
     channel: async (id) => channels.find((entry) => entry.id === id) ?? null,
     channels: async () => channels,
-    attributes: async () => ATTRIBUTES,
-    reachablePaths: async (ids) => new Map(ids.filter((id) => PATHS.has(id)).map((id) => [id, PATHS.get(id)!])),
+    attributes: async () => {
+      reads.push('attributes');
+      return ATTRIBUTES;
+    },
+    reachablePaths: async (ids) => {
+      reads.push(`reachablePaths:${[...ids].sort().join(',')}`);
+      return new Map(ids.filter((id) => PATHS.has(id)).map((id) => [id, PATHS.get(id)!]));
+    },
+    mayRead: async (viewer) => viewer.adminUserId === null || viewer.adminUserId === READER,
   });
   return { source, reads };
 }
 
-const ADMIN = { adminUserId: '21800000-0000-4000-8000-0000000006ad' };
+const ADMIN = { adminUserId: READER };
 const item = (languageCode: string, logicalPath: string) => ({ languageCode, logicalPath });
 
 describe('the registration (research R-9, contracts/sources-and-events.md §4)', () => {
@@ -271,7 +282,7 @@ describe('classifyPaths — live only for a servable version\'s current address 
     expect((await source.classifyPaths(WEB, [])).size).toBe(0);
     expect(reads).toEqual([]);
     await source.classifyPaths(WEB, [item('pl-PL', '/c/wiertarki/bosch')]);
-    expect(reads).toEqual(['pagesWithSlugs']);
+    expect(reads.filter((read) => read.startsWith('pages'))).toEqual(['pagesWithSlugs']);
   });
 });
 
@@ -288,9 +299,18 @@ describe('resolveKeys, visibleToAdmin, labels, missing, formerAddresses', () => 
     );
   });
 
-  it('treats every existing landing page as visible: landing pages carry no visibility rule', async () => {
+  it('shows every existing landing page to an administrator who may read landing pages, and the system', async () => {
     const { source } = harness();
     expect(await source.visibleToAdmin([BOSCH, INACTIVE, DELETED], ADMIN)).toEqual(new Set([BOSCH, INACTIVE]));
+    expect(await source.visibleToAdmin([BOSCH], { adminUserId: null })).toEqual(new Set([BOSCH]));
+  });
+
+  it('shows, resolves and names nothing to an administrator without filter_landing_pages:read', async () => {
+    const { source } = harness();
+    const outsider = { adminUserId: OUTSIDER };
+    expect((await source.visibleToAdmin([BOSCH, INACTIVE], outsider)).size).toBe(0);
+    expect((await source.resolveKeys(['web/bosch', BOSCH], outsider)).size).toBe(0);
+    expect((await source.labels!([BOSCH], outsider, 'en-US')).size).toBe(0);
   });
 
   it('labels a page with its heading in the language asked for, else with its code', async () => {
@@ -341,6 +361,18 @@ describe('addressesOf and listAddresses — the tracked current addresses', () =
     expect(second.items).toEqual([tracked(POLISH_ONLY, 'pl-PL', '/c/wiertarki/polish-pl')]);
     const rest = second.next === null ? { items: [], next: null } : await source.listAddresses!(WEB, second.next, 1);
     expect(rest).toEqual({ items: [], next: null });
+  });
+
+  it('reads the attributes once per call and each category\'s paths once, however many batches it reads', async () => {
+    const { source, reads } = harness();
+    const first = await source.listAddresses!(WEB, null, 1);
+    reads.length = 0;
+    // From BOSCH on, with batches of two pages, the unservable pages take several batches.
+    await source.listAddresses!(WEB, first.next, 1);
+    expect(reads.filter((read) => read === 'pagesOfChannel').length).toBeGreaterThan(1);
+    expect(reads.filter((read) => read === 'attributes')).toHaveLength(1);
+    const asked = reads.filter((read) => read.startsWith('reachablePaths:')).flatMap((read) => read.slice('reachablePaths:'.length).split(','));
+    expect(asked).toEqual([...new Set(asked)]);
   });
 
   it('lists everything in one answer when the limit allows, and nothing on an inactive channel', async () => {

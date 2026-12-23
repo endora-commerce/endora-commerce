@@ -29,7 +29,10 @@ const PATHS = new Map([
   ['en-US', '/c/drills'],
 ]);
 
-function source(answers: Record<string, RuleAtSource[]>, present = true) {
+/** A rule as the fake port holds it: `target` is the landing page it leads to, if any. */
+type HeldRule = RuleAtSource & { readonly target?: string };
+
+function source(answers: Record<string, HeldRule[]>, present = true) {
   const calls: Array<{ channelId: string; items: readonly RuleAtSourceItem[]; except?: { entityType: string; entityId: string } }> = [];
   let resolved = 0;
   const value: LandingRedirectShadowSource = {
@@ -39,7 +42,11 @@ function source(answers: Record<string, RuleAtSource[]>, present = true) {
       return {
         rulesAtSources: async (channelId, items, except) => {
           calls.push({ channelId, items, ...(except === undefined ? {} : { except }) });
-          return items.map((item) => answers[`${item.languageCode} ${item.logicalPath}`] ?? []);
+          return items.map((item) =>
+            (answers[`${item.languageCode} ${item.logicalPath}`] ?? [])
+              .filter((rule) => except === undefined || rule.target !== except.entityId)
+              .map(({ ruleId, applies }) => ({ ruleId, applies })),
+          );
         },
       };
     },
@@ -137,9 +144,9 @@ describe('unacceptedShadows — what the operator has not confirmed', () => {
 describe('importRedirectShadows — the rules at the addresses an import gives its pages, read once per file', () => {
   const second = '21800000-0000-4000-8000-0000000007c2';
   const addresses = [
-    { line: 2, channelId: CHANNEL, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/bosch' },
-    { line: 3, channelId: CHANNEL, languageCode: 'en-US', logicalPath: '/c/drills/bosch-drills' },
-    { line: 4, channelId: CHANNEL, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/makita' },
+    { line: 2, channelId: CHANNEL, pageId: null, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/bosch' },
+    { line: 3, channelId: CHANNEL, pageId: null, languageCode: 'en-US', logicalPath: '/c/drills/bosch-drills' },
+    { line: 4, channelId: CHANNEL, pageId: null, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/makita' },
   ];
 
   it('asks once for every address of one channel, and answers the rules per line', async () => {
@@ -162,8 +169,30 @@ describe('importRedirectShadows — the rules at the addresses an import gives i
 
   it('asks once per channel when the file spans two', async () => {
     const fake = source({});
-    await importRedirectShadows(fake.value, [...addresses, { line: 5, channelId: second, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/bosch' }]);
+    await importRedirectShadows(fake.value, [...addresses, { line: 5, channelId: second, pageId: null, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/bosch' }]);
     expect(fake.calls.map((call) => call.channelId)).toEqual([CHANNEL, second]);
+  });
+
+  it('leaves out the rules that lead to the row\'s own page, as the editor does, asking again only for a page with a rule at its address', async () => {
+    // Page PAGE moved from /c/wiertarki/old to elsewhere; its automatic rule at the old address
+    // leads to it. The file sets it back there, and another rule there leads elsewhere.
+    const fake = source({
+      'pl-PL /c/wiertarki/old': [
+        { ruleId: RULE_A, applies: 'if_not_found', target: PAGE },
+        { ruleId: RULE_B, applies: 'always' },
+      ],
+      'pl-PL /c/wiertarki/back': [{ ruleId: RULE_A, applies: 'if_not_found', target: PAGE }],
+    });
+    const found = await importRedirectShadows(fake.value, [
+      { line: 2, channelId: CHANNEL, pageId: PAGE, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/old' },
+      { line: 3, channelId: CHANNEL, pageId: null, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/makita' },
+    ]);
+    expect([...found]).toEqual([[2, [{ ruleId: RULE_B, applies: 'always' }]]]);
+    expect(fake.calls.map((call) => call.except ?? null)).toEqual([null, { entityType: 'filter_landing_page', entityId: PAGE }]);
+
+    const own = source({ 'pl-PL /c/wiertarki/back': [{ ruleId: RULE_A, applies: 'if_not_found', target: PAGE }] });
+    const none = await importRedirectShadows(own.value, [{ line: 2, channelId: CHANNEL, pageId: PAGE, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/back' }]);
+    expect(none.size).toBe(0);
   });
 
   it('with URL redirects absent, or nothing to ask, resolves no port and answers nothing', async () => {

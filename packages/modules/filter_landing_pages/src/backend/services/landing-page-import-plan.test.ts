@@ -357,8 +357,8 @@ describe('planLandingImport — the address an accepted row gives its page (T072
     const stored = page('one', 'brand=bosch', { 'pl-PL': 'one', 'en-US': 'one-en' });
     const { rows } = await plan([row('new', 'pl-PL', 'fresh', { filters: 'brand=makita' }), ...exported(stored).map((r) => (r.language === 'pl-PL' ? { ...r, slug: 'one-moved' } : r))], [stored]);
     expect(rows.map((planned) => planned.address)).toEqual([
-      { channelId: WEB, categoryId: DRILLS, languageCode: 'pl-PL', slug: 'fresh' },
-      { channelId: WEB, categoryId: DRILLS, languageCode: 'pl-PL', slug: 'one-moved' },
+      { channelId: WEB, categoryId: DRILLS, languageCode: 'pl-PL', slug: 'fresh', pageId: null },
+      { channelId: WEB, categoryId: DRILLS, languageCode: 'pl-PL', slug: 'one-moved', pageId: 'page-one' },
       null,
     ]);
   });

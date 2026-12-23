@@ -155,6 +155,31 @@ describe('filter landing pages file — shadows_redirect (218 T072)', () => {
     expect(calls).toEqual([]);
   });
 
+  it('does not warn of a rule that leads to the row\'s own page, as the editor does not', async () => {
+    // The page is at own-y; a rule at own-x leads to it, as its automatic rule would after a move.
+    const created = await importRows([row('own', slug('own-y'), 'dewalt')], '');
+    expect(created.summary).toMatchObject({ created: 1 });
+    const [page] = await sql<Array<{ id: string }>>(`select id from filter_landing_pages where sales_channel_id = ? and code = 'own'`, [channel.id]);
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/url-redirects/rules',
+      cookies: ADMIN,
+      payload: {
+        salesChannelId: channel.id,
+        languageCode: 'pl-PL',
+        matchType: 'exact',
+        source: path('own-x'),
+        applies: 'if_not_found',
+        target: { kind: 'entity', entityType: 'filter_landing_page', entityId: page!.id },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    calls = [];
+    const back = await importRows([row('own', slug('own-x'), 'dewalt')], '?dryRun=true');
+    expect(back.rows[0]!.outcome).toBe('updated');
+    expect(back.rows[0]!.warnings ?? []).not.toContain('shadows_redirect');
+  });
+
   it('with URL redirects switched off, a dry run warns nothing of redirects and asks nothing', async () => {
     await withModuleOff('url_redirects', 'deactivated', async () => {
       const report = await importRows([row('bosch', slug('bosch'), 'bosch')], '?dryRun=true');
