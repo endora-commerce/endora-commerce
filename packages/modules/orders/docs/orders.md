@@ -499,7 +499,7 @@ payment status — *Change…* on the order screen, `POST
 /api/v1/admin/orders/:id/payment-status`, or `orderCommandPort.applyPaymentStatus`
 — once the change has committed. It carries `orderId`, `organizationId`,
 `salesChannelId`, the payment status `from` and `to`, and `actor`: `admin`, or
-`system` for a change made by a background job. A request for the status the
+`system` for a change made by anything else, an API key or a background job. A request for the status the
 order already has, and a refused change, announce nothing. A payment recorded
 by a payment gateway is not announced here: the Payments module's own events
 say it. Like `order.cancelled.v1`, it is internal to the event bus.
@@ -1389,7 +1389,9 @@ sent (best effort).
   and `returns` reach it through that port. `listPurchasesOfProductForCustomer`
   answers the orders of one product the customer may read — not cancelled,
   `paid` or `deferred`, placed no later than a given time, newest first, at most
-  20 — each with its lines of that product, a variant's included.
+  20 — each with its lines of that product, a variant's included. With
+  `includeRefunded` it also answers orders refunded as a whole, marked
+  `refunded`.
 - **Panels on the order screen** — the admin zone `order.detail.after` is
   mounted once at the end of an order's screen, below its tabs, and hands a
   contribution `{ orderId }`. A module adds a panel by declaring

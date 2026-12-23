@@ -67,10 +67,11 @@ per reason — reporters are not shown to operators in v1).
 - `reject` body `{ expectedVersion, reason, internalNote? }` → row. `reason` is required (closed set);
   `other` without `internalNote` → `422 PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`. Closes open reports.
   No field and no reason code refers to the rating (FR-094).
-- `bulk-moderate` body `{ action: 'approve' | 'reject', ids: uuid[1..200], reason? (required for
-  reject), internalNote? (required with other) }` → `{ succeeded: uuid[], failed: Array<{ id, code }> }`.
+- `bulk-moderate` body `{ action: 'approve' | 'reject', ids: Array<{ id, expectedVersion }>[1..200],
+  reason? (required for reject), internalNote? (required with other) }` → `{ succeeded: uuid[], failed: Array<{ id, code }> }`.
   Each id is its own Command and transaction (FR-022); an out-of-reach id fails as
-  `PRODUCT_REVIEW_NOT_FOUND`. Ids only: there is no filter-addressed variant. The admin disables bulk
+  `PRODUCT_REVIEW_NOT_FOUND`, and one changed since `expectedVersion` as `VERSION_CONFLICT`, so a text
+  edited after the queue was read is never published unread *(PR B3b)*. Ids only: there is no filter-addressed variant. The admin disables bulk
   reject while a rating filter or a rating sort is active (admin-surfaces.md); the API cannot know the screen's
   filter, so this is a UI rule with its own component test (review S7).
 - `content` PUT (redaction, FR-027) body `{ expectedVersion, reason: 'personal_data' | 'offensive' |
@@ -115,3 +116,6 @@ verifiedCount, pendingCount, rejectedDistribution, oldestPendingAt }> }` — per
 pool), for the product editor tab. `rejectedDistribution` is the 1–5 rating distribution of the
 product's rejected reviews on that channel (FR-028, review S7), counted from `product_reviews`
 directly (rejected reviews are not in the public summary rows).
+
+`channels` is empty for a product without reviews, and equally for one the operator may not see. That
+answer is not an error, and the admin does not show it as one *(PR B3b)*.

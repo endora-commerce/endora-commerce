@@ -10,6 +10,8 @@ owner `orders`):
 export interface OrderProductPurchase {
   orderId: string;
   placedAt: Date;
+  /** Refunded as a whole (`paymentStatus` `refunded`): answered only with `options.includeRefunded`. */
+  refunded: boolean;
   /** The order's lines of the product (itself or any of its variants); at least one. */
   lines: Array<{ orderItemId: string; quantity: number }>;
 }
@@ -19,7 +21,9 @@ export interface OrderProductPurchase {
  * no later than `options.placedAtOrBefore`, hold a line of `productId` (the product itself or any of
  * its variants), are not cancelled (this module's own status definition), and whose `paymentStatus`
  * is `paid` or `deferred` — so an order awaiting payment, with a failed payment, or refunded as a
- * whole is not answered. `deferred` is `orders`' own classification of an order placed on deferred
+ * whole is not answered, unless `options.includeRefunded` asks for the refunded ones too, each marked
+ * `refunded` (added in PR B3b). `options.orderId` asks about that one order by the same terms,
+ * however many newer ones there are (added in PR B4). `deferred` is `orders`' own classification of an order placed on deferred
  * payment terms (assigned at placement from the payment method, e.g. `credit_limit`). Newest first, at
  * most `options.limit` (1–20).
  *
@@ -32,17 +36,15 @@ export interface OrderProductPurchase {
 listPurchasesOfProductForCustomer(
   customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
   productId: string,
-  options: { placedAtOrBefore: Date; limit: number },
+  options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
 ): Promise<OrderProductPurchase[]>;
 ```
 
-**Caller context** *(coordinator ruling of 2026-12-22, superseding review S14's "stored
-organisation" rule)*: `orders` pins this read to the customer's Organization under any scope that is
-not the customer's own. So `product_reviews` calls it inside the author's own customer
-`TenantContext` — at writing, the request's; at re-verification and in the daily run, the author's
-**current** account and organisation, resolved for the run. An account or a membership that no longer
-resolves does not confirm the purchase; a buyer who moved from organisation A to B can lose the badge
-on a review written under A, and the review stays. The port is not widened for it.
+**Caller context**: `orders` pins this read to the customer's Organization under any scope that is not
+the customer's own. At writing, `product_reviews` calls it in the request's own customer context. At
+re-verification it calls it under its named system scope for the organisation the author's account
+belongs to **now**, and asks a stored verifying order of another organisation by id (research R-5a,
+*coordinator ruling of 2026-12-22*). The port is not widened for it.
 
 Additive (a new method on a published port is not a contract break, `contract-surface.md`); changesets
 `@endora-commerce/contracts` minor, `@endora-commerce/mod-orders` minor. `orders` is
@@ -60,12 +62,14 @@ verify(author, productId, cutOff): Promise<{
   verified: boolean; verifiedOrderId: string | null; returnsChecked: boolean;
 }>
 // 1. candidates = orderReadPort.listPurchasesOfProductForCustomer(author, productId,
-//      { placedAtOrBefore: cutOff, limit: 20 })
+//      { placedAtOrBefore: cutOff, limit: 20, includeRefunded: true })
 // 2. returnsPresent = effectiveState.isPresent('returns')
 // 3. for each candidate (newest first):
 //      returned = returnsPresent ? returnRefundReadPort.listReturnedQuantities(orderId) : []
-//      kept = Σ line.quantity − Σ returned[line.orderItemId] over candidate.lines
-//      if kept > 0 → { verified: true, verifiedOrderId: orderId, returnsChecked: returnsPresent }
+//      kept = candidate.lines with line.quantity > Σ returned[line.orderItemId]
+//      candidate.refunded: kept = the kept lines named by returnRefundReadPort.listPriceReductions(orderId)
+//        (none while returns is absent)
+//      if kept is not empty → { verified: true, verifiedOrderId: orderId, returnsChecked: returnsPresent }
 // 4. → { verified: false, verifiedOrderId: null, returnsChecked: returnsPresent }
 ```
 
@@ -102,15 +106,14 @@ Additive; changesets `@endora-commerce/contracts` minor, `@endora-commerce/mod-r
 | `order.cancelled.v1` (`orders`) | revoke | reviews with `verified_order_id = orderId` |
 | `payment.failed.v1` (`payments`) | revoke | reviews with `verified_order_id = orderId` |
 | `payment.refunded.v1` (`payments`) | revoke | reviews with `verified_order_id = orderId` |
-| `return.refund.settled.v1` (`returns`) | revoke | reviews with `verified_order_id = orderId` |
-| `payment.received.v1` (`payments`) | grant | unverified storefront reviews whose stored `organization_id` is the order's organisation, on the order's products, written no earlier than the order's placement (a candidate set only); R-5, asked in each author's current context, then decides whether the order is theirs to count |
+| `return.refund.settled.v1` (`returns`) | revoke and restore | reviews with `verified_order_id = orderId`, with or without the badge: a gateway can report the refund before the complaint is recorded. Restores for that order only |
+| `payment.received.v1` (`payments`) | grant | unverified storefront reviews whose stored `organization_id` is the order's organisation, on the order's products, written no earlier than the order's placement (a candidate set only); R-5a then decides whether the order is theirs to count |
 | `order.payment_status_changed.v1` (`orders`, §1d) | grant when `to` is `paid` or `deferred`, revoke otherwise | as the two rows above, by direction |
 
-Each reads `orderId` defensively (`typeof === 'string'`, else ignore), selects under
-`enterSystemScope(PRODUCT_REVIEWS_REVERIFY_REASON)`, and runs one `product_review.reverify` Command per
-review (R-5a), which re-applies FR-012 in the author's **current** customer `TenantContext`, resolved
-for the run — an account or membership that no longer resolves does not confirm the purchase
-(*coordinator ruling of 2026-12-22*, superseding review S14's stored-attribution rule; §1). A grant-direction subscriber reads the order and its lines through `orderReadPort.findById` and
+Each reads `orderId` defensively (`typeof === 'string'`, else ignore) and enqueues one job per event on
+the module's maintenance queue; the worker selects the reviews and runs one `product_review.reverify`
+Command per review under `enterSystemScope(PRODUCT_REVIEWS_REVERIFY_REASON)`, deciding as research R-5a
+says. The grant direction reads the order and its lines through `orderReadPort.findById` and
 `listItems` (existing methods); it never reads `orders`' or `payments`' tables. The
 daily maintenance run backs every row up within its windows (FR-019), including orders that stay in
 `awaiting_payment`.

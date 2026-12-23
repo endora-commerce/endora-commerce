@@ -190,14 +190,22 @@ returned quantities are taken as none — the `invoices` degrade — and the rev
 `verified_returns_checked = false`, so the daily maintenance run re-checks it once `returns` is
 present (R-5a).
 
-A complaint settled with money while the buyer keeps the goods (`listPriceReductions`) does **not**
-remove the badge — ruling OQ-7 (made on the owner's behalf; owner informed, no override): only a full
-return or a full refund of that product's lines does. The terms that remove and keep the badge are
+A complaint settled with money, in part or in full, does **not** remove the badge — ruling OQ-7 (made
+on the owner's behalf; owner informed, no override; confirmed 2026-12-22): that customer bought and
+used the product, and taking the marker from exactly those reviews would mislead other buyers. The terms that remove and keep the badge are
 one constant, `PRODUCT_REVIEW_VERIFICATION_RULE`, shared with the default statement (R-27).
 
 A whole-order refund through `payments` sets the order's payment status to `refunded`; a partial
 refund made in `payments` without a return case cannot be attributed to lines and does not remove the
 badge (the order still delivered goods the buyer kept).
+
+**A complaint must not depend on the payment method** *(measured 2026-12-22,
+`backend/test/integration/product_reviews/refund-parity.test.ts`)*. A complaint refunded in full
+leaves the order `paid` when the money went back by bank transfer, and `refunded` when a gateway
+reports the whole payment refunded; the badge followed that difference. So the read asks for refunded
+orders too (`includeRefunded`, each marked), and one counts only for a line with complaint money
+(`listPriceReductions`) of which a unit was not returned. Refunded with no complaint, or with
+`returns` absent, it does not count.
 
 The limit of 20 candidates bounds the work per evaluation (two reads per candidate at most); a B2B
 customer with more than 20 fully returned orders of one product, and an older qualifying one, is
@@ -237,12 +245,19 @@ stored `order` verification when something happens to the verifying order:
   review's own cut-off (the author's last write), inside one system Command `product_review.reverify`
   per review. An unpaid order that *expires* is cancelled by `orders` — there is no `expired` payment
   status — so it arrives as `order.cancelled.v1`;
+- **`return.refund.settled.v1` runs both directions.** A gateway's webhook can report the refund before
+  the settlement commits: the revoke then sees a refunded order without a complaint and removes the
+  badge, and only the settlement's own event can give it back. It restores the badge **only for the
+  stored order that had earned it** and never looks for another (*coordinator ruling of 2026-12-22*),
+  so `verified_order_id` stays on a storefront review whose badge was removed: unshown, unlogged,
+  overwritten by an author's edit and cleared by erasure, which wins. A payment grants as below; when a
+  badge would drop, step 2 below may move it to another qualifying order;
 - **grant direction (ruling S2)** — on `order.payment_status_changed.v1` and `payment.received.v1`,
   the subscriber reads the order (`orderReadPort.findById`, `listItems`) and re-runs R-5 for the
   **unverified storefront** reviews of that order's organisation (stored `organization_id`) whose
   product is one of the order's products and whose `authored_at` is not before the order was placed —
   a bounded, indexed set (`product_reviews_public_idx` plus the organisation). The stored
-  organisation only *selects candidates*; R-5 is asked in the author's current context (below), and
+  organisation only *selects candidates*; R-5 is asked for the author's current organisation (below), and
   a candidate the selection misses — an author who moved — is reached by the daily run. R-5 itself decides:
   if the order is now `paid` or `deferred`, the badge is granted;
 - **`order.payment_status_changed.v1` is new and additive** *(review S3)*: an operator's or a
@@ -271,22 +286,37 @@ stored `order` verification when something happens to the verifying order:
   cancelled, while an event was missed — ruling S2) — the net under missed events (module off at the
   time, a publisher off, a lost in-process event). SC-011 states these windows as the bound for a
   missed event; the event path is the bound otherwise.
-- **Which context re-verification uses** — *coordinator ruling of 2026-12-22, superseding review
-  S14.* Review S14 had re-verification pass the review's **stored** attribution (the author account
-  and the organisation it was written under) to `listPurchasesOfProductForCustomer`. That cannot
-  hold: `orders` pins the read to one Organization under any scope that is not the customer's own
-  (PR B1), so a stored organisation the author no longer belongs to answers nothing useful, and a
-  background run has no customer scope of its own. **Ruling:** re-verification and the daily run
-  resolve the author's **current** customer `TenantContext` — the account and the organisation it
-  belongs to now — and call the port inside it, with **today's** visibility rule. An account or a
-  membership that no longer resolves does not confirm the purchase. Consequences, accepted: a buyer
-  who moves from organisation A to B can lose the *Verified purchase* marker on a review written
-  under A, while the review stays, still attributed to A; an author who lost
-  `orders.view_organization` keeps only their own orders; a roll-up author keeps a subsidiary's
-  order while their role reaches it. The superseded rejection of "the author's current
-  organisation" (a review about a purchase in A re-judged against B's orders) is the accepted
-  consequence above. Freezing the role at writing stays rejected: the badge would keep relying on
-  access the organisation has since withdrawn.
+- **How re-verification asks** — *coordinator ruling of 2026-12-22 (option D), superseding review S14
+  (the stored attribution) and the "current customer context" ruling of the same day.* A module has
+  no sanctioned way to run under a customer's `TenantContext` outside that customer's request
+  (`runWithTenantContext` is withheld from modules, D-285), and exporting it was refused. So the
+  subscribers only enqueue a job on the module's maintenance queue with the order's id, and the worker
+  decides under **one** named system scope:
+  1. the author's account, `customerAccountReadPort.findById`. Missing, deleted, blocked, anonymised,
+     or without an organisation → the purchase is not confirmed;
+  2. R-5 for the organisation of **that account row**, never of the review. Under a system scope
+     `orders` pins the read to the organisation it is given, so it never answers wider than the
+     customer's own request. The stored order is asked about by itself first, so newer orders that
+     do not count cannot push it out of the list. Only this step grants or moves a badge;
+  3. nothing found, and the stored `verified_order_id` belongs to **another** organisation: that one
+     order is read (`orderReadPort.findById`, `listItems`) with the terms of R-5. It may keep the
+     badge, drop it, or give it back to a review that had earned it with this very order; it never
+     grants a badge that rests on nothing stored and never picks another order.
+
+  The badge says *this person bought the product and has not returned it*, not *this person may open
+  the order today*. Accepted consequences: a badge resting on another organisation's order stays after
+  a roll-up or `orders.view_organization` is withdrawn, while the order is good; when that order stops
+  qualifying, another order of the same organisation is not looked for until the author edits the
+  review. A badge resting on an order of the author's own organisation follows access as before.
+
+  **The write.** One review per Command and transaction, locks in the order of the author's own writes:
+  the author, the review row (`for update`), the summary. Under the lock the review's version and
+  stored order must equal those the decision was based on; otherwise the decision is discarded and
+  the next run asks again. A changed badge moves the review's version. **Nothing about the order
+  leaves the module**: no order, organisation or reason in an event, a log or a storefront answer;
+  the worker logs counts and error codes, never an error's message. When `orders` or `returns` is
+  present but fails, nothing is written and the skip is counted. While `returns` is absent nothing is
+  granted, and a badge is removed only when the order alone decides it (cancelled, not paid).
 
 Imported verifications (`source`) are an attestation of the previous shop and are never re-evaluated.
 An anonymised review's `verified_order_id` is cleared (R-15) and its marker frozen.

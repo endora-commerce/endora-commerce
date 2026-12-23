@@ -42,6 +42,7 @@ sprzedaży i język pochodzą z sesji i z żądania, nigdy z tego, co wysyła kl
   razem. Ponad ten limit żądanie zostaje odrzucone z informacją, kiedy spróbować ponownie.
 - Niezależnie od tego konto może wysłać najwyżej **60 żądań zapisu na godzinę**, licząc także
   odrzucone. Ponad ten limit żądanie dostaje odpowiedź `429 RATE_LIMITED`.
+  Każdy proces API liczy osobno, więc faktyczny limit to 60 razy liczba procesów API.
 - Zmiana opinii ponownie sprawdza zakup i ponownie przechodzi przez publikację, więc zatwierdzona
   opinia może wrócić do oczekujących. Usuwa też oznaczenie *zmieniona przez sklep*. Klient może
   w każdej chwili usunąć swoją opinię.
@@ -63,12 +64,36 @@ wariantów), które:
 - nie zostało anulowane, zwrócone w całości ani w całości zrefundowane.
 
 Zamówienie oczekujące na płatność albo z nieudaną płatnością się nie liczy. Częściowy zwrot zachowuje
-oznaczenie, podobnie jak reklamacja rozliczona pieniędzmi, gdy klient zatrzymał towar: tylko pełny
-zwrot albo pełna refundacja oznaczają, że klient nie ma produktu.
+oznaczenie, podobnie jak reklamacja rozliczona pieniędzmi, w części albo w całości: ten klient kupił
+produkt i go używał. Nie ma znaczenia, czy pieniądze wróciły przelewem, czy przez bramkę płatniczą.
+Zamówienie zrefundowane w całości bez reklamacji się nie liczy.
 
-Zakup jest sprawdzany ponownie przy każdej zmianie, w obu kierunkach: opinia może zyskać oznaczenie
-albo je stracić. Gdy moduł **Zwroty** nie jest obecny, nic nie liczy się jako zwrócone, więc
-oznaczenie zależy tylko od zamówień, a opinia zostaje oznaczona jako sprawdzona bez zwrotów.
+Sklep sprawdza 20 najnowszych zamówień produktu, więc starsze, które by się kwalifikowało, nie zostanie
+znalezione, jeśli 20 nowszych się nie kwalifikuje.
+
+Zakup jest sprawdzany ponownie, a opinia może zyskać oznaczenie albo je stracić:
+
+- **Gdy klient zmienia opinię.**
+- **Gdy coś dzieje się z zamówieniem**, zwykle w ciągu minuty. Anulowanie zamówienia, nieudana
+  płatność, refundacja lub rozliczony zwrot mogą odebrać oznaczenie, chyba że kwalifikuje się inne
+  zamówienie klienta. Płatność daje oznaczenie opiniom napisanym po złożeniu tego zamówienia.
+  Rozliczona reklamacja przywraca je, gdy odebrała je refundacja.
+- **Raz dziennie**, na wypadek pominiętego zdarzenia: do 5000 opinii z oznaczeniem niesprawdzanych od
+  30 dni i do 5000 opinii bez oznaczenia napisanych w ostatnich 90 dniach.
+
+Klient, którego konto zostało usunięte lub zablokowane, traci oznaczenie przy najbliższym sprawdzeniu.
+Sama opinia zostaje, z tym samym statusem, i nie jest ponownie moderowana.
+
+**Klient, który przechodzi do innej organizacji**, zachowuje oznaczenie, dopóki zamówienie, na którym
+się ono opiera, się kwalifikuje, choć może już nie móc otworzyć tego zamówienia. Gdy przestanie się
+kwalifikować, sklep nie szuka innego w poprzedniej organizacji. Tak samo traktowane jest zamówienie
+spółki zależnej, które klient widzi dzięki wspólnemu widokowi spółek zależnych: może dać oznaczenie, gdy klient pisze
+lub zmienia opinię, ale nie później, gdy wpłynie płatność.
+
+**Bez modułu Zwroty** nic nie liczy się jako zwrócone, gdy klient pisze lub zmienia opinię. Późniejsze
+sprawdzenie nie daje wtedy nowego oznaczenia, a odbiera je tylko wtedy, gdy zamówienie jest anulowane
+lub nieopłacone albo konto jest usunięte lub zablokowane. Gdy moduł wróci, opinie są sprawdzane
+w pełni.
 
 ## Publikacja {#publishing}
 
@@ -281,7 +306,7 @@ Codzienna konserwacja usuwa dane, których okres minął. Okresy są stałe.
 | Notatka wewnętrzna przy odrzuconej opinii | 365 dni od odrzucenia; opinia i powód odrzucenia zostają |
 | Zapis o dodaniu, zmianie lub usunięciu opinii przez klienta | 24 godziny |
 
-Konserwacja wymaga procesu, który wykonuje zadania w tle. Jej kolejka to
+Konserwacja i sprawdzanie zakupów wymagają procesu, który wykonuje zadania w tle. Ich kolejka to
 `product-reviews-maintenance`.
 
 ## Gdy łączone są organizacje {#when-organizations-are-merged}

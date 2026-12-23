@@ -1,21 +1,27 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import type { ReverifyReport, ReverifyRequest } from '../services/reverification.service.js';
 
 /**
  * The `product-reviews-maintenance` clock (`specs/215-product-reviews/` research R-10, R-15, R-30,
  * Constitution X), in the shape of `forms-maintenance`.
  *
  * **BullMQ is the clock and nothing more.** One module-wide Job Scheduler fires once a day and its
- * job carries no data: what is due is read from the tables, so a flushed Redis loses a run and never
+ * tick carries no data: what is due is read from the tables, so a flushed Redis loses a run and never
  * a deletion. Every pass is idempotent, so two worker processes ticking at once cost a little work
  * and change nothing.
  *
- * **One run, four passes**, in order: **erasure reconciliation** (the accounts anonymised while the
- * subscriber could not hear it), **drift repair** of the rating summaries, **retention**, and the
- * **settings check**, which drops the storefront's cached reviews when the module's channel settings
+ * **One run, five passes**, in order: **erasure reconciliation** (the accounts anonymised while the
+ * subscriber could not hear it), **drift repair** of the rating summaries, **retention**, the **re-check
+ * of purchases** whose events nobody heard (R-5a), and the **settings check**, which drops the storefront's cached reviews when the module's channel settings
  * differ from the ones it last saw (a change made while no subscriber heard it). The erasure comes
  * first because it is what a person is owed.
+ *
+ * **The same queue re-checks a purchase after an event** of `orders`, `payments` or `returns`: a
+ * subscriber, which may run in a customer's request, only enqueues `{ trigger, orderId }`
+ * ({@link createReverifyProducer}), and the worker decides in the system scope. That scope is entered
+ * here and nowhere else, under {@link PRODUCT_REVIEWS_REVERIFY_SCOPE_REASON}.
  */
 
 export const PRODUCT_REVIEWS_MAINTENANCE_QUEUE = 'product-reviews-maintenance';
@@ -30,7 +36,21 @@ export const PRODUCT_REVIEWS_RETENTION_SCOPE_REASON = 'product_reviews: delete t
 export const PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON =
   'product_reviews: drop the cached storefront reviews after a change of the channel settings';
 
-export type ProductReviewsMaintenanceJobData = Record<string, never>;
+export const PRODUCT_REVIEWS_REVERIFY_SCOPE_REASON =
+  'product_reviews: re-check the purchases behind the verified reviews';
+
+export const PRODUCT_REVIEWS_REVERIFY_JOB = 'reverify';
+/**
+ * A review being written while its order changes commits after the event: the wait lets it land. Well
+ * inside the minute a badge has to follow its order in (SC-011).
+ */
+const REVERIFY_DELAY_MS = 5_000;
+/** About an hour in all: past it, the daily run is the net. */
+const REVERIFY_ATTEMPTS = 8;
+const REVERIFY_BACKOFF = { type: 'exponential', delay: 30_000 } as const;
+
+/** Nothing for the daily tick; the order and what happened to it for a re-check. */
+export type ProductReviewsMaintenanceJobData = Record<string, never> | ReverifyRequest;
 
 /** One pass of a run: a yes-or-no probe outside any scope, and the work inside the system scope. */
 export interface ProductReviewsMaintenancePass {
@@ -46,6 +66,10 @@ export interface ProductReviewsMaintenanceJobDeps {
   readonly erasure: ProductReviewsMaintenancePass;
   readonly drift: ProductReviewsMaintenancePass;
   readonly retention: ProductReviewsMaintenancePass;
+  readonly reverification: ProductReviewsMaintenancePass & {
+    /** The reviews one order's event is about. */
+    onOrderEvent(request: ReverifyRequest): Promise<ReverifyReport>;
+  };
   readonly settingsFingerprint: ProductReviewsMaintenancePass;
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
@@ -84,10 +108,58 @@ export async function runProductReviewsMaintenanceJob(
     }
   };
 
-  for (const pass of [deps.erasure, deps.drift, deps.retention, deps.settingsFingerprint]) {
+  for (const pass of [deps.erasure, deps.drift, deps.retention, deps.reverification, deps.settingsFingerprint]) {
     if (!deps.isPresent()) return;
     await run(pass);
   }
+}
+
+/** What a failed re-check says: BullMQ keeps a job's error, and a port's message could name an order. */
+class ReverifyIncompleteError extends Error {}
+
+/**
+ * One re-check job. A review that could not be re-checked fails the job, so BullMQ runs it again; the
+ * ones already done are found unchanged.
+ */
+export async function runReverifyJob(deps: ProductReviewsMaintenanceJobDeps, request: ReverifyRequest): Promise<void> {
+  if (!deps.isPresent()) return;
+  let report: ReverifyReport;
+  try {
+    report = await enterSystemScope(PRODUCT_REVIEWS_REVERIFY_SCOPE_REASON, () => deps.reverification.onOrderEvent(request));
+  } catch (error) {
+    rethrowIfModuleDisabled(error);
+    throw new ReverifyIncompleteError('product_reviews: the reviews of an order could not be read for a re-check');
+  }
+  if (report.skipped > 0) {
+    throw new ReverifyIncompleteError(`product_reviews: ${report.skipped} of ${report.checked} purchases could not be re-checked`);
+  }
+}
+
+export interface ReverifyProducer {
+  /** Asks for a re-check. Answers whether a job was enqueued. */
+  enqueue(request: ReverifyRequest): Promise<boolean>;
+  close(): Promise<void>;
+}
+
+/** The producing side; the queue is built on first use, and without a connection nothing is enqueued. */
+export function createReverifyProducer(redis: Redis | undefined): ReverifyProducer {
+  let queue: Queue<ProductReviewsMaintenanceJobData> | undefined;
+  return {
+    async enqueue(request) {
+      if (redis === undefined) return false;
+      queue ??= createProductReviewsMaintenanceQueue(redis);
+      await queue.add(
+        PRODUCT_REVIEWS_REVERIFY_JOB,
+        { trigger: request.trigger, orderId: request.orderId },
+        { delay: REVERIFY_DELAY_MS, attempts: REVERIFY_ATTEMPTS, backoff: REVERIFY_BACKOFF },
+      );
+      return true;
+    },
+    async close() {
+      await queue?.close();
+      queue = undefined;
+    },
+  };
 }
 
 export function createProductReviewsMaintenanceQueue(redis: Redis): Queue<ProductReviewsMaintenanceJobData> {
@@ -132,11 +204,15 @@ export async function startProductReviewsMaintenance(input: {
     await queue.close();
   });
   input.attach(
-    // One tick at a time per process: a second concurrent pass would only find the first's work done.
-    new Worker<ProductReviewsMaintenanceJobData>(PRODUCT_REVIEWS_MAINTENANCE_QUEUE, () => runProductReviewsMaintenanceJob(input.deps), {
-      connection: moduleQueueRedis,
-      concurrency: 1,
-    }),
+    // Two at a time: the daily tick may take minutes, and a re-check after an event must not wait for it.
+    new Worker<ProductReviewsMaintenanceJobData>(
+      PRODUCT_REVIEWS_MAINTENANCE_QUEUE,
+      (job) =>
+        job.name === PRODUCT_REVIEWS_REVERIFY_JOB
+          ? runReverifyJob(input.deps, job.data as ReverifyRequest)
+          : runProductReviewsMaintenanceJob(input.deps),
+      { connection: moduleQueueRedis, concurrency: 2 },
+    ),
   );
   await ensureProductReviewsMaintenanceSchedule(queue);
   return true;

@@ -43,7 +43,8 @@ from what the customer sends.
 - A customer can make **30 writes in 24 hours**: writing, editing and deleting count together. Past
   that the request is refused and says when to try again.
 - Apart from that, an account can send at most **60 write requests an hour**, refused ones included.
-  Past that the request is answered `429 RATE_LIMITED`.
+  Past that the request is answered `429 RATE_LIMITED`. Each API process counts for itself, so the
+  effective limit is 60 times the number of API processes.
 - An edit checks the purchase again and goes through publishing again, so an approved review can go
   back to waiting. It also removes the shop's *edited by the shop* marker. The customer can delete
   their review at any time.
@@ -65,12 +66,35 @@ its variants) that:
 - was not cancelled, not refunded as a whole and not returned in full.
 
 An order awaiting payment or whose payment failed does not count. A partial return keeps the marker,
-and so does a complaint settled with money while the customer kept the goods: only a full return or
-a full refund means the customer does not have the product.
+and so does a complaint settled with money, in part or in full: that customer bought and used the
+product. It makes no difference whether the money went back by bank transfer or through a payment
+gateway. An order refunded in full without a complaint does not count.
 
-The purchase is checked again at every edit, in both directions: a review can gain the marker or
-lose it. While the **Returns** module is not present nothing counts as returned, so the marker
-depends on the orders alone, and the review is noted as checked without returns.
+The shop looks at the customer's 20 newest orders of the product, so an older one that would qualify is
+not found behind 20 newer ones that do not.
+
+The purchase is checked again, and a review can gain the marker or lose it:
+
+- **When the customer edits the review.**
+- **When something happens to the order**, usually within a minute. A cancelled order, a failed
+  payment, a refund or a settled return can take the marker away, unless another order of the
+  customer's qualifies. A payment gives the marker to reviews written after that order was placed. A
+  settled complaint gives it back when the refund had taken it away.
+- **Once a day**, in case an event was missed: up to 5,000 marked reviews not checked for 30 days, and
+  up to 5,000 unmarked ones written in the last 90 days.
+
+A customer whose account is deleted or blocked loses the marker at the next check. The review itself
+stays, with the same status, and is not moderated again.
+
+**A customer who moves to another organization** keeps the marker while the order it rests on
+qualifies, although they may no longer open that order. When that order stops qualifying, the shop does
+not look for another one in the former organization. An order of a subsidiary, which a customer sees
+through the shared view of subsidiaries, is treated the same way: it can give the marker when the customer writes or
+edits the review, but not later, when a payment arrives.
+
+**Without the Returns module** nothing counts as returned when a customer writes or edits a review. A
+later check then gives no new marker, and takes one away only when the order is cancelled or not paid,
+or the account is deleted or blocked. The reviews are checked in full once the module is back.
 
 ## Publishing {#publishing}
 
@@ -282,7 +306,7 @@ The daily maintenance deletes what is past its period. The periods are fixed.
 | The internal note on a rejected review | 365 days after the rejection; the review and the reason for the rejection stay |
 | The record of a customer's writes | 24 hours |
 
-The maintenance needs a process that runs background jobs. Its queue is
+The maintenance and the checks of purchases need a process that runs background jobs. Their queue is
 `product-reviews-maintenance`.
 
 ## When organizations are merged {#when-organizations-are-merged}

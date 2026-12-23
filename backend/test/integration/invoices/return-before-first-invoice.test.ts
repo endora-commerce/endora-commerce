@@ -9,7 +9,7 @@ import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
-import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from '../returns/helpers.js';
 
 let CH: string;
 
@@ -169,10 +169,15 @@ describe('invoices — a return settled before the first VAT invoice is correcte
       cookies: ADMIN_COOKIE,
       payload: {
         resolutionType: 'refund',
-        lines: detail.items.map((it) => {
-          const def = defaults.get(it.id) ?? it.defaultRefundAmount;
-          return { returnCaseItemId: it.id, approvedRefundAmount: options.approve ? options.approve(def) : def };
-        }),
+        // Issue #2787 (PR 3) — a reduced return line says what it withheld.
+        lines: await withDeductionReasons(
+          h,
+          detail.id,
+          detail.items.map((it) => {
+            const def = defaults.get(it.id) ?? it.defaultRefundAmount;
+            return { returnCaseItemId: it.id, approvedRefundAmount: options.approve ? options.approve(def) : def };
+          }),
+        ),
         refundPaymentMethodId: randomUUID(),
         ...(options.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: options.createCorrectiveInvoice }),
       },
@@ -376,7 +381,7 @@ describe('invoices — a return settled before the first VAT invoice is correcte
     await issue(orderId);
     const { corrections, lines } = await documentsOf(orderId);
     expect(corrections.map((c) => c.total)).toEqual(['19.60']);
-    expect(lines[0]!.name).toContain('; potrącono 5,00 PLN brutto: opłata związana ze zwrotem towaru): Gadget');
+    expect(lines[0]!.name).toContain('; potrącono 5,00 PLN brutto: Opened packaging): Gadget');
     expect(lines[0]!.name).not.toContain('Obniżka ceny');
     await expectMoneyIdentity(orderId);
   });
