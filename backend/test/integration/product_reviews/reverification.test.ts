@@ -115,8 +115,8 @@ describe('product_reviews — the badge follows its order', () => {
 
   const row = async (id: string) => (await readRows(h, `select * from "product_reviews" where "id" = ?`, [id]))[0]!;
   const badge = async (id: string) => {
-    const { verified, verified_order_id } = await row(id);
-    return [verified, verified_order_id];
+    const stored = await row(id);
+    return [stored.verified, stored.verified_order_id];
   };
   const setOrder = (id: string, column: 'status' | 'payment_status', value: string) =>
     readRows(h, `update "orders" set "${column}" = ? where "id" = ?`, [value, id]);
