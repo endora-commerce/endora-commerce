@@ -237,12 +237,15 @@ describe('order.payment_status_transition (186 US4)', () => {
     const h = harness();
     const order = seedOrder(h.em);
 
-    const { owes } = await asAdmin(() =>
+    const { owes, from } = await asAdmin(() =>
       h.commandBus.run(makeOrderPaymentStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, to: 'paid' })),
     );
 
     expect(order.paymentStatus).toBe('paid');
     expect(owes).toBe(true);
+    // `specs/215-product-reviews/` T035d — the status read on the locked row, which the
+    // service announces `order.payment_status_changed.v1` from.
+    expect(from).toBe('awaiting_payment');
     expect(h.effects.record).toHaveBeenCalledTimes(1);
     expect(h.entries).toEqual([
       expect.objectContaining({
@@ -258,11 +261,12 @@ describe('order.payment_status_transition (186 US4)', () => {
     const h = harness();
     const order = seedOrder(h.em, { paymentStatus: 'paid' } as Partial<Order>);
 
-    const { owes } = await asAdmin(() =>
+    const { owes, from } = await asAdmin(() =>
       h.commandBus.run(makeOrderPaymentStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, to: 'paid' })),
     );
 
     expect(owes).toBe(false);
+    expect(from).toBe('paid');
     expect(h.effects.record).not.toHaveBeenCalled();
     expect(h.entries).toHaveLength(0);
   });

@@ -62,6 +62,13 @@ jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz na
 tak jak pokazują je arkusze kalkulacyjne. Dzięki temu ponowne wgranie poprawionego pliku daje
 przewidywalny wynik.
 
+Po imporcie ekran mówi, co się stało: plik zaimportowano, zaimportowano go z ostrzeżeniami,
+zaimportowano go, ale część komórek odrzucono, plik nie miał wierszy z danymi albo import wycofano.
+Pod spodem wymienia odrzucone wiersze, odrzucone komórki (`fieldErrors`) i ostrzeżenia, każde z tym
+samym numerem wiersza. Odrzucona komórka, na przykład klucz URL kategorii używany przez inną
+kategorię, nie zatrzymuje reszty wiersza. Ostrzeżenie, na przykład klucz URL, który jest też starym
+adresem przekierowania URL, niczego nie odrzuca.
+
 ## Plik kategorii
 
 | Kolumna | Eksport | Import | Znaczenie |

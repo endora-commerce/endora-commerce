@@ -61,6 +61,13 @@ The import runs inside one transaction. If any single row fails validation, the 
 rolls back and the response lists the errors by row number, the header line being row 1, which
 matches what spreadsheet apps display. This makes re-uploads after a fix deterministic.
 
+After an import the screen says which of these happened: the file was imported, it was imported
+with warnings, it was imported but some cells were refused, it had no data rows, or it was rolled
+back. Below that it lists the refused rows, the refused cells (`fieldErrors`) and the warnings, each
+with the same row number. A refused cell, such as a category URL key another category holds, leaves
+the rest of its row imported. A warning, such as a URL key that is also the old address of a URL
+redirect, refuses nothing.
+
 ## The categories file
 
 | Column | Export | Import | Meaning |

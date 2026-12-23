@@ -558,3 +558,53 @@ export function planRefusal(plan: ConformancePlan): PlanRefusal | null {
   }
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// Where the channel serves a page (issue #2781)
+// ---------------------------------------------------------------------------
+
+/**
+ * One language as the public channel read lists it (`urlLanguages`,
+ * `specs/167-storefront-locale-path/` FR-004). Only the fields this suite reads.
+ */
+export interface ServingLanguage {
+  readonly languageCode: string;
+  readonly prefix: string;
+  readonly prefixed: boolean;
+  readonly isDefault: boolean;
+}
+
+/**
+ * `url(p, L)` (`specs/167-storefront-locale-path/contracts/url-shape.md` §8): the address a
+ * logical path is served at in a language. A declaration's `route` is the logical path; with
+ * the language prefixed the page is served, and canonicalised, under the prefix, and the
+ * unprefixed address is a `307` to it (FR-011). The root keeps no trailing slash.
+ */
+export function servedAt(logical: string, language: Pick<ServingLanguage, 'prefix' | 'prefixed'>): string {
+  if (!language.prefixed) return logical;
+  return `/${language.prefix}${logical === '/' ? '' : logical}`;
+}
+
+/**
+ * The language this run is served in: the channel default, which must be the one the
+ * fixtures were seeded in, since every expectation that holds text (a heading, a quote
+ * phrase, a currency affix) is computed in that language. A disagreement is a refusal,
+ * not a finding: the run would be measuring one language against another's strings.
+ */
+export function servingLanguage(
+  languages: readonly ServingLanguage[],
+  fixturesLanguage: string,
+): { readonly language: ServingLanguage } | { readonly refusal: string } {
+  const language = languages.find((one) => one.isDefault);
+  if (language === undefined) {
+    return { refusal: 'the public channel read lists no default language among its `urlLanguages`' };
+  }
+  if (language.languageCode.toLowerCase() !== fixturesLanguage.toLowerCase()) {
+    return {
+      refusal:
+        `the channel default language is ${language.languageCode} and the fixtures were seeded ` +
+        `in ${fixturesLanguage}`,
+    };
+  }
+  return { language };
+}

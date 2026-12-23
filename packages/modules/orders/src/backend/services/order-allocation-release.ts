@@ -33,9 +33,11 @@ export async function releaseOrderAllocations(
   orderId: string,
 ): Promise<{ released: number }> {
   return emFactory().transactional(async (tx) => {
-    // One stock release per order at a time. `inventory`'s release takes no
+    // One stock release per order at a time. `inventory`'s release took no
     // row lock of its own, so two overlapping runs could both read an
-    // allocation as held and both decrement the counter. The follow-up queue
+    // allocation as held and both decrement the counter (since
+    // `specs/219-erp-stock-sync/` it locks the allocations it releases, which
+    // is what keeps a stock synchronisation's release and this one apart). The follow-up queue
     // keeps runs apart with a lease, and a lease can expire under a release
     // that is merely slow; this lock is what makes that harmless — the second
     // run waits here, and then finds `released_at` already stamped. It is held
