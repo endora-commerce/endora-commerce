@@ -45,13 +45,13 @@ export async function deleteReviewAction(formData: FormData): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect(`/login?next=${PAGE}`);
   const { ctx } = await getServerContext();
-  let failure: string | null = null;
+  let target = `${PAGE}?deleted=1`;
   try {
     await deleteOwnReview(session, ctx, field(formData, 'reviewId'));
   } catch (err) {
-    failure = REVIEW_ERRORS.failureCode(err, 'DELETE_FAILED');
+    target = `${PAGE}?error=${REVIEW_ERRORS.failureCode(err, 'DELETE_FAILED')}`;
   }
   revalidatePath(PAGE);
   // Outside the `try`: `redirect` throws by design.
-  return await localeRedirect(failure ? `${PAGE}?error=${failure}` : `${PAGE}?deleted=1`);
+  return await localeRedirect(target);
 }
