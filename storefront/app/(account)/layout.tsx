@@ -115,7 +115,7 @@ export default async function AccountLayout({
           Constitution XVII item 5 (issue #666) — a link to a module's pages is
           rendered only while that module is present. `orders`, `organizations`
           and `addresses` declare `activation.nonDeactivatable`, so their links
-          stay unconditional; the four below can be switched off.
+          stay unconditional; the ones below can be switched off.
         */}
         {me.organization ? (
           <>
@@ -128,6 +128,9 @@ export default async function AccountLayout({
             {offersPayers && payersOnChannel ? <LocalizedLink href="/payers">{t('account.nav.payers')}</LocalizedLink> : null}
             {modules.isPresent('returns') ? (
               <LocalizedLink href="/returns">{t('account.nav.returns')}</LocalizedLink>
+            ) : null}
+            {modules.isPresent('product_reviews') ? (
+              <LocalizedLink href="/account/reviews">{t('reviews.account.nav')}</LocalizedLink>
             ) : null}
             {modules.isPresent('quote_requests') ? (
               <LocalizedLink href="/quote-requests">{t('account.nav.quoteRequests')}</LocalizedLink>
