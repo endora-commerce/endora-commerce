@@ -204,8 +204,9 @@ canonical override, whether it is active on each channel and language and why no
    other changes in one audited transaction.
 3. **Given** a canonical override that is not active somewhere, **Then** the editor lists each
    channel × language where it is not, with the reason.
-4. **Given** an administrator without `catalog:write`, **Then** the directives are read-only, exactly as
-   the other SEO fields.
+4. **Given** an administrator without `catalog:write`, **Then** the product editor shows the directives
+   read-only, exactly as the other SEO fields, and the SEO screen stays closed to them, as it is today
+   (reading it read-only is issue #2926).
 
 ---
 

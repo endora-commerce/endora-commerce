@@ -51,8 +51,10 @@ import { useChannelNames } from '../lib/use-channel-names.js';
  * the operator did not change is not sent, so a metadata save never rewrites (or re-checks) a stored
  * canonical, and a directive save keeps the metadata. A refused canonical
  * (`422 SEO_CANONICAL_INVALID`) shows its reason beside the field; where the canonical applies, per
- * channel and language, is the read's `directives.status`, the home page flagged. Without
- * `catalog:write` the section is read-only.
+ * channel and language, is the read's `directives.status`, the home page flagged. The screen and its
+ * routes require `catalog:write`, so an administrator without it never reaches this editor (US4
+ * scenario 4; reading it read-only is issue #2926); should one ever be shown it, the section is
+ * read-only.
  */
 
 const FALLBACK_LOCALE = 'en-US';
