@@ -47,7 +47,9 @@ describe('the product page’s read', () => {
   });
 
   it('reads the page the address names, tagged for the backend to drop', async () => {
-    expect(await start('2')).toEqual({ page: reviewsPage({ reviews: expect.anything() as never }), signedIn: false, eligibility: null });
+    const page = reviewsPage();
+    answer = () => page;
+    expect(await start('2')).toEqual({ page, signedIn: false, eligibility: null });
     expect(reads).toHaveLength(1);
     expect(reads[0]).toMatchObject({ path: `${PATH}?page=2`, options: { tags: [`product_reviews:product:${PRODUCT_ID}`, 'product_reviews:all'] } });
     for (const raw of [undefined, '0', '-1', 'x', ['2', '3']]) await start(raw);
@@ -69,6 +71,19 @@ describe('the product page’s read', () => {
       return reviewsPage();
     };
     expect(await start()).toMatchObject({ signedIn: true, eligibility: null, page: { offered: true } });
+  });
+
+  it('takes an answer of another shape for a failed read', async () => {
+    const page: Record<string, unknown> = { ...reviewsPage() };
+    delete page.summary;
+    for (const wrong of [page, { data: reviewsPage() }, null]) {
+      answer = () => wrong;
+      expect(await start()).toBeNull();
+    }
+    answer = () => ({ data: { summaries: {} } });
+    expect(await readProductRatings([PRODUCT_ID], { ctx: {}, modules: on })).toEqual({});
+    answer = () => ({ summaries: { [PRODUCT_ID]: { average: 4 } } });
+    expect(await readProductRatings([PRODUCT_ID], { ctx: {}, modules: on })).toEqual({});
   });
 
   it('answers nothing where reviews are not offered, on a failure, and past its own time limit', async () => {

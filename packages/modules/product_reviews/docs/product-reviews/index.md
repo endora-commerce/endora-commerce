@@ -362,9 +362,10 @@ reviews, its `Product` object carries `aggregateRating` with the average and the
 `review` with the reviews listed on that page. A review without a public name is counted but not listed,
 because a listed one needs an author.
 
-Google shows ratings only for reviews a visitor can see on the page, and not for reviews of a shop about
-itself. So a product without reviews carries no rating, and neither does the shop's own
-`Organization` object. Whether stars appear in search results is Google's decision.
+Google's rules allow ratings only for reviews a visitor can see on the page, and not for reviews of a
+shop about itself. So a product without reviews carries no rating, and neither does the shop's own
+`Organization` object. The module does not promise stars in
+search results: whether they appear is Google's decision.
 
 ### Your own storefront {#custom-storefront}
 

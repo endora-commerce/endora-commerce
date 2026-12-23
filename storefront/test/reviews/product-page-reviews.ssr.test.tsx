@@ -108,6 +108,8 @@ describe('the product page', () => {
     expect(performance.now() - started).toBeLessThan(1_500);
     expect(html).toContain('Bolt</h1>');
     expect(html).toContain('BOLT-1');
+    // The place of the stars and count is there from the start, so nothing under it moves.
+    expect(html).toContain('data-reviews-summary');
     expect(html).not.toContain('id="reviews"');
   });
 

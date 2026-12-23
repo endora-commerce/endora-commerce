@@ -5,6 +5,8 @@
 
 import {
   PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS as TAGS,
+  productReviewsPageSchema,
+  productReviewSummariesResponseSchema,
   type ProductReviewCreateInput,
   type ProductReviewEligibility,
   type ProductReviewOwn,
@@ -20,14 +22,17 @@ import { apiGetAuthed, apiMutate } from './mutations';
 const REVIEWS = '/api/v1/product-reviews';
 const OWN_REVIEWS = '/api/v1/me/product-reviews';
 
-/** One page of a product's published reviews, with its summary and what the statement needs. */
+/**
+ * One page of a product's published reviews, with its summary and what the statement needs. An answer
+ * of another shape is a failed read, which the page leaves out.
+ */
 export async function getProductReviewsPage(productId: string, page: number, ctx: RequestContext): Promise<ProductReviewsPage> {
-  const { data } = await apiGetForViewer<{ data: ProductReviewsPage }>(
+  const { data } = await apiGetForViewer<{ data: unknown }>(
     `${REVIEWS}/products/${encodeURIComponent(productId)}?page=${page}`,
     ctx,
     { revalidate: 60, tags: [TAGS.product(productId), TAGS.all] },
   );
-  return data;
+  return productReviewsPageSchema.parse(data);
 }
 
 /** The average and count of each of up to 60 products; one without reviews is absent. */
@@ -35,12 +40,12 @@ export async function getProductReviewSummaries(
   productIds: readonly string[],
   ctx: RequestContext,
 ): Promise<ProductReviewSummariesResponse['summaries']> {
-  const { data } = await apiGetForViewer<{ data: ProductReviewSummariesResponse }>(
+  const { data } = await apiGetForViewer<{ data: unknown }>(
     `${REVIEWS}/summaries?productIds=${productIds.map(encodeURIComponent).join(',')}`,
     ctx,
     { revalidate: 60, tags: [TAGS.summaries, TAGS.all] },
   );
-  return data.summaries;
+  return productReviewSummariesResponseSchema.parse(data).summaries;
 }
 
 /** What the signed-in customer may do with a product's reviews. */

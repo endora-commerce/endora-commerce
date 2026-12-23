@@ -17,13 +17,19 @@ interface Props {
   locale: string;
 }
 
-/** Stars and count beside the product's number, leading to the section. */
+/**
+ * Stars and count beside the product's number, leading to the section. Their place is part of the page
+ * from the start, as large as they can get, and stays when there are none: the price and the buy button
+ * under it never move when the read answers.
+ */
 export function ProductReviewsSummaryLink({ reviews, locale }: Props): ReactNode {
   if (reviews === null) return null;
   return (
-    <Suspense fallback={null}>
-      <SummaryLink reviews={reviews} locale={locale} />
-    </Suspense>
+    <span data-reviews-summary="" className="inline-flex h-[24px] min-w-[180px] items-center whitespace-nowrap">
+      <Suspense fallback={null}>
+        <SummaryLink reviews={reviews} locale={locale} />
+      </Suspense>
+    </span>
   );
 }
 

@@ -367,9 +367,10 @@ pokazuje opinie, jej obiekt `Product` zawiera `aggregateRating` z pokazaną śre
 `review` z opiniami z tej strony listy. Opinia bez publicznej nazwy jest liczona, ale nie jest tam
 wymieniona, bo wymieniona opinia musi mieć autora.
 
-Google pokazuje oceny tylko na podstawie opinii, które odwiedzający widzi na stronie, i nie pokazuje ich
-dla opinii sklepu o sobie samym. Dlatego produkt bez opinii nie ma oceny, podobnie jak obiekt
-`Organization` sklepu. O tym, czy gwiazdki pojawią się w wynikach wyszukiwania, decyduje Google.
+Zasady Google dopuszczają oceny tylko na podstawie opinii, które odwiedzający widzi na stronie, a nie
+opinii o samym sklepie. Dlatego produkt bez opinii nie ma oceny, podobnie jak obiekt
+`Organization` sklepu. Moduł nie obiecuje gwiazdek w wynikach
+wyszukiwania: o tym, czy się pojawią, decyduje Google.
 
 ### Własny sklep internetowy {#custom-storefront}
 

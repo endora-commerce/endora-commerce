@@ -9,6 +9,7 @@ import { ReportReviewButton } from './ReportReviewButton';
 import { ReviewForm } from './ReviewForm';
 import { ReviewItem } from './ReviewItem';
 import { ReviewsPagination } from './ReviewsPagination';
+import { ScrollToReviews } from './ScrollToReviews';
 
 /**
  * The reviews of a product (`specs/215-product-reviews/contracts/storefront-rendering.md` §2): the
@@ -40,6 +41,7 @@ export function ProductReviewsView({
 
   return (
     <section id="reviews" aria-labelledby="reviews-heading" className="mt-[40px] scroll-mt-[90px] border-t border-line pt-[24px]">
+      <ScrollToReviews />
       <h2 id="reviews-heading" className="m-0 mb-4 text-[20px] font-semibold text-fg">
         {t('reviews.section.heading')}
       </h2>

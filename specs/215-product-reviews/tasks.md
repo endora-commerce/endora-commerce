@@ -301,7 +301,7 @@ Branch `feat/215-c-product-reviews-storefront`, after B. Changesets: `mod-produc
 
 - [x] T082 [US8] Write `storefront/test/reviews/off-state.test.tsx`: with the module absent the PDP, listings and account render no review element and make no reviews request, and `/account/reviews` is not found; present again → all back — *Done in the files of the surfaces themselves: `product-page-reviews.ssr`, `product-reviews-read`, `product-card-rating`, `account-reviews` and `module-presence-nav`, each with the module off and on.*
 - [x] T083 Extend the docs (EN + PL, pins): what shoppers see, structured data and Google's rules (rating only where reviews are visible, never on the organisation), the verification statement — the built-in texts, how to override them per channel and language, and that the operator is answerable for a custom text being true (FR-095) — and the four markers, listing stars, the custom-storefront note (call the public API and merge the JSON-LD); `check:module-docs`, `check:docs-translations`
-- [x] T084 Changesets (`mod-product-reviews` minor; `contracts` if changed); verify as T063 plus `pnpm --filter storefront exec vitest run test/reviews`, `pnpm --filter storefront run build`; record a manual Google Rich Results test of a staging PDP (SC-004) in the PR description — *The Rich Results test needs a public staging page and is still to be run.*
+- [ ] T084 Changesets (`mod-product-reviews` minor; `contracts` if changed); verify as T063 plus `pnpm --filter storefront exec vitest run test/reviews`, `pnpm --filter storefront run build`; record a manual Google Rich Results test of a staging PDP (SC-004) in the PR description — *All but the Rich Results test, which needs a public page; this stays open until it has run there.*
 
 ---
 

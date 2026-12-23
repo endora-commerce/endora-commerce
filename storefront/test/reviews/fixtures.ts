@@ -1,11 +1,20 @@
-import type { ProductReviewEligibility, ProductReviewPublic, ProductReviewsPage } from '@endora-commerce/contracts';
+import {
+  productReviewEligibilitySchema,
+  productReviewPublicSchema,
+  productReviewsPageSchema,
+  type ProductReviewEligibility,
+  type ProductReviewPublic,
+  type ProductReviewsPage,
+} from '@endora-commerce/contracts';
+
+/** Every fixture goes through the API's own schema, so a test cannot rely on a shape it never answers. */
 
 export const PRODUCT_ID = '00000000-0000-4000-8000-0000000000aa';
 
 let next = 0;
 export function review(overrides: Partial<ProductReviewPublic> = {}): ProductReviewPublic {
   next += 1;
-  return {
+  return productReviewPublicSchema.parse({
     id: `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`,
     rating: 4,
     title: 'Solid',
@@ -18,11 +27,11 @@ export function review(overrides: Partial<ProductReviewPublic> = {}): ProductRev
     createdAt: '2026-12-01T10:00:00.000Z',
     reply: null,
     ...overrides,
-  };
+  });
 }
 
 export function reviewsPage(overrides: Partial<ProductReviewsPage> = {}): ProductReviewsPage {
-  return {
+  return productReviewsPageSchema.parse({
     productId: PRODUCT_ID,
     offered: true,
     statementPolicy: 'signed_in',
@@ -35,7 +44,7 @@ export function reviewsPage(overrides: Partial<ProductReviewsPage> = {}): Produc
     pageSize: 10,
     pageCount: 3,
     ...overrides,
-  };
+  });
 }
 
 export const NO_REVIEWS: Partial<ProductReviewsPage> = {
@@ -45,7 +54,7 @@ export const NO_REVIEWS: Partial<ProductReviewsPage> = {
 };
 
 export function eligibility(overrides: Partial<ProductReviewEligibility> = {}): ProductReviewEligibility {
-  return {
+  return productReviewEligibilitySchema.parse({
     canReview: true,
     reason: 'ok',
     existingReviewId: null,
@@ -53,5 +62,5 @@ export function eligibility(overrides: Partial<ProductReviewEligibility> = {}): 
     defaultDisplayName: 'Anna K.',
     canReport: true,
     ...overrides,
-  };
+  });
 }

@@ -31,8 +31,9 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
   inline summary, the section and the `Product` JSON-LD each wait for it inside their own `Suspense`, so
   the first byte does not. The read never rejects and gives up after 3 s; without it the page has no
   reviews and the plain `Product`. Consequence: the server still renders the reviews into the same
-  response, but a browser without JavaScript does not display them. FR-035 asks for server rendering,
-  which this is; the form's own no-JavaScript path stays, for a page whose scripts have not loaded yet.
+  response, but a browser without JavaScript does not display them. *Coordinator ruling of
+  2026-12-23*, recorded in FR-035 and User Story 3. The form's own no-JavaScript path stays, for a page
+  whose scripts have not loaded yet.
 - Near the title: `RatingSummaryInline` (stars + average + count, an anchor link to `#reviews`, where
   the verification statement is), only when `reviewCount > 0`.
 - Section `<section id="reviews" aria-labelledby="reviews-heading">` placed before the related-products
@@ -59,8 +60,10 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
   - per review, signed-in non-author → *Report* (client, PR C) with a reason select.
 - Accessibility: WCAG 2.2 AA per `.claude/skills/ux-laws/SKILL.md`; the form works without JavaScript
   (server action + native radios); focus moves to the status message after submit.
-- No layout shift: the inline summary sits in the row of the product's code, which has its height
-  already; the section is below the fold.
+- No layout shift: the place of the inline summary is sent with the page, 24 px high and wide enough for
+  the longest count, and stays when there is nothing to show; the section is below the fold.
+- A link to `#reviews` arrives before the streamed section: `ScrollToReviews` goes to it once it is there,
+  unless the reader has scrolled.
 
 ## 3. Structured data — `withProductReviewsJsonLd`
 
@@ -178,7 +181,7 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
   see the company's orders. An order does not count if it was cancelled, refunded in full, or if the
   product was returned in full. A complaint settled with money while the customer kept the product,
   or a partial return, does not remove the mark. Reviews marked 'Not verified' come from customers
-  for whom we found no such order. Reviews marked 'Imported' come from our previous shop; 'Verified
+  for whom we found no such order. Reviews marked 'Imported, not verified' come from our previous shop; 'Verified
   purchase (previous shop)' means that shop confirmed the purchase. Every review is read by our staff
   before it is published. We publish positive and negative reviews alike and reject a review only for
   a listed reason (spam, offensive content, off-topic, personal data, not about the product, or
@@ -192,7 +195,7 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
   brane pod uwagę, jeśli zostało anulowane, w całości zwrócono za nie pieniądze albo produkt zwrócono
   w całości. Reklamacja rozpatrzona zwrotem pieniędzy, gdy klient zatrzymał produkt, ani częściowy
   zwrot nie odbierają oznaczenia. Opinie oznaczone „Niezweryfikowana” pochodzą od klientów, dla których
-  nie znaleźliśmy takiego zamówienia. Opinie oznaczone „Zaimportowana” pochodzą z naszego poprzedniego
+  nie znaleźliśmy takiego zamówienia. Opinie oznaczone „Zaimportowana, niezweryfikowana” pochodzą z naszego poprzedniego
   sklepu; „Zweryfikowany zakup (poprzedni sklep)” oznacza, że zakup potwierdził tamten sklep. Każdą
   opinię przed publikacją czyta nasz zespół. Publikujemy opinie pozytywne i negatywne i odrzucamy
   opinię wyłącznie z podanego powodu (spam, treści obraźliwe, nie na temat, dane osobowe, nie dotyczy
