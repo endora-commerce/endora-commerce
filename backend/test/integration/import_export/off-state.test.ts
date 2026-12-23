@@ -79,7 +79,7 @@ describe('import_export — off state [integration]', () => {
     });
   });
 
-  it('offers every entity while all six owners are present', async () => {
+  it('offers every entity while all their owners are present', async () => {
     expect(await offeredEntities()).toEqual([
       'products',
       'categories',
@@ -87,12 +87,13 @@ describe('import_export — off state [integration]', () => {
       'customers',
       'orders',
       'url-redirects',
+      'seo-meta',
     ]);
   });
 
   it('drops the Stock entity while `inventory` is deactivated, and nothing else', async () => {
     await withModuleOff('inventory', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects', 'seo-meta']);
 
       // The entity this deployment does not have — the same 404 an unknown
       // slug gets, not a 503 an operator has to interpret.
@@ -151,7 +152,7 @@ describe('import_export — off state [integration]', () => {
   it('drops the URL redirects entity while `url_redirects` is deactivated, and nothing else', async () => {
     // `specs/213-url-redirects/` — the rules' CSV is `url_redirects`' entity.
     await withModuleOff('url_redirects', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'seo-meta']);
       expect(await exportStatus('url-redirects')).toBe(404);
       expect(await exportStatus('products')).toBe(200);
     });
@@ -162,7 +163,8 @@ describe('import_export — off state [integration]', () => {
 
   it('drops the catalogue entities while `catalog` is platform-unavailable', async () => {
     await withModuleOff('catalog', 'platform-unavailable', async () => {
-      // Stock goes with them: its sheet is keyed by SKU, which is `catalog`'s.
+      // Stock goes with them: its sheet is keyed by SKU, which is `catalog`'s. So does the SEO
+      // metadata sheet, whose rows name categories.
       expect(await offeredEntities()).toEqual(['customers', 'orders', 'url-redirects']);
       expect(await exportStatus('products')).toBe(404);
       expect(await exportStatus('categories')).toBe(404);
@@ -177,6 +179,7 @@ describe('import_export — off state [integration]', () => {
       'customers',
       'orders',
       'url-redirects',
+      'seo-meta',
     ]);
   });
 });

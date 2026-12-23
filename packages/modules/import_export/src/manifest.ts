@@ -163,6 +163,24 @@ export const manifest = defineModuleManifest({
       reason:
         'Spec 213 — a URL redirects import is `url_redirects`\' Command and audit entry (`url_redirect.import`), with its undo on that module\'s Imports screen. With the module off the entity is not offered, so the operator never reaches the gate.',
     },
+    {
+      moduleId: 'seo',
+      name: 'seoMetaOverrideReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the SEO metadata entity; every other entity is unaffected.',
+      reason:
+        'Spec 216 — the SEO metadata export pages through `seo`\'s published read port. With the module off the entity is withdrawn from the offered list, and its slug answers the 404 of an unknown one.',
+    },
+    {
+      moduleId: 'seo',
+      name: 'seoMetaOverrideCommandPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The centre stops offering the SEO metadata import, and refuses a products file with SEO columns when its profile allows them; every other entity is unaffected.',
+      reason:
+        'Spec 216 — an SEO metadata import is `seo`\'s Command and audit entry (`seo_meta_override.import`), with its undo among that module\'s recent imports. With the module off the entity is not offered, so the operator never reaches the gate.',
+    },
   ],
   settings: {
     moduleCode: 'import_export',

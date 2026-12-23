@@ -681,6 +681,13 @@ export interface SeoMetaOverrideReadPort {
    * caller's, which owns the membership rule.
    */
   listProductOverrides(cursor: string | null, limit: number): Promise<{ rows: SeoProductOverrideRow[]; next: string | null }>;
+  /**
+   * The SEO metadata sheet's rows: every stored override of a category that is not deleted, active or
+   * not, and of an existing CMS page, one holding nothing included. Ordered by page type, key and
+   * language and paged by an opaque cursor, `null` for the first page; `next: null` after the last.
+   * Each call reads the keys of every page with an override, so ask for few large pages.
+   */
+  exportSheetRows(cursor: string | null, limit: number): Promise<{ rows: SeoMetaExportRow[]; next: string | null }>;
 }
 
 /**
@@ -881,6 +888,8 @@ export const seoMetaImportRevertResultSchema = z.object({
     z.object({
       entityType: storefrontSeoMetaEntityTypeSchema,
       entityId: uuidSchema,
+      /** What the export writes into the sheet's `key` column; `null` when the page is gone. */
+      key: z.string().nullable(),
       language: z.string(),
       reason: z.enum(['changed_since_operation', 'missing']),
     }),

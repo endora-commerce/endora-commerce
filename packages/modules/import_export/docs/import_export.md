@@ -15,7 +15,7 @@ the products import maps source languages with.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | admin (any entity code below) | The entities this caller may use, with `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | admin (the entity's export code) | Streaming CSV download with attachment headers |
-| `POST /api/v1/admin/import/:entity` | admin (the entity's import code) | Apply a `text/csv` body (the products file at most 10 MiB, the URL redirects file at most 20 MiB; other entities the server's default limit) |
+| `POST /api/v1/admin/import/:entity` | admin (the entity's import code) | Apply a `text/csv` body (the products file and the SEO metadata sheet at most 10 MiB, the URL redirects file at most 20 MiB; other entities the server's default limit) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | admin (`catalog:write`) | List the import profiles |
 | `GET /api/v1/admin/import-export/profiles/:id` | admin (`catalog:write`) | One import profile |
 | `POST /api/v1/admin/import-export/profiles` | admin (`catalog:write`) | Create an import profile |
@@ -38,6 +38,7 @@ code they hold.
 | `customers` | ✓ | — | `customers:read` | — | Import is intentionally unsupported — bulk account provisioning needs a password story that doesn't fit a CSV upload |
 | `orders` | ✓ | — | `orders:read` | — | Orders are produced by the checkout flow; importing historical orders would bypass stock, payment, and credit-limit lifecycles |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Offered while `url_redirects` is on; checked first, and a refused row does not stop the others (below) |
+| `seo-meta` | ✓ | ✓ | `catalog:write` | `catalog:write` | The SEO metadata of categories and CMS pages. Offered while `seo` is on; a refused row does not stop the others ([below](#the-seo-metadata-sheet)) |
 
 An import of an export-only entity is answered `405 IMPORT_NOT_SUPPORTED` with
 `details.entity`, and the operator reads the sentence in their own language. The permission is
@@ -55,7 +56,7 @@ English label for the predefined *Administrator* and *Member* roles, a custom ro
 `organization_role_kind` is `administrator`, `member` or `custom`. They replace the `role` column
 (`organization_admin` / `regular_user`) of earlier releases.
 
-## Import semantics (every entity except products and URL redirects)
+## Import semantics (every entity except products, URL redirects and the SEO metadata sheet)
 
 The import runs inside one transaction. If any single row fails validation, the entire batch
 rolls back and the response lists the errors by row number, the header line being row 1, which
@@ -143,26 +144,106 @@ the codes the same in every language), `rowsTruncated` past
 screen. The export takes the rule list's `channelId`, `languageCode`, `origin` and `enabled`
 filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`.
 
-## Importing the SEO metadata sheet in the admin
+## The SEO metadata sheet
+
+`GET /api/v1/admin/export/seo-meta.csv` and `POST /api/v1/admin/import/seo-meta` carry the SEO
+overrides of categories and CMS pages, one row per page and language. Products are not here: their
+SEO metadata travels in the products file ([SEO columns](#seo-columns)). The import/export centre
+checks and applies the file in two steps ([In the admin](#in-the-admin)); over the API, send it with
+`?dryRun=true` first.
+
+| Column | Import | Meaning |
+| --- | --- | --- |
+| `entity_type` | required | `category` or `cms_page` |
+| `id` | optional | The page's id. With it the row is matched by it, and `key` is only compared |
+| `key` | required without `id` | The category's Global URL key, or the CMS page's own slug (not a translated one). A category key is compared after normalisation (Unicode NFC, lower case) |
+| `language` | required | The language of the override, for example `pl-PL`. An existing override is found whatever the case of its spelling |
+| `title`, `ogTitle` | optional | At most 160 characters |
+| `description`, `ogDescription` | optional | At most 400 characters |
+| `ogImageUrl` | optional | An `http(s)` address without a user name or password, or a path starting with a single `/`; at most 2 048 characters |
+
+A column the file lacks is left alone. An unknown column, a missing required one or the same column
+twice refuses the whole file, with one `{ path: 'header', issue, code, column }` per column; `code` is
+`unknown_column`, `missing_column` or `duplicate_column`. So does a file over 10 MiB or 50 000 rows,
+and one that is not UTF-8.
+
+| Cell of a value column | Meaning |
+| --- | --- |
+| empty | No change. |
+| `INHERIT` | Remove the value, so the page's own applies. A row that leaves an override with no value removes the override. |
+| `NULL` | Refused (`not_emptyable`): a category or a CMS page has no deliberately empty value. |
+| `\NULL`, `\INHERIT` | The texts `NULL` and `INHERIT`. |
+| anything else | The value. The formula guard is that of the products file. |
+
+**Inactive categories are accepted**, so a migration can set their SEO before they go live. The SEO
+editor does not open an inactive category: until it is activated, use the export, the sheet or the
+undo to see and change its overrides.
+
+**A refused row or cell does not stop the rest.** The report says what became of every row:
+
+```json
+{
+  "data": {
+    "dryRun": true,
+    "imported": 1180,
+    "outcomes": { "created": 400, "updated": 780, "removed": 0, "unchanged": 312, "refused": 2 },
+    "importId": null,
+    "errors": [{ "rowNumber": 14, "reason": "not_found", "code": "not_found" }],
+    "fieldErrors": [{ "rowNumber": 22, "column": "ogImageUrl", "code": "unsafe_url" }],
+    "warnings": [{ "kind": "language_not_offered", "language": "de-DE", "rows": 12 }]
+  }
+}
+```
+
+`imported` is created, updated and removed together. `importId` names the applied import, and is `null`
+on a dry run or when nothing changed. A row is refused with:
+
+| Code | Meaning |
+| --- | --- |
+| `missing_identity` | The row has neither an `id` nor a `key`. |
+| `not_found` | No page of this type has the id or key. |
+| `ambiguous_key` | Several CMS pages have this slug; give the `id`. |
+| `ambiguous_language` | The page has overrides in several spellings of the language; use one of them exactly. |
+| `invalid_entity_type`, `invalid_language` | The cell is not one the column takes. |
+| `product_in_products_file` | A `product` row: use the products file. |
+| `DUPLICATE_IN_FILE` | Two rows name the same page and language; both are refused. |
+
+A refused cell is `too_long`, `unsafe_url` or `not_emptyable`, and the row's other cells are written.
+The warnings refuse nothing: `seo_display_length` as in the products file, `language_not_offered` (no
+sales channel offers the language) and `key_differs { rowNumber }` (the `key` names another page than
+the `id`, which was used). At most 1 000 refused rows and 1 000 refused cells are listed; with more,
+`truncated` counts them all.
+
+An applied file is one audited change, and `?fileName=` names it in the list of recent imports, where
+it can be undone: see *Undoing an import* on the SEO module's page.
+
+The export writes one row per override, by page type, key and language, starts with a UTF-8 byte order
+mark, and holds no override of a deleted page. An exported file imports back unchanged.
+
+**From Magento 2.** One row per category and store view: `meta_title` is `title`, `meta_description` is
+`description`, and `language` is the store view's locale. Use the category's `id` here, or as `key` its
+`url_key` at `store_id = 0`; a store view's own `url_key` does not identify the category. A
+`cms_page` row takes the page's slug here as `key`.
+
+### In the admin
 
 The *SEO metadata* card, offered while `seo` is on and to an administrator holding `catalog:write`,
-imports the category and CMS page overrides of the sheet in two steps, as the products import does.
+imports the sheet in two steps, as the products import does.
 
-1. Choose **Check CSV** and pick the file. The screen sends its bytes as they are
-   (`POST /api/v1/admin/import/seo-meta?dryRun=true`, the file's name as `fileName`); nothing is
-   saved. A file that is not UTF-8 is refused with its row and the remedy: save it as "CSV UTF-8"
-   and upload it again. A header with an unknown column, without a required one or with a column
-   named twice is refused as a whole, and the message names those columns.
-2. Read the report: the overrides to create, change and remove, the unchanged ones and the refused
-   rows; the refused rows by row number and reason; the refused cells, whose row's other cells still
-   apply; and the warnings.
+1. Choose **Check CSV** and pick the file. The screen sends its bytes as they are, with
+   `?dryRun=true` and the file's name as `fileName`; nothing is saved. A refused file is said with
+   its reason: the header's columns by name, or, for a file that is not UTF-8, its row and the remedy
+   — save it as "CSV UTF-8" and upload it again.
+2. Read the report under the heading that names the checked file: the overrides to create, change
+   and remove, the unchanged ones and the refused rows; the refused rows by row number and reason;
+   the refused cells; and the warnings.
 3. Choose **Apply import** to post the same file for real, or **Discard**. Refused rows and cells
    are left out, so uploading the corrected refused rows alone afterwards is safe.
 
 After an apply that changed anything, the link *Undo is available on the SEO screen* opens **Recent
 imports** on the SEO screen, where the whole import can be undone. An apply that changed nothing
-says so and records no import. **Export CSV** downloads the sheet as one file, UTF-8 with a byte
-order mark; it has no choice of columns.
+says so, and there is nothing to undo. **Export CSV** downloads the sheet as one file; it has no
+choice of columns.
 
 ## The products import
 

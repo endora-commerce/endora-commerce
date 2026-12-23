@@ -161,10 +161,8 @@ function inBatches<T>(items: readonly T[]): T[][] {
 export interface ImportSeoMetaOverridesInput {
   readonly importId: string;
   readonly fileName: string | null;
-  /** The accepted rows that change something, at most one per address. */
+  /** Every accepted row, at most one per address: only the locked rows say which of them change something. */
   readonly writes: readonly SeoMetaSheetWrite[];
-  /** Accepted rows that change nothing, counted beside the ones the Command finds unchanged. */
-  readonly unchanged: number;
   readonly refused: number;
   readonly announcers: readonly SeoMetaRowChangeAnnouncer[];
 }
@@ -182,7 +180,7 @@ export function makeImportSeoMetaOverridesCommand(input: ImportSeoMetaOverridesI
     objectId: input.importId,
     run: async ({ em, actor }) => {
       await lockImports(em);
-      const outcomes = { created: 0, updated: 0, removed: 0, unchanged: input.unchanged, refused: input.refused };
+      const outcomes = { created: 0, updated: 0, removed: 0, unchanged: 0, refused: input.refused };
       const changes: SeoMetaRowChange[] = [];
       for (const batch of inBatches(input.writes)) {
         const stored = await lockedOverrides(em, batch);
@@ -215,6 +213,7 @@ export function makeImportSeoMetaOverridesCommand(input: ImportSeoMetaOverridesI
           fileName: input.fileName === null ? null : input.fileName.slice(0, 255),
           actorAdminUserId: actor.actorAdminUserId,
           counts: outcomes,
+          createdAt: await databaseTime(em),
         }),
       );
       await em.flush();
@@ -248,6 +247,15 @@ async function recordItems(em: EntityManager, importId: string, changes: readonl
   }
 }
 
+/**
+ * The database's clock, so imports made on servers whose own clocks differ keep the order they ran in.
+ * Read under {@link lockImports}: `now()` would be the start of the transaction, before the wait.
+ */
+async function databaseTime(em: EntityManager): Promise<Date> {
+  const [row] = await em.execute<Array<{ now: Date | string }>>('select clock_timestamp() as now');
+  return new Date(row!.now);
+}
+
 /** Only the most recent imports keep what an undo needs; the older ones stay as history. */
 async function purgeOldImports(em: EntityManager): Promise<void> {
   const old = `select id from seo_meta_imports order by created_at desc, id desc offset ${SEO_META_IMPORT_UNDO_DEPTH}`;
@@ -260,6 +268,11 @@ export interface RevertSeoMetaImportInput {
   readonly announcers: readonly SeoMetaRowChangeAnnouncer[];
 }
 
+/** The undo as its Command answers it: a conflict's page by id only, its key being another module's. */
+export type SeoMetaImportRevertOutcome = Omit<SeoMetaImportRevertResult, 'conflicts'> & {
+  conflicts: Array<Omit<SeoMetaImportRevertResult['conflicts'][number], 'key'>>;
+};
+
 /** An override as `applyUndo` compares it: its absence is a state too, never `null`. */
 const undoState = (state: SeoMetaOverrideState | null): Record<string, unknown> => (state === null ? { exists: false } : { ...state, exists: true });
 
@@ -270,13 +283,14 @@ function sameUndoState(a: Record<string, unknown>, b: Record<string, unknown>): 
 /**
  * Undoes one import. Each override goes back to its whole state before the import, unless it
  * changed since: that one is a conflict and stays as it is. It is read **by address**, so an
- * override the import removed and somebody created again is seen, and is a conflict; one the import
- * created and somebody removed is already back in its prior state.
+ * override the import removed and somebody created again is seen, and is a conflict, also when it
+ * spells the language in another case; one the import created and somebody removed is already back in
+ * its prior state.
  *
  * An undo that wrote anything, or met no conflict, is final. One that met conflicts and wrote
  * nothing changed nothing, so the import can be undone again once the conflicts are resolved.
  */
-export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput): Command<SeoMetaImportRevertResult> {
+export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput): Command<SeoMetaImportRevertOutcome> {
   const { importId } = input;
   return {
     action: 'seo_meta_override.import.revert',
@@ -293,7 +307,7 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
 
       let reverted = 0;
       let conflictCount = 0;
-      const conflicts: SeoMetaImportRevertResult['conflicts'] = [];
+      const conflicts: SeoMetaImportRevertOutcome['conflicts'] = [];
       const changes: SeoMetaRowChange[] = [];
       for (let from = 0; ; from += BATCH) {
         const items = await em.find(SeoMetaImportItem, { importId, ordinal: { $gte: from, $lt: from + BATCH } }, { orderBy: { ordinal: 'asc' } });
@@ -314,11 +328,13 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
       // `reverted` also counts overrides already in their state before the import, which wrote nothing.
       const undoStatus: SeoMetaImportUndoStatus = conflictCount === 0 ? 'reverted' : changes.length === 0 ? 'none' : 'partially_reverted';
       if (undoStatus !== 'none') {
-        await em.nativeUpdate(SeoMetaImport, { id: importId }, { undoStatus, revertible: false, revertedAt: new Date() });
+        await em.nativeUpdate(SeoMetaImport, { id: importId }, { undoStatus, revertible: false, revertedAt: await databaseTime(em) });
       }
       if (changes.length > 0) for (const announce of input.announcers) await announce(changes, em);
+      const result = { reverted, conflictCount, conflicts, undoStatus };
+      if (undoStatus === 'none') return { result, skipAudit: true };
       return {
-        result: { reverted, conflictCount, conflicts, undoStatus },
+        result,
         before: { importId, undoStatus: 'none' },
         after: { importId, undoStatus, reverted, conflicts: conflictCount },
       };
@@ -335,11 +351,16 @@ async function undoItems(
   // The ORM reads an SQL null as `undefined` (`forceUndefined`).
   const itemOf = new Map(items.map((item) => [item.overrideId, { ...addressOf(item), before: item.before ?? null, after: item.after ?? null }]));
   const stored = await lockedOverrides(em, items);
+  const spellings = new Set([...stored.keys()].map((key) => key.toLowerCase()));
   const rowOf = (rec: RevertRecord) => stored.get(seoMetaSheetAddressKey(itemOf.get(rec.recordId)!));
   const changes: SeoMetaRowChange[] = [];
   const handlers: RevertHandlers = {
     readCurrent: async (_em, rec) => {
       const row = rowOf(rec);
+      const item = itemOf.get(rec.recordId)!;
+      // Restoring it beside one that spells its language in another case would leave the page two
+      // overrides of one language. Equal to neither state of the item, so a conflict.
+      if (row === undefined && item.before !== null && spellings.has(seoMetaSheetAddressKey(item).toLowerCase())) return { exists: 'in another spelling' };
       return undoState(row === undefined ? null : seoMetaOverrideAuditState(row));
     },
     equals: sameUndoState,

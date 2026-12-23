@@ -15,7 +15,7 @@ których import produktów mapuje języki źródłowe.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | administrator (dowolne uprawnienie encji z tabeli poniżej) | Encje dostępne dla wywołującego, z `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | administrator (uprawnienie eksportu encji) | Strumieniowe pobranie CSV z nagłówkami załącznika |
-| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów najwyżej 10 MiB, plik przekierowań URL najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
+| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów i arkusz metadanych SEO najwyżej 10 MiB, plik przekierowań URL najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | administrator (`catalog:write`) | Lista profili importu |
 | `GET /api/v1/admin/import-export/profiles/:id` | administrator (`catalog:write`) | Jeden profil importu |
 | `POST /api/v1/admin/import-export/profiles` | administrator (`catalog:write`) | Utworzenie profilu importu |
@@ -38,6 +38,7 @@ do których ma uprawnienie.
 | `customers` | ✓ | — | `customers:read` | — | Import celowo nieobsługiwany — masowe tworzenie kont wymaga historii haseł, której nie da się przekazać w pliku CSV |
 | `orders` | ✓ | — | `orders:read` | — | Zamówienia powstają w procesie checkoutu; import historycznych zamówień ominąłby stany magazynowe, płatności i limity kredytowe |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Dostępna, gdy `url_redirects` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
+| `seo-meta` | ✓ | ✓ | `catalog:write` | `catalog:write` | Metadane SEO kategorii i stron CMS. Dostępna, gdy `seo` jest włączony; odrzucony wiersz nie zatrzymuje pozostałych ([niżej](#arkusz-metadanych-seo)) |
 
 Import encji, którą można tylko eksportować, daje odpowiedź `405 IMPORT_NOT_SUPPORTED` z
 `details.entity`, a operator czyta komunikat we własnym języku. Uprawnienie jest sprawdzane
@@ -55,7 +56,7 @@ dla ról predefiniowanych *Administrator* i *Member*, własna nazwa roli niestan
 `organization_role_kind` przyjmuje wartość `administrator`, `member` lub `custom`. Zastępują one
 kolumnę `role` (`organization_admin` / `regular_user`) z wcześniejszych wersji.
 
-## Jak działa import (każda encja poza produktami i przekierowaniami URL)
+## Jak działa import (każda encja poza produktami, przekierowaniami URL i arkuszem metadanych SEO)
 
 Import działa w jednej transakcji. Jeśli którykolwiek wiersz nie przejdzie walidacji, cała paczka
 jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz nagłówka to wiersz 1),
@@ -145,28 +146,108 @@ zastosowanego pliku, który cofa się na ekranie *Importy* przekierowań URL. Ek
 listy reguł `channelId`, `languageCode`, `origin` i `enabled`, a liczbę pominiętych reguł podaje w
 nagłówku `X-Export-Omitted-Not-Visible`.
 
-## Import arkusza metadanych SEO w panelu
+## Arkusz metadanych SEO
+
+`GET /api/v1/admin/export/seo-meta.csv` i `POST /api/v1/admin/import/seo-meta` przenoszą nadpisania SEO
+kategorii i stron CMS, po jednym wierszu na stronę i język. Produktów tu nie ma: ich metadane SEO są w
+pliku produktów ([Kolumny SEO](#kolumny-seo)). Centrum importu i eksportu sprawdza i stosuje ten plik w
+dwóch krokach ([W panelu](#w-panelu)); przez API wyślij go najpierw z `?dryRun=true`.
+
+| Kolumna | Import | Znaczenie |
+| --- | --- | --- |
+| `entity_type` | wymagana | `category` albo `cms_page` |
+| `id` | opcjonalna | Identyfikator strony. Gdy jest podany, wiersz jest dopasowywany po nim, a `key` jest tylko porównywany |
+| `key` | wymagana bez `id` | Globalny klucz URL kategorii albo własny slug strony CMS (nie jego tłumaczenie). Klucz kategorii jest porównywany po normalizacji (Unicode NFC, małe litery) |
+| `language` | wymagana | Język nadpisania, na przykład `pl-PL`. Istniejące nadpisanie jest znajdowane bez względu na wielkość liter w zapisie języka |
+| `title`, `ogTitle` | opcjonalna | Najwyżej 160 znaków |
+| `description`, `ogDescription` | opcjonalna | Najwyżej 400 znaków |
+| `ogImageUrl` | opcjonalna | Adres `http(s)` bez nazwy użytkownika i hasła albo ścieżka zaczynająca się od jednego `/`; najwyżej 2 048 znaków |
+
+Kolumna, której nie ma w pliku, pozostaje bez zmian. Nieznana kolumna, brak wymaganej albo ta sama
+kolumna podana dwa razy powodują odrzucenie całego pliku, z jednym wpisem
+`{ path: 'header', issue, code, column }` na kolumnę; `code` to `unknown_column`, `missing_column` albo
+`duplicate_column`. Tak samo odrzucany jest plik większy niż 10 MiB, plik dłuższy niż 50 000 wierszy i
+plik, który nie jest w UTF-8.
+
+| Komórka kolumny z wartością | Znaczenie |
+| --- | --- |
+| pusta | Bez zmian. |
+| `INHERIT` | Usuń wartość, więc obowiązuje własna wartość strony. Wiersz, po którym w nadpisaniu nie zostaje żadna wartość, usuwa nadpisanie. |
+| `NULL` | Odrzucona (`not_emptyable`): kategoria i strona CMS nie mają celowo pustej wartości. |
+| `\NULL`, `\INHERIT` | Teksty `NULL` i `INHERIT`. |
+| cokolwiek innego | Wartość. Ochrona przed formułami działa jak w pliku produktów. |
+
+**Nieaktywne kategorie są przyjmowane**, więc migracja może ustawić ich SEO, zanim trafią do sklepu.
+Edytor SEO nie otwiera nieaktywnej kategorii: do czasu jej aktywacji nadpisania można zobaczyć i
+zmienić przez eksport, arkusz albo cofnięcie importu.
+
+**Odrzucony wiersz lub komórka nie zatrzymuje reszty.** Raport mówi, co stało się z każdym wierszem:
+
+```json
+{
+  "data": {
+    "dryRun": true,
+    "imported": 1180,
+    "outcomes": { "created": 400, "updated": 780, "removed": 0, "unchanged": 312, "refused": 2 },
+    "importId": null,
+    "errors": [{ "rowNumber": 14, "reason": "not_found", "code": "not_found" }],
+    "fieldErrors": [{ "rowNumber": 22, "column": "ogImageUrl", "code": "unsafe_url" }],
+    "warnings": [{ "kind": "language_not_offered", "language": "de-DE", "rows": 12 }]
+  }
+}
+```
+
+`imported` to razem utworzone, zmienione i usunięte. `importId` wskazuje zastosowany import, a przy
+sprawdzeniu lub gdy nic się nie zmieniło, ma wartość `null`. Kody odrzuconych wierszy:
+
+| Kod | Znaczenie |
+| --- | --- |
+| `missing_identity` | Wiersz nie ma ani `id`, ani `key`. |
+| `not_found` | Żadna strona tego typu nie ma takiego identyfikatora ani klucza. |
+| `ambiguous_key` | Kilka stron CMS ma ten slug; podaj `id`. |
+| `ambiguous_language` | Strona ma nadpisania w kilku pisowniach tego języka; użyj dokładnie jednej z nich. |
+| `invalid_entity_type`, `invalid_language` | Kolumna nie przyjmuje takiej wartości. |
+| `product_in_products_file` | Wiersz `product`: użyj pliku produktów. |
+| `DUPLICATE_IN_FILE` | Dwa wiersze wskazują tę samą stronę i język; oba są odrzucane. |
+
+Odrzucona komórka ma kod `too_long`, `unsafe_url` albo `not_emptyable`, a pozostałe komórki wiersza są
+zapisywane. Ostrzeżenia niczego nie odrzucają: `seo_display_length` jak w pliku produktów,
+`language_not_offered` (żaden kanał sprzedaży nie oferuje tego języka) i `key_differs { rowNumber }`
+(`key` wskazuje inną stronę niż `id`, które zostało użyte). Raport wymienia najwyżej 1 000 odrzuconych
+wierszy i 1 000 odrzuconych komórek; gdy jest ich więcej, `truncated` podaje pełne liczby.
+
+Zastosowany plik to jedna zmiana w dzienniku audytu, a `?fileName=` nazywa ją na liście ostatnich
+importów, gdzie można ją cofnąć: zobacz *Cofanie importu* na stronie modułu SEO.
+
+Eksport zapisuje jeden wiersz na nadpisanie, według typu strony, klucza i języka, zaczyna się
+znacznikiem kolejności bajtów UTF-8 (BOM) i nie zawiera nadpisań usuniętych stron. Import
+niezmienionego pliku z eksportu niczego nie zmienia.
+
+**Z Magento 2.** Jeden wiersz na kategorię i widok sklepu: `meta_title` to `title`, `meta_description`
+to `description`, a `language` to język widoku sklepu. Podaj `id` kategorii w tym systemie albo jako
+`key` jej `url_key` przy `store_id = 0`; własny `url_key` widoku sklepu nie identyfikuje kategorii.
+Wiersz `cms_page` przyjmuje jako `key` slug strony w tym systemie.
+
+### W panelu
 
 Karta *Metadane SEO*, dostępna przy włączonym `seo` dla administratora z uprawnieniem
-`catalog:write`, importuje nadpisania kategorii i stron CMS z arkusza w dwóch krokach, tak jak import
-produktów.
+`catalog:write`, importuje arkusz w dwóch krokach, tak jak import produktów.
 
-1. Wybierz **Sprawdź CSV** i wskaż plik. Ekran wysyła jego bajty bez zmian
-   (`POST /api/v1/admin/import/seo-meta?dryRun=true`, nazwa pliku jako `fileName`); nic nie jest
-   zapisywane. Plik, który nie jest w UTF-8, zostaje odrzucony z numerem wiersza i wskazówką: zapisz
-   go jako „CSV UTF-8” i wgraj ponownie. Nagłówek z nieznaną kolumną, bez wymaganej kolumny albo z
-   kolumną podaną dwa razy zostaje odrzucony w całości, a komunikat wymienia te kolumny.
-2. Przeczytaj raport: nadpisania do utworzenia, zmiany i usunięcia, te bez zmian oraz odrzucone
-   wiersze; odrzucone wiersze z numerem i powodem; odrzucone komórki, przy których pozostałe komórki
-   wiersza i tak są stosowane; oraz ostrzeżenia.
-3. Wybierz **Zastosuj import**, aby wysłać ten sam plik naprawdę, albo **Porzuć sprawdzenie**. Odrzucone wiersze
-   i komórki są pomijane, więc późniejsze wgranie samych poprawionych odrzuconych wierszy jest
-   bezpieczne.
+1. Wybierz **Sprawdź CSV** i wskaż plik. Ekran wysyła jego bajty bez zmian, z `?dryRun=true` i nazwą
+   pliku jako `fileName`; nic nie jest zapisywane. Odrzucony plik jest opisany z powodem: kolumny
+   nagłówka z nazwy albo, dla pliku, który nie jest w UTF-8, numer wiersza i wskazówka — zapisz go
+   jako „CSV UTF-8” i wgraj ponownie.
+2. Przeczytaj raport pod nagłówkiem z nazwą sprawdzonego pliku: nadpisania do utworzenia, zmiany i
+   usunięcia, te bez zmian oraz odrzucone wiersze; odrzucone wiersze z numerem i powodem; odrzucone
+   komórki; oraz ostrzeżenia.
+3. Wybierz **Zastosuj import**, aby wysłać ten sam plik naprawdę, albo **Porzuć sprawdzenie**.
+   Odrzucone wiersze i komórki są pomijane, więc późniejsze wgranie samych poprawionych odrzuconych
+   wierszy jest bezpieczne.
 
 Po zastosowaniu, które cokolwiek zmieniło, odnośnik *Cofnięcie jest dostępne na ekranie SEO*
 otwiera sekcję **Ostatnie importy** na ekranie SEO, gdzie cały import można cofnąć. Zastosowanie,
-które niczego nie zmieniło, mówi o tym i nie zapisuje importu. **Eksportuj CSV** pobiera arkusz jako
-jeden plik w UTF-8 ze znacznikiem kolejności bajtów; nie ma wyboru kolumn.
+które niczego nie zmieniło, mówi o tym i nie ma czego cofać. **Eksportuj CSV** pobiera arkusz jako
+jeden plik; nie ma wyboru kolumn.
 
 ## Import produktów
 

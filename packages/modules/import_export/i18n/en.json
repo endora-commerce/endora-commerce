@@ -244,5 +244,6 @@
   "seoMeta.countApplied.removed": "Removed",
   "seoMeta.countApplied.unchanged": "Unchanged",
   "seoMeta.countApplied.refused": "Refused",
-  "seoMeta.result.title": "Import result"
+  "seoMeta.result.title": "Import result",
+  "entity.seo-meta": "SEO metadata"
 }

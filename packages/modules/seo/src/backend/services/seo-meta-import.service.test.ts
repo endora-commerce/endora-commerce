@@ -45,7 +45,10 @@ function world(input: World = {}) {
         return { importId: uuid(99), outcomes: { created: 1, updated: 0, removed: 0, unchanged: 0, refused: 0 } } as never;
       },
     },
-    categories: { listAll: async (options) => (calls.listAll.push(options), categories as unknown as CatalogCategoryRecord[]) },
+    categories: {
+      listAll: async (options) => (calls.listAll.push(options), categories as unknown as CatalogCategoryRecord[]),
+      findByIds: async (ids) => categories.filter((c) => ids.includes(c.id)) as unknown as CatalogCategoryRecord[],
+    },
     pages: {
       findByIds: async (ids) => (calls.findByIds.push([...ids]), pages.filter((p) => ids.includes(p.id)) as unknown as CmsPageRecord[]),
       listBySlugs: async (slugs) => (calls.listBySlugs.push([...slugs]), pages.filter((p) => slugs.includes(p.slug)) as unknown as CmsPageRecord[]),
@@ -73,6 +76,20 @@ const row = (over: Partial<SeoMetaSheetRow> = {}): SeoMetaSheetRow => ({
   language: 'pl-PL',
   cells: { title: { op: 'set', value: 'Zawory' } },
   ...over,
+});
+
+describe('the conflicts of an undo', () => {
+  it('name each page by the key the export writes, null where the page is gone', async () => {
+    const gone = uuid(98);
+    const conflict = (entityType: string, entityId: string, language = 'pl-PL') => ({ entityType, entityId, language, reason: 'changed_since_operation' });
+    const conflicts = [conflict('category', LODZ), conflict('category', LODZ, 'en-US'), conflict('cms_page', ABOUT), conflict('category', gone), conflict('cms_page', gone)];
+    const { service, calls } = world({
+      deps: { commandBus: { run: async () => ({ reverted: 0, conflictCount: 5, conflicts, undoStatus: 'none' }) as never } },
+    });
+    const result = await service.revertImport(uuid(99));
+    expect(result.conflicts.map((c) => c.key)).toEqual(['łódź', 'łódź', 'about', null, null]);
+    expect(calls.findByIds).toEqual([[ABOUT, gone]]);
+  });
 });
 
 describe('which page a row names', () => {
@@ -109,7 +126,7 @@ describe('which page a row names', () => {
     expect(report.errors).toEqual([
       { index: 1, code: 'ambiguous_key' },
       { index: 3, code: 'not_found' },
-      { index: 4, code: 'not_found' },
+      { index: 4, code: 'missing_identity' },
     ]);
     expect(report.warnings).toEqual([]);
   });
@@ -229,11 +246,18 @@ describe('what a row does', () => {
 });
 
 describe('the run', () => {
-  it('a dry run runs no Command, nor does a file that changes nothing', async () => {
-    const { service, calls } = world({ overrides: [stored(VALVES, 'pl-PL', { title: 'Zawory' })] });
+  it('a dry run runs no Command, nor does a file without an accepted row', async () => {
+    const { service, calls } = world();
     expect(await service.importOverrides([row({ key: 'łódź' })], { dryRun: true })).toMatchObject({ dryRun: true, importId: null });
-    expect(await service.importOverrides([row()], { dryRun: false })).toMatchObject({ dryRun: false, importId: null, outcomes: { unchanged: 1 } });
+    expect(await service.importOverrides([row({ key: 'none' })], { dryRun: false })).toMatchObject({ dryRun: false, importId: null, outcomes: { refused: 1 } });
     expect(calls.commands).toEqual([]);
+  });
+
+  it('a row found unchanged is still the Command’s to decide', async () => {
+    const { service } = world({ overrides: [stored(VALVES, 'pl-PL', { title: 'Zawory' })] });
+    expect((await service.importOverrides([row()], { dryRun: true })).outcomes).toMatchObject({ unchanged: 1 });
+    // The Command here answers that the override was gone by then.
+    expect((await service.importOverrides([row()], { dryRun: false })).outcomes).toMatchObject({ created: 1, unchanged: 0 });
   });
 
   it('refuses more rows than a file may hold, before it reads anything', async () => {

@@ -1,7 +1,8 @@
-# Contract: the SEO metadata sheet (import/export entity `seo_meta`)
+# Contract: the SEO metadata sheet (import/export entity `seo-meta`)
 
-Entity slug `seo_meta` — the centre's slugs must match `FILENAME_RE = /^[a-z][a-z0-9_]*$/`
-(`packages/modules/import_export/src/backend/routes.ts`); a hyphen would be refused `400`.
+Entity slug `seo-meta`, kebab-case as `url-redirects`: it is a segment of the static import route, which
+`check:naming` holds to kebab-case, and the centre's `FILENAME_RE` takes a hyphen since spec 213.
+*(2026-12-23, PR-3: was `seo_meta`.)*
 
 Adapter: `packages/modules/import_export/src/backend/services/adapters/seo-meta.adapter.ts`,
 `owners: ['seo']`, `exportPermission: 'catalog:write'`, `importPermission: 'catalog:write'` (ruling
@@ -25,7 +26,8 @@ resolution, validation against stored data and the write are `seo`'s (`seoMetaOv
   checked by the adapter before the port is called (the port refuses the same with the same status
   as a defence).
 - An unknown column, a missing `entity_type` or `language` column, or the same column twice ⇒ the
-  whole file refused (`400 VALIDATION_FAILED`, `details[].path = 'header'`).
+  whole file refused (`400 VALIDATION_FAILED`, one `details` entry per column, at most 20: `{ path:
+  'header', issue, code: 'unknown_column' | 'missing_column' | 'duplicate_column', column }`).
 
 ## 2. Columns
 
@@ -33,7 +35,7 @@ resolution, validation against stored data and the write are `seo`'s (`seoMetaOv
 | --- | --- | --- | --- |
 | `entity_type` | required | yes | `category` \| `cms_page`; `product` ⇒ row refused `product_in_products_file`; else `invalid_entity_type` |
 | `id` | optional | always | uuid, looked up **within the row's `entity_type`**; when present the row is matched by it (214 ruling OQ-3); unknown ⇒ `not_found` |
-| `key` | required without `id` | yes | category: Global URL key, compared after spec 214's normalisation (NFC, lower case); CMS page: its own slug (`CmsPageRecord.slug`, never the deprecated `path`; a per-language slug translation does not match — the export writes the own slug). No match ⇒ `not_found`; several ⇒ `ambiguous_key`; with `id` and naming another page ⇒ warning `key_differs`, the `id` wins |
+| `key` | required without `id` (neither ⇒ `missing_identity`) | yes | category: Global URL key, compared after spec 214's normalisation (NFC, lower case); CMS page: its own slug (`CmsPageRecord.slug`, never the deprecated `path`; a per-language slug translation does not match — the export writes the own slug). No match ⇒ `not_found`; several ⇒ `ambiguous_key`; with `id` and naming another page ⇒ warning `key_differs`, the `id` wins |
 | `language` | required | yes | what the SEO editor accepts: 2–10 characters (`seoMetaScopeQuerySchema.locale`); else `invalid_language`; not offered by any channel ⇒ warning `language_not_offered` |
 | `title`, `ogTitle` | optional | yes | ≤ 160 |
 | `description`, `ogDescription` | optional | yes | ≤ 400 |
@@ -143,7 +145,8 @@ them).
 
 ## 7. Apply and its side effects
 
-One `seo_meta_override.import` Command over the accepted rows (`contracts/ports.md` §2); refused
+One `seo_meta_override.import` Command over **every** accepted row, those the first read found
+unchanged included, so the counts are those of the rows it locked (`contracts/ports.md` §2); refused
 rows and cells are skipped. Re-uploading the corrected refused rows alone is safe. After commit the
 Command announces every changed (`entityType`, `entityId`) pair through the signal that bug #2688
 gives the SEO editor's `seo_meta_override.upsert` / `.delete` (an event or a cache-tag

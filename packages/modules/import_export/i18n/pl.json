@@ -250,5 +250,6 @@
   "seoMeta.countApplied.removed": "Usunięte",
   "seoMeta.countApplied.unchanged": "Bez zmian",
   "seoMeta.countApplied.refused": "Odrzucone",
-  "seoMeta.result.title": "Wynik importu"
+  "seoMeta.result.title": "Wynik importu",
+  "entity.seo-meta": "Metadane SEO"
 }
