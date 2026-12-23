@@ -127,6 +127,8 @@ export const seoDirectiveStatusSchema = z.object({
   ]),
   /** The version is excluded (not listed, not an alternate) — P `noindex` or C active. */
   excluded: z.boolean(),
+  /** The page's own directive there is `noindex`, so an active canonical has no effect (FR-004). */
+  pageNoindex: z.boolean().optional(),
   /** The page is the CMS page chosen as home: its directives have no effect (spec FR-018). */
   isHome: z.boolean(),
 });
@@ -179,7 +181,9 @@ addresses their overrides name, are not public. Language resolution exactly as
 `/storefront/seo/meta` (`channelLanguageNamed`, else `requestScopeLanguage`); `404` for a language the
 channel does not serve, a page the channel does not serve (product: member and available to the
 anonymous audience; category: reachable and member; CMS page: `findStorefrontLinks`), or an owner
-module that is not present. `seo` off ⇒ `503 MODULE_DISABLED` at the registration seam.
+module that is not present. `seo` off ⇒ `503 MODULE_DISABLED` at the registration seam; a closed store
+⇒ `403 SALES_CHANNEL_SIGN_IN_REQUIRED` for an anonymous visitor. The storefront takes each of them for
+*no directives*.
 
 **`cms` presence.** This feature is built on spec 217's PR-1, whose T025a/T025b make `cms` a
 `degrades-without` edge of `seo`. Every `cms_page` path of this route, of the admin `GET`/`PUT` above

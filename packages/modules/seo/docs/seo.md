@@ -1,12 +1,12 @@
 ---
 title: SEO
-description: Meta-tag resolver, the sitemap index and its files, the search engine robots settings and llms.txt
+description: Meta-tag resolver, each page's robots directive and canonical page, the sitemap index and its files, the search engine robots settings and llms.txt
 ---
 
 # SEO (`seo`)
 
-Per-page meta-tag resolution, the public XML sitemap, and what search engines are told about
-a sales channel's storefront as a whole.
+Per-page meta-tag resolution, each page's robots directive and canonical page, the public XML
+sitemap, and what search engines are told about a sales channel's storefront as a whole.
 
 ## Public surface
 
@@ -19,14 +19,15 @@ a sales channel's storefront as a whole.
 | `GET /api/v1/storefront/seo/robots-policy` | storefront | The request's sales channel's default robots policy, as `{ index, follow }` |
 | `GET /api/v1/storefront/seo/crawler-files` | storefront | What the request's sales channel's `robots.txt` and `llms.txt` are built from: its custom instructions and additional content, with the policy, the shop name and whether the store is open to anonymous visitors. Answered on a store closed to them as well |
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | storefront | A category's or CMS page's overrides in force at a language of the request's sales channel (`?language=`, else the request's `Accept-Language`, each matched against the channel's languages), field by field; `null` where none is. Only a page a shopper can open on that channel is described: a category that is not active or sits under an inactive category, a CMS page that is not published and active or that the channel does not serve, a language the channel does not serve, and a product answer `404` |
+| `GET /api/v1/storefront/seo/directives/:entityType/:entityId` | storefront | A product's, category's or CMS page's own robots directive, the address of its canonical page where that applies, and the language versions it keeps out of the sitemap, at a language of the request's sales channel (`?language=`, else `Accept-Language`). `404` for a page or a language the channel does not serve — see [for a custom storefront](#page-robots-and-canonical-custom-storefront) |
 | `GET /api/v1/admin/seo/crawler-files/preview` | admin (`settings:read`) | The preview of a sales channel's `robots.txt` or `llms.txt` — the system default channel when none is named: the part its storefront generates, asked of that storefront, beside the saved text |
 | `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, whether a sitemap is advertised and why not, the state of its build, the last failure, and the files with their page counts and sizes |
 | `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Ask for a complete rebuild of that channel: `202` once it is queued, `200` when it was built during the request |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | admin (`catalog:write`) | The same row for one channel |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, inline or as a download (`?download=1`) |
-| `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there |
-| `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body); a product answers `422 VALIDATION_FAILED` |
+| `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from; `directives` holds the robots directive and canonical page at that scope and where the canonical page applies |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
+| `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Remove a category's or CMS page's override at a language (`?locale=`); a product answers `422 VALIDATION_FAILED` |
 
 ## Search engine robots
@@ -534,6 +535,243 @@ serves the generated `robots.txt` and no `llms.txt`, as it does on every store.
 The previews on the Settings screen do not take a closed store into account yet: they show your
 text joined to the generated part, while a closed store serves the file above without it.
 
+## Robots directive and canonical page of a single page {#page-robots-and-canonical}
+
+*Default robots* speaks for a whole sales channel. Two settings speak for one page — a product, a
+category or a CMS page, in one language:
+
+- **The robots directive** says whether search engines may list the page, and whether they should
+  follow its links. Choose *Keep out of search, follow links (NOINDEX, FOLLOW)* for a page you need
+  for navigation but not in search results: a category that only groups two or three products, a
+  page kept for one campaign. Visitors can still open the page, and search engines still reach the
+  pages it links to. The choices that do not follow links are for the rare page whose links should
+  not count.
+- **The canonical page** names the page search engines should show instead of this one. Use it for a
+  near-duplicate: two products that differ only by pack size, a CMS page copied for a campaign. The
+  page stays open and can still be bought; search engines are asked to list the chosen page in its
+  place.
+
+Leave both on *Not set* unless you have a reason. A page with nothing set says what it said before
+these settings existed.
+
+### Where to set them {#page-robots-and-canonical-where}
+
+- **A product**: in the product editor, on the SEO tab, in the *Indexing* group. The settings follow
+  the editor's scope — all sales channels, one sales channel, or one sales channel in one language —
+  and the narrowest value wins. The group shows the value *In force here* and where it comes from:
+  *Set here*, *From the sales channel* or *From all sales channels*. For all sales channels nothing is
+  inherited, so *Not set* there means that search engines may list the page and that it is its own
+  canonical page. Both settings are saved with the product, by its one *Save*, and recorded in the
+  same audit entry as the product's other changes.
+- **A category or a CMS page**: on the SEO screen, in the *Indexing* section below a language's meta
+  tags. A value is for that language on every sales channel, and it is saved with the fields above
+  it, as one entry in the audit log.
+
+Below the fields, *Where the canonical page applies* lists every sales channel and language that
+shows the page: whether the canonical page applies there, and whether that language version is *Left
+out of the sitemap*. The list shows the saved settings, so save to update it. When a page set to stay
+out of search also names a canonical page, the editor warns that the canonical page has no effect.
+
+### What wins when settings disagree {#page-robots-and-canonical-precedence}
+
+Read the table from the top. The first row that matches decides, except that *Default robots* and
+*do not follow links* are added on top of whatever the other rows decide.
+
+| When | What the page tells search engines |
+| --- | --- |
+| The sales channel is closed to anonymous visitors | Nothing. Every anonymous visitor, a crawler among them, gets the sign-in page, so the page's settings are never read |
+| *Default robots* restricts something | It applies to every page of the channel, on top of everything below. A page set to *Show in search* cannot undo it. It removes no canonical page and no language versions |
+| The page is set to stay out of search | "Do not list me", with no canonical page and no other language versions. This wins over the canonical page. That language version leaves the sitemap, and the page's other languages stop naming it |
+| The page names a canonical page that applies | The chosen page's address, in the same language, is the page's canonical address, and the page names no other language versions. That language version leaves the sitemap, and the page's other languages stop naming it |
+| The page names a canonical page that does not apply | As if it were set to *This page*: its own address and its own language versions |
+| The page is set not to follow links | "Do not follow my links" is added in every case. On its own it changes nothing else: the page stays listed, with its own address and language versions |
+| A filtered or re-sorted view of a category | The category's settings apply to every view of its listing: kept out of search when the category is, pointing at the canonical category when that applies. Otherwise the view keeps its own rules, as before |
+| Page 2 and later of a category | The same: the category's setting decides for every page number. Otherwise the numbered pages keep their own rules |
+
+A setting in one language leaves the other languages alone. A category kept out of search in Polish
+only stays listed in English, and its English version no longer names the Polish one as a language
+version. When that language is the channel's default language, the other versions also stop naming
+a default version.
+
+Search pages and the catalogue listing are not affected by either setting.
+
+### When a canonical page does not apply {#page-robots-and-canonical-inactive}
+
+A canonical page applies only where it can really be shown instead. It is checked on every sales
+channel, in every language, each time the page is shown, and it is never followed further than one
+step. When it does not apply, the page keeps its own address, and *Where the canonical page applies*
+says why:
+
+| The list says | Why |
+| --- | --- |
+| *Does not apply: the chosen page no longer exists* | It was deleted or archived, or it is a CMS page while CMS is switched off |
+| *Does not apply: visitors cannot open the chosen page here* | It is not published or not active, not on this sales channel, not shown in this language, outside its publication window, or not shown to anonymous visitors |
+| *Does not apply: the chosen page is kept out of search* | Its own robots directive keeps it out of search in this language |
+| *Does not apply: the chosen page points to another canonical page* | It has a canonical page of its own, other than *This page*, whether or not that one applies. Two pages that point to each other therefore both keep their own address |
+| *Does not apply: the address redirects* | The address is a former address of the chosen page, or a redirect rule of the URL redirects module sends it elsewhere |
+| *Does not apply: it points to this page* | The typed path is this page's own address |
+| *Does not apply: the path is in another language* | The typed path belongs to another language — see the next section |
+| *Does not apply: this page is kept out of search* | The page's own robots directive wins over its canonical page |
+
+Where it applies, the list says *Applies:* with the address used. *No canonical page set* means
+there is nothing to apply, and *No sales channel shows this page in this language.* means there is
+nowhere to apply it.
+
+Whether the chosen page can be opened is reported, not refused, because it can change at any time.
+Saving refuses only what can never work: a page that points to itself, a chosen page that no longer
+exists, and a path that is not a plain storefront path — a full address with `https://`, a path with
+`?` or `#`, a path reserved by the system such as `/api/…`, or a path longer than 2,048 characters.
+
+### Choosing a page or typing a path {#page-robots-and-canonical-target}
+
+Choose a product, a category or a CMS page whenever you can. A chosen page keeps working when its
+address changes, applies in every language it is shown in, and is checked as described above.
+Listing CMS pages in the editor takes CMS switched on and permission to read CMS pages; without
+them the editor says so and keeps a CMS page already chosen.
+
+Type a storefront path only for a page that is none of these, such as a blog post. Write it as it
+appears in the address bar after the shop address, language prefix included: `/en/c/drills`.
+
+- **A path belongs to one language**: the one its prefix names, or the channel's default language
+  when it has no prefix. In every other language it does not apply. A path set for a product in all
+  languages therefore works in one language only; choose the page instead.
+- **A path is checked as the page whose address it is.** On each sales channel, in the path's
+  language, a path that is the current address of a product, a category or a CMS page is treated
+  exactly as if that page had been chosen, and the list says *Resolves to a page of type*
+  and names the type. Its own address is then used, so letter case and a trailing slash in what you typed do not
+  matter. The same path can be a page's address on one sales channel and not on another, and a page
+  that takes the address later is recognised without a new save.
+- **A path is never rewritten.** When the page's address changes, the path becomes its former
+  address, which redirects, and the canonical page stops applying. A chosen page would have followed
+  the change.
+- **A path that is no product, category or CMS page address** is used as you typed it and marked
+  *Applies, not checked against a page*. Whether that page can be opened and listed cannot be
+  checked, so make sure it can.
+
+### The home page {#page-robots-and-canonical-home}
+
+The home page has no robots directive and no canonical page of its own. A CMS page chosen as the
+home page keeps its settings, but they have no effect while it is the home page: its own address
+leads to the home page. Each sales channel chooses its own home page, so on the other channels the
+settings still apply. The SEO screen says where they have no effect, and they apply there again once
+another page becomes the home page.
+
+As a canonical page, the CMS page chosen as the home page stands for the home page in the page's
+language, such as `/` or `/en`. You can also type `/` or `/en` as a path.
+
+### How long a change takes {#page-robots-and-canonical-timing}
+
+- **On the storefront**, saving drops the storefront's cached copy of the page's settings, so the
+  change is on the next request once the storefront's revalidation is configured
+  (`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`), and within five minutes otherwise.
+- **When a chosen page changes** — its address, its status, its own settings, or its deletion — the
+  pages that chose it follow at once, on the same terms. Pages that name it by a typed path follow
+  within five minutes, and so do all of them when its publication window opens or closes.
+- **The sitemap** follows on its own schedule: see [pages kept out of search](#pages-kept-out-of-search)
+  and [when it is built](#when-it-is-built).
+- **Search engines** apply a change when they next visit the page, which can take days or weeks.
+
+### Copying a product {#page-robots-and-canonical-copy}
+
+Duplicating a product copies its metadata, but not its robots directive or its canonical page. A
+copied "stay out of search" would silently hide the new page, and a copied canonical page would
+point it at the original's choice.
+
+### When the module is switched off {#page-robots-and-canonical-off}
+
+Switching `seo` off makes every page say what it would say with nothing set. Nothing is deleted, and
+every setting applies again when the module is switched back on. While it is off, the SEO screen is
+not available, and a product save that changes either setting is refused, as is any change to SEO
+fields.
+
+### Who may change them {#page-robots-and-canonical-permissions}
+
+The SEO screen takes `catalog:write`; an administrator without it cannot open it. In the product
+editor, an administrator who may see a product but not change it sees both settings read-only, like
+the product's other SEO fields.
+
+### For a custom storefront {#page-robots-and-canonical-custom-storefront}
+
+The settings have an effect only in a storefront that reads them. The reference storefront reads them
+on the product, category and CMS pages (`storefront/lib/api/seo-directives.ts` and
+`storefront/lib/seo/page-head.ts`, called from `storefront/app/(catalog)/p/[slug]/page.tsx`,
+`storefront/app/(catalog)/c/[slug]/page.tsx` and `storefront/app/(content)/[...slug]/page.tsx`). The
+sitemap follows them whatever the storefront does, because the backend builds it.
+
+**The read.** `GET /api/v1/storefront/seo/directives/:entityType/:entityId`, where `entityType` is
+`product`, `category` or `cms_page`, resolves the sales channel from the request's `X-Sales-Channel`
+header, or the system-default channel when there is none, and the language from `?language=`, else
+from `Accept-Language`, each matched against the channel's languages:
+
+```json
+{
+  "data": {
+    "entityType": "category",
+    "entityId": "8c0f2a4e-0d7b-4f6e-9a51-3f2d1c9b7e10",
+    "language": "pl",
+    "defaultLanguage": "en",
+    "robots": { "index": false, "follow": true },
+    "canonicalPath": null,
+    "excludedLanguages": ["pl"]
+  }
+}
+```
+
+- `robots` is the page's own directive at that language, `null` when none is set.
+- `canonicalPath` is the address of the canonical page where it applies, in that language and with
+  its language prefix; `null` when none is set or it does not apply.
+- `excludedLanguages` are the languages in which the page stays out of search or has a canonical page
+  that applies. Name none of them as a language version of the page, and drop the default version
+  when `defaultLanguage` is among them.
+- Languages are spelled as the channel spells them. The schema is
+  `storefrontPageDirectivesResponseSchema` in `@endora-commerce/contracts`; ignore members you do not
+  know.
+
+These answers mean "no directives": render the page's own head, exactly as without this feature.
+
+| Answer | Means |
+| --- | --- |
+| `404` | The channel does not serve that page or that language to an anonymous visitor, the module that owns the page is off, or the backend is older than this feature |
+| `503` `MODULE_DISABLED` | `seo` is switched off |
+| `403` `SALES_CHANNEL_SIGN_IN_REQUIRED` | The sales channel is closed to anonymous visitors: its pages are not public, so neither are their heads |
+
+Treat any other failure the same way: a head is an addition to a page that must still render.
+
+**Read it anonymously, always.** Never send a buyer's session with this read. The reference
+storefront keeps the answer for five minutes in its shared cache under
+`SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity(entityType, entityId)` (`seo:directives:<type>:<id>`),
+which `seo` revalidates through the storefront's revalidation endpoint when the page's settings or its
+chosen page change. An answer stored under a shared tag is served to every visitor and every crawler,
+so it must never be one a buyer's session produced: on a closed store it would publish the head of a
+page that is not public. If you cache the read, cache only the anonymous answer.
+
+**`resolvePageHead`.** `@endora-commerce/contracts` exports the one function that combines the page's
+own head with the answer, so a custom storefront applies the same table as the reference storefront.
+It is pure and imports nothing:
+
+```ts
+import { resolvePageHead } from '@endora-commerce/contracts';
+
+const head = resolvePageHead({
+  own: {
+    canonical: '/pl/c/wiertarki',
+    languages: { en: '/c/drills', pl: '/pl/c/wiertarki', 'x-default': '/c/drills' },
+  },
+  directives, // the answer's robots, canonicalPath, excludedLanguages and defaultLanguage, or null
+});
+// head.robots    — null: emit no robots tag of the page's own; else { index, follow }
+// head.canonical — null: emit no canonical link
+// head.languages — null: emit no language alternates
+```
+
+`own` is the page's canonical address and its alternates, keyed by language code and `x-default`.
+Pass `directives: null` after any of the answers above, and for the home page, which has no
+directives; the result is then `own` unchanged. `routeNoindex`, `listingNoindex` and `emptyLanding`
+are optional inputs for a route that is itself kept out of search. Keep *Default robots* where it is
+— the middleware's header and the layout's own robots tag — and emit the page's tag only when
+`head.robots` is not `null`; a crawler applies the most restrictive of them. The shared test vectors
+are `PAGE_HEAD_VECTORS` in `@endora-commerce/contracts/seo-page-head.vectors`.
+
 ## Meta-tag resolution
 
 ### Products: Global, Channel, Channel × language
@@ -564,11 +802,8 @@ information. A refused field refuses the whole save. The generic `PUT` and
 (`reason: product_seo_saved_with_product`); the SEO screen's editor links to the product editor
 for a product. While `seo` is switched off, a product save that names SEO fields is refused with
 `503 MODULE_DISABLED`; one that does not is unaffected. Duplicating a product copies its metadata
-at every scope, but not its robots directive or its canonical page: a copied "no index" would
-silently hide the new page from search.
-
-A canonical page is best chosen as a product, a category or a CMS page: it keeps working when the
-address of that page changes. A typed storefront path stops applying once its page moves.
+at every scope. The same tab holds the product's robots directive and canonical page, at the same
+scopes: see [robots directive and canonical page of a single page](#page-robots-and-canonical).
 
 **Reading it.** `GET /api/v1/admin/seo/meta/product/:id` (`catalog:read`) answers, at the
 scope named by `channelId` and `languageCode`, each field's own value or its inheritance, the
@@ -677,7 +912,8 @@ that language, or when its canonical page points at another page and is in force
 version is also not named as another language version of the page, and when it is the version in
 the default language the others name no `x-default`. The other language versions stay listed. This
 applies to products, categories and CMS pages, whichever module lists them. The CMS page chosen as
-the home page is always listed: its robots directive and canonical page have no effect.
+the home page is listed only as the home page, in the file of fixed pages, and its robots directive
+and canonical page have no effect there.
 
 A canonical page that is not in force — it is missing, cannot be opened on the channel, is itself
 kept out of search or points further, or is redirected — keeps the page listed.
@@ -726,9 +962,12 @@ and canonical pages stored meanwhile apply to the sitemap as before.
 ## Entities
 
 `SeoMetaOverride` (entityType, entityId, salesChannelId?, locale?, title?, description?,
-ogTitle?, ogDescription?, ogImageUrl?). A product row has neither `salesChannelId` nor `locale`
-(Global), a `salesChannelId` (Channel) or both (Channel × language); a category or CMS page row has
-a `locale`. On a product row a `null` field inherits and `''` is deliberately empty.
+ogTitle?, ogDescription?, ogImageUrl?, robots?, canonicalKind?, canonicalEntityType?,
+canonicalEntityId?, canonicalPath?). `robots` is one of the four *Default robots* spellings;
+`canonicalKind` is `self`, `entity` (with `canonicalEntityType` and `canonicalEntityId`) or `path`
+(with `canonicalPath`, as written); `null` inherits. A product row has neither `salesChannelId`
+nor `locale` (Global), a `salesChannelId` (Channel) or both (Channel × language); a category or CMS
+page row has a `locale`. On a product row a `null` field inherits and `''` is deliberately empty.
 An override's `ogImageUrl` is an `http(s)` URL or a path starting with a single `/`; any other
 value is refused with `400 VALIDATION_FAILED`.
 
@@ -753,3 +992,11 @@ ordered by `key`, between `range.after` and `range.before`. `type` becomes part 
 (`articles` gives `sitemap-articles-1.xml`). Redirects, channels without a sitemap, duplicates and
 rendering are `seo`'s, for every source alike. Set `seoEntityType` when your entities are one of the
 types *Meta-tag resolution* covers. Report changes through `createSitemapChangeRelay`.
+
+**Paths into your pages.** Implement the optional `entitiesAtPaths(channel, items)` beside
+`seoEntityType` so that a canonical page typed as a path into your addresses is checked as your page:
+answer which entity holds each language and path on the channel, as its current address (`live`) or
+as a former address you still redirect (`former`), keyed by `addressClassKey`. Without it such a path
+stays unverified. When a page's robots directive or canonical page changes, `seo` emits
+`SEO_PAGE_DIRECTIVES_CHANGED_EVENT` (`seo.page_directives.changed`) on the in-process event bus; it is
+not offered to webhooks.
