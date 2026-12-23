@@ -55,8 +55,8 @@ For a channel whose default restricts something, the storefront adds the directi
 responses it serves for that channel, in two forms:
 
 - an `X-Robots-Tag` response header — on every page, including not-found (`404`) pages and the
-  offline page, on `/sitemap.xml`, on optimised images (`/_next/image`) and on the files under
-  `public/`;
+  offline page, on `/sitemap.xml` and the sitemap's files, on optimised images (`/_next/image`) and
+  on the files under `public/`;
 - one extra `<meta name="robots">` element in the `<head>` of the pages the shop renders for a
   request.
 
@@ -103,9 +103,16 @@ becomes indexable again**. The setting turns read-only and keeps its stored valu
 palette entries disappear, and `GET /api/v1/storefront/seo/robots-policy` answers `503`
 `MODULE_DISABLED`. Switching the module back on applies the stored value again.
 
+**Switching `seo` off also withdraws every channel's sitemap.** `/sitemap.xml` and every file it
+named answer "not found", and `robots.txt` names no sitemap, so search engines lose the shop's
+sitemap-based discoverability. Nothing is built while the module is off, and nothing built is
+deleted. Switching it back on serves the last built sitemap again and refreshes every channel's
+sitemap with what changed meanwhile — see [Sitemap](#sitemap).
+
 The custom `robots.txt` instructions are withdrawn with it, on the same terms: `robots.txt`
-goes back to the rules the storefront generates and stays available, the setting turns read-only
-and keeps its text, and the text is served again when the module is switched back on.
+goes back to the rules the storefront generates, without the `Sitemap:` line, and stays available,
+the setting turns read-only and keeps its text, and the text is served again when the module is
+switched back on.
 
 `llms.txt` goes with it too, and entirely: while the module is off the storefront answers
 `/llms.txt` with "not found", because the whole file is this feature's. The additional content
@@ -168,8 +175,9 @@ API.
 ### What the file contains, and in what order
 
 1. **The rules the storefront generates.** They close the address families that are never
-   indexed — the cart, the checkout, the account, the sign-in pages, `/api/` — and name the
-   sitemap. They mirror the storefront's own routes; they are not a setting, and nothing on the
+   indexed — the cart, the checkout, the account, the sign-in pages, `/api/` — and, when the
+   channel advertises a sitemap, name it in a `Sitemap:` line (see
+   [robots.txt and llms.txt](#sitemap-robots-and-llms)). They mirror the storefront's own routes; they are not a setting, and nothing on the
    Settings screen can edit or remove them.
 2. **A blank line.**
 3. **Your text**, as you wrote it.
@@ -328,7 +336,7 @@ and then its text, so against a backend that accepts connections and does not an
 request can take four to five seconds. The storefront then does not ask again for five seconds and
 answers at once. While the `seo` module is switched off, and against a backend that does not
 have this feature, the storefront serves the generated rules alone with `200` — those are
-answers, not failures.
+answers, not failures. With `seo` off they have no `Sitemap:` line.
 
 ### Reading the text from a custom storefront
 
@@ -343,7 +351,8 @@ answers, not failures.
     "robotsTxtCustom": "User-agent: GPTBot\nDisallow: /\n",
     "llmsTxtAdditional": "## About\n\nWe sell bolts.\n",
     "shop": { "name": "Endora Demo" },
-    "anonymousAccess": true
+    "anonymousAccess": true,
+    "sitemapUrl": "https://shop.example.com/sitemap.xml"
   }
 }
 ```
@@ -354,7 +363,11 @@ repeat the channel's policy, and `shop.name` is its configured shop name or an e
 `anonymousAccess` is `false` on a store closed to anonymous visitors — see
 [on a store closed to anonymous visitors](#on-a-store-closed-to-anonymous-visitors); a backend
 from before that setting does not send it, and its absence means `true`. Unlike every other
-anonymous read of such a store, this one is answered. The
+anonymous read of such a store, this one is answered. `sitemapUrl` is the address of the
+channel's sitemap index, which the `Sitemap:` line of `robots.txt` and the sitemap link of
+`llms.txt` name; it is `null` when the channel advertises no sitemap (see
+[channels without a sitemap](#channels-without-a-sitemap)), and a backend from before the sitemap
+index does not send it. The
 schema is `storefrontCrawlerFilesResponseSchema` in `@endora-commerce/contracts`, which also
 exports `composeCrawlerFile(base, extra)` — the function the reference storefront joins what it
 generates and the text with — and `CRAWLER_TEXT_MAX_BYTES`.
@@ -397,7 +410,7 @@ empty by default, and the file is then the generated part alone.
 ### What the file contains, and in what order
 
 1. **The part the storefront generates**: the shop's name as a heading, links to its main public
-   pages — the home page, the catalog, search, the blog, the contact page — and a link to the
+   pages — the home page, the catalog, the contact page, the blog — and a link to the channel's
    sitemap, each with a full address.
 2. **A blank line.**
 3. **Your text**, as you wrote it — a description of the shop, links to the pages you most want
@@ -412,9 +425,8 @@ For example, with a short description saved for a channel:
 
 - [Home](https://shop.example.com/)
 - [Catalog](https://shop.example.com/catalog)
-- [Search](https://shop.example.com/search)
-- [Blog](https://shop.example.com/blog)
 - [Contact](https://shop.example.com/kontakt)
+- [Blog](https://shop.example.com/blog)
 
 ## Sitemap
 
@@ -427,12 +439,15 @@ We sell industrial fasteners to businesses across Poland.
 
 The shop's name is the **Shop name** setting of the sales channel; a channel without one is named
 by the storefront's host. The generated part lists only pages that are public and may be indexed
-— the same list the sitemap starts with — and never an address `robots.txt` closes to crawlers
-(the cart, the checkout, the account, the sign-in pages). A listed page that is not there at the
-moment is left out: the blog link is not written while the `blog` module is switched off or the
-channel has no blog. The addresses use the storefront's one public origin, as the sitemap does:
-a storefront that serves several sales channels names that origin in every channel's file, with
-each channel's own shop name. The generated part is in English, and cannot be edited on the Settings
+— the fixed pages of the sitemap's `sitemap-pages.xml`, then the blog — and never an address
+`robots.txt` closes to crawlers (the cart, the checkout, the account, the sign-in pages) or the
+search page, which is never indexed. A listed page that is not there at the moment is left out:
+the blog link is not written while the `blog` module is switched off or the channel has no blog.
+The page links use the storefront's one public origin: a storefront that serves several sales
+channels names that origin in every channel's file, with each channel's own shop name. The
+sitemap link is the channel's sitemap as the backend advertises it, on the channel's own
+storefront address, and the *Sitemap* section is left out when the channel advertises none. The
+generated part is in English, and cannot be edited on the Settings
 screen.
 
 Your text is served **as written**, on the same terms as the `robots.txt` instructions: every
@@ -623,15 +638,55 @@ one place.
 
 ## Sitemap
 
-Each sales channel has its own sitemap: an **index** that names the channel's files. A file holds
-one type of page and at most 10,000 addresses, and all language versions of a page are in the same
-file. The types are products, categories and CMS pages; other modules can add their own
-([extension points](#extension-points)). The storefront's fixed pages, such as the home page, have a
-file of their own.
+Each sales channel has its own sitemap: an **index** at `/sitemap.xml` on the channel's storefront
+address, which names the channel's files. A file holds one type of page, and all language versions
+of a page are in the same file. The types are products, categories, CMS pages and, with the `blog`
+module, the blog; other modules can add their own ([extension points](#extension-points)). The
+storefront's fixed pages, such as the home page, have a file of their own, `sitemap-pages.xml`.
 
-Each address is written in full with the channel's storefront address, on the page's effective URL
-key and under the language's path prefix, with links to its other language versions. The
-modification date is the one the page's owner records; a page without one is listed without a date.
+The backend builds every file and stores it. The storefront serves the index and passes each file
+through from the backend; it lists no product, category or page itself.
+
+### The index and its files {#sitemap-index-and-files}
+
+- **Names.** A file is `sitemap-<type>-<n>.xml`, numbered from 1 — `sitemap-products-1.xml`,
+  `sitemap-products-2.xml`, `sitemap-blog-1.xml` — or `sitemap-pages.xml`. A type code is a
+  lower-case letter followed by 1 to 23 lower-case letters or digits. The rule is
+  `SITEMAP_FILE_NAME_RE` in `@endora-commerce/contracts`. Every file is at the root of the
+  channel's storefront host, where the index names it.
+- **The index** names `sitemap-pages.xml` first, then the other files by type code and number.
+  Each file except `sitemap-pages.xml` carries its `<lastmod>`: when its content last changed. A
+  type with nothing to list has no file, and a file with no address is never named.
+- **Size.** A type is cut into files of about 10,000 addresses when it is built. A page's language
+  versions are never split between two files. A file that grows to twice that size between two
+  full builds makes the next build cut the type again, so no file comes near the protocol's limits
+  of 50,000 addresses and 50 MB.
+- **Addresses.** Each `<loc>` is the page's full address: the channel's storefront address, the
+  language's path prefix and the page's effective URL key, percent-encoded. An address with a query
+  string or a fragment is never listed, so a listing such as the catalog is listed at its bare
+  address only, never with a search, filter, sort or page parameter. An address longer than 2,048
+  characters is not listed either, as an entry or as an alternate. Each such address is left out
+  and logged: *an address was left out of the sitemap*, with the reason.
+- **Alternates.** A page listed in two or more languages names each listed version as an
+  `xhtml:link` alternate, plus `x-default` at the default language's address without a prefix.
+  When the default-language version is not listed, there is no `x-default`.
+- **Images.** Only products carry an image: in each language, the image the product page's own
+  social preview shows, as an `image:image` entry, and only when it is a public file with a full
+  `http` or `https` address. No other gallery image is listed.
+- **No `<changefreq>` and no `<priority>`.**
+
+`<lastmod>` is the page's real modification time, as the module that owns it records it. It is
+never the time of the build or of the request, and a page with no known time has none:
+
+| Type | `<lastmod>` in a language is the latest of |
+| --- | --- |
+| Products | the product's last change, its sales channel values, its values for that channel and language, and its effective URL key there |
+| Categories | the category's last change and its effective URL key in that language |
+| CMS pages | the page's last change and its publication, once that is past; the same in every language |
+| Blog posts | the post's last change and its publication |
+| Blog categories | the category's last change |
+| Blog index | the newest post it lists in that language; none while it lists no post |
+| Fixed pages (`sitemap-pages.xml`) | none: they have no modification time |
 
 ### Channels without a sitemap
 
@@ -640,10 +695,13 @@ A channel advertises no sitemap, and its sitemap routes answer `404`, when:
 | Reason (`reason`) | When |
 | --- | --- |
 | `closed` | The channel is inactive or closed to anonymous visitors |
-| `noindex` | *Default robots* starts with `NOINDEX` |
+| `noindex` | *Default robots* starts with `NOINDEX`, or its stored value cannot be read (logged as `seo.sitemap.robots_unreadable`) |
 | `origin_unconfigured` | The channel has no storefront address: neither in its settings nor in `STOREFRONT_BASE_URL` |
 
-This is decided on every request, so a change does not wait for a build.
+This is decided on every request, so a change does not wait for a build. Such a channel's
+`robots.txt` names no sitemap. The local development address the backend falls back to
+(`sitemapOptions.baseUrl`) is never advertised. While the `seo` module is switched off, no channel
+has a sitemap.
 
 ### What is listed
 
@@ -654,14 +712,35 @@ Only what an anonymous visitor can open:
   the global one). A product off globally but on in the channel is listed; one switched off in the
   channel is not.
 - **Categories** — active, with every parent active, and assigned to the channel. A channel with no
-  category assignments has all of them.
-- **CMS pages** — published, active and assigned to the channel, in each language it is served in.
+  category assignments has all of them. A former spelling of a key is never listed.
+- **CMS pages** — published, active and assigned to the channel, in each language it has content
+  in. The page chosen as the home page is listed only as `/`, among the fixed pages.
+- **Blog** — on a channel with the blog on (`blog.enabled`): the blog index, every enabled
+  category and every published, active post assigned to the channel, in each language it is in,
+  under that language's blog prefix. Tag pages and the further pages of a list (`?page=2`) are not
+  listed.
+- **Fixed pages** — the paths the storefront sends, in every language of the channel. The
+  reference storefront sends `/`, `/catalog` and `/kontakt`. When every one of them is left out,
+  `sitemap-pages.xml` answers `404` and the index does not name it.
+
+**Search pages are never listed**, with or without a query. The reference storefront's search page
+declares `noindex, follow` and no canonical, so the sitemap and the page agree. This is a property
+of the page, not a setting.
 
 An address that a public redirect rule in force on the channel would redirect is left out, in that
-language. While *URL redirects* is off, no address is left out for that reason. While it is on and its
-rules cannot be read, nothing is rebuilt: the last sitemap stays, and the build is retried by itself.
-An address two pages share is listed once. When the version in the default language is left out, the others name no
-`x-default`.
+language. While *URL redirects* is off, no address is left out for that reason. An address two
+pages share is listed once (logged as `seo.sitemap.duplicate_address`). When the version in the
+default language is left out, the others name no `x-default`. These steps are `seo`'s: they apply
+to every type alike, a type another module adds included, and no type applies them itself.
+
+**When the redirect rules cannot be read**, while *URL redirects* is on, the build fails with the
+code `redirects_unreadable`, because it could list addresses that redirect. The sitemap built before
+stays served, and the build is tried again after five minutes, by itself. A channel that never had
+a sitemap keeps answering "not built yet" (`503`). The index stays available: only
+`sitemap-pages.xml`, which is rendered for each request, cannot be answered — the backend's
+`GET /api/v1/storefront/seo/sitemap/pages` fails with a server error, and the reference storefront
+answers `503` for that file. With *URL redirects* switched off there are no rules to read, and the
+build succeeds.
 
 The redirects that products, categories and blog posts keep from their former URL keys follow this module's
 switch; the rules of *URL redirects* do not. Switching `seo` off does not stop
@@ -687,6 +766,9 @@ Every channel is also refreshed whole every 6 hours, which repairs a change that
 example one written to the database directly. A failed build leaves the previous files in service and
 is tried again after five minutes.
 
+Until a channel's first build is done, its sitemap answers `503` with `Retry-After: 120`, and the
+request asks for that build. Repeated requests ask for one build.
+
 Without a queue, as in a single-process development setup, the request that finds the sitemap
 missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds it.
 
@@ -695,11 +777,112 @@ Run a worker that builds the sitemap of a very large catalogue with a heap limit
 the room: under its default heap limit the worker process grew by 1.7 GB during that build, and with
 `NODE_OPTIONS=--max-old-space-size=1024` by 385 MB, in the same time.
 
+### How it is served {#sitemap-serving}
+
+| Answer | Sent with |
+| --- | --- |
+| The storefront's `/sitemap.xml`, and every `404` | `Cache-Control: public, max-age=300` |
+| A file | `Cache-Control: public, no-cache`, a strong `ETag`, and `Last-Modified` except for `sitemap-pages.xml`; `304` to a matching `If-None-Match` |
+| A sitemap not built yet | `503`, `Retry-After: 120`, `Cache-Control: no-store` |
+| The backend cannot be reached, or the host does not match | `503`, `Retry-After: 300`, `Cache-Control: no-store` |
+
+A cache in front of the storefront may keep a file, but asks again each time it uses it, so it never
+pairs an index with a file the index did not name. A file that an index named keeps answering for
+five minutes after a rebuild replaced it. The reference storefront keeps the files it passed through
+in its own memory — at most 32 MiB in all and 8 MiB per file — and asks the backend for each of them
+again on every request, with `If-None-Match`.
+
+### The storefront's host {#sitemap-host-check}
+
+Every address in a channel's sitemap is on the channel's configured storefront address. A sitemap
+asked for on another host is not answered with that host's addresses: it answers `503` with
+`Retry-After: 300`.
+
+To check this, the storefront sends the host it was asked on to the backend in the
+`x-sitemap-request-host` header: the first value of `X-Forwarded-Host`, else `Host`. The backend
+compares it with the channel's configured host, ignoring the ports 80 and 443. On a different host
+the storefront answers `503`; the backend logs it as `seo.sitemap.host_mismatch`, and the SEO screen
+shows *Host header does not match*. The header is only compared: it never chooses the channel and never becomes part of
+a listed address.
+
+**So the proxy in front of the storefront must pass the original host**: set `X-Forwarded-Host` to
+the host the visitor asked for, or pass the `Host` header unchanged. With nginx, for example:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-Host $host;
+```
+
+A storefront that does not send `x-sitemap-request-host` is not checked: its sitemap is served as
+usual, and the SEO screen shows *Host not checked*. Two channels on the same storefront host are
+both warned that only one sitemap can be advertised there.
+
+### robots.txt and llms.txt {#sitemap-robots-and-llms}
+
+The `Sitemap:` line of a channel's `robots.txt` names the channel's sitemap index,
+`<storefront address>/sitemap.xml`, as the backend advertises it (`sitemapUrl` of
+`GET /api/v1/storefront/seo/crawler-files`). It names none on a channel that advertises no sitemap
+and while the `seo` module is switched off. `llms.txt` links the same address. The Settings
+screen's preview of `robots.txt` shows the same line. A reference storefront on a backend from
+before the sitemap index names its own `/sitemap.xml`.
+
+### For a custom storefront {#sitemap-custom-storefront}
+
+The backend has three public routes for a storefront's sitemap. Each resolves the sales channel as
+every storefront route does, and answers on a store closed to anonymous visitors too:
+
+- `GET /api/v1/storefront/seo/sitemap` — the manifest: `state` (`ready`, `pending` or `none`), the
+  `reason` with `none`, `hostCheck`, `origin`, `indexUrl`, `pagesUrlCount` and the `files`, each with
+  its `name`, `type`, `part`, `url`, `lastModified` and `urlCount`. Send the fixed pages you want
+  listed as `path` (repeatable) and the host you were asked on as `x-sitemap-request-host`. It is
+  sent with `Cache-Control: no-store`.
+- `GET /api/v1/storefront/seo/sitemap/files/:name` — one stored file.
+- `GET /api/v1/storefront/seo/sitemap/pages?path=/&path=/catalog` — the fixed pages' file. A
+  `path` is `/` or starts with `/` followed by lower-case letters, digits, `-` and `/`; at most 32.
+
+Serve them as the reference storefront does (`storefront/lib/seo/sitemap-proxy.ts`):
+
+| Manifest | Your `/sitemap.xml` | Your files |
+| --- | --- | --- |
+| `ready` | an index: `sitemap-pages.xml` unless `pagesUrlCount` is `0`, then every file's `url` | the backend's file |
+| `none`, a state you do not know, `404`, or `503 MODULE_DISABLED` | `404` | `404` |
+| `pending` | `503`, `Retry-After: 120` | `503`, `Retry-After: 120` |
+| `hostCheck` is `mismatch` or a value you do not know | `503`, `Retry-After: 300` | the same |
+| no answer, or not a manifest | `503`, `Retry-After: 300` | the same |
+
+The files must answer at the root of your host, where the index names them. In Next.js, rewrite the
+names to one route handler, before the file-system routes:
+
+```js
+// next.config.js
+async rewrites() {
+  return {
+    beforeFiles: [
+      { source: '/:file(sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\\.xml)', destination: '/seo-sitemaps/:file' },
+    ],
+  };
+},
+```
+
+`GET /api/v1/catalog/sitemap.xml` still answers the channel's index, of the backend's files only —
+without `sitemap-pages.xml` — with `Cache-Control: public, max-age=300`. It is deprecated: a
+storefront that proxies it as its `/sitemap.xml` must also serve the files it names.
+
+A storefront scaffolded before release 0.117.0 keeps serving the sitemap it renders itself, from its
+own `app/sitemap.ts`, until it adopts these routes. That sitemap lists at most 5,000 products, does
+not leave out addresses that redirect, and is still served while `seo` is off. The upgrade notes for
+0.117.0 list the files to delete, copy and change.
+
 ### When a module is switched off
 
 The files of a module that is off are left out of the index at once and answer `404`; they are kept,
-and return as soon as the module is on. With `cms` off, the metadata of CMS pages answers `404` too.
-With `seo` off there is no sitemap, and nothing is built.
+and return as soon as the module is on, when only that module's files are built again. With `cms`
+off, `seo` stays on and the sitemap is still served, without CMS pages; the metadata of CMS pages
+answers `404` too.
+
+With `seo` off there is no sitemap: `/sitemap.xml` and its files answer `404`, `robots.txt` names
+none, and nothing is built. The stored files are kept. Switching `seo` back on serves them again and
+refreshes every channel's sitemap.
 
 ### On the SEO screen
 
@@ -722,7 +905,7 @@ A problem is shown on the row itself, as a badge and a message that names the fi
 | Message | What to do |
 | --- | --- |
 | *Storefront URL not set* | Enter the channel's *Storefront URL* in *Settings → Sales channels*, or have the deployment's default storefront address (`STOREFRONT_BASE_URL`) set |
-| *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must forward the original `Host` header. The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
+| *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must pass the original host — see [the storefront's host](#sitemap-host-check). The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
 | *Redirect rules could not be read* | The sitemap was not rebuilt, because it could have listed addresses that redirect. It is retried by itself within minutes; if the message stays, look for `seo.sitemap.build_failed` in the server log |
 | *Sitemap rebuild failed* or *was interrupted* | The message names the reason — a module's content with no sitemap source, a worker that stopped, an error — and how old the sitemap still served is |
 
@@ -732,6 +915,16 @@ address. That is normal when nobody has asked for the sitemap: open the sitemap'
 again. A storefront reports the address by sending the `x-sitemap-request-host` header with its
 sitemap requests; one that does not send it is never checked, and the line stays. Two channels on the
 same storefront host are both warned that only one sitemap can be advertised there.
+
+The server log names the same problems:
+
+| Event | Level | Logged when |
+| --- | --- | --- |
+| `seo.sitemap.origin_unconfigured` | warn | A channel has no storefront address, so it advertises no sitemap; at most once an hour per channel and process |
+| `seo.sitemap.host_mismatch` | warn | A sitemap request reported another host; with `seenHost` and `configuredHost`, at most once a minute per channel and process |
+| `seo.sitemap.build_failed` | error | A build or refresh failed, with `code` — `source_missing` (with `type` and `contributorModuleId`), `interrupted`, `redirects_unreadable`, `render_error` or `error` — and `reason`. The sitemap built before is still served |
+| `seo.sitemap.redirects_unreadable` | warn | The index named `sitemap-pages.xml` without counting it, because the redirect rules could not be read |
+| `seo.sitemap.robots_unreadable` | warn | A channel's stored *Default robots* value cannot be read; the channel advertises no sitemap |
 
 ## Entities
 
@@ -750,7 +943,9 @@ the storefront is reached at the channel's configured address.
 ## Extension points
 
 **A new type of page in the sitemap.** Implement `SitemapSource` from `@endora-commerce/contracts`
-and register it at boot with the registry `seo` provides:
+and register it at boot with the registry `seo` declares, `seoSitemapSourceRegistry`. Build the
+source around `createSitemapChangeRelay()`, which gives it `connect` and a `notify` for your own
+subscribers:
 
 ```ts
 ctx.onBoot(() => {
@@ -758,8 +953,24 @@ ctx.onBoot(() => {
 });
 ```
 
-`list(channel, range, limit)` answers the entities an anonymous visitor may open on the channel,
-ordered by `key`, between `range.after` and `range.before`. `type` becomes part of the file name
-(`articles` gives `sitemap-articles-1.xml`). Redirects, channels without a sitemap, duplicates and
-rendering are `seo`'s, for every source alike. Set `seoEntityType` when your entities are one of the
-types *Meta-tag resolution* covers. Report changes through `createSitemapChangeRelay`.
+`list(channel, range, limit)` answers the entities an anonymous visitor may open on the channel now,
+ordered by `key`, between `range.after` and `range.before`, at most `limit` of them, each with every
+listable language version: its path with the language prefix and without it, and its real
+modification time or `null`. `type` becomes part of the file name (`articles` gives
+`sitemap-articles-1.xml`); it may not be `pages`. A duplicate or malformed type is refused with a
+logged error. When files of that type were built before, every build then fails with
+`source_missing` while your module is on, and the files built before stay served. `contributorModuleId` is stored on every file of the type, so the files are withheld
+while your module is off and kept by every build.
+
+Redirects, channels without a sitemap, duplicates, the 2,048-character and query rules and rendering
+are `seo`'s, for every source alike: your source gets them without doing anything, and cannot skip
+them. Set `seoEntityType` when your entities are one of the types *Meta-tag resolution* covers.
+
+Report a change by calling the relay's `notify({ salesChannelIds, entityIds })` from your module's
+own event subscribers, after the write has committed: `null` channel ids for every channel, `null`
+entity ids for the whole type. It reaches nobody while `seo` is off or absent, and never throws into
+your subscriber. Your pages then reach the sitemap within 2 minutes.
+
+`SitemapSource`, `SitemapEntity`, `SitemapEntry`, `SitemapChange` and `SitemapSourceChannel` change
+only by addition: a later release may add an optional member. `createSitemapChangeRelay` is stable.
+The card on the SEO screen shows a contributed type by its code.
