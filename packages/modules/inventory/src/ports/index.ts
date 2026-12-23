@@ -173,6 +173,13 @@ export interface InventoryReservationApplyPort {
    * transaction from placement's, and required for the same reason: the
    * counter decrement and the `released_at` stamp are one operation.
    *
+   * **`em` must be inside an open transaction** (`em.transactional(…)`), since
+   * `specs/219-erp-stock-sync/`: the allocations and the stock rows are read
+   * `for update`, and MikroORM refuses a pessimistic lock outside a
+   * transaction. The allocations are locked ascending by id and the stock rows
+   * ascending by (product, variant, warehouse) — the order a stock
+   * synchronisation's completion and an order placement take them in.
+   *
    * The caller passes the line's product and variant because `stock_allocations`
    * records the warehouse and the order item and not the product; resolving it
    * here would mean this module reading `order_items`, which belongs to

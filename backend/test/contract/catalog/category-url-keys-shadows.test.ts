@@ -5,6 +5,9 @@ import {
   ERROR_CODES,
   categoryUrlKeyShadowsRedirectDetailsSchema,
   categoryUrlKeysResponseSchema,
+  channelUrlLanguages,
+  storefrontPagePath,
+  type ChannelUrlFacts,
   type UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
 import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
@@ -18,6 +21,11 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * written; the same request with `confirmRedirectShadows` saves, and its audit entry records what
  * was confirmed. A disabled rule, a rule on another channel and a rule targeting this category are
  * not reported. With `url_redirects` off the port is not resolved and the save asks nothing.
+ *
+ * A rule is compared as the request-time matcher compares it (url_redirects PR #2890): a language
+ * rule with the logical path `/c/<key>`, a language-neutral rule with the browser path — `/en/c/<key>`
+ * where the language sits under `/en`. So a language-neutral rule here sits at {@link browserPath},
+ * and one at the bare `/c/<key>` does not shadow a key under a prefixed language.
  */
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
 const URL = '/api/v1/admin/catalog/categories';
@@ -36,6 +44,11 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
   let lang: string;
   let languages: string[];
   let other: string;
+  /** The system-default channel's URL facts, as the port reads them. */
+  let facts: ChannelUrlFacts;
+  /** Where a category at `key` is served in `language` — what a language-neutral rule meets. */
+  const browserPath = (key: string, language: string = lang): string =>
+    storefrontPagePath({ path: `/c/${key}`, languageCode: language, channel: facts });
 
   async function createRule(body: Record<string, unknown>): Promise<string> {
     const res = await h.app.inject({
@@ -77,11 +90,12 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
     channelCode = channel.code;
     lang = channel.defaultLanguage;
     languages = [...new Set([channel.defaultLanguage, ...((channel.languages as string[] | null) ?? [])])];
+    facts = { languages, defaultLanguage: channel.defaultLanguage, prefixDefaultLanguage: channel.prefixDefaultLanguage };
     const second = (await h.em().find(SalesChannel, { id: { $ne: channelId } }, { orderBy: { code: 'asc' }, limit: 1 }))[0];
     expect(second, 'the test database seeds a second sales channel').toBeDefined();
     other = second!.id;
     always = await createRule({ source: `/c/${k('always')}`, languageCode: lang });
-    lazy = await createRule({ source: `/c/${k('lazy')}`, applies: 'if_not_found', salesChannelId: null });
+    lazy = await createRule({ source: browserPath(k('lazy')), applies: 'if_not_found', salesChannelId: null });
   }, 60_000);
 
   afterAll(async () => {
@@ -130,27 +144,59 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
     expect(entries[0]!.stateAfter).toMatchObject({ confirmedRedirectShadows: [{ key: source, ruleIds: [rule] }] });
   });
 
-  it('a Global key change reports a rule on all channels without a language, at every language of the channel', async () => {
+  it('a Global key change reports a rule on all channels without a language at each language whose browser path it sits at', async () => {
     const id = await createdId(k('cat-c'));
     const res = await patch(id, { slug: k('lazy') });
     expect(res.statusCode, res.body).toBe(409);
     const { shadows } = categoryUrlKeyShadowsRedirectDetailsSchema.parse(res.json().error.details);
     const ours = shadows.filter((shadow) => shadow.channelId === channelId);
-    expect(ours.map((shadow) => shadow.languageCode).sort()).toEqual([...languages].sort());
+    // A language-neutral rule meets one browser path: the language it was placed under, not every language.
+    const atRule = languages.filter((language) => browserPath(k('lazy'), language) === browserPath(k('lazy')));
+    expect(ours.map((shadow) => shadow.languageCode).sort()).toEqual(atRule.sort());
+    expect(new Set(ours.map((shadow) => shadow.path))).toEqual(new Set([browserPath(k('lazy'))]));
     expect(new Set(shadows.map((shadow) => `${shadow.ruleId} ${shadow.applies} ${shadow.key}`))).toEqual(new Set([`${lazy} if_not_found ${k('lazy')}`]));
     expect((await keysOf(id)).globalKey).toBe(k('cat-c'));
   });
 
+  it('a language-neutral rule at the browser path /<prefix>/c/<key> ⇒ 409 naming that path for a key in the prefixed language', async () => {
+    const url = channelUrlLanguages(facts).find((language) => language.languageCode === lang)!;
+    expect(url.prefixed, `the test channel serves ${lang} under a prefix`).toBe(true);
+    const key = k('browser');
+    const path = `/${url.prefix}/c/${key}`;
+    expect(browserPath(key)).toBe(path);
+    const rule = await createRule({ source: path });
+    const id = await createdId(k('cat-browser'));
+    const res = await patch(id, ownKey(key));
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json().error.code).toBe(ERROR_CODES.CATEGORY_URL_KEY_SHADOWS_REDIRECT);
+    expect(categoryUrlKeyShadowsRedirectDetailsSchema.parse(res.json().error.details).shadows).toEqual([
+      { channelId, channelCode, languageCode: lang, key, path, ruleId: rule, applies: 'always' },
+    ]);
+    expect((await keysOf(id)).channelKeys).toEqual([]);
+  });
+
+  it('a language-neutral rule at the bare /c/<key> does not shadow a key in a prefixed language: the storefront never serves it there', async () => {
+    const url = channelUrlLanguages(facts).find((language) => language.languageCode === lang)!;
+    expect(url.prefixed, `the test channel serves ${lang} under a prefix`).toBe(true);
+    const key = k('bare');
+    await createRule({ source: `/c/${key}` });
+    const id = await createdId(k('cat-bare'));
+    const res = await patch(id, ownKey(key));
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await keysOf(id)).channelKeys).toEqual([expect.objectContaining({ channelId, languageCode: lang, key })]);
+  });
+
   it('a disabled rule, a rule on another channel and a rule targeting this category are not reported', async () => {
     const id = await createdId(k('cat-d'));
-    const disabled = await createRule({ source: `/c/${k('disabled')}` });
+    // Each at the browser path, where it would be reported were it not for the reason it names.
+    const disabled = await createRule({ source: browserPath(k('disabled')) });
     await h.em().fork().getConnection().execute(`update "url_redirect_rules" set "enabled" = false where "id" = ?`, [disabled]);
-    await createRule({ source: `/c/${k('elsewhere')}`, salesChannelId: other });
+    await createRule({ source: browserPath(k('elsewhere')), salesChannelId: other });
     // An entity target stored as type and id, as the port's own contract test sets one up. Written
     // in SQL because 213's rule validator does not resolve a category target until catalog's
     // `category` address source is wired (214 T052, = 213's T041b); once it is, create this rule
     // through the API with `target: { kind: 'entity', entityType: 'category', entityId: id }`.
-    const self = await createRule({ source: `/c/${k('self')}` });
+    const self = await createRule({ source: browserPath(k('self')) });
     await h.em().fork().getConnection().execute(
       `update "url_redirect_rules" set "target_kind" = 'entity', "target_path" = null, "target_entity_type" = 'category', "target_entity_id" = ? where "id" = ?`,
       [id, self],
@@ -163,7 +209,7 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
 
   it('POST is checked the same way: 409 and no category, then 201 once confirmed', async () => {
     const source = k('new-home');
-    const rule = await createRule({ source: `/c/${source}` });
+    const rule = await createRule({ source: browserPath(source) });
     const refused = await create({ slug: source });
     expect(refused.statusCode, refused.body).toBe(409);
     expect(refused.json().error.code).toBe(ERROR_CODES.CATEGORY_URL_KEY_SHADOWS_REDIRECT);
@@ -206,7 +252,7 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
   it('off-state: with url_redirects deactivated the same PATCH saves with no question, and the port is never resolved', async () => {
     const id = await createdId(k('cat-off'));
     const source = k('off');
-    await createRule({ source: `/c/${source}` });
+    await createRule({ source: browserPath(source) });
     const original = h.container.registrations[PORT] as Resolver<UrlRedirectRuleReadPort>;
     let resolved = 0;
     h.container.register({
@@ -221,7 +267,7 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
       expect(resolved).toBe(0);
       // Positive control: switched on, the same wrapper is resolved by the next check.
       const control = k('off-control');
-      await createRule({ source: `/c/${control}` });
+      await createRule({ source: browserPath(control) });
       const again = await patch(id, ownKey(control));
       expect(again.statusCode, again.body).toBe(409);
       expect(resolved).toBeGreaterThan(0);

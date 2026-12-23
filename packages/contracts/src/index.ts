@@ -53,6 +53,8 @@ export * from './product-tax-rates.js';
 export * from './promotions.js';
 export * from './inventory.js';
 export * from './invoices.js';
+// Issue #2787 (PR 3) — the debit note a return's damages are documented by.
+export * from './debit-notes.js';
 export * from './payments.js';
 export * from './payment-methods.js';
 export * from './payment-return-url.js';
@@ -413,3 +415,6 @@ export * from './url-redirect-tester.js';
 // pure signature helpers, which the storefront also imports by their own Zod-free subpath,
 // `@endora-commerce/contracts/filter-landing-page-signature` (specs/218-filter-landing-pages/).
 export * from './filter-landing-pages.js';
+// Product reviews (`specs/215-product-reviews/`): the vocabularies, setting codes and events of the
+// module `product_reviews`.
+export * from './product-reviews.js';

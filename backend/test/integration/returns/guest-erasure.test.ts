@@ -178,7 +178,7 @@ describe('returns — erasing a guest’s personal data after the retention peri
     const entries = await auditOf(due.caseId);
     expect(entries).toHaveLength(1);
     expect(entries[0]!.objectType).toBe('return_case');
-    expect(entries[0]!.stateAfter).toEqual({ trigger: 'retention', attachmentCount: 1, fields: ['contact', 'returnAddress'] });
+    expect(entries[0]!.stateAfter).toEqual({ trigger: 'retention', attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason'] });
     expect(entries[0]!.actorAdminUserId ?? null).toBeNull();
     const text = JSON.stringify(entries);
     for (const value of [due.email, 'Gość', 'Prosta', '600 000 181', 'receipt.pdf']) expect(text).not.toContain(value);

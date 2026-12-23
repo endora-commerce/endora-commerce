@@ -5,7 +5,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { seedCrmAdmin, seedCrmSalesRep } from '../../helpers/seed-crm.js';
 import { TEST_ADMIN_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { ReturnCase, ReturnCaseAttachment } from '../../helpers/package-entities.js';
+import { ReturnCase, ReturnCaseAttachment, ReturnCaseItem } from '../../helpers/package-entities.js';
 import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
 import { complaintReasonId, file, noOrderBody } from './off-platform-fixtures.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
@@ -53,6 +53,8 @@ describe('returns — erasing a guest’s personal data on request (A5)', () => 
 
   it('erases an open case at once, and no e-mail goes to the guest afterwards', async () => {
     const filed = await fileGuestCase(h, reasonId);
+    // Issue #2787 (PR 3, ruling Q-7) — what the operator wrote of a withheld amount may name the guest.
+    await h.em().fork().nativeUpdate(ReturnCaseItem, { returnCaseId: filed.caseId }, { deductionReason: 'Guest kept the charger' }, { filters: false });
     const res = await erase(filed.caseId);
     expect(res.statusCode, res.body).toBe(200);
     const stamp = (res.json() as { data: { personalDataErasedAt: string } }).data.personalDataErasedAt;
@@ -63,12 +65,15 @@ describe('returns — erasing a guest’s personal data on request (A5)', () => 
     expect(rc.returnAddress ?? null).toBeNull();
     expect(rc.personalDataErasedAt!.toISOString()).toBe(stamp);
     expect(await h.em().fork().count(ReturnCaseAttachment, { returnCaseId: filed.caseId }, { filters: false })).toBe(0);
+    const items = await h.em().fork().find(ReturnCaseItem, { returnCaseId: filed.caseId }, { filters: false });
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.map((it) => it.deductionReason ?? null)).toEqual(items.map(() => null));
     expect((await track(h, filed.trackingToken)).statusCode).toBe(404);
 
     const entries = await auditOf(filed.caseId);
     expect(entries).toHaveLength(1);
     expect(entries[0]!.actorAdminUserId).toBe(TEST_ADMIN_ID);
-    expect(entries[0]!.stateAfter).toEqual({ trigger: 'request', attachmentCount: 1, fields: ['contact', 'returnAddress'] });
+    expect(entries[0]!.stateAfter).toEqual({ trigger: 'request', attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason'] });
     expect(JSON.stringify(entries)).not.toContain(filed.email);
 
     // A notified comment and an authorization after the erasure reach nobody.

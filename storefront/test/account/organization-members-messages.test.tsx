@@ -275,7 +275,7 @@ describe('revoking a pending invitation asks first (issue #1214)', () => {
     expect(out).not.toMatch(/<button type="submit"[^>]*>Revoke<\/button>/);
     expect(out).not.toContain('name="invitationId"');
     expect(out).toMatch(
-      /<button type="button"[^>]*aria-haspopup="dialog"[^>]*class="btn btn--outline btn--sm min-h-11 border-bad text-bad"[^>]*>Revoke<\/button>/,
+      /<button type="button"[^>]*aria-haspopup="dialog"[^>]*class="btn btn--outline btn--sm min-h-touch border-bad text-bad"[^>]*>Revoke<\/button>/,
     );
     const dialog = /<dialog\b[^>]*role="alertdialog"[\s\S]*?<\/dialog>/.exec(out)?.[0] ?? '';
     expect(dialog).toContain('Revoke this invitation?');

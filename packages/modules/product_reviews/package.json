@@ -1,0 +1,93 @@
+{
+  "name": "@endora-commerce/mod-product-reviews",
+  "version": "0.116.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Customer reviews of products: ratings and texts written by signed-in customers, a verified-purchase marker and exact rating summaries per channel and language, served through the storefront API.",
+  "license": "MIT",
+  "endora": {
+    "type": "module",
+    "id": "product_reviews"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/endora-commerce/endora-commerce.git",
+    "directory": "packages/modules/product_reviews"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/manifest.d.ts",
+      "default": "./dist/manifest.js"
+    },
+    "./backend": {
+      "types": "./dist/backend/index.d.ts",
+      "default": "./dist/backend/index.js"
+    },
+    "./migrations": {
+      "types": "./dist/migrations/index.d.ts",
+      "default": "./dist/migrations/index.js"
+    },
+    "./admin": {
+      "types": "./dist/admin/index.d.ts",
+      "default": "./dist/admin/index.js"
+    },
+    "./tailwind.css": "./tailwind.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "i18n",
+    "docs",
+    "tailwind.css",
+    "!dist/**/*.map"
+  ],
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "scripts": {
+    "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json && tsc -p tsconfig.ui.build.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@endora-commerce/admin-kit": "workspace:*",
+    "@endora-commerce/contracts": "workspace:*",
+    "@endora-commerce/platform": "workspace:*",
+    "@fastify/rate-limit": "^10",
+    "@mikro-orm/core": "^7.2.11",
+    "@mikro-orm/decorators": "^7.2.11",
+    "@mikro-orm/migrations": "^7.2.11",
+    "@mikro-orm/postgresql": "^7.2.11",
+    "bullmq": "^5",
+    "fastify": "^5.11.0",
+    "ioredis": "^5",
+    "zod": "^4"
+  },
+  "peerDependenciesMeta": {
+    "@endora-commerce/admin-kit": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@endora-commerce/admin-kit": "workspace:*",
+    "@endora-commerce/contracts": "workspace:*",
+    "@endora-commerce/platform": "workspace:*",
+    "@endora-commerce/test-kit": "workspace:*",
+    "@fastify/rate-limit": "^10.3.0",
+    "@mikro-orm/core": "^7.2.13",
+    "@mikro-orm/decorators": "^7.2.13",
+    "@mikro-orm/migrations": "^7.2.13",
+    "@mikro-orm/postgresql": "^7.2.13",
+    "@types/node": "^22.20.7",
+    "bullmq": "^5.76.1",
+    "fastify": "^5.12.8",
+    "ioredis": "^5.10.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12",
+    "zod": "^4.6.7"
+  }
+}

@@ -99,14 +99,14 @@ export default async function OrganizationCartsPage({
         <LocalizedLink
           href="/organization/carts"
           aria-current={onlyPending ? undefined : 'page'}
-          className={`btn btn--sm min-h-11 ${onlyPending ? 'btn--ghost' : 'btn--outline'}`}
+          className={`btn btn--sm min-h-touch ${onlyPending ? 'btn--ghost' : 'btn--outline'}`}
         >
           {t('account.orgCarts.filter.all')}
         </LocalizedLink>
         <LocalizedLink
           href="/organization/carts?approval=pending"
           aria-current={onlyPending ? 'page' : undefined}
-          className={`btn btn--sm min-h-11 ${onlyPending ? 'btn--outline' : 'btn--ghost'}`}
+          className={`btn btn--sm min-h-touch ${onlyPending ? 'btn--outline' : 'btn--ghost'}`}
         >
           {t('account.orgCarts.filter.pending')}
         </LocalizedLink>

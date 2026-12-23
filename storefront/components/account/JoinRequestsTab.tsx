@@ -22,7 +22,7 @@ import { RejectJoinRequestButton } from './RejectJoinRequestButton';
  * reach. A Server Component; the dialogs are its client islands.
  */
 
-const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-11';
+const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-touch';
 
 /** `/organization/members?tab=join-requests&error=<code>` — a code travels, never a sentence (issue #740). */
 export const JOIN_REQUEST_ERRORS = defineUrlErrors({
