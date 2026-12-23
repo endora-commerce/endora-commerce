@@ -716,6 +716,8 @@ export const manifest = defineModuleManifest({
     // Issue #624 (#86) — the category refusals, which were `VALIDATION_FAILED`.
     { code: 'CATEGORY_HAS_CHILDREN' },
     { code: 'CATEGORY_MOVE_CYCLE' },
+    // Issue #2811 — a move that waited its 30 s for a categories file, or another move, holding the tree.
+    { code: 'CATEGORY_TREE_BUSY' },
     { code: 'CATEGORY_SLUG_TAKEN' },
     // Feature 214 — the category URL keys: a Channel or Channel × language key another category
     // holds, and an unknown category on the routes that name one apart from the Global key's.

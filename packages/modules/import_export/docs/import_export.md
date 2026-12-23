@@ -118,6 +118,11 @@ saved. A large file that cannot start in that time is refused as a whole with
 refusal of the whole file. Import it again in a moment, and import large categories files one at a
 time.
 
+A file with a `parent_slug` column, whatever its size, waits in the same way for another such file or
+for a category being moved, and is refused with the same code after 30 seconds. While it imports, a
+category cannot be moved: a move waits for up to 30 seconds and is then refused with
+`409 CATEGORY_TREE_BUSY`, and nothing is changed.
+
 A file that changes the keys of a category while another save of that category or of the same key is
 in progress waits for it for up to 5 seconds. A file still waiting is refused as a whole with
 `409 CATEGORY_URL_KEY_WRITE_CONTENDED`: nothing is imported and there is no report. Import it again
