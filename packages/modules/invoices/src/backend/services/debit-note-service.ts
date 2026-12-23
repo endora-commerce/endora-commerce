@@ -69,6 +69,10 @@ export interface DebitNoteServiceDeps {
 export class DebitNoteService implements DebitNotePort {
   constructor(private readonly deps: DebitNoteServiceDeps) {}
 
+  async validateNoNoteForReturn(returnCaseId: string): Promise<void> {
+    await this.#issuedWithSameAmounts({ returnCaseId, lines: [] });
+  }
+
   async validateForReturn(input: DebitNoteInput): Promise<void> {
     if (await this.#issuedWithSameAmounts(input)) return;
     await this.#prepare(input);
@@ -166,9 +170,10 @@ export class DebitNoteService implements DebitNotePort {
    * Issue #2903 — the note already issued for the case, or `null`. Its line
    * amounts, by order line, and its total must be the input's: a retry with
    * the same damages is answered with it, other damages are refused, so no
-   * settlement stores damages its note does not state.
+   * settlement stores damages its note does not state. No lines asks for no
+   * note at all: any issued note is then refused.
    */
-  async #issuedWithSameAmounts(input: DebitNoteInput): Promise<DebitNote | null> {
+  async #issuedWithSameAmounts(input: Pick<DebitNoteInput, 'returnCaseId' | 'lines'>): Promise<DebitNote | null> {
     const em = this.deps.emFactory();
     const note = await em.findOne(DebitNote, { returnCaseId: input.returnCaseId });
     if (!note) return null;

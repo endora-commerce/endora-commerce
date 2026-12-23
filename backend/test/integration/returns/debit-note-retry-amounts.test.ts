@@ -83,12 +83,19 @@ describe('returns — a settlement retried with other damages after a failed com
     return { caseId: detail.id, itemId: detail.items[0]!.id, orderItemId: itemIds[0]!, orderId };
   }
 
-  /** Approve `approved` of the 100.00 line, withholding the rest as damages. */
-  const settle = (caseId: string, itemId: string, approved: number) =>
+  /**
+   * Approve `approved` of the 100.00 line, withholding the rest as damages, as
+   * a fee, or — at the full 100.00 — nothing.
+   */
+  const settle = (caseId: string, itemId: string, approved: number, kind: 'damages' | 'fee' = 'damages') =>
     admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
       resolutionType: 'refund',
       refundPaymentMethodId: randomUUID(),
-      lines: [{ returnCaseItemId: itemId, approvedRefundAmount: approved, deductionKind: 'damages', deductionReason: 'Scratched housing' }],
+      lines: [
+        approved >= 100
+          ? { returnCaseItemId: itemId, approvedRefundAmount: approved }
+          : { returnCaseItemId: itemId, approvedRefundAmount: approved, deductionKind: kind, deductionReason: 'Scratched housing' },
+      ],
     });
 
   /** The next `return.settled` Command fails, as a commit that could not be written. */
@@ -206,5 +213,58 @@ describe('returns — a settlement retried with other damages after a failed com
     expect(settled.refunds).toEqual(['50.00']);
     expect(settled.corrections).toEqual(afterFailure.corrections);
     expect(settled.notes).toEqual([note]);
+  });
+
+  // Review of #2932 — a retry that withholds no damages never built a note's
+  // input, so it settled with a full refund while the note of the failed
+  // attempt still claimed 50.00. It is refused the same way, as nothing asked.
+  for (const [label, approved, kind] of [
+    ['approves the line at its full default', 100, 'damages'],
+    ['switches the 50.00 to a fee', 50, 'fee'],
+  ] as const) {
+    it(`refuses a retry that ${label} while the failed attempt's note stands, issuing and refunding nothing`, async () => {
+      const { caseId, itemId, orderId } = await receivedCase();
+      failNextCommit();
+      expect((await settle(caseId, itemId, 50)).statusCode).toBe(500);
+      vi.restoreAllMocks();
+      const afterFailure = await state(caseId, orderId);
+      expect(afterFailure.statusCode).toBe('received');
+      expect(afterFailure.refunds).toHaveLength(0);
+      expect(afterFailure.corrections).toHaveLength(1);
+      expect(afterFailure.notes).toEqual([{ id: expect.any(String), number: expect.any(String), total: 50, lines: [50] }]);
+      const note = afterFailure.notes[0]!;
+
+      const refundPort = h.container.resolve<{ refund: (...args: unknown[]) => unknown }>('paymentRefundPort');
+      const refund = vi.spyOn(refundPort, 'refund');
+      const retried = await settle(caseId, itemId, approved, kind);
+      expect(retried.statusCode, retried.body).toBe(422);
+      const error = (retried.json() as ErrorBody).error;
+      expect(error.code).toBe('DEBIT_NOTE_AMOUNT_CHANGED');
+      expect(error.details).toEqual({
+        returnCaseId: caseId,
+        debitNoteId: note.id,
+        number: note.number,
+        currency: 'PLN',
+        total: '50.00',
+        lineAmounts: expect.stringMatching(/: 50\.00 PLN$/),
+        lines: [{ orderItemId: expect.any(String), amount: '50.00' }],
+        requestedTotal: '0.00',
+        requestedLines: [],
+      });
+      expect(error.message).toContain(note.number);
+      expect(refund).not.toHaveBeenCalled();
+      expect(await state(caseId, orderId)).toEqual(afterFailure);
+    });
+  }
+
+  it('settles a first settlement without damages on a case with no note as before', async () => {
+    const { caseId, itemId, orderId } = await receivedCase();
+    const res = await settle(caseId, itemId, 100);
+    expect(res.statusCode, res.body).toBe(200);
+    const settled = await state(caseId, orderId);
+    expect(settled.statusCode).toBe('resolved');
+    expect(settled.refunds).toEqual(['100.00']);
+    expect(settled.debitNote).toEqual({ outcome: null, id: null });
+    expect(settled.notes).toEqual([]);
   });
 });

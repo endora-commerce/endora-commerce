@@ -60,7 +60,7 @@ function harness(over: { rc?: Record<string, unknown>; available?: boolean; lock
         return out.result;
       }),
     },
-    debitNote: { validateForReturn: vi.fn(), issueForReturn: vi.fn(async () => NOTE) },
+    debitNote: { validateForReturn: vi.fn(), validateNoNoteForReturn: vi.fn(), issueForReturn: vi.fn(async () => NOTE) },
     available: vi.fn(() => over.available ?? true),
     resolveTimeZone: vi.fn(async () => 'Europe/Warsaw'),
   };

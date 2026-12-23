@@ -298,6 +298,56 @@ describe('DebitNoteService (#2787, PR 3)', () => {
     }
   });
 
+  // Review of #2932 — a settlement withholding no damages asks whether the
+  // case has a note: one issued by an earlier attempt refuses it.
+  describe('a settlement withholding no damages (#2903)', () => {
+    it('answers nothing for a case with no note, reading nothing else', async () => {
+      let sellerReads = 0;
+      const { service, tables } = harness({
+        seller: async () => {
+          sellerReads += 1;
+          return SELLER;
+        },
+      });
+      await expect(service.validateNoNoteForReturn(CASE_ID)).resolves.toBeUndefined();
+      expect(sellerReads).toBe(0);
+      expect(tables.get(DebitNote)).toHaveLength(0);
+    });
+
+    it('refuses a case whose note is issued with DEBIT_NOTE_AMOUNT_CHANGED, asking for 0.00 on no line', async () => {
+      const { service, tables, next } = harness();
+      const first = await service.issueForReturn(input());
+      const error = await service.validateNoNoteForReturn(CASE_ID).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(HttpError);
+      expect(error).toMatchObject({
+        statusCode: 422,
+        code: 'DEBIT_NOTE_AMOUNT_CHANGED',
+        details: {
+          returnCaseId: CASE_ID,
+          debitNoteId: first.id,
+          number: 'NK 1/DEFAULT/2026',
+          currency: 'PLN',
+          total: '22.50',
+          // No input names the products: each line by the text the note states.
+          lineAmounts: 'Damages (Scratched housing), return RMA-7: Bolt: 20.00 PLN; Damages (Dented), return RMA-7: Washer: 2.50 PLN',
+          lines: [
+            { orderItemId: input().lines[0]!.orderItemId, amount: '20.00' },
+            { orderItemId: input().lines[1]!.orderItemId, amount: '2.50' },
+          ],
+          requestedTotal: '0.00',
+          requestedLines: [],
+        },
+      });
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(tables.get(DebitNote)).toHaveLength(1);
+    });
+
+    it('leaves a first issue with no line refused as DEBIT_NOTE_EMPTY', async () => {
+      const { service } = harness();
+      await expect(service.validateForReturn(input({ lines: [] }))).rejects.toMatchObject({ code: 'DEBIT_NOTE_EMPTY' });
+    });
+  });
+
   it('records `debit_note.issued` with the number and ids only, and emits no event', async () => {
     const { service, recorded } = harness();
     await service.issueForReturn(input());

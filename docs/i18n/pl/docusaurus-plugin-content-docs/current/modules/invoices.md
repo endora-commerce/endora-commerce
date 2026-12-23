@@ -161,7 +161,10 @@ VAT nie wskazuje żadnej z nich. Podaje, że została rozliczona potrąceniem ze
   rozliczeniem, jak i przy wystawieniu, i nic nie jest wystawiane. Komunikat podaje numer, sumę i
   kwotę każdej pozycji wystawionej noty; `details` zawierają je jako `debitNoteId`, `number`,
   `currency`, `total`, `lines` i `lineAmounts`, obok `requestedTotal` i `requestedLines`. Wystawiona
-  nota nigdy się nie zmienia.
+  nota nigdy się nie zmienia. Rozliczenie, które nie zatrzymuje odszkodowania, pyta zamiast tego
+  `validateNoNoteForReturn`: sprawa bez noty nie dostaje żadnej odpowiedzi, a sprawa z wystawioną
+  notą jest odrzucana z tym samym kodem, `requestedTotal` `0.00` i bez `requestedLines`. Pierwsza
+  nota bez pozycji nadal daje `DEBIT_NOTE_EMPTY`.
 - **Odczyt.** **Faktury → Noty księgowe** wyświetla noty od najnowszych, ze sprawą, zamówieniem i
   kwotą, i pobiera PDF każdej z nich; paleta poleceń otwiera tę listę (*Noty księgowe*). Posiadacz
   `invoices:read` widzi noty zamówień w swoim zasięgu, tak jak faktury. Sprawa zwrotu wskazuje swoją

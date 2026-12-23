@@ -765,10 +765,14 @@ What the screen and the API ask for:
   until its last step, so if that step fails the case stays *received* and can
   be settled again. A note the failed attempt issued stays issued. Settled again
   with the same damages on each line, the case takes that note. With other
-  damages the settlement is refused with `422 DEBIT_NOTE_AMOUNT_CHANGED` before
-  anything is issued or refunded, and the case page says which amounts the
-  issued note has: its number, its total and the amount on each line. Settle
-  with those amounts (issue #2903).
+  damages, or with no damages at all (every line refunded in full, or the
+  amount withheld as a fee), the settlement is refused with
+  `422 DEBIT_NOTE_AMOUNT_CHANGED` before anything is issued or refunded, and
+  the case page says which amounts the issued note has: its number, its total
+  and the amount on each line. Settle with those amounts (issue #2903). While
+  `invoices` is off nothing can be asked: a settlement with damages records the
+  note as *Not issued* as above, and one without damages settles as it always
+  did, even if an earlier attempt issued a note.
 - **Issuing it later.** On a case whose note failed or waited for `invoices`,
   an operator with `returns:write` chooses *Issue debit note* on the case page
   (`POST /api/v1/admin/returns/:id/debit-note`). It answers the note's id and

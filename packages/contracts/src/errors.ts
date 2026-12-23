@@ -580,7 +580,8 @@ export const ERROR_CODES = {
   DEBIT_NOTE_EMPTY: 'DEBIT_NOTE_EMPTY',
   /**
    * 422 — issue #2903: a debit note is already issued for the return case with
-   * other amounts than asked for now, so nothing is issued. `details` name the
+   * other amounts than asked for now — or a settlement of the case withholds
+   * no damages at all (`requestedTotal` `0.00`) — so nothing is issued. `details` name the
    * issued note (`debitNoteId`, `number`, `currency`, `total`, `lines`, and
    * `lineAmounts` for the sentence) beside what was asked (`requestedTotal`,
    * `requestedLines`), with `returnCaseId`.

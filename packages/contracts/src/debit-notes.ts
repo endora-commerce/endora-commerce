@@ -77,6 +77,16 @@ export interface DebitNotePort {
    */
   validateForReturn(input: DebitNoteInput): Promise<void>;
   /**
+   * Issue #2903 — refuse, writing nothing, a settlement of a return case that
+   * withholds no damages while a note is already issued for the case: one
+   * issued by an earlier attempt whose commit failed. The refusal is
+   * `DEBIT_NOTE_AMOUNT_CHANGED`, with `requestedTotal` `0.00` and no
+   * `requestedLines`. A case with no note answers nothing. A settlement that
+   * withholds damages asks {@link validateForReturn} instead, which keeps
+   * refusing a first note with no line as `DEBIT_NOTE_EMPTY`.
+   */
+  validateNoNoteForReturn(returnCaseId: string): Promise<void>;
+  /**
    * Issue the case's note, or answer the one already issued for it when its
    * amounts are the input's; other amounts are refused as
    * {@link validateForReturn} refuses them.
