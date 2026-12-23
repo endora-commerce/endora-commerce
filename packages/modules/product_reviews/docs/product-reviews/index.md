@@ -7,7 +7,8 @@ description: Ratings and texts signed-in customers write about products — how 
 
 The **Product reviews** module (`product_reviews`) is where ratings and texts customers write about
 products live. A review belongs to a product, never to one of its variants, and carries the sales
-channel and the language it was written in.
+channel and the language it was written in. Reviews of a previous shop can be brought in from a file: see
+[Importing and exporting reviews](./import.md).
 
 :::note
 
@@ -292,6 +293,7 @@ notification off for the whole platform.
 | --- | --- |
 | View product reviews (`product_reviews:read`) | Opening the **Reviews** and **Reported reviews** screens and the **Reviews** tabs, and reading reviews, their reports and the summaries through the admin API |
 | Moderate product reviews (`product_reviews:moderate`) | Everything above, and approving, rejecting, answering, redacting, dismissing reports and deleting, on those screens or through the API. It includes *View product reviews*. Without it the screens show the reviews and offer no action |
+| Import product reviews (`product_reviews:import`) | Importing reviews from a file, and everything *View product reviews* allows. An administrator limited to chosen organizations cannot import |
 
 An administrator limited to chosen organizations sees and moderates only the reviews written by
 customers of those organizations. A review of a product the administrator may not see is not shown to

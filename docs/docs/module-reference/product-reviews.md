@@ -46,6 +46,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `product_reviews:import` | Import product reviews | `product_reviews:read` |
 | `product_reviews:moderate` | Moderate product reviews | `product_reviews:read` |
 | `product_reviews:read` | View product reviews | — |
 

@@ -168,27 +168,28 @@ is unchanged — its outcome already reaches subscribers as `payments`' own even
  * Container name: `productReviewImportPort`. Owner: `product_reviews`.
  *
  * A capability port (module-composition item 2a.9): the bulk import and export of reviews for the
- * import/export centre. Each `importBatch` that writes runs exactly one `product_review.import`
- * Command (counts-only audit), with the ambient actor; no permission is checked here — the caller
- * (the centre's route) is the gate. Called after the caller's own commit.
+ * import/export centre. Each `importBatch` that writes runs one `product_review.import`
+ * Command per 500 rows (counts-only audit), with the ambient actor; no permission is checked here — the caller
+ * (the centre's route) is the gate. An organisation-scoped administrator is refused `403`.
+ * Called after the caller's own commit.
  *
  * Owner off: the port is registered with `providePort`, so resolving it throws `ModuleDisabledError`
  * (503 `MODULE_DISABLED`); `import_export` asks presence first and does not offer the entity.
  */
 export interface ProductReviewImportPort {
-  importBatch(rows: readonly ProductReviewImportRow[], options: { dryRun: boolean }): Promise<ProductReviewImportReport>;
+  importBatch(rows: readonly ProductReviewImportRow[], options: { dryRun: boolean; language: TranslationLanguage }): Promise<ProductReviewImportReport>;
   exportRows(): AsyncIterable<ProductReviewImportRow>;
 }
 
-export interface ProductReviewImportRow {
-  sku: string; rating: string; title: string; body: string; authorName: string; createdAt: string;
-  language: string; channel: string; status: string; verifiedAtSource: string; source: string;
-  externalId: string; reply: string; replyAt: string;
-}
+/** The file's cells under the names of its columns, `PRODUCT_REVIEW_CSV_COLUMNS`. */
+export type ProductReviewImportRow = Readonly<Record<ProductReviewCsvColumn, string>>;
 
-/** `BulkImportReport` (packages/contracts/src/import-export.ts) plus the skipped duplicates. */
-export interface ProductReviewImportReport extends BulkImportReport {
+/** Not a `BulkImportReport`: there one error means nothing was applied, here the other rows are. */
+export interface ProductReviewImportReport {
+  imported: number;
   skippedDuplicates: number;
+  /** `index` is 0-based; the centre turns it into the file's row number. */
+  errors: { index: number; code: ProductReviewImportRefusal; reason: string }[];
 }
 ```
 
