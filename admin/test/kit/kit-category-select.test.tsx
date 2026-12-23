@@ -165,6 +165,32 @@ describe('CategorySelect', () => {
     expect(listbox.textContent).not.toContain('Create a category first.');
   });
 
+  it('forwards the invalid state, the description and the required state to its combobox (spec 218 T038 B1)', async () => {
+    // Inside a `FormField` the picker is the control its error describes: without these, a
+    // missing category was neither announced as invalid nor reached by focus-on-error.
+    getSpy.mockResolvedValue({ data: [] });
+    renderSelect(
+      <>
+        <p id="category-error">Choose a category.</p>
+        <CategorySelect value={null} onChange={vi.fn()} invalid ariaDescribedBy="category-error" ariaRequired />
+      </>,
+    );
+
+    const input = screen.getByRole('combobox', { name: 'Select category' });
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('category-error');
+    expect(input.getAttribute('aria-required')).toBe('true');
+  });
+
+  it('marks nothing when the caller does not say the field is invalid', async () => {
+    getSpy.mockResolvedValue({ data: [] });
+    renderSelect(<CategorySelect value={null} onChange={vi.fn()} />);
+
+    const input = screen.getByRole('combobox', { name: 'Select category' });
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+    expect(input.hasAttribute('aria-describedby')).toBe(false);
+  });
+
   it('speaks Polish to a Polish admin', async () => {
     getSpy.mockResolvedValue({ data: [] });
     renderSelect(<CategorySelect value={null} onChange={vi.fn()} />, 'pl');
