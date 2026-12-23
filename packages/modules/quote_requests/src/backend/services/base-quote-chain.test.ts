@@ -131,6 +131,9 @@ const asCustomer = (accountId: string, organizationId: string, rollup = true): Q
 function adminReader(reach: readonly string[]): QuoteReader {
   const service = new RfqAdminService({
     salesRepAssignment: { canSeeOrganization: async (_admin: string, organizationId: string) => reach.includes(organizationId) },
+    // `quote_requests.visibility` narrows nothing here: the subject is the reach (the setting's own
+    // case is the integration test base-quote-admin-visibility).
+    quoteVisibility: { current: async () => null, sees: async () => true },
   } as never);
   return service.adminReader({ adminUserId: ADMIN } as never);
 }
