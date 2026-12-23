@@ -68,7 +68,6 @@ const NOT_A_LIST: Record<string, string> = {
   'packages/modules/cms/src/admin/pages/HooksPage.tsx':
     "a master-detail screen: the hook list beside the selected hook's attached blocks, already on the kit states",
   'packages/modules/comparisons/src/admin/pages/ComparisonDetailPage.tsx': "one comparison's detail; the table is its products",
-  'packages/modules/import_export/src/admin/pages/ImportExportPage.tsx': 'the import/export centre: forms beside a job history',
   'packages/modules/inventory/src/admin/pages/StockImportWizard.tsx': 'a stock-import wizard; the table previews the file',
   'packages/modules/invoices/src/admin/pages/InvoiceDetail.tsx': "one invoice's detail; the table is its lines",
   'packages/modules/newsletter/src/admin/pages/CampaignStats.tsx': "one campaign's statistics",

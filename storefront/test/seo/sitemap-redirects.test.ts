@@ -89,9 +89,10 @@ vi.mock('../../lib/api/catalog', () => ({
     data: [{ slug: ctx.locale === 'en-US' ? 'drill' : 'wiertarka' }],
     pagination: { cursor: null, hasMore: false, limit: 100 },
   }),
+  // Feature 214 — the sitemap lists a category at its effective key here, `urlKey`.
   getCategoryTree: async () => [
-    { slug: 'narzedzia', children: [] },
-    { slug: 'ogrod', children: [] },
+    { slug: 'narzedzia', urlKey: 'narzedzia', children: [] },
+    { slug: 'ogrod', urlKey: 'ogrod', children: [] },
   ],
 }));
 vi.mock('../../lib/api/blog', () => ({

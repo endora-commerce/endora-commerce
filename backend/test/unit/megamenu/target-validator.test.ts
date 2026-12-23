@@ -31,7 +31,7 @@ const present = <T>(): T => ({}) as T;
 const noUrls = async () => new Map<string, string>();
 
 const stubPorts = (overrides: Partial<MegamenuCrossModulePorts> = {}): MegamenuCrossModulePorts => ({
-  categories: { findById: async () => present<CatalogCategoryRecord>(), listAll: async () => [] },
+  categories: { findById: async () => present<CatalogCategoryRecord>(), listAll: async () => [], effectiveUrlKeys: async () => new Map() },
   pages: { findById: async () => present<CmsPageRecord>(), findStorefrontLinks: async () => [] },
   blocks: {
     findById: async () => ({ id: 'b', code: 'hero', active: true }),
@@ -71,7 +71,7 @@ describe('target-validator (T011)', () => {
       target: { categoryId: '11111111-1111-1111-1111-111111111111' },
     } as MegamenuItem;
     await expect(
-      validateTarget(item, ['ch-1'], stubPorts({ categories: { findById: async () => null, listAll: async () => [] } })),
+      validateTarget(item, ['ch-1'], stubPorts({ categories: { findById: async () => null, listAll: async () => [], effectiveUrlKeys: async () => new Map() } })),
     ).rejects.toMatchObject({ code: ERROR_CODES.MEGAMENU_TARGET_OUT_OF_SCOPE });
   });
 
@@ -188,7 +188,7 @@ describe('target-validator (T011)', () => {
       target: { categoryId: '11111111-1111-1111-1111-111111111111' },
     } as MegamenuItem;
     await expect(
-      validateTarget(item, ['ch-1'], stubPorts({ categories: { findById: async () => null, listAll: async () => [] } })),
+      validateTarget(item, ['ch-1'], stubPorts({ categories: { findById: async () => null, listAll: async () => [], effectiveUrlKeys: async () => new Map() } })),
     ).rejects.toBeInstanceOf(HttpError);
   });
 
@@ -271,6 +271,7 @@ describe('validateTarget — category-tree (feature 168)', () => {
           return null;
         },
         listAll: async () => [],
+        effectiveUrlKeys: async () => new Map(),
       },
     });
     await validateTarget(tree(null), ['ch-1'], ports);
@@ -282,7 +283,7 @@ describe('validateTarget — category-tree (feature 168)', () => {
       validateTarget(
         tree('11111111-1111-1111-1111-111111111111'),
         ['ch-1'],
-        stubPorts({ categories: { findById: async () => null, listAll: async () => [] } }),
+        stubPorts({ categories: { findById: async () => null, listAll: async () => [], effectiveUrlKeys: async () => new Map() } }),
       ),
     ).rejects.toMatchObject({ code: ERROR_CODES.MEGAMENU_TARGET_OUT_OF_SCOPE });
   });

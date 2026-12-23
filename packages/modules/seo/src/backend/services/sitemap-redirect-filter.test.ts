@@ -315,9 +315,13 @@ function generator(filter?: SitemapRedirectFilter, created: Array<Record<string,
   const products = {
     findByIds: async (ids: readonly string[]) => ids.map((id) => productRecord(id, id === 'p-drill' ? 'drill' : 'saw')),
   } as unknown as CatalogProductReadPort;
+  const categorySlugs: Record<string, string> = { 'c-tools': 'narzedzia', 'c-garden': 'ogrod', 'c-old': 'tools-old' };
+  // Feature 214 — the generator reads the live tree for reachability and each category's
+  // effective key; with no channel or language key a category is listed at its Global key.
   const categories = {
-    findByIds: async (ids: readonly string[]) =>
-      ids.map((id) => categoryRecord(id, { 'c-tools': 'narzedzia', 'c-garden': 'ogrod', 'c-old': 'tools-old' }[id] ?? id)),
+    findByIds: async (ids: readonly string[]) => ids.map((id) => categoryRecord(id, categorySlugs[id] ?? id)),
+    listAll: async () => Object.entries(categorySlugs).map(([id, slug]) => categoryRecord(id, slug)),
+    effectiveUrlKeys: async () => new Map(),
   } as unknown as CatalogCategoryReadPort;
   const pages = {
     findByIds: async (ids: readonly string[]) =>

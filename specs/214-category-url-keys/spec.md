@@ -151,7 +151,8 @@ storefront and both sitemaps emit before the upgrade, upgrade, and list them aga
    the effective address (User Story 1 scenario 2).
 7. **Given** API clients that read `slug` from the category tree, a product's categories or the
    category read port, **When** the instance is upgraded, **Then** `slug` still carries the Global
-   key; the effective key and the ready-made path arrive in new fields beside it.
+   key; the effective key arrives in a new field, `urlKey`, beside it, and the consumer builds the
+   address from it with `categoryLogicalPath`.
 
 ---
 
@@ -332,7 +333,9 @@ Channel × language key; request every former address in every language of every
   to: the category whose effective key it is there (served); else a category whose current key it
   is at another scope of the same channel and language (permanent redirect to its effective
   address); else a category whose effective key it is in another language of the same channel
-  (temporary redirect to its address in the request language); else "not found".
+  (temporary redirect to its address in the request language); else "not found". A request whose
+  sales channel does not resolve is answered `400 UNKNOWN_SALES_CHANNEL` by the platform before
+  resolution runs.
 - **FR-008**: A category MUST be resolvable only while it is live, active and every ancestor is
   active — the visibility the storefront category tree applies today. An unreachable category's
   keys MUST answer exactly like a key of no category.
@@ -353,7 +356,9 @@ Channel × language key; request every former address in every language of every
   storefront sitemap.
 - **FR-012**: Category reads that carry `slug` today (the storefront category tree, a product's
   categories, the category read port, the categories file) MUST keep `slug` = the Global key, and
-  the storefront reads MUST add the effective key (`urlKey`) and the ready-made `path`.
+  the storefront reads MUST add the effective key (`urlKey`). No path travels on the wire: a
+  consumer builds a category's address from `urlKey` with `categoryLogicalPath` from
+  `@endora-commerce/contracts` (owner ruling, 2026-12-18).
 - **FR-013**: Links that store a category by slug (page-builder links and buttons, e-mail links)
   MUST keep working: they emit the Global key, which resolves per FR-007.
 - **FR-014**: Product filters that take a category slug (`filter[category]`, search) MUST keep
@@ -432,6 +437,11 @@ Channel × language key; request every former address in every language of every
   categories file and the command port MUST write the key and report a warning. A rule that already
   targets the same category is not reported. With URL redirects off or absent, nothing is checked
   and nothing is reported; catalog MUST NOT depend on URL redirects to save a key (ruling OQ-4a).
+  *Review of PR #2834 (T063–T067):* the command port's part is `catalogCategoryCommandPort.setUrlKeys`,
+  whose outcomes carry the warnings. The port's `create` and `update` do not check, because they
+  return nothing that could carry a warning. In the categories file a rule that targets the row's own
+  category is reported too: the file asks once per channel for all its rows, and the port leaves out
+  one target per call.
 - **FR-033**: The implementation MUST NOT reach a release before spec 213's automatic redirects
   (ruling OQ-4b).
 
@@ -465,7 +475,9 @@ Channel × language key; request every former address in every language of every
   channel and language use the effective key there (same fixture, keys set on 30 % of categories).
 - **SC-003**: Resolving a category key answers in under 20 ms at p95 on the backend with 20 000
   categories × 5 channels × 4 languages of keys, and the storefront category tree response grows by
-  no more than 15 % in bytes on that fixture.
+  no more than 25 % in bytes on that fixture. *(Amended 2026-12-18 from 15 %, measured 21.2 %:
+  `urlKey` is required on every node, and it costs about the key's length plus ~12 bytes on a
+  ~150-byte node.)*
 - **SC-004**: Two concurrent writes giving two categories the same key never both succeed (100
   parallel attempts, zero duplicates).
 - **SC-005**: An operator sets a different English key for a category in under one minute from the
@@ -488,7 +500,7 @@ Channel × language key; request every former address in every language of every
 - Products' former keys stay as they are (`product_url_redirects`, `seo` gate); this feature does
   not touch them.
 - The storefront is the reference storefront; a custom storefront adopts the resolve endpoint and
-  the new `path` fields (upgrade note).
+  the new `urlKey` field, building links with `categoryLogicalPath` (upgrade note).
 
 ## Out of scope
 

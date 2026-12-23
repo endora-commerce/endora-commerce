@@ -21,6 +21,15 @@ import type { CategoryTreePickerCategory, ChannelLanguagesState } from '@endora-
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
 import type { EditorSaveSessionHandle } from '@endora-commerce/contracts';
+import { CategoryUrlKeysSection } from '../components/CategoryUrlKeysSection.js';
+import {
+  GLOBAL_URL_KEY_SCOPE,
+  categoryWriteBody,
+  redirectShadowsOf,
+  urlKeyFieldErrors,
+  type RedirectShadow,
+  type StagedUrlKeys,
+} from '../lib/category-url-keys.js';
 import { contentLanguageFallback } from '../components/ContentLanguageNotes.js';
 
 interface AdminCategory {
@@ -61,17 +70,25 @@ interface EditDraft {
   names: Record<string, string>;
   parentId: string;
   customFieldValues?: Record<string, unknown>;
+  /**
+   * Feature 214 — the staged Channel and Channel × language key edits of the URL-key section, by
+   * scope id; sent as `channelUrlKeys` with the same `PATCH`.
+   */
+  urlKeys: StagedUrlKeys;
 }
+
+const NO_STAGED_KEYS: StagedUrlKeys = {};
 
 function draftOf(category: AdminCategory): EditDraft {
   return {
     slug: category.slug,
     names: { ...category.name },
     parentId: category.parentCategoryId ?? '',
+    urlKeys: NO_STAGED_KEYS,
   };
 }
 
-/** The host part's unsaved changes: one per changed field, one per changed custom field. */
+/** The host part's unsaved changes: one per changed field, custom field and staged URL key. */
 function hostChangeCount(draft: EditDraft, category: AdminCategory): number {
   const stored = draftOf(category);
   let count = 0;
@@ -80,6 +97,7 @@ function hostChangeCount(draft: EditDraft, category: AdminCategory): number {
     if ((draft.names[language] ?? '') !== (stored.names[language] ?? '')) count += 1;
   }
   if (draft.parentId !== stored.parentId) count += 1;
+  count += Object.keys(draft.urlKeys).length;
   if (draft.customFieldValues !== undefined) {
     const before = category.customFieldValues ?? {};
     for (const [key, value] of Object.entries(draft.customFieldValues)) {
@@ -191,6 +209,12 @@ function CategoriesTreeScreen({
   const [createDirty, setCreateDirty] = useState(false);
   const { hasPermission } = useAuth();
   const canSeeCustomFields = hasPermission('custom_fields:read');
+  // Feature 214 (FR-022) — the URL key and its section are read-only without `catalog:write`.
+  const canWrite = hasPermission('catalog:write');
+  // Feature 214 (FR-021) — the last write's refused keys, by scope id (`urlKeyFieldErrors`).
+  const [urlKeyErrors, setUrlKeyErrors] = useState<Record<string, string>>({});
+  // Feature 214 — bumped after each category write, so the URL-key section reads its keys again.
+  const [urlKeysRevision, setUrlKeysRevision] = useState(0);
   // Feature 175 — the refusals of the last create / edit attempt, by field key.
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
   const panelId = useId();
@@ -242,6 +266,38 @@ function CategoriesTreeScreen({
     [categories],
   );
 
+  /**
+   * Ruling OQ-4a (`contracts/admin-api.md` §3) — sends a category write; a `409
+   * CATEGORY_URL_KEY_SHADOWS_REDIRECT` asks the operator first, in the kit's confirmation, naming
+   * each address and whether its URL redirects rule applies always or only when no page is found.
+   * Confirmed, the same request goes again with those keys in `confirmRedirectShadows`; cancelled,
+   * nothing is written and this answers `false`. Any other refusal is thrown as it came.
+   */
+  const sendConfirmingShadows = useCallback(
+    async (send: (confirmed: readonly string[]) => Promise<unknown>): Promise<boolean> => {
+      let confirmed: string[] = [];
+      for (;;) {
+        try {
+          await send(confirmed);
+          return true;
+        } catch (err) {
+          const shadows = redirectShadowsOf(err);
+          // A refusal naming only keys already confirmed is not asked twice.
+          if (shadows === null || shadows.every((shadow) => confirmed.includes(shadow.key))) throw err;
+          const yes = await confirm({
+            title: t('categories.urlKeys.shadows.title'),
+            message: <RedirectShadowList shadows={shadows} />,
+            confirmLabel: t('categories.urlKeys.shadows.confirm'),
+            cancelLabel: t('categories.urlKeys.shadows.cancel'),
+          });
+          if (!yes) return false;
+          confirmed = [...new Set([...confirmed, ...shadows.map((shadow) => shadow.key)])];
+        }
+      }
+    },
+    [confirm, t],
+  );
+
   const handleCreate = useCallback(
     async (input: {
       parentCategoryId: string | null;
@@ -250,38 +306,58 @@ function CategoriesTreeScreen({
       customFieldValues?: Record<string, unknown>;
     }): Promise<void> => {
       setCustomFieldErrors({});
+      setUrlKeyErrors({});
       clearStatus();
       setError(null);
       try {
         const name = Object.fromEntries(Object.entries(input.names).filter(([, value]) => value !== ''));
-        await apiClient.post<{ data: AdminCategory }>('/api/v1/admin/catalog/categories', {
-          parentCategoryId: input.parentCategoryId,
-          slug: input.slug,
-          name,
-          ...(input.customFieldValues && Object.keys(input.customFieldValues).length > 0
-            ? { customFieldValues: input.customFieldValues }
-            : {}),
-        });
+        // Feature 214 — the create form keeps the Global key only (architect ruling, 2026-12-20):
+        // per-channel keys are edited once the category exists, so no `channelUrlKeys` here.
+        const created = await sendConfirmingShadows((confirmRedirectShadows) =>
+          apiClient.post<{ data: AdminCategory }>(
+            '/api/v1/admin/catalog/categories',
+            categoryWriteBody(
+              {
+                parentCategoryId: input.parentCategoryId,
+                slug: input.slug,
+                name,
+                ...(input.customFieldValues && Object.keys(input.customFieldValues).length > 0
+                  ? { customFieldValues: input.customFieldValues }
+                  : {}),
+              },
+              { confirmRedirectShadows },
+            ),
+          ),
+        );
+        // Cancelled at the redirect question: nothing was created, and the form stays as it is.
+        if (!created) return;
         showStatus(t('categories.success.create'));
         setCreateUnderId(null);
         setCreateDirty(false);
         await refresh();
       } catch (err) {
         setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
+        setUrlKeyErrors(urlKeyFieldErrors(err, t) ?? {});
         setError(err instanceof ApiError ? err.envelope.error.message : t('categories.error.create'));
       }
     },
-    [refresh, t, showStatus, clearStatus],
+    [refresh, t, showStatus, clearStatus, sendConfirmingShadows],
   );
 
   /**
    * The category write — the host part of the editor's one Save. The payload is the one this
-   * form has always sent; a refusal is said where it was said before (the field it names, the
-   * screen's error) and rethrown, so the session writes no panel after it (FR-015).
+   * form has always sent, plus the staged URL keys (feature 214); a refusal is said where it was
+   * said before (the field it names, the screen's error) and rethrown, so the session writes no
+   * panel after it (FR-015). A taken key is also said under its cell (FR-021).
+   *
+   * The body goes through `categoryWriteBody`. A key at a URL redirects rule's source is asked
+   * about first (ruling OQ-4a, {@link sendConfirmingShadows}); cancelled, nothing is written and the
+   * part fails with that said, so the edits stay staged and no panel after it is written.
    */
   const writeCategory = useCallback(
     async (id: string, draft: EditDraft): Promise<void> => {
       setCustomFieldErrors({});
+      setUrlKeyErrors({});
       const payload: Record<string, unknown> = {};
       if (draft.customFieldValues !== undefined && Object.keys(draft.customFieldValues).length > 0) {
         payload['customFieldValues'] = draft.customFieldValues;
@@ -290,16 +366,30 @@ function CategoriesTreeScreen({
       payload['parentCategoryId'] = draft.parentId === '' ? null : draft.parentId;
       const existing = categories.find((c) => c.id === id);
       payload['name'] = namePayload(existing?.name ?? {}, draft.names);
+      let saved: boolean;
       try {
-        await apiClient.patch<{ data: AdminCategory }>(`/api/v1/admin/catalog/categories/${id}`, payload);
+        saved = await sendConfirmingShadows((confirmRedirectShadows) =>
+          apiClient.patch<{ data: AdminCategory }>(
+            `/api/v1/admin/catalog/categories/${id}`,
+            categoryWriteBody(payload, { staged: draft.urlKeys, confirmRedirectShadows }),
+          ),
+        );
       } catch (err) {
         setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
+        setUrlKeyErrors(urlKeyFieldErrors(err, t) ?? {});
         setError(err instanceof ApiError ? err.envelope.error.message : t('categories.error.update'));
         throw err;
       }
+      if (!saved) throw new Error(t('categories.urlKeys.shadows.cancelled'));
+      // The keys are written: they are no longer staged, and the section shows what is stored now
+      // (a partial save keeps the panel open).
+      setDraftState((previous) =>
+        previous !== null && previous.id === id ? { id, draft: { ...previous.draft, urlKeys: NO_STAGED_KEYS } } : previous,
+      );
+      setUrlKeysRevision((revision) => revision + 1);
       await refresh();
     },
-    [refresh, categories, t],
+    [refresh, categories, t, sendConfirmingShadows],
   );
 
   // --- The one Save (feature 180, WP-6) ---------------------------------------------------
@@ -335,6 +425,7 @@ function CategoriesTreeScreen({
     (id: string | null): void => {
       setDraftState(null);
       setCustomFieldErrors({});
+      setUrlKeyErrors({});
       setEditing(id);
     },
     [setEditing],
@@ -742,6 +833,13 @@ function CategoriesTreeScreen({
                     channelLanguages={channelLanguages}
                     values={editingRecord.customFieldValues ?? EMPTY_VALUES}
                     customFields={canSeeCustomFields ? { errors: customFieldErrors } : null}
+                    canWrite={canWrite}
+                    urlKeyErrors={urlKeyErrors}
+                    urlKeysRevision={urlKeysRevision}
+                    onOpenCategory={(id): void => {
+                      // Ruling Q1 — the tie warning's link; through the unsaved-changes guard, as a row's name.
+                      if (categoryById.has(id)) requestEdit(id);
+                    }}
                     saveSession={session.handle}
                     changeCount={totalUnsaved}
                     saving={saving || session.saving}
@@ -769,6 +867,7 @@ function CategoriesTreeScreen({
                 <CreateForm
                   key={createUnderId}
                   channelLanguages={channelLanguages}
+                  slugError={urlKeyErrors[GLOBAL_URL_KEY_SCOPE]}
                   customFields={canSeeCustomFields ? { errors: customFieldErrors } : null}
                   onDirtyChange={setCreateDirty}
                   onCancel={closePanel}
@@ -792,12 +891,15 @@ function CategoriesTreeScreen({
 
 function CreateForm({
   channelLanguages,
+  slugError,
   customFields,
   onDirtyChange,
   onSubmit,
   onCancel,
 }: {
   channelLanguages: ChannelLanguagesState;
+  /** Feature 214 — the Global key's refusal (a taken key), naming the holder. */
+  slugError: string | undefined;
   customFields: CustomFieldsSlot | null;
   /** Whether the form holds anything a switch of the panel would lose. */
   onDirtyChange: (dirty: boolean) => void;
@@ -850,6 +952,7 @@ function CreateForm({
         onChange={slugField.onChange}
         onBlur={slugField.onBlur}
         hint={t('categories.field.slugHint')}
+        error={slugError}
       />
       {customFields ? (
         <CustomFieldValuesPanel
@@ -870,19 +973,27 @@ function CreateForm({
   );
 }
 
-/** The slug input both forms share: lower-case kebab-case, required, its rule said in a hint. */
+/**
+ * The slug input both forms share — labelled "URL key" since feature 214, being the category's
+ * Global URL key: lower-case kebab-case, required, its rule said in a hint. Read-only without
+ * `catalog:write`; a taken key is said below it, naming the holder (FR-021).
+ */
 function SlugField({
   id,
   value,
   onChange,
   onBlur,
   hint,
+  readOnly = false,
+  error,
 }: {
   id: string;
   value: string;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onBlur?: () => void;
   hint: string;
+  readOnly?: boolean;
+  error?: string | undefined;
 }): ReactNode {
   const t = useTranslation('catalog');
   return (
@@ -891,17 +1002,25 @@ function SlugField({
       <Input
         id={id}
         name="slug"
-        className="font-mono"
+        className="font-mono read-only:border-dashed read-only:bg-secondary read-only:text-muted-foreground"
         value={value}
         onChange={onChange}
         {...(onBlur ? { onBlur } : {})}
+        readOnly={readOnly}
         required
+        maxLength={160}
         pattern="[a-z0-9]+(-[a-z0-9]+)*"
-        aria-describedby={`${id}-hint`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
       />
       <p id={`${id}-hint`} className="text-xs text-muted-foreground">
         {hint}
       </p>
+      {error ? (
+        <p id={`${id}-error`} className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -914,6 +1033,10 @@ function EditForm({
   channelLanguages,
   values,
   customFields,
+  canWrite,
+  urlKeyErrors,
+  urlKeysRevision,
+  onOpenCategory,
   saveSession,
   changeCount,
   saving,
@@ -931,6 +1054,14 @@ function EditForm({
   /** The category's stored custom-field bag, the embedded panel's start. */
   values: Record<string, unknown>;
   customFields: CustomFieldsSlot | null;
+  /** Feature 214 (FR-022) — without `catalog:write` the URL key and its section are read-only. */
+  canWrite: boolean;
+  /** Feature 214 (FR-021) — the last Save's refused keys, by scope id. */
+  urlKeyErrors: Readonly<Record<string, string>>;
+  /** Feature 214 — changes after each category write: the URL-key section reads again. */
+  urlKeysRevision: number;
+  /** Feature 214 (ruling Q1) — opens another category in the panel: the URL-key tie warning's link. */
+  onOpenCategory: (categoryId: string) => void;
   /** The editor's save session, handed to `category.editor.after` (FR-050). */
   saveSession: EditorSaveSessionHandle;
   /** The form's own changes plus every participant's. */
@@ -978,6 +1109,25 @@ function EditForm({
         value={draft.slug}
         onChange={(e): void => onDraft({ slug: e.target.value.toLowerCase() })}
         hint={t('categories.field.slugEditHint')}
+        readOnly={!canWrite}
+        error={urlKeyErrors[GLOBAL_URL_KEY_SCOPE]}
+      />
+      {/* Feature 214 (US4) — the Channel and Channel × language keys, staged into this form's
+          draft and saved by its one Save. */}
+      <CategoryUrlKeysSection
+        categoryId={category.id}
+        globalKey={draft.slug}
+        canWrite={canWrite}
+        staged={draft.urlKeys}
+        onStage={(scopeId, op): void => {
+          const next = { ...draft.urlKeys };
+          if (op === undefined) delete next[scopeId];
+          else next[scopeId] = op;
+          onDraft({ urlKeys: next });
+        }}
+        errors={urlKeyErrors}
+        reloadKey={urlKeysRevision}
+        onOpenCategory={onOpenCategory}
       />
       <div className="space-y-2">
         <Label htmlFor={`${fieldId}-parent`}>{t('categories.field.parent')}</Label>
@@ -1141,3 +1291,35 @@ function CategoryMainImage({
  * own siblings and tests use.
  */
 export default CategoriesTree;
+
+/**
+ * Ruling OQ-4a — the addresses of a `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, one line each with
+ * its sales channel and what the category does to its URL redirects rule there. An address with two
+ * rules of the same effect on one channel (one per language and one for all) is listed once.
+ *
+ * `applies` is the rule's own value: an "always" rule gives way to the category on a closed channel
+ * or when its target is not public (spec 213's lazy tier), which the backend cannot see for the
+ * target, so that exception is stated once whenever an "always" line is listed (review of PR #2834).
+ */
+function RedirectShadowList({ shadows }: { shadows: readonly RedirectShadow[] }): ReactNode {
+  const t = useTranslation('catalog');
+  const lineKey = (shadow: RedirectShadow): string => `${shadow.channelId} ${shadow.applies} ${shadow.path}`;
+  const lines = [...new Map(shadows.map((shadow) => [lineKey(shadow), shadow])).values()];
+  return (
+    <div className="space-y-2">
+      <p>{t('categories.urlKeys.shadows.body')}</p>
+      <ul className="list-disc space-y-1 pl-5">
+        {lines.map((shadow) => (
+          <li key={lineKey(shadow)}>
+            {t(shadow.applies === 'always' ? 'categories.urlKeys.shadows.always' : 'categories.urlKeys.shadows.if_not_found', {
+              channel: shadow.channelCode,
+              path: shadow.path,
+            })}
+          </li>
+        ))}
+      </ul>
+      {lines.some((shadow) => shadow.applies === 'always') && <p>{t('categories.urlKeys.shadows.alwaysException')}</p>}
+      <p className="text-muted-foreground">{t('categories.urlKeys.shadows.hint')}</p>
+    </div>
+  );
+}

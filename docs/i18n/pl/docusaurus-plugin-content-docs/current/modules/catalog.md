@@ -334,7 +334,14 @@ także **tryb prezentacji ceny** kategorii, dostarczany przez ten moduł i pokaz
 Pod nimi jest **obraz główny**, który zmienia się od razu, poza przyciskiem Zapisz. W formularzu nowej kategorii slug
 powstaje z nazwy w trakcie jej wpisywania; wpisanie własnego to wyłącza.
 
-Zmiana sluga zapisanej kategorii zmienia jej adres w sklepie (`/c/…`). Stary adres odpowiada
+Pole slug nosi nazwę **Klucz URL**: to klucz globalny kategorii, ostatni segment jej adresu w sklepie `/c/<klucz>`,
+unikalny wśród wszystkich nieusuniętych kategorii. Pod nim sekcja **Inny adres dla kanału sprzedaży lub języka**
+nadaje kategorii własny klucz w kanale sprzedaży albo w jednym języku kanału; wszędzie indziej obowiązuje klucz
+powyżej. Te klucze zapisuje ten sam przycisk Zapisz. Jak klucze są rozpoznawane w sklepie, dawne zapisy zachowane
+przez aktualizację, kolumny pliku kategorii i port po stronie serwera opisuje strona [Klucze URL i
+przekierowania](./catalog/url-keys-and-redirects.md), w części *Kategorie*.
+
+Zmiana klucza URL zapisanej kategorii zmienia jej adres w sklepie (`/c/…`). Stary adres odpowiada
 wtedy „nie znaleziono”: nie zostaje z niego żadne przekierowanie. Aby nadal działał, dodaj w
 *Przekierowaniach URL* regułę ze starego adresu na kategorię.
 

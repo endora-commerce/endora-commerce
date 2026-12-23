@@ -37,9 +37,15 @@ export interface StockLevelChange {
   after: number;
 }
 
-/** The `inventory.adjusted.v1` payload for one change. */
-export function adjustedEvent(change: StockLevelChange): StockLevelChange & { eventId: string; occurredAt: string } {
-  return { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...change };
+/**
+ * The `inventory.adjusted.v1` payload for one change. `syncId` is present only on a change a stock
+ * synchronisation made: it names the run, which reports its low-stock products together.
+ */
+export function adjustedEvent(
+  change: StockLevelChange,
+  syncId?: string,
+): StockLevelChange & { eventId: string; occurredAt: string; syncId?: string } {
+  return { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...change, ...(syncId ? { syncId } : {}) };
 }
 
 /** Sets one level's on-hand on `em`, creating the row when there is none; answers the count it replaced. */

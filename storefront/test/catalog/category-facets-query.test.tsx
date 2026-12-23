@@ -7,6 +7,7 @@ import CategoryPage from '../../app/(catalog)/c/[slug]/page';
  * category listing three products, and ticking a filter changed no other
  * facet's count. It now asks with the listing's own narrowing — the category
  * and the selected filters — and does not wait for the category tree to ask.
+ * Feature 214: the category is named by its Global key, whatever key opened the page.
  */
 const CTX = { salesChannelCode: 'pl_retail', locale: 'en-US' };
 
@@ -36,7 +37,17 @@ vi.mock('../../lib/server-context', () => ({
     modules: { isPresent: () => true, presentIds: [], absentIds: [] },
   }),
 }));
+// Feature 214 — the page resolves the key it was opened by first; the counts narrow by the
+// category's Global key, whichever key opened the page.
+const resolveCategoryKey = vi.fn(async () => ({
+  kind: 'category',
+  categoryId: 'c1',
+  key: 'sruby',
+  globalKey: 'bolts',
+  paths: { canonical: '/c/sruby', alternates: [], xDefault: '/c/sruby' },
+}));
 vi.mock('../../lib/api/catalog', () => ({
+  resolveCategoryKey: () => resolveCategoryKey(),
   listProducts: async () => ({ data: [], pagination: { cursor: null, hasMore: false, limit: 24 } }),
   getFilters: (...args: unknown[]) => getFilters(...args),
   getCategoryTree: () => getCategoryTree(),
@@ -61,7 +72,7 @@ beforeEach(() => {
 describe('category page — filter counts follow the listing', () => {
   it('SF5 — asks the counts with the category and the selected filters', async () => {
     await CategoryPage({
-      params: Promise.resolve({ slug: 'bolts' }),
+      params: Promise.resolve({ slug: 'sruby' }),
       searchParams: Promise.resolve({ 'filter[attr.color]': ['red', 'blue'], sort: 'name' }),
     });
 
@@ -73,7 +84,7 @@ describe('category page — filter counts follow the listing', () => {
   });
 
   it('asks with the category alone when nothing is selected', async () => {
-    await CategoryPage({ params: Promise.resolve({ slug: 'bolts' }), searchParams: Promise.resolve({}) });
+    await CategoryPage({ params: Promise.resolve({ slug: 'sruby' }), searchParams: Promise.resolve({}) });
 
     expect(getFilters.mock.calls[0]?.[1]).toEqual({ categorySlug: 'bolts' });
   });

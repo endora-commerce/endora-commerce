@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 import { listProducts, getCategoryTree } from '../lib/api/catalog';
 import { getCmsPageBySlug } from '../lib/api/cms';
 import { getHomepageConfig } from '../lib/api/homepage';
@@ -140,12 +141,14 @@ export default async function HomePage({
 
   const categoryTiles: CatTile[] = tree.length > 0
     ? tree.slice(0, 6).map((c) => ({
-        href: `/c/${c.slug}`,
+        // Feature 214 — the category's address at this channel and language.
+        href: categoryLogicalPath(c.urlKey),
         name: c.name,
         count: c.productCount,
       }))
     : FALLBACK_CATEGORIES.map((c) => ({
-        href: `/c/${c.slug}`,
+        // The demo catalogue's Global keys, which answer on every channel.
+        href: categoryLogicalPath(c.slug),
         name: t(c.nameKey),
         count: c.count,
       }));
