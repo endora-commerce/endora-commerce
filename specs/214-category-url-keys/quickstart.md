@@ -61,7 +61,12 @@ under *Tools*, and assign one product to it; the English key used below is `dril
 1. Import/export → Categories → Export: columns `urlKey@pl_retail`, `urlKey@pl_retail/en-US`, … present;
    *Wiertarki*'s `urlKey@pl_retail/en-US` = `drill-drivers`.
 2. Add a row cell taken by another category, import: report shows a field error on that cell;
-   other cells applied. Re-export: cell-identical except the refused cell.
+   other cells applied. Re-export: cell-identical except the refused cell. On the Import/export
+   screen the card says *Imported 14 row(s), but 1 cell(s) were not written…* and lists the cell
+   under *Refused cells (the rest of each row applies)*, its *Row #* being the spreadsheet row (the
+   header is row 1, so the first data row is 2). Warnings are listed under *Warnings* by the same
+   row number: the server sends a warning's 0-based data-row `index`, and the screen shows
+   `index + 2` (step 6.3).
 3. Export, import the file unchanged: every row matched by `id`, no key written, no audit entry for
    keys. Rename the `slug` header to `urlKey` → same result; keep both headers → the whole file is
    refused, nothing written (ruling OQ-3).
@@ -78,16 +83,27 @@ A rule is compared as the storefront matches it at request time: a rule with no 
 address the browser asks for, language prefix included (`/en/c/<key>`); a rule with a language with
 the address after the prefix is stripped (`/c/<key>`).
 
-1. URL redirects on: create a rule *Retail*, any language, source `/en/c/cordless`, target any page.
-2. Admin: give *Wiertarki* the *Retail* / English key `cordless`, save → a confirmation names
-   `/en/c/cordless` and says the category page will replace the redirect there. Cancel → nothing
-   saved. Confirm → saved; the audit entry carries `confirmedRedirectShadows`.
+1. URL redirects on: create a rule *Retail*, any language, source `/en/c/cordless`, target any page,
+   left on the default *always* redirect.
+2. Admin: give *Wiertarki* the *Retail* / English key `cordless`, save → a confirmation *Save at
+   addresses with redirect rules?* names the address with its channel, *pl_retail: /en/c/cordless —
+   the rule always redirects, so visitors will not reach the category there.*, followed by the
+   exception for a channel that requires signing in or a target that is not public. (A rule that
+   redirects only when no page is found reads *… so the category page takes its place.*) Cancel →
+   nothing saved, the edit stays staged (*Save 1 change*). *Save anyway* → saved; the audit entry
+   carries `confirmedRedirectShadows`. Through the API the first `PATCH` answers
+   `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` with `details.shadows[].path` `/en/c/cordless`.
    A rule *Retail*, English, source `/c/cordless` is named the same way. A rule *Retail*, any
    language, source `/c/cordless` is not: English is served under `/en`, so that rule never meets
    the category page.
 3. File: create a second rule *Retail*, any language, source `/en/c/cordless-kit`, and put
    `cordless-kit` in another category's `urlKey@pl_retail/en-US` cell → the key is written, the
-   report carries a `url_key_shadows_redirect` warning for that row.
+   report carries a `url_key_shadows_redirect` warning for that row (`index` 0-based over the data
+   rows). The Import/export screen lists it under *Warnings* as *Row <index + 2>, column
+   urlKey@pl_retail/en-US: the URL key cordless-kit is the old address of 1 enabled URL
+   redirect(s). …* — the row number of the spreadsheet. As in step 2, a rule *Retail*, English,
+   source `/c/cordless-kit` is reported too, and a rule *Retail*, any language, source
+   `/c/cordless-kit` is not.
 4. Switch URL redirects off and repeat step 2 with another rule's address → saved with no question.
 
 ## 7. Off-states
