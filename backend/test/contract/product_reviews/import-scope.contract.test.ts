@@ -46,7 +46,7 @@ describe('product_reviews — who may import and export', () => {
     await teardownBackendServer(h);
   });
 
-  const send = (cookies: { b2b_session: string }, csv: string, query = '') =>
+  const send = (cookies: Record<string, string>, csv: string, query = '') =>
     h.app.inject({ method: 'POST', url: `${IMPORT}${query}`, headers: { 'content-type': 'text/csv' }, cookies, payload: csv });
 
   it('an administrator who sees only some products is refused the export and the import', async () => {
