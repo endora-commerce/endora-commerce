@@ -245,7 +245,7 @@ describe('filter landing pages — automatic redirects (218 T074)', () => {
     expect(await h.redis.smembers(`${prefix}reconcile-pending:${ENTITY_TYPE}`)).toContain(id);
 
     await reconciler().drain(ENTITY_TYPE);
-    const elapsed = performance.now() - started + (job.options.delay ?? 0);
+    const elapsed = performance.now() - started + job.options.delay!;
     expect(elapsed).toBeLessThan(10_000);
     expect(await ask(at(slug('drills'), slug('fast')))).toMatchObject({ status: 308, location: at(slug('drills'), slug('fast-new')) });
   });
