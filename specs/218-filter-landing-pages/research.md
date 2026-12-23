@@ -472,7 +472,10 @@ pages only (category addresses are flat, `/c/<key>`, so a key change moves no de
 (`409 CATEGORY_HAS_CHILDREN`), so no descendant is left to announce
 (changed in the review of PR-2; the earlier rule re-emitted every page under any missing or inactive
 ancestor). Events carry at most 1 000 ids;
-larger sets are split. This is how a category key change reaches 213's fast path **with landing ids**, rather than
+larger sets are split. The category events of one commit are collected and announced together
+(`contracts/sources-and-events.md` §1): one per category would read the whole tree once per renamed
+category of an import. A timer or a tick does not do it, because the bus awaits every subscriber of an
+event, `search`'s re-index among them, before it dispatches the next. This is how a category key change reaches 213's fast path **with landing ids**, rather than
 213 putting category ids in the landing type's pending set.
 
 **Rationale**: FR-026 of 213 — automatic redirects by registration; categories already work this way.
@@ -685,8 +688,11 @@ language is still served (`200`, content, an empty listing), but is not offered 
   at least one product, evaluated with `catalogProductFilterPort.listSellable({ productIds: subtree ∩
   membership, filter, scope: { channelId, languageTag: L }, limit: 1 })` — effective availability at
   (channel, language) for the anonymous audience. It lives in the per-channel index (R-7), is refreshed
-  when missing or older than 15 minutes, and is dropped with the index on the module's own writes and
-  category events. The sitemap source fills the records of its `list` page in one bounded pass before
+  when missing or older than 15 minutes. The module's own writes and category events drop the records
+  of the categories the event names, not the channel's others: an import of categories would
+  otherwise make every landing page of the channel read its products again. A category that moves also
+  changes what its old and new ancestors list; their records follow within the 15 minutes, as after a
+  product change. The sitemap source fills the records of its `list` page in one bounded pass before
   answering and leaves out empty versions and their alternates.
 - **Staleness, accepted and documented**: product changes emit nothing this module subscribes to, so a
   version that becomes empty or non-empty reaches the other versions' heads within 15 minutes and the

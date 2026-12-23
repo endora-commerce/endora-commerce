@@ -273,6 +273,47 @@ describe('caching: one load per channel, dropped on the changed channel, 60 s fa
     expect(h.loads()).toBe(2);
   });
 
+  /** Starts a load of CHANNEL, runs `drop` while it is in flight, and answers the loads a second read makes in total. */
+  async function loadsAcross(drop: (index: LandingPageIndex) => void): Promise<number> {
+    const h = harness();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const original = h.source.pages;
+    h.source.pages = async (channelId) => {
+      await gate;
+      return original(channelId);
+    };
+    const pending = h.index.categoryLandingPages(CHANNEL, DRILLS, 'pl-PL');
+    drop(h.index);
+    release();
+    await pending;
+    await h.index.categoryLandingPages(CHANNEL, DRILLS, 'pl-PL');
+    return h.loads();
+  }
+
+  it('a load in flight is kept across a drop of another channel, and not across a drop of its own or of all', async () => {
+    expect(await loadsAcross((index) => index.dropLocal([OTHER_CHANNEL]))).toBe(1);
+    expect(await loadsAcross((index) => index.dropLocal([CHANNEL]))).toBe(2);
+    expect(await loadsAcross((index) => index.dropLocal(null))).toBe(2);
+  });
+
+  it('a subscription that fails is tried again by the next start', async () => {
+    const h = harness();
+    const listeners: Array<(channel: string, message: string) => void> = [];
+    const subscribe = vi.fn(async () => 1).mockRejectedValueOnce(new Error('redis down'));
+    const subscriber = {
+      status: 'ready',
+      subscribe,
+      once: vi.fn(),
+      removeListener: vi.fn(),
+      on: (_event: 'message', listener: (channel: string, message: string) => void) => void listeners.push(listener),
+    };
+    await expect(h.index.start(subscriber)).rejects.toThrow('redis down');
+    await h.index.start(subscriber);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    expect(listeners).toHaveLength(1);
+  });
+
   it('arms the subscriber on the changed channel and drops on its messages only', async () => {
     const h = harness();
     const listeners: Array<(channel: string, message: string) => void> = [];
@@ -444,6 +485,60 @@ describe('the emptiness record (research R-20, FR-023)', () => {
     h.index.handleMessage(JSON.stringify({ salesChannelIds: [CHANNEL] }));
     await h.index.resolve(CHANNEL, DRILLS, 'bosch-drills', 'en-US');
     expect(h.hasProducts).toHaveBeenCalledTimes(4);
+  });
+
+  it('a change that names categories drops their records only; the channel\'s index is reloaded', async () => {
+    const h = harness({
+      pages: [
+        page(P1, { versions: [version('pl-PL', 'wiertarki-bosch'), version('en-US', 'bosch-drills')] }),
+        page(P2, { categoryId: SAWS, versions: [version('pl-PL', 'pily-bosch'), version('en-US', 'bosch-saws')] }),
+      ],
+    });
+    const readBoth = async () => {
+      h.hasProducts.mockClear();
+      await h.index.resolve(CHANNEL, DRILLS, 'bosch-drills', 'en-US');
+      await h.index.resolve(CHANNEL, SAWS, 'bosch-saws', 'en-US');
+      return h.hasProducts.mock.calls.map(([query]) => query.categoryId);
+    };
+    expect(await readBoth()).toEqual([DRILLS, SAWS]);
+    expect(await readBoth()).toEqual([]);
+    const loads = h.loads();
+    await h.index.publishDrop([CHANNEL], [DRILLS]);
+    expect(await readBoth()).toEqual([DRILLS]);
+    expect(h.loads()).toBe(loads + 1);
+    // The message carries the categories, so another process keeps the same records.
+    expect(h.published.map((entry) => JSON.parse(entry.message) as unknown)).toEqual([{ salesChannelIds: [CHANNEL], categoryIds: [DRILLS] }]);
+    h.index.handleMessage(h.published[0]!.message);
+    expect(await readBoth()).toEqual([DRILLS]);
+    // Without categories, or with ones it cannot read, every record of the channel goes.
+    h.index.handleMessage(JSON.stringify({ salesChannelIds: [CHANNEL] }));
+    expect(await readBoth()).toEqual([DRILLS, SAWS]);
+    h.index.handleMessage(JSON.stringify({ salesChannelIds: [CHANNEL], categoryIds: 'nope' }));
+    expect(await readBoth()).toEqual([DRILLS, SAWS]);
+  });
+
+  it('an emptiness read in flight is kept across a drop of another category, and not across a drop of its own or of all', async () => {
+    const readsAcross = async (drop: (index: LandingPageIndex) => void) => {
+      const h = threeLanguages(() => false);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      h.hasProducts.mockImplementation(async () => {
+        await gate;
+        return true;
+      });
+      const pending = h.index.resolve(CHANNEL, DRILLS, 'bosch-drills', 'en-US');
+      await vi.waitFor(() => expect(h.hasProducts).toHaveBeenCalledTimes(2));
+      drop(h.index);
+      release();
+      await pending;
+      await h.index.resolve(CHANNEL, DRILLS, 'bosch-drills', 'en-US');
+      return h.hasProducts.mock.calls.length;
+    };
+    expect(await readsAcross((index) => index.dropLocal([CHANNEL], [SAWS]))).toBe(2);
+    expect(await readsAcross((index) => index.dropLocal([OTHER_CHANNEL]))).toBe(2);
+    expect(await readsAcross((index) => index.dropLocal([CHANNEL], [DRILLS]))).toBe(4);
+    expect(await readsAcross((index) => index.dropLocal([CHANNEL]))).toBe(4);
+    expect(await readsAcross((index) => index.dropLocal(null))).toBe(4);
   });
 
   it('a first failure counts as non-empty; a later failure leaves the previous answer', async () => {

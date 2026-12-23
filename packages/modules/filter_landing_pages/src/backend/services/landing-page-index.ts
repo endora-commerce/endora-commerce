@@ -28,12 +28,16 @@ import { landingProductFilter } from './landing-product-filter.js';
  * version's listing shows a product to an anonymous visitor, read with one `listSellable` of
  * `limit: 1` when missing or older than {@link LANDING_EMPTINESS_TTL_MS}, at most
  * {@link LANDING_EMPTINESS_CONCURRENCY} reads in flight. It outlives the 60 s reload — product
- * changes announce nothing to this module, so the 15 minutes are its bound — and is dropped with
- * the index on a change. A failed read leaves the previous answer; with none, the version counts
+ * changes announce nothing to this module, so the 15 minutes are its bound — and a change drops the
+ * records of the categories it names only: a category import would otherwise make every landing page
+ * of the channel read its products again. A failed read leaves the previous answer; with none, the version counts
  * as non-empty, so a catalogue hiccup never withdraws an alternate.
  */
 
-/** Redis pub/sub channel: `{ salesChannelIds: uuid[] | null }` — every API process drops those indexes. */
+/**
+ * Redis pub/sub channel: `{ salesChannelIds: uuid[] | null, categoryIds?: uuid[] }` — every API process
+ * drops those channels' indexes, and their emptiness records of those categories (absent: all of them).
+ */
 export const FILTER_LANDING_PAGES_CHANGED_CHANNEL = 'b2b:filter_landing_pages:changed';
 /** The fallback for what announces nothing: a channel's index is reloaded after this age. */
 export const LANDING_INDEX_TTL_MS = 60_000;
@@ -144,6 +148,15 @@ interface EmptinessEntry {
   readonly checkedAt: number;
 }
 
+/**
+ * The emptiness records of one (channel, category) and the reads that will fill them. A drop removes
+ * the whole object, so a read begun before it writes into an object nothing reads any more.
+ */
+interface CategoryEmptiness {
+  readonly records: Map<string, EmptinessEntry>;
+  readonly reading: Map<string, Promise<boolean>>;
+}
+
 /** A counting semaphore: at most `limit` of the functions it runs are in flight. */
 class Limiter {
   private running = 0;
@@ -163,6 +176,10 @@ class Limiter {
   }
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
 function byPositionThenHeading(left: { position: number; heading: string; id: string }, right: { position: number; heading: string; id: string }): number {
   if (left.position !== right.position) return left.position - right.position;
   if (left.heading !== right.heading) return left.heading < right.heading ? -1 : 1;
@@ -171,12 +188,11 @@ function byPositionThenHeading(left: { position: number; heading: string; id: st
 
 export class LandingPageIndex {
   private readonly indexes = new Map<string, ChannelIndex>();
+  /** The load in flight per channel. A drop removes it, and a load no longer named here is not kept. */
   private readonly loading = new Map<string, Promise<ChannelIndex>>();
-  private readonly emptiness = new Map<string, Map<string, EmptinessEntry>>();
-  private readonly reading = new Map<string, Promise<boolean>>();
+  /** By `<channelId>|<categoryId>`. */
+  private readonly emptiness = new Map<string, CategoryEmptiness>();
   private readonly limiter = new Limiter(LANDING_EMPTINESS_CONCURRENCY);
-  /** Bumped by every drop: a load or a read begun before it answers its caller and is not kept. */
-  private generation = 0;
   private subscriber: LandingIndexSubscriber | null = null;
   private readonly now: () => number;
 
@@ -262,21 +278,26 @@ export class LandingPageIndex {
   // Invalidation
   // -------------------------------------------------------------------------
 
-  /** Drop this process's indexes (and emptiness records) of the channels named; `null` drops every one. */
-  dropLocal(salesChannelIds: readonly string[] | null): void {
-    this.generation += 1;
+  /**
+   * Drop this process's indexes of the channels named (`null`: every channel), and their emptiness
+   * records of the categories named (`null`: every category). A load or a read in flight for what is
+   * dropped still answers its caller and is not kept; one for anything else is.
+   */
+  dropLocal(salesChannelIds: readonly string[] | null, categoryIds: readonly string[] | null = null): void {
     if (salesChannelIds === null) {
       this.indexes.clear();
       this.loading.clear();
       this.emptiness.clear();
-      this.reading.clear();
       return;
     }
     for (const id of salesChannelIds) {
       this.indexes.delete(id);
       this.loading.delete(id);
-      this.emptiness.delete(id);
-      for (const key of [...this.reading.keys()]) if (key.startsWith(`${id}|`)) this.reading.delete(key);
+      if (categoryIds !== null) {
+        for (const categoryId of categoryIds) this.emptiness.delete(`${id}|${categoryId}`);
+        continue;
+      }
+      for (const key of [...this.emptiness.keys()]) if (key.startsWith(`${id}|`)) this.emptiness.delete(key);
     }
   }
 
@@ -284,21 +305,26 @@ export class LandingPageIndex {
    * Drop locally and tell every other process. A failed publish is logged and left to the TTL:
    * the write that caused it has committed and must not fail on it.
    */
-  async publishDrop(salesChannelIds: readonly string[] | null): Promise<void> {
-    this.dropLocal(salesChannelIds);
+  async publishDrop(salesChannelIds: readonly string[] | null, categoryIds: readonly string[] | null = null): Promise<void> {
+    this.dropLocal(salesChannelIds, categoryIds);
     if (this.deps.publisher === undefined) return;
     try {
-      await this.deps.publisher.publish(FILTER_LANDING_PAGES_CHANGED_CHANNEL, JSON.stringify({ salesChannelIds }));
+      await this.deps.publisher.publish(FILTER_LANDING_PAGES_CHANGED_CHANNEL, JSON.stringify({ salesChannelIds, ...(categoryIds === null ? {} : { categoryIds }) }));
     } catch (err) {
       this.deps.log?.warn({ err }, 'filter_landing_pages: could not announce an index drop; other processes reload within 60 s');
     }
   }
 
-  /** Arm the cross-process subscriber on the shared connection. Idempotent. */
+  /** Arm the cross-process subscriber on the shared connection. Idempotent; after a failure the next call tries again. */
   async start(subscriber: LandingIndexSubscriber): Promise<void> {
     if (this.subscriber !== null) return;
     this.subscriber = subscriber;
-    await subscribeWhenReady(subscriber, FILTER_LANDING_PAGES_CHANGED_CHANNEL);
+    try {
+      await subscribeWhenReady(subscriber, FILTER_LANDING_PAGES_CHANGED_CHANNEL);
+    } catch (err) {
+      this.subscriber = null;
+      throw err;
+    }
     // A pub/sub callback has no caller to inherit a scope from, so it opens its own around the drop;
     // nothing here reads a row.
     subscriber.on('message', (channel, message) => {
@@ -312,10 +338,9 @@ export class LandingPageIndex {
   /** Apply one message of the changed channel; one it cannot read drops everything. */
   handleMessage(message: string): void {
     try {
-      const parsed = JSON.parse(message) as { salesChannelIds?: unknown };
-      const ids = parsed.salesChannelIds;
-      if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) {
-        this.dropLocal(ids as string[]);
+      const parsed = JSON.parse(message) as { salesChannelIds?: unknown; categoryIds?: unknown };
+      if (isStringArray(parsed.salesChannelIds)) {
+        this.dropLocal(parsed.salesChannelIds, isStringArray(parsed.categoryIds) ? parsed.categoryIds : null);
         return;
       }
     } catch {
@@ -333,11 +358,12 @@ export class LandingPageIndex {
     if (hit !== undefined && this.now() - hit.loadedAt < LANDING_INDEX_TTL_MS) return hit;
     const pending = this.loading.get(channelId);
     if (pending !== undefined) return pending;
-    const generation = this.generation;
     const load = this.load(channelId).then(
       (index) => {
-        if (this.loading.get(channelId) === load) this.loading.delete(channelId);
-        if (generation === this.generation) this.indexes.set(channelId, index);
+        if (this.loading.get(channelId) === load) {
+          this.loading.delete(channelId);
+          this.indexes.set(channelId, index);
+        }
         return index;
       },
       (err: unknown) => {
@@ -393,23 +419,19 @@ export class LandingPageIndex {
 
   /** Whether the record says the version at `languageCode` lists a product, read when missing or stale. */
   private async nonEmpty(channelId: string, page: ServablePage, languageCode: string): Promise<boolean> {
+    const bucketKey = `${channelId}|${page.categoryId}`;
+    const bucket: CategoryEmptiness = this.emptiness.get(bucketKey) ?? { records: new Map(), reading: new Map() };
+    this.emptiness.set(bucketKey, bucket);
     const key = `${page.id}|${languageCode.toLowerCase()}`;
-    const records = this.emptiness.get(channelId);
-    const previous = records?.get(key);
+    const previous = bucket.records.get(key);
     if (previous !== undefined && this.now() - previous.checkedAt < LANDING_EMPTINESS_TTL_MS) return previous.nonEmpty;
-    const readingKey = `${channelId}|${key}`;
-    const pending = this.reading.get(readingKey);
+    const pending = bucket.reading.get(key);
     if (pending !== undefined) return pending;
-    const generation = this.generation;
     const read = this.limiter
       .run(() => this.deps.source.hasProducts({ channelId, categoryId: page.categoryId, filters: page.filters, languageCode }))
       .then(
         (nonEmpty) => {
-          if (generation === this.generation) {
-            const map = this.emptiness.get(channelId) ?? new Map<string, EmptinessEntry>();
-            map.set(key, { nonEmpty, checkedAt: this.now() });
-            this.emptiness.set(channelId, map);
-          }
+          bucket.records.set(key, { nonEmpty, checkedAt: this.now() });
           return nonEmpty;
         },
         (err: unknown) => {
@@ -421,10 +443,8 @@ export class LandingPageIndex {
           return previous?.nonEmpty ?? true;
         },
       )
-      .finally(() => {
-        if (this.reading.get(readingKey) === read) this.reading.delete(readingKey);
-      });
-    this.reading.set(readingKey, read);
+      .finally(() => bucket.reading.delete(key));
+    bucket.reading.set(key, read);
     return read;
   }
 }
