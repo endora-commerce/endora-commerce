@@ -234,6 +234,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'nothing: the invoices boundary refuses it, whoever asks, so no empty corrective invoice ' +
       'is issued. Before it, such a correction was issued empty. New with the code; no earlier answer.',
   },
+  DEBIT_NOTE_EMPTY: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2787 (PR 3) for a debit note with no line or no amount: damages withheld ' +
+      'on a return are documented by a note, and one that documents nothing is refused before ' +
+      'any money moves. New with the debit notes; no earlier answer.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:
@@ -3385,6 +3392,18 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
       '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
+  },
+  PRODUCT_REVIEW_INVALID_TRANSITION: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/admin-api.md, ' +
+      'PR B3a), which did not exist when the prefix chain was deleted: an operator rejecting a review that is already rejected.',
+  },
+  PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/admin-api.md, ' +
+      'PR B3a), which did not exist when the prefix chain was deleted: a rejection for the reason `other` without an internal note (FR-021).',
   },
 };
 

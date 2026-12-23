@@ -219,7 +219,7 @@ export default async function OrganizationCartPage({
           <form action={approveCartAction} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="cartId" value={cart.id} />
             <CartSubmitButton
-              className="btn btn--dark min-h-11"
+              className="btn btn--dark min-h-touch"
               label={t('account.orgCart.approve')}
               pendingLabel={t('account.orgCart.approving')}
             />
@@ -227,7 +227,7 @@ export default async function OrganizationCartPage({
           </form>
 
           <details open={reasonInvalid} className="rounded-md border border-line p-[14px]">
-            <summary className="min-h-11 cursor-pointer content-center text-[13px] font-medium">
+            <summary className="min-h-touch cursor-pointer content-center text-[13px] font-medium">
               {t('account.orgCart.rejectToggle')}
             </summary>
             <form action={rejectCartAction} className="b2b-auth__form mt-3">
@@ -256,7 +256,7 @@ export default async function OrganizationCartPage({
               )}
               <div>
                 <CartSubmitButton
-                  className="btn btn--outline min-h-11"
+                  className="btn btn--outline min-h-touch"
                   label={t('account.orgCart.reject')}
                   pendingLabel={t('account.orgCart.rejecting')}
                 />

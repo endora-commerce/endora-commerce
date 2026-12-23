@@ -4,6 +4,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
+import { lockStockLevels } from '../services/stock-level-locks.js';
 
 /**
  * The stock level Commands (issue #2474, Constitution XIII):
@@ -156,6 +157,12 @@ export function makeBulkImportStockLevelsCommand(
     objectId: operationId,
     run: async ({ em }) => {
       const changes: StockLevelChange[] = [];
+      // Every row first, in the shared order: the lines below write in the file's order.
+      await lockStockLevels(em, {
+        productId: { $in: [...new Set(values.lines.map((line) => line.productId))] },
+        variantId: null,
+        warehouseId: values.warehouseId,
+      });
       for (const line of values.lines) {
         const target = { productId: line.productId, warehouseId: values.warehouseId, variantId: null };
         const before = await writeOnHand(em, target, line.onHand);

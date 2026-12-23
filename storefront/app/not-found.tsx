@@ -129,7 +129,7 @@ export default async function NotFound(): Promise<ReactNode> {
               <li key={c.slug}>
                 <LocalizedLink
                   href={`/c/${c.slug}`}
-                  className="-mx-[12px] flex items-baseline justify-between gap-[12px] rounded-md px-[12px] py-[10px] text-fg transition-colors hover:bg-surface-alt hover:text-accent"
+                  className="-mx-[12px] flex items-baseline justify-between gap-[12px] rounded-md px-[12px] py-[10px] text-fg transition-colors hover:bg-surface-alt hover:text-accent-text"
                 >
                   <span className="font-medium">{c.name}</span>
                   <em className="whitespace-nowrap font-mono text-[11px] not-italic text-muted">
@@ -149,7 +149,7 @@ export default async function NotFound(): Promise<ReactNode> {
                 <p className="my-[4px] text-[13px]">
                   <a
                     href={`mailto:${supportEmail}`}
-                    className="font-medium text-fg hover:text-accent"
+                    className="font-medium text-fg hover:text-accent-text"
                   >
                     {supportEmail}
                   </a>
@@ -159,7 +159,7 @@ export default async function NotFound(): Promise<ReactNode> {
                 <p className="my-[4px] text-[13px]">
                   <a
                     href={`tel:${phone.replace(/\s+/g, '')}`}
-                    className="font-medium text-fg hover:text-accent"
+                    className="font-medium text-fg hover:text-accent-text"
                   >
                     {phone}
                   </a>

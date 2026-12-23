@@ -27,6 +27,7 @@ import type { PurchaseVerificationService } from './purchase-verification.servic
 import { toPublicReview } from './public-review-read.service.js';
 import type { RatingSummaryService } from './rating-summary.service.js';
 import type { ReviewScope } from './review-scope.js';
+import type { ProductReviewsRevalidation } from './storefront-revalidation.js';
 
 /**
  * The signed-in customer's side of reviews (`specs/215-product-reviews/` contracts/storefront-api.md
@@ -68,24 +69,30 @@ export interface AuthorReviewDeps {
   readonly customerAccounts: () => Pick<CustomerAccountReadPort, 'findById'>;
   readonly availability: () => Pick<CatalogProductAvailabilityPort, 'filterAvailable' | 'effectiveTexts'>;
   readonly urlKeys: () => Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
+  /** Drops the storefront's cached reviews of a product, best-effort. */
+  readonly revalidation: Pick<ProductReviewsRevalidation, 'products'>;
 }
 
 const productNotFound = () => new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
 const notOffered = () => new HttpError(404, ERROR_CODES.PRODUCT_REVIEWS_NOT_OFFERED, 'Reviews are not collected on this sales channel.');
 
-/** "First L." — the name a review is shown under unless its author chooses another (FR-011). */
-export function defaultDisplayName(firstName: string | null | undefined, lastName: string | null | undefined): string {
+/**
+ * "First L." — the name a review is shown under unless its author chooses another (FR-011). An account
+ * without a name gets none: a word stored here would be one language's, and the storefront shows
+ * *Anonymous customer* in the reader's own.
+ */
+export function defaultDisplayName(firstName: string | null | undefined, lastName: string | null | undefined): string | null {
   const first = (firstName ?? '').trim();
   const initial = (lastName ?? '').trim().charAt(0).toUpperCase();
   const name = [first, initial ? `${initial}.` : ''].filter((part) => part !== '').join(' ');
-  return (name || 'Customer').slice(0, 60);
+  return name === '' ? null : name.slice(0, 60);
 }
 
 export class AuthorReviewService {
   constructor(private readonly deps: AuthorReviewDeps) {}
 
   /** The author as the server knows them, and the name a review would be shown under. */
-  private async author(actor: CustomerActor): Promise<{ author: ReviewAuthor; displayName: string }> {
+  private async author(actor: CustomerActor): Promise<{ author: ReviewAuthor; displayName: string | null }> {
     const account = await this.deps.customerAccounts().findById(actor.customerAccountId);
     const organizationId = actor.organizationId || account?.organizationId;
     // Every transacting customer has an Organization (Principle XI); an account without one is not an
@@ -178,6 +185,9 @@ export class AuthorReviewService {
         summaries: this.deps.summaries,
       }),
     );
+    // An edit of a published review that stays published emits no event, and the storefront caches the
+    // published text. A deletion and a change of status or badge emit theirs.
+    if (review.status === 'approved') await this.deps.revalidation.products([review.productId]);
     return (await this.toOwn(request, [review]))[0]!;
   }
 
