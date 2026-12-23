@@ -84,6 +84,13 @@ describe('which pages declare localized alternates', () => {
     expect(text).toMatch(/canonical: listingPageCanonical\(resolution\.paths\.canonical,/);
   });
 
+  it('(catalog)/c/[slug]/[landing]/page.tsx declares the resolve\'s bare canonical', () => {
+    const text = source('(catalog)/c/[slug]/[landing]/page.tsx');
+    expect(text).not.toContain('localizedAlternates(');
+    expect(text.match(/canonical: /g)).toHaveLength(1);
+    expect(text).toContain('canonical: landing.paths.canonical,');
+  });
+
   it('the product page publishes the backend x-default with its alternates', () => {
     expect(readFileSync(resolve(app, '(catalog)/p/[slug]/resolution.ts'), 'utf8')).toContain("'x-default': paths.xDefault");
   });

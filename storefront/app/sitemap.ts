@@ -62,6 +62,8 @@ export const SITEMAP_STATIC_ROUTES: readonly string[] = [
 export const SITEMAP_DYNAMIC_ROUTES: readonly string[] = [
   '/p/[slug]',
   '/c/[slug]',
+  // Reconciled with the route files; its addresses are listed once the sitemap has a landing page source.
+  '/c/[slug]/[landing]',
   '/[...slug]',
 ];
 

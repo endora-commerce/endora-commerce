@@ -248,9 +248,10 @@ lists them.
 
 ## Phase 5: Reference storefront (PR-4) — US1, US2, US3, US8
 
-- [ ] T040 [P] Failing `SF/test/lib/filter-landing-pages.test.ts`: presence absent ⇒ no call and empty
-  answer; `503 MODULE_DISABLED` and network failure ⇒ empty answer; fetch tags and `revalidate: 300`.
-- [ ] T041 [P] [US1] Failing `SF/test/app/landing-route.test.ts`: research R-2 order; 214 redirect +
+- [X] T040 [P] Failing `SF/test/filter-landing-pages/api.test.ts`: presence absent ⇒ no call and empty
+  answer; `503 MODULE_DISABLED` ⇒ empty answer; any other failure ⇒ empty for the category's list and
+  thrown for the resolve (`contracts/storefront-api.md` §5); fetch tags and `revalidate: 300`.
+- [X] T041 [P] [US1] Failing `SF/test/filter-landing-pages/landing-route.test.tsx`: research R-2 order; 214 redirect +
   landing ⇒ one permanent redirect to the canonical; resolve redirect ⇒ one hop; inactive / invalid /
   unreachable / missing language ⇒ 404; metadata (title, description, canonical, alternates,
   `x-default`, OG, robots "index, follow"); a version whose listing renders no product ⇒ status 200,
@@ -260,36 +261,36 @@ lists them.
   footer below; JSON-LD `BreadcrumbList` + `ItemList`; channel isolation through the API mock `[OQ-1]`;
   robots "index, follow" for a page with 2, 3 and 8 filter values, and the `x-robots-filtered-listings`
   header never read on this route (FR-019).
-- [ ] T041a [P] [US1] [US2] Failing `SF/test/app/landing-canonical.test.ts` `[OQ-5]` (FR-018): for each of
+- [X] T041a [P] [US1] [US2] Failing `SF/test/filter-landing-pages/landing-route.test.tsx` `[OQ-5]` (FR-018): for each of
   `sort`, `limit`, `view`, `cursor`, `utm_source`, `gclid` and an unknown parameter, alone and combined,
   the landing page's canonical is `paths.canonical` with **no** query part; the same holds after
   following the category route's 308 with those parameters carried.
-- [ ] T042 [P] [US2] Failing `SF/test/app/category-route-landing.test.ts`: matching state ⇒
+- [X] T042 [P] [US2] Failing `SF/test/filter-landing-pages/category-route.test.tsx`: matching state ⇒
   `308` to the landing path with non-filter parameters in order `[OQ-5]`; order/duplicate-insensitive;
   no redirect with a price bound, an extra value, another attribute, or no version in L; redirect not
   storable beyond one hour; the category route's robots and canonical are whatever PR-9's rule gives
   (this module adds nothing to them); chip and clear links resolve through `landingHref`; "popular
   selections" rendered in position order, at most 24 links with 30 pages on the category (FR-016),
   absent when empty.
-- [ ] T043 Extract `SF/components/CategoryListing.tsx` from `SF/app/(catalog)/c/[slug]/page.tsx` with no
+- [X] T043 Extract `SF/components/CategoryListing.tsx` from `SF/app/(catalog)/c/[slug]/page.tsx` with no
   behaviour change (existing storefront tests green before any new code).
-- [ ] T044 Implement `SF/lib/api/filter-landing-pages.ts`; T040 green.
-- [ ] T045 Implement `SF/app/(catalog)/c/[slug]/[landing]/page.tsx` and `seo.ts`; T041 green.
-- [ ] T046 Implement the category route changes, `FilterPanel` (`landingHref`, `formAction`),
+- [X] T044 Implement `SF/lib/api/filter-landing-pages.ts`; T040 green.
+- [X] T045 Implement `SF/app/(catalog)/c/[slug]/[landing]/page.tsx` and `seo.ts`; T041 green.
+- [X] T046 Implement the category route changes, `FilterPanel` (`landingHref`, `formAction`),
   `SF/components/LandingPageLinks.tsx`, `commerce.listing.popularSelections` in
   `SF/lib/i18n/messages/commerce.ts` (EN + PL); T042 green.
-- [ ] T047 [P] Add `'/c/[slug]/[landing]'` to `SITEMAP_DYNAMIC_ROUTES` — the storefront's route table,
+- [X] T047 [P] Add `'/c/[slug]/[landing]'` to `SITEMAP_DYNAMIC_ROUTES` — the storefront's route table,
   which `check:storefront-indexability` reconciles with the route files — in `SF/lib/seo/sitemap-routes.ts`
   if spec 217's T051 has moved it there, else in `SF/app/sitemap.ts`; keep the check and
   `BT/unit/scripts/check-storefront-indexability.test.ts` green. Required by the new route, not by the
   sitemap source (research R-17); landing pages are in no sitemap until PR-5.
-- [ ] T048 [P] [US8] SC-004 equivalence test `SF/test/app/landing-off-state.test.ts`: 100 addresses
+- [X] T048 [P] [US8] SC-004 equivalence test `SF/test/filter-landing-pages/off-state.test.tsx`: 100 addresses
   (landing, matching query states, plain states) — module off ⇒ identical status, `Location`, robots
   and canonical to a tree without the module under the same `seo` policy `[OQ-9]`; module on with no
   landing page ⇒ identical too, for both values of the `seo` setting `[OQ-10]`.
-- [ ] T049 SC-003 bench `BT/perf/filter_landing_pages/category-render.bench.ts` (500 pages on one
+- [X] T049 SC-003 bench `BT/perf/filter_landing_pages/category-render.bench.ts` (500 pages on one
   category, p95 with vs without ≤ 20 ms); must pass before PR-4 merges.
-- [ ] T050 PR-4 verification incl. `pnpm --filter storefront run test` and `pnpm --filter storefront run build`.
+- [X] T050 PR-4 verification incl. `pnpm --filter storefront run test` and `pnpm --filter storefront run build`.
 
 ## Phase 6: Documentation, core (PR-8)
 
