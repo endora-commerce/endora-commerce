@@ -1,6 +1,7 @@
 import type { ScopeRef, ScopedWriteOp, SeoEntityType } from '@endora-commerce/contracts';
 import type { SeoMetaOverrideState } from '../commands/seo-meta-override.commands.js';
 import { SEO_META_VALUE_FIELDS, seoMetaValueRefusal } from './seo-meta-value-rules.js';
+import { seoLookupChunks } from './seo-page-existence.js';
 
 /**
  * Spec 216 (FR-060 – FR-062; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.2,
@@ -10,7 +11,8 @@ import { SEO_META_VALUE_FIELDS, seoMetaValueRefusal } from './seo-meta-value-rul
  * sheet's table later). What a column *does* is `seo`'s, here, in a binding keyed by the same
  * `field`: its **check** (one import cell, judged alone) and its **reader** (the stored value an
  * export writes). One runner, {@link checkSeoCells}, checks a batch: it collects the stored data the
- * cells' checks need, looks each page type up **once**, then runs one check per cell. A refusal is a
+ * cells' checks need, looks each page type up **once** (in chunks of at most 1 000 ids), then runs
+ * one check per cell. A refusal is a
  * code reported as text; it never refuses another cell.
  *
  * Spec 220's PR-6 adds its columns as bindings to {@link SEO_COLUMN_BINDINGS} (its canonical check
@@ -57,7 +59,11 @@ export interface SeoColumnBinding {
   readonly read: (state: SeoMetaOverrideState) => string | null;
 }
 
-/** One stored-data lookup: which of `ids` exist. Called at most once per page type per batch. */
+/**
+ * One stored-data lookup: which of `ids` exist. {@link checkSeoCells} calls it once per page type
+ * per batch for each chunk of at most `SEO_PAGE_LOOKUP_CHUNK` (1 000) ids — so once per page type
+ * for a batch of up to 1 000 pages — and the lookup itself reads at most 1 000 ids at a time.
+ */
 export type SeoPageExistenceLookup = (entityType: SeoEntityType, ids: readonly string[]) => Promise<ReadonlySet<string>>;
 
 /** A binding; its reader defaults to `state[field]`, as stored (`null` when absent or not a text). */
@@ -95,7 +101,7 @@ const pageKey = (page: SeoPageRef): string => `${page.entityType}\u0000${page.en
 
 /**
  * Checks a batch of cells: collects every cell's `needs`, calls `lookup` once per page type that any
- * cell needs (not at all when none does), then one `check` per cell. Answers in input order. A field
+ * cell needs, per chunk of at most 1 000 ids (not at all when none does), then one `check` per cell. Answers in input order. A field
  * with no binding answers `not_supported`.
  */
 export async function checkSeoCells(
@@ -115,7 +121,10 @@ export async function checkSeoCells(
   }
   const existing = new Set<string>();
   for (const [entityType, ids] of idsByType) {
-    for (const id of await lookup(entityType, [...ids])) existing.add(pageKey({ entityType, entityId: id }));
+    // At most 1 000 ids per call (`SEO_PAGE_LOOKUP_CHUNK`): a batch's pages never make one unbounded read.
+    for (const chunk of seoLookupChunks([...ids])) {
+      for (const id of await lookup(entityType, chunk)) existing.add(pageKey({ entityType, entityId: id }));
+    }
   }
   const facts: SeoBatchFacts = {
     pageExists(page) {

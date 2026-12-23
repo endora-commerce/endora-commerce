@@ -45,7 +45,9 @@ its family in `PRODUCT_FIELD_SCOPE_SETS`). The reader and the check are `seo`'s 
 | 7 | `seo:canonical` | `canonical` | the stored cell as written (`self`, `<type>:<uuid>`, the path) — never the address it resolves to | spec 220 — the cell's problems, `target_self`, `target_missing` (needs: the target page, one lookup per page type per batch) | refused `not_emptyable` | spec 220 PR-6 |
 
 Displayed-length warnings: `title` 60, `description` 160 (`displayLength`). Rows 6–7 are not part of
-216; they are shown so PR-6 adds them to this table and to `seo`'s bindings and changes nothing else.
+216; they are shown so PR-6 adds them to this table and to `seo`'s bindings, and widens `seo`'s product
+write port to store them (`readWithin` / `applyWithin` throw on a field outside the five, review of
+#2959; `contracts/ports.md` §11.4); no consumer changes.
 
 ## 2. Cells
 

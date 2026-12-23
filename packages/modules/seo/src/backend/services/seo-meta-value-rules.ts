@@ -28,7 +28,7 @@ export function isSafeOgImageUrl(value: string): boolean {
  * (spec 216, `seo-file-columns.ts`): `inherit` where there is nothing to inherit from
  * (`inherit_at_global`), a set value that is not a non-empty text (`invalid`), over the field's length
  * (`too_long`), an image URL that is not `http(s)` without credentials nor a site-relative path
- * (`unsafe_url`). `null` = accepted.
+ * (`unsafe_url`), an op other than `set`, `empty` or `inherit` (`invalid`). `null` = accepted.
  */
 export function seoMetaValueRefusal(
   field: SeoProductMetaField,
@@ -37,6 +37,9 @@ export function seoMetaValueRefusal(
 ): 'inherit_at_global' | 'invalid' | 'too_long' | 'unsafe_url' | null {
   if (op.op === 'inherit') return inheritable ? null : 'inherit_at_global';
   if (op.op === 'empty') return null;
+  // Anything but the three ops is refused: the write would otherwise read it as "no value" and clear
+  // what is stored.
+  if (op.op !== 'set') return 'invalid';
   if (typeof op.value !== 'string' || op.value === '') return 'invalid';
   if (op.value.length > MAX_LENGTH[field]) return 'too_long';
   if (field === 'ogImageUrl' && !isSafeOgImageUrl(op.value)) return 'unsafe_url';

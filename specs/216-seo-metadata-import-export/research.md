@@ -411,7 +411,11 @@ an operator deliberately asked to write.
   `seo:` families, the cell counts, the warnings, the opt-in drop and the off-state refusal
   (`import_export`); the SEO branch of `catalog`'s import planner and the export's SEO columns
   (`catalog`); the sheet's header, adapter and import service (`import_export`, `seo`). Spec 220's
-  PR-6 therefore adds two rows to each table and two bindings to `seo`, and touches no consumer.
+  PR-6 therefore adds two rows to each table and two bindings to `seo`, and touches no consumer —
+  but it **must** widen `seo`'s own product write port (`readWithin` / `applyWithin` in
+  `product-meta-write.ts`, and `SEO_PRODUCT_ROW_VALUE_PROPERTIES`) to store the two values: since the
+  review of #2959 both throw on a field outside the five, so a binding added without that fails the
+  import call loudly rather than being reported and audited as written with nothing stored.
 - The new published types are open to later columns:
   - `SeoProductOverrideRow.values: Readonly<Record<string, SeoProductMetaOwnValue>>` (was
     `Partial<Record<SeoProductMetaField, …>>`), keyed by `field`;

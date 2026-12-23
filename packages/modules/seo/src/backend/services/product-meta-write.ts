@@ -56,6 +56,23 @@ const COLUMN: Readonly<Record<SeoProductMetaField, string>> = {
 
 type Row = Record<string, string | null> & { id: string };
 
+/**
+ * Throws on a field outside the five this port stores (review of #2959). It is a programming error,
+ * never a cell refusal: a column bound in `SEO_COLUMN_BINDINGS` without widening this port would
+ * otherwise read as inherited and be dropped on write — reported and audited as written, with
+ * nothing stored.
+ */
+function assertKnownFields(method: 'readWithin' | 'applyWithin', fields: Iterable<string>): void {
+  for (const field of fields) {
+    if (!(FIELDS as readonly string[]).includes(field)) {
+      throw new Error(
+        `seoProductMetaWritePort.${method}: unknown SEO field "${field}"; this port stores ${FIELDS.join(', ')}. ` +
+          'Widen readWithin / applyWithin (and SEO_PRODUCT_ROW_VALUE_PROPERTIES) before binding a column to it.',
+      );
+    }
+  }
+}
+
 function refuse(field: SeoProductMetaField, reason: string): HttpError {
   return new HttpError(422, ERROR_CODES.SCOPED_VALUE_INVALID, `The SEO value of "${field}" is not valid: ${reason}.`, {
     field: `seo.${field}`,
@@ -127,6 +144,7 @@ export function createSeoProductMetaWritePort(deps: SeoProductMetaWritePortDeps 
     },
 
     async readWithin(em, { productId, scope, fields }) {
+      assertKnownFields('readWithin', fields);
       const row = await rowAt(em, productId, scope);
       const out: Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>> = {};
       for (const field of fields) out[field] = ownOf(row?.[COLUMN[field]]);
@@ -134,6 +152,10 @@ export function createSeoProductMetaWritePort(deps: SeoProductMetaWritePortDeps 
     },
 
     async applyWithin(em, { productId, scope, changes }) {
+      assertKnownFields(
+        'applyWithin',
+        Object.keys(changes).filter((field) => changes[field as SeoProductMetaField] !== undefined),
+      );
       const named = FIELDS.filter((field) => changes[field] !== undefined);
       for (const field of named) validate(field, changes[field]!, scope);
       const row = await rowAt(em, productId, scope);
@@ -144,6 +166,7 @@ export function createSeoProductMetaWritePort(deps: SeoProductMetaWritePortDeps 
       for (const field of named) {
         const op = changes[field]!;
         before[field] = ownOf(next[field]);
+        // `validate` refused every op but these three, so `null` here is `inherit` and nothing else.
         next[field] = op.op === 'set' ? op.value : op.op === 'empty' ? '' : null;
         after[field] = ownOf(next[field]);
       }

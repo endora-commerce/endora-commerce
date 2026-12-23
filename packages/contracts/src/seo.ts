@@ -675,12 +675,19 @@ export interface SeoProductMetaWritePort<EM = unknown> {
    * The current own values of the named fields at `scope`, for the caller's audit before-state:
    * one entry per named field — `{ own: text }`, `{ own: { empty: true } }` for an empty override,
    * `{ inherited: true }` for no own value there; `own` is never `null`
-   * (`contracts/seo-ports.md` §2).
+   * (`contracts/seo-ports.md` §2). A field this port does not store throws a plain `Error` (a
+   * programming error, never a refusal), rather than answering `{ inherited: true }` (spec 216).
    */
   readWithin(
     em: EM,
     input: { productId: string; scope: ScopeRef; fields: SeoProductMetaField[] },
   ): Promise<Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>>>;
+  /**
+   * Applies `changes` at `scope` inside the caller's transaction and answers the own values before
+   * and after. A value it refuses throws `SCOPED_VALUE_INVALID` (422) naming `seo.<field>` and the
+   * reason; an op other than `set`, `empty` or `inherit` is `invalid`. A change to a field this port
+   * does not store throws a plain `Error` (a programming error) rather than being dropped (spec 216).
+   */
   applyWithin(
     em: EM,
     input: {
@@ -693,8 +700,14 @@ export interface SeoProductMetaWritePort<EM = unknown> {
    * Spec 216 (FR-061, FR-062; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.3) —
    * checks product SEO cells before any write, each on its own: one refusal never refuses another
    * cell. Reads only and writes nothing, on no transaction of the caller's. Stored data a check needs
-   * is looked up once per page type per call. Answers in input order; a field it does not know is
+   * is looked up once per page type per call, at most 1 000 ids per read; a page whose owner module
+   * is off does not exist for a check. Answers in input order; a field it does not know is
    * `not_supported`. {@link applyWithin} keeps its own checks as the defence.
+   *
+   * **If it throws** (a read failing, a binding's bug), the caller's whole call fails before
+   * anything is written: `catalog`'s `importProducts` calls it once, before any row's plan or
+   * Command, so no row of that call is imported, on the dry run as on the import. A refusal of one
+   * cell is an answer, never a throw.
    */
   checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>;
 }

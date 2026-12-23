@@ -41,6 +41,7 @@ import { marksSitemapStale } from './services/sitemap-staleness.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
 import type { SeoPageExistenceLookup } from './services/seo-file-columns.js';
+import { seoPageExistenceLookup } from './services/seo-page-existence.js';
 import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
 
 /**
@@ -317,23 +318,17 @@ export function registerModule(ctx: ModuleContext): void {
 
 /**
  * Spec 216 (FR-062) — the SEO import files' page-existence lookup over the owners' read ports, each
- * resolved per call (a switched-off owner answers 503 at the call). Live rows only: a deleted product
- * or category is not a page an override may name.
+ * resolved per call. A switched-off owner is probed first and answers "none exists" rather than
+ * reaching its port's 503, and every read names at most 1 000 ids (`seo-page-existence.ts`). Live
+ * rows only: a deleted product or category is not a page an override may name.
  */
 function pageExistenceLookup(ctx: ModuleContext): SeoPageExistenceLookup {
-  const products = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
-  const categories = lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort');
-  const pages = lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort');
-  return async (entityType, ids) => {
-    if (ids.length === 0) return new Set<string>();
-    const found =
-      entityType === 'product'
-        ? await products.findByIds(ids, { liveOnly: true })
-        : entityType === 'category'
-          ? await categories.findByIds(ids, { liveOnly: true })
-          : await pages.findByIds(ids);
-    return new Set(found.map((record) => record.id));
-  };
+  return seoPageExistenceLookup({
+    isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+    products: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+    categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+    pages: lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
+  });
 }
 
 /**

@@ -408,13 +408,14 @@ export type SeoCellCheckAnswer =
   | { readonly ok: false; readonly code: string };
 
 export interface SeoProductMetaWritePort<EM = unknown> {
-  readWithin(…): …;   // unchanged
-  applyWithin(…): …;  // unchanged
+  readWithin(…): …;   // signature unchanged; throws on a field outside the five (review of #2959)
+  applyWithin(…): …;  // signature unchanged; throws on a field outside the five, refuses an unknown op `invalid`
   /**
    * Spec 216 — checks product SEO cells before any write, each on its own: one refusal never refuses
    * another cell. Reads only, writes nothing, on no transaction of the caller's. Stored data a check
-   * needs is looked up once per page type per call. Answers in input order; a field it does not know
-   * is `not_supported`.
+   * needs is looked up once per page type per call, at most 1 000 ids per read; a page whose owner
+   * module is off does not exist for a check. Answers in input order; a field it does not know
+   * is `not_supported`. If it throws, the caller's whole call fails before anything is written.
    */
   checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>;
 }
@@ -429,6 +430,13 @@ travel in `catalog`'s internal import result, never in `ProductScopedWriteResult
 `code` is the closed `ProductScopedWriteRefusalCode`. `applyWithin` keeps its own checks as the
 defence (FR-061).
 
+**If `checkCells` throws** — a read failing, a bug in a binding — `importProducts` fails as a whole
+before anything is written: it calls `checkCells` once, before any row's plan or Command, so no row of
+that call is imported, on the dry run as on the import. A refused cell is an answer, never a throw.
+*(Review of #2959, 2026-12-23.)* The page-existence lookup behind it answers "none exists" for a page
+whose owner module (`catalog`, `cms`) is off — its port would answer 503 and fail the call — and every
+read, in the lookup and in `checkSeoCells`, names at most 1 000 ids (`SEO_PAGE_LOOKUP_CHUNK`).
+
 ### 11.4 What spec 220's PR-6 adds — and nothing else
 
 | Where | Addition |
@@ -437,4 +445,5 @@ defence (FR-061).
 | `SEO_META_SHEET_VALUE_COLUMNS` | rows `robots` (10), `canonical` (11), `nullCell: 'not_emptyable'` |
 | `SEO_COLUMN_BINDINGS` | the two checks (canonical's `needs` = its identity target) and readers (default) |
 | `seo`'s composition | the directive announcer of §7; a batched existence lookup if 220's definition of "exists" differs from `findByIds` |
+| `SeoProductMetaWritePort.readWithin` / `applyWithin` (`seo`'s `product-meta-write.ts`) | `robots` and `canonical` in the fields the port stores, with `SEO_PRODUCT_ROW_VALUE_PROPERTIES`. **Required, not optional**: both throw on a field outside the five (review of #2959), so a binding added without widening them fails the import call loudly instead of being reported and audited as written with nothing stored |
 | `applySeoMetaOverrideState` | the `robots` and `canonical` keys — required by T118's guard in whichever merge comes second |
