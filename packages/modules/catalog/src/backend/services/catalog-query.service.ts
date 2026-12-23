@@ -101,7 +101,7 @@ import {
   type ScopeLevel,
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
@@ -3163,6 +3163,7 @@ export class CatalogQueryService {
             return Number(rows[0]?.total ?? 0);
           });
         } catch (error) {
+          rethrowIfModuleDisabled(error);
           if (!isStatementTimeout(error)) throw error;
           this.log?.warn({ err: error, listing }, 'catalog: the product count reached its statement time limit');
           return 'timeout';

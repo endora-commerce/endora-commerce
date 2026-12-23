@@ -231,8 +231,8 @@ function countedAudience(keyed: string, audience: ProductAudience): ProductAudie
 
 function parseOrganizationIds(raw: string): string[] | null {
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.every((v) => typeof v === 'string') ? parsed : null;
+    const stored: unknown = JSON.parse(raw);
+    return Array.isArray(stored) && stored.every((v) => typeof v === 'string') ? stored : null;
   } catch {
     return null;
   }
