@@ -177,5 +177,10 @@
   "urlRedirects.outcome.refused": "Refused",
   "urlRedirects.outcome.skipped_read_only": "Skipped: a platform redirect, read-only",
   "urlRedirects.columnRefused": "The value in the \"{column}\" column is not one this file format accepts.",
-  "urlRedirects.truncated": "{shown} rows are listed; {count} more are not."
+  "urlRedirects.truncated": "{shown} rows are listed; {count} more are not.",
+  "entity.filter-landing-pages": "Filter landing pages",
+  "filterLandingPages.hint": "One row per page and language. An import deletes nothing.",
+  "filterLandingPages.checked": "Checked: {count} rows would create or change a landing page; {refused} rows refused.",
+  "filterLandingPages.review.scope": "Nothing has changed yet. Apply writes the rows below; refused rows are left out. An import cannot be undone as a whole: export the current pages first if you may need them back.",
+  "filterLandingPages.applied": "Applied: {count} rows created or changed a landing page; {refused} rows refused."
 }

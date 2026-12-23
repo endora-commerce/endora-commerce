@@ -395,19 +395,19 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
 
 ## Phase 9: Import and export (PR-7) — US7
 
-- [ ] T080 [P] [US7] Failing `FLP/src/backend/services/landing-page-import.test.ts`: `exportRows` (one row
+- [x] T080 [P] [US7] Failing `FLP/src/backend/services/landing-page-import.test.ts`: `exportRows` (one row
   per page × language, keyset) `[OQ-8]`; `importRows` dry run reports every reason and warning of
   `contracts/csv-format.md` §3; grouping and shared-column agreement; no delete by omission; one
   `filter_landing_page.import` Command per applied call; unchanged file ⇒ all `unchanged`.
-- [ ] T081 Implement the read and command ports (`ctx.di.providePort`, presence-gated); T080 green. If
-  PR-6 has merged, emit `shadows_redirect` warnings through `rulesAtSources`.
-- [ ] T082 [P] [US7] Failing `IE/src/backend/adapters/filter-landing-pages.test.ts`: header, gate per
+- [x] T081 Implement the read and command ports (`ctx.di.providePort`, presence-gated); T080 green. If
+  PR-6 has merged, emit `shadows_redirect` warnings through `rulesAtSources`. PR-6 had not merged: the warning is PR-6's.
+- [x] T082 [P] [US7] Failing `IE/src/backend/services/adapters/filter-landing-pages.adapter.test.ts`: header, gate per
   direction, `readCsvCell` round trip of `=`, `+`, `-`, `@` cells, 50 000-row cap, entity withdrawn while
   `filter_landing_pages` is off.
-- [ ] T083 Implement the adapter and the `degrades-without` edges in `IE/src/manifest.ts`; T082 green.
-- [ ] T084 SC-006 bench `BT/perf/filter_landing_pages/import-dry-run.bench.ts` (10 000 rows < 60 s,
+- [x] T083 Implement the adapter and the `degrades-without` edges in `IE/src/manifest.ts`; T082 green.
+- [x] T084 SC-006 bench `BT/perf/filter_landing_pages/import-dry-run.bench.ts` (10 000 rows < 60 s,
   zero missed planted defects).
-- [ ] T085 Docs fragment (file format, Magento mapping) in English **and** Polish (`docs/i18n/pl/`,
+- [x] T085 Docs fragment (file format, Magento mapping) in English **and** Polish (`docs/i18n/pl/`,
   `check:docs-translations`; review S4), changesets (`mod-import-export`: minor); PR-7
   verification.
 
