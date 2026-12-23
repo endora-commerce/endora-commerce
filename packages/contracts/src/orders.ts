@@ -1075,8 +1075,9 @@ export const OrderPaymentStatusChangedEventV1Schema = z.strictObject({
   from: paymentStatusSchema,
   to: paymentStatusSchema,
   /**
-   * The kind of the ambient actor the Command ran under: `admin` for the admin payment-status
-   * route, `system` for a call made under a system scope. No actor id.
+   * The kind of the ambient actor the Command ran under: `admin` for an administrator on
+   * the payment-status route, `system` for anything else: an API key, or a call made under a system
+   * scope. No actor id.
    */
   actor: z.enum(['admin', 'system']),
 });
@@ -1581,7 +1582,10 @@ export interface OrderReadPort {
    * placed no later than `options.placedAtOrBefore`, hold a line of `productId` (the product itself
    * or any of its variants), are not cancelled (this module's own status definition), and whose
    * `paymentStatus` is `paid` or `deferred` — so an order awaiting payment, with a failed payment,
-   * or refunded as a whole is not answered. `deferred` is `orders`' own classification of an order
+   * or refunded as a whole is not answered, unless `options.includeRefunded` asks for the refunded
+   * ones too, each marked `refunded` (money given back says nothing about the goods).
+   * `options.orderId` asks about that one order by the same terms, however many newer ones there are.
+   * `deferred` is `orders`' own classification of an order
    * placed on deferred payment terms (assigned at placement from the payment method, e.g.
    * `credit_limit`). Newest first, at most `options.limit` (1–20); a `limit` outside that range is
    * refused with a `RangeError`, a programming error rather than an answer.
@@ -1595,7 +1599,7 @@ export interface OrderReadPort {
   listPurchasesOfProductForCustomer(
     customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
     productId: string,
-    options: { placedAtOrBefore: Date; limit: number },
+    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
   ): Promise<OrderProductPurchase[]>;
 }
 
@@ -1603,6 +1607,8 @@ export interface OrderReadPort {
 export interface OrderProductPurchase {
   orderId: string;
   placedAt: Date;
+  /** Refunded as a whole (`paymentStatus` `refunded`): answered only with `options.includeRefunded`. */
+  refunded: boolean;
   /** The order's lines of the product (itself or any of its variants); at least one. */
   lines: Array<{ orderItemId: string; quantity: number }>;
 }
@@ -1958,6 +1964,34 @@ export interface OrderExternalReferencePort {
   listForOrder(orderId: string): Promise<OrderExternalReference[]>;
   /** The orders whose reference in `system` equals `reference` exactly (normally 0 or 1). */
   findOrderIds(system: string, reference: string): Promise<string[]>;
+  /**
+   * The order lines among `orderItemIds` whose order holds an entry from
+   * `system` in state `synced` that last changed at or before `notAfter`, with
+   * the product and variant each line is for (`specs/219-erp-stock-sync/`
+   * FR-016). An ERP pushing its full stock reads it at `notAfter`; an order it
+   * had accepted by then is already in its figure, so `inventory` releases that
+   * line's stock allocation instead of deducting it a second time.
+   *
+   * Set-based: one answer for the whole list, in no particular order. An
+   * unknown or malformed id, and a line whose order has no such entry, is left
+   * out; a malformed system key answers `[]`.
+   */
+  listItemsSyncedBy(
+    system: string,
+    orderItemIds: readonly string[],
+    notAfter: Date,
+  ): Promise<OrderItemSyncedReference[]>;
+}
+
+/**
+ * An order line whose order an external system reports as `synced` — what
+ * {@link OrderExternalReferencePort.listItemsSyncedBy} answers per line.
+ */
+export interface OrderItemSyncedReference {
+  orderItemId: string;
+  orderId: string;
+  productId: string;
+  variantId: string | null;
 }
 
 /** What {@link OrderCommandPort.applyStatus} moves an order to. */

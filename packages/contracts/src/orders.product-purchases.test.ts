@@ -22,7 +22,7 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T036)', () => {
       (
         customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
         productId: string,
-        options: { placedAtOrBefore: Date; limit: number },
+        options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
       ) => Promise<OrderProductPurchase[]>
     >();
   });
@@ -31,6 +31,7 @@ describe('OrderReadPort.listPurchasesOfProductForCustomer (215 T036)', () => {
     expectTypeOf<OrderProductPurchase>().toEqualTypeOf<{
       orderId: string;
       placedAt: Date;
+      refunded: boolean;
       lines: Array<{ orderItemId: string; quantity: number }>;
     }>();
   });

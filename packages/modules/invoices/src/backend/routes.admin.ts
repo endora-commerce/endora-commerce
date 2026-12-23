@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  adminDebitNotesListQuerySchema,
   type AdminInvoiceListItem,
   type AdminInvoiceListResponse,
   type DocumentRenderPort,
@@ -13,6 +14,8 @@ import { Invoice } from './entities/invoice.entity.js';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { invoiceOwnerOrganizationId } from './services/invoice-owner.js';
 import type { InvoiceService } from './services/invoice-service.js';
+import type { DebitNoteService } from './services/debit-note-service.js';
+import { renderDebitNotePdf, type DebitNoteProse } from './pdf-components/debit-note-pdf.js';
 import { renderInvoicePdf } from './document/render-invoice.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { InvoiceEmailDispatchResult } from './services/invoice-email-dispatch.js';
@@ -54,6 +57,10 @@ export interface InvoicesAdminDeps {
    */
   emailDispatcher: InvoiceEmailDispatcher;
   resolveAdminUserId: (req: FastifyRequest) => string | null;
+  /** Issue #2787 (PR 3) — the debit notes damages withheld on returns are documented by. */
+  debitNotes: Pick<DebitNoteService, 'list' | 'get'>;
+  /** The language a note's PDF is printed in, and this module's bundle. */
+  debitNoteProse: DebitNoteProse;
 }
 
 export async function registerInvoicesAdminRoutes(
@@ -266,6 +273,43 @@ export async function registerInvoicesAdminRoutes(
       return {
         data: result.sent ? { ok: true } : { ok: false, reason: result.reason },
       };
+    },
+  );
+
+  // Debit notes (issue #2787, PR 3) ----------------------------------------
+  // Read-only: a note is issued by `returns` at settlement, over
+  // `debitNotePort`, never from here. Its own list, not the invoice list —
+  // a note is not a VAT document.
+  app.get(
+    '/api/v1/admin/debit-notes',
+    { preHandler: requireAdmin('invoices:read') },
+    async (request) => {
+      const q = adminDebitNotesListQuerySchema.parse(request.query ?? {});
+      return deps.debitNotes.list({
+        orderId: q['filter[orderId]'],
+        returnCaseId: q['filter[returnCaseId]'],
+        cursor: q.cursor,
+        limit: q.limit,
+      });
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/debit-notes/:id',
+    { preHandler: requireAdmin('invoices:read') },
+    async (request) => ({ data: await deps.debitNotes.get(request.params.id) }),
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/debit-notes/:id/pdf',
+    { preHandler: requireAdmin('invoices:read'), config: { streamingResponse: true } },
+    async (request, reply) => {
+      const note = await deps.debitNotes.get(request.params.id);
+      const pdf = await renderDebitNotePdf(note, deps.debitNoteProse);
+      reply
+        .header('content-type', 'application/pdf')
+        .header('content-disposition', `attachment; filename="debit-note-${note.number.replace(/\W+/g, '_')}.pdf"`);
+      return reply.send(Buffer.from(pdf));
     },
   );
 

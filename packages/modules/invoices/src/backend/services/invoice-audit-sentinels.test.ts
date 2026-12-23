@@ -22,6 +22,7 @@ import { makeInvoiceMergeReassignCommand } from '../commands/invoice-merge-reass
 import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import { CorrectiveInvoiceProvider } from './corrective-invoice.js';
+import { DebitNoteService } from './debit-note-service.js';
 import { INVOICES_AUDIT_KEYS } from './invoice-audit-state.js';
 import { InvoiceService } from './invoice-service.js';
 
@@ -278,6 +279,84 @@ describe('invoices audit state carries names, never values (#470)', () => {
     expectClassifiedKeys(entries);
     expect(entries.map((e) => e.action)).toEqual(['invoice.merge_reassign']);
     expect(entries[0]?.stateAfter).toMatchObject({ moved: 2, ids: moved });
+  });
+
+  // Issue #2787 (PR 3) — a debit note documents damages a return withheld: its
+  // entry names the note, the order, the case and how many lines, never the
+  // amounts, the operator's reasons or the buyer.
+  it('debit_note.issued records the number, ids and the line count only', async () => {
+    const rows: Array<Record<string, unknown>> = [];
+    const create = (_entity: unknown, data: Record<string, unknown>) => {
+      const row = { id: randomUUID(), ...data };
+      rows.push(row);
+      return row;
+    };
+    const em = {
+      create,
+      findOne: async () => null,
+      find: async () => [],
+      persist: () => ({ flush: async () => {} }),
+      flush: async () => {},
+      transactional: async <T>(cb: (t: unknown) => Promise<T>): Promise<T> => cb(em),
+    };
+    const audit = recordingBus(em);
+    const service = new DebitNoteService({
+      emFactory: () => em as unknown as EntityManager,
+      orders: {
+        findById: async () =>
+          ({
+            id: 'ord-470',
+            businessId: 'ORD-470',
+            organizationId: ORGANIZATION,
+            salesChannelId: 'ch-470',
+            currency: 'PLN',
+            billingAddress: {
+              recipientName: 'S470-BUYER',
+              companyName: 'S470-COMPANY',
+              taxId: 'S470TAXID47',
+              street: 'S470-STREET',
+              postalCode: '47-047',
+              city: 'S470-CITY',
+              country: 'PL',
+            },
+          }) as unknown as OrderRecord,
+      },
+      numbers: () => ({ next: async () => 'NK 470/2026' }),
+      sellerSettings: {
+        resolve: async () => ({
+          legalName: 'Seller',
+          taxId: '9876543210',
+          addressLine1: 'Seller 1',
+          addressLine2: '',
+          postalCode: '00-002',
+          city: 'Warsaw',
+          country: 'PL',
+        }),
+      } as never,
+      commandBus: audit.bus,
+    });
+
+    await withSystemScope('invoices audit sentinel test', () =>
+      service.issueForReturn({
+        returnCaseId: 'case-470',
+        orderId: 'ord-470',
+        currency: 'PLN',
+        rmaNumber: 'S470-CASE',
+        settledOn: '2026-12-21',
+        lines: [{ orderItemId: 'oi-470', productName: 'S470-PRODUCT', amount: '470470.47', reason: 'S470-LINE' }],
+      }),
+    );
+
+    expectNoAuditValues(audit.entries, SENTINELS);
+    expectClassifiedKeys(audit.entries);
+    expect(audit.entries.map((e) => [e.action, e.objectType])).toEqual([['debit_note.issued', 'debit_note']]);
+    expect(audit.entries[0]?.stateAfter).toEqual({
+      number: 'NK 470/2026',
+      orderId: 'ord-470',
+      returnCaseId: 'case-470',
+      salesChannelId: 'ch-470',
+      lineCount: 1,
+    });
   });
 
   it('INVOICES_AUDIT_KEYS holds numbers, codes, ids and counts only', () => {

@@ -996,6 +996,7 @@ export function productFeedsModule(
           DEFAULT_TAXONOMY_FETCH_CRON,
         ),
     },
+    logWarn: warn,
   });
 
   // The schedule lifecycle (research §R5.4) and the taxonomy master switch both

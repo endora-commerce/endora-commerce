@@ -239,7 +239,7 @@ function renderColumns(args: {
           {gross !== null ? (
             <>
               <span className={altClass}>{fmt(gross, currency)}</span>
-              <span className="b2b-pricing-block__suffix b2b-pricing-block__suffix--alt">{grossSuffix}</span>
+              <span className="b2b-pricing-block__suffix">{grossSuffix}</span>
             </>
           ) : null}
         </div>

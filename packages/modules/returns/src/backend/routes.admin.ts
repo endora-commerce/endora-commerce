@@ -33,6 +33,7 @@ import type { ReturnSettlementService } from './services/return-settlement-servi
 import type { ReturnConsentService } from './services/return-consent-service.js';
 import type { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import type { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
+import type { ReturnDebitNoteService } from './services/return-debit-note-service.js';
 import type { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import type { ReturnShipmentService } from './services/return-shipment-service.js';
 import type { ReturnReasonService } from './services/return-reason-service.js';
@@ -62,6 +63,8 @@ export interface ReturnsAdminRoutesDeps {
   deliveryRefusedService: ReturnDeliveryRefusedService;
   /** Issue #2754 — the operator's *Issue corrective invoice* on a complaint whose correction waits or failed. */
   correctiveInvoiceService: ReturnCorrectiveInvoiceService;
+  /** Issue #2787 (PR 3) — the operator's *Issue debit note* on a case whose note failed or was unavailable. */
+  debitNoteService: Pick<ReturnDebitNoteService, 'issueForCase'>;
   deliveryMethodService: ReturnDeliveryMethodService;
   shipmentService: ReturnShipmentService;
   reasonService: ReturnReasonService;
@@ -422,6 +425,18 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write') },
     async (request) => {
       const data = await correctiveInvoiceService.issueForCase(request.params.id);
+      return { data };
+    },
+  );
+
+  // Issue #2787 (PR 3) — a debit note the settlement could not issue: it
+  // failed, or `invoices` was off. Issued through `invoices`' debit notes and
+  // recorded by the Command `return_case.debit_note.record`.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/debit-note',
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      const data = await deps.debitNoteService.issueForCase(request.params.id);
       return { data };
     },
   );

@@ -13,7 +13,7 @@ import {
 import { withModuleOff } from '../../helpers/off-state.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
-import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from '../returns/helpers.js';
 
 interface IssuedInvoice {
   grossTotal: number;
@@ -75,6 +75,10 @@ describe('invoices — an invoice issued after a return is at full value, and co
    * 36.90) and 1 × 20.00 (gross 24.60); 50.00 net, 11.50 VAT, 61.50 total,
    * less `discountTotal` taken off the gross.
    */
+  /** Issue #2787 (PR 3) — a settlement's lines, each reduced return line with its reason. */
+  const reasoned = <L extends { returnCaseItemId: string; approvedRefundAmount: number }>(caseId: string, lines: L[], movesMoney: boolean) =>
+    movesMoney ? withDeductionReasons(h, caseId, lines) : Promise.resolve(lines);
+
   async function seedOrder(
     opts: { deliveryTotal?: string; discountTotal?: string; kind?: 'bank_transfer' | 'gateway' } = {},
   ): Promise<{ orderId: string; widget: string; gadget: string }> {
@@ -225,10 +229,15 @@ describe('invoices — an invoice issued after a return is at full value, and co
       cookies: ADMIN_COOKIE,
       payload: {
         resolutionType,
-        lines: detail.items.map((it) => ({
-          returnCaseItemId: it.id,
-          approvedRefundAmount: movesMoney ? (approve ? approve(it.defaultRefundAmount) : it.defaultRefundAmount) : 0,
-        })),
+        // Issue #2787 (PR 3) — a reduced return line says what it withheld.
+        lines: await reasoned(
+          detail.id,
+          detail.items.map((it) => ({
+            returnCaseItemId: it.id,
+            approvedRefundAmount: movesMoney ? (approve ? approve(it.defaultRefundAmount) : it.defaultRefundAmount) : 0,
+          })),
+          movesMoney,
+        ),
         ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
       },
     });
@@ -564,7 +573,7 @@ describe('invoices — an invoice issued after a return is at full value, and co
       // 61.50 − 10.00 = 51.50 left: the 2.30 withheld stays sold, with its VAT.
       expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['10.00']);
       const [name] = await correctionLineNames(orderId);
-      expect(name).toContain('; potrącono 2,30 PLN brutto: opłata związana ze zwrotem towaru): Widget');
+      expect(name).toContain('; potrącono 2,30 PLN brutto: Opened packaging): Widget');
       expect(name).not.toContain('Obniżka ceny');
       await expectMoneyIdentity(orderId, '61.50');
     });

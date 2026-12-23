@@ -136,8 +136,10 @@ osobami przypisanymi, ogranicza je do ciebie: włączenie go usuwa każdego
 innego, kto był już wybrany, i mówi, kogo. Zadanie utworzone tutaj nie należy do
 żadnego rekordu: zadanie projektu dodaje się w zakładce *Zadania* projektu, do
 jednego z jego etapów. Rozpoczęte z panelu *Zadania* rekordu jest z tym
-rekordem powiązane, a *Wstecz* wraca do tego rekordu; rozpoczęte przyciskiem
-*Dodaj podzadanie* zadania jest jego podzadaniem.
+rekordem powiązane, a *Wstecz* wraca do tego rekordu; po utworzeniu zadania
+wracasz do tego rekordu, a jego panel *Zadania* mówi, które zadanie utworzono, i
+już je pokazuje (szkic zamiast tego otwiera się do dokończenia). Rozpoczęte przyciskiem *Dodaj podzadanie* zadania jest jego
+podzadaniem.
 
 **Ekran zadania** jest ułożony jak ekran szansy sprzedaży. Nagłówek pokazuje
 numer zadania, jego tytuł, status oraz *Szkic* albo *Prywatne*, gdy zadanie

@@ -232,6 +232,7 @@ describe('CatalogBulkImportService.importCategories — parent cycles (#2657)', 
 
     await h.service.importCategories([row('a', 'b'), row('b', 'a')]);
 
-    expect(h.calls).toEqual(['lock', 'find']);
+    // The two statements before the lock bound its wait, and the one after ends the bound (issue #2811).
+    expect(h.calls).toEqual(['execute', 'execute', 'lock', 'execute', 'find']);
   });
 });
