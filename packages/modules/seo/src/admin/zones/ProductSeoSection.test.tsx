@@ -219,10 +219,28 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     expect(await within(indexing).findByText(tr('directives.warning.noindexCanonical'))).toBeTruthy();
   });
 
-  it('shows the save refusal of a directive beside it', async () => {
+  it('shows the save refusal of a directive on its own field', async () => {
     serve({ robots: view(null, 'absent'), canonical: view(null, 'absent'), status: [] });
-    renderSection(vi.fn(), { errors: { canonical: 'The chosen page no longer exists.' } });
-    expect(within(await group()).getByText('The chosen page no longer exists.')).toBeTruthy();
+    renderSection(vi.fn(), { errors: { canonical: 'The chosen page no longer exists.', robots: 'Not a robots value.' } });
+    const indexing = await group();
+    for (const [label, message] of [
+      ['directives.canonical.kind.label', 'The chosen page no longer exists.'],
+      ['directives.robots.label', 'Not a robots value.'],
+    ] as const) {
+      const control = within(indexing).getByLabelText(tr(label));
+      expect(control.getAttribute('aria-invalid')).toBe('true');
+      const described = control.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent);
+      expect(described.join(' ')).toContain(message);
+    }
+  });
+
+  it('says the status list shows the saved settings while a directive is staged', async () => {
+    serve({ robots: view(null, 'absent'), canonical: view(null, 'absent'), status: statusOf({ state: 'none' }) });
+    const { rerender } = renderSection();
+    const indexing = await group();
+    expect(within(indexing).queryByText(tr('directives.status.unsaved'))).toBeNull();
+    rerender({ staged: new Map([['robots', { op: 'set', value: 'NOINDEX, FOLLOW' }]]) });
+    expect(await within(indexing).findByText(tr('directives.status.unsaved'))).toBeTruthy();
   });
 
   it('is read-only without write', async () => {

@@ -172,12 +172,9 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
     const parsed = parseSeoCanonicalOverride(cell);
     return parsed.ok && parsed.value.kind === 'path' ? parsed.value.path : t(`directives.canonical.kind.${canonicalKindOf(cell)}`);
   };
-  const refusal = (field: SeoProductDirectiveField): ReactNode =>
-    errors[field] ? (
-      <p role="alert" className="text-sm text-destructive">
-        {errors[field]}
-      </p>
-    ) : null;
+  // A refusal of the save belongs to its field: the message is tied to the control.
+  const refusal = (field: SeoProductDirectiveField): { error?: string } => (errors[field] ? { error: errors[field] } : {});
+  const unsaved = robotsOp !== undefined || canonicalOp !== undefined || draft !== null;
 
   return (
     <EditorSection id="product-seo-indexing" title={t('directives.productTab.title')}>
@@ -188,11 +185,11 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
             id="product-seo-robots"
             value={robotsShown !== null && ROBOTS.has(robotsShown) ? (robotsShown as SeoPageRobotsToken) : null}
             onChange={onRobots}
+            {...refusal('robots')}
             source={robotsOp !== undefined ? (robotsOp.op === 'set' ? 'set' : 'none') : sourceOf(robotsView)}
             disabled={readOnly}
           />
           {inheritedNote(robotsShown, robotsInForce, (value) => (ROBOTS.has(value) ? t(robotsChoiceKey(value as SeoPageRobotsToken)) : value))}
-          {refusal('robots')}
         </div>
         <div className="space-y-2" id="product-seo-canonical">
           <CanonicalTargetField
@@ -201,10 +198,10 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
             value={canonicalShown}
             onChange={onCanonical}
             cmsPages={cmsPages}
+            {...refusal('canonical')}
             disabled={readOnly}
           />
           {inheritedNote(canonicalShown, canonicalInForce, canonicalLabel)}
-          {refusal('canonical')}
         </div>
         <NoindexCanonicalWarning robots={robots} canonical={canonicalInForce} />
         <div className="space-y-2">
@@ -213,6 +210,7 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
             status={directives.status}
             channelLabel={(id) => channelNames.get(id) ?? id}
             // The read's own value, as the status is: a staged change is evaluated once it is saved.
+            unsaved={unsaved}
             canonicalIsPath={canonicalKindOf(canonicalView.value) === 'path'}
           />
         </div>
