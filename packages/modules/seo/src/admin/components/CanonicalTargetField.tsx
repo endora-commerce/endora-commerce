@@ -62,7 +62,12 @@ export function CanonicalTargetField({ page, value, onChange, refusal, cmsPages,
 
   return (
     <div className="space-y-4">
-      <FormField label={t('directives.canonical.kind.label')} hint={t('directives.canonical.hint')}>
+      {/* Not set and This page take no further input: a refusal belongs to the kind select then. */}
+      <FormField
+        label={t('directives.canonical.kind.label')}
+        hint={t('directives.canonical.hint')}
+        {...((kind === 'inherit' || kind === 'self') && error !== undefined ? { error } : {})}
+      >
         <Select value={kind} disabled={disabled} onChange={(event) => chooseKind(event.target.value as CanonicalKind)}>
           {CANONICAL_KINDS.filter((option) => option !== 'cms_page' || cmsPages || kind === 'cms_page').map((option) => (
             <option key={option} value={option}>
@@ -113,13 +118,6 @@ export function CanonicalTargetField({ page, value, onChange, refusal, cmsPages,
             )
           }
         </FormField>
-      ) : null}
-
-      {/* Not set and This page take no further input; a refusal still shows. */}
-      {(kind === 'inherit' || kind === 'self') && error !== undefined ? (
-        <p role="status" className="text-sm text-destructive">
-          {error}
-        </p>
       ) : null}
     </div>
   );

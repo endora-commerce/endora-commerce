@@ -104,6 +104,24 @@ describe('RobotsSelect', () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
+  it.each([
+    ['en', enBundle],
+    ['pl', plBundle],
+  ] as const)('says each choice in plain words, with the token in brackets (%s)', (_language, bundle) => {
+    for (const token of ['INDEX, FOLLOW', 'NOINDEX, FOLLOW', 'INDEX, NOFOLLOW', 'NOINDEX, NOFOLLOW']) {
+      const key = {
+        'INDEX, FOLLOW': 'directives.robots.choice.indexFollow',
+        'NOINDEX, FOLLOW': 'directives.robots.choice.noindexFollow',
+        'INDEX, NOFOLLOW': 'directives.robots.choice.indexNofollow',
+        'NOINDEX, NOFOLLOW': 'directives.robots.choice.noindexNofollow',
+      }[token]!;
+      const label = tr(key, {}, bundle);
+      expect(label.endsWith(` (${token})`)).toBe(true);
+      // Words before the token, not the token restated.
+      expect(label.slice(0, -` (${token})`.length).toUpperCase()).not.toBe(token);
+    }
+  });
+
   it('says where the value in force comes from', () => {
     withBundle(<RobotsSelect value={null} source="inherited_channel" onChange={() => undefined} />);
     expect(screen.getByText(tr('directives.source.inherited_channel'))).toBeTruthy();
@@ -200,6 +218,15 @@ describe('CanonicalTargetField', () => {
     // An unknown reason (@extensible): refused, without a reason.
     withBundle(<Host initial={`product:${TARGET}`} refusal="target_somewhere_else" onChange={() => undefined} />);
     expect(screen.getByText(tr('directives.problem.unknown'))).toBeTruthy();
+  });
+
+  it('ties a refusal under This page or Not set to the kind select, never a loose paragraph', async () => {
+    withBundle(<Host initial="self" refusal="target_missing" onChange={() => undefined} />);
+    const kind = screen.getByLabelText(tr('directives.canonical.kind.label'));
+    expect(kind.getAttribute('aria-invalid')).toBe('true');
+    const message = screen.getByText(tr('directives.problem.target_missing'));
+    expect(kind.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('offers CMS pages only where the host can list them, and says why a stored one cannot be changed', async () => {
