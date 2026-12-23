@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { storefrontPagePath, type RuleAtSource, type RuleAtSourceItem } from '@endora-commerce/contracts';
 import type { LandingChannel } from './landing-page-admin.service.js';
 import {
+  importRedirectShadows,
   landingRedirectShadows,
   newlyLiveLandingAddresses,
   unacceptedShadows,
@@ -130,5 +131,47 @@ describe('unacceptedShadows — what the operator has not confirmed', () => {
     expect(unacceptedShadows(shadows, [RULE_A])).toEqual([shadows[1]]);
     expect(unacceptedShadows(shadows, [RULE_A, RULE_B])).toEqual([]);
     expect(unacceptedShadows(shadows, [])).toEqual(shadows);
+  });
+});
+
+describe('importRedirectShadows — the rules at the addresses an import gives its pages, read once per file', () => {
+  const second = '21800000-0000-4000-8000-0000000007c2';
+  const addresses = [
+    { line: 2, channelId: CHANNEL, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/bosch' },
+    { line: 3, channelId: CHANNEL, languageCode: 'en-US', logicalPath: '/c/drills/bosch-drills' },
+    { line: 4, channelId: CHANNEL, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/makita' },
+  ];
+
+  it('asks once for every address of one channel, and answers the rules per line', async () => {
+    const fake = source({
+      'pl-PL /c/wiertarki/bosch': [{ ruleId: RULE_A, applies: 'always' }],
+      'pl-PL /c/wiertarki/makita': [
+        { ruleId: RULE_A, applies: 'always' },
+        { ruleId: RULE_B, applies: 'if_not_found' },
+      ],
+    });
+    const found = await importRedirectShadows(fake.value, addresses);
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0]).not.toHaveProperty('except');
+    expect(fake.calls[0]!.items).toHaveLength(3);
+    expect([...found]).toEqual([
+      [2, [{ ruleId: RULE_A, applies: 'always' }]],
+      [4, [{ ruleId: RULE_A, applies: 'always' }, { ruleId: RULE_B, applies: 'if_not_found' }]],
+    ]);
+  });
+
+  it('asks once per channel when the file spans two', async () => {
+    const fake = source({});
+    await importRedirectShadows(fake.value, [...addresses, { line: 5, channelId: second, languageCode: 'pl-PL', logicalPath: '/c/wiertarki/bosch' }]);
+    expect(fake.calls.map((call) => call.channelId)).toEqual([CHANNEL, second]);
+  });
+
+  it('with URL redirects absent, or nothing to ask, resolves no port and answers nothing', async () => {
+    const absent = source({ 'pl-PL /c/wiertarki/bosch': [{ ruleId: RULE_A, applies: 'always' }] }, false);
+    expect((await importRedirectShadows(absent.value, addresses)).size).toBe(0);
+    expect(absent.resolved()).toBe(0);
+    const empty = source({});
+    expect((await importRedirectShadows(empty.value, [])).size).toBe(0);
+    expect(empty.resolved()).toBe(0);
   });
 });

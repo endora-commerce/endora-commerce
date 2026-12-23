@@ -351,3 +351,24 @@ describe('planLandingImport — uniqueness after the file', () => {
     expect(chain.rows.every(({ code }) => code === 'slug_taken')).toBe(true);
   }, 10_000);
 });
+
+describe('planLandingImport — the address an accepted row gives its page (T072 import warning)', () => {
+  it('names the address of a new version and of a changed URL key, after the slugs are settled', async () => {
+    const stored = page('one', 'brand=bosch', { 'pl-PL': 'one', 'en-US': 'one-en' });
+    const { rows } = await plan([row('new', 'pl-PL', 'fresh', { filters: 'brand=makita' }), ...exported(stored).map((r) => (r.language === 'pl-PL' ? { ...r, slug: 'one-moved' } : r))], [stored]);
+    expect(rows.map((planned) => planned.address)).toEqual([
+      { channelId: WEB, categoryId: DRILLS, languageCode: 'pl-PL', slug: 'fresh' },
+      { channelId: WEB, categoryId: DRILLS, languageCode: 'pl-PL', slug: 'one-moved' },
+      null,
+    ]);
+  });
+
+  it('names no address for a refused row, nor for one whose URL key stays', async () => {
+    const stored = page('one', 'brand=bosch', { 'pl-PL': 'one' });
+    const { rows } = await plan([...exported(stored, { title: 'Retitled' }), row('two', 'pl-PL', 'one', { filters: 'brand=makita' })], [stored]);
+    expect(rows.map((planned) => [planned.outcome, planned.address])).toEqual([
+      ['updated', null],
+      ['refused', null],
+    ]);
+  });
+});
