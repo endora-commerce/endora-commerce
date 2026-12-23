@@ -177,5 +177,10 @@
   "urlRedirects.outcome.refused": "Odrzucone",
   "urlRedirects.outcome.skipped_read_only": "Pominięte: przekierowanie platformy, tylko do odczytu",
   "urlRedirects.columnRefused": "Wartość w kolumnie „{column}” nie jest dozwolona w tym formacie pliku.",
-  "urlRedirects.truncated": "Wymienione wiersze: {shown}; pozostałe niewymienione: {count}."
+  "urlRedirects.truncated": "Wymienione wiersze: {shown}; pozostałe niewymienione: {count}.",
+  "entity.product-reviews": "Opinie o produktach",
+  "productReviews.hint": "Jeden wiersz na opinię, najwyżej 20 000. Opinia zaimportowana wcześniej pozostaje bez zmian; import niczego nie zmienia ani nie usuwa.",
+  "productReviews.checked": "Sprawdzono: opinie, które zostaną dodane: {count}; odrzucone wiersze: {refused}.",
+  "productReviews.review.scope": "Jeszcze nic się nie zmieniło. Zastosowanie doda nowe opinie; odrzucone wiersze zostaną pominięte, a opinie zaimportowane wcześniej pozostaną bez zmian. Importu nie można cofnąć w całości.",
+  "productReviews.applied": "Zastosowano: dodane opinie: {count}; odrzucone wiersze: {refused}."
 }

@@ -163,6 +163,15 @@ export const manifest = defineModuleManifest({
       reason:
         'Spec 213 — a URL redirects import is `url_redirects`\' Command and audit entry (`url_redirect.import`), with its undo on that module\'s Imports screen. With the module off the entity is not offered, so the operator never reaches the gate.',
     },
+    {
+      moduleId: 'product_reviews',
+      name: 'productReviewImportPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the Product reviews entity; every other entity is unaffected.',
+      reason:
+        'Spec 215 — the reviews file is read and written by `product_reviews`: its rules, its Command `product_review.import`, its rating summaries. With the module off the entity is not offered, so the operator never reaches the gate.',
+    },
   ],
   settings: {
     moduleCode: 'import_export',
