@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import type { FilterLandingPagesCradle } from '@endora-commerce/mod-filter-landing-pages/backend';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { readSitemap, sitemapPaths, withSitemapOrigin } from '../../helpers/sitemap.js';
+import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -145,6 +149,56 @@ describe('filter landing pages in the sitemap (218 T063)', () => {
     await membership.removeFromChannel(channel.id, 'category', categories['root']!);
     await settled(async () => expect(await status('other', 'other-bosch')).toBe(200));
     expect((await listed()).length).toBe(6);
+  });
+
+  it('a Command that assigns many categories drops, reports and calls the storefront once', async () => {
+    const names = Array.from({ length: 12 }, (_, n) => `many${n}`);
+    for (const name of names) await category(name);
+    const ids = names.map((name) => categories[name]!);
+    const { filterLandingPagesRevalidator, filterLandingPageIndex, filterLandingPagesSitemapSource } = cradle();
+    const membership = h.container.resolve<SalesChannelMembershipPort>('salesChannelMembershipPort');
+    const revalidate = vi.spyOn(filterLandingPagesRevalidator, 'revalidate').mockResolvedValue(undefined);
+    const publishDrop = vi.spyOn(filterLandingPageIndex, 'publishDrop');
+    const notify = vi.spyOn(filterLandingPagesSitemapSource, 'notify');
+    const run = (method: 'addManyToChannel' | 'removeManyFromChannel') =>
+      withSystemScopeActingFor(TEST_ADMIN_ID, 'test: 218 bulk assignment', () =>
+        h.container.resolve<CommandBus>('commandBus').run({
+          action: 'test.assign_categories',
+          objectType: 'sales_channel',
+          objectId: channel.id,
+          run: async ({ em }) => ({ result: await membership[method](channel.id, 'category', ids, { em }), after: {} }),
+        }),
+      );
+    try {
+      for (const method of ['addManyToChannel', 'removeManyFromChannel'] as const) {
+        for (const spy of [revalidate, publishDrop, notify]) spy.mockClear();
+        expect((await run(method)).changedIds).toHaveLength(12);
+        // Within the Command's own dispatch: the writer answers with all of it done.
+        expect(revalidate.mock.calls).toEqual([[['filter-landing-pages']]]);
+        expect(publishDrop.mock.calls).toEqual([[[channel.id], []]]);
+        expect(notify.mock.calls).toEqual([[{ salesChannelIds: [channel.id], entityIds: null }]]);
+        expect(await status('other', 'other-bosch')).toBe(method === 'addManyToChannel' ? 404 : 200);
+      }
+    } finally {
+      for (const spy of [revalidate, publishDrop, notify]) spy.mockRestore();
+    }
+  });
+
+  it('says in the panel that a page is hidden because its category is not assigned, and not where a parent is switched off', async () => {
+    const reasons = async () => ((await h.app.inject({ method: 'GET', url: `${LANDING}/${pages['child-bosch']}`, cookies: ADMIN })).json() as { data: { state: string; stateReasons: string[] } }).data;
+    const { salesChannelMembershipPort: membership } = cradle();
+    const setRoot = async (isActive: boolean) => {
+      const res = await h.app.inject({ method: 'PATCH', url: `/api/v1/admin/catalog/categories/${categories['root']}`, cookies: ADMIN, payload: { isActive } });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    await membership.addToChannel(channel.id, 'category', categories['child']!);
+    // Assigned itself, under a parent that is not.
+    expect(await reasons()).toMatchObject({ state: 'category_unavailable', stateReasons: ['not_assigned'] });
+    await setRoot(false);
+    expect(await reasons()).toMatchObject({ state: 'category_unavailable', stateReasons: ['unreachable'] });
+    await setRoot(true);
+    await membership.removeFromChannel(channel.id, 'category', categories['child']!);
+    expect(await reasons()).toMatchObject({ state: 'ok', stateReasons: [] });
   });
 
   it('lists every category again once the only assigned one is deleted', async () => {

@@ -47,7 +47,8 @@ import { createLandingSitemapSource, reportLandingChange, type LandingSitemapSou
 import { LandingPageWriter } from './services/landing-page-writer.js';
 import {
   CategoryChangeBatch,
-  createChannelCategoriesHandler,
+  CHANNEL_CATEGORIES_EVENTS,
+  ChannelCategoriesBatch,
   createLandingChangedHandler,
   FILTER_LANDING_PAGES_CATEGORY_EVENTS,
   LANDING_CATEGORY_CHANGES_COLLECTED_EVENT,
@@ -257,12 +258,12 @@ export function registerModule(ctx: ModuleContext): void {
    * timer. One signal per event, not one per batch: a signal lost to a switch-off then never leaves a
    * batch waiting for a signal nobody sends.
    */
+  const signalCollected = () =>
+    ctx.cradle<FilterLandingPagesCradle>().eventBus.emit(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
   const categoryChanges = new CategoryChangeBatch();
   for (const eventName of FILTER_LANDING_PAGES_CATEGORY_EVENTS) {
     ctx.subscribe(eventName, (payload) => {
-      if (!categoryChanges.collect(eventName, payload)) return;
-      const { eventBus } = ctx.cradle<FilterLandingPagesCradle>();
-      eventBus.emit(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+      if (categoryChanges.collect(eventName, payload)) signalCollected();
     });
   }
   ctx.subscribe(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, () =>
@@ -302,15 +303,23 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.subscribe(FILTER_LANDING_PAGES_CHANGED_EVENT, (payload) => reportLandingChange(ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesSitemapSource, payload));
 
-  /** Which categories a channel shows may have changed: every landing page there with it. */
-  const channelCategoriesChanged = createChannelCategoriesHandler({
-    index: { publishDrop: (channelIds, categoryIds) => ctx.cradle<FilterLandingPagesCradle>().filterLandingPageIndex.publishDrop(channelIds, categoryIds) },
-    revalidate: (tags) => ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesRevalidator.revalidate(tags),
-    reportSitemap: (change) => ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesSitemapSource.notify(change),
-  });
-  for (const eventName of ['sales_channels.membership_changed', 'category.deleted.v1'] as const) {
-    ctx.subscribe(eventName, (payload) => enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => channelCategoriesChanged(eventName, payload)));
+  /** Which categories a channel shows may have changed: every landing page there with it, once per commit. */
+  const channelCategories = new ChannelCategoriesBatch();
+  for (const eventName of CHANNEL_CATEGORIES_EVENTS) {
+    ctx.subscribe(eventName, (payload) => {
+      if (channelCategories.collect(eventName, payload)) signalCollected();
+    });
   }
+  ctx.subscribe(LANDING_CATEGORY_CHANGES_COLLECTED_EVENT, () =>
+    enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
+      const { filterLandingPageIndex, filterLandingPagesRevalidator, filterLandingPagesSitemapSource } = ctx.cradle<FilterLandingPagesCradle>();
+      return channelCategories.announce({
+        index: filterLandingPageIndex,
+        revalidate: (tags) => filterLandingPagesRevalidator.revalidate(tags),
+        reportSitemap: (change) => filterLandingPagesSitemapSource.notify(change),
+      });
+    }),
+  );
 
   /** Other processes' drops arrive on the changed channel. */
   ctx.onBoot(async () => {

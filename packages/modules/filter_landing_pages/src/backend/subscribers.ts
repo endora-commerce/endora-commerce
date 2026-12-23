@@ -19,7 +19,7 @@ import type { LandingPageIndex } from './services/landing-page-index.js';
  * - The module's own event — from a Command (`cause: 'write'`) or from the re-announcement above —
  *   drops the landing index in every API process and the storefront's tagged copies.
  * - A category assigned to a channel or removed from it, and a deleted one, may change which
- *   categories the channel shows at all ({@link createChannelCategoriesHandler}).
+ *   categories the channel shows at all ({@link ChannelCategoriesBatch}).
  */
 
 /** The category events whose landing pages this module re-announces. */
@@ -27,8 +27,8 @@ export const FILTER_LANDING_PAGES_CATEGORY_EVENTS = ['category.updated.v1', 'cat
 export type LandingCategoryEventName = (typeof FILTER_LANDING_PAGES_CATEGORY_EVENTS)[number];
 
 /**
- * What a category event's subscriber emits after collecting it, and what makes the batch announce
- * itself. The bus dispatches the events of a commit one after another, awaiting each subscriber of
+ * What the subscriber of a category or membership event emits after collecting it, and what makes the
+ * batches announce themselves. The bus dispatches the events of a commit one after another, awaiting each subscriber of
  * each — `search`'s re-index among them — so neither a tick nor a short timer spans an import. But
  * all of a commit's events are queued before the first is dispatched, and one emitted meanwhile is
  * queued behind them: the first of these signals therefore finds the whole commit collected, and the
@@ -191,7 +191,10 @@ export function createLandingChangedHandler(deps: LandingChangedHandlerDeps): (p
   };
 }
 
-export interface ChannelCategoriesHandlerDeps extends LandingChangedHandlerDeps {
+/** The events after which a channel may show other categories than before. */
+export const CHANNEL_CATEGORIES_EVENTS = ['sales_channels.membership_changed', 'category.deleted.v1'] as const;
+
+export interface ChannelCategoriesDeps extends LandingChangedHandlerDeps {
   /** The sitemap source's `notify`. */
   reportSitemap(change: SitemapChange): void;
 }
@@ -206,32 +209,41 @@ export interface ChannelCategoriesHandlerDeps extends LandingChangedHandlerDeps 
  * are dropped and the sitemap told to render the type again there; the emptiness records stay, as no
  * product changed.
  *
- * A bulk assignment announces every category by itself. The storefront is one HTTP call away and is
- * told the same thing each time, so the changes that arrive while a call is in flight share the next
- * one. **One handler per composed module.**
+ * A bulk assignment announces every category by itself, one after another, and the writer waits. So
+ * the channels are collected and handled once per commit, on the same signal as the category changes
+ * ({@link LANDING_CATEGORY_CHANGES_COLLECTED_EVENT}). One per composed module.
  */
-export function createChannelCategoriesHandler(deps: ChannelCategoriesHandlerDeps): (eventName: 'sales_channels.membership_changed' | 'category.deleted.v1', payload: unknown) => Promise<void> {
-  let last: Promise<void> = Promise.resolve();
-  let next: Promise<void> | null = null;
-  const revalidateOnce = (): Promise<void> => {
-    if (next === null) {
-      next = last.then(() => {
-        next = null;
-        return deps.revalidate([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
-      });
-      last = next.catch(() => undefined);
+export class ChannelCategoriesBatch {
+  private channels = new Set<string>();
+  private everyChannel = false;
+  /** The last pass asked for; passes run one at a time. */
+  private last: Promise<void> = Promise.resolve();
+
+  /** Take in one event; `false` for one that changes no channel's categories. */
+  collect(eventName: (typeof CHANNEL_CATEGORIES_EVENTS)[number], payload: unknown): boolean {
+    if (eventName === 'category.deleted.v1') {
+      this.everyChannel = true;
+      return true;
     }
-    return next;
-  };
-  return async (eventName, payload) => {
-    let salesChannelIds: string[] | null = null;
-    if (eventName === 'sales_channels.membership_changed') {
-      const { entityType, channelId } = payload as { entityType?: unknown; channelId?: unknown };
-      if (entityType !== 'category' || typeof channelId !== 'string') return;
-      salesChannelIds = [channelId];
-    }
+    const { entityType, channelId } = (payload ?? {}) as { entityType?: unknown; channelId?: unknown };
+    if (entityType !== 'category' || typeof channelId !== 'string') return false;
+    this.channels.add(channelId);
+    return true;
+  }
+
+  /** Handle what is collected; resolves once every change collected before the call is handled. */
+  announce(deps: ChannelCategoriesDeps): Promise<void> {
+    this.last = this.last.catch(() => undefined).then(() => this.pass(deps));
+    return this.last;
+  }
+
+  private async pass(deps: ChannelCategoriesDeps): Promise<void> {
+    if (!this.everyChannel && this.channels.size === 0) return;
+    const salesChannelIds = this.everyChannel ? null : [...this.channels];
+    this.channels = new Set();
+    this.everyChannel = false;
     await deps.index.publishDrop(salesChannelIds, []);
     deps.reportSitemap({ salesChannelIds, entityIds: null });
-    await revalidateOnce();
-  };
+    await deps.revalidate([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
+  }
 }

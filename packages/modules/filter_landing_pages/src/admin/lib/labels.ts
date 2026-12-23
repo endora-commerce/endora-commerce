@@ -32,7 +32,7 @@ export function stateTone(state: string): 'success' | 'warning' | 'destructive' 
 
 /** Why a page is not served, as `stateReasons` names it; a reason added later is shown as itself. */
 export const stateReasonLabels = defineEnumLabels<
-  'attribute_missing' | 'attribute_not_filterable' | 'attribute_type_unsupported' | 'value_missing' | 'deleted' | 'inactive' | 'unreachable'
+  'attribute_missing' | 'attribute_not_filterable' | 'attribute_type_unsupported' | 'value_missing' | 'deleted' | 'inactive' | 'unreachable' | 'not_assigned'
 >({
   attribute_missing: 'stateReason.attribute_missing',
   attribute_not_filterable: 'stateReason.attribute_not_filterable',
@@ -41,6 +41,7 @@ export const stateReasonLabels = defineEnumLabels<
   deleted: 'stateReason.deleted',
   inactive: 'stateReason.inactive',
   unreachable: 'stateReason.unreachable',
+  not_assigned: 'stateReason.not_assigned',
 });
 
 /** The live check's warnings (FR-031, FR-041); each takes the version's language as `{language}`. */

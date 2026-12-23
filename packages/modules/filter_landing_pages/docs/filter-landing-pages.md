@@ -60,7 +60,7 @@ records the size and a hash of the content, not the content itself.
 | Served | Its address works in each of its language versions whose language the sales channel offers. |
 | Inactive | It is switched off. |
 | Needs attention | A filter can no longer be used: the attribute was deleted, changed type or is no longer filterable, or the value is no longer offered. |
-| Category unavailable | The category is deleted, switched off or not reachable in this sales channel. |
+| Category unavailable | The category or one of its parents is deleted or switched off, or the sales channel has assigned categories and this one, or a parent of it, is not among them. The list says which. |
 | Channel unavailable | The sales channel is deleted or switched off. |
 
 In every state but *Served* the address answers "not found". Nothing is deleted, and the page is

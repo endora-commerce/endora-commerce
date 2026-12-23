@@ -5,7 +5,7 @@ import {
   LANDING_CHANGED_EVENT_MAX_IDS,
   affectedCategoryIds,
   CategoryChangeBatch,
-  createChannelCategoriesHandler,
+  ChannelCategoriesBatch,
   createLandingChangedHandler,
   type LandingCategoryEventName,
   type LandingCategoryNode,
@@ -280,50 +280,38 @@ describe('the module\'s own change event: every index dropped, the storefront re
   });
 });
 
-describe('createChannelCategoriesHandler — which categories a channel shows may have changed (issue #2680)', () => {
+describe('ChannelCategoriesBatch — which categories a channel shows may have changed (issue #2680)', () => {
   function setup() {
-    const publishDrop = vi.fn(async () => undefined);
-    const revalidate = vi.fn(async () => undefined);
-    const reportSitemap = vi.fn();
-    return { publishDrop, revalidate, reportSitemap, handle: createChannelCategoriesHandler({ index: { publishDrop }, revalidate, reportSitemap }) };
+    const batch = new ChannelCategoriesBatch();
+    const deps = { index: { publishDrop: vi.fn(async () => undefined) }, revalidate: vi.fn(async () => undefined), reportSitemap: vi.fn() };
+    return { batch, ...deps, publishDrop: deps.index.publishDrop, announce: () => batch.announce(deps) };
   }
+  const membership = (channelId: string, entityType = 'category') => ['sales_channels.membership_changed', { entityType, entityId: CHILD, channelId, op: 'add' }] as const;
 
-  it('a category assigned to a channel or removed: every landing page of that channel, no emptiness record', async () => {
+  it('categories assigned to a channel or removed: every landing page of the named channels, once, no emptiness record', async () => {
     const h = setup();
-    await h.handle('sales_channels.membership_changed', { entityType: 'category', entityId: CHILD, channelId: CHANNEL_A, action: 'added' });
-    expect(h.publishDrop).toHaveBeenCalledWith([CHANNEL_A], []);
-    expect(h.revalidate).toHaveBeenCalledWith([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
-    expect(h.reportSitemap).toHaveBeenCalledWith({ salesChannelIds: [CHANNEL_A], entityIds: null });
+    for (const channelId of [CHANNEL_A, CHANNEL_B, CHANNEL_A]) expect(h.batch.collect(...membership(channelId))).toBe(true);
+    await h.announce();
+    await h.announce();
+    expect(h.publishDrop.mock.calls).toEqual([[[CHANNEL_A, CHANNEL_B], []]]);
+    expect(h.revalidate.mock.calls).toEqual([[[FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]]]);
+    expect(h.reportSitemap.mock.calls).toEqual([[{ salesChannelIds: [CHANNEL_A, CHANNEL_B], entityIds: null }]]);
   });
 
   it('a deleted category may have been the last one assigned anywhere: every channel', async () => {
     const h = setup();
-    await h.handle('category.deleted.v1', { categoryId: CHILD });
-    expect(h.publishDrop).toHaveBeenCalledWith(null, []);
-    expect(h.reportSitemap).toHaveBeenCalledWith({ salesChannelIds: null, entityIds: null });
+    h.batch.collect(...membership(CHANNEL_A));
+    expect(h.batch.collect('category.deleted.v1', { categoryId: CHILD })).toBe(true);
+    await h.announce();
+    expect(h.publishDrop.mock.calls).toEqual([[null, []]]);
+    expect(h.reportSitemap.mock.calls).toEqual([[{ salesChannelIds: null, entityIds: null }]]);
   });
 
-  it('a product entering or leaving a channel changes nothing here', async () => {
+  it('a product entering or leaving a channel is not collected', async () => {
     const h = setup();
-    await h.handle('sales_channels.membership_changed', { entityType: 'product', entityId: CHILD, channelId: CHANNEL_A, action: 'added' });
+    expect(h.batch.collect(...membership(CHANNEL_A, 'product'))).toBe(false);
+    await h.announce();
     expect(h.publishDrop).not.toHaveBeenCalled();
     expect(h.revalidate).not.toHaveBeenCalled();
-    expect(h.reportSitemap).not.toHaveBeenCalled();
-  });
-
-  it('a bulk assignment asks the storefront once more at most while a call is in flight, and never misses the last change', async () => {
-    const h = setup();
-    let release!: () => void;
-    h.revalidate.mockImplementationOnce(() => new Promise<undefined>((resolve) => (release = () => resolve(undefined))));
-    const change = (n: number) => h.handle('sales_channels.membership_changed', { entityType: 'category', entityId: id(5000 + n), channelId: CHANNEL_A, action: 'added' });
-    const first = change(0);
-    await vi.waitFor(() => expect(h.revalidate).toHaveBeenCalledTimes(1));
-    const burst = Array.from({ length: 200 }, (_, n) => change(n + 1));
-    // The indexes do not wait for the storefront.
-    await vi.waitFor(() => expect(h.publishDrop).toHaveBeenCalledTimes(201));
-    expect(h.revalidate).toHaveBeenCalledTimes(1);
-    release();
-    await Promise.all([first, ...burst]);
-    expect(h.revalidate).toHaveBeenCalledTimes(2);
   });
 });

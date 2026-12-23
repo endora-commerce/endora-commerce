@@ -67,6 +67,12 @@ describe('the landing sitemap source', () => {
     expect(source.type).toMatch(/^[a-z][a-z0-9]{1,23}$/);
   });
 
+  it('finds the default language whatever its spelling, as the page itself does', async () => {
+    const { source } = harness([page(1)]);
+    const { entities } = await source.list({ ...channel, defaultLanguage: 'pl-pl' }, all, 10);
+    expect(entities[0]!.xDefaultPath).toBe('/c/wiertarki/pl-1');
+  });
+
   it('lists every version at its bare address, dated by its content, with the default language as x-default', async () => {
     const { source } = harness([page(1)]);
     expect(await source.list(channel, all, 10)).toEqual({

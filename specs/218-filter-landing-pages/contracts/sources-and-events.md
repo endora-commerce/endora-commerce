@@ -111,7 +111,8 @@ Change reporting (this module's `ctx.subscribe`, after commit, presence-gated):
 | `category.deleted.v1` | `{ salesChannelIds: null, entityIds: null }` |
 
 The last two are channel-wide because issue #2680's rule is: the first category assigned to a channel,
-or the last one removed or deleted, changes every other category there. The same handler drops the
+or the last one removed or deleted, changes every other category there. The channels are collected and
+handled once per commit, on the module's own collected signal (§1). The same handler drops the
 landing index of those channels and revalidates the storefront's `filter-landing-pages` tag, as the
 addresses themselves appear and disappear. Emptiness records stay: no product changed.
 

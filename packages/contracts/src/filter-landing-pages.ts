@@ -146,7 +146,7 @@ export const adminFilterLandingPageSchema = z.object({
   position: z.number().int(),
   version: z.number().int(),
   state: filterLandingPageStateSchema,
-  /** Why the page is not `ok`: `attribute_not_filterable`, `attribute_missing`, `value_missing`, `deleted`, `inactive`, `unreachable`, … */
+  /** Why the page is not `ok`: `attribute_not_filterable`, `attribute_missing`, `value_missing`, `deleted`, `inactive`, `unreachable` (a parent category is off or deleted), `not_assigned` (the channel's category assignments hide it), … */
   stateReasons: z.array(z.string()),
   languages: z.array(adminFilterLandingPageLanguageSchema),
   createdAt: z.iso.datetime(),

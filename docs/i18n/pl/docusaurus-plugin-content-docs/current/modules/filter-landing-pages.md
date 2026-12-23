@@ -61,7 +61,7 @@ dziennika audytu, który zawiera rozmiar i skrót treści, a nie samą treść.
 | Wyświetlana | Adres działa w każdej z wersji językowych strony, której język oferuje kanał sprzedaży. |
 | Nieaktywna | Strona jest wyłączona. |
 | Wymaga uwagi | Filtra nie można już użyć: atrybut został usunięty, zmienił typ albo nie jest filtrowalny, albo wartość nie jest już oferowana. |
-| Kategoria niedostępna | Kategoria jest usunięta, wyłączona albo nieosiągalna w tym kanale sprzedaży. |
+| Kategoria niedostępna | Kategoria albo jej kategoria nadrzędna jest usunięta lub wyłączona, albo kanał sprzedaży ma przypisane kategorie, a tej lub jej nadrzędnej wśród nich nie ma. Lista podaje powód. |
 | Kanał niedostępny | Kanał sprzedaży jest usunięty albo wyłączony. |
 
 W każdym stanie poza *Wyświetlana* adres odpowiada „nie znaleziono”. Nic nie jest usuwane, a strona wraca, gdy

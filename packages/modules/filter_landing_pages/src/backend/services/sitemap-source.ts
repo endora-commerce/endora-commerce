@@ -8,6 +8,7 @@ import {
   type SitemapEntity,
   type SitemapSource,
 } from '@endora-commerce/contracts';
+import { sameLanguage } from './landing-page-addresses.js';
 import { servablePage, type ServablePage, type StoredLandingPage } from './landing-page-index.js';
 
 /**
@@ -70,7 +71,7 @@ export function createLandingSitemapSource(reads: LandingSitemapReads): LandingS
               logicalPath: version.logicalPath,
               lastModified: latestModified(version.contentChangedAt),
             })),
-            xDefaultPath: versions.find((version) => version.languageCode === channel.defaultLanguage)?.logicalPath ?? null,
+            xDefaultPath: versions.find((version) => sameLanguage(version.languageCode, channel.defaultLanguage))?.logicalPath ?? null,
           };
         }),
       );
