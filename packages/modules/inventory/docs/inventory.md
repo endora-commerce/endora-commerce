@@ -191,6 +191,11 @@ to 0: absence from a full synchronisation means *no stock*, with no switch to
 turn that off. Because a full stock is a few thousand lines, it arrives in
 numbered batches, and nothing changes until the ERP says the run is complete.
 
+**A SKU is matched exactly, so a near miss empties a product.** A SKU that
+differs from the product's by letter case or by a space matches no product: it
+is reported as unknown, and the product it was meant for counts as left out —
+its stock is set to 0.
+
 **A run, step by step.**
 
 1. `POST /api/v1/external/inventory/stock-syncs` with `snapshotAt` — when the
@@ -246,7 +251,10 @@ no rows, and emits `inventory.adjusted.v1` once per changed level, after the
 commit, so back-in-stock and low-stock alerts react as they do to any stock
 change. The run itself is kept — its counts and up to 100 unknown SKUs — and
 the Inventory screen shows the last completed one; finished runs older than
-30 days are deleted when a new run starts.
+30 days are deleted when a new run starts, except the last completed run of
+each warehouse. The events go out a few at a time and the completion does not
+wait for them; a low-stock alert is one e-mail per product that crosses its
+threshold, so a run that empties many such products sends that many alerts.
 
 **Switched off.** With this module or `api_keys` off, the four routes answer
 `503 MODULE_DISABLED`. The partner integration guide carries the exact request

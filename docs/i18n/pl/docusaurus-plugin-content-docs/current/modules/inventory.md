@@ -213,6 +213,10 @@ oznacza *brak towaru* i nie ma przełącznika, który by to wyłączał. Pełne 
 pozycji, więc przychodzą w numerowanych paczkach, a nic się nie zmienia, dopóki ERP nie zgłosi końca
 synchronizacji.
 
+**SKU musi się zgadzać dokładnie, więc drobna różnica zeruje produkt.** SKU różniące się od SKU
+produktu wielkością liter albo spacją nie pasuje do żadnego produktu: jest zgłaszane jako nieznane,
+a produkt, którego dotyczyło, liczy się jako pominięty — jego stan zostaje ustawiony na 0.
+
 **Synchronizacja krok po kroku.**
 
 1. `POST /api/v1/external/inventory/stock-syncs` z `snapshotAt` — chwilą, w której ERP **odczytał**
@@ -262,7 +266,10 @@ audytu, `stock_sync.complete`, z licznikami, bez pozycji, i po zatwierdzeniu tra
 `inventory.adjusted.v1` raz dla każdego zmienionego stanu, więc powiadomienia o dostępności i alerty
 o niskim stanie reagują jak na każdą zmianę stanu. Sama synchronizacja zostaje zachowana — jej
 liczniki i najwyżej 100 nieznanych SKU — a ekran Magazyn pokazuje ostatnią zatwierdzoną; zakończone
-synchronizacje starsze niż 30 dni są usuwane, gdy zaczyna się nowa.
+synchronizacje starsze niż 30 dni są usuwane, gdy zaczyna się nowa, z wyjątkiem ostatniej
+zatwierdzonej synchronizacji każdego magazynu. Zdarzenia wychodzą po kilka naraz, a zatwierdzenie na
+nie nie czeka; alert o niskim stanie to jeden e-mail na każdy produkt, który przekroczył swój próg,
+więc synchronizacja, która opróżnia wiele takich produktów, wysyła tyle samo alertów.
 
 **Wyłączenie.** Gdy ten moduł albo `api_keys` jest wyłączony, cztery trasy odpowiadają
 `503 MODULE_DISABLED`. Dokładne kształty żądań i odpowiedzi opisuje przewodnik integracji partnerskiej.

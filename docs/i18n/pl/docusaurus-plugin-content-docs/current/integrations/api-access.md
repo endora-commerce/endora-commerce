@@ -186,6 +186,13 @@ numerowanych paczkach i ją zatwierdza. Do zatwierdzenia nic się nie zmienia, a
 wszystko w jednej transakcji: każdy wymieniony produkt dostaje swoją ilość, a **każdy pozostały produkt
 magazynu dostaje 0**. Przerwana synchronizacja niczego nie zmienia.
 
+:::warning SKU musi się zgadzać dokładnie
+SKU różniące się od SKU produktu wielkością liter albo spacją — `abc-1` albo `ABC-1 ` zamiast
+`ABC-1` — nie pasuje do żadnego produktu. Trafia do `unknownSkus`, a produkt, którego dotyczyło,
+liczy się jako pominięty, **więc jego stan zostaje ustawiony na 0**. Wysyłaj SKU dokładnie w takiej
+postaci, w jakiej ma je platforma, i sprawdzaj `unknownSkus`.
+:::
+
 ```http
 POST /api/v1/external/inventory/stock-syncs
 { "snapshotAt": "2026-12-22T10:00:00+01:00", "warehouseCode": "main", "sourceSystem": "erp" }

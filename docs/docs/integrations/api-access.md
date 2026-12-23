@@ -203,6 +203,13 @@ changes before the completion, and the completion applies everything in one
 transaction: every product named gets its quantity, and **every other product
 of the warehouse gets 0**. A run that breaks off changes nothing.
 
+:::warning A SKU is matched exactly
+A SKU that differs from the product's by letter case or by a space — `abc-1`
+or `ABC-1 ` for `ABC-1` — matches no product. It is reported in `unknownSkus`,
+and the product it was meant for counts as left out, **so its stock is set to
+0**. Send SKUs exactly as the platform holds them, and watch `unknownSkus`.
+:::
+
 ```http
 POST /api/v1/external/inventory/stock-syncs
 { "snapshotAt": "2026-12-22T10:00:00+01:00", "warehouseCode": "main", "sourceSystem": "erp" }
