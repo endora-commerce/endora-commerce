@@ -33,7 +33,7 @@ export function RelatedProductsStrip({
   const t = tForLocale(locale);
   return (
     <section className="mt-12">
-      <h2 className="mb-4 text-2xl font-semibold text-[--ink-700]">{t('product.links.related')}</h2>
+      <h2 className="mb-4 text-2xl font-semibold text-fg">{t('product.links.related')}</h2>
       <ul className="m-0 grid list-none grid-cols-3 gap-[16px] p-0 max-[1100px]:grid-cols-2 max-[540px]:gap-[10px] max-[380px]:grid-cols-1">
         {products.map((product) => (
           <li key={product.id}>

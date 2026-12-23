@@ -19,12 +19,12 @@ export function BlogIndexPage({
   return (
     <div className="space-y-12">
       <header>
-        <h1 className="text-4xl font-bold text-[--ink-700]">{t('content.blog.title')}</h1>
+        <h1 className="text-4xl font-bold text-fg">{t('content.blog.title')}</h1>
       </header>
 
       {posts.length > 0 ? (
         <section>
-          <h2 className="mb-6 text-2xl font-semibold text-[--ink-700]">{t('content.blog.latestPosts')}</h2>
+          <h2 className="mb-6 text-2xl font-semibold text-fg">{t('content.blog.latestPosts')}</h2>
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {posts.map((post) => (
               <PostCard key={post.id} post={post} locale={locale} />
@@ -40,12 +40,12 @@ export function BlogIndexPage({
           ) : null}
         </section>
       ) : (
-        <p className="text-[--ink-400]">{t('content.blog.noPosts')}</p>
+        <p className="text-subtle">{t('content.blog.noPosts')}</p>
       )}
 
       {payload.topLevelCategories.length > 0 ? (
         <section>
-          <h2 className="mb-6 text-2xl font-semibold text-[--ink-700]">{t('content.blog.categories')}</h2>
+          <h2 className="mb-6 text-2xl font-semibold text-fg">{t('content.blog.categories')}</h2>
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {payload.topLevelCategories.map((category) => (
               <CategoryTile key={category.id} category={category} />
