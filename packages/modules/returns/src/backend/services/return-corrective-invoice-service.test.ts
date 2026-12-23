@@ -374,6 +374,61 @@ describe('ReturnCorrectiveInvoiceService.issuePendingCorrectiveInvoices', () => 
     expect(issued[0]!.total).toBe(19.6);
   });
 
+  // Issue #2787 (PR 3) — what the settlement stored beats the replay: damages
+  // take the line to zero, a fee names the operator's reason.
+  it('credits stored damages in full, and names a stored fee with its reason', async () => {
+    const tables = (kind: string, reason: string) =>
+      new Map<unknown, Row[]>([
+        [ReturnCase, [complaintCase('cmp', { resolvedAt: day(5) }), returnCase('ret', { resolvedAt: day(9) })]],
+        [
+          Refund,
+          [
+            refundRow('r-cmp', 'cmp', 'awaiting_invoice', { createdAt: day(5), amount: '4.60' }),
+            refundRow('r-ret', 'ret', 'awaiting_invoice', { createdAt: day(9), amount: '15.00' }),
+          ],
+        ],
+        [
+          ReturnCaseItem,
+          [
+            itemRow('cmp', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '4.60', defaultRefundAmount: '24.60' }),
+            itemRow('ret', {
+              orderItemId: 'oi-2',
+              productName: 'Gadget',
+              approvedRefundAmount: '15.00',
+              defaultRefundAmount: '24.60',
+              deductionKind: kind,
+              deductionAmount: '5.00',
+              deductionReason: reason,
+            }),
+          ],
+        ],
+      ]);
+    const damages = service({ tables: tables('damages', 'Scratched housing') });
+    await damages.svc.issuePendingCorrectiveInvoices(ORDER);
+    expect(damages.issued[0]!.lines[0]).toMatchObject({ amount: 24.6 });
+    expect(damages.issued[0]!.lines[0]).not.toHaveProperty('fee');
+    expect(damages.issued[0]!.total).toBe(24.6);
+
+    const fee = service({ tables: tables('fee', 'Opened') });
+    await fee.svc.issuePendingCorrectiveInvoices(ORDER);
+    expect(fee.issued[0]!.lines[0]).toMatchObject({ amount: 19.6, fee: { amount: 5, reason: 'Opened' } });
+    expect(fee.issued[0]!.total).toBe(19.6);
+  });
+
+  it('credits stored damages in full on a return settled after the invoice whose correction failed', async () => {
+    const LATE = '00000000-0000-4000-8000-000000002791';
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase(LATE, { resolvedAt: day(20) })]],
+      [Refund, [refundRow('r-late', LATE, 'failed', { createdAt: day(20), amount: '10.30' })]],
+      [ReturnCaseItem, [itemRow(LATE, { approvedRefundAmount: '10.30', deductionKind: 'damages', deductionAmount: '2.00', deductionReason: 'Dented' })]],
+    ]);
+    const { svc, issued } = service({ tables });
+    await expect(svc.issueForCase(LATE)).resolves.toMatchObject({ outcome: 'issued' });
+    expect(issued[0]!.lines[0]).toMatchObject({ amount: 12.3 });
+    expect(issued[0]!.lines[0]).not.toHaveProperty('fee');
+    expect(issued[0]!.total).toBe(12.3);
+  });
+
   it('records every refund a refused document carries as failed, and goes on', async () => {
     const tables = new Map<unknown, Row[]>([
       [

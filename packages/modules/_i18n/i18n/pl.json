@@ -1008,6 +1008,7 @@
   "errors.INVALID_TRANSITION.case_closed": "Ta sprawa jest zamknięta, więc zgody nie można już zmienić.",
   "errors.INVALID_TRANSITION.consent_frozen": "Zwrot jest rozliczony, więc zgody konsumenta, na podstawie której go rozliczono, nie można już zmienić.",
   "errors.INVALID_TRANSITION.corrective_invoice_not_pending": "Ta sprawa nie ma faktury korygującej oczekującej na wystawienie.",
+  "errors.INVALID_TRANSITION.debit_note_not_pending": "Ta sprawa nie ma noty księgowej oczekującej na wystawienie.",
   "errors.INVALID_TRANSITION.delivery_refused_closed": "Ta sprawa jest zamknięta, więc oznaczenia odmowy przyjęcia przesyłki nie można już zmienić.",
   "errors.INVALID_TRANSITION.delivery_refused_frozen": "Sprawa jest rozliczona, więc oznaczenia odmowy przyjęcia przesyłki nie można już zmienić.",
   "errors.MODULE_DISABLED": "Moduł \"{module}\" jest wyłączony, więc ta operacja została odrzucona. Sprawdź jego stan na ekranie Moduły.",

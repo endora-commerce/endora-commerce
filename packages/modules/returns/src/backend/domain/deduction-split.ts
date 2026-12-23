@@ -1,4 +1,5 @@
 import { compareDecimals, moneyDifference, moneySum, roundHalfUp } from '@endora-commerce/contracts';
+import type { DeductionKind } from '@endora-commerce/contracts';
 import { approvedAmount, lineValue, type RefundOrder } from './refund-math.js';
 import { entersKeptState, refundsOutsideKeptState, type KeptStateCase } from './kept-state.js';
 
@@ -8,35 +9,66 @@ import { entersKeptState, refundsOutsideKeptState, type KeptStateCase } from './
  *
  * The first VAT invoice documents the sale at full value, so a return's
  * correction credits what was refunded for the line. What the operator
- * withheld stays in the goods' value, with its VAT: until a deduction can be
- * declared as damages (a later change), every withheld amount is a fee
- * included in the sale (issue #854), and the line names it.
+ * withheld is one of two kinds, which the operator declares at settlement
+ * (PR 3):
+ *
+ * - a **fee** stays in the goods' value, with its VAT (issue #854): the
+ *   correction credits what was approved and names the fee;
+ * - **damages** (or a contractual penalty) are outside VAT: the correction
+ *   credits the goods in full, and a debit note documents the amount.
  *
  * The withheld figure is the line's **effective** default less what was
  * approved: the cut the line ceiling made for complaint money settled before
- * the return is a price reduction the complaint already refunded, never a fee.
+ * the return is a price reduction the complaint already refunded, never a
+ * deduction.
  */
 
-/** What the operator withheld on a line. `fee` is the only kind until damages ship. */
+/** What the operator withheld on a line. */
 export interface LineDeduction {
-  kind: 'fee';
+  kind: DeductionKind;
   /** Gross, two places. */
   amount: string;
 }
 
 /**
  * A return line's credit: what was approved, plus the complaint money on the
- * line a return that completes it folds in (Q-B). The fee is named, not
- * credited; absent when nothing was withheld.
+ * line a return that completes it folds in (Q-B), plus what was withheld as
+ * damages. A fee is named, not credited; each is absent when it is 0.
  */
 export function returnLineCredit(input: {
   approved: string;
   deduction?: LineDeduction;
   complaintMoney?: string;
-}): { creditAmount: string; fee?: string } {
-  const creditAmount = moneySum([approvedAmount(input.approved), approvedAmount(input.complaintMoney ?? '0')]);
-  const fee = input.deduction ? approvedAmount(input.deduction.amount) : '0.00';
-  return compareDecimals(fee, 0) > 0 ? { creditAmount, fee } : { creditAmount };
+}): { creditAmount: string; fee?: string; damages?: string } {
+  const base = moneySum([approvedAmount(input.approved), approvedAmount(input.complaintMoney ?? '0')]);
+  const withheld = input.deduction ? approvedAmount(input.deduction.amount) : '0.00';
+  if (compareDecimals(withheld, 0) <= 0) return { creditAmount: base };
+  if (input.deduction!.kind === 'damages') return { creditAmount: moneySum([base, withheld]), damages: withheld };
+  return { creditAmount: base, fee: withheld };
+}
+
+/**
+ * The deduction a settled line stored, or — on a line settled before 0.117.0,
+ * which stored none — a fee of the amount `replay` gives (D-3).
+ */
+export function storedDeduction(
+  line: { deductionKind?: DeductionKind | null; deductionAmount?: string | null },
+  replay: () => string,
+): LineDeduction {
+  if (line.deductionKind != null && line.deductionAmount != null) {
+    return { kind: line.deductionKind, amount: approvedAmount(line.deductionAmount) };
+  }
+  return { kind: 'fee', amount: replay() };
+}
+
+/**
+ * The kinds an amount withheld on a return line may be declared as. A refused
+ * parcel was never delivered, so nothing withheld on it is a taxable fee: it
+ * is damages, or a contractual penalty, for not taking delivery (accountant's
+ * ruling of 2026-12-21).
+ */
+export function allowedDeductionKinds(rc: { deliveryRefused: boolean }): DeductionKind[] {
+  return rc.deliveryRefused ? ['damages'] : ['fee', 'damages'];
 }
 
 /** The effective default less what was approved, at two places, never below 0. */

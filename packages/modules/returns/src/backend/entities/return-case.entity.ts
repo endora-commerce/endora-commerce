@@ -5,6 +5,7 @@ import { OrgScoped } from '@endora-commerce/platform/tenancy';
 import type {
   AlternativeConsentSource,
   AlternativeResolution,
+  DebitNoteOutcome,
   ReturnAddressSnapshot,
   ReturnContact,
   ShownClause,
@@ -56,6 +57,9 @@ export class ReturnCase {
     | 'closedAt'
     | 'consumerWithdrawal'
     | 'deliveryRefused'
+    | 'debitNoteOutcome'
+    | 'debitNoteId'
+    | 'debitNoteNumber'
     | 'withdrawalReceivedAt'
     | 'alternativeConsentResolution'
     | 'alternativeConsentAt'
@@ -204,6 +208,23 @@ export class ReturnCase {
    */
   @Property({ type: 'boolean' })
   deliveryRefused: boolean = false;
+
+  /**
+   * Issue #2787 (PR 3) — the debit note damages withheld at settlement are
+   * documented on, issued by `invoices` (`debitNotePort`): `issued`, `failed`
+   * (retryable from the case), or `unavailable` (`invoices` was off; issued
+   * from the case once it is on). `null` when the case withheld no damages.
+   * The note's id and number are kept here, with no foreign key: `invoices`
+   * is a non-binding edge, and the case names its note while it is off.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  debitNoteOutcome?: DebitNoteOutcome | null = null;
+
+  @Property({ type: 'uuid', nullable: true })
+  debitNoteId?: string | null = null;
+
+  @Property({ type: 'string', length: 64, nullable: true })
+  debitNoteNumber?: string | null = null;
 
   /**
    * When the trader received the consumer's withdrawal (design D2): the moment

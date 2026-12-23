@@ -171,3 +171,35 @@ export async function anyReasonId(em: EntityManager): Promise<string> {
   const reason = await em.findOneOrFail(ReturnReason, { isActive: true });
   return reason.id;
 }
+
+/** The `inject` of a test server, which is all {@link withDeductionReasons} needs. */
+interface Injects {
+  app: { inject(opts: { method: 'GET'; url: string; cookies: Record<string, string> }): Promise<{ statusCode: number; body: string; json(): unknown }> };
+}
+
+/**
+ * Issue #2787 (PR 3) — a return line refunded below its default says what was
+ * withheld and why: absent a kind it is a fee, and the reason is required.
+ * Gives each such line of a settlement `reason`, judged as the settlement
+ * judges it, against the default its prefill recomputes now; a line refunded
+ * in full, a complaint's and one that moves no money are left as they are.
+ */
+export async function withDeductionReasons<L extends { returnCaseItemId: string; approvedRefundAmount: number }>(
+  h: Injects,
+  caseId: string,
+  lines: readonly L[],
+  reason = 'Opened packaging',
+): Promise<Array<L & { deductionReason?: string }>> {
+  const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${caseId}/settlement`, cookies: ADMIN_COOKIE });
+  // A case that cannot be settled now has no prefill: its settlement is refused before any line is judged.
+  if (res.statusCode !== 200) return [...lines];
+  const items = (res.json() as {
+    data: { items: Array<{ returnCaseItemId: string; defaultRefundAmount: number; allowedDeductionKinds?: string[] }> };
+  }).data.items;
+  const byId = new Map(items.map((it) => [it.returnCaseItemId, it]));
+  return lines.map((line) => {
+    const item = byId.get(line.returnCaseItemId);
+    const reduced = item?.allowedDeductionKinds !== undefined && line.approvedRefundAmount < item.defaultRefundAmount;
+    return reduced ? { ...line, deductionReason: reason } : line;
+  });
+}

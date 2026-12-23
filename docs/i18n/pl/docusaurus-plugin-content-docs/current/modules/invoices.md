@@ -22,6 +22,9 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `POST /api/v1/admin/orders/:orderId/invoices` | administrator (`invoices:write`) | Wystawienie faktury VAT albo proformy (`kind`, opcjonalnie `saleDate`, `paymentDueDate`); `201` z fakturą i wynikiem wysyłki e-maila |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | administrator (`invoices:write`) | Ponowne renderowanie, które ujawnia błąd szablonu; niczego nie zapisuje |
 | `POST /api/v1/admin/invoices/:id/send-email` | administrator (`invoices:write`) | (Ponowna) wysyłka e-maila z fakturą, opcjonalnie z wyborem `mode` (`attachment` / `link`) |
+| `GET /api/v1/admin/debit-notes` | administrator (`invoices:read`) | Lista not księgowych z `filter[orderId]` i `filter[returnCaseId]`; domyślny limit 50, maksymalnie 200; od najnowszych, stronicowana przez `pagination.cursor` (zob. *Noty księgowe*) |
+| `GET /api/v1/admin/debit-notes/:id` | administrator (`invoices:read`) | Szczegóły noty księgowej |
+| `GET /api/v1/admin/debit-notes/:id/pdf` | administrator (`invoices:read`) | Pobranie PDF noty księgowej, renderowanego na żądanie |
 | `GET /api/v1/orders/:id/invoices` | klient | Gotowe faktury zamówienia, które klient może zobaczyć |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | klient | Pobranie jednej z nich; `404 NOT_FOUND`, dopóki nie jest `ready` |
 | `GET /api/v1/account/organization/invoices` | klient | Dokumenty sprzedaży organizacji zaimportowane z ERP, wraz z załącznikami |
@@ -87,7 +90,7 @@ powstania obowiązku podatkowego była dostawa, więc **zwrot rozliczony przed f
 zostały już wypłacone — dokumentuje faktura korygująca wystawiana zaraz po niej, jedna na sprawę
 zwrotu, tak jak dla zwrotu rozliczonego po fakturze (*Faktury korygujące*, poniżej). Zamówienie
 zwrócone w całości przed wystawieniem faktury jest fakturowane w całości i korygowane do zera albo
-do tego, co zatrzymano. Faktura nie odejmuje zwrotu pieniędzy za taki zwrot od tego, co zapłacono:
+do tego, co zatrzymano jako opłatę. Faktura nie odejmuje zwrotu pieniędzy za taki zwrot od tego, co zapłacono:
 rozlicza go korekta, a oznaczenie operatora *zwrócone* też go nie liczy. Wymiana i naprawa niczego
 nie zmieniają. Gdy moduł `returns` jest wyłączony, korekta nie jest wystawiana. Faktury wystawione
 przed 0.117.0 obejmowały tylko pozycje, które kupujący zatrzymał, i nie są zmieniane.
@@ -98,9 +101,9 @@ przed jej rozliczeniem (zob. *Zwroty*). Towar, który nie dotarł do kupującego
 więc pierwsza faktura VAT pomija ilości, których przyjęcia odmówiono, razem z przypadającym na nie
 rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie jest wystawiana: korekta
 sprawy jest *niewymagana*, a jej zwrot pieniędzy liczy się na fakturze jako zwrócony, jak każdy inny.
-Przesyłka, której przyjęcia odmówiono, jest w 0.117.0 zwracana w całości: bez dostawy nie ma opłaty do
-naliczenia, więc niczego nie można na niej zatrzymać (zob. *Zwroty*), a faktura VAT niczego za nią nie
-nalicza. Tak składane są tylko sprawy z odmową przyjęcia;
+Bez dostawy nie ma opłaty do naliczenia, więc przy odmowie przyjęcia przesyłki można
+potrącić tylko odszkodowanie, dokumentowane notą księgową (zob. *Noty księgowe*), a faktura VAT
+niczego za nią nie nalicza. Tak składane są tylko sprawy z odmową przyjęcia;
 każdy inny zwrot jest nadal korygowany po fakturze. Zamówienie, którego przyjęcia odmówiono w całości,
 nie ma sprzedaży do zafakturowania: wystawienie odpowiada `422 INVOICE_ORDER_REFUNDED` z
 `details.reason` `returned_in_full`. Gdy zamówienie ma już fakturę VAT, odmowa jest korygowana jak
@@ -112,18 +115,55 @@ rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i do
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
 jest odrzucana dla zamówienia zwróconego w całości.
 
-**Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot, na przykład aby
-zatrzymać opłatę manipulacyjną — jest częścią ceny towarów według ich stawki VAT (decyzja właściciela
+**Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot — jest opłatą
+albo odszkodowaniem, zależnie od tego, jak operator określi ją na pozycji zwrotu (zob. *Zwroty*).
+**Opłata** jest częścią ceny towarów według ich stawki VAT (decyzja właściciela
 z 2026-11-07): opłatą wliczoną w sprzedaż. Na fakturze VAT po prostu zostaje naliczona, bo korekta
 zwrotu uznaje tylko to, co zwrócono, a pozycja korekty ją podaje, brutto: *Zwrot towaru (zwrot RMA-…
-z dnia 2026-12-11; potrącono 2,30 PLN brutto: opłata związana ze zwrotem towaru): produkt*. To, o ile
+z dnia 2026-12-11; potrącono 2,30 PLN brutto: otwarte opakowanie): produkt*, gdzie podstawą jest
+powód wpisany przez operatora (*opłata związana ze zwrotem towaru* na pozycji rozliczonej przed
+0.117.0). To, o ile
 obniżono zwrot pieniędzy za zwrot, bo reklamacja zwróciła już część wartości pozycji (limit pozycji),
 to pieniądze z reklamacji, a nie opłata, i nie jest podawane. Faktura proforma nalicza zatrzymaną
 kwotę w osobnej pozycji *Kwota zatrzymana przy zwrocie: produkt* (`line_kind: retained`) według
 stawki VAT tej pozycji; jej wartość netto to ta, przy której wiersz VAT stawki równa się kwocie
 brutto zatrzymanych towarów powiększonej o tę kwotę, według tej samej metody liczenia VAT dla każdej
 stawki. Zatrzymana kwota nie niesie części rabatu zamówienia: zwrócone towary oddają całą swoją
-część.
+część. **Odszkodowanie** jest poza VAT: korekta uznaje zwrócone towary w całości, jakby niczego nie
+zatrzymano, a kwotę dokumentuje nota księgowa (poniżej).
+
+### Noty księgowe
+
+Nota księgowa dokumentuje odszkodowanie albo karę umowną potrąconą na pozycji zwrotu, od 0.117.0
+(issue #2787). Nie jest dokumentem VAT: nie ma stawki VAT, wartości netto ani zestawienia VAT i
+nigdy nie jest fakturą. Moduł `returns` prosi o nią, gdy rozliczenie zatrzymuje odszkodowanie,
+przez `debitNotePort`, a ten moduł sprawdza ją przed jakimkolwiek ruchem pieniędzy i wystawia po
+zwrocie pieniędzy i po korekcie. Jedna nota na sprawę zwrotu, jedna pozycja na pozycję zamówienia,
+każda z numerem RMA sprawy, produktem i powodem podanym przez operatora; przy odmowie przyjęcia
+przesyłki *Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: produkt*. Nota wystawiona po
+usunięciu danych klienta nie ma już powodu, więc jej pozycja podaje zamiast niego *związane ze
+zwrotem towaru* (`debitNote.reasonGeneric`). Nota zapisuje
+sprzedawcę i nabywcę tak jak w zamówieniu, numer zamówienia, sprawę, dzień jej rozliczenia oraz
+fakturę VAT i fakturę korygującą zamówienia, jeśli istnieją; nota wystawiona przed pierwszą fakturą
+VAT nie wskazuje żadnej z nich. Podaje, że została rozliczona potrąceniem ze zwrotem.
+
+- **Zapłacone.** Kupujący zapłacił odszkodowanie i nie dostał go z powrotem, a mimo to nie jest ono
+  zapłatą na poczet dokumentów VAT zamówienia: faktura VAT wykazuje jako zapłacone to, co otrzymano,
+  pomniejszone o zwroty i o odszkodowania ze zwrotów zamówienia (decyzja księgowej z 2026-12-21).
+  Faktura pomniejszona o korekty to więc to, co kupujący zapłacił, pomniejszone o zwroty i o
+  odszkodowania.
+- **Odmowy.** Nota bez pozycji albo z pozycją bez kwoty jest odrzucana z `422 DEBIT_NOTE_EMPTY`
+  (`details.returnCaseId`); sprzedawca bez danych firmy — tą samą odmową co faktura. Przed
+  rozliczeniem każda z tych odmów zatrzymuje rozliczenie i nic nie jest wystawiane.
+- **Odczyt.** **Faktury → Noty księgowe** wyświetla noty od najnowszych, ze sprawą, zamówieniem i
+  kwotą, i pobiera PDF każdej z nich; paleta poleceń otwiera tę listę (*Noty księgowe*). Posiadacz
+  `invoices:read` widzi noty zamówień w swoim zasięgu, tak jak faktury. Sprawa zwrotu wskazuje swoją
+  notę. Nota nigdy nie trafia na listę faktur, do dokumentów zamówienia ani do storefrontu, a żaden
+  czytelnik faktur, taki jak `invoiceReadPort`, jej nie wymienia.
+- **Bez zdarzenia.** Wystawienie noty niczego nie emituje: nic poza modułem faktur — księga ani
+  e-fakturowanie — nie może jej wziąć za fakturę.
+- **PDF.** Stały układ, drukowany po polsku i rysowany na żądanie; żaden szablon dokumentu nie ma
+  zastosowania.
 
 **Reklamacja, za którą zwrócono pieniądze przed wystawieniem faktury**, jest obniżką ceny udzieloną
 po dostawie. Faktura VAT nalicza towary w pełnej wartości, a faktura korygująca reklamacji jest
@@ -240,7 +280,11 @@ dlaczego koryguje i co ją spowodowało:
   się zmieści, i kończy się na `; …`, więc żadna przyczyna nie jest ucinana w środku. Korekta, która
   uznaje tylko dostawę albo dopłatę, podaje swój zwrot. Wywołujący, który nie przekazuje dnia zwrotu,
   dostaje to samo sformułowanie bez dnia, na przykład *Zwrot towaru (zwrot RMA-…)*, więc każda
-  korekta wystawiona od wersji 0.117.0 ma przyczynę.
+  korekta wystawiona od wersji 0.117.0 ma przyczynę. Opłata jest podawana ogólnym sformułowaniem,
+  *…; potrącono 2,00 PLN brutto: opłata związana ze zwrotem towaru)*, nawet gdy pozycja nazywa ją
+  powodem wpisanym przez operatora: ten swobodny tekst zostaje na pozycji, nigdy w przyczynie ani w
+  zdarzeniu. Odszkodowanie potrącone przy zwrocie nie jest tu nazywane, bo korekta uznaje towar w
+  całości: przyczyną jest zwrot albo odmowa przyjęcia, a powodem `return` albo `refused_parcel`.
 - `correctionCause` — `return`, `complaint`, `refused_parcel` albo `mixed`, gdy dotyczy więcej niż
   jedno, na przykład pozycja zwrócona w całości po reklamacjach, które obejmuje. Później mogą dojść
   kolejne wartości. Odbiorca, który trafi na nieznaną wartość, traktuje korektę jak `mixed` i czyta
@@ -285,6 +329,9 @@ nie przy kupującym. Płatnik pobiera ją przez swój widok zamówienia tylko do
 `origin ∈ {platform, erp_import}`, daty wystawienia, sprzedaży i płatności, waluta i sumy; niezmienna
 od statusu `ready`, zmieniana wyłącznie korektą).
 
+`DebitNote` i `DebitNoteLine` (nota księgowa i jej pozycje, niezmienne od wystawienia; zob. *Noty
+księgowe*).
+
 `InvoiceLine` (niezmienny zapis jednej pozycji z chwili wystawienia). Jej `lineKind`
 mówi, czym jest pozycja: `goods`, `delivery`, `payment_surcharge`, `discount`,
 `retained` (kwota zatrzymana przy zwrocie) na fakturze i fakturze proforma lub `price_reduction`
@@ -321,6 +368,10 @@ mieć wartość osobną dla kanału sprzedaży:
 | Faktura VAT | `invoices.numbering.invoice.pattern` | `FV {seq}/{channel}/{YYYY}` |
 | Faktura proforma | `invoices.numbering.proforma.pattern` | `PRO {seq}/{channel}/{YYYY}` |
 | Korekta | `invoices.numbering.correction.pattern` | `KOR {seq}/{channel}/{YYYY}` |
+| Nota księgowa | `invoices.numbering.debit_note.pattern` | `NK {seq}/{channel}/{YYYY}` |
+
+Noty księgowe domyślnego kanału systemowego zaczynają od `NK {seq}/{YYYY}`, tak jak jego faktury
+zachowują swój dotychczasowy kształt.
 
 ### Znaczniki
 
@@ -375,6 +426,9 @@ wykonano operację: tego, kto wystawił fakturę, tego, kto rozliczył zwrot, do
 korekta, albo tego, czyja zmiana statusu zamówienia uruchomiła automatyczne wystawienie.
 Wystawienie bez operatora, na przykład po zmianie statusu wykonanej przez zadanie w tle, zapisuje
 wpis bez operatora.
+
+Wystawienie noty księgowej to jeden wpis, `debit_note.issued`, z numerem noty, zamówieniem, sprawą
+zwrotu, kanałem sprzedaży i liczbą pozycji, nigdy z kwotą ani powodem.
 
 ## Punkty rozszerzenia
 

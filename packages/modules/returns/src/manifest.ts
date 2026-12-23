@@ -311,6 +311,22 @@ export const manifest = defineModuleManifest({
         'classification.',
     },
     {
+      moduleId: 'invoices',
+      name: 'debitNotePort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'damages withheld on a return are settled without their debit note, which the case ' +
+        'records as not issued and an operator issues once invoices is back; a fee, and every ' +
+        'other resolution, is unaffected',
+      reason:
+        'Issue #2787 (PR 3) — damages withheld on a return line are documented by a debit note ' +
+        '`invoices` issues. The settlement asks `effectiveState.isPresent(\'invoices\')` first: ' +
+        'present, the note is validated before any money moves and issued after the refund and ' +
+        'the correction; absent, nothing is asked and the case records `unavailable`. The retry ' +
+        'route answers `MODULE_DISABLED` while the owner is off. A `lazyPort` forward; no table ' +
+        'of that owner is referenced.',
+    },
+    {
       moduleId: 'credit_limits',
       name: 'creditTopupPort',
       kind: 'refuses-without',

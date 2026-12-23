@@ -124,6 +124,7 @@ describe('returns — guest cases and the Principle XI matrix (181 T045)', () =>
     ['add a shipment', 'POST', '/shipments', { direction: 'replacement' }],
     ['revoke the consent', 'DELETE', '/alternative-consent', undefined],
     ['mark the parcel refused', 'PUT', '/delivery-refused', { deliveryRefused: true }],
+    ['issue the debit note', 'POST', '/debit-note', undefined],
     ['open a file', 'GET', `/attachments/${attachmentId()}/file`, undefined],
     ['reissue the tracking link', 'POST', '/guest/tracking-link', {}],
     ['erase personal data', 'POST', '/guest/erase', { confirm: true }],
