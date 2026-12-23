@@ -113,7 +113,7 @@ describe('price-book batches — scoped validation, base books uncapped (161 G18
     expect((await batch(BASE_BOOK_ID, 0)()).status).toBe(200);
     const measure = async (bookId: string) => {
       const v = await version(bookId);
-      return measureStatements(h.em(), () =>
+      return measureStatements(h, () =>
         api.put(`/api/v1/admin/price-books/${bookId}/rows`, {
           expectedVersion: v,
           upsert: products.slice(100, 110).map((id, i) => ({
@@ -134,7 +134,7 @@ describe('price-book batches — scoped validation, base books uncapped (161 G18
 
     const dryRun = async (bookId: string) => {
       const v = await version(bookId);
-      return measureStatements(h.em(), () =>
+      return measureStatements(h, () =>
         api.put(`/api/v1/admin/price-books/${bookId}/rows?dryRun=true`, {
           expectedVersion: v,
           upsert: products.slice(100, 110).map((id) => ({ selection: { productId: id }, minQuantity: 1, maxQuantity: null, price: { type: 'fixed', amount: '1' } })),
