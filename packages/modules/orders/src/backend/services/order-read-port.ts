@@ -137,7 +137,7 @@ export class OrderReadService implements OrderReadPort {
   async listPurchasesOfProductForCustomer(
     customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
     productId: string,
-    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean },
+    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
   ): Promise<OrderProductPurchase[]> {
     const { placedAtOrBefore, limit } = options;
     if (!Number.isInteger(limit) || limit < 1 || limit > PURCHASES_LIMIT_MAX) {
@@ -146,7 +146,7 @@ export class OrderReadService implements OrderReadPort {
     if (!(placedAtOrBefore instanceof Date) || Number.isNaN(placedAtOrBefore.getTime())) {
       throw new RangeError('listPurchasesOfProductForCustomer: placedAtOrBefore must be a valid Date.');
     }
-    if (!isUuidShape(productId)) return [];
+    if (!isUuidShape(productId) || (options.orderId !== undefined && !isUuidShape(options.orderId))) return [];
 
     const ambient = getTenantContext();
     const ownScope = ambient?.actor.kind === 'customer' && ambient.customerAccountId === customer.customerAccountId;
@@ -155,7 +155,10 @@ export class OrderReadService implements OrderReadPort {
       placedAt: { $lte: placedAtOrBefore },
       status: { $ne: ORDER_STATUS_CANCELLED },
       paymentStatus: { $in: [...PURCHASE_PAYMENT_STATUSES, ...(options.includeRefunded ? [REFUNDED] : [])] },
-      id: { $in: raw('(select "order_id" from "order_items" where "product_id" = ?)', [productId]) },
+      id: {
+        $in: raw('(select "order_id" from "order_items" where "product_id" = ?)', [productId]),
+        ...(options.orderId === undefined ? {} : { $eq: options.orderId }),
+      },
     });
     const em = this.emFactory();
     const orders = await em.find(Order, where as FilterQuery<Order>, {
