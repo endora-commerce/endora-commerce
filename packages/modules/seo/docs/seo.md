@@ -691,7 +691,7 @@ changed page are rendered again, and only those whose content changed are writte
 
 | What changed | In the sitemap within |
 | --- | --- |
-| A product, a category or a CMS page, a category's or product's place in a channel, the page chosen as home, a bulk import | 2 minutes |
+| A product, a category, a CMS page, a blog post or blog category, a category's or product's place in a channel, the page chosen as home, a bulk import | 2 minutes |
 | A page's robots directive or canonical page, for that page and every page where it was chosen as the canonical page | 2 minutes |
 | A product's publication window opens or closes | 7 minutes |
 | A redirect rule, or *URL redirects* switched on or off | 2 minutes and one refresh of the channel |
@@ -710,6 +710,11 @@ On the storefront itself, a page that names it by a typed path follows within fi
 
 Without a queue, as in a single-process development setup, the request that finds the sitemap
 missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds it.
+
+Run a worker that builds the sitemap of a very large catalogue with a heap limit. A full build of
+500 000 products in three languages holds about 60 MB, but Node collects garbage only when it needs
+the room: under its default heap limit the worker process grew by 1.7 GB during that build, and with
+`NODE_OPTIONS=--max-old-space-size=1024` by 385 MB, in the same time.
 
 ### When a module is switched off
 

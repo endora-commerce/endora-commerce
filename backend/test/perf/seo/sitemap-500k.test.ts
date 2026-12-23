@@ -1,7 +1,7 @@
 // perf-weight: heavy — seeding 510 000 products with a main image each, then three passes over 1 500 000 addresses, 13 minutes in all.
 import { randomUUID } from 'node:crypto';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
-import { setFlagsFromString } from 'node:v8';
+import { getHeapStatistics, setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { Redis } from 'ioredis';
 import { Queue } from 'bullmq';
@@ -21,17 +21,24 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  *   PERF_SITEMAP_OTHER     — channel B's (default 10 000)
  *   PERF_SITEMAP_BUDGET_MS — wall-clock budget of a full build (default 600 000)
  *   PERF_SITEMAP_LIVE_MB   — peak growth of live memory during a build (default 256)
- *   PERF_SITEMAP_COLLECT   — 'false': no forced collection, to try a build under a given heap limit
- *     (`NODE_OPTIONS=--max-old-space-size=…`); the live figure is then the raw one
+ *   PERF_SITEMAP_COLLECT   — 'false': no forced collection; the process limit is asserted instead
+ *   PERF_SITEMAP_PROCESS_MB — peak growth of the process without forced collections (default 512)
  *
- * Memory is what a build holds on to, measured after a forced collection each second, as
- * `product_feeds`' benchmark does. The growth of the process is printed beside it and not asserted:
- * it is mostly garbage V8 has not collected yet, which depends on the heap limit it was given.
+ * SC-002 has two memory limits, so it takes two runs:
+ *
+ * 1. As above: what a build holds on to, measured after a forced collection each second, as
+ *    `product_feeds`' benchmark does. The growth of the process is printed and not asserted.
+ * 2. `NODE_OPTIONS=--max-old-space-size=1024 PERF_SITEMAP_COLLECT=false`: the growth of the process
+ *    with its heap limited to 1 GB. Most of it is garbage V8 has not collected yet, and how much of
+ *    that it keeps depends on the heap limit, so this run fails when the heap is not limited.
  */
 const PRODUCTS = Number(process.env['PERF_SITEMAP_PRODUCTS'] ?? '500000');
 const OTHER = Number(process.env['PERF_SITEMAP_OTHER'] ?? '10000');
 const BUDGET_MS = Number(process.env['PERF_SITEMAP_BUDGET_MS'] ?? String(10 * 60_000));
 const LIVE_MB = Number(process.env['PERF_SITEMAP_LIVE_MB'] ?? '256');
+const PROCESS_MB = Number(process.env['PERF_SITEMAP_PROCESS_MB'] ?? '512');
+/** `--max-old-space-size=1024` and V8's young generation (1 072 MB on Node 22). */
+const LIMITED_HEAP_MB = 1_100;
 const COLLECT = process.env['PERF_SITEMAP_COLLECT'] !== 'false';
 const VISIBLE_MS = 2 * 60_000;
 const MANIFEST = '/api/v1/storefront/seo/sitemap';
@@ -136,6 +143,9 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
   }
 
   beforeAll(async () => {
+    if (!COLLECT) {
+      expect(getHeapStatistics().heap_size_limit / MB, 'run it with NODE_OPTIONS=--max-old-space-size=1024').toBeLessThan(LIMITED_HEAP_MB);
+    }
     vi.stubEnv('STOREFRONT_BASE_URL', SITEMAP_ORIGIN);
     redis = new Redis(process.env['REDIS_URL'] ?? 'redis://localhost:6379', { maxRetriesPerRequest: null });
     await forget();
@@ -190,6 +200,7 @@ describe.skipIf(process.env['PERF_RUN'] !== 'true')('the sitemap of a 500 000-pr
     expect(Number(size!.urls)).toBe(PRODUCTS * 3);
     expect(ms).toBeLessThan(BUDGET_MS);
     if (COLLECT) expect(liveMb).toBeLessThan(LIVE_MB);
+    else expect(rssMb).toBeLessThan(PROCESS_MB);
   }, 20 * 60_000);
 
   it('shows one change within two minutes, writing one file (SC-003)', async () => {
