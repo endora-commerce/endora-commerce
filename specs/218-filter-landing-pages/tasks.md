@@ -290,7 +290,7 @@ lists them.
   landing page ⇒ identical too, for both values of the `seo` setting `[OQ-10]`.
 - [X] T049 SC-003 bench `BT/perf/filter_landing_pages/category-render.bench.ts` (500 pages on one
   category, p95 with vs without ≤ 20 ms); must pass before PR-4 merges.
-- [ ] T050 PR-4 verification incl. `pnpm --filter storefront run test` and `pnpm --filter storefront run build`.
+- [X] T050 PR-4 verification incl. `pnpm --filter storefront run test` and `pnpm --filter storefront run build`.
 
 ## Phase 6: Documentation, core (PR-8)
 
