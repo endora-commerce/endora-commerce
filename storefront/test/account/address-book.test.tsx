@@ -314,7 +314,7 @@ describe.each(LOCALES)('T-S1 — a B2C customer has one address book ($code)', (
     const buttons = table.match(/<button\b[^>]*>[^<]*<\/button>/g) ?? [];
     // One "Make default" (the other address is the default) and two "Remove".
     expect(buttons).toHaveLength(3);
-    for (const button of buttons) expect(button).toMatch(/class="btn btn--outline btn--sm min-h-11\b/);
+    for (const button of buttons) expect(button).toMatch(/class="btn btn--outline btn--sm min-h-touch\b/);
     const destructive = buttons.filter((b) => b.includes('text-bad')).map((b) => b.replace(/<[^>]+>/g, ''));
     expect(destructive).toEqual([l.remove, l.remove]);
   });
