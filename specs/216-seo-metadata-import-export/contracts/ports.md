@@ -78,7 +78,7 @@ export interface SeoMetaExportRow {
  * centre's route gate is `catalog:write`); called after the caller's own commit.
  *
  * **Owner off:** resolving this port throws `ModuleDisabledError` (503); the centre withdraws
- * the `seo_meta` entity first, so the call is not reached.
+ * the `seo-meta` entity first, so the call is not reached.
  */
 export interface SeoMetaOverrideCommandPort {
   /**
@@ -291,7 +291,7 @@ sales channels through the kernel's `salesChannelResolutionPort`.
   `{ columns, limit }`), with sentences in `packages/modules/import_export/i18n/{en,pl}.json`.
 - Too many rows (sheet) and a body that is not UTF-8 (every entity) are `400 VALIDATION_FAILED` —
   one status, the same the products file already uses for its row cap.
-- Row and cell refusal codes of the sheet (`not_found`, `ambiguous_key`, `ambiguous_language`,
+- Row and cell refusal codes of the sheet (`missing_identity`, `not_found`, `ambiguous_key`, `ambiguous_language`,
   `invalid_entity_type`, `product_in_products_file`, `invalid_language`, `DUPLICATE_IN_FILE`,
   `too_long`, `unsafe_url`, `not_emptyable`; *2026-12-23*: and whatever code a column's check
   answers — spec 220's included — which the products file now reports too) are report codes, translated by the admin's import

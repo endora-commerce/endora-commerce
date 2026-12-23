@@ -88,13 +88,20 @@ describe('216 — importExportImportReportSchema (products members)', () => {
     expect(importExportImportReportSchema.safeParse({ ...today, warnings: [tooMany] }).success).toBe(false);
   });
 
-  it('carries no sheet-only member yet', () => {
-    const shape = importExportImportReportSchema.shape as Record<string, unknown>;
-    expect(shape['outcomes']).toBeUndefined();
-    const kinds = (['language_not_offered', 'key_differs'] as const).map((kind) =>
-      importExportImportReportSchema.safeParse({ imported: 0, errors: [], warnings: [{ kind, language: 'pl', rows: 1, rowNumber: 2 }] }).success,
-    );
-    expect(kinds).toEqual([false, false]);
+  it('carries the SEO metadata sheet\'s outcomes, its import id or null, and its two warnings', () => {
+    const sheet = {
+      imported: 6,
+      dryRun: true,
+      outcomes: { created: 1, updated: 2, removed: 3, unchanged: 4, refused: 5 },
+      importId: null,
+      errors: [{ rowNumber: 14, reason: 'not_found', code: 'not_found' }],
+      warnings: [
+        { kind: 'language_not_offered', language: 'de-DE', rows: 12 },
+        { kind: 'key_differs', rowNumber: 40 },
+      ],
+    };
+    expect(importExportImportReportSchema.parse(sheet)).toEqual(sheet);
+    expect(importExportImportReportSchema.safeParse({ ...sheet, warnings: [{ kind: 'key_differs', rowNumber: 1 }] }).success).toBe(false);
   });
 
   it('leaves BulkImportReport.warnings without any SEO kind', () => {

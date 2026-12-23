@@ -206,5 +206,6 @@
   "urlRedirects.outcome.refused": "Odrzucone",
   "urlRedirects.outcome.skipped_read_only": "Pominięte: przekierowanie platformy, tylko do odczytu",
   "urlRedirects.columnRefused": "Wartość w kolumnie „{column}” nie jest dozwolona w tym formacie pliku.",
-  "urlRedirects.truncated": "Wymienione wiersze: {shown}; pozostałe niewymienione: {count}."
+  "urlRedirects.truncated": "Wymienione wiersze: {shown}; pozostałe niewymienione: {count}.",
+  "entity.seo-meta": "Metadane SEO"
 }

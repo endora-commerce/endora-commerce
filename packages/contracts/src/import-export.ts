@@ -17,6 +17,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { ERROR_CODES } from './errors.js';
+import { seoMetaImportOutcomesSchema } from './seo.js';
 import { pimLocaleMappingEntrySchema, pimLocaleTagSchema, sameSourceLocale } from './pim-locale-mapping.js';
 
 /** One rejected row of a bulk import. `index` is 0-based over the rows the caller passed. */
@@ -287,6 +288,11 @@ export const IMPORT_REPORT_FIRST_ROWS_MAX = 20;
  *   shows (`limit`): how many rows, and the first {@link IMPORT_REPORT_FIRST_ROWS_MAX} spreadsheet
  *   row numbers. Never a refusal.
  *
+ * and the SEO metadata sheet's, beside `seo_display_length`:
+ *
+ * - `language_not_offered` — rows whose language no sales channel offers; they are written;
+ * - `key_differs` — the row's `id` decided its page and its `key` names another.
+ *
  * A client renders a kind it does not know generically.
  */
 export const importExportReportWarningSchema = z.discriminatedUnion('kind', [
@@ -311,6 +317,8 @@ export const importExportReportWarningSchema = z.discriminatedUnion('kind', [
     rows: z.number().int().positive(),
     firstRows: z.array(z.number().int().min(2)).min(1).max(IMPORT_REPORT_FIRST_ROWS_MAX),
   }),
+  z.object({ kind: z.literal('language_not_offered'), language: z.string(), rows: z.number().int().positive() }),
+  z.object({ kind: z.literal('key_differs'), rowNumber: z.number().int().min(2) }),
 ]);
 export type ImportExportReportWarning = z.infer<typeof importExportReportWarningSchema>;
 
@@ -366,6 +374,18 @@ export const importExportImportReportSchema = z.object({
     .optional(),
   rows: z.array(importReportRowSchema).optional(),
   rowsTruncated: z.number().int().nonnegative().optional(),
-  importId: z.string().optional(),
+  /** URL redirects: an applied run's id, else absent. The SEO metadata sheet: always present, `null` when nothing was written. */
+  importId: z.string().nullable().optional(),
+  /** Spec 216 — the SEO metadata sheet only: what became of every row. `imported` is created + updated + removed. */
+  outcomes: seoMetaImportOutcomesSchema.optional(),
 });
 export type ImportExportImportReport = z.infer<typeof importExportImportReportSchema>;
+
+/** `POST /api/v1/admin/import/seo-meta` (spec 216). `dryRun` checks and writes nothing; `fileName` names the import in its list. */
+export const seoMetaImportQuerySchema = z
+  .object({
+    dryRun: z.enum(['true', 'false']).optional(),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict();
+export type SeoMetaImportQuery = z.infer<typeof seoMetaImportQuerySchema>;

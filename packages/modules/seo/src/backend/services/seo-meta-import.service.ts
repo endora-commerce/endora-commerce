@@ -98,8 +98,9 @@ type SeoMetaSheetWriteAddress = Omit<SeoMetaSheetWrite, 'values'>;
  * sheet behind `seoMetaOverrideCommandPort`, and the list and undo of its imports.
  *
  * The dry run and the import settle every row the same way: its page (by id, else by key), its
- * language, its cells. The dry run then only counts; the import hands the rows that change something
- * to one Command, which decides again over the rows it has locked.
+ * language, its cells. The dry run then only counts; the import hands every accepted row to one
+ * Command, which decides again over the rows it has locked: a page saved since the first read is
+ * never reported as unchanged.
  */
 export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
   readonly #deps: SeoMetaImportServiceDeps;
@@ -130,19 +131,13 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
     const writes = await this.#checkCells(resolved, report);
 
     const outcomes = { created: 0, updated: 0, removed: 0, unchanged: 0, refused: report.refusedRows };
-    const changing: SeoMetaSheetWrite[] = [];
-    for (const { before, write } of writes) {
-      const { outcome } = planSeoMetaWrite(before, write);
-      outcomes[outcome] += 1;
-      if (outcome !== 'unchanged') changing.push(write);
-    }
-    if (options.dryRun || changing.length === 0) return report.build({ dryRun: options.dryRun, outcomes, importId: null });
+    for (const { before, write } of writes) outcomes[planSeoMetaWrite(before, write).outcome] += 1;
+    if (options.dryRun || writes.length === 0) return report.build({ dryRun: options.dryRun, outcomes, importId: null });
 
     const command = makeImportSeoMetaOverridesCommand({
       importId: randomUUID(),
       fileName: options.fileName ?? null,
-      writes: changing,
-      unchanged: outcomes.unchanged,
+      writes: writes.map(({ write }) => write),
       refused: outcomes.refused,
       announcers: this.#deps.announcers,
     });
@@ -180,6 +175,7 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
       if (entityType === 'product') report.refuseRow(index, 'product_in_products_file');
       else if (entityType !== 'category' && entityType !== 'cms_page') report.refuseRow(index, 'invalid_entity_type');
       else if (language.length < LANGUAGE_LENGTH.min || language.length > LANGUAGE_LENGTH.max) report.refuseRow(index, 'invalid_language');
+      else if (!row.id && !row.key) report.refuseRow(index, 'missing_identity');
       else named.push({ index, row, entityType });
     });
 
@@ -192,7 +188,7 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
         else found.push({ index, row, entityType, page });
         continue;
       }
-      const matches = row.key ? pages.byKey(entityType, row.key) : [];
+      const matches = pages.byKey(entityType, row.key!);
       if (matches.length === 1) found.push({ index, row, entityType, page: matches[0]! });
       else report.refuseRow(index, matches.length === 0 ? 'not_found' : 'ambiguous_key');
     }

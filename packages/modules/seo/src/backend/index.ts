@@ -265,7 +265,15 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<SeoMetaOverrideReadPort>(
     'seoMetaOverrideReadPort',
-    ctx.asFunction(({ emFactory }: SeoCradle): SeoMetaOverrideReadPort => createSeoMetaOverrideReadPort(emFactory)).singleton(),
+    ctx
+      .asFunction(
+        ({ emFactory }: SeoCradle): SeoMetaOverrideReadPort =>
+          createSeoMetaOverrideReadPort(emFactory, {
+            categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+            pages: lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
+          }),
+      )
+      .singleton(),
   );
 
   /**

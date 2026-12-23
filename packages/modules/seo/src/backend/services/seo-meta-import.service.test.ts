@@ -109,7 +109,7 @@ describe('which page a row names', () => {
     expect(report.errors).toEqual([
       { index: 1, code: 'ambiguous_key' },
       { index: 3, code: 'not_found' },
-      { index: 4, code: 'not_found' },
+      { index: 4, code: 'missing_identity' },
     ]);
     expect(report.warnings).toEqual([]);
   });
@@ -229,11 +229,18 @@ describe('what a row does', () => {
 });
 
 describe('the run', () => {
-  it('a dry run runs no Command, nor does a file that changes nothing', async () => {
-    const { service, calls } = world({ overrides: [stored(VALVES, 'pl-PL', { title: 'Zawory' })] });
+  it('a dry run runs no Command, nor does a file without an accepted row', async () => {
+    const { service, calls } = world();
     expect(await service.importOverrides([row({ key: 'łódź' })], { dryRun: true })).toMatchObject({ dryRun: true, importId: null });
-    expect(await service.importOverrides([row()], { dryRun: false })).toMatchObject({ dryRun: false, importId: null, outcomes: { unchanged: 1 } });
+    expect(await service.importOverrides([row({ key: 'none' })], { dryRun: false })).toMatchObject({ dryRun: false, importId: null, outcomes: { refused: 1 } });
     expect(calls.commands).toEqual([]);
+  });
+
+  it('a row found unchanged is still the Command’s to decide', async () => {
+    const { service } = world({ overrides: [stored(VALVES, 'pl-PL', { title: 'Zawory' })] });
+    expect((await service.importOverrides([row()], { dryRun: true })).outcomes).toMatchObject({ unchanged: 1 });
+    // The Command here answers that the override was gone by then.
+    expect((await service.importOverrides([row()], { dryRun: false })).outcomes).toMatchObject({ created: 1, unchanged: 0 });
   });
 
   it('refuses more rows than a file may hold, before it reads anything', async () => {

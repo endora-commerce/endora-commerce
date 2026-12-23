@@ -192,7 +192,7 @@ waste and the filter is one condition in the owner's subscriber; *drop `seo` fro
 
 **Decision**: one row per (page, language) — `entity_type`, `id`, `key`, `language`, `title`,
 `description`, `ogTitle`, `ogDescription`, `ogImageUrl`. `entity_type` ∈ `category` | `cms_page`.
-Entity slug `seo_meta` (the centre's `FILENAME_RE = /^[a-z][a-z0-9_]*$/` refuses a hyphen; every
+Entity slug `seo-meta` (kebab-case, as `check:naming` asks of a route segment; was `seo_meta`; every
 existing slug is snake_case).
 
 - **Identity** per 214's ruling OQ-3: `id` wins when present, looked up **within the row's
@@ -307,7 +307,7 @@ the goal state.
   The sheet's row cap is checked by the adapter before the port, `400 VALIDATION_FAILED` — the same
   status the products file uses; the port repeats it as a defence. The SCs are stated per file: a
   30 000-product migration in two languages is ≈ 13–15 MB and is imported as three files.
-  Sheet on a static route `POST /api/v1/admin/import/seo_meta` (10 MiB; the parametric route keeps
+  Sheet on a static route `POST /api/v1/admin/import/seo-meta` (10 MiB; the parametric route keeps
   the server default).
 - **Encoding**: the centre decodes every import body with a fatal UTF-8 decoder and refuses a body
   containing U+FFFD (what a lossy re-encoding leaves), `400` naming the first row. Today the bytes
@@ -317,7 +317,7 @@ the goal state.
   other module's CSV route is affected; `hasContentTypeParser` also sees an inherited parser, so the
   registration removes an inherited `text/csv` parser in this context before adding its own rather
   than silently keeping a string one). `importCsv` already accepts a `Buffer`. Without the switch a
-  cp1250 re-save of Polish text imports as mojibake, and only the U+FFFD scan would catch it. The products and `seo_meta` exports start with a UTF-8 BOM (`parseCsv` strips it), so
+  cp1250 re-save of Polish text imports as mojibake, and only the U+FFFD scan would catch it. The products and `seo-meta` exports start with a UTF-8 BOM (`parseCsv` strips it), so
   Excel opens and re-saves them as UTF-8.
 - **Performance**: keys resolve in bulk (one category list, one `listBySlugs` per batch, `findByIds`
   for ids). Writes are batched inside the one Command. Targets: sheet dry run and apply of 50 000
