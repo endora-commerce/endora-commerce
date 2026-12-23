@@ -779,6 +779,9 @@ export class CategoryUrlKeyService {
               };
             })
           : [],
+        // FR-030 — when an operator switched it off, and whether that switch-off can be undone.
+        legacyRedirectDisabledAt: rename.legacyRedirectDisabledAt ? new Date(rename.legacyRedirectDisabledAt).toISOString() : null,
+        legacyRedirectUndoable: !legacyRedirect && rename.legacyRedirectRevert != null,
       };
     });
     return { globalKey: category.slug, channelKeys, effective, upgradeRenames };

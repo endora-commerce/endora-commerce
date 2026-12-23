@@ -56,6 +56,7 @@ import {
   ExtensionsQuerySchema,
   type AttributeOption,
   type AttributeOptionListResponse,
+  type CategoryFormerSpellingUndoResponse,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { savedViewActor } from './saved-view-actor.js';
@@ -1390,6 +1391,26 @@ export async function registerCatalogAdminRoutes(
       async (request, reply) => {
         await categoryService.disableFormerSpelling(request.params.id, request.params.renameId);
         return reply.status(204).send();
+      },
+    );
+
+    // FR-030 — the operator's undo of that switch-off: `category.former_spelling.disable.undo`, from
+    // the revert record the row keeps. 404 `NOT_FOUND` when there is nothing to undo (never
+    // disabled, already undone, not this category's row); 409 `VERSION_CONFLICT` when the row
+    // changed since the disable, which leaves it alone.
+    app.post<{ Params: { id: string; renameId: string } }>(
+      '/api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable/undo',
+      { preHandler: requireAdmin('catalog:write') },
+      async (request): Promise<CategoryFormerSpellingUndoResponse> => {
+        const outcome = await categoryService.undoDisableFormerSpelling(request.params.id, request.params.renameId);
+        if (outcome.undoStatus !== 'reverted') {
+          throw new HttpError(
+            409,
+            ERROR_CODES.VERSION_CONFLICT,
+            'This former spelling of the category changed after it was disabled, so the disable cannot be undone.',
+          );
+        }
+        return { data: { undoStatus: outcome.undoStatus, reverted: outcome.reverted.length, conflicts: outcome.conflicts } };
       },
     );
 
