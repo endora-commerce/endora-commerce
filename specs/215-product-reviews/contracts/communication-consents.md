@@ -259,7 +259,7 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
   and shows the confirmation on `204` — the same confirmation whether the consent was withdrawn now,
   already, or no longer exists (idempotent success); on `422 COMMUNICATION_CONSENT_LINK_INVALID` or any other `4xx` except `429` it redirects (`303`, `localeRedirect`) to *This link no longer works* (§9; re-review K2,
   amendment WL-1); on a missing or expired cookie it asks, in place of the question, to open the link in the
-  e-mail again, because the link itself may still work (coordinator ruling of 2026-12-23, awaiting the owner's confirmation); on a `5xx`, a `429` or a network failure it keeps the cookie and shows, on the same
+  e-mail again, because the link itself may still work (headline confirmed by the owner on 2026-12-23), and to allow cookies first when that leads back here; on a `5xx`, a `429` or a network failure it keeps the cookie and shows, on the same
   page, that the withdrawal could not be done right now, with the button as the retry. Copy in en-US and pl-PL; no token echoed; `Referrer-Policy: no-referrer`. Not
   conditioned on any module.
 - `storefront/app/(account)/account/communication-consents/page.tsx` — served at
@@ -369,7 +369,7 @@ logic in pure exported functions).
 | `communicationConsents.withdrawInvalid.manage` | Manage e-mail consents | Zarządzaj zgodami na e-maile |
 | `communicationConsents.withdrawInvalid.forgotPassword` | Forgot your password? | Nie pamiętasz hasła? |
 | `communicationConsents.withdraw.expiredHeading` | Please open the link again | Otwórz link jeszcze raz |
-| `communicationConsents.withdraw.expiredBody` | This page was open for too long, or your browser does not keep cookies. Nothing has changed yet. Open the link in your e-mail again and press the button. | Ta strona była otwarta zbyt długo albo przeglądarka nie zapisuje plików cookie. Nic się jeszcze nie zmieniło. Otwórz ponownie link z e-maila i naciśnij przycisk. |
+| `communicationConsents.withdraw.expiredBody` | Pressing the button did not withdraw your consent, because this page was open for too long or your browser blocks cookies. Open the link in your e-mail again and press the button. If you see this message again, allow cookies for this store first. | Naciśnięcie przycisku nie wycofało zgody, bo ta strona była otwarta zbyt długo albo przeglądarka blokuje pliki cookie. Otwórz link z e-maila jeszcze raz i naciśnij przycisk. Jeśli znów zobaczysz ten komunikat, najpierw zezwól na pliki cookie tego sklepu. |
 | `communicationConsents.withdraw.unavailable` | We couldn't withdraw your consent just now. Nothing has changed — please try again. | Nie udało się teraz wycofać zgody. Nic się nie zmieniło — spróbuj ponownie. |
 
 The confirmation keys of §7 are unchanged and serve the idempotent case too. The *E-mail consents*
