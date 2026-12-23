@@ -11,10 +11,11 @@ język, w którym powstała.
 
 :::note
 
-Ta wersja modułu ma API sklepu i API administracyjne: zalogowani klienci mogą pisać, zmieniać i usuwać
-opinie, każdy może czytać opublikowane, a administratorzy mogą zatwierdzać, odrzucać, odpowiadać na
-opinie i je redagować przez [API administracyjne](#admin-api). Nie ma jeszcze ekranu w panelu
-administracyjnym ani strony w sklepie, więc moderacja odbywa się tylko przez API.
+Ta wersja modułu ma API sklepu, API administracyjne i ekrany panelu administracyjnego: zalogowani
+klienci mogą pisać, zmieniać i usuwać opinie przez API, każdy może czytać opublikowane, a
+administratorzy zatwierdzają, odrzucają, odpowiadają na opinie i je redagują w panelu
+([Moderacja w panelu administracyjnym](#moderating-in-the-admin)) albo przez
+[API administracyjne](#admin-api). Nie ma jeszcze strony w sklepie.
 
 :::
 
@@ -160,6 +161,59 @@ ponownie na opinii w obecnym stanie.
 
 Notatka wewnętrzna nigdy nie jest pokazywana klientowi ani kupującym.
 
+## Moderacja w panelu administracyjnym {#moderating-in-the-admin}
+
+Moduł dodaje dwie pozycje w sekcji **Katalog** menu bocznego; obie można też znaleźć, wpisując
+*opinie* w palecie poleceń (⌘K / Ctrl+K):
+
+- **Opinie** (`/product-reviews`) — wszystkie opinie, w zakładkach *Oczekujące*, *Zatwierdzone*,
+  *Odrzucone* i *Wszystkie*. Ekran otwiera się na zakładce *Oczekujące*, od najstarszej opinii, i podaje,
+  jak dawno powstała najstarsza czekająca opinia. Powiadomienie w dzwonku o opiniach do moderacji
+  otwiera ten ekran.
+- **Zgłoszone opinie** (`/product-reviews/reported`) — opinie w każdym statusie z otwartym
+  zgłoszeniem nadużycia, od najczęściej zgłaszanych.
+
+Listy można przeszukiwać po tytule, tekście i nazwie publicznej oraz filtrować według kanału
+sprzedaży, języka, weryfikacji, źródła i otwartych zgłoszeń. Na każdej zakładce poza *Oczekujące* można
+też filtrować i sortować według oceny; *Oczekujące* nie oferuje ani jednego, ani drugiego, więc kolejki
+nie da się przeglądać według oceny.
+
+Kliknięcie opinii otwiera ją w panelu bocznym: ocena, tekst, produkt, kanał sprzedaży i język, nazwa
+publiczna, konto klienta, weryfikacja zakupu, zmiana wprowadzona przez sklep, zgłoszenia nadużyć
+policzone według powodu (nigdy kto je wysłał), notatka wewnętrzna i odpowiedź sklepu. Administrator z
+uprawnieniem **Moderowanie opinii o produktach** zatwierdza, odrzuca, odpowiada, redaguje, odrzuca
+zgłoszenia i usuwa właśnie tam. Każda z tych zmian zapisuje się od razu.
+
+Zakup jest pokazany jako:
+
+- **Potwierdzony zakup**, z odnośnikiem do zamówienia, gdy administrator może je otworzyć;
+- **Zakup potwierdzony przez poprzedni sklep** — przy zaimportowanej opinii, którą poprzedni sklep
+  zweryfikował;
+- **Niepotwierdzony**, z datą ostatniego sprawdzenia — przy opinii napisanej w sklepie bez
+  kwalifikującego się zamówienia, także gdy miała oznaczenie i je straciła. Powód utraty ani
+  zamówienie nie są pokazywane;
+- **Bez weryfikacji** — przy zaimportowanej opinii.
+
+**Decyzja o wielu opiniach naraz.** Zaznacz opinie na stronie i wybierz **Zatwierdź zaznaczone** albo
+**Odrzuć zaznaczone**; odrzucenie wymaga jednego powodu dla wszystkich. Decyzja dotyczy tylko
+zaznaczonych wierszy — nie ma polecenia, które rozstrzyga każdą opinię pasującą do filtrów. *Odrzuć
+zaznaczone* jest niedostępne, gdy lista jest filtrowana lub sortowana według oceny, bo odrzucanie grupy
+wybranej według oceny to praktyka, przed którą ostrzega [uwaga](#moderation). Po decyzji lista podaje,
+ile opinii rozstrzygnięto, i przy każdej nierozstrzygniętej pokazuje powód.
+
+**Gdy opinia zmieniła się w międzyczasie.** Każda decyzja wskazuje wersję opinii wczytaną przez listę
+albo panel. Jeśli klient lub inny administrator zmienił opinię później, nie zostaje ona rozstrzygnięta:
+ekran informuje, że opinia zmieniła się od wczytania, i wczytuje ją ponownie, żeby administrator ją
+przeczytał przed decyzją.
+
+**Zakładka Opinie.** Edytor produktu i karta klienta mają zakładkę **Opinie** dla administratorów z
+uprawnieniem **Przeglądanie opinii o produktach**. Przy produkcie pokazuje ona dla każdego kanału
+sprzedaży liczbę zatwierdzonych opinii, ich średnią, ile dało każdą ocenę, ile dało każdą ocenę wśród
+odrzuconych, zweryfikowane i oczekujące — a pod spodem opinie o produkcie w każdym statusie. Przy
+kliencie pokazuje opinie napisane z jego konta. Obie zakładki oferują te same działania co lista, a
+każde zapisuje się od razu, niezależnie od przycisku **Zapisz** karty. Produkt bez opinii mówi to
+wprost. Gdy moduł jest wyłączony, nie ma ani ekranów, ani zakładek, ani pozycji w palecie.
+
 ## Redagowanie {#redaction}
 
 Administrator z uprawnieniem **Moderowanie opinii o produktach** może zastąpić tytuł, tekst lub
@@ -181,7 +235,7 @@ oznaczenie *zmieniona przez sklep*. Gdy autor później zmieni opinię, oznaczen
 Gdy opinia zaczyna czekać na moderację, każdy administrator dostaje powiadomienie w dzwonku panelu
 administracyjnego. Podaje ono produkt i kanał sprzedaży oraz kiedy powstała najstarsza czekająca
 opinia; nigdy nie zawiera tekstu opinii. Jedna opinia daje najwyżej jedno powiadomienie dziennie,
-niezależnie od tego, jak często autor ją zmienia.
+niezależnie od tego, jak często autor ją zmienia. Powiadomienie otwiera ekran **Opinie**.
 
 Powiadomienie wymaga modułu **Powiadomienia panelu**. Bez niego opinia jest zapisywana i czeka
 jak zwykle, a nikt nie dostaje powiadomienia. Ustawienie **Powiadomienia o opiniach do moderacji**
@@ -191,8 +245,8 @@ wyłącza powiadomienie dla całej platformy.
 
 | Uprawnienie | Pozwala na |
 | --- | --- |
-| Przeglądanie opinii o produktach (`product_reviews:read`) | Czytanie opinii, zgłoszeń i podsumowań przez API administracyjne |
-| Moderowanie opinii o produktach (`product_reviews:moderate`) | Wszystko powyżej oraz zatwierdzanie, odrzucanie, odpowiadanie, redagowanie, odrzucanie zgłoszeń i usuwanie. Obejmuje *Przeglądanie opinii o produktach* |
+| Przeglądanie opinii o produktach (`product_reviews:read`) | Otwieranie ekranów **Opinie** i **Zgłoszone opinie** oraz zakładek **Opinie**, a także czytanie opinii, zgłoszeń i podsumowań przez API administracyjne |
+| Moderowanie opinii o produktach (`product_reviews:moderate`) | Wszystko powyżej oraz zatwierdzanie, odrzucanie, odpowiadanie, redagowanie, odrzucanie zgłoszeń i usuwanie, na tych ekranach albo przez API. Obejmuje *Przeglądanie opinii o produktach*. Bez niego ekrany pokazują opinie i nie oferują żadnych działań |
 
 Administrator ograniczony do wybranych organizacji widzi i moderuje tylko opinie napisane przez
 klientów tych organizacji. Opinii o produkcie, którego administrator nie może zobaczyć, także nie
