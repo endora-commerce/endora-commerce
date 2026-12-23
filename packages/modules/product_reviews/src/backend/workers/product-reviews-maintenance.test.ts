@@ -8,6 +8,7 @@ import {
   PRODUCT_REVIEWS_MAINTENANCE_QUEUE,
   PRODUCT_REVIEWS_MAINTENANCE_SCHEDULER_ID,
   PRODUCT_REVIEWS_RETENTION_SCOPE_REASON,
+  PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON,
   runProductReviewsMaintenanceJob,
   startProductReviewsMaintenance,
   type ProductReviewsMaintenanceJobDeps,
@@ -43,7 +44,8 @@ vi.mock('bullmq', () => ({
 }));
 
 const NOW = new Date('2032-01-01T08:00:00Z');
-const PASSES = ['erasure', 'drift', 'retention'] as const;
+/** The settings check last: it drops the storefront's cache, which the other three may have changed. */
+const PASSES = ['erasure', 'drift', 'retention', 'settingsFingerprint'] as const;
 type PassName = (typeof PASSES)[number];
 
 /** The three passes, writing down what each was asked and in which scope. */
@@ -76,6 +78,7 @@ function harness(options: { hasWork?: (pass: PassName) => Promise<boolean>; run?
     erasure: pass('erasure', PRODUCT_REVIEWS_ERASURE_SCOPE_REASON),
     drift: pass('drift', PRODUCT_REVIEWS_DRIFT_SCOPE_REASON),
     retention: pass('retention', PRODUCT_REVIEWS_RETENTION_SCOPE_REASON),
+    settingsFingerprint: pass('settingsFingerprint', PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_SCOPE_REASON),
     log: { warn },
   };
   return { deps, calls, warn, switchOff: () => (present = false) };
@@ -113,7 +116,7 @@ describe('the product-reviews-maintenance run', () => {
   it('runs a pass whose probe could not be answered', async () => {
     const h = harness({ hasWork: () => Promise.reject(new Error('the probe failed')) });
     await runProductReviewsMaintenanceJob(h.deps, NOW);
-    expect(h.calls.filter((call) => call.startsWith('run'))).toHaveLength(3);
+    expect(h.calls.filter((call) => call.startsWith('run'))).toHaveLength(4);
   });
 
   it('logs a failed pass and goes on with the next one', async () => {
@@ -138,7 +141,7 @@ describe('the product-reviews-maintenance run', () => {
 
   it('gives every pass its own reason', () => {
     const { deps } = harness();
-    expect(new Set(PASSES.map((pass) => deps[pass].scopeReason)).size).toBe(3);
+    expect(new Set(PASSES.map((pass) => deps[pass].scopeReason)).size).toBe(4);
   });
 });
 

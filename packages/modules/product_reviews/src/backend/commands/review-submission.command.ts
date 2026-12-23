@@ -121,7 +121,8 @@ export interface SubmitReviewInput {
   readonly rating: number;
   readonly title: string | null;
   readonly body: string | null;
-  readonly displayName: string;
+  /** Null for an author whose account has no name and who chose none. */
+  readonly displayName: string | null;
   readonly policy: ReviewWritePolicy;
   /** The R-5 evaluation, in the author's own context, with this cut-off. */
   readonly verify: (cutOff: Date) => Promise<PurchaseVerification>;

@@ -1862,6 +1862,10 @@ export const ERROR_CODES = {
   PRODUCT_REVIEWS_NOT_OFFERED: 'PRODUCT_REVIEWS_NOT_OFFERED',
   /** 403 — a review written, edited or deleted from a session an administrator opened on the customer's behalf. */
   PRODUCT_REVIEW_ON_BEHALF_REFUSED: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED',
+  /** 422 — the operator's decision is not a move the review's status allows (contracts/admin-api.md). */
+  PRODUCT_REVIEW_INVALID_TRANSITION: 'PRODUCT_REVIEW_INVALID_TRANSITION',
+  /** 422 — a rejection for the reason `other` names no internal note (FR-021). */
+  PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
