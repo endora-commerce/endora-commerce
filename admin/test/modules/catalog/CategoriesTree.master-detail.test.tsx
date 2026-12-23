@@ -44,6 +44,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 });
 
 const { CategoriesTree } = await import('../../../../packages/modules/catalog/src/admin/pages/CategoriesTree');
+const salesChannels = await import('@endora-commerce/mod-sales-channels/admin');
 
 const read = (path: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(process.cwd(), path), 'utf8')) as Record<string, string>;
@@ -219,5 +220,92 @@ describe('CategoriesTree — the editor panel (#1507)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Furniture' }));
     await screen.findByLabelText(NAME_EN);
     await expectNoAxeViolations(document.body);
+  });
+});
+
+/**
+ * Issue #2680 (review of PR #2905) — `category.editor.after` receives `openCategory`, which opens
+ * another category in this panel through the editor's own unsaved-changes guard. `sales_channels`'
+ * note under a channel links each parent category that is not assigned there; following it opens
+ * that parent here, and over unsaved edits asks once, in the editor's dialog.
+ */
+describe('CategoriesTree — a zone opens another category (issue #2680)', () => {
+  const CHAIRS = '33333333-3333-4333-8333-333333333303';
+  const RETAIL = '44444444-4444-4444-8444-444444444401';
+
+  function renderWithChannels(): void {
+    const categories = [
+      { id: FURNITURE, parentCategoryId: null, name: { 'en-US': 'Furniture' }, slug: 'furniture', sortOrder: 0, isActive: true },
+      { id: CHAIRS, parentCategoryId: FURNITURE, name: { 'en-US': 'Chairs' }, slug: 'chairs', sortOrder: 0, isActive: true },
+    ];
+    const retail = { id: RETAIL, code: 'retail', name: { 'en-US': 'Retail' }, active: true, systemDefault: true };
+    getSpy.mockReset().mockImplementation(async (url: string) => {
+      if (url === `${CATEGORIES_URL}/${CHAIRS}/channel-visibility`) {
+        return {
+          data: {
+            categoryId: CHAIRS,
+            channels: [
+              {
+                channelId: RETAIL,
+                code: 'retail',
+                assigned: true,
+                channelHasCategoryAssignments: true,
+                unassignedAncestors: [{ id: FURNITURE, name: { 'en-US': 'Furniture' } }],
+              },
+            ],
+          },
+        };
+      }
+      if (url.includes('/sales-channels/by-entity/category/')) {
+        return { entityType: 'category', entityId: url.split('/').at(-1), channels: [retail] };
+      }
+      if (url.startsWith('/api/v1/admin/sales-channels')) return { items: [retail], page: 1, pageSize: 20, total: 1 };
+      return { data: categories };
+    });
+    renderWithSession(
+      <MemoryRouter initialEntries={['/catalog/categories']}>
+        <CategoriesTree />
+      </MemoryRouter>,
+      {
+        session: adminSession({ permissions: ['catalog:read', 'catalog:write', 'sales_channels:read'] }),
+        presence: modulePresence({ present: everyDeclaredModule() }),
+        contributions: [{ moduleId: 'sales_channels', contributions: salesChannels.contributions }],
+        bundle,
+      },
+    );
+  }
+
+  async function openChairs(): Promise<HTMLElement> {
+    fireEvent.click(await screen.findByRole('button', { name: 'Chairs' }));
+    const form = (await screen.findByLabelText(NAME_EN)).closest('form') as HTMLElement;
+    return within(form).findByRole('link', { name: 'Furniture' });
+  }
+
+  it('opens the parent category in the editor when its link is followed', async () => {
+    renderWithChannels();
+    fireEvent.click(await openChairs());
+    expect(
+      await screen.findByRole('heading', { name: tr('categories.panel.editTitle', { name: 'Furniture' }) }),
+    ).toBeTruthy();
+    expect((screen.getByLabelText(en['categories.field.slug']!) as HTMLInputElement).value).toBe('furniture');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('over unsaved edits asks once, in the editor\'s dialog, and Discard opens the parent', async () => {
+    renderWithChannels();
+    const link = await openChairs();
+    fireEvent.change(screen.getByLabelText(NAME_EN), { target: { value: 'Chairs & stools' } });
+    fireEvent.click(link);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(tr('categories.guard.title', { name: 'Chairs' }))).toBeTruthy();
+    fireEvent.click(within(dialog).getByTestId('unsaved-changes-discard'));
+
+    expect(
+      await screen.findByRole('heading', { name: tr('categories.panel.editTitle', { name: 'Furniture' }) }),
+    ).toBeTruthy();
+    expect((screen.getByLabelText(en['categories.field.slug']!) as HTMLInputElement).value).toBe('furniture');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(patchSpy).not.toHaveBeenCalled();
   });
 });
