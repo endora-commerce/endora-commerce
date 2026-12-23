@@ -7,9 +7,10 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * `specs/213-url-redirects/` T084, category part (T041b; ruling 2026-12-19; spec 214 §7.2, §7.6) —
  * catalog's `category` address source tracks moves: `addressesOf(ids)` and
  * `listAddresses(channel, cursor, limit)` answer, through 214's `categoryStorefrontPaths` /
- * `listCategoryStorefrontPaths`, one `TrackedAddress` per (category, channel, language) on **every**
- * sales channel where those functions answer the category — a `sales_channel_categories` row or not —
- * with its effective path there; with `includeDependents`, a category's live descendants too, whose
+ * `listCategoryStorefrontPaths`, one `TrackedAddress` per (category, channel, language) on every
+ * sales channel that shows the category — every category on a channel with no category assignment,
+ * on one with assignments only those the channel shows (issue #2680, T041c) — with its effective path
+ * there; with `includeDependents`, a category's live descendants too, whose
  * reachability follows it; paging is stable and never splits a category's languages.
  *
  * The database is shared with other files, so assertions read only this file's channels and
@@ -69,7 +70,7 @@ describe('catalog category address tracking (213 T084, T041b)', () => {
        values (?, ?, ?, 'pl-PL', ?, now(), now())`,
       [randomUUID(), ids.keyed, channelX, slug('klucz')],
     );
-    // A membership row on Y only: X answers the category all the same.
+    // A membership row on Y only: X, with no assignment, answers every category; Y only that one (issue #2680, T041c).
     await sql(`insert into sales_channel_categories (sales_channel_id, category_id) values (?, ?)`, [channelY, ids.member]);
     source = h.container.resolve<{ lookup(type: string): { source: UrlAddressSource } | null }>('urlAddressSourceRegistry').lookup('category')!.source;
   });
@@ -93,17 +94,15 @@ describe('catalog category address tracking (213 T084, T041b)', () => {
     expect(source.listAddresses).toBeTypeOf('function');
   });
 
-  it('answers one address per category, channel and language for the named categories, membership or not', async () => {
+  it('answers one address per category, channel and language for the named categories; a channel with an assignment, only the categories it shows (T041c)', async () => {
     const answer = await source.addressesOf!([ids.root, ids.keyed, ids.member, ids.off], { includeDependents: false });
     expect(answer.every((a) => a.entityType === 'category')).toBe(true);
     expect(ours(answer)).toEqual(
       [
         row('X', 'en-US', ids.root, 'root'),
         row('X', 'pl-PL', ids.root, 'root'),
-        row('Y', 'en-US', ids.root, 'root'),
         row('X', 'en-US', ids.keyed, 'keyed'),
         row('X', 'pl-PL', ids.keyed, 'klucz'),
-        row('Y', 'en-US', ids.keyed, 'keyed'),
         row('X', 'en-US', ids.member, 'member'),
         row('X', 'pl-PL', ids.member, 'member'),
         row('Y', 'en-US', ids.member, 'member'),
@@ -120,8 +119,10 @@ describe('catalog category address tracking (213 T084, T041b)', () => {
 
   it('adds the live descendants with includeDependents, and none of an unreachable subtree', async () => {
     const answer = await source.addressesOf!([ids.root, ids.off], { includeDependents: true });
-    const named = new Set(answer.filter((a) => a.salesChannelId === channelY).map((a) => a.entityId));
+    const named = new Set(answer.filter((a) => a.salesChannelId === channelX).map((a) => a.entityId));
     expect(named).toEqual(new Set([ids.root, ids.child, ids.grandchild]));
+    // Y shows only its assigned category, so none of this subtree has an address there.
+    expect(answer.filter((a) => a.salesChannelId === channelY)).toEqual([]);
     expect(ours(answer)).toContain(row('X', 'pl-PL', ids.grandchild, 'grandchild'));
   });
 

@@ -141,6 +141,22 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
       op: 'remove',
     } as never);
     await vi.waitFor(() => expect(queued()).toEqual(dedupIds([channelX])));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(queued()).toEqual(dedupIds([channelX]));
+    // A category's membership too, although the category address source names the event (T041c):
+    // it changes what that one channel shows, so it compiles that channel and no other.
+    jobs.length = 0;
+    h.eventBus.emit('sales_channels.membership_changed' as never, {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      channelId: channelX,
+      entityType: 'category',
+      entityId: randomUUID(),
+      op: 'add',
+    } as never);
+    await vi.waitFor(() => expect(queued()).toEqual(dedupIds([channelX])));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(queued()).toEqual(dedupIds([channelX]));
     jobs.length = 0;
     h.eventBus.emit('settings.value_changed' as never, {
       eventId: randomUUID(),
