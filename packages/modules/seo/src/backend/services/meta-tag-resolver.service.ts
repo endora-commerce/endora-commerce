@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   channelLanguageNamed,
+  channelUrlLanguages,
   formatSeoCanonicalOverride,
   parseSeoCanonicalOverride,
   requestScopeLanguage,
@@ -25,6 +26,8 @@ import type {
   CmsPageRecord,
   ResolvedMeta,
   SeoEntityType,
+  SeoProductDirectiveField,
+  SeoProductDirectivesScoped,
   SeoProductMetaField,
   SeoProductMetaPort,
   SeoProductMetaSource,
@@ -434,14 +437,19 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     if (value.entityType === page.entityType && value.entityId === page.entityId.toLowerCase()) {
       throw canonicalInvalid('target_self', 'A page cannot name itself as its canonical page; choose "this page".');
     }
-    const exists =
-      value.entityType === 'product'
-        ? (await this.catalogProducts.findById(value.entityId, { liveOnly: true })) !== null
-        : value.entityType === 'category'
-          ? (await this.catalogCategories.findById(value.entityId, { liveOnly: true })) !== null
-          : this.isModulePresent('cms') && (await this.cmsPages.findById(value.entityId)) !== null;
-    if (!exists) throw canonicalInvalid('target_missing', 'The canonical page does not exist.');
+    if (!(await this.canonicalTargetExists(value))) throw canonicalInvalid('target_missing', 'The canonical page does not exist.');
     return value;
+  }
+
+  /**
+   * Feature 220 — whether an identity canonical target exists, through its owner's read port: a live
+   * product or category, or a CMS page while `cms` is present. Shared by the category / CMS page
+   * write above and the product write port (`directives-api.md` §3).
+   */
+  async canonicalTargetExists(target: { entityType: SeoEntityType; entityId: string }): Promise<boolean> {
+    if (target.entityType === 'product') return (await this.catalogProducts.findById(target.entityId, { liveOnly: true })) !== null;
+    if (target.entityType === 'category') return (await this.catalogCategories.findById(target.entityId, { liveOnly: true })) !== null;
+    return this.isModulePresent('cms') && (await this.cmsPages.findById(target.entityId)) !== null;
   }
 
   /**
@@ -458,7 +466,7 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     const status: SeoDirectiveStatus[] = [];
     // One evaluation per active channel: it answers whether the channel serves the page as well.
     for (const channel of await this.directives.activeChannels()) {
-      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, language)));
+      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, [language])));
     }
     return { robots: row?.robots ?? null, canonical: canonicalCellOf(row), status };
   }
@@ -537,9 +545,60 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     return out;
   }
 
-  async listScopesForProduct(
-    productId: string,
-  ): Promise<Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[] }>> {
+  /**
+   * Spec 220 (`contracts/directives-api.md` §3) — the product's page directives at one scope: each
+   * field's view along C×L → C → G (the canonical as its §1 cell), and the canonical override's state
+   * on every channel × language the scope covers that serves the product. No status without the
+   * directive dependencies (a hand-built service).
+   */
+  async readDirectivesScoped(productId: string, scope: ScopeRef): Promise<SeoProductDirectivesScoped> {
+    if (scope.level !== 'global') {
+      await this.#checkScope({
+        entityType: 'product',
+        entityId: productId,
+        channelId: scope.channelId,
+        locale: scope.level === 'channel_language' ? scope.languageCode : null,
+      });
+    }
+    const rows = await this.emFactory().find(SeoMetaOverride, { entityType: 'product', entityId: productId });
+    const cellOf: Record<SeoProductDirectiveField, (row: SeoMetaOverride) => string | null> = {
+      robots: (row) => row.robots ?? null,
+      canonical: (row) => canonicalCellOf(row),
+    };
+    const global = rows.find((r) => (r.salesChannelId ?? null) === null && (r.locale ?? null) === null);
+    const scoped = {} as Record<SeoProductDirectiveField, ScopedFieldView<string>>;
+    for (const field of ['robots', 'canonical'] as const) {
+      const scopedRows: ScopedRow<string>[] = rows.flatMap((r) => {
+        const value = r.salesChannelId == null ? null : cellOf[field](r);
+        return value === null ? [] : [{ channelId: r.salesChannelId!, languageCode: r.locale ?? null, value: { kind: 'value' as const, value } }];
+      });
+      const resolved = resolveScoped<string>({
+        global: global ? cellOf[field](global) : null,
+        rows: scopedRows,
+        scope,
+        levels: ['G', 'C', 'CL'],
+      });
+      scoped[field] = { ...resolved, levels: ['G', 'C', 'CL'], supportedHere: true, required: false };
+    }
+    return { scoped, status: await this.#productDirectiveStatus(productId, scope) };
+  }
+
+  async #productDirectiveStatus(productId: string, scope: ScopeRef): Promise<SeoDirectiveStatus[]> {
+    if (!this.directives) return [];
+    const page = { entityType: 'product' as const, entityId: productId };
+    const status: SeoDirectiveStatus[] = [];
+    for (const channel of await this.directives.activeChannels()) {
+      if (scope.level !== 'global' && channel.id !== scope.channelId) continue;
+      const languages =
+        scope.level === 'channel_language' ? [scope.languageCode] : channelUrlLanguages(channel).map((language) => language.languageCode);
+      status.push(...(await this.directives.resolver.statusWhereServed(page, channel, languages)));
+    }
+    return status;
+  }
+
+  async listScopesForProduct(productId: string): Promise<
+    Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[]; directives: SeoProductDirectiveField[] }>
+  > {
     const rows = await this.emFactory().find(
       SeoMetaOverride,
       { entityType: 'product', entityId: productId },
@@ -549,6 +608,11 @@ export class MetaTagResolverService implements SeoProductMetaPort {
       channelId: row.salesChannelId ?? null,
       languageCode: row.locale ?? null,
       fields: FIELDS.filter((field) => row[field] != null),
+      // Spec 220 — the page directives the row holds, apart from the metadata fields.
+      directives: [
+        ...(row.robots != null ? (['robots'] as const) : []),
+        ...(storedCanonicalOverride(row) !== null ? (['canonical'] as const) : []),
+      ],
     }));
   }
 

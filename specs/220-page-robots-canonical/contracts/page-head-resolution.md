@@ -152,7 +152,9 @@ Computed by `seo`, one hop, no recursion:
       on the channel — one call per source per evaluation batch, never per page.
       - `live` for entity T ⇒ evaluate **exactly as the identity target T** of step 2 (every reason,
         `target_self` when T is X, the home rule included), and report `target: { entityType, entityId }`
-        on the status. The address emitted is p as stored, which is T's address in L.
+        on the status. The address emitted is T's own address in L, as for an identity target: the
+        lookup forgives letter case and repeated or trailing slashes, and p as typed could be an
+        address the storefront redirects. The stored value stays as typed.
       - `former` for entity T ⇒ *inactive*, `target_redirected` (the owner's key redirect answers
         it), with `target` reported.
       - no answer ⇒ item 3.

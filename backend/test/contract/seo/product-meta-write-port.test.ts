@@ -24,6 +24,8 @@ describe('174 — seo product metadata write port [contract]', () => {
   const run = randomUUID().slice(0, 8);
   const productId = randomUUID();
   const channelId = randomUUID();
+  /** A second product, a canonical target that exists. */
+  const targetId = randomUUID();
   const port = () => h.container.resolve<SeoProductMetaWritePort<EntityManager>>('seoProductMetaWritePort');
 
   async function sql<T = unknown[]>(query: string, params: unknown[] = []): Promise<T> {
@@ -58,12 +60,17 @@ describe('174 — seo product metadata write port [contract]', () => {
        values (?, ?, ?, 'simple', 'active', 'Seo port', null, now(), now())`,
       [productId, `SEO170P-${run}`, `seo-port-${run}`],
     );
+    await sql(
+      `insert into products (id, sku, slug, type, status, name, description, created_at, updated_at)
+       values (?, ?, ?, 'simple', 'active', 'Seo port target', null, now(), now())`,
+      [targetId, `SEO170T-${run}`, `seo-port-target-${run}`],
+    );
   });
 
   afterAll(async () => {
     if (!h) return;
     await sql(`delete from seo_meta_overrides where entity_id = ?`, [productId]);
-    await sql(`delete from products where id = ?`, [productId]);
+    await sql(`delete from products where id in (?, ?)`, [productId, targetId]);
     await sql(`delete from sales_channels where id = ?`, [channelId]);
     await teardownBackendServer(h);
   });
@@ -119,6 +126,88 @@ describe('174 — seo product metadata write port [contract]', () => {
       [null, null],
       [channelId, 'pl-PL'],
     ]);
+  });
+
+  // Spec 220 T032 (`directives-api.md` §3) — the page directives on the same row.
+  describe('220 — the page directives', () => {
+    const directives = () =>
+      sql<Array<{ sales_channel_id: string | null; robots: string | null; canonical_kind: string | null; canonical_entity_id: string | null; canonical_path: string | null }>>(
+        `select sales_channel_id, robots, canonical_kind, canonical_entity_id, canonical_path from seo_meta_overrides
+          where entity_type = 'product' and entity_id = ? and locale is null order by sales_channel_id nulls first`,
+        [productId],
+      );
+
+    it('stores robots and an identity canonical within the caller transaction and reads them back as cells', async () => {
+      await h.em().fork().transactional(async (em) => {
+        await port().applyWithin(em, {
+          productId,
+          scope: C(),
+          changes: { robots: { op: 'set', value: 'NOINDEX, FOLLOW' }, canonical: { op: 'set', value: `product:${targetId}` } },
+        });
+      });
+      expect((await directives()).find((r) => r.sales_channel_id === channelId)).toMatchObject({
+        robots: 'NOINDEX, FOLLOW',
+        canonical_kind: 'entity',
+        canonical_entity_id: targetId,
+        canonical_path: null,
+      });
+      expect(await port().readWithin(h.em().fork(), { productId, scope: C(), fields: ['robots', 'canonical'] })).toEqual({
+        robots: { own: 'NOINDEX, FOLLOW' },
+        canonical: { own: `product:${targetId}` },
+      });
+    });
+
+    it('keeps a row holding only a directive, and deletes it once the directives go too', async () => {
+      await h.em().fork().transactional(async (em) => {
+        await port().applyWithin(em, { productId, scope: C(), changes: { canonical: { op: 'set', value: '/pl/c/wiertarki' } } });
+      });
+      expect((await directives()).find((r) => r.sales_channel_id === channelId)).toMatchObject({
+        robots: 'NOINDEX, FOLLOW',
+        canonical_kind: 'path',
+        canonical_entity_id: null,
+        canonical_path: '/pl/c/wiertarki',
+      });
+      await h.em().fork().transactional(async (em) => {
+        await port().applyWithin(em, { productId, scope: C(), changes: { robots: { op: 'inherit' }, canonical: { op: 'inherit' } } });
+      });
+      expect((await directives()).some((r) => r.sales_channel_id === channelId)).toBe(false);
+    });
+
+    it('accepts the neutral values at Global', async () => {
+      await h.em().fork().transactional(async (em) => {
+        await port().applyWithin(em, {
+          productId,
+          scope: G,
+          changes: { robots: { op: 'set', value: 'INDEX, FOLLOW' }, canonical: { op: 'set', value: 'self' } },
+        });
+      });
+      expect((await directives()).find((r) => r.sales_channel_id === null)).toMatchObject({ robots: 'INDEX, FOLLOW', canonical_kind: 'self' });
+    });
+
+    it.each([
+      ['a path with a query', '/pl/c/x?a=1', 'has_query'],
+      ['the product itself', () => `product:${productId}`, 'target_self'],
+      ['a product that does not exist', () => `product:${randomUUID()}`, 'target_missing'],
+    ] as const)('refuses %s as invalid on seo:canonical, writing nothing', async (_name, cell, specific) => {
+      const before = await directives();
+      const error = await h
+        .em()
+        .fork()
+        .transactional(async (em) =>
+          port().applyWithin(em, { productId, scope: C(), changes: { canonical: { op: 'set', value: typeof cell === 'string' ? cell : cell() } } }),
+        )
+        .then(
+          () => null,
+          (e: unknown) => e as { statusCode: number; code: string; message: string; details: unknown },
+        );
+      expect(error).toMatchObject({
+        statusCode: 422,
+        code: 'SCOPED_VALUE_INVALID',
+        details: { fields: [{ field: 'seo:canonical', scope: C(), reason: 'invalid' }] },
+      });
+      expect(error!.message).toContain(specific);
+      expect(await directives()).toEqual(before);
+    });
   });
 
   it.each([

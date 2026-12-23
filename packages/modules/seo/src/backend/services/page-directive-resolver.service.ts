@@ -227,7 +227,14 @@ function statusElements(evaluation: PageDirectiveEvaluation, channel: DirectiveC
   for (const asked of languages) {
     for (const [languageCode, state] of evaluation.languages) {
       if (!sameLanguage(languageCode, asked)) continue;
-      out.push({ channelId: channel.id, languageCode, canonical: state.canonical, excluded: state.excluded, isHome: evaluation.isHome });
+      out.push({
+        channelId: channel.id,
+        languageCode,
+        canonical: state.canonical,
+        excluded: state.excluded,
+        pageNoindex: state.robots?.index === false,
+        isHome: evaluation.isHome,
+      });
     }
   }
   return out;
@@ -364,15 +371,19 @@ export class PageDirectiveResolver {
   }
 
   /**
-   * The admin status at one language where the channel serves the page there, nothing where it does
-   * not — `servedIn` and `status` folded into one evaluation.
+   * The admin status at each of the languages asked where the channel serves the page, nothing where
+   * it does not — `servedIn` and `status` folded into one evaluation.
    */
-  async statusWhereServed(page: DirectivePage, channel: DirectiveChannel, language: string): Promise<SeoDirectiveStatus[]> {
-    const spelled = channelUrlLanguages(channel).find((candidate) => sameLanguage(candidate.languageCode, language));
-    if (spelled === undefined) return [];
+  async statusWhereServed(page: DirectivePage, channel: DirectiveChannel, languages: readonly string[]): Promise<SeoDirectiveStatus[]> {
+    const known = channelUrlLanguages(channel).some((candidate) => languages.some((asked) => sameLanguage(candidate.languageCode, asked)));
+    if (!known) return [];
     const evaluation = await this.evaluate(page, channel, { served: true });
-    if (!(evaluation.servedLanguages ?? []).includes(spelled.languageCode)) return [];
-    return statusElements(evaluation, channel, [spelled.languageCode]);
+    const served = evaluation.servedLanguages ?? [];
+    return statusElements(
+      evaluation,
+      channel,
+      languages.filter((asked) => served.some((language) => sameLanguage(language, asked))),
+    );
   }
 
   /**
@@ -407,22 +418,23 @@ export class PageDirectiveResolver {
     if (canonical.kind === 'path') {
       const denoted = pathLanguage(canonical.path, channel);
       if (!sameLanguage(denoted.languageCode, language)) return inactive('target_language', null);
-      const stored = { languageCode: language, logicalPath: routedPath(denoted.logicalPath, false), rawPath: canonical.path };
       // Step 3.2: a page holds the path — as its address now, or as a former key its owner redirects.
       if (holder?.class === 'former') return inactive('target_redirected', holder.target);
-      if (holder?.class === 'live') return this.identity(page, language, holder.target, facts, targetRows, channel, stored);
+      if (holder?.class === 'live') return this.identity(page, language, holder.target, facts, targetRows, channel);
       // Step 3.3: no page holds it.
       const own = inLanguage(facts.get(pageKey(page)), language)?.logicalPath ?? null;
       if (own !== null && routedPath(own, true) === routedPath(denoted.logicalPath, true)) return inactive('target_self', null);
-      return { state: 'candidate', candidate: stored, target: null };
+      const typed = { languageCode: language, logicalPath: routedPath(denoted.logicalPath, false), rawPath: canonical.path };
+      return { state: 'candidate', candidate: typed, target: null };
     }
 
-    return this.identity(page, language, { entityType: canonical.entityType, entityId: canonical.entityId }, facts, targetRows, channel, null);
+    return this.identity(page, language, { entityType: canonical.entityType, entityId: canonical.entityId }, facts, targetRows, channel);
   }
 
   /**
-   * §4 step 2 for identity target T in language L: every reason, the home rule, and T's address —
-   * or, for a path T holds (step 3.2), the path as stored.
+   * §4 step 2 for identity target T in language L, and for a path T holds (step 3.2): every reason,
+   * the home rule, and T's own address — never the path as typed, whose letter case or trailing slash
+   * can make it an address the storefront redirects.
    */
   private identity(
     page: DirectivePage,
@@ -431,7 +443,6 @@ export class PageDirectiveResolver {
     facts: ReadonlyMap<string, ReadonlyMap<string, TargetFacts>>,
     targetRows: readonly DirectiveRow[],
     channel: DirectiveChannel,
-    stored: SitemapCandidate | null,
   ):
     | { state: 'decided'; canonical: DirectiveCanonicalState }
     | { state: 'candidate'; candidate: SitemapCandidate; target: DirectivePage | null } {
@@ -450,7 +461,7 @@ export class PageDirectiveResolver {
     }
     return {
       state: 'candidate',
-      candidate: stored ?? {
+      candidate: {
         languageCode: language,
         logicalPath: fact.logicalPath,
         rawPath: storefrontPagePath({ path: fact.logicalPath, languageCode: language, channel }),

@@ -148,7 +148,7 @@ export function registerModule(ctx: ModuleContext): void {
             {
               announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
               resolver: {
-                statusWhereServed: (page, channel, language) => ctx.cradle<SeoCradle>().seoPageDirectives.statusWhereServed(page, channel, language),
+                statusWhereServed: (page, channel, languages) => ctx.cradle<SeoCradle>().seoPageDirectives.statusWhereServed(page, channel, languages),
               },
               activeChannels: async () =>
                 (await ctx.cradle<SeoCradle>().seoSitemapChannels.listActive()).map((channel) => ({
@@ -337,6 +337,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ seoMetaResolver }: SeoCradle): SeoProductMetaPort => ({
         resolveForProduct: (input) => seoMetaResolver.resolveForProduct(input),
         readScoped: (productId, scope) => seoMetaResolver.readScoped(productId, scope),
+        readDirectivesScoped: (productId, scope) => seoMetaResolver.readDirectivesScoped(productId, scope),
         listScopesForProduct: (productId) => seoMetaResolver.listScopesForProduct(productId),
       }))
       .singleton(),
@@ -351,7 +352,13 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<SeoProductMetaWritePort<EntityManager>>(
     'seoProductMetaWritePort',
-    ctx.asFunction((): SeoProductMetaWritePort<EntityManager> => createSeoProductMetaWritePort()).singleton(),
+    ctx
+      .asFunction(
+        ({ seoMetaResolver }: SeoCradle): SeoProductMetaWritePort<EntityManager> =>
+          // Spec 220 — a canonical target is checked through its owner's read port, as the SEO screen's write does.
+          createSeoProductMetaWritePort({ targetExists: (target) => seoMetaResolver.canonicalTargetExists(target) }),
+      )
+      .singleton(),
   );
 
   /**
