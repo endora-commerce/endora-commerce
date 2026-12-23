@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CATALOGUE_PRICES_CHANGED_EVENT } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setupPricingFixture, type PricingFixture } from '../../helpers/pricing-fixture.js';
@@ -38,6 +38,10 @@ describe('catalogue-price flags — the change feed (spec 202, T029)', () => {
    * still being dispatched to the same listeners, so only the payload emitted here counts. A fixed
    * 300 ms sleep stood here; the assertions after it then read whatever the handler had done by
    * that time.
+   *
+   * The bus catches what a handler throws and only logs it, so that log line is read here and
+   * thrown (issue #2391): the test then fails on the handler's error, not on the empty result
+   * the handler left behind.
    */
   const emit = async (payload: unknown) => {
     const handled = new Promise<void>((resolve) => {
@@ -47,8 +51,17 @@ describe('catalogue-price flags — the change feed (spec 202, T029)', () => {
         resolve();
       });
     });
-    h.eventBus.emit(CATALOGUE_PRICES_CHANGED_EVENT as never, payload as never);
-    await handled;
+    const warn = vi.spyOn(console, 'warn');
+    try {
+      h.eventBus.emit(CATALOGUE_PRICES_CHANGED_EVENT as never, payload as never);
+      await handled;
+      const threw = warn.mock.calls
+        .map(([line]) => String(line))
+        .find((line) => line.includes('"event handler threw"') && line.includes(`"${CATALOGUE_PRICES_CHANGED_EVENT}"`));
+      if (threw !== undefined) throw new Error(`a handler of ${CATALOGUE_PRICES_CHANGED_EVENT} threw: ${threw}`);
+    } finally {
+      warn.mockRestore();
+    }
   };
 
   beforeAll(async () => {
@@ -69,6 +82,19 @@ describe('catalogue-price flags — the change feed (spec 202, T029)', () => {
     await f.clearBooks();
     await f.resetBase();
     await teardownBackendServer(h);
+  });
+
+  it('reports a handler that throws as its error, not as an empty result (#2391)', async () => {
+    const off = h.eventBus.on(CATALOGUE_PRICES_CHANGED_EVENT as never, () => {
+      throw new Error('the handler failed');
+    });
+    try {
+      await expect(
+        emit({ eventId: 'e0', occurredAt: new Date().toISOString(), change: { kind: 'categories', categoryIds: [f.categories.screws] } }),
+      ).rejects.toThrow('the handler failed');
+    } finally {
+      off();
+    }
   });
 
   it('a base price change marks the product and one pass reflects it (FR-062)', async () => {

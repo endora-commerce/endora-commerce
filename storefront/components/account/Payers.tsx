@@ -22,7 +22,7 @@ const ORDER_WITH_PAYER = 'related_payers.order_with_payer';
 type Me = { customerAccount: OrganizationPermissionSession; organization: unknown } | null;
 type FormAction = (formData: FormData) => Promise<void>;
 
-const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-11';
+const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-touch';
 const ROW_DESTRUCTIVE_CLASS = `${ROW_ACTION_CLASS} border-bad text-bad`;
 
 export interface PayerSections {

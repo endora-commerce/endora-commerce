@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Header } from '../components/Header';
+import { PageLocaleSwitcher } from '../components/PageLocaleSwitcher';
 import { Footer } from '../components/Footer';
 import { MobileTabBar } from '../components/mobile/MobileTabBar';
 import { tForLocale } from '../lib/i18n/messages';
@@ -358,6 +359,7 @@ export default async function RootLayout({
                   salesChannelCode={ctx.salesChannelCode}
                   modules={modules}
                   unreadNotificationCount={unreadNotificationCount}
+                  languageSwitcher={<PageLocaleSwitcher label={t('header.language')} />}
                 />
                 <Hook code="header.bottom" />
               </>

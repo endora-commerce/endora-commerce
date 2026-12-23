@@ -96,6 +96,22 @@ export const SEO_META_STOREFRONT_CACHE_TAGS = {
  */
 export const NEWSLETTER_STOREFRONT_CACHE_TAGS = { consents: 'newsletter:consents' } as const;
 
+/**
+ * Feature 215 — the storefront's public reads of product reviews. `product_reviews` drops them after
+ * every committed write that changes a public answer, best-effort; each read's own revalidation
+ * window bounds staleness when a drop is lost.
+ */
+export const PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS = {
+  /** The product page's public reviews read, on every channel and language. */
+  product: (productId: string): string => `product_reviews:product:${productId}`,
+  /** Every listing batch summary read. */
+  summaries: 'product_reviews:summaries',
+  /** Every public read of the module — dropped when one of its channel settings changes. */
+  all: 'product_reviews:all',
+  /** Next drops a tag longer than this. */
+  maxLength: 256,
+} as const;
+
 /** The resolved megamenu of a channel and language — it inlines CMS blocks. */
 export const MEGAMENU_STOREFRONT_CACHE_TAG = 'megamenu';
 

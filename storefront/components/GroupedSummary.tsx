@@ -44,7 +44,7 @@ export function GroupedSummary(props: {
         {props.items.map((item) => (
           <li key={item.id} className="flex items-center gap-2 text-[13px]">
             <span className="font-mono text-muted">{item.quantity} ×</span>
-            <LocalizedAnchor href={`/p/${item.product.slug}`} className="text-fg hover:text-accent">
+            <LocalizedAnchor href={`/p/${item.product.slug}`} className="text-fg hover:text-accent-text">
               {item.product.name}
             </LocalizedAnchor>
             {item.product.price ? (

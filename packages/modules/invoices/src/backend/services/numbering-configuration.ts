@@ -14,17 +14,18 @@ import { findNumberPatternCollisions } from './invoice-number-collisions.js';
 import {
   PRE_CHANNEL_DEFAULT_PATTERNS,
   effectivePattern,
-  type InvoiceKind,
+  type NumberSeries,
 } from './invoice-number-generator.js';
 
-/** The three numbering settings, in the order an operator meets them. */
-const PATTERN_SETTING_CODE: Record<InvoiceKind, string> = {
+/** The four numbering settings, in the order an operator meets them. */
+const PATTERN_SETTING_CODE: Record<NumberSeries, string> = {
   invoice: INVOICES_SETTING_CODES.NUMBERING_INVOICE_PATTERN,
   proforma: INVOICES_SETTING_CODES.NUMBERING_PROFORMA_PATTERN,
   correction: INVOICES_SETTING_CODES.NUMBERING_CORRECTION_PATTERN,
+  debit_note: INVOICES_SETTING_CODES.NUMBERING_DEBIT_NOTE_PATTERN,
 };
 
-const KINDS: readonly InvoiceKind[] = ['invoice', 'proforma', 'correction'];
+const KINDS: readonly NumberSeries[] = ['invoice', 'proforma', 'correction', 'debit_note'];
 
 /** What this service writes to. `warn` is the report; nothing here blocks boot. */
 export interface NumberingConfigurationLogger {
@@ -148,7 +149,7 @@ export class NumberingConfigurationService {
   }
 
   /** Every `(kind, channel)` series the platform currently resolves. */
-  async seriesFor(kind: InvoiceKind): Promise<NumberingSeries[]> {
+  async seriesFor(kind: NumberSeries): Promise<NumberingSeries[]> {
     const em = this.emFactory();
     const channels = await em.find(SalesChannel, {});
     const setting = await em.findOne(Setting, { code: PATTERN_SETTING_CODE[kind] });
@@ -193,7 +194,7 @@ export class NumberingConfigurationService {
 }
 
 /** The `warn` payload — both channel codes, both patterns and the proof. */
-function describeCollision(kind: InvoiceKind, collision: NumberPatternCollision): object {
+function describeCollision(kind: NumberSeries, collision: NumberPatternCollision): object {
   return {
     module: 'invoices',
     kind,

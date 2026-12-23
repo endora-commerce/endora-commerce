@@ -11,7 +11,7 @@ import { apiKeyScopeSchema, type ApiKeyScope } from '@endora-commerce/contracts'
  *   scopes, which need a binding (B1).
  * - `organization` — bound to an organization, a sales channel and a service
  *   account, all three or the kind is not chosen. Every scope except
- *   `catalog:write`, which stays platform-level (B2).
+ *   `catalog:write` and `inventory:write`, which stay platform-level (B2).
  *
  * The server still enforces B1–B5; this only stops the form from offering a
  * combination it would refuse.
@@ -19,10 +19,12 @@ import { apiKeyScopeSchema, type ApiKeyScope } from '@endora-commerce/contracts'
 export type ApiKeyKind = 'platform' | 'organization';
 
 const ORDER_SCOPES: ReadonlySet<ApiKeyScope> = new Set(['orders:read', 'orders:write']);
+/** B2 — the writes an integration makes for the whole platform, never for one organization. */
+const PLATFORM_ONLY_SCOPES: ReadonlySet<ApiKeyScope> = new Set(['catalog:write', 'inventory:write']);
 
 /** The scopes a key of `kind` may hold, in the contract enum's order. */
 export function scopesForKeyKind(kind: ApiKeyKind): readonly ApiKeyScope[] {
   return apiKeyScopeSchema.options.filter((scope) =>
-    kind === 'platform' ? !ORDER_SCOPES.has(scope) : scope !== 'catalog:write',
+    kind === 'platform' ? !ORDER_SCOPES.has(scope) : !PLATFORM_ONLY_SCOPES.has(scope),
   );
 }

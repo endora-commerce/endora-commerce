@@ -226,3 +226,63 @@ describe('ReturnRefundReadService — a refused parcel (#2787)', () => {
     expect((await read.listForOrder(ORDER)).map((r) => r.awaitingCorrection === true)).toEqual([true, false]);
   });
 });
+
+/**
+ * Issue #2787 (PR 3) — damages are outside VAT: a debit note documents them,
+ * never an invoice. The proforma and the first VAT invoice keep on the goods
+ * only what was withheld as a fee (a line settled before 0.117.0 counts as
+ * one), and the money a refund did not return because of damages is reported
+ * with it, so the invoice reconciles what was paid (Q-2).
+ */
+describe('ReturnRefundReadService — damages (#2787, PR 3)', () => {
+  const cases = [
+    { id: 'r-damages', orderId: ORDER, kind: 'return', statusCode: 'resolved', resolutionType: 'refund', deliveryRefused: false },
+    { id: 'r-fee', orderId: ORDER, kind: 'return', statusCode: 'resolved', resolutionType: 'refund', deliveryRefused: false },
+  ];
+  const line = (id: string, returnCaseId: string, orderItemId: string, over: Record<string, unknown>) => ({
+    id,
+    returnCaseId,
+    orderItemId,
+    quantity: 1,
+    approvedRefundAmount: '8.00',
+    defaultRefundAmount: '10.00',
+    defaultDiscountAmount: '0.00',
+    ...over,
+  });
+  const items = [
+    line('d1', 'r-damages', 'A-line', { deductionKind: 'damages', deductionAmount: '2.00', deductionReason: 'Scratched' }),
+    line('d2', 'r-damages', 'B-line', { approvedRefundAmount: '7.50', deductionKind: 'damages', deductionAmount: '2.50', deductionReason: 'Dented' }),
+    line('f1', 'r-fee', 'A-line', { deductionKind: 'fee', deductionAmount: '2.00', deductionReason: 'Opened' }),
+    // Settled before 0.117.0: no kind, a fee.
+    line('l1', 'r-fee', 'B-line', { deductionKind: null, deductionAmount: null, deductionReason: null }),
+  ];
+  const refunds = [
+    { id: 'f-d', returnCaseId: 'r-damages', correctiveInvoiceOutcome: 'issued' },
+    { id: 'f-f', returnCaseId: 'r-fee', correctiveInvoiceOutcome: 'issued' },
+  ].map((r) => ({ ...r, resolutionType: 'refund', amount: '15.50', settlementState: 'issued' }));
+  const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
+    Object.entries(where).every(([k, v]) =>
+      v && typeof v === 'object' && '$in' in v ? (v.$in as unknown[]).includes(row[k]) : row[k] === v,
+    );
+  const em = {
+    find: async (entity: unknown, where: Record<string, unknown>) =>
+      ((entity === ReturnCase ? cases : entity === ReturnCaseItem ? items : entity === Refund ? refunds : []) as Array<
+        Record<string, unknown>
+      >).filter((r) => matches(r, where)),
+  } as unknown as EntityManager;
+
+  it('keeps only fees as retained, a legacy line counting as one', async () => {
+    const read = new ReturnRefundReadService(() => em);
+    expect(await read.listReturnedQuantities(ORDER)).toEqual([
+      { orderItemId: 'A-line', quantity: 2, discount: '0.00', retained: '2.00' },
+      { orderItemId: 'B-line', quantity: 2, discount: '0.00', retained: '2.00' },
+    ]);
+  });
+
+  it('reports the damages withheld by each refund, and none where there are none', async () => {
+    const read = new ReturnRefundReadService(() => em);
+    const out = await read.listForOrder(ORDER);
+    expect(out[0]).toMatchObject({ amount: '15.50', damages: '4.50' });
+    expect(out[1]).not.toHaveProperty('damages');
+  });
+});

@@ -35,10 +35,14 @@ const plEn: ChannelUrlLanguage[] = [
   { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false },
 ];
 
-function render(languages: ChannelUrlLanguage[] = plEn, current = 'pl-PL'): string {
+function render(
+  languages: ChannelUrlLanguage[] = plEn,
+  current = 'pl-PL',
+  paths: Record<string, string> = {},
+): string {
   return renderToString(
     <LocalePathProvider value={{ languages, aliases: [], current }}>
-      <LocaleSwitcher label="Language" />
+      <LocaleSwitcher label="Language" paths={paths} />
     </LocalePathProvider>,
   );
 }
@@ -95,6 +99,30 @@ describe('LocaleSwitcher', () => {
     );
     expect(html).toMatch(/href="\/c\/narzedzia"[^>]*>Polski</);
     expect(html).toMatch(/href="\/en\/c\/narzedzia"[^>]*>English</);
+  });
+
+  // Issue #2880 — no redirect on the way: the HTML already holds the other language's own address.
+  it('links to the address the page has in the other language, query kept', () => {
+    currentPath = '/en/c/drill-drivers';
+    currentSearch = 'color=red&page=2';
+    const paths = { 'pl-PL': '/pl/c/wiertarki', 'en-US': '/en/c/drill-drivers' };
+    const html = render(plEn, 'en-US', paths);
+    expect(html).toMatch(/href="\/pl\/c\/wiertarki\?color=red&amp;page=2"[^>]*>Polski</);
+    expect(html).toMatch(/href="\/en\/c\/drill-drivers\?color=red&amp;page=2"[^>]*>English</);
+  });
+
+  it('swaps the prefix only for a language the page names no address in', () => {
+    currentPath = '/en/p/drill';
+    currentSearch = '';
+    const html = render(plEn, 'en-US', { 'en-US': '/en/p/drill' });
+    expect(html).toMatch(/href="\/pl\/p\/drill"[^>]*>Polski</);
+  });
+
+  it('keeps an absolute address on the visitor\'s own host', () => {
+    currentPath = '/en/about-us';
+    currentSearch = '';
+    const html = render(plEn, 'en-US', { 'pl-PL': 'https://shop.example.com/pl/o-nas' });
+    expect(html).toMatch(/href="\/pl\/o-nas"[^>]*>Polski</);
   });
 
   it('writes the lang cookie for one year, site-wide, samesite=lax (OR-11)', () => {

@@ -946,7 +946,12 @@ export interface UrlAddressSource {
   formerAddresses(channelId: string | null, cursor: string | null, limit: number): Promise<FormerAddressPage>;
   /** `tracksMoves` only: current addresses of these ids, plus — with `includeDependents` — their dependents'. */
   addressesOf?(ids: readonly string[], options: { readonly includeDependents: boolean }): Promise<readonly TrackedAddress[]>;
-  /** `tracksMoves` only: every current address on the channel, paged. */
+  /**
+   * `tracksMoves` only: every current address on the channel, paged. A source may page whole
+   * entities, so that one entity's languages never split across two pages: then a page holds more
+   * than `limit` addresses when `limit` is smaller than an entity's number of languages (catalog's
+   * `category` source pages whole categories, one category per page at the least).
+   */
   listAddresses?(channelId: string, cursor: string | null, limit: number): Promise<{ readonly items: readonly TrackedAddress[]; readonly next: string | null }>;
 }
 
@@ -1044,10 +1049,16 @@ export interface UrlRedirectRuleReadPort {
     limit: number,
   ): Promise<{ readonly rows: UrlRedirectCsvRow[]; readonly omittedNotVisible: number; readonly next: string | null }>;
   /**
-   * Per item, in the order given, the enabled **exact** rules whose source is that logical path on
-   * the channel or on all channels, in the item's language or language-neutral (an item with no
-   * language: language-neutral rules only). Paths compare as the channel's map compares them —
-   * normalised, case-folded unless the channel is case-sensitive. A rule bound to a query
+   * Per item, in the order given, the enabled **exact** rules at that item's address on the
+   * channel or on all channels, in the item's language or language-neutral (an item with no
+   * language: language-neutral rules only). Each rule is compared with the path the storefront
+   * matches it against: a **language rule** with the item's logical path (`/c/akku`); a
+   * **language-neutral rule** with the item's page path in the browser, `storefrontPagePath` of the
+   * logical path in the item's language (`/en/c/akku` where English sits under `/en`, `/c/akku`
+   * for an unprefixed default language) — or with the logical path as given when the item has no
+   * language. An item in a language the channel does not serve is answered by language rules
+   * only. Paths compare as the channel's map compares them — normalised, case-folded unless the
+   * channel is case-sensitive. A rule bound to a query
    * (`queryHandling` `match`) is not answered: it never fires on the bare address. Rules targeting
    * `exceptTarget` are left out. Each list is ordered by rule id; an address no rule sits at is `[]`.
    * Scoped to `salesChannelId`: another channel's rule is never answered. Rules are platform-global

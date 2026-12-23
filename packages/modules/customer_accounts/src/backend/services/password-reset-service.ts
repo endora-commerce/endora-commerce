@@ -26,22 +26,21 @@ import { hashResetToken, stageResetToken } from './reset-token.js';
 /**
  * Password reset flow (FR-045 / T119).
  *
- *   - request: always returns success regardless of account existence
- *     (account-enumeration defense). Issues a sha256-hashed token with a
- *     short TTL (1 hour) and retires every earlier unconsumed token of the
- *     account, so only the newest e-mail's link works. The raw token is
- *     returned for the email body. Requests are counted per folded e-mail
- *     address in the customer authentication throttle, known account or
- *     not, and refused with 429 once one address has asked too often.
- *     The storefront's request splits the two (issue #1422): it only counts
- *     (`countResetRequest`), and the queue consumer looks the address up and
- *     mints (`issueResetToken`).
+ *   - request by e-mail address, in two halves (issue #1422). The
+ *     storefront's request only counts (`countResetRequest`): per folded
+ *     address in the customer authentication throttle, known account or not,
+ *     refused with 429 once one address has asked too often. The queue
+ *     consumer looks the address up and mints (`issueResetToken`): a
+ *     sha256-hashed token with a short TTL (1 hour), retiring every earlier
+ *     unconsumed token of the account, so only the newest e-mail's link
+ *     works. The raw token is returned for the email body, and an unknown
+ *     address answers `{ rawToken: null }` (account-enumeration defense).
  *   - request by account id (issue #2474): an operator's request for one
  *     account (`issueResetTokenForAccount`) is the
  *     `customer_account.password_reset_requested` Command, which mints the
  *     token and writes the one audit entry in a single transaction. It is
  *     counted in the same throttle, under the account's address, exactly as
- *     `requestReset` is.
+ *     `countResetRequest` counts.
  *   - confirm: validates token (one-shot, expiry) and rehashes the new
  *     password, then runs the `customer_account.password_reset` Command
  *     (issue #2474), which persists the hash and marks the token and every
@@ -66,37 +65,6 @@ export class PasswordResetService {
     private readonly commandBus?: CommandBus,
   ) {}
 
-  /** Returns the raw token only when the email matched a real account. Caller emails it. */
-  async requestReset(
-    email: string,
-    context: CustomerAuthenticationOrigin = {},
-  ): Promise<{ rawToken: string | null }> {
-    // Folded like every other lookup on this table (see `normalizeEmailAddress`).
-    // An unmatched address is indistinguishable from an unknown one here — the
-    // method answers `{ rawToken: null }` to both — so a case-sensitive compare
-    // silently denied a reset to exactly the accounts that most needed one.
-    const folded = normalizeEmailAddress(email);
-    if (!this.throttle) return this.issueToken(folded);
-    let issued: { rawToken: string | null; customerAccountId?: string } = { rawToken: null };
-    // Every request is counted, for an address nobody holds as much as for a
-    // real one: the check answers `ok: false` whatever it did, so the counter
-    // is never reset by a request and only its window forgets it.
-    await this.throttle.verify(
-      {
-        factor: 'password_reset',
-        account: folded,
-        ...(context.knownDevice !== undefined ? { knownDevice: context.knownDevice } : {}),
-      },
-      async () => {
-        issued = await this.issueToken(folded);
-        return issued.customerAccountId === undefined
-          ? { ok: false }
-          : { ok: false, customerAccountId: issued.customerAccountId };
-      },
-    );
-    return { rawToken: issued.rawToken };
-  }
-
   /**
    * Issue #1422 — the storefront request's half: count the folded address and
    * read nothing else. The account lookup and the token belong to
@@ -111,14 +79,33 @@ export class PasswordResetService {
         account: normalizeEmailAddress(email),
         ...(context.knownDevice !== undefined ? { knownDevice: context.knownDevice } : {}),
       },
-      // Never "successful", as in `requestReset`: only the end of the window clears it.
+      // Every request is counted, for an address nobody holds as much as for a
+      // real one: the check answers `ok: false`, so a request never resets the
+      // counter and only the end of the window clears it.
       async () => ({ ok: false }),
     );
   }
 
   /** Issue #1422 — the queue consumer's half: the lookup and the token, not counted. */
   async issueResetToken(email: string): Promise<{ rawToken: string | null }> {
-    const { rawToken } = await this.issueToken(normalizeEmailAddress(email));
+    // command-coverage-ignore: issues a short-TTL, one-shot reset token for a
+    // request by e-mail address — the storefront's own, rate-limited and
+    // answered alike whether or not an account has the address; the actual
+    // password change is audited at confirmReset (customer_account.password_reset).
+    // An operator's request by account id is not this path: it runs as the
+    // customer_account.password_reset_requested Command.
+    const em = this.emFactory();
+    // Folded like every other lookup on this table: a case-sensitive compare
+    // would silently deny a reset, since an unmatched address answers as an
+    // unknown one does.
+    const customer = await em.findOne(CustomerAccount, {
+      email: normalizeEmailAddress(email),
+      deletedAt: null,
+    });
+    if (!customer) return { rawToken: null };
+
+    const rawToken = await stageResetToken(em, customer.id);
+    await em.flush();
     return { rawToken };
   }
 
@@ -126,7 +113,7 @@ export class PasswordResetService {
    * Issue #2474 — an operator's request for one account, by its id: the
    * `customer_account.password_reset_requested` Command, whose entry names the
    * actor of the current TenantContext. Counted in the customer authentication
-   * throttle exactly as {@link requestReset} counts it — factor
+   * throttle exactly as {@link countResetRequest} counts — factor
    * `password_reset`, the account's folded address, never "successful" — so it
    * shares the budget with the holder's own requests, and a refusal (429)
    * reaches the caller before the Command runs. An id no live account has
@@ -146,7 +133,7 @@ export class PasswordResetService {
       commandBus.run(makeRequestCustomerAccountPasswordResetCommand({ customerAccountId: customer.id }));
     if (!this.throttle) return run();
     let issued: { rawToken: string | null } = { rawToken: null };
-    // As in `requestReset`: the check always answers `ok: false`, so only the
+    // As in `countResetRequest`: the check always answers `ok: false`, so only the
     // end of the window clears a request.
     await this.throttle.verify(
       { factor: 'password_reset', account: normalizeEmailAddress(customer.email) },
@@ -183,27 +170,6 @@ export class PasswordResetService {
       stateAfter: { factor: 'password_reset', retryAfterSeconds: details.retryAfterSeconds },
     });
     return { recorded: true };
-  }
-
-  private async issueToken(
-    folded: string,
-  ): Promise<{ rawToken: string | null; customerAccountId?: string }> {
-    // command-coverage-ignore: issues a short-TTL, one-shot reset token for a
-    // request by e-mail address — the storefront's own, rate-limited and
-    // answered alike whether or not an account has the address; the actual
-    // password change is audited at confirmReset (customer_account.password_reset).
-    // An operator's request by account id is not this path: it runs as the
-    // customer_account.password_reset_requested Command.
-    const em = this.emFactory();
-    const customer = await em.findOne(CustomerAccount, {
-      email: folded,
-      deletedAt: null,
-    });
-    if (!customer) return { rawToken: null };
-
-    const rawToken = await stageResetToken(em, customer.id);
-    await em.flush();
-    return { rawToken, customerAccountId: customer.id };
   }
 
   /**

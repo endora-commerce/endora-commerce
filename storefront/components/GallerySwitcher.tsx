@@ -359,7 +359,7 @@ export function GallerySwitcher(rawProps: {
                 }}
                 disabled={safeIndex === 0}
                 aria-label={t('commerce.gallery.previous')}
-                className="absolute left-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30"
+                className="absolute left-4 top-1/2 grid h-touch w-touch -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30"
               >
                 <Chevron dir="left" />
               </button>
@@ -371,7 +371,7 @@ export function GallerySwitcher(rawProps: {
                 }}
                 disabled={safeIndex === count - 1}
                 aria-label={t('commerce.gallery.next')}
-                className="absolute right-4 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30"
+                className="absolute right-4 top-1/2 grid h-touch w-touch -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 disabled:opacity-30"
               >
                 <Chevron dir="right" />
               </button>

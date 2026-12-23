@@ -8,11 +8,6 @@ export interface ReturnDeliveryRefusedServiceDeps {
   commandBus: Pick<CommandBus, 'run'>;
   /** The configured status graph: a terminal status closes the case. */
   graphService: Pick<ReturnStatusGraphService, 'loadGraph'>;
-  /**
-   * The case's lines on which an amount is withheld below the effective
-   * default, as the settlement would map them (`ReturnSettlementService`).
-   */
-  withheldItemIds: (id: string) => Promise<readonly string[]>;
 }
 
 /**
@@ -32,6 +27,10 @@ export interface ReturnDeliveryRefusedServiceDeps {
  * by, so it is frozen once the case is settled, and a closed case, which can
  * never be settled, does not take it. A complaint is about goods that were
  * delivered, so it never takes it either.
+ *
+ * What is withheld on a line is classified at settlement (PR 3, D-4), so the
+ * mark does not look at the amounts: the settlement refuses a fee on a refused
+ * parcel ({@link withheldOnRefusedParcel}).
  */
 export class ReturnDeliveryRefusedService {
   constructor(private readonly deps: ReturnDeliveryRefusedServiceDeps) {}
@@ -70,14 +69,6 @@ export class ReturnDeliveryRefusedService {
           });
         }
         if (rc.deliveryRefused === deliveryRefused) return { result: undefined, skipAudit: true };
-        // Coordinator's ruling on PR 2 (issue #2787) — a refused parcel was
-        // never delivered, so there is no supply to charge a fee with VAT on:
-        // until a deduction can be declared as damages (PR 3) it is refunded in
-        // full, and a case withholding an amount on a line is not marked.
-        if (deliveryRefused) {
-          const [withheld] = await this.deps.withheldItemIds(id);
-          if (withheld !== undefined) throw withheldOnRefusedParcel(withheld);
-        }
         const before = { deliveryRefused: rc.deliveryRefused };
         rc.deliveryRefused = deliveryRefused;
         await em.flush();
@@ -92,15 +83,18 @@ function notFound(): HttpError {
 }
 
 /**
- * Issue #2787 — an amount withheld on a refused parcel's line: refused from
- * both sides, marking a case and settling a marked one. The operator refunds
- * the line in full or does not mark the parcel refused.
+ * Issue #2787 — an amount withheld on a refused parcel's line as a fee, or
+ * with no kind (a fee): refused by the settlement before any money moves. A
+ * refused parcel was never delivered, so there is no supply to charge a fee
+ * with VAT on; what is withheld is damages, or a contractual penalty, for not
+ * taking delivery, documented on a debit note (accountant's ruling of
+ * 2026-12-21).
  */
 export function withheldOnRefusedParcel(returnCaseItemId: string): HttpError {
   return new HttpError(
     422,
     ERROR_CODES.VALIDATION_FAILED,
-    'A refused parcel is refunded in full: refund every line in full, or do not mark the parcel refused.',
-    { code: 'delivery_refused_withheld', returnCaseItemId },
+    'A refused parcel can withhold only damages, documented on a debit note.',
+    { code: 'delivery_refused_withheld', returnCaseItemId, allowedKinds: ['damages'] },
   );
 }

@@ -4,6 +4,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
+import { lockStockLevels } from '../services/stock-level-locks.js';
 
 /**
  * The stock level Commands (issue #2474, Constitution XIII):
@@ -36,9 +37,15 @@ export interface StockLevelChange {
   after: number;
 }
 
-/** The `inventory.adjusted.v1` payload for one change. */
-export function adjustedEvent(change: StockLevelChange): StockLevelChange & { eventId: string; occurredAt: string } {
-  return { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...change };
+/**
+ * The `inventory.adjusted.v1` payload for one change. `syncId` is present only on a change a stock
+ * synchronisation made: it names the run, which reports its low-stock products together.
+ */
+export function adjustedEvent(
+  change: StockLevelChange,
+  syncId?: string,
+): StockLevelChange & { eventId: string; occurredAt: string; syncId?: string } {
+  return { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...change, ...(syncId ? { syncId } : {}) };
 }
 
 /** Sets one level's on-hand on `em`, creating the row when there is none; answers the count it replaced. */
@@ -156,6 +163,12 @@ export function makeBulkImportStockLevelsCommand(
     objectId: operationId,
     run: async ({ em }) => {
       const changes: StockLevelChange[] = [];
+      // Every row first, in the shared order: the lines below write in the file's order.
+      await lockStockLevels(em, {
+        productId: { $in: [...new Set(values.lines.map((line) => line.productId))] },
+        variantId: null,
+        warehouseId: values.warehouseId,
+      });
       for (const line of values.lines) {
         const target = { productId: line.productId, warehouseId: values.warehouseId, variantId: null };
         const before = await writeOnHand(em, target, line.onHand);

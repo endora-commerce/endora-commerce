@@ -248,8 +248,9 @@ klucze kanału i kanału × języka kategorii (`applies: false` oznacza klucz dl
 już nie oferuje — nadal rezerwuje on swój klucz), klucz obowiązujący, jego źródło i ścieżkę w każdym
 kanale i języku oraz `upgradeRenames`: co aktualizacja zmieniła w tej kategorii.
 `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` (`catalog:write`)
-sprawia, że dawna pisownia przestaje prowadzić do kategorii; polecenie
-`category.former_spelling.disable` trafia do dziennika audytu i można je cofnąć.
+sprawia, że dawna pisownia przestaje prowadzić do kategorii, jako polecenie
+`category.former_spelling.disable` zapisywane w dzienniku audytu. Nie ma jeszcze trasy ani
+kontrolki, która by je cofała.
 
 Każdy zapis kluczy to jedno polecenie zapisywane w dzienniku audytu — `category.create`,
 `category.update` albo `category.url_keys.set` dla integracji — a zmiana dowolnego klucza ogłasza
@@ -353,18 +354,26 @@ każdym języku, bo wcześniej slug działał wszędzie.
 Edytor wymienia je w sekcji **Dawne zapisy adresu (aktualizacja)**, każdy z adresem, na który
 prowadzi w każdym kanale. Z uprawnieniem `catalog:write` przycisk **Wyłącz** wyłącza go od razu, bez
 zapisywania, po potwierdzeniu: stary zapis odpowiada wtedy „nie znaleziono” (albo regułą
-Przekierowań URL, jeśli taka istnieje). Zmiana jest zapisywana jako `category.former_spelling.disable`
-i można ją cofnąć.
+Przekierowań URL, jeśli taka istnieje). Zmiana jest zapisywana jako `category.former_spelling.disable`;
+edytor nie pozwala jeszcze jej cofnąć.
 
 ### Gdy zmienia się klucz kategorii {#when-a-category-key-changes}
 
 W przeciwieństwie do kluczy produktów klucze kategorii nie przechowują własnych przekierowań. Zmiana
 klucza zostawia przekierowanie tylko wtedy, gdy moduł **Przekierowania URL** jest włączony: zauważa on
 zmianę i dodaje automatyczną regułę ze starego adresu do kategorii, która działa tylko tam, gdzie pod
-starym adresem nic innego nie odpowiada. Gdy Przekierowania URL są wyłączone, nic nie jest
-zapisywane: stary adres odpowiada „nie znaleziono”, chyba że nadal jest tam bieżącym kluczem
-kategorii — wtedy przekierowuje, jak opisano wyżej. Ponowne włączenie Przekierowań URL nie dodaje
-reguł dla zmian wprowadzonych w czasie, gdy były wyłączone; reguły utworzone wcześniej działają dalej.
+starym adresem nic innego nie odpowiada. Reguła powstaje osobno dla każdego kanału sprzedaży i języka:
+w każdym kanale i w każdym języku, w którym stary adres należał do kategorii, i tylko w kanałach z
+włączonymi automatycznymi przekierowaniami modułu Przekierowania URL. Zwykle pojawia się w ciągu
+minuty od zapisu, a najpóźniej przy następnym przebiegu, który odbywa się co 15 minut. Gdy
+Przekierowania URL są wyłączone, nic nie jest zapisywane: stary adres odpowiada „nie znaleziono”,
+chyba że nadal jest tam bieżącym kluczem kategorii — wtedy przekierowuje, jak opisano wyżej. Ponowne
+włączenie Przekierowań URL nie dodaje reguł dla zmian wprowadzonych w czasie, gdy były wyłączone;
+reguły utworzone wcześniej działają dalej.
+
+Taka reguła jest regułą pod starym adresem jak każda inna: nadanie tego adresu innej kategorii
+wymaga najpierw potwierdzenia, jak opisuje następna sekcja, a nowa kategoria jest potem tam
+wyświetlana.
 
 ### Nowy klucz pod adresem reguły przekierowania {#a-new-key-at-a-redirect-rules-address}
 
@@ -374,7 +383,11 @@ przykład `/en/c/cordless`, gdy nadajesz kategorii angielski klucz `cordless`. G
 Bierze pod uwagę adresy, które zapis dodaje kategorii, w każdym kanale i języku: nowy klucz w jego
 zakresie i nowy klucz globalny w każdym kanale, w którym obowiązuje. Klucz, który się nie zmienia,
 nie jest sprawdzany. Liczą się włączone reguły dokładnego adresu w tym kanale lub we wszystkich
-kanałach, w tym języku lub bez języka; nie liczą się reguła, która już prowadzi do tej kategorii,
+kanałach, w tym języku lub bez języka. Reguła jest porównywana tak, jak dopasowuje ją sklep: reguła
+w tym języku z adresem bez prefiksu języka (`/c/cordless`), a reguła bez języka tylko z adresem
+widocznym w przeglądarce — z prefiksem (`/en/c/cordless`), gdy język jest serwowany pod prefiksem,
+więc reguła bez języka pod `/c/cordless` się tam nie liczy. Nie liczą się reguła, która już prowadzi
+do tej kategorii,
 reguła związana z parametrami zapytania ani reguły prefiksu i wzorca. Wyjątkiem dla reguły, która
 prowadzi do kategorii, jest plik kategorii: sprawdza cały plik naraz, więc zgłasza też taką regułę,
 choć klucz jedynie czyni ją nieosiągalną. To, co kategoria robi z regułą, zależy od reguły:
@@ -414,7 +427,7 @@ utworzona w trakcie zapisu może zostać niezauważona.
 | `CATEGORY_NOT_FOUND` | 404 | Kategoria wyłączanej dawnej pisowni nie istnieje |
 | `VALIDATION_FAILED` | 400 | Klucz spoza gramatyki albo więcej wpisów, niż może zawierać żądanie |
 | `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | Trwał import pliku kategorii z więcej niż 64 kluczami, a zapis, który zmieniał klucz, czekał na niego 30 sekund; nic nie zostało zapisane, więc wyślij go ponownie po zakończeniu importu |
-| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | Plik kategorii czekał 30 sekund: plik z najwyżej 64 kluczami na większy plik, plik z więcej niż 64 kluczami na inny taki plik albo na zapis zmian kluczy; cały plik został odrzucony i nic nie zostało zaimportowane |
+| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | Plik kategorii czekał 30 sekund: plik z najwyżej 64 kluczami na większy plik, plik z więcej niż 64 kluczami na inny taki plik albo na zapis zmian kluczy, albo plik ustawiający kategorie nadrzędne na inny taki plik lub na przeniesienie kategorii; cały plik został odrzucony i nic nie zostało zaimportowane |
 | `CATEGORY_URL_KEY_WRITE_CONTENDED` | 409 | Zapis czekał 5 sekund na inny zapis tej samej kategorii albo klucza, który zapisuje; nic nie zostało zapisane, więc wyślij go ponownie za chwilę. Plik kategorii odrzucony w ten sposób niczego nie importuje |
 
 Każdy wpis `details.conflicts` zawiera klucz, jego kanał i język (`null` dla klucza globalnego) oraz

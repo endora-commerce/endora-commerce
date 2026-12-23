@@ -143,6 +143,38 @@ export const returnTransitionsSetSchema = z.object({
 // Case + items
 // ---------------------------------------------------------------------------
 
+/**
+ * Issue #2787 — what an amount withheld on a return line is, as the operator
+ * classifies it at settlement:
+ * - `fee` — part of the sale: it stays in the goods' value, with their VAT,
+ *   and the correction names it;
+ * - `damages` — damages or a contractual penalty: outside VAT, the correction
+ *   credits the goods in full, and a debit note issued by `invoices` documents
+ *   the amount, settled by set-off against the refund.
+ *
+ * Closed on purpose: a consumer handles both values.
+ */
+export const deductionKindSchema = z.enum(['fee', 'damages']);
+export type DeductionKind = z.infer<typeof deductionKindSchema>;
+
+/**
+ * Issue #2787 — what became of a return case's debit note: `issued`; `failed`,
+ * the settlement standing and the note to be issued again from the case; or
+ * `unavailable`, `invoices` being off at settlement.
+ */
+export const debitNoteOutcomeSchema = z.enum(['issued', 'failed', 'unavailable']);
+export type DebitNoteOutcome = z.infer<typeof debitNoteOutcomeSchema>;
+
+/** Issue #2787 — the deduction a settled return line carries: its kind, the gross amount withheld, and why. */
+export const returnCaseItemDeductionSchema = z.object({
+  kind: deductionKindSchema,
+  /** Gross, what was withheld below the line's effective default. */
+  amount: z.number().finite(),
+  /** The operator's words; `null` on a line settled before 0.117.0 or once erased. */
+  reason: z.string().nullable(),
+});
+export type ReturnCaseItemDeduction = z.infer<typeof returnCaseItemDeductionSchema>;
+
 export const returnCaseItemSchema = z.object({
   id: uuidSchema,
   /** `null` on a line of a case without a platform order (180 FR-B12). */
@@ -167,6 +199,13 @@ export const returnCaseItemSchema = z.object({
   returnableAtPurchase: z.boolean().nullable().optional(),
   /** 180 FR-B12 — the serial number the customer gave, on a complaint line. */
   serialNumber: z.string().nullable(),
+  /**
+   * Issue #2787 — on a settled return line that withheld an amount: whether it
+   * was a fee or damages, how much, and why. Absent when nothing was withheld,
+   * on an open case, and on a line settled before 0.117.0, whose withheld
+   * amount is a fee. Optional on the wire, so an older producer still parses.
+   */
+  deduction: returnCaseItemDeductionSchema.optional(),
 });
 export type ReturnCaseItemDto = z.infer<typeof returnCaseItemSchema>;
 
@@ -412,6 +451,15 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * producer still parses; absent reads as `false`.
    */
   deliveryRefused: z.boolean().optional(),
+  /**
+   * Issue #2787 — the debit note the case's damages are documented by: issued
+   * (with its id and number), failed, or not issued because `invoices` was off
+   * (`unavailable`). Absent on a case that withheld no damages. The number is
+   * the one the case recorded, so the screen answers while `invoices` is off.
+   */
+  debitNote: z
+    .object({ outcome: debitNoteOutcomeSchema, id: uuidSchema.nullable(), number: z.string().nullable() })
+    .optional(),
   /** The consumer's consent to a resolution other than a refund, when one is on record (design D1). */
   alternativeResolutionConsent: alternativeResolutionConsentSchema.nullable(),
   /** When the case entered `authorized`; null while it has not. */
@@ -834,6 +882,33 @@ export const ReturnCaseCreatedEventV1Schema = z.strictObject({
 });
 export type ReturnCaseCreatedEventV1 = z.infer<typeof ReturnCaseCreatedEventV1Schema>;
 
+/**
+ * Emitted by `returns` once a case's settlement has committed — every resolution, money or not,
+ * and a case without a platform order too. In-process only; ids, codes and the settled total, never
+ * a person's data.
+ *
+ * Published by `specs/215-product-reviews/` (contracts/ports-and-events.md §1b), which also added
+ * `orderId` (additive) so a subscriber can find what it holds about the order without reading this
+ * module's tables.
+ */
+export const RETURN_REFUND_SETTLED_EVENT = 'return.refund.settled.v1';
+
+export const ReturnRefundSettledEventV1Schema = z.strictObject({
+  eventId: uuidSchema,
+  occurredAt: isoDateTimeSchema,
+  returnCaseId: uuidSchema,
+  /** The case's order; `null` for a case without a platform order (`specs/180-off-platform-complaints/`). */
+  orderId: uuidSchema.nullable(),
+  /** The refund row the settlement wrote; `null` when no money moved through the platform. */
+  refundId: uuidSchema.nullable(),
+  resolutionType: z.string().nullable(),
+  /** The settled total, in `currency`; `0` when no money moved. */
+  amount: z.number(),
+  currency: z.string(),
+  settlementState: z.string().nullable(),
+});
+export type ReturnRefundSettledEventV1 = z.infer<typeof ReturnRefundSettledEventV1Schema>;
+
 // ---------------------------------------------------------------------------
 // Admin requests (US2 / US3)
 // ---------------------------------------------------------------------------
@@ -921,8 +996,21 @@ export const settlementPrefillSchema = z.object({
       quantity: z.number().int().positive(),
       defaultRefundAmount: z.number().finite(),
       approvedRefundAmount: z.number().finite(),
+      /**
+       * Issue #2787 — on an open return line, the kinds an amount withheld on it
+       * may be declared as: `['fee', 'damages']`, or `['damages']` on a refused
+       * parcel, where there was no supply to charge a fee with VAT on. Absent on
+       * a complaint line, which withholds nothing, and on a settled case.
+       */
+      allowedDeductionKinds: z.array(deductionKindSchema).optional(),
     }),
   ),
+  /**
+   * Issue #2787 — on an open return case: whether a debit note can be issued
+   * at settlement now (`invoices` is on). `false` warns that damages would be
+   * recorded with the note `unavailable`, to be issued from the case later.
+   */
+  debitNoteAvailable: z.boolean().optional(),
   /**
    * Issue #876 — the order's charges the case may refund: present only on a
    * consumer's withdrawal that completes the order, and each charge only when
@@ -976,6 +1064,16 @@ export const settlementRequestSchema = z.object({
       z.object({
         returnCaseItemId: uuidSchema,
         approvedRefundAmount: twoDecimalAmount(z.number().finite().nonnegative()),
+        /**
+         * Issue #2787 — what the amount withheld on a return line is, when
+         * `approvedRefundAmount` is below the line's effective default: a `fee`
+         * (in the sale, with VAT) or `damages` (a debit note, outside VAT).
+         * Absent: `fee`, as in 0.117.0. Refused on a line that withholds
+         * nothing and on a complaint line (`deduction_not_applicable`).
+         */
+        deductionKind: deductionKindSchema.optional(),
+        /** Issue #2787 — what was withheld, in the operator's words; required when the line withholds an amount. */
+        deductionReason: z.string().trim().min(1).max(200).optional(),
       }),
     )
     // A case line named twice is refused before anything moves (issue #417,
@@ -1275,6 +1373,16 @@ export interface OrderReturnRefund {
    * before 0.117.0, which are corrected after the invoice as well.
    */
   awaitingCorrection?: boolean;
+  /**
+   * Issue #2787 (PR 3, coordinator's ruling Q-2) — what the case withheld as
+   * damages, gross, as a two-place decimal string: set off against the refund
+   * and documented by a debit note, never by a VAT document. The buyer paid it
+   * and did not get it back, but it is not paid toward the order's VAT
+   * documents: the correction credits the goods in full and the note settles
+   * the damages. A reader stating what was paid for the VAT documents takes it
+   * off. Absent: none.
+   */
+  damages?: string;
 }
 
 /**
@@ -1304,6 +1412,11 @@ export interface OrderReturnedQuantity {
    * the line's discount share, so this carries no discount. An invoice issued
    * afterwards charges it at the line's VAT rate. Absent or `'0.00'` when
    * nothing was withheld.
+   *
+   * Issue #2787 (PR 3) — fees only, from 0.117.0: an amount the operator
+   * declared as damages is outside VAT, set off against the refund and
+   * documented by a debit note, so it is not counted here. A line settled
+   * before 0.117.0 declared no kind, and its withheld amount is a fee.
    */
   retained?: string;
   /**
@@ -1642,7 +1755,11 @@ export interface CorrectionIncludedComplaint {
 export interface CorrectionLineFee {
   /** Gross, in the correction's currency. Never credited. */
   amount: number;
-  /** Why it was withheld. Absent: the generic return-related fee wording. */
+  /**
+   * Why it was withheld. Absent: the generic return-related fee wording.
+   * Issue #2787 — names the line only: the correction's document-level
+   * reason, and `invoice.corrected.v1`, state the generic wording.
+   */
   reason?: string;
 }
 

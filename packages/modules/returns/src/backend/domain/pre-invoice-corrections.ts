@@ -1,8 +1,8 @@
 import { moneySum } from '@endora-commerce/contracts';
 import type { CorrectionIncludedComplaint, CorrectiveInvoiceInput } from '@endora-commerce/contracts';
 import { buildCorrectionInput, isoDay, type CorrectionInputLine } from '../services/correction-input.js';
+import type { DeductionKind } from '@endora-commerce/contracts';
 import { approvedAmount } from './refund-math.js';
-import { returnLineCredit } from './deduction-split.js';
 
 /**
  * Issue #2787 — the corrections an order's first VAT invoice is followed by.
@@ -16,7 +16,8 @@ import { returnLineCredit } from './deduction-split.js';
  * completes it — the one whose settlement brings the line's returned quantity
  * to its ordered quantity, by `resolvedAt` then id — carries all the complaint
  * money of that line still waiting for its correction, so one correction
- * takes the line to zero, or to the fee withheld. Such a complaint gets no
+ * takes the line to zero, or to the fee withheld (damages are credited too,
+ * PR 3). Such a complaint gets no
  * correction of its own for that line (`absorbed`); a complaint with lines
  * left gets its own for them. After a partial return the complaint keeps its
  * own price-reduction correction.
@@ -43,6 +44,10 @@ export interface PlanLine {
   discount: string;
   /** What the operator withheld on a return line (`withheldAmount`); `'0.00'` for a complaint. */
   withheld: string;
+  /** Issue #2787 (PR 3) — what `withheld` is; absent: a fee (a line settled before 0.117.0). */
+  deductionKind?: DeductionKind;
+  /** The operator's reason for it; absent or `null` on a legacy line. */
+  deductionReason?: string | null;
 }
 
 /** A money case of the order settled before its first VAT invoice. */
@@ -184,12 +189,11 @@ export function planPreInvoiceCorrections(input: {
         '0',
         ...complaints.flatMap((k) => k.lines.filter((kl) => kl.orderItemId === l.orderItemId).map((kl) => approvedAmount(kl.approved))),
       ]);
-      const credit = returnLineCredit({ approved: l.approved, deduction: { kind: 'fee', amount: l.withheld }, complaintMoney });
       for (const k of complaints) used.add(k.id);
+      // What was withheld is credited or named by the builder (`returnLineCredit`).
       lines.push({
         ...lineOf(l),
-        amount: Number(credit.creditAmount),
-        withheld: credit.fee ?? '0.00',
+        amount: Number(moneySum([approvedAmount(l.approved), complaintMoney])),
         ...(complaints.length > 0 ? { includedComplaints: complaints.map((k) => included(k, input.timeZone)) } : {}),
       });
     });
@@ -216,7 +220,15 @@ export function planPreInvoiceCorrections(input: {
 }
 
 function lineOf(l: PlanLine): Omit<CorrectionInputLine, 'amount'> {
-  return { orderItemId: l.orderItemId, productName: l.productName, quantity: l.quantity, discount: l.discount, withheld: l.withheld };
+  return {
+    orderItemId: l.orderItemId,
+    productName: l.productName,
+    quantity: l.quantity,
+    discount: l.discount,
+    withheld: l.withheld,
+    ...(l.deductionKind ? { deductionKind: l.deductionKind } : {}),
+    ...(l.deductionReason ? { deductionReason: l.deductionReason } : {}),
+  };
 }
 
 function included(c: PlanCase, timeZone: string): CorrectionIncludedComplaint {
