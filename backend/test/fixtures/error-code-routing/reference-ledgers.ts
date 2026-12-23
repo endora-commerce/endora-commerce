@@ -3357,6 +3357,47 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`confirmRedirectShadows`. The noun is a category URL key, a `catalog` row; the one raise site ' +
       'is the category admin service.',
   },
+  // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
+  STOCK_SYNC_NOT_FOUND: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a stock synchronisation id no session holds (404). ' +
+      'The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_NOT_OPEN: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a batch or a completion sent to a session that is ' +
+      'completed, superseded or expired (409, `details.status`). The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_INCOMPLETE: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a completion whose staged batches are not exactly ' +
+      '`1..batchCount` (409); the session stays open. The noun is the stock synchronisation, which ' +
+      '`inventory` owns and raises.',
+  },
+  STOCK_SYNC_EMPTY: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a completion that recognised no product, which ' +
+      'would set the whole warehouse to 0 (422); the session stays open. The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_DUPLICATE_SKU: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a SKU sent twice in one synchronisation (422, ' +
+      '`details.skus`). The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_SNAPSHOT_INVALID: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a `snapshotAt` in the future or not later than the ' +
+      'last completed synchronisation of the warehouse (422). The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
   PRODUCT_REVIEW_NOT_FOUND: {
     to: 'product_reviews',
     reason:

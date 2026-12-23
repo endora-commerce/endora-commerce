@@ -7,13 +7,14 @@ import { describe, expect, it } from 'vitest';
  * WCAG 2.2 AA floor of 4.5:1, and the read-only conformance run reported them on every page:
  *
  * - the header's brand tagline (`.industria-header__brand small`), painted `text-subtle`
- *   (#a1a1aa) on the white header — 2.56:1 at 10px;
+ *   (then #a1a1aa) on the white header — 2.56:1 at 10px;
  * - the footer's legal line and "built with" line, painted #71717a on the #18181b footer —
  *   3.66:1 at 12px.
  *
  * Both are read here from the rules that paint them, against the background that sits behind
- * them, in every theme and in dark mode. The `text-subtle` token itself is left as it is: it
- * paints many other nodes, and changing it is a separate decision.
+ * them, in every theme and in dark mode.
+ *
+ * Issue #2835 — the `text-subtle` and `text-muted` tokens themselves, on every surface a theme sets.
  */
 const css = readFileSync(resolve(__dirname, '../../app/globals.css'), 'utf8');
 const footer = readFileSync(resolve(__dirname, '../../components/Footer.tsx'), 'utf8');
@@ -102,6 +103,22 @@ describe('small secondary text in the storefront chrome meets 4.5:1 (#2781)', ()
         const background = applied('.industria-header', 'bg', theme, dark);
         expect(contrast(text, background)).toBeGreaterThanOrEqual(FLOOR);
       });
+    }
+  }
+
+  // Every background a page can put behind these tokens: the page itself, a card or a panel, a
+  // tinted row, header cell or search field, and the pale brand tint of a selected row.
+  for (const theme of themes) {
+    for (const dark of [false, true]) {
+      for (const surface of ['--bg', '--surface', '--surface-alt', ...(dark ? [] : ['--brand-50'])]) {
+        it(`subtle, muted and body text on ${surface}, ${theme} ${dark ? 'dark' : 'light'}: readable, and in that order (#2835)`, () => {
+          const on = (name: string): number => contrast(token(SEMANTIC[name]!, theme, dark), token(surface, theme, dark));
+          expect(on('subtle')).toBeGreaterThanOrEqual(FLOOR);
+          expect(on('muted')).toBeGreaterThan(on('subtle'));
+          // Told apart from the body text at a glance, not only by a measurement.
+          expect(on('fg-soft') / on('muted')).toBeGreaterThan(1.15);
+        });
+      }
     }
   }
 

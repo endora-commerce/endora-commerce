@@ -17,6 +17,8 @@ import {
 } from './services/low-stock-alert-service.js';
 import { registerInventoryRoutes } from './routes.js';
 import { registerInventoryAdminRoutes } from './routes.admin.js';
+import { registerInventoryExternalRoutes, type InventoryApiKeyGate } from './routes.external.js';
+import { StockSyncService } from './services/stock-sync-service.js';
 import type { InventoryProductVisibility } from './services/admin-product-visibility.js';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -28,6 +30,7 @@ import type {
   CustomerAccountReadPort,
   DictionaryValidator,
   EmailMailerPort,
+  OrderExternalReferencePort,
 } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
@@ -122,6 +125,17 @@ export interface InventoryModuleOptions {
    * warehouses. Empty / null ⇒ platform defaults apply.
    */
   resolveOrganizationWarehouseAllowList?: (req: FastifyRequest) => Promise<string[] | null>;
+  /**
+   * `specs/219-erp-stock-sync/` — `orders`' external references, which a stock
+   * synchronisation's completion asks which allocations the ERP already holds
+   * (FR-016). Resolved per use.
+   */
+  orderReferences: OrderExternalReferencePort;
+  /**
+   * `api_keys`' gate for the ERP's stock synchronisation routes. When supplied,
+   * `/api/v1/external/inventory/stock-syncs` is registered.
+   */
+  requireApiKey?: InventoryApiKeyGate;
 }
 
 /**
@@ -217,6 +231,16 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       options.catalogProducts,
       options.commandBus,
     );
+    const stockSyncService = new StockSyncService({
+      emFactory: options.emFactory,
+      commandBus: options.commandBus,
+      catalogProducts: options.catalogProducts,
+      orderReferences: options.orderReferences,
+      ...(options.eventBus ? { eventBus: options.eventBus } : {}),
+    });
+    if (options.requireApiKey) {
+      await registerInventoryExternalRoutes(app, { stockSyncService, requireApiKey: options.requireApiKey });
+    }
     await registerInventoryRoutes(app, {
       emFactory: options.emFactory,
       catalogProducts: options.catalogProducts,
@@ -255,6 +279,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
         lowStockAlertService,
         availabilityNotificationService: availabilityService,
         csvStockImporter,
+        stockSyncService,
         requireAdmin: options.requireAdmin,
         // Each on its own: visibility without the resolver must reach the routes, which refuse it.
         ...(options.productVisibility ? { productVisibility: options.productVisibility } : {}),

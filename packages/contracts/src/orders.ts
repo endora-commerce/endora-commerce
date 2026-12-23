@@ -1958,6 +1958,34 @@ export interface OrderExternalReferencePort {
   listForOrder(orderId: string): Promise<OrderExternalReference[]>;
   /** The orders whose reference in `system` equals `reference` exactly (normally 0 or 1). */
   findOrderIds(system: string, reference: string): Promise<string[]>;
+  /**
+   * The order lines among `orderItemIds` whose order holds an entry from
+   * `system` in state `synced` that last changed at or before `notAfter`, with
+   * the product and variant each line is for (`specs/219-erp-stock-sync/`
+   * FR-016). An ERP pushing its full stock reads it at `notAfter`; an order it
+   * had accepted by then is already in its figure, so `inventory` releases that
+   * line's stock allocation instead of deducting it a second time.
+   *
+   * Set-based: one answer for the whole list, in no particular order. An
+   * unknown or malformed id, and a line whose order has no such entry, is left
+   * out; a malformed system key answers `[]`.
+   */
+  listItemsSyncedBy(
+    system: string,
+    orderItemIds: readonly string[],
+    notAfter: Date,
+  ): Promise<OrderItemSyncedReference[]>;
+}
+
+/**
+ * An order line whose order an external system reports as `synced` — what
+ * {@link OrderExternalReferencePort.listItemsSyncedBy} answers per line.
+ */
+export interface OrderItemSyncedReference {
+  orderItemId: string;
+  orderId: string;
+  productId: string;
+  variantId: string | null;
 }
 
 /** What {@link OrderCommandPort.applyStatus} moves an order to. */
