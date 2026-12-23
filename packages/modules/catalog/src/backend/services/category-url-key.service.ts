@@ -25,6 +25,7 @@ import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-ren
 import { CategoryUrlKey } from '../entities/category-url-key.entity.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
+import { resumeCategoryWriteWait } from './category-write-wait.js';
 import { effectiveKeyAt, lockUrlKeys, type KeyRowLike } from './url-key.service.js';
 
 /**
@@ -181,6 +182,7 @@ async function lockNamespaceShared(em: EntityManager, timeout: string = NAMESPAC
       'A categories file is being imported. Saving URL keys waits for it to finish; try again in a moment.',
     );
   }
+  await resumeCategoryWriteWait(em);
 }
 
 /** The key locks under a namespace already held: none when held exclusively, else each key, sorted. */
@@ -199,6 +201,7 @@ async function lockKeysUnder(
   } catch (err) {
     throw writeContendedOr(err);
   }
+  await resumeCategoryWriteWait(em);
 }
 
 /**
@@ -431,6 +434,7 @@ async function lockCategory(em: EntityManager, categoryId: string, timeout: stri
   } catch (err) {
     throw writeContendedOr(err);
   }
+  await resumeCategoryWriteWait(em);
 }
 
 /** The live category a key write or read targets: `404 NOT_FOUND` (the category routes' code) otherwise. */
@@ -779,6 +783,9 @@ export class CategoryUrlKeyService {
               };
             })
           : [],
+        // FR-030 — when an operator switched it off, and whether that switch-off can be undone.
+        legacyRedirectDisabledAt: rename.legacyRedirectDisabledAt ? new Date(rename.legacyRedirectDisabledAt).toISOString() : null,
+        legacyRedirectUndoable: !legacyRedirect && rename.legacyRedirectRevert != null,
       };
     });
     return { globalKey: category.slug, channelKeys, effective, upgradeRenames };

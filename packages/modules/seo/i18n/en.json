@@ -122,7 +122,7 @@
   "sitemap.problem.originUnconfigured.title": "Storefront URL not set",
   "sitemap.problem.originUnconfigured.body": "Enter this channel's Storefront URL in Settings → Sales channels, or ask your hosting team to set the deployment's default storefront address (STOREFRONT_BASE_URL). Until then this channel has no sitemap and robots.txt lists none.",
   "sitemap.problem.hostMismatch.title": "Host header does not match",
-  "sitemap.problem.hostMismatch.body": "A sitemap request reported host {seenHost}, but this channel's storefront URL is {configuredHost}; that request was told to retry later. If {seenHost} is your storefront's address, the proxy in front of it must forward the original Host header. The host is reported by the requester and is not verified. Last reported {lastMismatchAt}.",
+  "sitemap.problem.hostMismatch.body": "A sitemap request reported host {seenHost}, but this channel's storefront URL is {configuredHost}; that request was told to retry later. If {seenHost} is your storefront's address, the proxy in front of it must pass on the address the visitor asked for, in the X-Forwarded-Host or the Host header. The host is reported by the requester and is not verified. Last reported {lastMismatchAt}.",
   "sitemap.hostUnchecked.title": "Host not checked",
   "sitemap.hostUnchecked.body": "No sitemap request in the last 24 hours said which address it came in on, so this screen cannot confirm the storefront address. That is normal when nobody has asked for the sitemap; if this stays after you open the sitemap address, see Sitemap in the SEO documentation.",
   "sitemap.hostCheck.unknown.body": "The host check reported a state this screen does not know. See the server log.",

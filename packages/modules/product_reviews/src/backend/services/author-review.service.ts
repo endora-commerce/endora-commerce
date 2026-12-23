@@ -11,6 +11,7 @@ import {
   type ProductReviewEligibility,
   type ProductReviewOwn,
   type ProductReviewOwnPage,
+  type ProductReviewReportInput,
   type ProductReviewUpdateInput,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -22,11 +23,12 @@ import {
   type ReviewAuthor,
   type ReviewWritePolicy,
 } from '../commands/review-submission.command.js';
+import { reportReviewCommand } from '../commands/review-report.command.js';
 import { ProductReview } from '../entities/product-review.entity.js';
 import type { PurchaseVerificationService } from './purchase-verification.service.js';
 import { toPublicReview } from './public-review-read.service.js';
 import type { RatingSummaryService } from './rating-summary.service.js';
-import type { ReviewScope } from './review-scope.js';
+import { languageFilterOf, type ReviewScope } from './review-scope.js';
 import type { ProductReviewsRevalidation } from './storefront-revalidation.js';
 
 /**
@@ -128,8 +130,8 @@ export class AuthorReviewService {
       existingReviewId: null,
       wouldBeVerified: null,
       defaultDisplayName: displayName,
-      // Reporting arrives with its route; until then nobody is offered it.
-      canReport: false,
+      // A signed-in shopper may report the reviews on the page; not from a session opened on their behalf.
+      canReport: settings.offered && !request.onBehalf,
       ...extra,
     });
     if (!settings.offered) return answer('not_offered');
@@ -194,6 +196,34 @@ export class AuthorReviewService {
   async delete(request: AuthorRequest, reviewId: string): Promise<void> {
     const { author } = await this.author(request.actor);
     await this.deps.commandBus.run(deleteReviewCommand({ author, reviewId, summaries: this.deps.summaries }));
+  }
+
+  /**
+   * Reports a review the caller can see on the request channel (User Story 5, FR-040). A repeat
+   * answers as the first did and writes nothing; a review the caller cannot see answers as a missing one.
+   */
+  async report(request: AuthorRequest, reviewId: string, input: ProductReviewReportInput): Promise<void> {
+    const settings = await this.deps.scope.channelSettings(request.channel.id);
+    if (!settings.offered) throw new HttpError(404, ERROR_CODES.PRODUCT_REVIEW_NOT_FOUND, 'Product review not found.');
+    const { author } = await this.author(request.actor);
+    const channelIds = await this.deps.scope.poolOf(request.channel.id);
+    await this.deps.commandBus.run(
+      reportReviewCommand({
+        reporter: author,
+        reviewId,
+        reason: input.reason,
+        channelIds,
+        language: languageFilterOf(settings.languageDisplay, request.language),
+        isAvailable: async (productId) =>
+          (
+            await this.deps.availability().filterAvailable([productId], {
+              channelId: request.channel.id,
+              languageCode: request.language,
+              audience: request.audience,
+            })
+          ).has(productId),
+      }),
+    );
   }
 
   /** The caller's reviews on every channel, newest first (FR-018). */

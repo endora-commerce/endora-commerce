@@ -1,10 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERROR_CODES, categoryKeyResolutionSchema, type CategoryKeyResolution } from '@endora-commerce/contracts';
-import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import type { CategoryAdminService } from '../../../../packages/modules/catalog/src/backend/services/category-admin.service.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { errorBodyOf } from '../../helpers/product-scope-fixture.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
@@ -321,8 +318,9 @@ describe('214 T025 — the category resolve endpoint', () => {
       const disabled = await h.app.inject({ method: 'POST', url: `${ADMIN_URL}/${id}/former-spellings/${renameId}/disable`, ...ADMIN });
       expect(disabled.statusCode, disabled.body).toBe(204);
       await expectNotFound(old, web, 'pl-PL');
-      const service = h.container.resolve<CategoryAdminService>('categoryAdminService');
-      await withSystemScopeActingFor(TEST_ADMIN_ID, 'test: 214 resolve after undo', () => service.undoDisableFormerSpelling(id, renameId));
+      // FR-030, quickstart 1.3 — the operator's undo, through the admin route: the 308 answers again.
+      const undone = await h.app.inject({ method: 'POST', url: `${ADMIN_URL}/${id}/former-spellings/${renameId}/disable/undo`, ...ADMIN });
+      expect(undone.statusCode, undone.body).toBe(200);
       expect(await resolve(old, web, 'pl-PL')).toEqual(redirect(k('switch-legacy'), 'pl-PL', `/pl/c/${k('switch-legacy')}`, true));
     });
 

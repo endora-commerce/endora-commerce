@@ -63,7 +63,8 @@ qualifying order answers `verificationLost: false`, because the new text was nev
 the public name.
 
 Detail adds `reports: Array<{ id, reason, status, createdAt }>` (no reporter identity beyond a count
-per reason — reporters are not shown to operators in v1).
+per reason — the review screens do not show reporters in v1; the audit log records the acting customer,
+as for every customer write).
 
 ## Writes
 

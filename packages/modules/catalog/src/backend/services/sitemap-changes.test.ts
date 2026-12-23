@@ -18,11 +18,12 @@ describe('createCatalogSitemapChanges', () => {
     expect(categories).not.toHaveBeenCalled();
   });
 
-  it('reports a created or deleted category by id, and an updated one as the whole type', () => {
+  it('reports a created category by id, and an updated or deleted one as the whole type', () => {
     const { products, categories, changes } = setup();
-    changes.categoryListed({ categoryId: 'c' });
+    changes.categoryCreated({ categoryId: 'c' });
     changes.categoryMoved();
-    expect(categories.mock.calls).toEqual([[{ salesChannelIds: null, entityIds: ['c'] }], [EVERYTHING]]);
+    changes.categoryDeleted();
+    expect(categories.mock.calls).toEqual([[{ salesChannelIds: null, entityIds: ['c'] }], [EVERYTHING], [EVERYTHING]]);
     expect(products).not.toHaveBeenCalled();
   });
 
@@ -38,7 +39,7 @@ describe('createCatalogSitemapChanges', () => {
   it('reports both types whole after an import, and nothing for a payload that names nothing', () => {
     const { products, categories, changes } = setup();
     changes.productChanged({});
-    changes.categoryListed({});
+    changes.categoryCreated({});
     expect(products).not.toHaveBeenCalled();
     expect(categories).not.toHaveBeenCalled();
     changes.imported();

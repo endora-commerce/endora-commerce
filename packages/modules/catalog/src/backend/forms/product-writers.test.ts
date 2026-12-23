@@ -50,6 +50,9 @@ const AUDITED_WRITE_HELPERS = ['#auditedWrite'] as const;
  * name with why, and held to exist, so a new wrapper is a decision rather than a skip.
  */
 const COMMAND_WRAPPERS: Readonly<Record<string, string>> = {
+  boundedCategoryCommand:
+    'services/category-write-wait.ts — issue #2949: bounds the lock waits of a Category Command whose action is ' +
+    'collected where that Command is built',
   // `withCallerOptions` is the platform's since issue #1961 (`@endora-commerce/platform/commands`): it is
   // not in these sources, and its call sites hand it a Command built where its action is collected.
   withProductStatusHookData:

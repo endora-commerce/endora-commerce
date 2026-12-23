@@ -47,6 +47,10 @@ Jak dopasowywany jest tekst:
 - Dokładne dopasowanie numeru, NIP-u, SKU, slugu lub adresu e-mail rekordu jest
   pokazywane jako pierwsze w swojej grupie, potem wartości zaczynające się od
   tekstu, a potem pozostałe — od ostatnio zmienionych.
+- Tekst zaczynający się od `#` znajduje rekordy po numerze, zapisanym tak jak na
+  listach: `#120` przeszukuje tylko numery zamówień, zapytań ofertowych, szans
+  sprzedażowych, projektów i zadań i działa także poniżej minimalnej długości
+  tekstu (`#1`). Typ, którego numer odznaczono w konfiguracji, jest pomijany.
 - Nazwy organizacji są dopasowywane bez względu na polskie znaki diakrytyczne —
   `lodz` znajduje *Łódź*. Pozostałe pola są dopasowywane w takiej postaci, w
   jakiej zostały zapisane.

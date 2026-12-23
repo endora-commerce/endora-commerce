@@ -10,6 +10,12 @@ import type { ScopeLevel } from '@endora-commerce/contracts';
  * whatever it holds; `{"v": null}` is an empty override and answers "nothing" — detected with
  * `jsonb_typeof(value -> 'v') = 'null'`, never with `->>`, which folds `null` and `""` (R22).
  *
+ * **Change both.** The filter counts state the attribute chain a second time, for all attributes of a
+ * product at once (`effectiveValues` in `facet-counts.sql.ts`): one read per attribute, as here,
+ * would repeat the override lookup for every attribute of every product. Every row holds a `v`
+ * (`product_value_overrides_value_wrapped`), so `value -> 'v'` is never SQL `NULL` in either.
+ * `backend/test/integration/catalog/facet-count-sql-parity.test.ts` holds the two to one answer.
+ *
  * `effective-value.sql.test.ts` and `backend/test/integration/catalog/effective-text-parity.test.ts`
  * hold the SQL equal to the TypeScript chain (T033, T035).
  *
