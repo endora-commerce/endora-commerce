@@ -312,14 +312,14 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
 
 ## Phase 10: PR-7 — documentation (core)
 
-- [ ] T080 [P] `SEO/docs/seo.md`: the two directives, the decision table in operator terms, the target
+- [x] T080 [P] `SEO/docs/seo.md`: the two directives, the decision table in operator terms, the target
   states, paths kept in their language and checked as the page they are the address of, the home page rule, the staleness bounds, the off-state, what a
   custom storefront adds; Polish under `docs/i18n/pl/` with the translation cache entry
   (`module-documentation.md`) (FR-051).
-- [ ] T081 [P] Upgrade note section (EN + PL) on the release's page under
+- [x] T081 [P] Upgrade note section (EN + PL) on the release's page under
   `docs/docs/upgrading-an-instance/`: additive, no action needed; custom storefronts: one read and
   `resolvePageHead` per page; what of PR-1p, PR-5, PR-6 the release carries.
-- [ ] T082 `pnpm run check:language && pnpm run check:naming`; `check:docs-translations`; final changeset
+- [x] T082 `pnpm run check:language && pnpm run check:naming`; `check:docs-translations`; final changeset
   review.
 
 ## FR → test index
