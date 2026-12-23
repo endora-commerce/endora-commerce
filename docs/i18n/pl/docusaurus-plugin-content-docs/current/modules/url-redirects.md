@@ -152,10 +152,11 @@ w każdym kanale. Tam, gdzie poprzedni klucz nadal jest jednym z kluczy kategori
 języku, reguła nie działa: tym adresem zajmuje się sam moduł `catalog`, wyświetlając kategorię albo
 przekierowując.
 
-Reguła automatyczna to reguła dokładna `308` stosowana `if_not_found`; jej celem jest sama strona lub kategoria,
-a lista pokazuje ją z pochodzeniem *Automatyczne (strona przeniesiona)*. Ponieważ celem jest strona, reguła podąża za nią
-przy kolejnych przeniesieniach; jeśli poprzedni adres zajmie później druga strona i również się
-przeniesie, reguła zostaje skierowana na tę drugą stronę.
+Reguła automatyczna to reguła dokładna `308` stosowana `if_not_found`, a jej celem jest sama strona
+CMS lub kategoria. Lista pokazuje ją z pochodzeniem *Automatyczne (strona przeniesiona)*, także
+regułę kategorii. Ponieważ celem jest strona CMS lub kategoria, reguła podąża za nią przy kolejnych
+przeniesieniach; jeśli poprzedni adres zajmie później druga strona CMS lub kategoria i również się
+przeniesie, reguła zostaje skierowana na nią.
 
 - **Kiedy** — zmiana zostaje przechwycona kilka sekund po zapisie, a przebieg co 15 minut porównuje
   każdy śledzony adres z zapamiętanym, więc przeniesienie wykonane, gdy moduł był wyłączony albo

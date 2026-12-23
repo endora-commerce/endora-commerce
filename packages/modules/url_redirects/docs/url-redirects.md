@@ -144,10 +144,11 @@ where that address was the category's. A category has an address on every sales 
 rules are on every channel too. Where the former key is still one of the category's keys at that
 channel and language, the rule does not apply: catalog serves or redirects that address itself.
 
-An automatic rule is an exact `308` rule that applies `if_not_found`, its target is the page or
-category itself, and the list shows it with the origin *Automatic (page moved)*. Because the target is the page, the rule
-follows the page through later moves; if a second page later takes the former address and moves
-away too, the rule is pointed at that second page.
+An automatic rule is an exact `308` rule that applies `if_not_found`, and its target is the CMS page
+or category itself. The list shows it with the origin *Automatic (page moved)*, a category's rule
+too. Because the target is the CMS page or category, the rule follows it through later moves; if a
+second CMS page or category later takes the former address and moves away too, the rule is pointed
+at that second one.
 
 - **When** — a change is picked up a few seconds after it is saved, and a pass every 15 minutes
   compares every tracked address with the one stored, so a move made while the module was off or
