@@ -97,7 +97,7 @@ shows when that option is the attribute's only selected value.
   places as the selection changes.
 - An attribute is left out when none of its options counts a product and none of them is selected.
   A number, price or date attribute (a `range`) is left out when no counted product holds a value
-  for it.
+  for it. A value emptied for a channel or language counts as no value, in options and ranges alike.
 - The price range (`minPrice`, `maxPrice`) does not narrow the counts.
 - A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
   `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
@@ -106,10 +106,10 @@ shows when that option is the attribute's only selected value.
 
 **For engineers.** Both routes read the parameters with `parseListingFilterQuery`
 (`src/backend/listing-filter-query.ts` in this module). The counting is
-`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` and the pure `countFacets`
-(`src/backend/services/facet-counts.ts`): the category and the text query
-narrow one product read in PostgreSQL, and the selection is applied in memory, so the number of SQL
-statements does not grow with the number of selected filters. When a `q` is answered by the search
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. PostgreSQL counts, in one statement
+(`src/backend/services/facet-counts.sql.ts`), whatever is selected, and returns each distinct value
+with its count, so memory grows with the number of options and not of products. `facetResults`
+(`src/backend/services/facet-counts.ts`) turns that into options and ranges. When a `q` is answered by the search
 index — the default, unless `CATALOG_SEARCH_BACKEND=postgres` — the route asks the `search` module
 for the matching product ids in the category (`matchingProductIds({ q, categorySlug })`, at most
 `SEARCH_MATCHING_IDS_MAX`) and counts them in PostgreSQL. The attribute filters are never sent to
