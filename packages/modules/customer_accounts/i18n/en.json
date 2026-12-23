@@ -2,6 +2,7 @@
   "errors.CANNOT_DEMOTE_LAST_ADMIN": "This is the only administrator in the organization, and an organization always keeps at least one — demoting them would leave nobody able to manage members, addresses or approvals. Promote another member to administrator first, and then this role can be changed.",
   "errors.CANNOT_REMOVE_LAST_ADMIN": "This is the only administrator in the organization, and an organization always keeps at least one — removing them would leave nobody able to manage members, addresses or approvals. Promote another member to administrator first, and then this one can be removed.",
   "errors.COMMUNICATION_CONSENT_LINK_INVALID": "This link no longer works. Sign in to choose which e-mails you receive.",
+  "errors.COMMUNICATION_CONSENT_ON_BEHALF_REFUSED": "Only the customer can give this consent. It cannot be given from a session opened on their behalf.",
   "errors.COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE": "This consent cannot be given at the moment. Please try again later.",
   "errors.COMMUNICATION_CONSENT_TEXT_CHANGED": "The wording of this consent has changed since the page was opened. Read the current wording and agree again.",
   "errors.CUSTOMER_ALREADY_DELETED": "This customer account has already been deleted, so this action is not available for it. A deleted account can be restored until its restore window elapses.",

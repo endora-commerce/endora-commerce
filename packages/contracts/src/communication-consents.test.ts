@@ -104,6 +104,7 @@ describe('the error codes', () => {
     'COMMUNICATION_CONSENT_TEXT_CHANGED',
     'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
     'COMMUNICATION_CONSENT_LINK_INVALID',
+    'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
   ])('declares %s', (code) => {
     expect((ERROR_CODES as Record<string, string>)[code]).toBe(code);
   });

@@ -741,6 +741,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'declares the purpose, so its text cannot be read and nobody can agree to it. Raised by the ' +
       'register\'s port.',
   },
+  COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): an administrator ' +
+      'signed in as the customer cannot agree for them. Raised by the register\'s port, called by the ' +
+      'module that asks for the consent.',
+  },
   COMMUNICATION_CONSENT_LINK_INVALID: {
     to: 'customer_accounts',
     reason:

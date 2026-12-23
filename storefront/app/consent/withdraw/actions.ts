@@ -15,7 +15,8 @@ import type { ConsentWithdrawState } from '../../../components/consent/ConsentWi
 export async function withdrawConsentAction(_prev: ConsentWithdrawState, _form: FormData): Promise<ConsentWithdrawState> {
   const jar = await cookies();
   const token = consentLinkToken(jar.get(CONSENT_TOKEN_COOKIE)?.value);
-  if (!token) return await localeRedirect(CONSENT_LINK_INVALID_PATH);
+  // The link itself may be fine: only its hand-over is gone.
+  if (!token) return 'expired';
   const { ctx } = await getServerContext();
   const outcome = await withdrawByConsentLink(token, { ctx, forwardedFor: (await headers()).get('x-forwarded-for') });
   if (outcome === 'unavailable') return 'unavailable';

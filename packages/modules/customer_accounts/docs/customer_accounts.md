@@ -208,7 +208,7 @@ never its values:
   `subtreeRollupEnabled` flag before and after. It is a Command, so the entry
   is written in the change's transaction;
 - a consent to an e-mail (`communication_consent.grant`, `.withdraw`) records
-  its purpose, source, language and channel, never the text.
+  its purpose, source and channel, never the text or the language.
 
 The account itself holds the values.
 
@@ -398,17 +398,22 @@ anonymised, its consents are deleted with it.
 
 - **By the link in the e-mail.** It opens a page with one button and needs no sign-in. Opening the page
   withdraws nothing, so a mail program that follows links cannot withdraw. A link used twice confirms
-  again and writes nothing.
+  again and writes nothing. Pressing the button more than 15 minutes after the link was opened, or in a
+  browser that keeps no cookies, asks the customer to open the link again.
 - **In the account**, on *E-mail consents*, which lists the active consents with the text agreed to and a
   *Withdraw* button each. The account menu shows the page while there is a consent in it, or while a
   module that asks for one is on.
+
+**Only the customer agrees.** An administrator signed in as the customer cannot give a consent for them, and
+can withdraw one. A deleted account is not written to while it can still be restored.
 
 **While the module that asked for a consent is off**, it sends nothing. Its consents stay valid, can be
 seen and withdrawn, and apply again when the module is switched on.
 
 **When a link no longer works**, the customer sees one page, in the language of the e-mail, that says so
-and leads to *E-mail consents*, through sign-in when needed. It does not say why. A link stops working
-when:
+and leads to *E-mail consents*, through sign-in when needed. It does not say why. A customer whose account has
+no access to the sales channel is asked to contact the store instead; an administrator signed in as the customer can
+withdraw the consent. A link stops working when:
 
 - the instance's session key (`SESSION_COOKIE_SECRET`) is changed. That voids every link already sent, as
   it signs everyone out and voids the guest links of `returns`. The account page still withdraws;
@@ -452,10 +457,12 @@ Then use `communicationConsentPort` (`CommunicationConsentPort` in `@endora-comm
 - `state(accountId, code, language)` answers the current text, its hash and whether a consent is active.
   Show that text and send the hash back with the customer's decision;
 - `grant(…)` records the consent. A hash of another text is refused with `409
-  COMMUNICATION_CONSENT_TEXT_CHANGED`, so what is stored is always what was shown. Your route decides who
-  may grant; the port checks no session. `state` and `grant` answer `422
+  COMMUNICATION_CONSENT_TEXT_CHANGED`, so what is stored is always what was shown. A session an administrator opened
+  on the customer's behalf is refused with `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; whom else your
+  route lets grant is its own decision. `state` and `grant` answer `422
   COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` for a purpose whose module is off;
-- `activeAmong(accountIds, code)` answers which accounts agreed. Ask it right before sending;
+- `activeAmong(accountIds, code)` answers which accounts agreed, without deleted ones. Ask it right before
+  sending;
 - `withdrawalToken(accountId, code)` answers the token for the e-mail's link, or `null` when no consent is
   active. The link is `/consent/withdraw/link?token=…` on the channel's storefront, with the e-mail
   language's URL prefix.

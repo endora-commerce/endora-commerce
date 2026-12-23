@@ -1,5 +1,6 @@
 'use server';
 
+import { communicationConsentPurposeCodeSchema } from '@endora-commerce/contracts';
 import { revalidatePath } from 'next/cache';
 import { withdrawOwnConsent } from '../../../../lib/api/communication-consents';
 import { CONSENTS_PATH, CONSENTS_SIGN_IN_PATH } from '../../../../lib/consent/withdraw-landing';
@@ -12,13 +13,18 @@ export async function withdrawOwnConsentAction(form: FormData): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect(CONSENTS_SIGN_IN_PATH);
   const { ctx } = await getServerContext();
+  const purpose = String(form.get('purposeCode') ?? '');
   let failed = false;
   try {
-    await withdrawOwnConsent(session, ctx, String(form.get('purposeCode') ?? ''));
+    await withdrawOwnConsent(session, ctx, purpose);
   } catch {
     failed = true;
   }
   revalidatePath('/', 'layout');
-  // Outside the `try`: `redirect` throws by design.
-  return await localeRedirect(failed ? `${CONSENTS_PATH}?status=error` : `${CONSENTS_PATH}?status=withdrawn`);
+  // Outside the `try`: `redirect` throws by design. The purpose makes a second withdrawal in a row another
+  // address, so its answer is announced again.
+  // The field came from the browser, so only a well-formed code goes into it.
+  const status = `${CONSENTS_PATH}?status=${failed ? 'error' : 'withdrawn'}`;
+  if (!communicationConsentPurposeCodeSchema.safeParse(purpose).success) return await localeRedirect(status);
+  return await localeRedirect(`${status}&purpose=${purpose}`);
 }

@@ -5,10 +5,11 @@ import {
   type CommunicationConsentPurposeRegistryPort,
   type CustomerAccountCommandPort,
 } from '@endora-commerce/contracts';
-import { createCursorSeal } from '@endora-commerce/platform/composition';
+import { createCursorSeal, resolveTenantContext } from '@endora-commerce/platform/composition';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { symbols as pinoSymbols } from 'pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { OTHER_TEST_CUSTOMER_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
@@ -135,6 +136,35 @@ describe('the communication-consent register over HTTP', () => {
     expect(await rowsOf()).toHaveLength(1);
     expect(new Set(states.map((state) => state.grantedAt?.getTime())).size).toBe(1);
     expect(await auditCount()).toBe(1);
+  });
+
+  it('is not given for a customer by an administrator signed in as them, who may still withdraw it', async () => {
+    const onBehalf = <T>(work: () => Promise<T>): Promise<T> =>
+      runWithTenantContext(
+        resolveTenantContext({
+          kind: 'customer',
+          customerAccountId: TEST_CUSTOMER_ID,
+          organizationId: TEST_ORGANIZATION_ID,
+          impersonatorAdminUserId: randomUUID(),
+        }),
+        work,
+      );
+    const input = {
+      customerAccountId: TEST_CUSTOMER_ID,
+      purposeCode: PURPOSE,
+      source: 'account' as const,
+      language: 'en-US',
+      salesChannelId: channelId,
+      textHash: TEXT_HASH,
+    };
+    await expect(onBehalf(() => port.grant(input))).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
+    });
+    expect(await rowsOf()).toEqual([]);
+    await grant();
+    await onBehalf(() => port.withdraw(TEST_CUSTOMER_ID, PURPOSE, 'account'));
+    expect((await rowsOf())[0]?.withdrawal_source).toBe('account');
   });
 
   describe('while the module that declared the purpose is off', () => {

@@ -160,9 +160,10 @@ describe('the withdraw button', () => {
     expect(h.deleted).toHaveLength(1);
   });
 
-  it('leads there when the token has expired, in the page’s language, without asking the backend', async () => {
-    h.urlState = POLISH;
-    await expect(press()).rejects.toThrow('REDIRECT /pl/consent/withdraw/invalid');
+  it('does not call a working link dead when the token has expired or the browser kept no cookie', async () => {
+    expect(await press()).toBe('expired');
+    h.jar.set('consent_withdraw_token', 'not a token');
+    expect(await press()).toBe('expired');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

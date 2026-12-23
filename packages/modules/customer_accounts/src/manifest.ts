@@ -220,6 +220,7 @@ export const manifest = defineModuleManifest({
     // The communication-consent register (`specs/215-product-reviews/contracts/communication-consents.md`
     // §3). `…_LINK_INVALID` is one answer for every link that cannot be used and says no more.
     { code: 'COMMUNICATION_CONSENT_LINK_INVALID' },
+    { code: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED' },
     { code: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE' },
     { code: 'COMMUNICATION_CONSENT_TEXT_CHANGED' },
   ],

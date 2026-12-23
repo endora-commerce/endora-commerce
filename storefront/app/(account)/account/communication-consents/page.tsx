@@ -26,11 +26,11 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export default async function CommunicationConsentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; purpose?: string }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect(CONSENTS_SIGN_IN_PATH);
-  const [{ status }, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
+  const [{ status, purpose }, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
   const t = tForLocale(locale);
   const list = await getOwnConsents(session, ctx.salesChannelCode, ctx.locale).catch(() => null);
   const withdrawn = status === 'withdrawn';
@@ -43,11 +43,12 @@ export default async function CommunicationConsentsPage({
       </h2>
       <FocusOnFragment targetId={CONSENTS_HEADING_ID} />
       <div role="status" className="text-fg-soft [&:not(:empty)]:mt-3">
-        {withdrawn ? t('communicationConsents.list.withdrawn') : ''}
+        {/* Keyed by what was withdrawn, so the next withdrawal in a row is announced and focused too. */}
+        {withdrawn ? <span key={String(purpose)}>{t('communicationConsents.list.withdrawn')}</span> : ''}
       </div>
-      {withdrawn ? <FocusOnMount targetId={CONSENTS_HEADING_ID} /> : null}
+      {withdrawn ? <FocusOnMount key={String(purpose)} targetId={CONSENTS_HEADING_ID} /> : null}
       {status === 'error' ? (
-        <p role="alert" className="mt-3 rounded-sm border border-line bg-surface-alt px-[12px] py-[8px]">
+        <p key={String(purpose)} role="alert" className="mt-3 rounded-sm border border-line bg-surface-alt px-[12px] py-[8px]">
           {t('communicationConsents.withdraw.unavailable')}
         </p>
       ) : null}
@@ -100,6 +101,7 @@ function ConsentRow({
           className="btn btn--outline btn--sm min-h-[44px]"
           describedBy={textId}
           label={t('communicationConsents.list.withdraw')}
+          {...(consent.label ? { accessibleLabel: format(t('communicationConsents.list.withdrawNamed'), { label: consent.label }) } : {})}
           pendingLabel={t('communicationConsents.withdraw.pending')}
         />
       </form>
