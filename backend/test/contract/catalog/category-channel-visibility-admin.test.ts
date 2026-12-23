@@ -23,7 +23,7 @@ const URL = '/api/v1/admin/catalog/categories';
  *   `open`    assigns nothing: the channel shows every category
  *   `only-gone` assigns `gone` alone, a deleted category: the channel shows every category
  *
- *   `partial` also assigns `gone`, which is not counted (owner ruling on PR #2921)
+ *   `partial` also assigns `gone`, which is not counted (ruling on PR #2921)
  */
 describe('catalog — a category’s channel visibility on the admin API (#2680) [contract]', () => {
   let h: BackendServerHandle;

@@ -110,7 +110,7 @@ describe('catalog — the storefront’s category reads follow the channel (#268
     expect(mine(idsIn((onOpen.json() as { data: CategoryNode[] }).data))).toEqual(['child', 'grandchild', 'lone', 'root']);
   });
 
-  // Owner ruling on PR #2921: deleting a category leaves its channel rows, and an assignment of a
+  // Ruling on PR #2921: deleting a category leaves its channel rows, and an assignment of a
   // deleted category is no assignment — so deleting a channel's last assigned category makes the
   // channel show every category again.
   it('deleting a channel’s last assigned category makes its tree show every category', async () => {

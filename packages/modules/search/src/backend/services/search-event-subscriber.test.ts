@@ -452,7 +452,7 @@ describe('SearchEventSubscriber — a category joining or leaving a channel', ()
     expect(mark.mock.calls).toEqual([[['all-1'], { channelId: 'chan-1' }]]);
   });
   /**
-   * Owner ruling on PR #2921 — deleting a category leaves its channel rows, but an assignment of a
+   * Ruling on PR #2921 — deleting a category leaves its channel rows, but an assignment of a
    * deleted category is no assignment, so deleting a channel's last assigned category flips that
    * channel to showing every category. `category.deleted.v1` therefore runs the same per-channel
    * comparison for each channel the category was assigned to.

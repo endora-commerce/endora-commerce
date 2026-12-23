@@ -174,7 +174,7 @@ describe('CatalogBulkImportService — one Command per run [real DB]', () => {
     }
   });
 
-  // Issue #2680 (owner ruling (a)) — a category the import creates under a parent takes the
+  // Issue #2680 (ruling (a)) — a category the import creates under a parent takes the
   // parent's channels, as `category.create` does; the default bind then binds only a category the
   // copy left in none. A parent created earlier in the same file is bound first.
   it('a created child copies its parent’s channels, also from a parent created in the same file', async () => {

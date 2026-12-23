@@ -367,8 +367,7 @@ index, the sitemaps and `GET /api/v1/external/catalog/categories`. A category th
 `404 CATEGORY_NOT_FOUND`; its address gets no redirect.
 
 The editor's **Sales channels** section, contributed by the Sales channels module, sits below Save with the main
-image and applies at once. It lists the category's channels, adds and removes them, and lists the channels that do
-not show the category ("Not assigned on: …"). Under a channel where the category is assigned but a parent category is not, it names those
+image and applies at once. It lists the category's channels, adds and removes them, and lists the channels with assigned categories that the category is not assigned to ("Not assigned on: …"). Under a channel where the category is assigned but a parent category is not, it names those
 parent categories, root first, at most three and then "and N more"; each name opens that category in the editor,
 asking first about unsaved changes. Two changes ask before they are made, naming the channel:
 

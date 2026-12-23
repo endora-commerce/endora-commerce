@@ -207,7 +207,7 @@ describe('category.create — the default-channel bind and the event (issues #19
     expect(calls).toEqual(['flush', 'bind']);
   });
 
-  // Issue #2680 (owner ruling (a)) — a new child category copies its parent's channel
+  // Issue #2680 (ruling (a)) — a new child category copies its parent's channel
   // assignments, so a subcategory created on a channel that lists its categories is on that
   // channel at once. The default-channel bind follows and binds only when the copy left none.
   it('a new child copies its parent’s channels, then the default bind runs; a root copies nothing', async () => {

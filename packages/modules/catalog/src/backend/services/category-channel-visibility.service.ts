@@ -17,7 +17,7 @@ const MAX_ANCESTOR_DEPTH = 64;
  * It reads the same membership the storefront rule reads (`categoriesShownInChannel`): a channel
  * with at least one live category assignment shows a category only when the category and every
  * ancestor are assigned there. An assignment of a deleted category is not counted
- * (`liveAssignedCategories`, owner ruling on PR #2921). The membership is read through the kernel's
+ * (`liveAssignedCategories`, ruling on PR #2921). The membership is read through the kernel's
  * port; the channels are read from the table, as the URL-key read does, so a channel created a
  * moment ago is listed. The per-channel counts are one statement for every channel.
  */

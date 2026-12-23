@@ -26,7 +26,7 @@ import { EntityChannelMembership } from '../components/EntityChannelMembership.j
  * again. The description adds that removing a category from a channel hides its subcategories
  * there unless it was the channel's only assigned category, and a line under it names the channels
  * the category is not assigned on among those with category assignments; a channel with none shows
- * it, so it is not named. An assignment of a deleted category is not counted (owner ruling on
+ * it, so it is not named. An assignment of a deleted category is not counted (ruling on
  * PR #2921), so `catalog` reports a channel whose only assigned categories are deleted as having none.
  *
  * The notes and the question come from `catalog`'s

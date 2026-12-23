@@ -590,7 +590,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // is in no channel (a category an earlier, post-commit bind missed);
         // `bindToDefaultIfEmpty` leaves one that has a channel as it is.
         //
-        // Issue #2680 (owner ruling (a)) — a category this run creates under a parent first takes
+        // Issue #2680 (ruling (a)) — a category this run creates under a parent first takes
         // the parent's channels, as `category.create` does. Parents go first, so a child of a
         // category created earlier in the file copies what that parent was just given.
         if (this.salesChannelMembership) {

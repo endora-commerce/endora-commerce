@@ -2989,7 +2989,7 @@ export interface CatalogCategoryReadPort {
   /**
    * Whether the sales channel has any assignment of a live category, that is whether it shows only
    * its assigned categories (`true`) or every category (`false`) under the rule of
-   * {@link servedOnChannel}. An assignment of a deleted category does not count (owner ruling on
+   * {@link servedOnChannel}. An assignment of a deleted category does not count (ruling on
    * PR #2921), so a channel whose only assigned categories are deleted answers `false`. A channel id
    * that names no channel has no assignments and answers `false`.
    */

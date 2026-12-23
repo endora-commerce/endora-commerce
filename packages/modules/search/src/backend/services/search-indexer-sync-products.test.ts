@@ -456,7 +456,7 @@ describe('SearchIndexer — a product’s categories per channel', () => {
     expect(await indexer.channelHasCategoryAssignments('ch-b')).toBe(false);
   });
 
-  // Owner ruling on PR #2921 — an assignment of a deleted category is no assignment, which only the
+  // Ruling on PR #2921 — an assignment of a deleted category is no assignment, which only the
   // catalogue can tell: the bridge rows stay. The indexer asks catalog and reads no bridge itself.
   it('asks the catalogue whether a channel restricts its categories, not the membership rows', async () => {
     const { indexer } = build(fixture);

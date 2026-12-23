@@ -379,8 +379,8 @@ wyszukiwarki, mapach witryny i w `GET /api/v1/external/catalog/categories`. Kate
 odpowiada `404 CATEGORY_NOT_FOUND`; jej adres nie dostaje przekierowania.
 
 Sekcja **Kanały sprzedaży** edytora, dostarczana przez moduł Kanały sprzedaży, jest pod przyciskiem Zapisz, razem
-z obrazem głównym, i zmienia się od razu. Wymienia kanały kategorii, dodaje je i usuwa oraz wymienia kanały, które
-kategorii nie pokazują („Nieprzypisana w kanałach: …”). Pod kanałem, do którego kategoria jest przypisana, ale jej kategoria nadrzędna nie, podaje te
+z obrazem głównym, i zmienia się od razu. Wymienia kanały kategorii, dodaje je i usuwa oraz wymienia kanały z
+przypisanymi kategoriami, do których ta kategoria nie jest przypisana („Nieprzypisana w kanałach: …”). Pod kanałem, do którego kategoria jest przypisana, ale jej kategoria nadrzędna nie, podaje te
 kategorie nadrzędne, od głównej, najwyżej trzy, a dalej „i N innych”; każda nazwa otwiera tę kategorię w edytorze,
 najpierw pytając o niezapisane zmiany. Dwie zmiany wymagają potwierdzenia, z nazwą kanału:
 

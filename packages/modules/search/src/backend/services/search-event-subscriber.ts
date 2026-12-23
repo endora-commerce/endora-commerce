@@ -330,7 +330,7 @@ export class SearchEventSubscriber {
    * projection no longer includes a soft-deleted category. Marked like
    * `category.updated.v1` (spec 202, R-22).
    *
-   * Issue #2680 (owner ruling on PR #2921) — an assignment of a deleted
+   * Issue #2680 (ruling on PR #2921) — an assignment of a deleted
    * category does not count, so deleting a channel's last assigned category
    * makes that channel show every category. The category's channel rows stay,
    * so its channels are listed and each takes the same step as a category

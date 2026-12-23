@@ -125,7 +125,7 @@ describe('catalog — the categories a sales channel shows (#2680) [integration]
     expect(await port().servedOnChannel([], restricted)).toEqual(new Set());
   });
 
-  // Owner ruling on PR #2921: deleting a category soft-deletes it and leaves its channel rows, and
+  // Ruling on PR #2921: deleting a category soft-deletes it and leaves its channel rows, and
   // such a row is no assignment — neither for "the channel has assignments" nor for the walk.
   describe('an assignment of a deleted category does not count', () => {
     let onlyGone: string;

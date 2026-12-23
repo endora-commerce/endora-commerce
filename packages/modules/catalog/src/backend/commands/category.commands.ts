@@ -273,7 +273,7 @@ export function makeCreateCategoryCommand(
       if (effects.after.urlKeys.length > 0) deps.emit?.(categoryUrlKeysUpdatedEvent(id));
       // After the row is written, on this `em`: the writer enlists in the open
       // transaction, so the bridge rows and their audit entries commit or roll back
-      // with the category. Issue #2680 (owner ruling (a)): a child first takes its
+      // with the category. Issue #2680 (ruling (a)): a child first takes its
       // parent's channels, so it is shown wherever the parent is; the default bind
       // then binds only a category the copy left in no channel, as for a root.
       const membershipOptions = { em, actorAdminUserId: actor.actorAdminUserId };

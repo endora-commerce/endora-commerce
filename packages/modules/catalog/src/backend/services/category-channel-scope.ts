@@ -4,7 +4,7 @@ import type { ListingCondition } from './product-availability.sql.js';
 /**
  * The ids of the **live** categories assigned to a sales channel, as a subquery for a caller's own
  * statement. Deleting a category soft-deletes it and leaves its rows in `sales_channel_categories`;
- * such a row is no assignment (owner ruling on PR #2921): it counts neither towards "the channel
+ * such a row is no assignment (ruling on PR #2921): it counts neither towards "the channel
  * has assignments" nor in the walk below, nor in the admin's assigned-category count. Executes
  * nothing; `?` in `sql` binds `params` in order.
  */
