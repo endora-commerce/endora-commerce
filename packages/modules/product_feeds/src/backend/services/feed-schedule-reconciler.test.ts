@@ -1,0 +1,57 @@
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_TAXONOMY_FETCH_CRON } from '../../manifest.js';
+import { FeedScheduleReconciler, type FeedScheduleReconcilerDeps } from './feed-schedule-reconciler.js';
+
+function setup(cron: string, ensure = vi.fn(async (_cron: string) => undefined)) {
+  const logWarn = vi.fn();
+  const reconciler = new FeedScheduleReconciler({
+    emFactory: () => {
+      throw new Error('not read here');
+    },
+    scheduler: {} as FeedScheduleReconcilerDeps['scheduler'],
+    taxonomyRefreshSchedule: { ensure, remove: async () => undefined },
+    taxonomyRefreshSettings: { enabled: async () => true, cron: async () => cron },
+    logWarn,
+  });
+  return { reconciler, ensure, logWarn };
+}
+
+describe('the stored taxonomy check schedule', () => {
+  it('is used as it is when it is valid', async () => {
+    const { reconciler, ensure, logWarn } = setup('0 3 * * *');
+    expect(await reconciler.reconcileTaxonomyRefreshSchedule()).toBe('installed');
+    expect(ensure).toHaveBeenCalledWith('0 3 * * *');
+    expect(logWarn).not.toHaveBeenCalled();
+  });
+
+  it.each(['every monday', '* * * * * *', '0 0 30 2 *'])(
+    'gives way to the default with one warning when it is %s',
+    async (stored) => {
+      const { reconciler, ensure, logWarn } = setup(stored);
+      expect(await reconciler.reconcileTaxonomyRefreshSchedule()).toBe('installed');
+      expect(ensure).toHaveBeenCalledWith(DEFAULT_TAXONOMY_FETCH_CRON);
+      expect(logWarn).toHaveBeenCalledTimes(1);
+      expect(logWarn.mock.calls[0]![1]).toMatchObject({ value: stored });
+    },
+  );
+
+  it('quotes only the start of a long value', async () => {
+    const { reconciler, logWarn } = setup('1,'.repeat(5000));
+    await reconciler.reconcileTaxonomyRefreshSchedule();
+    const detail = logWarn.mock.calls[0]![1] as { value: string; length: number };
+    expect(detail.value).toHaveLength(65);
+    expect(detail.length).toBe(10_000);
+  });
+
+  it('logs a schedule the scheduler refuses, and does not throw', async () => {
+    const { reconciler, logWarn } = setup(
+      '0 3 * * *',
+      vi.fn(async () => {
+        throw new Error('refused');
+      }),
+    );
+    expect(await reconciler.reconcileTaxonomyRefreshSchedule()).toBe('skipped');
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(logWarn.mock.calls[0]![1]).toMatchObject({ error: 'Error: refused' });
+  });
+});
