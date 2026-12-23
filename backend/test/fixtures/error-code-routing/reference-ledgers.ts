@@ -3465,6 +3465,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
       '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
   },
+  PRODUCT_REVIEW_OWN_REVIEW: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§2, PR C), which did not exist when the prefix chain was deleted: the author of a review reporting it as abusive (User Story 5).',
+  },
   PRODUCT_REVIEW_INVALID_TRANSITION: {
     to: 'product_reviews',
     reason:

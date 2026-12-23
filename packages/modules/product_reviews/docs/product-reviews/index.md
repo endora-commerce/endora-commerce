@@ -12,7 +12,7 @@ channel and the language it was written in.
 :::note
 
 This version of the module has the storefront API, the admin API and the admin screens: signed-in
-customers can write, edit and delete reviews through the API, anyone can read the published ones, and
+customers can write, edit, delete and report reviews through the API, anyone can read the published ones, and
 administrators approve, reject, answer and redact reviews in the admin panel
 ([Moderating in the admin panel](#moderating-in-the-admin)) or through the [admin API](#admin-api).
 It has no storefront page yet.
@@ -53,7 +53,8 @@ from what the customer sends.
 The customer can edit or delete a review even on a channel that no longer collects reviews.
 
 Only the customer can do this. An administrator who is signed in on a customer's behalf can read the
-customer's reviews, but cannot write, edit or delete one: a review is the customer's own opinion.
+customer's reviews, but cannot write, edit, delete or [report](#abuse-reports) one: a review, and a
+report, is the customer's own word.
 
 ## Verified purchase {#verified-purchase}
 
@@ -234,6 +235,26 @@ The replaced text is **not kept anywhere**: not on the review, not in a history 
 log, which records who redacted, when, the reason and which fields changed. A redacted review is marked
 as *edited by the shop*. When its author edits the review afterwards, the marker goes.
 
+## Abuse reports {#abuse-reports}
+
+A signed-in customer can report a published review as *Spam*, *Offensive*, *Off topic*, *Personal
+data* or *Other*. A report:
+
+- is accepted only for a review the customer can see on the sales channel of the request: approved,
+  and of a product available to them. Any other review is answered as one that does not exist;
+- is stored once per customer and review. Reporting the same review again is answered the same way and
+  changes nothing, also after the shop dismissed the first report, for as long as that report is
+  [kept](#retention);
+- is refused to the author of the review;
+- **does not hide the review**. It stays published until an administrator rejects it. Rejecting closes
+  its open reports; dismissing them leaves the review as it is ([Moderation](#moderation)).
+
+An account can send at most **60 reports an hour**, refused ones included. Past that the request is
+answered `429 RATE_LIMITED`. Each API process counts for itself.
+
+The review screens show how many open reports a review has and their reasons, never who reported it.
+The audit log records the customer who acted, as it does for everything customers write.
+
 ## Notification about reviews to moderate {#pending-notification}
 
 When a review starts waiting for moderation, every administrator gets a notification in the bell of
@@ -266,6 +287,35 @@ listed. A product a shopper may not see has no reviews for them either.
 No answer contains an account, an organization or anything else that identifies the author beyond
 the public name.
 
+Each review carries exactly one verification marker, for a storefront to show beside it:
+
+| Marker | When |
+| --- | --- |
+| Verified purchase | The customer's order verified the purchase ([Verified purchase](#verified-purchase)) |
+| Verified purchase (previous shop) | An imported review the previous shop marked as verified |
+| Imported, not verified | Any other imported review |
+| Not verified | A review written in this shop without a qualifying order |
+
+A review an administrator redacted is also marked *edited by the shop*.
+
+### Verification statement {#verification-statement}
+
+EU consumer law, as implemented in Polish law, requires a shop that shows reviews to say whether and
+how it checks that they come from customers who bought or used the product. The answer for a
+product's reviews carries that statement for the page's language:
+
+- the text an administrator set in **Review verification statement** for that language, when there is
+  one. The setting is a JSON object of language code → text of up to 1,000 characters, per sales
+  channel, for example `{"pl-PL": "…", "en-US": "…"}`. A language is matched exactly first, then by its
+  main language (`pl` matches `pl-PL`);
+- otherwise nothing, and the storefront shows its built-in statement. Which one is decided by the
+  answer as well: the statement for *verified buyers only* when every sales channel whose reviews the
+  product shows accepts verified buyers only **and** none of the shown reviews written in this shop is
+  unverified, else the statement for *any signed-in customer*. A channel switched to verified buyers
+  therefore keeps the *any signed-in customer* statement while its older unverified reviews are shown.
+
+The shop is responsible for what its own statement says. Write only what the shop really does.
+
 ## Settings {#settings}
 
 All of these are set per sales channel on the **Settings** screen, in the **Product reviews** group,
@@ -280,6 +330,7 @@ except the words that hold a review and the notification, which apply everywhere
 | Review languages shown | every language, page language first | *Page language only* shows and counts only reviews in the page's language. |
 | Reviews per page | 10 | From 1 to 50. |
 | Average on product lists | on | Off: product lists show no average. |
+| Review verification statement | none | The shop's own [verification statement](#verification-statement) per language. A language without one shows the built-in statement. |
 | Words that hold a review | none | See [Publishing](#publishing). |
 | Notify about reviews to moderate | on | Applies to the whole platform. Off: no notification about reviews to moderate. |
 
@@ -294,6 +345,7 @@ except the words that hold a review and the notification, which apply everywhere
 | `GET /api/v1/me/product-reviews?page=` | signed-in customer | The customer's own reviews on every channel, with their status |
 | `PATCH /api/v1/me/product-reviews/:id` | signed-in customer | Edits the customer's review; needs the version read |
 | `DELETE /api/v1/me/product-reviews/:id` | signed-in customer | Deletes the customer's review |
+| `POST /api/v1/product-reviews/:id/reports` | signed-in customer | Reports a review with a reason ([Abuse reports](#abuse-reports)) |
 
 Every answer is for the sales channel of the request. While the module is off every one of them
 answers `503 MODULE_DISABLED`.

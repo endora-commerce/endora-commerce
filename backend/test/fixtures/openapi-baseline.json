@@ -11543,6 +11543,15 @@
         }
       }
     },
+    "/api/v1/product-reviews/{id}/reports": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/public/product-feeds/{token}": {
       "get": {
         "responses": {
