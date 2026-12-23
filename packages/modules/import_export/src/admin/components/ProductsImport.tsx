@@ -68,6 +68,15 @@ const LABELLED_FIELD_ERRORS = new Set([
   'URL_KEY_TAKEN',
   // Feature 172 (FR-041) — a cell under a Page Builder content attribute's column.
   'content_attribute',
+  // Feature 220 (`contracts/import-export-columns.md`) — the robots and canonical cells.
+  'invalid_robots',
+  'canonical_malformed',
+  'canonical_unsafe_path',
+  'canonical_has_query',
+  'canonical_protected_path',
+  'canonical_too_long',
+  'canonical_target_self',
+  'canonical_target_missing',
 ]);
 
 /**
