@@ -301,6 +301,48 @@ describe('placement reads its stock rows once (issue #2898) [integration]', () =
   );
 
   /**
+   * PostgreSQL reads a `uuid` in either letter case and always answers it in
+   * lower case, so a caller's upper-case id must still find the row it locked:
+   * not read as zero stock, and not reserved on a second row.
+   */
+  it.each(['lockAvailabilityForPlacement', 'lockStockForPlacement'] as const)(
+    'matches the locked rows whatever the letter case of the ids (%s)',
+    async (method) => {
+      const [warehouse] = (await createWarehouses(1)) as [string];
+      const [product] = (await createProducts(1)) as [MinimumProductFixture];
+      await setLevel(product.id, warehouse, 10);
+      const inventory = orderServiceNeighbours(h.em).inventory();
+      if (inventory === null) throw new Error('the rig must hand back a live `inventory` here');
+      const port = inventory.reservationApply;
+      const upper = { productId: product.id.toUpperCase(), variantId: null };
+      const upperWarehouse = warehouse.toUpperCase();
+      expect(upper.productId).not.toBe(product.id);
+
+      await h.em().transactional(async (tx) => {
+        const em = tx as EntityManager;
+        // Both spellings name one row.
+        const warehouseIds = [upperWarehouse, warehouse];
+        const rows =
+          method === 'lockStockForPlacement'
+            ? await port.lockStockForPlacement(em, { lines: [upper, { productId: product.id, variantId: null }], warehouseIds })
+            : await port.lockAvailabilityForPlacement(em, { ...upper, warehouseIds });
+        // The basket-wide read answers a row once; the per-line one answers
+        // every warehouse it was asked for.
+        expect(rows.map((row) => row.available)).toEqual(method === 'lockStockForPlacement' ? [10] : [10, 10]);
+        await port.reserveForPlacement(em, { ...upper, allocations: [{ warehouseId: upperWarehouse, quantity: 4 }] });
+        await port.reserveForPlacement(em, {
+          productId: product.id,
+          variantId: null,
+          allocations: [{ warehouseId: warehouse, quantity: 3 }],
+        });
+      });
+
+      const stored = await sql(`select "on_hand", "reserved" from "stock_levels" where "product_id" = ?`, [product.id]);
+      expect(stored).toEqual([{ on_hand: 10, reserved: 7 }]);
+    },
+  );
+
+  /**
    * Must-stay-true 1, held deterministically: a placement whose basket lists
    * its lines against the lock order, running into a stock synchronisation's
    * completion of the same warehouse. Before `specs/219-erp-stock-sync/` the

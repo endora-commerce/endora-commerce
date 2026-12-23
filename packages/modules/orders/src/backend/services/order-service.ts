@@ -452,11 +452,15 @@ interface QuoteRequestSourceAssessment {
   quoteRequestLines: readonly QuoteRequestLineRecord[];
 }
 
-/** A basket line's stock identity: product and variant (issue #2898). */
-const stockLineKey = (productId: string, variantId: string | null): string => `${productId}|${variantId ?? ''}`;
+/**
+ * A basket line's stock identity: product and variant (issue #2898). Lower
+ * case, the spelling PostgreSQL answers a `uuid` in and `inventory` matches by.
+ */
+const stockLineKey = (productId: string, variantId: string | null): string =>
+  `${productId}|${variantId ?? ''}`.toLowerCase();
 /** A line's stock row in one warehouse, as `lockStockForPlacement` answers it. */
 const stockLevelKey = (productId: string, variantId: string | null, warehouseId: string): string =>
-  `${stockLineKey(productId, variantId)}|${warehouseId}`;
+  `${stockLineKey(productId, variantId)}|${warehouseId.toLowerCase()}`;
 
 /**
  * Issue #167 — the refusal of a basket priced at a quote that no longer binds:
@@ -1833,7 +1837,7 @@ export class OrderService {
    * exemption is granted under the same lock that makes "no Order names it yet"
    * true, and the lock is held to commit. A placement therefore takes, in this
    * order: the request's advisory lock (only for a basket that carries a mark),
-   * then the `stock_levels` row locks (`lockAvailabilityForPlacement`), then the
+   * then the `stock_levels` row locks (`lockStockForPlacement`), then the
    * business-id sequence and its own rows. An ordinary basket never takes the
    * advisory lock, and no placement takes it after a row lock, so no
    * transaction waits for the advisory lock while holding a row another one

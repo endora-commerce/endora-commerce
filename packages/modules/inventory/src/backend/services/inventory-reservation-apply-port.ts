@@ -11,9 +11,15 @@ import type {
 /** The most basket lines one locking read names; see `lockStockForPlacement`. */
 const LINES_PER_LOCK_READ = 1000;
 
-const lineKey = (productId: string, variantId: string | null | undefined): string => `${productId}|${variantId ?? ''}`;
+/**
+ * The keys a line and its stock row are matched by. Lower case, as PostgreSQL
+ * answers a `uuid`: a caller may spell an id in upper case, and it still names
+ * the row the read locked.
+ */
+const lineKey = (productId: string, variantId: string | null | undefined): string =>
+  `${productId}|${variantId ?? ''}`.toLowerCase();
 const levelKey = (productId: string, variantId: string | null | undefined, warehouseId: string): string =>
-  `${lineKey(productId, variantId)}|${warehouseId}`;
+  `${lineKey(productId, variantId)}|${warehouseId.toLowerCase()}`;
 
 /**
  * PostgreSQL's order of two `uuid`s: byte by byte, which for the canonical
@@ -75,7 +81,7 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       warehouseIds: readonly string[];
     },
   ): Promise<PlacementLineStockSnapshot[]> {
-    const warehouseIds = [...new Set(input.warehouseIds)].sort(compareIds);
+    const warehouseIds = [...new Map(input.warehouseIds.map((id) => [id.toLowerCase(), id])).values()].sort(compareIds);
     const lines = [
       ...new Map(
         input.lines.map((line) => [lineKey(line.productId, line.variantId), { productId: line.productId, variantId: line.variantId }]),
@@ -165,8 +171,8 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       lines: [{ productId: input.productId, variantId: input.variantId }],
       warehouseIds: input.warehouseIds,
     });
-    const availableByWarehouseId = new Map(snapshot.map((row) => [row.warehouseId, row.available]));
-    return input.warehouseIds.map((warehouseId) => ({ warehouseId, available: availableByWarehouseId.get(warehouseId) ?? 0 }));
+    const availableByWarehouseId = new Map(snapshot.map((row) => [row.warehouseId.toLowerCase(), row.available]));
+    return input.warehouseIds.map((warehouseId) => ({ warehouseId, available: availableByWarehouseId.get(warehouseId.toLowerCase()) ?? 0 }));
   }
 
   async reserveForPlacement(
