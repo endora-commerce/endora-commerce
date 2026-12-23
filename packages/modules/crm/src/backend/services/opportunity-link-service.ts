@@ -15,6 +15,7 @@ import {
 import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { CrmOpportunityLink } from '../entities/crm-opportunity-link.entity.js';
@@ -27,6 +28,8 @@ import { carryIntoOpportunityBestEffort, type OpportunityCarrySource } from './o
 import { assertMayReadQuoteRequests, type OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityLinkServiceDeps {
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/222-quote-request-visibility/` FR-014). */
+  quotesNarrowed: () => Promise<boolean>;
   /** `specs/209-quote-led-crm/` research R-10 — an operator's link acts are refused in the mode. */
   quoteLed?: Pick<QuoteLedGuard, 'refuseInMode'>;
   emFactory: () => EntityManager;
@@ -370,6 +373,7 @@ export class OpportunityLinkService {
   }
 
   async setSyncStatus(opportunityId: string, linkId: string, syncStatus: boolean): Promise<OpportunityLink> {
+    await this.#refuseHiddenQuote(opportunityId, linkId);
     const link = await this.deps.commandBus.run({
       action: 'crm.opportunity.link_sync_set',
       objectType: 'crm_opportunity',
@@ -389,6 +393,7 @@ export class OpportunityLinkService {
 
   /** `crm.opportunity.link_remove` — the route's `DELETE …/links/:linkId` and `opportunityCommandPort.unlink`. */
   async remove(opportunityId: string, linkId: string, caller: CallerOptions = {}): Promise<void> {
+    await this.#refuseHiddenQuote(opportunityId, linkId);
     await this.deps.commandBus.run(withCallerOptions({
       action: 'crm.opportunity.link_remove',
       objectType: 'crm_opportunity',
@@ -428,6 +433,24 @@ export class OpportunityLinkService {
     const link = await em.findOne(CrmOpportunityLink, { id: linkId, opportunityId: opportunity.id });
     if (!link) throw linkNotFound();
     return link;
+  }
+
+  /**
+   * A link to a quote that exists but is hidden from the caller is not theirs to change
+   * (`specs/222-quote-request-visibility/` FR-011): 404, as for a link that is not there. A link
+   * whose quote is gone stays removable, which is why the system is asked second. Before the
+   * Command, since a Command here reads no other module's port.
+   */
+  async #refuseHiddenQuote(opportunityId: string, linkId: string): Promise<void> {
+    // The setting first: off, the Command alone answers, in its own order of refusals.
+    if (!this.deps.quoteRequests.isPresent() || !(await this.deps.quotesNarrowed())) return;
+    const link = await this.#load(this.deps.emFactory(), opportunityId, linkId);
+    if (link.documentKind !== 'quote_request') return;
+    if (await this.deps.quoteRequests.findRecord(link.documentId)) return;
+    const exists = await withSystemScope('crm: whether a linked quote is hidden or gone', () =>
+      this.deps.quoteRequests.findRecord(link.documentId),
+    );
+    if (exists) throw linkNotFound();
   }
 
   /**

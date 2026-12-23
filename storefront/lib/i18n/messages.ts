@@ -5,6 +5,7 @@ import { commerce } from './messages/commerce';
 import { content } from './messages/content';
 import { core } from './messages/core';
 import { forms } from './messages/forms';
+import { reviews } from './messages/reviews';
 import type { NamespaceKey } from './messages/define';
 import type { ReactNode } from 'react';
 import {
@@ -54,6 +55,7 @@ export const MESSAGE_NAMESPACES = {
   chrome,
   content,
   forms,
+  reviews,
 } as const;
 
 type Namespaces = typeof MESSAGE_NAMESPACES;

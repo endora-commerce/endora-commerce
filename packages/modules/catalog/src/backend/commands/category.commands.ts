@@ -613,7 +613,11 @@ export function makeUndoDisableFormerSpellingCommand(input: { categoryId: string
     objectType: 'category',
     objectId: categoryId,
     run: async ({ em }) => {
-      const kept = isUuidShape(renameId) ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId }) : null;
+      // Both ids are checked before the read, so a malformed one answers the same 404 as an unknown one.
+      const kept =
+        isUuidShape(renameId) && isUuidShape(categoryId)
+          ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId })
+          : null;
       const revert = kept?.legacyRedirectRevert ?? null;
       if (!kept || !revert) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This former spelling of the category has no disable to undo.');

@@ -217,9 +217,13 @@ describe('customer inputs (storefront-api.md §2, data-model §7)', () => {
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, body: 'x'.repeat(5001) }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, body: 'x'.repeat(5000) }).success).toBe(true);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, displayName: 'x'.repeat(61) }).success).toBe(false);
-    expect(productReviewCreateInputSchema.safeParse({ ...CREATE, displayName: '   ' }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, productId: 'p-1' }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, rating: undefined }).success).toBe(false);
+  });
+
+  it('an emptied display name is accepted as such: the review is shown without one (FR-011)', () => {
+    expect(productReviewCreateInputSchema.parse({ ...CREATE, displayName: '   ' }).displayName).toBe('');
+    expect(productReviewUpdateInputSchema.parse({ displayName: '', expectedVersion: 1 })).toEqual({ displayName: '', expectedVersion: 1 });
   });
 
   it('a display name holding an e-mail sign is refused', () => {

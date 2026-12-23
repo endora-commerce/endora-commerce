@@ -44,6 +44,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `taxes` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `carts` | tylko bramkowanie | rozwiązuje `cartWritePort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
+| `orders` | tylko bramkowanie | rozwiązuje `orderQuoteSourcePort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `orders` | tylko bramkowanie | rozwiązuje `orderReadPort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — operatorzy nie dostają wpisów w dzwonku o zapytaniach ofertowych; każdy rekord dostarczenia zamyka się jako pominięty (moduł wyłączony). |
 | `admin_search` | nie | contributes-to `adminSearchProviderRegistry` |
@@ -60,6 +61,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `rfqs:handle` | Handle quote requests | `price_lists:read`, `customers:read`, `catalog:read` |
+| `rfqs:see_all` | See every quote request regardless of the visibility setting | `rfqs:handle` |
 
 ## Paleta poleceń
 
@@ -81,6 +83,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `quote_requests.line_attribute_columns` | Attribute columns on quote lines | `string_list` |
 | `quote_requests.show_add_to_quote_on_card` | Show "Add to quote" on product card | `boolean` |
 | `quote_requests.show_add_to_quote_on_pdp` | Show "Add to quote" on product detail | `boolean` |
+| `quote_requests.visibility` | Who sees a quote request | `string` |
 
 ## Tłumaczenia
 
