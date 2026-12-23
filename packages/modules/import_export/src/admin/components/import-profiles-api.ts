@@ -65,14 +65,38 @@ const TRANSLATED_ERROR_CODES = new Set([
   'IMPORT_PROFILE_REQUIRED',
 ]);
 
+/**
+ * Spec 216 (coordinator ruling on T032) — header issues of a `400 VALIDATION_FAILED` this module words
+ * itself, by the issue's `code`: the server's message and `issue` stay English, as every header issue
+ * does, so the operator's sentence comes from the bundle, naming the issues' columns.
+ */
+const TRANSLATED_ISSUE_CODES: Readonly<Record<string, string>> = {
+  seo_switched_off: 'error.seoSwitchedOff',
+};
+
+/** The columns of the `details` entries carrying `code`, in order; empty when none does. */
+function issueColumns(details: unknown, code: string): string[] {
+  if (!Array.isArray(details)) return [];
+  return details.flatMap((entry) => {
+    const { code: entryCode, column } = (entry ?? {}) as { code?: unknown; column?: unknown };
+    return entryCode === code && typeof column === 'string' ? [column] : [];
+  });
+}
+
 /** The message to show for a failed request: the module's translation of its own codes, else the server's. */
 export function errorMessage(
   err: unknown,
-  t: (key: string) => string,
+  t: (key: string, params?: Record<string, string | number>) => string,
   fallbackKey: string,
 ): string {
   if (err instanceof ApiError) {
     const code = err.envelope.error.code;
+    if (code === 'VALIDATION_FAILED') {
+      for (const [issueCode, key] of Object.entries(TRANSLATED_ISSUE_CODES)) {
+        const columns = issueColumns(err.envelope.error.details, issueCode);
+        if (columns.length > 0) return t(key, { columns: columns.join(', ') });
+      }
+    }
     // An untranslated code: the translated lead, with the server's sentence as detail.
     return TRANSLATED_ERROR_CODES.has(code) ? t(`errors.${code}`) : `${t(fallbackKey)} ${err.envelope.error.message}`;
   }

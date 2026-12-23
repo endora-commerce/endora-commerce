@@ -651,6 +651,38 @@ export type SeoCellCheckAnswer =
 export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inherited: true };
 
 /**
+ * Spec 216 (`contracts/ports.md` §1) — one stored product override row: its address and every value it
+ * holds, keyed by the projection key of `seo`'s audit state of an override (`title`, …, and a later
+ * column's key), as stored; an inherited key is absent. A row holding nothing is still listed, with
+ * `values: {}`. A key the caller has no column for is the caller's to skip.
+ */
+export interface SeoProductOverrideRow {
+  productId: string;
+  channelId: string | null;
+  languageCode: string | null;
+  values: Readonly<Record<string, SeoProductMetaOwnValue>>;
+}
+
+/**
+ * Container name: `seoMetaOverrideReadPort`. Owner: `seo` (spec 216, research R-5).
+ *
+ * The read port of the SEO metadata override aggregate. Reads only; no permission checked — the
+ * caller is the gate.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError` (503).
+ */
+export interface SeoMetaOverrideReadPort {
+  /**
+   * Every product override row, own values only, ordered by (productId, channelId, languageCode) —
+   * a missing channel or language first — and paged by an opaque cursor (`null` for the first page;
+   * `next: null` after the last). At most `limit` rows a page (1 – 1 000). For `catalog`'s products
+   * export: orphan filtering (a channel the product left, a language the channel dropped) is the
+   * caller's, which owns the membership rule.
+   */
+  listProductOverrides(cursor: string | null, limit: number): Promise<{ rows: SeoProductOverrideRow[]; next: string | null }>;
+}
+
+/**
  * Container name: `seoProductMetaWritePort`. Owner: `seo` (feature 174, FR-091), registered by T121.
  *
  * Writes product metadata **on the caller's EntityManager**: no fork, no flush, no audit entry,

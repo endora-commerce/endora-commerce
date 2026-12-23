@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   CATEGORY_URL_KEYS_PER_RUN_MAX,
   ERROR_CODES,
+  SEO_PRODUCT_FILE_COLUMNS,
   categoryUrlKeySchema,
   isSystemAttributeKey,
   isUuidShape,
@@ -28,6 +29,9 @@ import {
   type ScopedValuesExport,
   type ScopedWriteOp,
   type SeoCellCheckAnswer,
+  type SeoColumnFamily,
+  type SeoFileColumn,
+  type SeoMetaOverrideReadPort,
   type SeoProductCellCheck,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -262,6 +266,17 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
        * collects them and posts the tag once (`withDeferredCategoryRevalidation`).
        */
       categoryRevalidator?: CategoryRevalidator;
+      /**
+       * Spec 216 (`contracts/ports.md` §4; research R-5) — `seo`'s stored product overrides for the
+       * products export's SEO columns, behind the presence probe that decides whether the port is
+       * resolved at all (`degrades-without`: absent, the export carries no SEO column). `columns` is
+       * the column table, `SEO_PRODUCT_FILE_COLUMNS` unless a test injects one. Absent = no SEO column.
+       */
+      seoRead?: {
+        isPresent(): boolean;
+        port(): Pick<SeoMetaOverrideReadPort, 'listProductOverrides'>;
+        columns?: readonly SeoFileColumn[];
+      };
     },
     /**
      * Feature 172 (FR-041) — the attribute read that says which keys are Page
@@ -752,18 +767,28 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
    * reads every product (`catalogProducts.listAll()`) and needs the whole column set for the
    * header before it writes the first row, so paging this read alone would bound nothing. The
    * export's memory is bounded when the file itself streams, which is a follow-up of its own.
+   *
+   * Spec 216 (`contracts/ports.md` §4; FR-015 – FR-017, FR-060, FR-064) — and, while `seo` is present,
+   * each product's own SEO values from `seoMetaOverrideReadPort` (read in pages of 1 000): Global ones
+   * under `globalColumns`, scoped ones under `seoScopedColumns`, both ordered by the column table's
+   * position and never in `columns`. Only a value whose key has a table row is exported; orphans are
+   * left out by the same membership rule as the catalog values. `columns: 'catalog'` reads no SEO,
+   * `columns: 'seo'` answers SEO only.
    */
-  async exportScopedValues(): Promise<ScopedValuesExport> {
+  async exportScopedValues(options: { columns?: 'all' | 'catalog' | 'seo' } = {}): Promise<ScopedValuesExport> {
     const scoped = this.#requireScoped();
     if (!this.salesChannelMembership) throw new Error('CatalogBulkImportService: the export needs the channel-membership accessor.');
+    const want = options.columns ?? 'all';
+    const withCatalog = want !== 'seo';
+    const seoRead = want !== 'catalog' && this.scoped?.seoRead?.isPresent() ? this.scoped.seoRead : undefined;
     const em = scoped.emFactory();
     const [channels, overrides, channelRows, languageRows, keys, attributes] = await Promise.all([
       em.find(SalesChannel, {}, { orderBy: { code: 'asc' } }),
-      em.find(ProductValueOverride, {}),
-      em.find(ProductChannelScope, {}),
-      em.find(ProductChannelLanguageScope, {}),
-      em.find(ProductUrlKey, {}),
-      scoped.importDeps.listAttributes(),
+      withCatalog ? em.find(ProductValueOverride, {}) : [],
+      withCatalog ? em.find(ProductChannelScope, {}) : [],
+      withCatalog ? em.find(ProductChannelLanguageScope, {}) : [],
+      withCatalog ? em.find(ProductUrlKey, {}) : [],
+      withCatalog ? scoped.importDeps.listAttributes() : [],
     ]);
     const levelsOf = new Map<string, readonly string[]>([
       ['name', ['G', 'C', 'CL']],
@@ -795,37 +820,95 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
     for (const row of languageRows) at(row, 'status', { kind: 'text', text: row.status }, row.languageCode);
     for (const row of keys) at(row, 'urlKey', { kind: 'text', text: row.key }, row.languageCode);
 
-    const productIds = [...new Set(cells.map((cell) => cell.productId))];
+    // Spec 216 — the SEO values, by table row: a key the table has no row for is not the file's.
+    const seoTable = seoRead ? (seoRead.columns ?? SEO_PRODUCT_FILE_COLUMNS) : [];
+    const seoColumnOf = new Map(seoTable.map((column) => [column.field, column]));
+    const seoCells: Array<{ productId: string; column: SeoFileColumn; channelId: string | null; languageCode: string | null; value: ScopedExportValue }> = [];
+    if (seoRead) {
+      const port = seoRead.port();
+      let cursor: string | null = null;
+      do {
+        const page: Awaited<ReturnType<SeoMetaOverrideReadPort['listProductOverrides']>> = await port.listProductOverrides(cursor, 1_000);
+        for (const row of page.rows) {
+          for (const [key, stored] of Object.entries(row.values)) {
+            const column = seoColumnOf.get(key);
+            if (!column || !('own' in stored)) continue;
+            const value: ScopedExportValue = typeof stored.own === 'string' ? { kind: 'text', text: stored.own } : { kind: 'empty' };
+            seoCells.push({ productId: row.productId, column, channelId: row.channelId, languageCode: row.languageCode, value });
+          }
+        }
+        cursor = page.next;
+      } while (cursor !== null);
+    }
+
+    const productIds = [...new Set([...cells, ...seoCells.filter((cell) => cell.channelId !== null)].map((cell) => cell.productId))];
     const members = new Map<string, Set<string>>();
     for (const channel of channels) {
       members.set(channel.id, new Set(productIds.length === 0 ? [] : await this.salesChannelMembership.filterEntityIdsInChannel(channel.id, 'product', productIds)));
     }
     const channelById = new Map(channels.map((channel) => [channel.id, { code: channel.code, languages: toScopeChannel(channel).languages }]));
+    /** The channel's own spelling of a scope's language; `undefined` for an orphan (left, dropped, unknown). */
+    const scopeOf = (productId: string, channelId: string, languageCode: string | null) => {
+      const channel = channelById.get(channelId);
+      if (!channel || !members.get(channelId)?.has(productId)) return undefined;
+      const language = languageCode === null ? null : channel.languages.find((code) => sameLanguage(code, languageCode));
+      return language === undefined ? undefined : { channel, languageCode: language };
+    };
     const values: ScopedValuesExport['values'] = {};
     const used = new Map<string, ScopedValuesExport['columns'][number]>();
     for (const cell of cells) {
-      const channel = channelById.get(cell.channelId);
-      if (!channel || !members.get(cell.channelId)?.has(cell.productId)) continue;
+      const scope = scopeOf(cell.productId, cell.channelId, cell.languageCode);
+      if (!scope) continue;
       const levels = levelsOf.get(cell.field);
       if (!levels || !levels.includes(cell.languageCode === null ? 'C' : 'CL')) continue;
-      const languageCode = cell.languageCode === null ? null : channel.languages.find((code) => sameLanguage(code, cell.languageCode));
-      if (languageCode === undefined) continue;
-      const column = scopedColumn(cell.field, channel.code, languageCode);
-      used.set(column, { field: cell.field as FieldPath, channelId: cell.channelId, channelCode: channel.code, languageCode });
+      const column = scopedColumn(cell.field, scope.channel.code, scope.languageCode);
+      used.set(column, { field: cell.field as FieldPath, channelId: cell.channelId, channelCode: scope.channel.code, languageCode: scope.languageCode });
       (values[cell.productId] ??= {})[column] = cell.value;
     }
+    const languageRank = (channelId: string, languageCode: string | null) =>
+      languageCode === null ? -1 : (channelById.get(channelId)?.languages ?? []).indexOf(languageCode);
     const RANK = ['name', 'description', 'status', 'urlKey', 'minOrderQuantity', 'returnable'];
     const fieldRank = (field: string) => (RANK.includes(field) ? RANK.indexOf(field) : RANK.length);
-    const columns = [...used.values()].sort((a, b) => {
-      const languages = channelById.get(a.channelId)?.languages ?? [];
-      return (
+    const columns = [...used.values()].sort(
+      (a, b) =>
         fieldRank(a.field) - fieldRank(b.field) ||
         a.field.localeCompare(b.field) ||
         a.channelCode.localeCompare(b.channelCode) ||
-        (a.languageCode === null ? -1 : b.languageCode === null ? 1 : languages.indexOf(a.languageCode) - languages.indexOf(b.languageCode))
-      );
-    });
-    return { columns, values };
+        languageRank(a.channelId, a.languageCode) - languageRank(b.channelId, b.languageCode),
+    );
+    if (!seoRead) return { columns, values };
+
+    const globalUsed = new Map<string, SeoFileColumn>();
+    const scopedUsed = new Map<string, { column: SeoFileColumn; entry: NonNullable<ScopedValuesExport['seoScopedColumns']>[number] }>();
+    for (const cell of seoCells) {
+      if (cell.channelId === null) {
+        // Global holds no language: a row with a language and no channel is not a scope of the file.
+        if (cell.languageCode !== null) continue;
+        globalUsed.set(cell.column.column, cell.column);
+        (values[cell.productId] ??= {})[cell.column.column] = cell.value;
+        continue;
+      }
+      const scope = scopeOf(cell.productId, cell.channelId, cell.languageCode);
+      if (!scope) continue;
+      const key = scopedColumn(cell.column.column, scope.channel.code, scope.languageCode);
+      scopedUsed.set(key, {
+        column: cell.column,
+        entry: { field: cell.column.column as SeoColumnFamily, channelId: cell.channelId, channelCode: scope.channel.code, languageCode: scope.languageCode },
+      });
+      (values[cell.productId] ??= {})[key] = cell.value;
+    }
+    const globalColumns = [...globalUsed.values()]
+      .sort((a, b) => a.position - b.position)
+      .map((column) => ({ field: column.column as SeoColumnFamily }));
+    const seoScopedColumns = [...scopedUsed.values()]
+      .sort(
+        (a, b) =>
+          a.column.position - b.column.position ||
+          a.entry.channelCode.localeCompare(b.entry.channelCode) ||
+          languageRank(a.entry.channelId, a.entry.languageCode) - languageRank(b.entry.channelId, b.entry.languageCode),
+      )
+      .map(({ entry }) => entry);
+    return { columns, values, globalColumns, seoScopedColumns };
   }
 
   /**

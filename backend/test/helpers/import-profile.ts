@@ -10,7 +10,13 @@ import type { BackendServerHandle } from './test-server.js';
  */
 export async function createImportProfile(
   h: BackendServerHandle,
-  input: { sourceLanguageForGlobal?: string | null; localeMapping?: PimLocaleMappingEntry[]; name?: string } = {},
+  input: {
+    sourceLanguageForGlobal?: string | null;
+    localeMapping?: PimLocaleMappingEntry[];
+    name?: string;
+    /** Spec 216 — Allow SEO metadata columns; the route's default (`false`) when absent. */
+    allowSeoColumns?: boolean;
+  } = {},
   cookies: Record<string, string> = { b2b_session: 'stub-admin-session' },
 ): Promise<string> {
   const res = await h.app.inject({
@@ -22,6 +28,7 @@ export async function createImportProfile(
       entity: 'products',
       sourceLanguageForGlobal: input.sourceLanguageForGlobal ?? null,
       localeMapping: input.localeMapping ?? [],
+      ...(input.allowSeoColumns !== undefined ? { allowSeoColumns: input.allowSeoColumns } : {}),
     },
   });
   if (res.statusCode !== 201) throw new Error(`createImportProfile: ${res.statusCode} ${res.body}`);

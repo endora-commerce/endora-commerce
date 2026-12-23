@@ -27,7 +27,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ImportExportService } from './services/import-export-service.js';
 import { ImportProfileService } from './services/import-profile.service.js';
 import { ImportProfile } from './entities/import-profile.entity.js';
-import { registerImportExportRoutes } from './routes.js';
+import { registerCsvBodyParser, registerImportExportRoutes } from './routes.js';
 
 /**
  * `import_export` — the shortest conversion in the wave (feature 072, wave 2,
@@ -107,12 +107,9 @@ export function registerModule(ctx: ModuleContext): void {
     const { importExportService, importProfileService, requireAdmin, requireAdminAny } =
       ctx.cradle<ImportExportCradle>();
     // A raw `text/csv` body, so `POST /admin/import/:entity` needs no multipart
-    // machinery. Scoped to this module's context by `ctx.routes`.
-    if (!app.hasContentTypeParser('text/csv')) {
-      app.addContentTypeParser('text/csv', { parseAs: 'string' }, (_req, body, done) => {
-        done(null, body);
-      });
-    }
+    // machinery. Scoped to this module's context by `ctx.routes`; bytes, decoded by the route as
+    // UTF-8 or refused (spec 216, FR-027).
+    registerCsvBodyParser(app);
     await registerImportExportRoutes(app, {
       service: importExportService,
       profiles: importProfileService,

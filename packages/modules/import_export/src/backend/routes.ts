@@ -42,6 +42,56 @@ const PROFILE_BODY_LIMIT = 256 * 1024;
 
 type EntityRequest = FastifyRequest<{ Params: { entity: string } }>;
 
+/**
+ * The raw `text/csv` body of `POST /admin/import/:entity`, as bytes (spec 216, FR-027, FR-045): the
+ * route decodes it with a fatal UTF-8 decoder, so a file re-saved in a Windows code page is refused
+ * instead of imported as mojibake. Registered in this module's encapsulated context only (`ctx.routes`).
+ * `hasContentTypeParser` also answers for a parser inherited from a parent context — possibly a
+ * string one, which would decode lossily before the route — so an inherited `text/csv` parser is
+ * removed here first, never kept.
+ */
+export function registerCsvBodyParser(app: FastifyInstance): void {
+  if (app.hasContentTypeParser('text/csv')) app.removeContentTypeParser('text/csv');
+  app.addContentTypeParser('text/csv', { parseAs: 'buffer' }, (_req, body, done) => {
+    done(null, body);
+  });
+}
+
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+const LOSSY_UTF8 = new TextDecoder('utf-8');
+
+/** The 1-based line of the file a character offset sits on: the row a spreadsheet shows. */
+const rowAt = (text: string, offset: number): number => text.slice(0, offset).split('\n').length;
+
+/**
+ * The body as text, or `400 VALIDATION_FAILED` naming the first row that is not UTF-8 — bytes that do
+ * not decode, or U+FFFD, the character a lossy re-encoding leaves behind (FR-027). A leading byte
+ * order mark is dropped by the decoder; `parseCsv` would drop it too.
+ */
+function decodeCsvBody(body: unknown): string {
+  let text: string;
+  if (typeof body === 'string') text = body;
+  else if (body === undefined || body === null) text = '';
+  else {
+    const bytes = body as Uint8Array;
+    try {
+      text = UTF8.decode(bytes);
+    } catch {
+      const lossy = LOSSY_UTF8.decode(bytes);
+      throw notUtf8(rowAt(lossy, lossy.indexOf('\uFFFD')));
+    }
+  }
+  const replaced = text.indexOf('\uFFFD');
+  if (replaced !== -1) throw notUtf8(rowAt(text, replaced));
+  return text;
+}
+
+function notUtf8(row: number): HttpError {
+  return new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `The file is not UTF-8: row ${row} holds a character that is not valid UTF-8. Save the file as UTF-8 and import it again.`, [
+    { path: 'body', issue: `row ${row}: not valid UTF-8` },
+  ]);
+}
+
 export async function registerImportExportRoutes(
   app: FastifyInstance,
   deps: ImportExportRoutesDeps,
@@ -167,10 +217,7 @@ export async function registerImportExportRoutes(
       return { error: { code: 'VALIDATION_FAILED', message: 'invalid entity slug' } };
     }
     await refuseNarrowed(entity, request);
-    const body =
-      typeof request.body === 'string'
-        ? request.body
-        : (request.body as unknown as Buffer | undefined)?.toString('utf8') ?? '';
+    const body = decodeCsvBody(request.body);
     // Feature 174 (FR-048) — `profileId` / `dryRun` for products; spec 213 — `dryRun`,
     // `flattenChains` and `fileName` for URL redirects; other entities take none.
     const query: {

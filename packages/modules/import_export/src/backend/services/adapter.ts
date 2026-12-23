@@ -1,5 +1,6 @@
 import type {
   BulkImportReport,
+  BulkImportWarning,
   CatalogAttributeReadPort,
   CatalogBulkImportPort,
   CatalogCategoryReadPort,
@@ -59,22 +60,46 @@ export interface ImportExportPorts {
  * an unknown channel or language, a column named twice. The service answers it `400
  * VALIDATION_FAILED` with one `header` issue per entry; no row is imported.
  */
+/**
+ * Spec 216 (coordinator ruling on T032) — what a screen needs to word a file issue itself: a machine
+ * `code` and the `column` it is about. The centre's `400 VALIDATION_FAILED` carries them beside
+ * `path` and `issue`; the message and `issue` stay English, as for every header issue.
+ */
+export interface ImportFileIssueDetail {
+  readonly code: string;
+  readonly column?: string;
+}
+
 export class ImportFileError extends Error {
   constructor(
     entity: string,
     readonly fileErrors: readonly string[],
+    /** Parallel to {@link fileErrors}: an entry's code and column, `undefined` where it has none. */
+    readonly issueDetails: ReadonlyArray<ImportFileIssueDetail | undefined> = [],
   ) {
     super(`The ${entity} file is not valid: ${fileErrors.slice(0, 5).join('; ')}`);
     this.name = 'ImportFileError';
   }
 }
 
-/** Feature 174 — what a run hands an adapter besides its records. */
+/**
+ * Spec 216 (`contracts/ports.md` §5) — a warning an adapter answers: the owner's
+ * ({@link BulkImportWarning}), or one of the products file's own two, which no owner port answers.
+ * Positions are 0-based over the records (`firstIndexes`); the service turns them into spreadsheet
+ * rows, in one place.
+ */
+export type AdapterImportWarning =
+  | BulkImportWarning
+  | { kind: 'seo_columns_ignored'; columns: string[]; cells: number; profileSetting: 'allowSeoColumns' }
+  | { kind: 'seo_display_length'; column: string; limit: number; rows: number; firstIndexes: number[] };
+
 /**
  * What an adapter's import answers: the owner's report, plus — when the report would list more
  * refusals than it may — how many there were (`truncated`; products only, C2/C3 security review).
+ * Its warnings may be the adapter's own (spec 216), which is why they are not the owner's type.
  */
-export interface AdapterImportReport extends BulkImportReport {
+export interface AdapterImportReport extends Omit<BulkImportReport, 'warnings'> {
+  warnings?: AdapterImportWarning[];
   truncated?: { errors: number; fieldErrors: number };
   /**
    * Spec 213 — an entity whose refused rows do not stop the run (URL redirects) answers what
@@ -158,13 +183,32 @@ export interface ImportExportAdapter {
    * redirects: the rule list's); `omittedNotVisible` counts rows left out because the caller may
    * not see what they point at (spec 213, review 11).
    */
-  exportTable?(query?: Readonly<Record<string, unknown>>): Promise<{ header: string[]; rows: string[][]; omittedNotVisible?: number }>;
+  exportTable?(
+    query?: Readonly<Record<string, unknown>>,
+  ): Promise<{
+    header: string[];
+    rows: string[][];
+    omittedNotVisible?: number;
+    /**
+     * Spec 216 (coordinator ruling 2026-12-23) — this file starts with a UTF-8 byte order mark: the
+     * products export asks for one only when SEO columns were asked for, so a caller that asks for
+     * nothing new gets today's bytes.
+     */
+    byteOrderMark?: true;
+  }>;
   /**
    * The adapter writes its cells with a spreadsheet guard of its own grammar, which its import
    * undoes — the products file's text columns (FR-118). The export then only quotes them;
    * every other adapter's cells take the shared `csvCell` guard.
    */
   guardsOwnCells?: true;
+  /**
+   * Spec 216 (research R-10) — every export file of this adapter starts with a UTF-8 byte order
+   * mark, so a spreadsheet opens it as UTF-8 (`parseCsv` strips one on import). For an entity with
+   * no existing callers (the SEO sheet); the products export asks per file (`exportTable`'s
+   * `byteOrderMark`).
+   */
+  exportByteOrderMark?: true;
   /**
    * Feature 174 (FR-048) — an import of this entity needs an import profile
    * (`422 IMPORT_PROFILE_REQUIRED` without one).

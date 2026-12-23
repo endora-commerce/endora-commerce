@@ -156,7 +156,10 @@ A profile says:
 - `sourceLanguageForGlobal` — the file locale whose values become the **Global** value
   (for example `en_US`), or `null` when no locale writes Global;
 - `localeMapping` — for each source locale (and optionally a source channel), the sales channel
-  and language pairs it writes to.
+  and language pairs it writes to;
+- `allowSeoColumns` — **Allow SEO metadata columns**: whether the file's `seo:*` columns are
+  imported (see [SEO columns](#seo-columns)). Off by default, and off on every profile that existed
+  before the setting.
 
 The profile is read once when the run starts, so editing it during a run changes nothing for
 that run. Profile names are unique, ignoring case (`409 IMPORT_PROFILE_NAME_TAKEN`). In the
@@ -218,10 +221,63 @@ channel code or a language the channel does not offer refuses the **whole file**
 (`400 VALIDATION_FAILED`, nothing imported). A file is also refused above 50 000 rows or
 500 columns. A price column is refused: prices are set in price books.
 
+A file that is not UTF-8 (for example one a spreadsheet saved as Windows-1250) is refused as a
+whole: `400 VALIDATION_FAILED`, naming the first row that is not valid UTF-8. Save the file as
+"CSV UTF-8" and import it again. A byte order mark at the start is accepted. This applies to every
+entity's import, not only products.
+
 **Upgrading from a file with per-language columns.** Before feature 174 the products file carried
 one column per language, such as `name_en` or `description_pl`. Those headers now refuse the
 whole file. Rename each to the scope it should write: `name_en` becomes `name@<channel>/en-US` for
 each channel that sells in English, or `name[en_US]` with a profile that maps `en_US`.
+
+### SEO columns
+
+A products file can carry each product's SEO metadata beside its catalog values. The SEO columns
+use the same scope grammar as the other columns:
+
+| Column | Meaning |
+| --- | --- |
+| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl` | The **Global** SEO value. |
+| `seo:<field>@<channel code>` | The **Channel** value, for example `seo:title@pl_b2b_vip`. |
+| `seo:<field>@<channel code>/<language>` | The **Channel × language** value, for example `seo:description@pl_retail/en-US`. |
+| `seo:<field>[<locale>]`, `seo:<field>[<locale>\|<source channel>]` | A source-locale value, written where the profile maps that locale. |
+
+The cells follow the [cell values](#cell-values) below: empty is no change, `NULL` the deliberately
+empty value, `INHERIT` removes the own value (refused on a Global column), and the formula guard
+applies. A product's SEO cells and catalog cells of one row are one change: one audit entry and one
+product update, as a save in the product editor.
+
+Whether the columns are imported is the run's **profile** choice:
+
+| Profile allows SEO columns | SEO module | Result |
+| --- | --- | --- |
+| no | on or off | The SEO columns are ignored and the rest of the file is imported. The report carries one `seo_columns_ignored` warning naming the columns and how many filled cells were ignored. |
+| yes | on | The SEO cells are imported. |
+| yes | off | The whole file is refused (`400 VALIDATION_FAILED`), one issue per SEO column: "SEO is switched off". Remove the columns, or use a profile that does not allow them. |
+
+So a scheduled import keeps working when SEO is switched off, as long as its profile does not
+allow SEO columns.
+
+A cell the SEO module refuses is a refused cell with its own code, and the rest of the row is
+imported:
+
+| Code | Meaning |
+| --- | --- |
+| `too_long` | Longer than the field allows (title and Open Graph title 160 characters, descriptions 400, image URL 2 048). |
+| `unsafe_url` | `seo:ogImageUrl` that is neither an `http`/`https` address without a user name or password nor a path starting with a single `/`. |
+| `inherit_at_global` | `INHERIT` in a Global column. |
+| `not_supported` | SEO was switched off between the check and the write. |
+
+A title longer than 60 characters, or a description longer than 160, is imported, and the report
+warns with `seo_display_length`: search results usually shorten such texts. The warning names the
+column, the limit, how many values are longer and the first rows (at most 20).
+
+**From Magento 2.** `meta_title` at `store_id = 0` is `seo:title`; at a store view it is
+`seo:title@<channel>/<language>`, with the store view's channel and its locale
+(`general/locale/code`). `meta_description` maps to `seo:description` the same way. `meta_keyword`
+has no column: it is not stored. You can also export the values per store view as source-locale
+columns (`seo:title[pl_PL]`) and map the locales in the profile.
 
 ### Cell values
 
@@ -257,6 +313,15 @@ text here: their option values can come from a PIM. Numeric and boolean columns 
 }
 ```
 
+The warnings the products file can carry:
+
+| `kind` | Fields | Meaning |
+| --- | --- | --- |
+| `unmapped_locale` | `locale`, `sourceChannel`, `products` | The profile does not map this source locale, so its columns were skipped. |
+| `url_key_shadows_redirect` | `index`, `column`, `key`, `ruleIds` | The URL key written is the old address of enabled URL redirects. |
+| `seo_columns_ignored` | `columns`, `cells`, `profileSetting` | The profile does not allow SEO columns, so these were ignored (`cells` filled cells). |
+| `seo_display_length` | `column`, `limit`, `rows`, `firstRows` | `rows` values of the column are longer than `limit` characters; `firstRows` are spreadsheet row numbers. |
+
 The report lists at most 1 000 row errors and 1 000 refused cells. When there are more, it also
 carries `"truncated": { "errors": <all row errors>, "fieldErrors": <all refused cells> }`; fix the
 listed ones and check the file again.
@@ -267,6 +332,31 @@ listed ones and check the file again.
 `<field>@<channel>` or `<field>@<channel>/<language>` column wherever any product holds its own
 value. A product that inherits there gets `INHERIT`, a deliberately empty value `NULL`, and a
 text equal to a token is escaped. Importing the exported file unchanged writes nothing new.
+
+The SEO columns are asked for with `?columns=` (below): the export without it is the catalog file,
+byte for byte as before SEO columns existed. Until the admin export offers the choice, add the
+parameter to the address yourself. With `all` or `seo`, while the SEO module is on, the export writes
+the SEO columns wherever any product holds its own SEO value: the Global ones (`seo:title`, …) right after the fixed columns, the Channel and
+Channel × language ones after the catalog columns. A product without a Global SEO value gets an
+**empty** cell in a Global SEO column (Global has nothing to inherit from), and `INHERIT` in a
+scoped one. A value at a channel the product is no longer sold in, or in a language the channel no
+longer offers, is not exported.
+
+`?columns=` chooses the columns:
+
+| Value | File |
+| --- | --- |
+| `catalog` (default) | The catalog columns only, as before SEO columns existed. |
+| `all` | The catalog and the SEO columns. |
+| `seo` | `sku` and the SEO columns only. Refused with `400` while SEO is switched off. |
+
+A file is limited to 500 columns. When the SEO columns would take `all` past 500, the export is
+refused with `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` (`details: { columns, limit }`); export
+`columns=catalog` and `columns=seo` as two files instead. `catalog` is never refused for its width.
+
+With `all` or `seo` the file starts with a UTF-8 byte order mark, so a spreadsheet opens it as UTF-8;
+the default `catalog` file has none, as before. The import accepts a file with or without one. A file larger than the 10 MiB import limit is re-imported in slices of rows, each keeping the
+header row.
 
 ```http
 POST /api/v1/admin/import/products?profileId=7c2e…&dryRun=true

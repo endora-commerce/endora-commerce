@@ -1,13 +1,16 @@
 import {
   PRODUCT_FIELD_SCOPE_SETS,
+  SEO_PRODUCT_FILE_COLUMNS,
   attributeFieldSpec,
   type AttributeValueType,
   type FieldPath,
   type FieldScopeSpec,
   type ScopeLevel,
   type ScopeRef,
+  type SeoColumnFamily,
+  type SeoFileColumn,
 } from '@endora-commerce/contracts';
-import { ImportFileError } from '../adapter.js';
+import { ImportFileError, type ImportFileIssueDetail } from '../adapter.js';
 
 /**
  * Feature 174 (`specs/174-product-editor-scope-switcher/contracts/import-profiles-and-csv.md`
@@ -23,8 +26,10 @@ import { ImportFileError } from '../adapter.js';
  * | `<field>@<channel code>/<language>` | the Channel × language scope (fields whose set has CL) |
  * | `<field>[<locale>]`, `<field>[<locale>\|<source channel>]` | a source-locale value, mapped by the profile |
  *
- * `<field>` is `name`, `description`, `urlKey`, `status`, `minOrderQuantity`, `returnable` or
- * `attribute:<key>` (coordinator ruling 2026-11-03: the minimum order quantity, the returnable
+ * `<field>` is `name`, `description`, `urlKey`, `status`, `minOrderQuantity`, `returnable`,
+ * `attribute:<key>`, or an SEO family of `SEO_PRODUCT_FILE_COLUMNS` (`seo:title`, …; spec 216, FR-001,
+ * FR-060 — read from the table, so a row added there is a column here with no other change; any other
+ * `seo:<x>` is not a column) (coordinator ruling 2026-11-03: the minimum order quantity, the returnable
  * flag and multiselect attributes travel at G and C; MOQ `NULL` = no minimum, multiselect
  * `NULL` = none selected). Every header
  * either matches exactly one rule or is a file error, and so is an unknown channel code, a
@@ -35,12 +40,36 @@ import { ImportFileError } from '../adapter.js';
 
 /** Channel and source-channel codes (R14). */
 const CODE = '[A-Za-z0-9_.-]{1,100}';
-const FIELD = '(name|description|urlKey|status|minOrderQuantity|returnable|attribute:[a-z0-9_]{1,64})';
+const CATALOG_FIELDS = 'name|description|urlKey|status|minOrderQuantity|returnable|attribute:[a-z0-9_]{1,64}';
 const LANGUAGE = '([A-Za-z]{2,3}(?:-[A-Za-z]{2})?)';
 const LOCALE = '([A-Za-z]{2,3}(?:[_-][A-Za-z]{2})?)';
-const GLOBAL_COLUMN = new RegExp(`^${FIELD}$`);
-const SCOPE_COLUMN = new RegExp(`^${FIELD}@(${CODE})(?:/${LANGUAGE})?$`);
-const LOCALE_COLUMN = new RegExp(`^${FIELD}\\[${LOCALE}(?:\\|(${CODE}))?\\]$`);
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The three header rules over the catalog fields and the SEO families of one column table. */
+interface HeaderRules {
+  readonly global: RegExp;
+  readonly scope: RegExp;
+  readonly locale: RegExp;
+  readonly seo: ReadonlyMap<string, SeoFileColumn>;
+}
+
+const rulesByTable = new WeakMap<readonly SeoFileColumn[], HeaderRules>();
+
+function headerRules(table: readonly SeoFileColumn[]): HeaderRules {
+  const cached = rulesByTable.get(table);
+  if (cached) return cached;
+  const families = table.map((row) => escapeRegExp(row.column));
+  const field = `(${[CATALOG_FIELDS, ...families].join('|')})`;
+  const rules: HeaderRules = {
+    global: new RegExp(`^${field}$`),
+    scope: new RegExp(`^${field}@(${CODE})(?:/${LANGUAGE})?$`),
+    locale: new RegExp(`^${field}\\[${LOCALE}(?:\\|(${CODE}))?\\]$`),
+    seo: new Map(table.map((row) => [row.column, row])),
+  };
+  rulesByTable.set(table, rules);
+  return rules;
+}
 
 /** The most columns and rows one products file carries (`import-profiles-and-csv.md` §2). */
 export const PRODUCTS_CSV_COLUMNS_MAX = 500;
@@ -69,7 +98,12 @@ export interface GrammarAttribute {
 export interface ProductsHeaderContext {
   channels: readonly GrammarChannel[];
   attributes: ReadonlyMap<string, GrammarAttribute>;
+  /** Spec 216 — the SEO column table the header reads; `SEO_PRODUCT_FILE_COLUMNS` unless a test injects one. */
+  seoColumns?: readonly SeoFileColumn[];
 }
+
+/** The most rows one `importProducts` call carries (spec 216, research R-15): the batch `catalog` checks SEO cells in. */
+export const PRODUCTS_IMPORT_BATCH_ROWS = 1_000;
 
 /**
  * How a column's cells read. A text column is read verbatim (never trimmed); a guarded column
@@ -78,11 +112,13 @@ export interface ProductsHeaderContext {
  * review). Numbers, prices, booleans, dates and the status are neither.
  */
 export interface FieldInfo {
-  field: FieldPath;
+  field: FieldPath | SeoColumnFamily;
   spec: FieldScopeSpec;
   text: boolean;
   guarded: boolean;
   valueType: AttributeValueType | 'text' | 'status';
+  /** Spec 216 — the column table row of an SEO family; absent for every catalog field. */
+  seo?: SeoFileColumn;
 }
 
 export type ProductsColumn =
@@ -108,7 +144,21 @@ export function isGuardedAttributeType(valueType: AttributeValueType): boolean {
   return valueType === 'string' || valueType === 'select' || valueType === 'enum' || valueType === 'multiselect';
 }
 
-function fieldInfo(field: string, ctx: ProductsHeaderContext): FieldInfo | string {
+/** Every SEO family is text at every scope; `NULL` is the empty value exactly where the row says so. */
+const SEO_LEVELS: readonly ScopeLevel[] = ['G', 'C', 'CL'];
+
+function fieldInfo(field: string, ctx: ProductsHeaderContext, rules: HeaderRules): FieldInfo | string {
+  const seo = rules.seo.get(field);
+  if (seo !== undefined) {
+    return {
+      field: seo.column as SeoColumnFamily,
+      spec: { levels: SEO_LEVELS, required: false, emptyable: seo.nullCell === 'empty_value' },
+      text: true,
+      guarded: true,
+      valueType: 'text',
+      seo,
+    };
+  }
   if (field.startsWith('attribute:')) {
     const key = field.slice('attribute:'.length);
     const def = ctx.attributes.get(key);
@@ -181,6 +231,7 @@ export function parseProductsHeader(header: readonly string[], ctx: ProductsHead
   const columns: ProductsColumn[] = [];
   const seen = new Map<string, string>();
   const byCode = channelsByCode(ctx.channels);
+  const rules = headerRules(ctx.seoColumns ?? SEO_PRODUCT_FILE_COLUMNS);
 
   if (header.length > PRODUCTS_CSV_COLUMNS_MAX) {
     return { ok: false, errors: [`The file has ${header.length} columns; at most ${PRODUCTS_CSV_COLUMNS_MAX} are accepted.`] };
@@ -199,17 +250,17 @@ export function parseProductsHeader(header: readonly string[], ctx: ProductsHead
     } else if (name === 'visibility') {
       column = { kind: 'visibility', header: name };
       key = name;
-    } else if (GLOBAL_COLUMN.test(name)) {
-      const info = fieldInfo(name, ctx);
+    } else if (rules.global.test(name)) {
+      const info = fieldInfo(name, ctx, rules);
       if (typeof info === 'string') {
         errors.push(`${name}: ${info}`);
         continue;
       }
       column = { kind: 'scoped', header: name, info, scope: { level: 'global' } };
       key = `${name}@G`;
-    } else if (SCOPE_COLUMN.test(name)) {
-      const [, field, code, language] = SCOPE_COLUMN.exec(name)!;
-      const info = fieldInfo(field!, ctx);
+    } else if (rules.scope.test(name)) {
+      const [, field, code, language] = rules.scope.exec(name)!;
+      const info = fieldInfo(field!, ctx, rules);
       if (typeof info === 'string') {
         errors.push(`${name}: ${info}`);
         continue;
@@ -230,9 +281,9 @@ export function parseProductsHeader(header: readonly string[], ctx: ProductsHead
       }
       column = { kind: 'scoped', header: name, info, scope };
       key = scopeColumnKey(field!, channel.id, languageCode);
-    } else if (LOCALE_COLUMN.test(name)) {
-      const [, field, locale, sourceChannel] = LOCALE_COLUMN.exec(name)!;
-      const info = fieldInfo(field!, ctx);
+    } else if (rules.locale.test(name)) {
+      const [, field, locale, sourceChannel] = rules.locale.exec(name)!;
+      const info = fieldInfo(field!, ctx, rules);
       if (typeof info === 'string') {
         errors.push(`${name}: ${info}`);
         continue;
@@ -257,8 +308,8 @@ export function parseProductsHeader(header: readonly string[], ctx: ProductsHead
 
 /** A products file refused as a whole (`import-profiles-and-csv.md` §2.1): no row is imported. */
 export class ProductsFileError extends ImportFileError {
-  constructor(fileErrors: readonly string[]) {
-    super('products', fileErrors);
+  constructor(fileErrors: readonly string[], issueDetails: ReadonlyArray<ImportFileIssueDetail | undefined> = []) {
+    super('products', fileErrors, issueDetails);
     this.name = 'ProductsFileError';
   }
 }

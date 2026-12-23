@@ -3332,6 +3332,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'exclusively. The noun is the category URL key namespace, a `catalog` lock; the one raise ' +
       'site is the category key writer.',
   },
+  IMPORT_EXPORT_TOO_MANY_COLUMNS: {
+    to: 'import_export',
+    reason:
+      'Minted by spec 216 (`contracts/products-csv-seo.md` §6) for a products export whose SEO ' +
+      'columns, asked for with `?columns=all` or `?columns=seo`, would take the file past 500 ' +
+      'columns. The noun is the import/export file; the one raise site is the products adapter.',
+  },
   CATEGORIES_IMPORT_IN_PROGRESS: {
     to: 'catalog',
     reason:

@@ -267,6 +267,7 @@ import { Migration20260715T171116GoogleAnalyticsInit } from '@endora-commerce/mo
 
 // ── import_export ───────────────────────────────────────────────────────────
 import { Migration20261103T154219ImportExportImportProfiles } from '@endora-commerce/mod-import-export/migrations';
+import { Migration20261223T115027ImportExportImportProfileAllowSeoColumns } from '@endora-commerce/mod-import-export/migrations';
 
 // ── inventory ───────────────────────────────────────────────────────────────
 import { Migration20260503T182812InventoryWorkflow } from '@endora-commerce/mod-inventory/migrations';
@@ -785,6 +786,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
 
   // ── import_export ───────────────────────────────────────────────────────────
   migration('import_export', Migration20261103T154219ImportExportImportProfiles),
+  migration('import_export', Migration20261223T115027ImportExportImportProfileAllowSeoColumns),
 
   // ── inventory ───────────────────────────────────────────────────────────────
   migration('inventory', Migration20260503T182812InventoryWorkflow),
