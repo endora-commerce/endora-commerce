@@ -98,7 +98,7 @@
   "form.hint.fixed": "Fixed once the landing page is created.",
   "form.hint.code": "Identifies the page in imports and exports.",
   "form.hint.codeProposed": "Proposed from the heading; used in imports and exports.",
-  "form.hint.position": "Lower numbers come first among the category's landing pages.",
+  "form.hint.position": "Pages with lower numbers come first.",
   "form.hint.active": "An inactive page answers \"not found\".",
   "form.hint.heading": "The main heading shoppers see above the products.",
   "form.hint.slug": "Lower-case words joined by hyphens, e.g. drills-bosch.",
