@@ -29,7 +29,7 @@ import { SeoMetaImport } from '../components/SeoMetaImport.js';
  * the one-step upload: products (feature 174), URL redirects (spec 213) and the SEO metadata sheet
  * (spec 216).
  */
-const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'seo_meta']);
+const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'seo-meta']);
 
 /**
  * The import/export centre — the first admin screen that lives in the module
@@ -334,7 +334,7 @@ function EntityCard({
 
         {/* Spec 216 — the SEO metadata sheet: checked first; refused rows and cells are left out. Its
             export is the plain download above: one file, no column choice (`seo-meta-sheet.md` §8). */}
-        {entity.name === 'seo_meta' && entity.importHeader && entity.canImport ? <SeoMetaImport /> : null}
+        {entity.name === 'seo-meta' && entity.importHeader && entity.canImport ? <SeoMetaImport /> : null}
 
         {entity.importHeader && entity.canImport ? (
           <p className="text-xs text-muted-foreground">

@@ -164,12 +164,27 @@ interface RenderOptions {
   readonly language?: 'en' | 'pl';
   readonly present?: readonly string[];
   readonly absent?: readonly string[];
+  readonly url?: string;
+}
+
+/** Whether `matchMedia` answers a phone (`ResponsiveTable` then draws cards). */
+let mobile = false;
+
+/** The form of a plural group `key.<category>` the language's rules pick for `count`. */
+function trPlural(
+  key: string,
+  count: number,
+  values: Record<string, string | number> = {},
+  language: 'en' | 'pl' = 'en',
+): string {
+  const category = new Intl.PluralRules(language).select(count);
+  return tr(`${key}.${category}`, { count, ...values }, language === 'pl' ? plBundle : enBundle);
 }
 
 function renderSection(options: RenderOptions = {}): ReturnType<typeof render> {
   const language = options.language ?? 'en';
   const ui: ReactNode = (
-    <MemoryRouter initialEntries={['/seo']}>
+    <MemoryRouter initialEntries={[options.url ?? '/seo']}>
       <TranslationProvider
         language={language}
         initialBundle={{ seo: language === 'pl' ? plBundle : enBundle }}
@@ -202,7 +217,7 @@ beforeEach(() => {
     writable: true,
     configurable: true,
     value: (query: string) => ({
-      matches: query.includes('min-width'),
+      matches: query.includes('min-width') ? !mobile : mobile,
       media: query,
       onchange: null,
       addListener: (): void => undefined,
@@ -212,6 +227,7 @@ beforeEach(() => {
       dispatchEvent: (): boolean => false,
     }),
   });
+  mobile = false;
   state.calls.length = 0;
   state.list = () => Promise.resolve({ data: IMPORTS });
   state.revert = () => Promise.resolve({ data: null });
@@ -284,9 +300,9 @@ describe('RecentImports — undo (FR-031)', () => {
     expect(
       question.getByText(tr('recentImports.confirm.message', { file: 'wrong-tab.csv' })),
     ).toBeTruthy();
-    expect(question.getByText(tr('recentImports.confirm.created', { count: 400 }))).toBeTruthy();
-    expect(question.getByText(tr('recentImports.confirm.updated', { count: 780 }))).toBeTruthy();
-    expect(question.getByText(tr('recentImports.confirm.removed', { count: 3 }))).toBeTruthy();
+    expect(question.getByText(trPlural('recentImports.confirm.created', 400))).toBeTruthy();
+    expect(question.getByText(trPlural('recentImports.confirm.updated', 780))).toBeTruthy();
+    expect(question.getByText(trPlural('recentImports.confirm.removed', 3))).toBeTruthy();
     expect(state.calls.filter((c) => c.method === 'POST')).toEqual([]);
 
     state.list = () =>
@@ -328,7 +344,9 @@ describe('RecentImports — undo (FR-031)', () => {
           entityId: CATEGORY,
           language: 'pl-PL',
           reason: 'changed_since_operation',
-        },
+          // The sheet's own `key` column (coordinator, round 2): optional, not in the schema yet.
+          key: 'narzedzia',
+        } as SeoMetaImportRevertResult['conflicts'][number],
         { entityType: 'cms_page', entityId: PAGE, language: 'en-US', reason: 'missing' },
       ],
       undoStatus: 'partially_reverted',
@@ -353,6 +371,11 @@ describe('RecentImports — undo (FR-031)', () => {
     expect(within(items[0]!).getByText('pl-PL')).toBeTruthy();
     expect(within(items[0]!).getByRole('link').getAttribute('href')).toBe(
       `/seo?entityType=category&entityId=${CATEGORY}`,
+    );
+    // With a key, the key is the link's text; without one, the type and the id are.
+    expect(within(items[0]!).getByRole('link').textContent).toBe('narzedzia');
+    expect(within(items[1]!).getByRole('link').textContent).toBe(
+      `${tr('entityType.cms_page')} ${PAGE}`,
     );
     expect(within(items[1]!).getByText(tr('recentImports.conflicts.reason.missing'))).toBeTruthy();
     expect(within(items[1]!).getByRole('link').getAttribute('href')).toBe(
@@ -392,7 +415,7 @@ describe('RecentImports — undo (FR-031)', () => {
     expect(screen.getByRole('list', { name: tr('recentImports.conflicts.label') })).toBeTruthy();
   });
 
-  it('shows the backend sentence of a 409 in the dialog and reads the list again once it is closed (FR-032)', async () => {
+  it('closes the dialog on a 409, says the backend sentence in the section, reads the list again and returns focus (FR-032, audit B2)', async () => {
     const sentence = tr('errors.SEO_META_IMPORT_NOT_REVERTIBLE');
     state.revert = () => Promise.reject(apiError(409, 'SEO_META_IMPORT_NOT_REVERTIBLE', sentence));
     renderSection();
@@ -400,13 +423,15 @@ describe('RecentImports — undo (FR-031)', () => {
     fireEvent.click(
       within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
     );
-    await waitFor(() => expect(within(dialog()).getByRole('alert').textContent).toBe(sentence));
-    expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(1);
-    fireEvent.click(
-      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.cancel') }),
-    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const statusLine = screen.getByTestId('seo-recent-imports-status');
+    await waitFor(() => expect(statusLine.textContent).toContain(sentence));
+    expect(statusLine.getAttribute('data-tone')).toBe('warning');
     await waitFor(() =>
       expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: tr('recentImports.title') })),
     );
   });
 
@@ -422,6 +447,40 @@ describe('RecentImports — undo (FR-031)', () => {
     );
   });
 
+  it('words the counts in the confirmation with the Polish plural forms', async () => {
+    state.list = () =>
+      Promise.resolve({
+        data: [importOf({ id: IMPORT_A, counts: { created: 1, updated: 3, removed: 5, unchanged: 0, refused: 0 } })],
+      });
+    renderSection({ language: 'pl' });
+    fireEvent.click(
+      within(await rowOf('seo-meta.csv')).getByRole('button', {
+        name: new RegExp(tr('recentImports.undo', {}, plBundle)),
+      }),
+    );
+    const question = within(dialog());
+    expect(question.getByText(trPlural('recentImports.confirm.created', 1, {}, 'pl'))).toBeTruthy();
+    expect(question.getByText(trPlural('recentImports.confirm.updated', 3, {}, 'pl'))).toBeTruthy();
+    expect(question.getByText(trPlural('recentImports.confirm.removed', 5, {}, 'pl'))).toBeTruthy();
+    expect(trPlural('recentImports.confirm.created', 1, {}, 'pl')).toMatch(/zostanie/);
+  });
+
+  it('puts Undo among the card actions on a phone: no card ends with a bare label (audit B3)', async () => {
+    mobile = true;
+    const { container } = renderSection();
+    await screen.findAllByText('wrong-tab.csv');
+    const card = screen.getAllByText('wrong-tab.csv')[0]!.closest('.b2b-responsive-card') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(
+      within(card.querySelector('.b2b-responsive-card__actions') as HTMLElement).getByRole('button', {
+        name: new RegExp(tr('recentImports.undo')),
+      }),
+    ).toBeTruthy();
+    for (const line of container.querySelectorAll('.b2b-responsive-card > div')) {
+      expect(line.textContent?.trim().endsWith(':')).toBe(false);
+    }
+  });
+
   it('names the row on the undo button', async () => {
     renderSection();
     const row = await rowOf('wrong-tab.csv');
@@ -431,11 +490,32 @@ describe('RecentImports — undo (FR-031)', () => {
 });
 
 describe('RecentImports — states', () => {
-  it('shows a loading state while the list is on its way', async () => {
-    state.list = () => new Promise(() => undefined);
+  it('shows a loading state while the list is on its way, in a status region that stays mounted', async () => {
+    let release: (value: unknown) => void = () => undefined;
+    state.list = () => new Promise((resolve) => (release = resolve));
     renderSection();
-    expect(await screen.findByText(tr('recentImports.loading'))).toBeTruthy();
+    const region = screen.getByTestId('seo-recent-imports-loading');
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.textContent).toBe(tr('recentImports.loading'));
     expect(screen.queryByRole('table')).toBeNull();
+    release({ data: IMPORTS });
+    await rowOf('wrong-tab.csv');
+    // The same element, still mounted, now empty.
+    expect(screen.getByTestId('seo-recent-imports-loading')).toBe(region);
+    expect(region.textContent).toBe('');
+  });
+
+  it('focuses the section, without scrolling twice, when the address names #recent-imports', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    renderSection({ url: '/seo#recent-imports' });
+    await rowOf('wrong-tab.csv');
+    const section = screen.getByRole('region', { name: tr('recentImports.title') });
+    await waitFor(() => expect(document.activeElement).toBe(section));
+    expect(focus.mock.contexts).toContain(section);
+    expect(focus.mock.calls.find((_call, index) => focus.mock.contexts[index] === section)?.[0]).toEqual({
+      preventScroll: true,
+    });
+    focus.mockRestore();
   });
 
   it('shows the empty state with one action to the import centre', async () => {

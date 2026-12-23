@@ -12,7 +12,7 @@ import pl from '../../../i18n/pl.json' with { type: 'json' };
 /**
  * Spec 216, US4 (T092; FR-020 – FR-027, FR-045, FR-050; `contracts/seo-meta-sheet.md` §1, §6;
  * `contracts/admin-api.md` §1, §3) — the SEO metadata sheet's import in the centre. The file is
- * checked first (`POST /api/v1/admin/import/seo_meta?dryRun=true`, the file's bytes as `text/csv`),
+ * checked first (`POST /api/v1/admin/import/seo-meta?dryRun=true`, the file's bytes as `text/csv`),
  * the counts by outcome — `removed` included — the refused rows, the refused cells and the warnings
  * are shown, and **Apply** posts the same file for real. After an apply that changed anything, a link
  * says undo is on the SEO screen, at `/seo#recent-imports`. A file that is not UTF-8 is worded as
@@ -54,6 +54,17 @@ function tr(
   const raw = bundle[key];
   if (raw === undefined) throw new Error(`missing import_export key ${key}`);
   return raw.replace(/\{(\w+)\}/g, (_m, name: string) => String(values[name] ?? `{${name}}`));
+}
+
+/** The form of a plural group `key.<category>` the language's rules pick for `count`. */
+function trPlural(
+  key: string,
+  count: number,
+  values: Record<string, string | number> = {},
+  language: 'en' | 'pl' = 'en',
+): string {
+  const category = new Intl.PluralRules(language).select(count);
+  return tr(`${key}.${category}`, { count, ...values }, language === 'pl' ? plBundle : enBundle);
 }
 
 const IMPORT_ID = '00000000-0000-4000-8000-0000000216e1';
@@ -117,7 +128,7 @@ describe('the SEO metadata sheet import (T092)', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     const [url, body, init] = postSpy.mock.calls[0] as [string, unknown, RequestInit];
     const address = new URL(url, 'http://admin.test');
-    expect(address.pathname).toBe('/api/v1/admin/import/seo_meta');
+    expect(address.pathname).toBe('/api/v1/admin/import/seo-meta');
     expect(address.searchParams.get('dryRun')).toBe('true');
     expect(address.searchParams.get('fileName')).toBe('seo-meta.csv');
     expect(body).toBeInstanceOf(File);
@@ -148,7 +159,8 @@ describe('the SEO metadata sheet import (T092)', () => {
   it('words the refused rows by their code, ambiguous_language included', async () => {
     renderImport();
     await check();
-    const rows = await screen.findByRole('table', { name: tr('report.rowErrors.title') });
+    // The sheet leaves a refused row out and applies the rest: not "rows that stopped the import".
+    const rows = await screen.findByRole('table', { name: tr('seoMeta.rowErrors.title.check') });
     expect(within(rows).getByText(tr('rowError.code.not_found'))).toBeTruthy();
     expect(within(rows).getByText(tr('rowError.code.ambiguous_language'))).toBeTruthy();
     expect(within(rows).getByText('14')).toBeTruthy();
@@ -157,7 +169,7 @@ describe('the SEO metadata sheet import (T092)', () => {
   it('words the refused cells and the warnings, by row', async () => {
     renderImport();
     await check();
-    const cells = await screen.findByRole('table', { name: tr('report.fieldErrors.title') });
+    const cells = await screen.findByRole('table', { name: tr('seoMeta.fieldErrors.title.check') });
     expect(within(cells).getByText('ogImageUrl')).toBeTruthy();
     expect(within(cells).getByText(tr('fieldError.unsafe_url'))).toBeTruthy();
     expect(
@@ -171,7 +183,7 @@ describe('the SEO metadata sheet import (T092)', () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.getByText(tr('report.warning.languageNotOffered', { language: 'de-DE', rows: 12 })),
+      screen.getByText(trPlural('report.warning.languageNotOffered', 12, { language: 'de-DE', rows: 12 })),
     ).toBeTruthy();
     expect(screen.getByText(tr('report.warning.keyDiffers', { row: 40 }))).toBeTruthy();
   });
@@ -185,7 +197,7 @@ describe('the SEO metadata sheet import (T092)', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(2));
     const [url, body] = postSpy.mock.calls[1] as [string, unknown];
     const address = new URL(url, 'http://admin.test');
-    expect(address.pathname).toBe('/api/v1/admin/import/seo_meta');
+    expect(address.pathname).toBe('/api/v1/admin/import/seo-meta');
     expect(address.searchParams.get('dryRun')).toBe('false');
     expect(body).toBe(postSpy.mock.calls[0]![1]);
     expect(
@@ -195,6 +207,115 @@ describe('the SEO metadata sheet import (T092)', () => {
       '/seo#recent-imports',
     );
     expect(screen.queryByRole('button', { name: tr('seoMeta.apply') })).toBeNull();
+  });
+
+  it('says what was done after the apply: past-tense counts and titles, the undo link right after the status', async () => {
+    renderImport();
+    await check();
+    await screen.findByRole('group', { name: tr('seoMeta.counts') });
+    postSpy.mockResolvedValueOnce({ data: report({ dryRun: false, importId: IMPORT_ID }) });
+    await userEvent.click(screen.getByRole('button', { name: tr('seoMeta.apply') }));
+    const link = await screen.findByRole('link', { name: tr('seoMeta.undoLink') });
+    const counts = screen.getByRole('group', { name: tr('seoMeta.counts') });
+    for (const outcome of ['created', 'updated', 'removed'] as const) {
+      expect(within(counts).getByText(tr(`seoMeta.countApplied.${outcome}`))).toBeTruthy();
+      expect(within(counts).queryByText(tr(`seoMeta.count.${outcome}`))).toBeNull();
+    }
+    expect(screen.getByRole('table', { name: tr('seoMeta.rowErrors.title.applied') })).toBeTruthy();
+    expect(screen.getByRole('table', { name: tr('seoMeta.fieldErrors.title.applied') })).toBeTruthy();
+    const statusLine = screen.getByTestId('seo-meta-import-status');
+    expect(statusLine.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(counts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps focus on Apply while it runs, then moves it to the result heading (audit B1)', async () => {
+    renderImport();
+    await check();
+    await screen.findByRole('group', { name: tr('seoMeta.counts') });
+    let release: (value: unknown) => void = () => undefined;
+    postSpy.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    const apply = screen.getByRole('button', { name: tr('seoMeta.apply') });
+    await userEvent.click(apply);
+    // Busy, but neither `disabled` nor dropped: focus stays where the operator is.
+    await waitFor(() => expect(apply.getAttribute('aria-disabled')).toBe('true'));
+    expect(apply.hasAttribute('disabled')).toBe(false);
+    expect(document.activeElement).toBe(apply);
+    // A second press while it runs sends nothing.
+    await userEvent.click(apply);
+    expect(postSpy).toHaveBeenCalledTimes(2);
+    release({ data: report({ dryRun: false, importId: IMPORT_ID }) });
+    const heading = await screen.findByRole('heading', { name: tr('seoMeta.result.title') });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(heading.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('moves focus back to the file control after Discard, never to the page (audit B1)', async () => {
+    renderImport();
+    await check();
+    await screen.findByRole('group', { name: tr('seoMeta.counts') });
+    await userEvent.click(screen.getByRole('button', { name: tr('seoMeta.cancel') }));
+    expect(document.activeElement).toBe(screen.getByLabelText(tr('seoMeta.checkFile')));
+  });
+
+  it('keeps the file control enabled while the file is checked, and ignores a second pick', async () => {
+    let release: (value: unknown) => void = () => undefined;
+    postSpy.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    renderImport();
+    await check();
+    const input = screen.getByLabelText(tr('seoMeta.checking')) as HTMLInputElement;
+    expect(input.disabled).toBe(false);
+    expect(input.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.upload(input, csv());
+    expect(postSpy).toHaveBeenCalledTimes(1);
+    release({ data: report() });
+    await screen.findByRole('group', { name: tr('seoMeta.counts') });
+  });
+
+  it('cuts a file name longer than 255 characters before sending it', async () => {
+    renderImport();
+    const long = `${'é'.repeat(300)}.csv`;
+    await userEvent.upload(
+      screen.getByLabelText(tr('seoMeta.checkFile')) as HTMLInputElement,
+      new File(['entity_type,language\n'], long, { type: 'text/csv' }),
+    );
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    const address = new URL(postSpy.mock.calls[0]![0] as string, 'http://admin.test');
+    expect(address.searchParams.get('fileName')).toBe('é'.repeat(255));
+  });
+
+  it('words a refused header by its columns (unknown, missing, named twice)', async () => {
+    postSpy.mockRejectedValue(
+      new ApiError(400, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'x',
+          details: [
+            { path: 'header', issue: 'unknown column', code: 'unknown_column', column: 'metaTitle' },
+            { path: 'header', issue: 'unknown column', code: 'unknown_column', column: 'h1' },
+            { path: 'header', issue: 'missing column', code: 'missing_column', column: 'language' },
+            { path: 'header', issue: 'duplicate column', code: 'duplicate_column', column: 'title' },
+          ],
+        },
+      } as never),
+    );
+    renderImport();
+    await check();
+    const expected = [
+      tr('error.header.lead'),
+      tr('error.header.unknown_column', { columns: 'metaTitle, h1' }),
+      tr('error.header.missing_column', { columns: 'language' }),
+      tr('error.header.duplicate_column', { columns: 'title' }),
+    ].join(' ');
+    expect(await screen.findByText(expected)).toBeTruthy();
+  });
+
+  it('words the row with neither id nor key', async () => {
+    postSpy.mockResolvedValue({
+      data: report({ errors: [{ rowNumber: 9, reason: 'missing_identity', code: 'missing_identity' }] }),
+    });
+    renderImport();
+    await check();
+    expect(await screen.findByText(tr('rowError.code.missing_identity'))).toBeTruthy();
   });
 
   it('says nothing changed, with no undo link, when the apply changed nothing', async () => {
@@ -215,6 +336,15 @@ describe('the SEO metadata sheet import (T092)', () => {
     await userEvent.click(screen.getByRole('button', { name: tr('seoMeta.apply') }));
     expect(await screen.findByText(tr('seoMeta.appliedNothing'))).toBeTruthy();
     expect(screen.queryByRole('link', { name: tr('seoMeta.undoLink') })).toBeNull();
+  });
+
+  it('gives Apply and Discard a touch-sized hit area', async () => {
+    renderImport();
+    await check();
+    await screen.findByRole('group', { name: tr('seoMeta.counts') });
+    for (const key of ['seoMeta.apply', 'seoMeta.cancel']) {
+      expect(screen.getByRole('button', { name: tr(key) }).className).toContain('max-lg:min-h-11');
+    }
   });
 
   it('discards a checked file without applying it', async () => {
@@ -270,7 +400,13 @@ describe('the SEO metadata sheet import (T092)', () => {
     ).toBeTruthy();
     expect(screen.getByText(tr('rowError.code.ambiguous_language', {}, plBundle))).toBeTruthy();
     expect(screen.getByText(tr('report.warning.keyDiffers', { row: 40 }, plBundle))).toBeTruthy();
+    expect(
+      screen.getByText(trPlural('report.warning.languageNotOffered', 12, { language: 'de-DE', rows: 12 }, 'pl')),
+    ).toBeTruthy();
+    expect(screen.getByRole('table', { name: tr('seoMeta.fieldErrors.title.check', {}, plBundle) })).toBeTruthy();
+    expect(tr('seoMeta.fieldErrors.title.check', {}, plBundle)).not.toMatch(/zapisan/);
     expect(screen.getByRole('button', { name: tr('seoMeta.apply', {}, plBundle) })).toBeTruthy();
+    expect(screen.getByRole('button', { name: tr('seoMeta.cancel', {}, plBundle) }).textContent).toBe('Porzuć sprawdzenie');
   });
 
   it('has no axe violations with the review and after the apply', async () => {

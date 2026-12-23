@@ -30,7 +30,11 @@ export function warningLabel(
    * profile dialog hides *Allow SEO metadata columns*, so `seo_columns_ignored` says why the columns
    * were ignored instead of sending the operator to a setting they cannot see.
    */
-  options: { seoPresent?: boolean } = {},
+  options: {
+    seoPresent?: boolean;
+    /** Spec 216 — a count's sentence in the language's plural forms (`tPlural` of this namespace). */
+    plural?: (key: string, count: number, params?: Record<string, string | number>) => string;
+  } = {},
 ): string {
   const row = warningRowNumber(warning);
   const column = typeof warning.column === 'string' ? warning.column : undefined;
@@ -70,13 +74,15 @@ export function warningLabel(
     return t('report.warning.seoDisplayLength', { column, limit: fields['limit'], rows: fields['rows'], firstRows: firstRows.join(', ') });
   }
   // Spec 216 — the SEO metadata sheet's warnings (`contracts/seo-meta-sheet.md` §6). `key_differs`
-  // names its row as the centre maps it, a spreadsheet `rowNumber`, or a 0-based `index`.
+  // names its row as `rowNumber`, the CSV record with the header as row 1 (coordinator, round 2).
   if (String(warning.kind) === 'language_not_offered' && typeof fields['language'] === 'string' && typeof fields['rows'] === 'number') {
-    return t('report.warning.languageNotOffered', { language: fields['language'], rows: fields['rows'] });
+    const params = { language: fields['language'], rows: fields['rows'] };
+    return options.plural
+      ? options.plural('report.warning.languageNotOffered', fields['rows'], params)
+      : t('report.warning.languageNotOffered.other', { ...params, count: fields['rows'] });
   }
-  const sheetRow = typeof fields['rowNumber'] === 'number' ? fields['rowNumber'] : row;
-  if (String(warning.kind) === 'key_differs' && sheetRow !== undefined) {
-    return t('report.warning.keyDiffers', { row: sheetRow });
+  if (String(warning.kind) === 'key_differs' && typeof fields['rowNumber'] === 'number') {
+    return t('report.warning.keyDiffers', { row: fields['rowNumber'] });
   }
   const kind = String(warning.kind);
   if (row !== undefined && column !== undefined) return t('report.warning.genericAt', { row, column, kind });
@@ -125,6 +131,7 @@ export const rowErrorCodeLabels = defineEnumLabels({
   invalid_entity_type: 'rowError.code.invalid_entity_type',
   product_in_products_file: 'rowError.code.product_in_products_file',
   invalid_language: 'rowError.code.invalid_language',
+  missing_identity: 'rowError.code.missing_identity',
   ambiguous_language: 'rowError.code.ambiguous_language',
   DUPLICATE_IN_FILE: 'rowError.code.DUPLICATE_IN_FILE',
 });

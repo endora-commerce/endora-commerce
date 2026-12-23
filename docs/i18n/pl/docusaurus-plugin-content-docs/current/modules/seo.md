@@ -678,8 +678,9 @@ później usunął, jest już w stanie sprzed importu i liczy się jako przywró
 
 Nadpisanie zmienione przez kogoś po imporcie — edytowane w edytorze SEO, usunięte, zmienione przez
 późniejszy import albo, w przypadku nadpisania usuniętego przez import, utworzone ponownie dla tej
-samej strony i języka — **pozostaje bez zmian** i trafia na listę konfliktów: jego strona (odnośnik
-otwiera na niej edytor SEO), język i powód (*Zmienione po imporcie*, *Usunięte po imporcie*). Lista
+samej strony i języka — **pozostaje bez zmian** i trafia na listę konfliktów: jego strona (odnośnik,
+nazwany kluczem strony z arkusza, gdy cofnięcie go podaje, otwiera na niej edytor SEO i przenosi do
+edytora), język i powód (*Zmienione po imporcie*, *Usunięte po imporcie*). Lista
 obejmuje najwyżej 1 000 konfliktów; pozostałe są liczone. Reszta importu zostaje cofnięta.
 
 Cofnięcie to jeden wpis w dzienniku audytu, `seo_meta_override.import.revert`, wskazujący import i
@@ -694,8 +695,8 @@ ma status *Można cofnąć* (jego status cofnięcia pozostaje `none`), więc mo�
 przykład po przywróceniu nadpisań, które były w konflikcie.
 
 Import już cofnięty albo spoza 20 ostatnich jest odrzucany komunikatem *„Ten import został już
-cofnięty albo nie należy już do 20 ostatnich.”* (`409 SEO_META_IMPORT_NOT_REVERTIBLE`), a lista jest
-wczytywana ponownie.
+cofnięty albo nie należy już do 20 ostatnich.”* (`409 SEO_META_IMPORT_NOT_REVERTIBLE`): okno dialogowe
+się zamyka, sekcja wyświetla ten komunikat, a lista jest wczytywana ponownie.
 
 ### Gdy moduł jest wyłączony
 

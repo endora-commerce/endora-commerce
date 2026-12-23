@@ -660,8 +660,8 @@ deleted since is already as it was before, and counts as restored.
 
 An override changed by somebody after the import — edited in the SEO editor, deleted, changed by a
 later import or, for one the import removed, created again for the same page and language — is
-**left as it is** and listed as a conflict: its page (the link opens the SEO editor on it), its
-language and why (*Changed since the import*, *Deleted since the import*). At most 1 000 conflicts
+**left as it is** and listed as a conflict: its page (the link, named by the page's key in the sheet
+when the undo reports it, opens the SEO editor on it and moves to the editor), its language and why (*Changed since the import*, *Deleted since the import*). At most 1 000 conflicts
 are listed; the rest are counted. The rest of the import is undone.
 
 The undo is one entry in the audit log, `seo_meta_override.import.revert`, naming the import and
@@ -676,7 +676,8 @@ can be undone later, for instance once the conflicting overrides have been put b
 
 An import already undone, or no longer among the 20 most recent, is refused with *"This import was
 already undone, or it is no longer among the 20 most recent."* (`409
-SEO_META_IMPORT_NOT_REVERTIBLE`), and the list is read again.
+SEO_META_IMPORT_NOT_REVERTIBLE`): the dialog closes, the section says so and the list is read
+again.
 
 ### When a module is switched off
 

@@ -94,4 +94,35 @@ describe('the SEO screen — Recent imports (spec 216, T095)', () => {
     await waitFor(() => expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/seo/meta-imports'));
     expect(await within(section).findByText('seo-meta.csv')).toBeTruthy();
   });
+
+  // Audit B4 — a conflict's link (`/seo?entityType=…&entityId=…`) changes only the address of the
+  // page already open; on a phone the editor is screens away, so the link seemed to do nothing.
+  it('brings the meta-tag editor into view and focuses its heading when a deep link is applied', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const category = '00000000-0000-4000-8000-0000000000c1';
+    const listed = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation((path: string) =>
+      path.startsWith(`/api/v1/admin/seo/meta/category/${category}`)
+        ? Promise.resolve({
+            data: {
+              resolved: { title: 'Tools', description: '', openGraph: { title: 'Tools', description: '', image: null }, source: 'rule', locale: 'en-US' },
+              override: null,
+            },
+          })
+        : listed(path),
+    );
+    renderAt(`/seo?entityType=category&entityId=${category}`);
+    const heading = await screen.findByRole('heading', { name: coreEn['seo.meta.title'] });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(heading.getAttribute('tabindex')).toBe('-1');
+    expect(scroll.mock.contexts.some((element) => (element as Element).contains(heading))).toBe(true);
+  });
+
+  it('leaves focus alone on the screen opened without a deep link', async () => {
+    renderAt('/seo');
+    await screen.findByRole('heading', { name: coreEn['seo.meta.title'] });
+    await waitFor(() => expect(getSpy).toHaveBeenCalled());
+    expect(document.activeElement).toBe(document.body);
+  });
 });

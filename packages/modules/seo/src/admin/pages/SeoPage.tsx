@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { SeoEntityType, SitemapChannelStatus } from '@endora-commerce/contracts';
 import { ApiError, apiBaseUrl, apiClient, formatDateTime, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
@@ -309,10 +309,29 @@ function MetaEditorCard(): ReactNode {
     setEntityId(linkedId);
   }, [offered, linkedType, linkedId]);
 
+  // Spec 216 (design audit T099, B4) — a deep link applied here (a Recent imports conflict, which
+  // only changes this page's address) brings the editor into view and puts focus on its heading:
+  // on a phone the card is screens away, and the link would otherwise seem to do nothing. Once per
+  // address, after the link took effect.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const appliedLink = isOfferedType(offered, linkedType) && isEntityId(linkedId) && chosenType === linkedType && chosenId === linkedId
+    ? `${linkedType}:${linkedId}`
+    : null;
+  useEffect(() => {
+    if (appliedLink === null) return;
+    const card = cardRef.current;
+    // `scrollIntoView` is absent from some non-browser DOMs (jsdom).
+    if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'start' });
+    headingRef.current?.focus({ preventScroll: true });
+  }, [appliedLink]);
+
   return (
-    <Card>
+    <Card ref={cardRef} className="scroll-mt-4">
       <CardHeader>
-        <CardTitle>{t('seo.meta.title')}</CardTitle>
+        <CardTitle ref={headingRef} tabIndex={-1} className="focus:outline-none">
+          {t('seo.meta.title')}
+        </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-end gap-2">

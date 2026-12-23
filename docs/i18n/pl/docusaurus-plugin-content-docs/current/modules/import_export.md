@@ -152,13 +152,14 @@ Karta *Metadane SEO*, dostępna przy włączonym `seo` dla administratora z upra
 produktów.
 
 1. Wybierz **Sprawdź CSV** i wskaż plik. Ekran wysyła jego bajty bez zmian
-   (`POST /api/v1/admin/import/seo_meta?dryRun=true`, nazwa pliku jako `fileName`); nic nie jest
+   (`POST /api/v1/admin/import/seo-meta?dryRun=true`, nazwa pliku jako `fileName`); nic nie jest
    zapisywane. Plik, który nie jest w UTF-8, zostaje odrzucony z numerem wiersza i wskazówką: zapisz
-   go jako „CSV UTF-8” i wgraj ponownie.
+   go jako „CSV UTF-8” i wgraj ponownie. Nagłówek z nieznaną kolumną, bez wymaganej kolumny albo z
+   kolumną podaną dwa razy zostaje odrzucony w całości, a komunikat wymienia te kolumny.
 2. Przeczytaj raport: nadpisania do utworzenia, zmiany i usunięcia, te bez zmian oraz odrzucone
    wiersze; odrzucone wiersze z numerem i powodem; odrzucone komórki, przy których pozostałe komórki
    wiersza i tak są stosowane; oraz ostrzeżenia.
-3. Wybierz **Zastosuj import**, aby wysłać ten sam plik naprawdę, albo **Odrzuć**. Odrzucone wiersze
+3. Wybierz **Zastosuj import**, aby wysłać ten sam plik naprawdę, albo **Porzuć sprawdzenie**. Odrzucone wiersze
    i komórki są pomijane, więc późniejsze wgranie samych poprawionych odrzuconych wierszy jest
    bezpieczne.
 

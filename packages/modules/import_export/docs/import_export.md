@@ -149,9 +149,10 @@ The *SEO metadata* card, offered while `seo` is on and to an administrator holdi
 imports the category and CMS page overrides of the sheet in two steps, as the products import does.
 
 1. Choose **Check CSV** and pick the file. The screen sends its bytes as they are
-   (`POST /api/v1/admin/import/seo_meta?dryRun=true`, the file's name as `fileName`); nothing is
+   (`POST /api/v1/admin/import/seo-meta?dryRun=true`, the file's name as `fileName`); nothing is
    saved. A file that is not UTF-8 is refused with its row and the remedy: save it as "CSV UTF-8"
-   and upload it again.
+   and upload it again. A header with an unknown column, without a required one or with a column
+   named twice is refused as a whole, and the message names those columns.
 2. Read the report: the overrides to create, change and remove, the unchanged ones and the refused
    rows; the refused rows by row number and reason; the refused cells, whose row's other cells still
    apply; and the warnings.

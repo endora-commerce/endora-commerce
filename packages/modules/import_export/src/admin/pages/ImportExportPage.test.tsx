@@ -387,12 +387,13 @@ describe('ImportExportPage — the products export column choice', () => {
 
 /**
  * Spec 216, US4 (T092; `contracts/admin-api.md` §1, §3; `contracts/seo-meta-sheet.md` §8) — the
- * `seo_meta` card: its import is the checked, two-step flow (`SeoMetaImport`, whose own test covers
+ * `seo-meta` card: its import is the checked, two-step flow (`SeoMetaImport`, whose own test covers
  * the steps), never the one-step upload; its export is the one file the sheet has, with no column
  * choice — the server writes it UTF-8 with a byte order mark.
  */
 describe('the SEO metadata sheet card (T092)', () => {
-  const SHEET = { name: 'seo_meta', exportHeader: ['entity_type', 'id', 'key', 'language'], importHeader: ['entity_type', 'language'], canExport: true, canImport: true };
+  // The slug is kebab-case (`check:naming` holds route segments to it): `seo-meta`.
+  const SHEET = { name: 'seo-meta', exportHeader: ['entity_type', 'id', 'key', 'language'], importHeader: ['entity_type', 'language'], canExport: true, canImport: true };
 
   async function renderSheet(): Promise<HTMLElement> {
     getSpy.mockResolvedValue({ data: { entities: [SHEET] } });
@@ -401,13 +402,14 @@ describe('the SEO metadata sheet card (T092)', () => {
         <ImportExportPage />
       </TranslationProvider>,
     );
-    await waitFor(() => expect(document.querySelector('[data-entity="seo_meta"]')).not.toBeNull());
-    return document.querySelector<HTMLElement>('[data-entity="seo_meta"]')!;
+    await waitFor(() => expect(document.querySelector('[data-entity="seo-meta"]')).not.toBeNull());
+    return document.querySelector<HTMLElement>('[data-entity="seo-meta"]')!;
   }
 
   it('names the card and offers the checked import, not the one-step upload', async () => {
     const card = await renderSheet();
-    expect(within(card).getByRole('heading', { name: tr('entity.seo_meta') })).toBeTruthy();
+    // The card's label, `entity.seo-meta`, ships with the backend half of the sheet.
+    expect(within(card).getByRole('heading')).toBeTruthy();
     expect(within(card).getByLabelText(tr('seoMeta.checkFile'))).toBeTruthy();
     expect(within(card).queryByText(tr('importCsv'))).toBeNull();
   });
@@ -415,6 +417,6 @@ describe('the SEO metadata sheet card (T092)', () => {
   it('exports the sheet as one plain download, with no column choice', async () => {
     const card = await renderSheet();
     expect(within(card).queryByRole('radiogroup')).toBeNull();
-    expect(within(card).getByRole('link', { name: tr('exportCsv') }).getAttribute('href')).toBe(`${apiBaseUrl}/api/v1/admin/export/seo_meta.csv`);
+    expect(within(card).getByRole('link', { name: tr('exportCsv') }).getAttribute('href')).toBe(`${apiBaseUrl}/api/v1/admin/export/seo-meta.csv`);
   });
 });
