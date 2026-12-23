@@ -233,10 +233,18 @@ kanału albo język, którego kanał nie oferuje, powodują odrzucenie **całego
 (`400 VALIDATION_FAILED`, nic nie zostaje zaimportowane). Plik jest odrzucany także powyżej
 50 000 wierszy lub 500 kolumn. Kolumna ceny jest odrzucana: ceny ustawia się w cennikach.
 
-Plik, który nie jest w UTF-8 (na przykład zapisany przez arkusz kalkulacyjny w Windows-1250),
-jest odrzucany w całości: `400 VALIDATION_FAILED` ze wskazaniem pierwszego wiersza, który nie jest
-poprawnym UTF-8. Zapisz plik jako „CSV UTF-8” i zaimportuj go ponownie. Znacznik kolejności bajtów
-(BOM) na początku pliku jest akceptowany. Dotyczy to importu każdej encji, nie tylko produktów.
+Plik, który nie jest w UTF-8 (na przykład zapisany przez arkusz kalkulacyjny jako zwykły „CSV”
+w Windows-1250), jest odrzucany w całości. Dotyczy to importu każdej encji, nie tylko produktów,
+oraz klientów API, nie tylko panelu. Ekran importu informuje o tym w języku operatora, ze wskazaniem
+wiersza: zapisz plik w Excelu jako „CSV UTF-8 (rozdzielany przecinkami)” i wgraj go ponownie.
+Przez API odpowiedzią jest `400 VALIDATION_FAILED` z jednym szczegółem, `{ path: 'body',
+issue: 'row N: not valid UTF-8', code: 'not_utf8', row: N }`. `row` to pierwszy wiersz CSV
+zawierający bajt, który nie jest poprawnym UTF-8: nagłówek to wiersz 1, a podział linii wewnątrz
+komórki w cudzysłowie nie zaczyna nowego wiersza. Znacznik kolejności bajtów (BOM) na początku pliku
+jest akceptowany, podobnie jak znak U+FFFD w komórce — to poprawny UTF-8, który wcześniejszy import
+mógł zostawić w zapisanych danych. Sprawdzane są bajty pliku wysłanego jako
+`Content-Type: text/csv`, tak jak wysyła go panel; treść wysłana jako ciąg JSON jest czytana jako
+tekst, jak dotąd, a treść JSON, która nie jest ciągiem, daje `400 VALIDATION_FAILED`.
 
 **Aktualizacja pliku z kolumnami dla języków.** Przed funkcją 174 plik produktów miał osobną
 kolumnę dla każdego języka, na przykład `name_en` albo `description_pl`. Takie nagłówki powodują

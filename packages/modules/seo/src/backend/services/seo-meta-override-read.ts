@@ -11,7 +11,9 @@ import { seoMetaOverrideAuditState } from '../commands/seo-meta-override.command
  * missing channel or language first, by keyset: the cursor is the last row's key, so a row written
  * while an export pages is neither listed twice nor shifts a later page. The key orders a missing
  * half as `''`, which sorts before every channel id and language code, and is the same expression
- * the index-free comparison uses, so the order and the keyset agree.
+ * the comparison uses, so the order and the keyset agree. The product half is the native `uuid`
+ * column, so a page seeks `seo_meta_overrides_entity_idx` instead of sorting every product row again
+ * (216 review: 22.6 s for 300 000 rows when the order was on `entity_id::text`).
  *
  * The values are what {@link seoMetaOverrideAuditState} projects, address keys left out: a value the
  * projection gains later (spec 220's) is listed with no change here (FR-064). `NULL` is inherited and
@@ -61,14 +63,21 @@ export function createSeoMetaOverrideReadPort(emFactory: () => EntityManager): S
       }
       const after = cursor === null ? null : decodeCursor(cursor);
       const em = emFactory();
-      const keyset = after === null ? '' : `and (entity_id::text, coalesce(sales_channel_id::text, ''), coalesce(locale, '')) > (?, ?, ?)`;
+      // The plain `entity_id >= ?` bound is what lets Postgres seek `seo_meta_overrides_entity_idx`
+      // (entity_type, entity_id) and walk it in order, sorting only the few rows of one product
+      // (incremental sort); the row comparison then drops the rows of that product already listed.
+      const keyset =
+        after === null
+          ? ''
+          : `and o.entity_id >= ?::uuid and (o.entity_id, coalesce(o.sales_channel_id::text, ''), coalesce(o.locale, '')) > (?::uuid, ?, ?)`;
+      // Qualified on purpose: a bare `entity_id` in `order by` names the `::text` output column.
       const keys = await em.execute<Array<{ id: string; entity_id: string; channel: string; locale: string }>>(
-        `select id, entity_id::text as entity_id, coalesce(sales_channel_id::text, '') as channel, coalesce(locale, '') as locale
-           from seo_meta_overrides
-          where entity_type = 'product' ${keyset}
-          order by entity_id::text, coalesce(sales_channel_id::text, ''), coalesce(locale, '')
+        `select o.id, o.entity_id::text as entity_id, coalesce(o.sales_channel_id::text, '') as channel, coalesce(o.locale, '') as locale
+           from seo_meta_overrides o
+          where o.entity_type = 'product' ${keyset}
+          order by o.entity_id, coalesce(o.sales_channel_id::text, ''), coalesce(o.locale, '')
           limit ?`,
-        [...(after === null ? [] : [after.productId, after.channel, after.locale]), limit + 1],
+        [...(after === null ? [] : [after.productId, after.productId, after.channel, after.locale]), limit + 1],
       );
       const page = keys.slice(0, limit);
       const loaded = page.length === 0 ? [] : await em.find(SeoMetaOverride, { id: { $in: page.map((key) => key.id) } });

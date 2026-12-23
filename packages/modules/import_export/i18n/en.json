@@ -13,6 +13,7 @@
   "entity.stock": "Stock levels",
   "error.import": "Import failed.",
   "error.seoSwitchedOff": "The SEO module is switched off, so a profile that allows SEO columns cannot import this file. Columns: {columns}. Remove them, or use a profile that does not allow SEO columns.",
+  "error.notUtf8": "The file is not UTF-8 (row {row}). Save it in Excel as \"CSV UTF-8 (Comma delimited)\" and upload it again.",
   "error.load": "Could not load the available entities.",
   "errors.IMPORT_NOT_SUPPORTED": "This kind of data can only be exported. Importing it is not supported.",
   "errors.IMPORT_PROFILE_NAME_TAKEN": "Another import profile already has this name. Choose a different name.",

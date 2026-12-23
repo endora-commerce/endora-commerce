@@ -65,38 +65,42 @@ const TRANSLATED_ERROR_CODES = new Set([
   'IMPORT_PROFILE_REQUIRED',
 ]);
 
-/**
- * Spec 216 (coordinator ruling on T032) — header issues of a `400 VALIDATION_FAILED` this module words
- * itself, by the issue's `code`: the server's message and `issue` stay English, as every header issue
- * does, so the operator's sentence comes from the bundle, naming the issues' columns.
- */
-const TRANSLATED_ISSUE_CODES: Readonly<Record<string, string>> = {
-  seo_switched_off: 'error.seoSwitchedOff',
-};
+type Translate = (key: string, params?: Record<string, string | number>) => string;
 
-/** The columns of the `details` entries carrying `code`, in order; empty when none does. */
-function issueColumns(details: unknown, code: string): string[] {
+/** The `details` entries of a refusal carrying `code`. */
+function issuesWith(details: unknown, code: string): Array<Record<string, unknown>> {
   if (!Array.isArray(details)) return [];
-  return details.flatMap((entry) => {
-    const { code: entryCode, column } = (entry ?? {}) as { code?: unknown; column?: unknown };
-    return entryCode === code && typeof column === 'string' ? [column] : [];
-  });
+  return details.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && entry['code'] === code);
+}
+
+/**
+ * Spec 216 (coordinator rulings of 2026-12-23) — the issues of a `400 VALIDATION_FAILED` this module
+ * words itself, by the issue's `code`: the server's message and `issue` stay English, so the operator's
+ * sentence comes from the bundle, filled from the issues' structured fields.
+ *
+ * - `seo_switched_off` — a products file with SEO columns through a profile that allows them while
+ *   SEO is off; names the columns.
+ * - `not_utf8` — any import whose file is not UTF-8; names the first affected row and says to save
+ *   the file as "CSV UTF-8".
+ *
+ * `undefined` for any other refusal.
+ */
+export function issueMessage(err: unknown, t: Translate): string | undefined {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== 'VALIDATION_FAILED') return undefined;
+  const details = err.envelope.error.details;
+  const columns = issuesWith(details, 'seo_switched_off').flatMap((issue) => (typeof issue['column'] === 'string' ? [issue['column']] : []));
+  if (columns.length > 0) return t('error.seoSwitchedOff', { columns: columns.join(', ') });
+  const notUtf8 = issuesWith(details, 'not_utf8').find((issue) => typeof issue['row'] === 'number');
+  if (notUtf8 !== undefined) return t('error.notUtf8', { row: notUtf8['row'] as number });
+  return undefined;
 }
 
 /** The message to show for a failed request: the module's translation of its own codes, else the server's. */
-export function errorMessage(
-  err: unknown,
-  t: (key: string, params?: Record<string, string | number>) => string,
-  fallbackKey: string,
-): string {
+export function errorMessage(err: unknown, t: Translate, fallbackKey: string): string {
+  const worded = issueMessage(err, t);
+  if (worded !== undefined) return worded;
   if (err instanceof ApiError) {
     const code = err.envelope.error.code;
-    if (code === 'VALIDATION_FAILED') {
-      for (const [issueCode, key] of Object.entries(TRANSLATED_ISSUE_CODES)) {
-        const columns = issueColumns(err.envelope.error.details, issueCode);
-        if (columns.length > 0) return t(key, { columns: columns.join(', ') });
-      }
-    }
     // An untranslated code: the translated lead, with the server's sentence as detail.
     return TRANSLATED_ERROR_CODES.has(code) ? t(`errors.${code}`) : `${t(fallbackKey)} ${err.envelope.error.message}`;
   }
