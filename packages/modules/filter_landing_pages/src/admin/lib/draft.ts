@@ -71,6 +71,18 @@ export function emptyVersion(languageCode: string): VersionDraft {
   return { languageCode, slug: '', title: '', metaDescription: '', heading: '' };
 }
 
+/** The versions a channel offering `languages` keeps (T038 S6); a language matches without regard to case. */
+export function offeredVersions(versions: readonly VersionDraft[], languages: readonly string[]): VersionDraft[] {
+  const offered = new Set(languages.map((code) => code.toLowerCase()));
+  return versions.filter((version) => offered.has(version.languageCode.toLowerCase()));
+}
+
+/** Whether a version holds anything the operator typed or built, so dropping it is worth a question. */
+export function versionHasContent(version: VersionDraft, documents: VersionDocuments | undefined): boolean {
+  const typed = [version.slug, version.title, version.metaDescription, version.heading].some((text) => text.trim() !== '');
+  return typed || (documents?.intro ?? null) !== null || (documents?.footer ?? null) !== null;
+}
+
 /** The draft a stored page opens as. */
 export function draftOf(page: AdminFilterLandingPage): LandingDraft {
   return {
@@ -80,13 +92,18 @@ export function draftOf(page: AdminFilterLandingPage): LandingDraft {
     isActive: page.isActive,
     position: String(page.position),
     filters: page.filters.map((filter) => filterRow(filter.attributeKey, filter.values)),
-    versions: page.languages.map((version) => ({
-      languageCode: version.languageCode,
-      slug: version.slug,
-      title: version.title,
-      metaDescription: version.metaDescription ?? '',
-      heading: version.heading,
-    })),
+    versions: page.languages.map(versionDraftOf),
+  };
+}
+
+/** A stored version as the draft holds it — also what a removed version is restored to. */
+export function versionDraftOf(version: AdminFilterLandingPage['languages'][number]): VersionDraft {
+  return {
+    languageCode: version.languageCode,
+    slug: version.slug,
+    title: version.title,
+    metaDescription: version.metaDescription ?? '',
+    heading: version.heading,
   };
 }
 

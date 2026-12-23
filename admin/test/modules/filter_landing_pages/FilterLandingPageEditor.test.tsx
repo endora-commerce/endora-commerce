@@ -10,7 +10,7 @@ import pl from '../../../../packages/modules/filter_landing_pages/i18n/pl.json' 
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { setMobileViewport } from '../../setup';
-import { DRILLS, HOLDER, PAGE_1, RETAIL, page, version } from './fixtures';
+import { DRILLS, HOLDER, PAGE_1, RETAIL, WHOLESALE, page, version } from './fixtures';
 
 /**
  * `specs/218-filter-landing-pages/` T031 (US5, FR-001 – FR-005, FR-041; `contracts/admin-api.md`
@@ -195,6 +195,25 @@ const descriptionOf = (element: HTMLElement): string =>
     .map((id) => document.getElementById(id)?.textContent ?? '')
     .join(' ');
 
+/** The tabs of the language strip — the content areas have a strip of their own. */
+const languageTabs = (): HTMLElement[] => within(screen.getByRole('tablist', { name: /contentLanguageTabs/ })).getAllByRole('tab');
+/** The language version's panel, named by its tab. */
+const languagePanel = (language: string): HTMLElement => screen.getByRole('tabpanel', { name: language });
+
+/**
+ * Enter in a single-line field, answered as a browser answers it (HTML § implicit submission): the
+ * default button of the field's form owner is clicked. user-event looks for that button only among
+ * the form's descendants, which misses a Save associated through `form=`; this follows the owner.
+ */
+function pressEnter(element: HTMLElement): void {
+  const notPrevented = fireEvent.keyDown(element, { key: 'Enter', code: 'Enter' });
+  if (!notPrevented || !(element instanceof HTMLInputElement) || element.form === null) return;
+  const submit = [...element.form.elements].find(
+    (control): control is HTMLButtonElement => control instanceof HTMLButtonElement && control.type === 'submit',
+  );
+  if (submit !== undefined && !submit.disabled) fireEvent.click(submit);
+}
+
 async function openStored(stored: AdminFilterLandingPage = page(), options: Parameters<typeof render>[1] = {}) {
   state.stored = stored;
   render(`/filter-landing-pages/${stored.id}`, options);
@@ -227,14 +246,19 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     fireEvent.change(await screen.findByLabelText(k('form.field.channel'), { exact: false }), { target: { value: RETAIL } });
     await screen.findByRole('option', { name: 'Retail shop' });
     fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
+    // Channel and category are fixed once the page exists: the new form says so before it is too late.
+    expect(descriptionOf(field('form.field.channel'))).toContain(k('form.hint.fixed'));
+    expect(descriptionOf(screen.getByRole('combobox', { name: k('form.field.category') }))).toContain(k('form.hint.fixed'));
+    // The code is proposed from the heading, and the hint says so.
+    expect(descriptionOf(field('form.field.code'))).toContain(k('form.hint.codeProposed'));
     await pick(screen.getByRole('combobox', { name: k('form.field.category') }), 'Drills');
     fireEvent.click(screen.getByRole('button', { name: k('filters.add') }));
     fireEvent.change(screen.getByLabelText(k('filters.attribute'), { exact: false }), { target: { value: 'brand' } });
     await pick(screen.getByRole('combobox', { name: k('filters.values') }), 'Bosch');
 
     // The channel's default language opens with a version; the other offers to add one.
-    const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['pl-PL', 'en-US']);
+    await screen.findAllByRole('tab');
+    expect(languageTabs().map((tab) => tab.textContent)).toEqual(['pl-PL', 'en-US']);
     fireEvent.change(field('form.field.heading'), { target: { value: 'Wiertarki Bosch' } });
     // The address and the code follow the heading of a new page.
     expect((field('form.field.slug') as HTMLInputElement).value).toBe('wiertarki-bosch');
@@ -316,16 +340,18 @@ describe('FilterLandingPageEditor (218 T031)', () => {
       }),
     ];
     await openStored();
-    const panel = await screen.findByRole('tabpanel');
+    const panel = await screen.findByRole('tabpanel', { name: 'pl-PL' });
     await waitFor(() => expect(within(panel).getByText(k('check.products'))).toBeInTheDocument());
     expect(within(panel).getByText(k('check.productsApproximate'))).toBeInTheDocument();
     expect(within(panel).getByText('/c/wiertarki/bosch')).toBeInTheDocument();
-    expect(within(panel).getByText(k('warning.LANDING_DUPLICATES_CATEGORY'))).toBeInTheDocument();
+    const duplicates = within(panel).getByText(k('warning.LANDING_DUPLICATES_CATEGORY'));
+    // A warning is not told apart by its colour alone: it carries the warning icon.
+    expect(duplicates.closest('li')?.querySelector('svg')).not.toBeNull();
     expect(within(panel).queryByText(k('warning.LANDING_NO_MATCHING_PRODUCTS'))).toBeNull();
-    // The other language's warning is announced before its tab is opened.
-    expect(screen.getByText(k('check.languagesWithWarnings'))).toBeInTheDocument();
+    // The other language's warning is named in this panel, below the fields, before its tab is opened.
+    expect(within(panel).getByText(k('check.languagesWithWarnings'))).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
-    expect(within(screen.getByRole('tabpanel')).getByText(k('warning.LANDING_NO_MATCHING_PRODUCTS'))).toBeInTheDocument();
+    expect(within(languagePanel('en-US')).getByText(k('warning.LANDING_NO_MATCHING_PRODUCTS'))).toBeInTheDocument();
   });
 
   it('places each refusal of the check under its field, naming the holding page', async () => {
@@ -348,7 +374,11 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     };
     await openStored(page(), { bundle });
     await waitFor(() => expect(screen.getByText('filters held by drills-bosch-2')).toBeInTheDocument());
-    expect(screen.getByText('brand=bosch missing')).toBeInTheDocument();
+    // The filter refusal names the attribute and the value as the field above shows them.
+    expect(screen.getByText('Brand=Bosch missing')).toBeInTheDocument();
+    const values = screen.getByRole('combobox', { name: k('filters.values') });
+    expect(values.getAttribute('aria-invalid')).toBe('true');
+    expect(descriptionOf(values)).toContain('Brand=Bosch missing');
     // The en-US version is the second one sent: its refusal waits in its tab.
     expect(screen.queryByText('slug held by drills-bosch-2')).toBeNull();
     expect(screen.getByText(k('check.languagesWithRefusals'))).toBeInTheDocument();
@@ -363,13 +393,16 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
     // The editor opens the language the refusal concerns, and says it at that area.
     await waitFor(() => expect(screen.getByRole('tab', { name: 'en-US' }).getAttribute('aria-selected')).toBe('true'));
-    const footer = screen.getByRole('region', { name: k('content.footer') });
+    // …and the content area it concerns, one canvas being on screen at a time.
+    expect(screen.getByRole('tab', { name: k('content.footer') }).getAttribute('aria-selected')).toBe('true');
+    const footer = screen.getByRole('tabpanel', { name: k('content.footer') });
     expect(within(footer).getByText(k('refusal.blockCss'))).toBeInTheDocument();
 
     state.refuseSave = { status: 404, code: 'ASSET_NOT_FOUND', details: { field: 'languages.0.introContent' } };
     fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
     await waitFor(() => expect(screen.getByRole('tab', { name: 'pl-PL' }).getAttribute('aria-selected')).toBe('true'));
-    expect(within(screen.getByRole('region', { name: k('content.intro') })).getByText(k('refusal.assetNotFound'))).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: k('content.intro') }).getAttribute('aria-selected')).toBe('true');
+    expect(within(screen.getByRole('tabpanel', { name: k('content.intro') })).getByText(k('refusal.assetNotFound'))).toBeInTheDocument();
   });
 
   it('updates with the version it read, and offers a reload after a conflict', async () => {
@@ -407,6 +440,7 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     await user.click(await screen.findByRole('menuitem', { name: k('form.delete.action') }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(k('form.delete.confirm'))).toBeInTheDocument();
+    expect(within(dialog).getByText(k('form.delete.addresses'))).toBeInTheDocument();
     expect(within(dialog).getByText('/c/wiertarki/bosch')).toBeInTheDocument();
     expect(within(dialog).queryByText(/redirect/i)).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: k('form.delete.action') }));
@@ -428,12 +462,14 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     await openStored(page({ languages: [version({ introContent: intro }), version({ languageCode: 'en-US', path: '/en/c/drills/bosch' })] }));
     const canvas = await screen.findByLabelText('canvas intro pl-PL');
     expect((canvas as HTMLTextAreaElement).value).toBe(JSON.stringify(intro));
-    expect(screen.getByLabelText('canvas footer pl-PL')).toBeInTheDocument();
+    // One canvas at a time: the other area waits behind its tab.
+    expect(screen.queryByLabelText('canvas footer pl-PL')).toBeNull();
     // The canvas's own forms are not nested in one of the editor's: HTML forbids it.
     expect(document.querySelectorAll('form form')).toHaveLength(0);
     fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
     expect(await screen.findByLabelText('canvas intro en-US')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('canvas footer en-US'), { target: { value: '{"root":{"props":{}},"content":[]}' } });
+    fireEvent.click(screen.getByRole('tab', { name: k('content.footer') }));
+    fireEvent.change(await screen.findByLabelText('canvas footer en-US'), { target: { value: '{"root":{"props":{}},"content":[]}' } });
     fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
     await waitFor(() => expect(state.calls.some((c) => c.method === 'PUT')).toBe(true));
     const languages = (state.calls.find((c) => c.method === 'PUT')!.body as { languages: Array<Record<string, unknown>> }).languages;
@@ -454,11 +490,234 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     await openStored(page(), { permissions: READ });
     await waitFor(() => expect(trail?.crumbs.at(-1)?.label).toBe('drills-bosch'));
     expect(screen.getByText(k('form.readOnly'))).toBeInTheDocument();
-    expect(field('form.field.title')).toBeDisabled();
-    expect(field('form.field.code')).toBeDisabled();
+    // Read-only, not disabled: the values stay legible and can be selected and copied.
+    for (const key of ['form.field.title', 'form.field.code', 'form.field.heading', 'form.field.slug', 'form.field.metaDescription']) {
+      expect(field(key)).toHaveAttribute('readonly');
+      expect(field(key)).not.toBeDisabled();
+    }
+    // No canvas whose edits could not be saved: one sentence says who may edit the content.
+    expect(screen.getByText(k('content.readOnly'))).toBeInTheDocument();
+    expect(screen.queryByLabelText('canvas intro pl-PL')).toBeNull();
+    expect(screen.queryByLabelText('canvas footer pl-PL')).toBeNull();
+    expect(document.querySelector('form')).toBeNull();
     expect(screen.queryByRole('button', { name: k('form.save') })).toBeNull();
     expect(screen.queryByRole('button', { name: k('filters.add') })).toBeNull();
     expect(screen.queryByRole('button', { name: /common\.action\.more/ })).toBeNull();
+  });
+
+  it('links the category to its error, and a refused save focuses it (T038 B1)', async () => {
+    render('/filter-landing-pages/new');
+    fireEvent.change(await screen.findByLabelText(k('form.field.channel'), { exact: false }), { target: { value: RETAIL } });
+    await screen.findByRole('option', { name: 'Retail shop' });
+    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
+    await screen.findAllByRole('tab');
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    const category = screen.getByRole('combobox', { name: k('form.field.category') });
+    await waitFor(() => expect(category.getAttribute('aria-invalid')).toBe('true'));
+    expect(descriptionOf(category)).toContain(k('form.required'));
+    expect(category.getAttribute('aria-required')).toBe('true');
+    // The category is the first input that says why, so focus lands on it.
+    await waitFor(() => expect(document.activeElement).toBe(category));
+    expect(state.calls.some((c) => c.method === 'POST' && c.url === '/api/v1/admin/filter-landing-pages')).toBe(false);
+  });
+
+  it('saves once on Enter in a single-line field, through a form that holds no canvas (T038)', async () => {
+    await openStored();
+    await screen.findByLabelText('canvas intro pl-PL');
+    const title = field('form.field.title') as HTMLInputElement;
+    fireEvent.change(title, { target: { value: 'Wiertarki Bosch – nowe' } });
+    pressEnter(title);
+    await waitFor(() => expect(state.calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    // The fields are associated with a form of their own that contains neither a field nor a canvas.
+    const form = title.form!;
+    expect(form).not.toBeNull();
+    expect(form.contains(title)).toBe(false);
+    expect(form.contains(screen.getByLabelText('canvas intro pl-PL'))).toBe(false);
+    expect(document.querySelectorAll('form form')).toHaveLength(0);
+    for (const key of ['form.field.code', 'form.field.position', 'form.field.heading', 'form.field.slug']) {
+      expect((field(key) as HTMLInputElement).form).toBe(form);
+    }
+    await waitFor(() => expect(screen.getByTestId('list').textContent).toContain('"kind":"saved"'));
+    expect(state.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('does not save on Enter in the meta description, the category picker or the filter values', async () => {
+    await openStored();
+    pressEnter(field('form.field.metaDescription'));
+    for (const combobox of [screen.getByRole('combobox', { name: k('filters.values') })]) {
+      expect((combobox as HTMLInputElement).form).toBeNull();
+      pressEnter(combobox);
+    }
+    cleanup();
+    render('/filter-landing-pages/new');
+    const pickers = await screen.findAllByRole('combobox', { name: k('form.field.category') });
+    for (const picker of pickers) {
+      expect((picker as HTMLInputElement).form).toBeNull();
+      pressEnter(picker);
+    }
+    await new Promise((done) => setTimeout(done, 20));
+    expect(state.calls.some((c) => c.method === 'PUT' || (c.method === 'POST' && !c.url.endsWith('/validate')))).toBe(false);
+  });
+
+  it('says what the check found in its status line, and announces check results politely (T038 S1)', async () => {
+    await openStored();
+    const clean = await screen.findByText(k('check.done.clean'));
+    expect(clean.closest('[role="status"]')).not.toBeNull();
+    cleanup();
+
+    state.validate = [
+      check({
+        refusals: [{ code: 'FILTER_LANDING_PAGE_LIMIT_REACHED', field: '', details: { limit: 500 } }],
+        warnings: [{ code: 'LANDING_DUPLICATES_CATEGORY', languageCode: 'pl-PL' }],
+      }),
+    ];
+    await openStored();
+    const issues = await screen.findByText(k('check.done.issues'));
+    expect(issues.closest('[role="status"]')).not.toBeNull();
+    // A refusal of the page as a whole, found while typing, does not interrupt.
+    const limit = screen.getByText(k('errors.FILTER_LANDING_PAGE_LIMIT_REACHED'));
+    expect(limit.closest('[role="status"]')).not.toBeNull();
+    // The only assertive region is the save bar's, mounted empty for a save refusal.
+    expect(screen.queryAllByRole('alert').filter((alert) => alert.textContent !== '')).toEqual([]);
+  });
+
+  it('keeps the last answer on screen, marked busy, while the next check runs (T038 S2)', async () => {
+    state.validate = [check(), check({ paths: [{ languageCode: 'pl-PL', path: '/c/wiertarki/bosch-x' }] })];
+    const second = deferred();
+    state.holdValidate = [null, second];
+    await openStored();
+    const address = await screen.findByText('/c/wiertarki/bosch');
+    fireEvent.change(field('form.field.slug'), { target: { value: 'bosch-x' } });
+    await waitFor(() => expect(validateCalls()).toHaveLength(2));
+    // The previous address and count stay, inside a region marked busy: never shown as the new answer.
+    expect(screen.getByText('/c/wiertarki/bosch')).toBe(address);
+    expect(address.closest('[aria-busy="true"]')).not.toBeNull();
+    expect(within(languagePanel('pl-PL')).getByText(k('check.products')).closest('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.queryByText(k('version.addressPending'))).toBeNull();
+    await act(async () => {
+      second.resolve();
+      await second.promise;
+    });
+    const next = await screen.findByText('/c/wiertarki/bosch-x');
+    expect(next.closest('[aria-busy="true"]')).toBeNull();
+  });
+
+  it('drops the last answer when the draft no longer says enough to be checked', async () => {
+    await openStored();
+    await screen.findByText(k('check.products'));
+    fireEvent.change(field('form.field.code'), { target: { value: '' } });
+    // Nothing will answer for this draft, so the last answer is not kept as if one would.
+    await waitFor(() => expect(screen.queryByText(k('check.products'))).toBeNull());
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.getByText(k('check.idle'))).toBeInTheDocument();
+  });
+
+  it('asks before a channel change drops versions, and keeps those the new channel offers (T038 S6)', async () => {
+    render('/filter-landing-pages/new');
+    fireEvent.change(await screen.findByLabelText(k('form.field.channel'), { exact: false }), { target: { value: RETAIL } });
+    await screen.findByRole('option', { name: 'Retail shop' });
+    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
+    await screen.findAllByRole('tab', { name: 'pl-PL' });
+    fireEvent.change(field('form.field.heading'), { target: { value: 'Wiertarki Bosch' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
+    fireEvent.click(screen.getByRole('button', { name: k('version.add') }));
+    fireEvent.change(field('form.field.heading'), { target: { value: 'Bosch drills' } });
+
+    // Wholesale offers English only: the Polish version would be lost, so the editor asks.
+    fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(k('form.channelChange.message'))).toBeInTheDocument();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: /common\.action\.cancel/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((field('form.field.channel') as HTMLSelectElement).value).toBe(RETAIL);
+    expect(languageTabs().map((tab) => tab.textContent)).toContain('pl-PL');
+
+    fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
+    const again = await screen.findByRole('dialog');
+    await userEvent.setup().click(within(again).getByRole('button', { name: k('form.channelChange.action') }));
+    await waitFor(() => expect((field('form.field.channel') as HTMLSelectElement).value).toBe(WHOLESALE));
+    await waitFor(() => expect(languageTabs().map((tab) => tab.textContent)).toEqual(['en-US']));
+    // The English version, which Wholesale offers, kept what was typed in it.
+    expect((field('form.field.heading') as HTMLInputElement).value).toBe('Bosch drills');
+  });
+
+  it('changes the channel of a new page without asking while nothing would be lost', async () => {
+    render('/filter-landing-pages/new');
+    fireEvent.change(await screen.findByLabelText(k('form.field.channel'), { exact: false }), { target: { value: RETAIL } });
+    await screen.findByRole('option', { name: 'Retail shop' });
+    fireEvent.change(field('form.field.channel'), { target: { value: RETAIL } });
+    await screen.findAllByRole('tab', { name: 'pl-PL' });
+    fireEvent.change(field('form.field.channel'), { target: { value: WHOLESALE } });
+    await waitFor(() => expect((field('form.field.channel') as HTMLSelectElement).value).toBe(WHOLESALE));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('restores a removed stored version with its stored values (T038 S6)', async () => {
+    const footer = { root: { props: {} }, content: [{ type: 'Text', props: { id: 'f' } }] };
+    await openStored(page({ languages: [version(), version({ languageCode: 'en-US', title: 'Bosch drills', heading: 'Bosch drills', path: '/en/c/drills/bosch', footerContent: footer })] }));
+    fireEvent.click(screen.getByRole('tab', { name: 'en-US' }));
+    // The removal sits by the language tabs, not after the canvases.
+    const remove = screen.getByRole('button', { name: k('version.remove') });
+    expect(languagePanel('en-US').contains(remove)).toBe(false);
+    fireEvent.click(remove);
+    expect(screen.getByText(k('version.removed'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: k('version.add') })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: k('version.restore') }));
+    expect((field('form.field.heading') as HTMLInputElement).value).toBe('Bosch drills');
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(state.calls.some((c) => c.method === 'PUT')).toBe(true));
+    const languages = (state.calls.find((c) => c.method === 'PUT')!.body as { languages: Array<Record<string, unknown>> }).languages;
+    expect(languages.map((l) => l['languageCode'])).toEqual(['pl-PL', 'en-US']);
+    expect(languages[1]).toMatchObject({ title: 'Bosch drills', heading: 'Bosch drills', footerContent: footer });
+  });
+
+  it('shows one canvas at a time and keeps the other area\'s unsaved edits (T038 S7)', async () => {
+    await openStored();
+    const intro = await screen.findByLabelText('canvas intro pl-PL');
+    expect(screen.queryByLabelText('canvas footer pl-PL')).toBeNull();
+    const edited = '{"root":{"props":{"edited":true}},"content":[]}';
+    fireEvent.change(intro, { target: { value: edited } });
+    fireEvent.click(screen.getByRole('tab', { name: k('content.footer') }));
+    expect(await screen.findByLabelText('canvas footer pl-PL')).toBeInTheDocument();
+    expect(screen.queryByLabelText('canvas intro pl-PL')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: k('content.intro') }));
+    expect(((await screen.findByLabelText('canvas intro pl-PL')) as HTMLTextAreaElement).value).toBe(edited);
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(state.calls.some((c) => c.method === 'PUT')).toBe(true));
+    const languages = (state.calls.find((c) => c.method === 'PUT')!.body as { languages: Array<Record<string, unknown>> }).languages;
+    expect(languages[0]!['introContent']).toEqual(JSON.parse(edited));
+  });
+
+  it('shows a stored page\'s channel and category as text, not as disabled controls (T038 S8)', async () => {
+    await openStored();
+    await waitFor(() => expect(screen.getByText('Retail shop')).toBeInTheDocument());
+    expect(screen.getByText('Drills')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: k('form.field.category') })).toBeNull();
+    expect(screen.queryByLabelText(k('form.field.channel'), { selector: 'select' })).toBeNull();
+  });
+
+  it('places a save refusal on the position under that field (T038 O2)', async () => {
+    await openStored();
+    state.refuseSave = { status: 422, code: 'VALIDATION_FAILED', message: 'Position is out of range.', details: { field: 'position' } };
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(descriptionOf(field('form.field.position'))).toContain('Position is out of range.'));
+  });
+
+  it('shows the page\'s state and why it is not served in the header (T038 O6)', async () => {
+    await openStored(page({ state: 'needs_attention', stateReasons: ['value_missing'] }));
+    expect(screen.getByText(k('state.needs_attention'))).toBeInTheDocument();
+    expect(screen.getByText(k('stateReason.value_missing'))).toBeInTheDocument();
+  });
+
+  it('separates the deletion from the address list, and shows the list\'s lead-in only above addresses (T038 S10)', async () => {
+    await openStored(page({ languages: [version({ path: null, servable: false })] }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /common\.action\.more/ }));
+    await user.click(await screen.findByRole('menuitem', { name: k('form.delete.action') }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(k('form.delete.confirm'))).toBeInTheDocument();
+    expect(within(dialog).getByText(k('form.delete.noAddress'))).toBeInTheDocument();
+    expect(within(dialog).queryByText(k('form.delete.addresses'))).toBeNull();
   });
 
   it('is entirely Polish for a Polish operator', async () => {

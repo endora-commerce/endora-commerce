@@ -59,6 +59,13 @@ function filtersFrom(params: URLSearchParams): Filters {
   };
 }
 
+/** The heading of the version in the admin language (`pl` matches `pl-PL`), else of the first version. */
+function headingOf(row: AdminFilterLandingPageListItem, adminLanguage: string): string | null {
+  const primary = adminLanguage.toLowerCase().split('-')[0];
+  const version = row.languages.find((candidate) => candidate.languageCode.toLowerCase().split('-')[0] === primary) ?? row.languages[0];
+  return version === undefined || version.heading.trim() === '' ? null : version.heading;
+}
+
 function paramsOf(filters: Filters, q: string): URLSearchParams {
   const params = new URLSearchParams();
   for (const key of FILTER_KEYS) if (filters[key] !== '') params.set(key, filters[key]);
@@ -155,11 +162,16 @@ export function FilterLandingPagesList() {
       id: 'page',
       header: t('list.column.page'),
       primary: true,
+      // On a phone the channel column is hidden: the channel moves under the headline, so the same
+      // code in two channels can be told apart (T038 S11).
+      meta: (row) => references.channelName(row.salesChannelId) ?? (references.ready ? t('list.channelUnknown') : null),
       render: (row) => (
         <div className="min-w-0">
           <Link to={withReturnTo(pagePath(row.id), returnTo)} className="font-mono text-xs font-medium text-primary hover:underline">
             {row.code}
           </Link>
+          {/* The heading the search also covers, in the operator's language where the page has one. */}
+          {headingOf(row, language) === null ? null : <div className="mt-0.5 text-sm font-medium">{headingOf(row, language)}</div>}
           <div className="mt-0.5 text-sm">{references.categoryName(row.categoryId) ?? (references.ready ? t('list.categoryUnknown') : '')}</div>
           <ul className="mt-0.5 text-xs text-muted-foreground">
             {row.filters.map((filter) => (
@@ -218,7 +230,7 @@ export function FilterLandingPagesList() {
     <ListToolbar
       className="min-w-0 flex-1"
       label={t('list.toolbar')}
-      search={<ListToolbarSearch ref={firstFilterRef} label={t('list.search')} value={search} onValueChange={setSearch} />}
+      search={<ListToolbarSearch ref={firstFilterRef} label={t('list.search')} placeholder={t('list.search.placeholder')} value={search} onValueChange={setSearch} />}
       filters={
         <>
           <Select aria-label={t('list.filter.channel')} className="w-auto" value={filters.salesChannelId} onChange={(e) => setFilter('salesChannelId', e.target.value)}>

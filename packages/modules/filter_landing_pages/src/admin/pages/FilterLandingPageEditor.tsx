@@ -1,22 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Info, RotateCw } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import type { AdminFilterLandingPage, AdminZoneProps, FilterLandingPageValidateResponse } from '@endora-commerce/contracts';
 import { ApiError, readReturnTo, useAuth, useDerivedKey, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { Alert, AlertDescription, Button, DetailSkeleton, EditorSection, FormField, Input, PageHeader, Select, Switch, TabPanel } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, DetailSkeleton, EditorSection, FormField, Input, PageHeader, Select, Switch, TabPanel } from '@endora-commerce/admin-kit/ui';
 import {
   CategorySelect,
   ContentLanguageTabs,
   DetailHeaderActions,
   RowActionMenuItem,
   StickyFormActions,
+  contentLanguageName,
   useBreadcrumbTrail,
   useConfirmDialog,
 } from '@endora-commerce/admin-kit/components';
 import { useAdminZone } from '@endora-commerce/admin-kit/zones';
 import { FilterRows } from '../components/FilterRows.js';
-import { VersionPanel, type ContentSlot } from '../components/VersionPanel.js';
+import { VersionPanel, type ContentSlot, type VersionContent } from '../components/VersionPanel.js';
 import { createLandingPage, deleteLandingPage, getChannel, getLandingPage, updateLandingPage, validateLandingPage } from '../lib/api.js';
 import {
   EMPTY_DRAFT,
@@ -27,13 +28,17 @@ import {
   draftOf,
   draftSignature,
   emptyVersion,
+  offeredVersions,
   updateBody,
+  versionDraftOf,
+  versionHasContent,
   type ClientProblem,
   type LandingDraft,
   type VersionDocuments,
   type VersionDraft,
 } from '../lib/draft.js';
-import { placeCheckRefusals, placeSaveError, refusalMessage, type PlacedRefusal, type RefusalPlace, type VersionField } from '../lib/refusals.js';
+import { placeCheckRefusals, placeSaveError, refusalMessage, type PageField, type PlacedRefusal, type RefusalNames, type RefusalPlace, type VersionField } from '../lib/refusals.js';
+import { stateLabels, stateReasonLabels, stateTone } from '../lib/labels.js';
 import { LIST_PATH, type LandingNoticeState } from '../lib/routes.js';
 import { useLandingReferences } from '../lib/use-references.js';
 
@@ -46,9 +51,16 @@ import { useLandingReferences } from '../lib/use-references.js';
  * older draft is dropped. Each refusal, of the check or of the save, is shown under the input it
  * concerns (`field`), naming the holding page where the server names it.
  *
+ * T038 (design review): Enter in a single-line field saves, through an empty form the fields and
+ * Save are associated with by `form=` — the content canvas renders forms of its own, so the editor
+ * cannot be one. The check's last answer stays on screen, busy, while the next one runs, and its
+ * outcome is said in a polite status line. One content canvas is mounted at a time, and none for
+ * an operator who may not write (a read-only canvas would need the zone contract to carry it, as
+ * the category content page would too).
+ *
  * Not in this release (tasks.md T031): the confirmation of an address a redirect rule answers (the
  * server's `428`) and the automatic redirect of a changed or deleted address arrive with PR-6, so
- * this screen says what is true today — the old address answers "not found" — and promises
+ * this screen says what is true today — the old address returns "not found" — and promises
  * nothing more. There is no undo for landing pages.
  */
 
@@ -62,6 +74,8 @@ interface CheckState {
   readonly languages: readonly string[];
   readonly answer: CheckAnswer;
 }
+
+type CheckPhase = 'idle' | 'running' | 'done' | 'failed';
 
 export interface FilterLandingPageEditorProps {
   /** The pause after an edit before the live check runs; tests pass `0`. */
@@ -83,6 +97,8 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   const backToList = (state: LandingNoticeState): void => {
     void navigate(listPath, { replace: true, state });
   };
+  // The empty form every single-line field and Save belong to: Enter in a field submits it.
+  const formId = `filter-landing-page-form-${useId().replace(/:/g, '')}`;
 
   const resource = useDetailResource<AdminFilterLandingPage>(routeId ?? '', () => (routeId === undefined ? Promise.resolve(null) : getLandingPage(routeId)));
   const stored = editing ? resource.data : null;
@@ -91,13 +107,15 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   const [draft, setDraft] = useState<LandingDraft>(EMPTY_DRAFT);
   const [baseline, setBaseline] = useState<LandingDraft>(EMPTY_DRAFT);
   // The Page Builder documents, by language: kept apart from the draft so a canvas edit neither
-  // re-renders the form for nothing nor re-runs the check.
+  // re-renders the form for nothing nor re-runs the check. The languages whose documents differ
+  // from what was read are the only thing about them that is state.
   const documents = useRef<Map<string, VersionDocuments>>(new Map());
-  const [documentsDirty, setDocumentsDirty] = useState(false);
+  const [changedDocuments, setChangedDocuments] = useState<ReadonlySet<string>>(() => new Set());
   const [seedRevision, setSeedRevision] = useState(0);
   const [activeLanguage, setActiveLanguage] = useState<string | null>(null);
+  const [activeSlot, setActiveSlot] = useState<ContentSlot>('intro');
   const [check, setCheck] = useState<CheckState | null>(null);
-  const [checkStatus, setCheckStatus] = useState<'idle' | 'running' | 'done' | 'failed'>('idle');
+  const [failedKey, setFailedKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveRefusal, setSaveRefusal] = useState<PlacedRefusal | null>(null);
   const [saveFailed, setSaveFailed] = useState<string | null>(null);
@@ -108,6 +126,19 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
 
   const { language: adminLanguage } = useTranslationContext();
   const references = useLandingReferences(adminLanguage);
+  const languageName = (code: string): string => contentLanguageName(code, adminLanguage);
+  const names: RefusalNames = {
+    attribute: (key) => references.attribute(key)?.label ?? key,
+    value: (key, value) => references.attribute(key)?.options.find((option) => option.value === value)?.label ?? value,
+  };
+  const markDocuments = (language: string, changed: boolean): void =>
+    setChangedDocuments((current) => {
+      if (current.has(language) === changed) return current;
+      const next = new Set(current);
+      if (changed) next.add(language);
+      else next.delete(language);
+      return next;
+    });
 
   // A read of the stored page — the first one, or a reload after a conflict — becomes the draft.
   const [syncedFrom, setSyncedFrom] = useState<AdminFilterLandingPage | null>(null);
@@ -117,7 +148,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     setDraft(next);
     setBaseline(next);
     documents.current = documentsOf(stored);
-    setDocumentsDirty(false);
+    setChangedDocuments(new Set());
     setSeedRevision((revision) => revision + 1);
     setSaveRefusal(null);
     setSaveFailed(null);
@@ -178,25 +209,20 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   const requestRef = useRef(request);
   requestRef.current = request;
   useEffect(() => {
-    if (!checkReady || requestKey === null) {
-      setCheckStatus('idle');
-      return undefined;
-    }
+    if (!checkReady || requestKey === null) return undefined;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       const sent = requestRef.current;
       if (sent === null) return;
-      setCheckStatus('running');
       validateLandingPage(sent.body, controller.signal)
         .then((answer) => {
           if (controller.signal.aborted) return;
           setCheck({ key: requestKey, languages: sent.languages, answer });
-          setCheckStatus('done');
         })
         .catch(() => {
           // A failed check says nothing about the page: never "no problems". The save still checks.
           if (controller.signal.aborted) return;
-          setCheckStatus('failed');
+          setFailedKey(requestKey);
         });
     }, checkDelayMs);
     return () => {
@@ -205,65 +231,68 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     };
   }, [checkReady, requestKey, checkDelayMs]);
   const current = check !== null && check.key === requestKey ? check : null;
+  const checkPhase: CheckPhase = !checkReady || requestKey === null ? 'idle' : current !== null ? 'done' : failedKey === requestKey ? 'failed' : 'running';
+  // What the summaries show: the current answer, or the last one while the next is on its way —
+  // marked busy, and never while no answer is coming (T038 S2).
+  const shownCheck = current ?? (checkPhase === 'running' ? check : null);
+  const checkStale = current === null && shownCheck !== null;
 
   // Every refusal on screen, placed: the current check's, the save's, and the form's own.
-  const refusals: PlacedRefusal[] = useMemo(() => {
-    const placed = current === null ? [] : placeCheckRefusals(current.answer.refusals, current.languages);
-    return saveRefusal === null ? placed : [...placed, saveRefusal];
-  }, [current, saveRefusal]);
+  const checkRefusals: PlacedRefusal[] = useMemo(() => (current === null ? [] : placeCheckRefusals(current.answer.refusals, current.languages)), [current]);
+  const refusals: PlacedRefusal[] = useMemo(() => (saveRefusal === null ? checkRefusals : [...checkRefusals, saveRefusal]), [checkRefusals, saveRefusal]);
   const messagesAt = (match: (place: RefusalPlace) => boolean): string | undefined => {
     const messages = new Set<string>();
-    for (const refusal of refusals) if (refusal.place !== null && match(refusal.place)) messages.add(refusalMessage(t, refusal));
+    for (const refusal of refusals) if (refusal.place !== null && match(refusal.place)) messages.add(refusalMessage(t, refusal, names));
     return messages.size === 0 ? undefined : [...messages].join(' ');
   };
   const problemAt = (match: (problem: ClientProblem) => boolean): string | undefined => {
     const found = problems?.find(match);
     return found === undefined ? undefined : t(found.key);
   };
-  const pageError = (field: 'salesChannelId' | 'categoryId' | 'code' | 'filters' | 'position'): string | undefined =>
+  const pageError = (field: PageField): string | undefined =>
     joinErrors(problemAt((p) => p.kind === 'page' && p.field === field), messagesAt((place) => place.kind === 'page' && place.field === field));
   const versionError = (languageCode: string) => (field: VersionField): string | undefined =>
     joinErrors(
       problemAt((p) => p.kind === 'version' && p.languageCode === languageCode && p.field === field),
       messagesAt((place) => place.kind === 'version' && place.field === field && place.languageCode.toLowerCase() === languageCode.toLowerCase()),
     );
-  const formRefusals = refusals.filter((refusal) => refusal.place === null);
+  // A refusal of the page as a whole, found by the check; a save's goes to the save bar.
+  const formRefusals = checkRefusals.filter((refusal) => refusal.place === null);
   const languagesWithRefusals = [
     ...new Set([
       ...refusals.flatMap((r) => (r.place?.kind === 'version' ? [r.place.languageCode] : [])),
       ...(problems ?? []).flatMap((p) => (p.kind === 'version' ? [p.languageCode] : [])),
     ]),
   ].filter((code) => code !== shownLanguage);
-  const warnings = current?.answer.warnings ?? [];
+  const warnings = shownCheck?.answer.warnings ?? [];
   const languagesWithWarnings = [...new Set(warnings.map((w) => w.languageCode))].filter((code) => code !== shownLanguage && !languagesWithRefusals.includes(code));
 
-  // The zone: one props object per language and area, stable between edits.
+  // The zone: one props object per language and area, read from the documents when it is mounted.
   const zoneProbe = useMemo(
     (): ZoneProps => ({ landingPageId: routeId ?? null, slot: 'intro', language: shownLanguage ?? '', data: null, onChange: () => undefined }),
     [routeId, shownLanguage],
   );
   const hasEditor = useAdminZone('filter_landing_page.content.editor', zoneProbe).length > 0;
-  const zoneProps = useMemo((): Record<ContentSlot, ZoneProps> | null => {
-    if (!hasEditor || shownLanguage === null) return null;
+  const zoneProps = useMemo((): ZoneProps | null => {
+    if (!hasEditor || !canWrite || shownLanguage === null) return null;
     const language = shownLanguage;
-    const seeded = documents.current.get(language);
-    const of = (slot: ContentSlot): ZoneProps => ({
+    const slot = activeSlot;
+    return {
       landingPageId: routeId ?? null,
       slot,
       language,
-      data: seeded?.[slot] ?? null,
+      data: documents.current.get(language)?.[slot] ?? null,
       onChange: (data: unknown): void => {
         const entry = documents.current.get(language) ?? { intro: null, footer: null };
         documents.current.set(language, { ...entry, [slot]: data });
-        setDocumentsDirty(true);
+        markDocuments(language, true);
       },
-    });
-    return { intro: of('intro'), footer: of('footer') };
-    // `seedRevision` re-seeds after a reload; the documents are read through the ref on purpose.
+    };
+    // `seedRevision` re-seeds after a reload or a restore; the documents are read through the ref on purpose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasEditor, shownLanguage, routeId, seedRevision]);
+  }, [hasEditor, canWrite, shownLanguage, activeSlot, routeId, seedRevision]);
 
-  const dirty = draftSignature(draft) !== draftSignature(baseline) || documentsDirty;
+  const dirty = draftSignature(draft) !== draftSignature(baseline) || changedDocuments.size > 0;
   useUnsavedChangesPrompt(canWrite && dirty && !saving);
 
   // A refused save sends focus to the first input that says why, once it is enabled again.
@@ -284,7 +313,60 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   };
   const removeVersion = (languageCode: string): void => {
     setDraft((currentDraft) => ({ ...currentDraft, versions: currentDraft.versions.filter((version) => version.languageCode !== languageCode) }));
-    if (documents.current.delete(languageCode)) setDocumentsDirty(true);
+    if (documents.current.delete(languageCode)) markDocuments(languageCode, true);
+  };
+  // A stored version removed in this session comes back as it was read, documents included.
+  const restoreVersion = (languageCode: string): void => {
+    const read = stored?.languages.find((version) => version.languageCode === languageCode);
+    if (stored === null || read === undefined) return;
+    const order = stored.languages.map((version) => version.languageCode);
+    const rank = (code: string): number => (order.includes(code) ? order.indexOf(code) : order.length);
+    setDraft((currentDraft) => ({
+      ...currentDraft,
+      versions: [...currentDraft.versions.filter((version) => version.languageCode !== languageCode), versionDraftOf(read)].sort((a, b) => rank(a.languageCode) - rank(b.languageCode)),
+    }));
+    documents.current.set(languageCode, { intro: read.introContent ?? null, footer: read.footerContent ?? null });
+    markDocuments(languageCode, false);
+    setSeedRevision((revision) => revision + 1);
+  };
+
+  // A new page's channel decides its languages: the versions the new channel offers are kept, and
+  // the editor asks before any other work is dropped (T038 S6).
+  const changeChannel = async (salesChannelId: string): Promise<void> => {
+    if (editing || salesChannelId === draft.salesChannelId) return;
+    let languages: string[] = [];
+    const target = references.channels.find((candidate) => candidate.id === salesChannelId);
+    if (target !== undefined && draft.versions.length > 0) {
+      languages = await getChannel(target.code).then(
+        (detail) => detail.languages,
+        () => [],
+      );
+    }
+    const kept = new Set(offeredVersions(draft.versions, languages).map((version) => version.languageCode));
+    const lost = draft.versions.filter((version) => !kept.has(version.languageCode) && versionHasContent(version, documents.current.get(version.languageCode)));
+    if (lost.length > 0) {
+      const ok = await confirm({
+        title: t('form.channelChange.title'),
+        message: (
+          <div className="space-y-2">
+            <p>{t('form.channelChange.message')}</p>
+            <ul className="list-disc pl-5">
+              {lost.map((version) => (
+                <li key={version.languageCode}>{languageName(version.languageCode)}</li>
+              ))}
+            </ul>
+          </div>
+        ),
+        confirmLabel: t('form.channelChange.action'),
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    for (const version of draft.versions) {
+      if (!kept.has(version.languageCode) && documents.current.delete(version.languageCode)) markDocuments(version.languageCode, false);
+    }
+    setDraft((currentDraft) => ({ ...currentDraft, salesChannelId, versions: offeredVersions(currentDraft.versions, languages) }));
+    setActiveLanguage((currentLanguage) => (currentLanguage !== null && kept.has(currentLanguage) ? currentLanguage : ([...kept][0] ?? null)));
   };
 
   const save = async (): Promise<void> => {
@@ -307,7 +389,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
         editing && stored !== null
           ? await updateLandingPage(stored.id, updateBody(draft, documents.current, stored.version))
           : await createLandingPage(createBody(draft, documents.current));
-      setDocumentsDirty(false);
+      setChangedDocuments(new Set());
       setBaseline(draft);
       backToList({ filterLandingPageNotice: { kind: 'saved', code: saved.code } });
     } catch (error: unknown) {
@@ -316,7 +398,12 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
         setSaveFailed(error instanceof ApiError ? error.envelope.error.message : t('form.saveFailed'));
       } else {
         setSaveRefusal(placed);
-        if (placed.place?.kind === 'version') setActiveLanguage(placed.place.languageCode);
+        if (placed.place?.kind === 'version') {
+          setActiveLanguage(placed.place.languageCode);
+          // A refused document opens the area it concerns: one canvas is on screen at a time.
+          if (placed.place.field === 'introContent') setActiveSlot('intro');
+          if (placed.place.field === 'footerContent') setActiveSlot('footer');
+        }
         setFocusRequest((n) => n + 1);
       }
     } finally {
@@ -339,13 +426,16 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
           {paths.length === 0 ? (
             <p>{t('form.delete.noAddress')}</p>
           ) : (
-            <ul className="space-y-0.5">
-              {paths.map((path) => (
-                <li key={path}>
-                  <code className="break-all font-mono text-xs">{path}</code>
-                </li>
-              ))}
-            </ul>
+            <>
+              <p>{t('form.delete.addresses')}</p>
+              <ul className="space-y-0.5">
+                {paths.map((path) => (
+                  <li key={path}>
+                    <code className="break-all font-mono text-xs">{path}</code>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
       ),
@@ -354,7 +444,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
       action: () => deleteLandingPage(stored.id),
       describeError: (error) => {
         const placed = placeSaveError(error, []);
-        return placed === null ? t('form.delete.failed') : refusalMessage(t, placed);
+        return placed === null ? t('form.delete.failed') : refusalMessage(t, placed, names);
       },
     });
     if (ok) backToList({ filterLandingPageNotice: { kind: 'deleted', code: stored.code } });
@@ -375,7 +465,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
         <PageHeader title={title} />
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-            <span>{placed === null ? t('form.loadFailed') : refusalMessage(t, placed)}</span>
+            <span>{placed === null ? t('form.loadFailed') : refusalMessage(t, placed, names)}</span>
             <Button type="button" variant="outline" size="sm" disabled={resource.refreshing} aria-busy={resource.refreshing || undefined} onClick={() => void resource.refresh()}>
               <RotateCw size={14} aria-hidden="true" />
               {tc('common.action.retry')}
@@ -386,22 +476,52 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     );
   }
 
+  // Read-only values stay legible (`readOnly`, not `disabled`); controls with no read-only state are disabled.
+  const readOnly = !canWrite;
   const disabled = !canWrite || saving;
+  const fieldForm = canWrite ? formId : undefined;
   const versionConflict = saveRefusal?.code === 'FILTER_LANDING_PAGE_VERSION_CONFLICT';
   const shownVersion = draft.versions.find((version) => version.languageCode === shownLanguage) ?? null;
-  const storedVersion = shownVersion === null ? null : (stored?.languages.find((version) => version.languageCode === shownVersion.languageCode) ?? null);
+  const storedVersionOf = (languageCode: string | null) => (languageCode === null ? null : (stored?.languages.find((version) => version.languageCode === languageCode) ?? null));
+  const storedVersion = storedVersionOf(shownVersion?.languageCode ?? null);
+  const removedStored = shownVersion === null ? storedVersionOf(shownLanguage) : null;
   const checkedPath = (languageCode: string): string | null | undefined => {
-    if (current === null) return undefined;
-    return current.answer.paths.find((entry) => entry.languageCode === languageCode)?.path ?? null;
+    if (shownCheck === null) return undefined;
+    return shownCheck.answer.paths.find((entry) => entry.languageCode === languageCode)?.path ?? null;
   };
   const channelUnknown = draft.salesChannelId !== '' && channel === undefined && references.ready;
-  const saveMessage = saveRefusal !== null && saveRefusal.place === null ? refusalMessage(t, saveRefusal) : saveFailed;
+  const saveMessage = saveRefusal !== null && saveRefusal.place === null ? refusalMessage(t, saveRefusal, names) : saveFailed;
+  const canRemove = draft.versions.length > 1;
+  const removeHintId = `${formId}-remove-hint`;
+  const content: VersionContent =
+    !hasEditor ? { kind: 'none' } : zoneProps === null ? { kind: 'readOnly' } : { kind: 'editor', slot: activeSlot, onSlotChange: setActiveSlot, zoneProps, seedKey: String(seedRevision) };
+
+  const otherLanguages =
+    languagesWithRefusals.length === 0 && languagesWithWarnings.length === 0 ? null : (
+      <ul className="space-y-1 border-t border-border pt-2">
+        {languagesWithRefusals.length === 0 ? null : (
+          <li className="flex items-start gap-2 text-destructive">
+            <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <span>{t('check.languagesWithRefusals', { languages: languagesWithRefusals.map(languageName).join(', ') })}</span>
+          </li>
+        )}
+        {languagesWithWarnings.length === 0 ? null : (
+          <li className="flex items-start gap-2 text-[var(--warn-soft-fg)]">
+            <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <span>{t('check.languagesWithWarnings', { languages: languagesWithWarnings.map(languageName).join(', ') })}</span>
+          </li>
+        )}
+      </ul>
+    );
+
+  const productsOfShown = shownLanguage === null ? undefined : current?.answer.matchingProducts?.find((entry) => entry.languageCode === shownLanguage);
 
   return (
     <>
       <PageHeader
         title={title}
         description={stored?.code}
+        titleActions={stored === null ? null : <PageState page={stored} />}
         actions={
           editing && canWrite ? (
             <DetailHeaderActions moreDisabled={saving}>
@@ -418,35 +538,85 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
           <AlertDescription>{t('form.readOnly')}</AlertDescription>
         </Alert>
       )}
-      {/* Not a <form>: the content zone's canvas renders forms of its own, and a form may not hold one. */}
+      {/*
+        The editor is not a <form>: the content zone's canvas renders forms of its own, and a form may
+        not hold one. This empty form, outside every canvas, is what the single-line fields and Save
+        belong to (`form=`), so Enter in one of them saves; the canvas, the textarea and the pickers
+        are not associated with it.
+      */}
+      {canWrite ? (
+        <form
+          id={formId}
+          hidden
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        />
+      ) : null}
       <div ref={formRef} className="space-y-6" {...resource.busyProps}>
         <EditorSection title={t('form.section.page')}>
           <div className="grid gap-4 md:grid-cols-2">
-            <FormField label={t('form.field.channel')} required error={pageError('salesChannelId')} hint={editing ? t('form.hint.fixed') : undefined}>
-              <Select value={draft.salesChannelId} disabled={disabled || editing} onChange={(event) => setDraft((d) => ({ ...d, salesChannelId: event.target.value, versions: [] }))}>
-                <option value="">{t('form.field.channel.placeholder')}</option>
-                {references.channels.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {references.channelName(option.id)}
-                  </option>
-                ))}
-                {channelUnknown ? <option value={draft.salesChannelId}>{t('list.channelUnknown')}</option> : null}
-              </Select>
-            </FormField>
-            <FormField label={t('form.field.category')} required error={pageError('categoryId')} hint={editing ? t('form.hint.fixed') : undefined}>
-              <CategorySelect
-                value={draft.categoryId === '' ? null : draft.categoryId}
-                onChange={(categoryId) => setDraft((d) => ({ ...d, categoryId: categoryId ?? '' }))}
-                ariaLabel={t('form.field.category')}
-                placeholder={t('form.field.category.placeholder')}
-                disabled={disabled || editing}
+            {editing ? (
+              <FormField label={t('form.field.channel')} group error={pageError('salesChannelId')} hint={t('form.hint.fixed')}>
+                <p className="text-sm">{references.channelName(draft.salesChannelId) ?? (references.ready ? t('list.channelUnknown') : '')}</p>
+              </FormField>
+            ) : (
+              <FormField label={t('form.field.channel')} required error={pageError('salesChannelId')} hint={t('form.hint.fixed')}>
+                <Select value={draft.salesChannelId} disabled={disabled} onChange={(event) => void changeChannel(event.target.value)}>
+                  <option value="">{t('form.field.channel.placeholder')}</option>
+                  {references.channels.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {references.channelName(option.id)}
+                    </option>
+                  ))}
+                  {channelUnknown ? <option value={draft.salesChannelId}>{t('list.channelUnknown')}</option> : null}
+                </Select>
+              </FormField>
+            )}
+            {editing ? (
+              <FormField label={t('form.field.category')} group error={pageError('categoryId')} hint={t('form.hint.fixed')}>
+                <p className="text-sm">{references.categoryName(draft.categoryId) ?? (references.ready ? t('list.categoryUnknown') : '')}</p>
+              </FormField>
+            ) : (
+              <FormField label={t('form.field.category')} required error={pageError('categoryId')} hint={t('form.hint.fixed')}>
+                {(control) => (
+                  <CategorySelect
+                    id={control.id}
+                    value={draft.categoryId === '' ? null : draft.categoryId}
+                    onChange={(categoryId) => setDraft((d) => ({ ...d, categoryId: categoryId ?? '' }))}
+                    ariaLabel={t('form.field.category')}
+                    ariaDescribedBy={control['aria-describedby']}
+                    invalid={control['aria-invalid'] === true}
+                    ariaRequired
+                    placeholder={t('form.field.category.placeholder')}
+                    disabled={disabled}
+                  />
+                )}
+              </FormField>
+            )}
+            <FormField label={t('form.field.code')} required error={pageError('code')} hint={editing ? t('form.hint.code') : t('form.hint.codeProposed')}>
+              <Input
+                value={draft.code}
+                form={fieldForm}
+                readOnly={readOnly}
+                disabled={saving}
+                spellCheck={false}
+                maxLength={64}
+                className="font-mono"
+                onChange={codeKey.onChange}
+                onBlur={codeKey.onBlur}
               />
             </FormField>
-            <FormField label={t('form.field.code')} required error={pageError('code')} hint={t('form.hint.code')}>
-              <Input value={draft.code} disabled={disabled} spellCheck={false} maxLength={64} className="font-mono" onChange={codeKey.onChange} onBlur={codeKey.onBlur} />
-            </FormField>
             <FormField label={t('form.field.position')} error={pageError('position')} hint={t('form.hint.position')}>
-              <Input value={draft.position} disabled={disabled} inputMode="numeric" onChange={(event) => setDraft((d) => ({ ...d, position: event.target.value }))} />
+              <Input
+                value={draft.position}
+                form={fieldForm}
+                readOnly={readOnly}
+                disabled={saving}
+                inputMode="numeric"
+                onChange={(event) => setDraft((d) => ({ ...d, position: event.target.value }))}
+              />
             </FormField>
           </div>
           <div className="mt-4 flex items-center gap-3">
@@ -476,40 +646,63 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
             onChange={(filters) => setDraft((d) => ({ ...d, filters }))}
             rowError={(index) => messagesAt((place) => place.kind === 'filter' && place.index === index)}
           />
-          {pageError('filters') === undefined ? null : (
-            <p role="alert" className="mt-2 text-sm text-destructive">
-              {pageError('filters')}
-            </p>
-          )}
+          {/* Mounted empty, so a refusal found while typing is announced, politely. */}
+          <p aria-live="polite" className={pageError('filters') === undefined ? 'sr-only' : 'mt-2 flex items-start gap-1 text-sm text-destructive'}>
+            {pageError('filters') === undefined ? null : (
+              <>
+                <AlertCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+                <span>{pageError('filters')}</span>
+              </>
+            )}
+          </p>
         </EditorSection>
 
         <EditorSection title={t('form.section.versions')}>
           <div className="space-y-4">
-            <CheckStatusLine status={checkStatus} />
-            {languagesWithRefusals.length === 0 ? null : (
-              <Alert variant="destructive">
-                <AlertDescription>{t('check.languagesWithRefusals', { languages: languagesWithRefusals.join(', ') })}</AlertDescription>
-              </Alert>
-            )}
-            {languagesWithWarnings.length === 0 ? null : (
-              <Alert variant="warning">
-                <AlertDescription>{t('check.languagesWithWarnings', { languages: languagesWithWarnings.join(', ') })}</AlertDescription>
-              </Alert>
-            )}
+            <CheckStatusLine phase={checkPhase} answer={current?.answer ?? null} products={productsOfShown} />
             {tabLanguages.length === 0 ? (
               <p className="text-sm text-muted-foreground">{draft.salesChannelId === '' ? t('version.chooseChannel') : t('version.loading')}</p>
             ) : (
               <>
-                <ContentLanguageTabs languages={tabLanguages} activeLanguage={shownLanguage} onChange={setActiveLanguage} idBase="filter-landing-page-versions" />
-                <TabPanel idBase="filter-landing-page-versions" value={shownLanguage ?? ''} tabIndex={-1} className="pt-4">
+                <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+                  <div className="min-w-0 flex-1">
+                    <ContentLanguageTabs languages={tabLanguages} activeLanguage={shownLanguage} onChange={setActiveLanguage} idBase="filter-landing-page-versions" />
+                  </div>
+                  {canWrite && shownVersion !== null ? (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1">
+                      <span id={removeHintId} className="text-xs text-muted-foreground">
+                        {canRemove ? t('version.removeHint') : t('version.lastOne')}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="text-destructive hover:text-destructive max-sm:min-h-11"
+                        disabled={disabled || !canRemove}
+                        aria-describedby={removeHintId}
+                        onClick={() => removeVersion(shownVersion.languageCode)}
+                      >
+                        <Trash2 aria-hidden="true" /> {t('version.remove')}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+                <TabPanel idBase="filter-landing-page-versions" value={shownLanguage ?? ''} tabIndex={-1} className="pt-2">
                   {shownVersion === null ? (
                     <div className="space-y-3">
-                      <p className="text-sm text-muted-foreground">{t('version.none')}</p>
+                      <p className="text-sm text-muted-foreground">{removedStored === null ? t('version.none') : t('version.removed')}</p>
                       {canWrite && shownLanguage !== null ? (
-                        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => addVersion(shownLanguage)}>
-                          {t('version.add')}
-                        </Button>
+                        removedStored === null ? (
+                          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => addVersion(shownLanguage)}>
+                            {t('version.add')}
+                          </Button>
+                        ) : (
+                          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => restoreVersion(shownLanguage)}>
+                            <Undo2 aria-hidden="true" /> {t('version.restore')}
+                          </Button>
+                        )
                       ) : null}
+                      {otherLanguages === null ? null : <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">{otherLanguages}</div>}
                     </div>
                   ) : (
                     <VersionPanel
@@ -519,28 +712,29 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
                       storedSlug={storedVersion?.slug ?? null}
                       storedPath={storedVersion !== null && storedVersion.servable ? storedVersion.path : null}
                       checkedPath={checkedPath(shownVersion.languageCode)}
-                      products={current?.answer.matchingProducts?.find((entry) => entry.languageCode === shownVersion.languageCode)}
-                      productsUnavailable={current !== null && current.answer.matchingProducts === null}
+                      checkStale={checkStale}
+                      products={shownCheck?.answer.matchingProducts?.find((entry) => entry.languageCode === shownVersion.languageCode)}
+                      productsUnavailable={shownCheck !== null && shownCheck.answer.matchingProducts === null}
                       warnings={warnings.filter((warning) => warning.languageCode === shownVersion.languageCode)}
-                      disabled={disabled}
+                      otherLanguages={otherLanguages}
+                      readOnly={readOnly}
+                      disabled={saving}
                       canWrite={canWrite}
-                      canRemove={draft.versions.length > 1}
+                      formId={fieldForm}
                       errorOf={versionError(shownVersion.languageCode)}
                       onChange={(next) => setVersion(shownVersion.languageCode, next)}
-                      onRemove={() => removeVersion(shownVersion.languageCode)}
-                      zoneProps={zoneProps}
-                      seedKey={String(seedRevision)}
+                      content={content}
                     />
                   )}
                 </TabPanel>
               </>
             )}
             {formRefusals.length === 0 ? null : (
-              <Alert variant="destructive">
+              <Alert variant="destructive" live="polite">
                 <AlertDescription>
                   <ul className="space-y-1">
                     {formRefusals.map((refusal, index) => (
-                      <li key={`${refusal.code}-${index}`}>{refusalMessage(t, refusal)}</li>
+                      <li key={`${refusal.code}-${index}`}>{refusalMessage(t, refusal, names)}</li>
                     ))}
                   </ul>
                 </AlertDescription>
@@ -554,7 +748,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
             desktop="sticky"
             dirty={dirty}
             primary={
-              <Button type="button" disabled={saving} aria-busy={saving || undefined} onClick={() => void save()}>
+              <Button type="submit" form={formId} disabled={saving} aria-busy={saving || undefined}>
                 {saving ? tc('common.state.saving') : t('form.save')}
               </Button>
             }
@@ -589,11 +783,47 @@ function joinErrors(...messages: Array<string | undefined>): string | undefined 
   return present.length === 0 ? undefined : present.join(' ');
 }
 
-function CheckStatusLine({ status }: { status: 'idle' | 'running' | 'done' | 'failed' }) {
+/** The stored page's state as the list shows it, where it gets fixed (T038 O6). */
+function PageState({ page }: { page: AdminFilterLandingPage }) {
   const t = useTranslation('filter_landing_pages');
+  const reasons = page.state === 'inactive' ? [] : [...new Set(page.stateReasons)];
   return (
-    <p className="min-h-5 text-xs text-muted-foreground" role="status">
-      {status === 'running' ? t('check.running') : status === 'failed' ? t('check.failed') : status === 'idle' ? t('check.idle') : null}
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Badge variant={stateTone(page.state)}>{stateLabels.label(t, page.state)}</Badge>
+      {reasons.map((reason) => (
+        <span key={reason} className="text-xs text-muted-foreground">
+          {stateReasonLabels.label(t, reason)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The check's progress and outcome, one polite live region mounted before it has text (skill §4):
+ * what it waits for, that it runs, that it failed, or what it found — problems and warnings in
+ * every language, and the matching products of the language on screen.
+ */
+function CheckStatusLine({ phase, answer, products }: { phase: CheckPhase; answer: CheckAnswer | null; products: { count: number } | undefined }) {
+  const t = useTranslation('filter_landing_pages');
+  const clean = answer !== null && answer.refusals.length === 0 && answer.warnings.length === 0;
+  return (
+    <p className="flex min-h-5 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground" role="status">
+      {phase === 'idle' ? <span>{t('check.idle')}</span> : null}
+      {phase === 'running' ? <span>{t('check.running')}</span> : null}
+      {phase === 'failed' ? (
+        <>
+          <AlertTriangle size={14} aria-hidden="true" className="shrink-0 text-[var(--warn-soft-fg)]" />
+          <span>{t('check.failed')}</span>
+        </>
+      ) : null}
+      {phase === 'done' && answer !== null ? (
+        <>
+          {clean ? <CheckCircle2 size={14} aria-hidden="true" className="shrink-0 text-[var(--success-soft-fg)]" /> : <AlertTriangle size={14} aria-hidden="true" className="shrink-0 text-[var(--warn-soft-fg)]" />}
+          <span>{clean ? t('check.done.clean') : t('check.done.issues', { refusals: answer.refusals.length, warnings: answer.warnings.length })}</span>
+          {products === undefined ? null : <span>{t('check.done.products', { count: products.count })}</span>}
+        </>
+      ) : null}
     </p>
   );
 }

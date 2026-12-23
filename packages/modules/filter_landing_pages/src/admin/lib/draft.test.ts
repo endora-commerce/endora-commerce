@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_DRAFT, checkRequest, clientProblems, createBody, emptyVersion, filterRow, updateBody, type LandingDraft } from './draft.js';
+import { EMPTY_DRAFT, checkRequest, clientProblems, createBody, emptyVersion, filterRow, offeredVersions, updateBody, versionHasContent, type LandingDraft } from './draft.js';
 
 /**
  * The editor's requests, as `specs/218-filter-landing-pages/contracts/admin-api.md` §2 takes them
@@ -75,5 +75,19 @@ describe('the save', () => {
       'filters',
       'position',
     ]);
+  });
+});
+
+describe('a channel change (T038 S6)', () => {
+  it('keeps the versions whose language the new channel offers, matched without regard to case', () => {
+    expect(offeredVersions(draft.versions, ['en-us', 'pl-PL']).map((version) => version.languageCode)).toEqual(['pl-PL', 'en-US']);
+    expect(offeredVersions(draft.versions, [])).toEqual([]);
+  });
+
+  it('counts a version as holding work when any field or content area was filled', () => {
+    expect(versionHasContent(emptyVersion('pl-PL'), undefined)).toBe(false);
+    expect(versionHasContent({ ...emptyVersion('pl-PL'), slug: '  ' }, { intro: null, footer: null })).toBe(false);
+    expect(versionHasContent({ ...emptyVersion('pl-PL'), metaDescription: 'x' }, undefined)).toBe(true);
+    expect(versionHasContent(emptyVersion('pl-PL'), { intro: { root: {}, content: [] }, footer: null })).toBe(true);
   });
 });

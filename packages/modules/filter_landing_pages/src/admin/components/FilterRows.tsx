@@ -62,27 +62,34 @@ export function FilterRows({ rows, attributes, attributesRead, disabled, canWrit
               </Select>
             </FormField>
             <FormField label={t('filters.values')} required error={error}>
-              <MultiCombobox
-                ariaLabel={t('filters.values')}
-                options={options}
-                value={[...row.values]}
-                disabled={disabled || row.attributeKey === ''}
-                placeholder={t('filters.values.placeholder')}
-                invalid={error !== undefined}
-                onChange={(values) => update(row.key, { values })}
-              />
+              {/* The render prop: `MultiCombobox` takes the wiring by its own prop names, not as `aria-*`. */}
+              {(control) => (
+                <MultiCombobox
+                  id={control.id}
+                  ariaLabel={t('filters.values')}
+                  ariaDescribedBy={control['aria-describedby']}
+                  invalid={control['aria-invalid'] === true}
+                  options={options}
+                  value={[...row.values]}
+                  disabled={disabled || row.attributeKey === ''}
+                  placeholder={t('filters.values.placeholder')}
+                  onChange={(values) => update(row.key, { values })}
+                />
+              )}
             </FormField>
             {canWrite ? (
+              // Alone on its line below `md`, so it says what it does there; beside the row it is the icon.
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
-                className="self-end max-lg:size-11"
+                size="sm"
+                className="justify-self-start max-md:min-h-11 md:size-11 md:self-end md:p-0 lg:size-9"
                 aria-label={t('filters.remove', { number: position + 1 })}
                 disabled={disabled}
                 onClick={() => onChange(rows.filter((other) => other.key !== row.key))}
               >
                 <Trash2 aria-hidden="true" />
+                <span className="md:sr-only">{t('filters.removeShort')}</span>
               </Button>
             ) : null}
           </fieldset>

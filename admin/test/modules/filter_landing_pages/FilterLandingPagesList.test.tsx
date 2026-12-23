@@ -195,6 +195,22 @@ describe('FilterLandingPagesList (218 T030)', () => {
     await waitFor(() => expect(screen.getByText(k('list.saved'))).toBeInTheDocument());
   });
 
+  it('shows the heading a search matches, and a search box with a visible prompt (T038 S11)', async () => {
+    render();
+    await screen.findByText('drills-bosch');
+    // The heading in the operator's language where the page has one, under the code.
+    expect(within(rowOf('drills-bosch')).getByText('Bosch drills')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox').getAttribute('placeholder')).toBe(k('list.search.placeholder'));
+  });
+
+  it('names the channel of each page on a phone, where the channel column is hidden (T038 S11)', async () => {
+    setMobileViewport(true);
+    render();
+    await screen.findByText('saws-cordless');
+    const card = screen.getByText('saws-cordless').closest('.b2b-responsive-card') as HTMLElement;
+    await waitFor(() => expect(within(card).getByText('Wholesale')).toBeInTheDocument());
+  });
+
   it('is entirely Polish for a Polish operator', async () => {
     render({ bundle: { [MODULE]: pl as Record<string, string>, core: {} }, language: 'pl' });
     await screen.findByText('drills-bosch');

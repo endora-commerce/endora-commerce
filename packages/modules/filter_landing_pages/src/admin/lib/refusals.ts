@@ -12,10 +12,11 @@ import type { FilterLandingPageRefusal } from '@endora-commerce/contracts';
  * the place carries the language instead of the index.
  */
 
+export type PageField = 'salesChannelId' | 'categoryId' | 'code' | 'filters' | 'position';
 export type VersionField = 'languageCode' | 'slug' | 'title' | 'metaDescription' | 'heading' | 'introContent' | 'footerContent';
 
 export type RefusalPlace =
-  | { readonly kind: 'page'; readonly field: 'salesChannelId' | 'categoryId' | 'code' | 'filters' }
+  | { readonly kind: 'page'; readonly field: PageField }
   | { readonly kind: 'filter'; readonly index: number }
   | { readonly kind: 'version'; readonly languageCode: string; readonly field: VersionField };
 
@@ -29,13 +30,13 @@ export interface PlacedRefusal {
   readonly message?: string;
 }
 
-const PAGE_FIELDS = new Set(['salesChannelId', 'categoryId', 'code', 'filters']);
+const PAGE_FIELDS = new Set<string>(['salesChannelId', 'categoryId', 'code', 'filters', 'position']);
 const VERSION_FIELDS = new Set<string>(['languageCode', 'slug', 'title', 'metaDescription', 'heading', 'introContent', 'footerContent']);
 
 /** The place of `field` in a request whose versions were sent in `languages` order. */
 export function placeOf(field: string | undefined, languages: readonly string[], details: Readonly<Record<string, unknown>> = {}): RefusalPlace | null {
   if (field === undefined || field === '') return null;
-  if (PAGE_FIELDS.has(field)) return { kind: 'page', field: field as 'salesChannelId' | 'categoryId' | 'code' | 'filters' };
+  if (PAGE_FIELDS.has(field)) return { kind: 'page', field: field as PageField };
   const filter = /^filters\.(\d+)(\.|$)/.exec(field);
   if (filter !== null) return { kind: 'filter', index: Number(filter[1]) };
   const version = /^languages\.(\d+)\.([A-Za-z]+)$/.exec(field);
@@ -69,11 +70,23 @@ export function placeSaveError(error: unknown, languages: readonly string[]): Pl
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
 /**
+ * How the screen names an attribute and one of its values: by the labels its fields show. A key
+ * or a value the catalogue no longer offers reads as itself.
+ */
+export interface RefusalNames {
+  attribute(attributeKey: string): string;
+  value(attributeKey: string, value: string): string;
+}
+
+const RAW_NAMES: RefusalNames = { attribute: (attributeKey) => attributeKey, value: (_attributeKey, value) => value };
+
+/**
  * A refusal in the operator's language. The module's own codes read `errors.<CODE>` — the same
  * sentences the server answers with — with the holder's code when the details carry it; a filter
- * refusal says which value and why; the Page Builder refusals say what the document holds.
+ * refusal says which value and why, by the labels the filter fields show; the Page Builder
+ * refusals say what the document holds.
  */
-export function refusalMessage(t: Translate, refusal: PlacedRefusal): string {
+export function refusalMessage(t: Translate, refusal: PlacedRefusal, names: RefusalNames = RAW_NAMES): string {
   const { code, details } = refusal;
   const text = (key: string): string => String(details[key] ?? '');
   switch (code) {
@@ -83,7 +96,10 @@ export function refusalMessage(t: Translate, refusal: PlacedRefusal): string {
     case 'FILTER_LANDING_PAGE_FILTER_INVALID': {
       const reason = text('reason');
       const known = ['attribute_missing', 'attribute_not_filterable', 'attribute_type_unsupported', 'value_missing'].includes(reason);
-      return known ? t(`refusal.filter.${reason}`, { attribute: text('attributeKey'), value: text('value') }) : t(`errors.${code}`);
+      const attributeKey = text('attributeKey');
+      return known
+        ? t(`refusal.filter.${reason}`, { attribute: names.attribute(attributeKey), value: names.value(attributeKey, text('value')) })
+        : t(`errors.${code}`);
     }
     case 'FILTER_LANDING_PAGE_LIMIT_REACHED':
       return t(`errors.${code}`, { limit: text('limit') });
