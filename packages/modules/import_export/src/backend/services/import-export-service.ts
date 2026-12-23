@@ -26,6 +26,7 @@ import { stockAdapter } from './adapters/stock.adapter.js';
 import { customersAdapter } from './adapters/customers.adapter.js';
 import { ordersAdapter } from './adapters/orders.adapter.js';
 import { urlRedirectsAdapter } from './adapters/url-redirects.adapter.js';
+import { seoMetaAdapter } from './adapters/seo-meta.adapter.js';
 
 /**
  * ImportExportService — adapter dispatcher.
@@ -71,7 +72,9 @@ export interface ImportReport {
   summary?: AdapterImportReport['summary'];
   rows?: Array<Omit<AdapterReportRow, 'index'> & { rowNumber: number }>;
   rowsTruncated?: number;
-  importId?: string;
+  /** Spec 216 — the SEO metadata sheet only, whose `importId` is `null` when nothing was written. */
+  outcomes?: AdapterImportReport['outcomes'];
+  importId?: string | null;
 }
 
 /** Feature 174 — how a products run is asked for (`POST …/import/products?profileId=&dryRun=`). */
@@ -90,14 +93,23 @@ export interface ImportRunOptions {
 /**
  * Spec 216 — an adapter's warning as the centre answers it: unchanged in kind, a displayed-length
  * warning's 0-based positions as spreadsheet rows (`index + 2`, as every other position here). An
- * owner's warning is passed through as the owner answered it.
+ * owner's warning is passed through as the owner answered it. The SEO sheet's `key_differs` names its row the same way.
  */
 function reportWarning(warning: AdapterImportWarning): ImportExportReportWarning {
   if (warning.kind === 'seo_display_length') {
     const { firstIndexes, ...rest } = warning;
     return { ...rest, firstRows: firstIndexes.map((index) => index + 2) };
   }
+  if (warning.kind === 'key_differs') return { kind: warning.kind, rowNumber: warning.index + 2 };
   return warning as ImportExportReportWarning;
+}
+
+/** An adapter that checks its own header is asked about a repeated column before the records are built. */
+function recordsOf(parsed: string[][], adapter: ImportExportAdapter): Array<Record<string, string>> {
+  const header = parsed[0]!.map((cell) => cell.trim());
+  if (adapter.checksOwnHeader !== true || new Set(header).size === header.length) return rowsToRecords(parsed);
+  // The adapter refuses the file by its header; it reads no record.
+  return [];
 }
 
 export class ImportExportService {
@@ -111,6 +123,7 @@ export class ImportExportService {
       customersAdapter(ports),
       ordersAdapter(ports),
       urlRedirectsAdapter(ports),
+      seoMetaAdapter(ports),
     ];
   }
 
@@ -244,7 +257,7 @@ export class ImportExportService {
       throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'CSV is empty.');
     }
     const rawHeader = parsed[0]!.map((h) => h.trim());
-    for (const required of adapter.importHeader) {
+    for (const required of adapter.checksOwnHeader === true ? [] : adapter.importHeader) {
       const spellings = [required, ...(adapter.importHeaderAliases?.[required] ?? [])];
       if (!spellings.some((spelling) => rawHeader.includes(spelling))) {
         throw new HttpError(
@@ -281,7 +294,7 @@ export class ImportExportService {
 
     let report: AdapterImportReport;
     try {
-      report = await adapter.importRows(rowsToRecords(parsed), {
+      report = await adapter.importRows(recordsOf(parsed, adapter), {
         ...(profile ? { profile } : {}),
         dryRun: options.dryRun === true,
         header: rawHeader,
@@ -312,6 +325,7 @@ export class ImportExportService {
       ...(report.warnings ? { warnings: report.warnings.map(reportWarning) } : {}),
       ...(report.truncated ? { truncated: report.truncated } : {}),
       ...(report.summary ? { summary: report.summary } : {}),
+      ...(report.outcomes ? { outcomes: report.outcomes } : {}),
       ...(report.rows
         ? { rows: report.rows.map(({ index, ...row }) => ({ rowNumber: index + 2, ...row })) }
         : {}),

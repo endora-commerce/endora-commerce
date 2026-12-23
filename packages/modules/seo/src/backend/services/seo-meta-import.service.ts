@@ -175,6 +175,7 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
       if (entityType === 'product') report.refuseRow(index, 'product_in_products_file');
       else if (entityType !== 'category' && entityType !== 'cms_page') report.refuseRow(index, 'invalid_entity_type');
       else if (language.length < LANGUAGE_LENGTH.min || language.length > LANGUAGE_LENGTH.max) report.refuseRow(index, 'invalid_language');
+      else if (!row.id && !row.key) report.refuseRow(index, 'missing_identity');
       else named.push({ index, row, entityType });
     });
 
@@ -187,7 +188,7 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
         else found.push({ index, row, entityType, page });
         continue;
       }
-      const matches = row.key ? pages.byKey(entityType, row.key) : [];
+      const matches = pages.byKey(entityType, row.key!);
       if (matches.length === 1) found.push({ index, row, entityType, page: matches[0]! });
       else report.refuseRow(index, matches.length === 0 ? 'not_found' : 'ambiguous_key');
     }

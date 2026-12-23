@@ -109,7 +109,7 @@ describe('which page a row names', () => {
     expect(report.errors).toEqual([
       { index: 1, code: 'ambiguous_key' },
       { index: 3, code: 'not_found' },
-      { index: 4, code: 'not_found' },
+      { index: 4, code: 'missing_identity' },
     ]);
     expect(report.warnings).toEqual([]);
   });

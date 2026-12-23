@@ -183,5 +183,6 @@
   "urlRedirects.outcome.refused": "Refused",
   "urlRedirects.outcome.skipped_read_only": "Skipped: a platform redirect, read-only",
   "urlRedirects.columnRefused": "The value in the \"{column}\" column is not one this file format accepts.",
-  "urlRedirects.truncated": "{shown} rows are listed; {count} more are not."
+  "urlRedirects.truncated": "{shown} rows are listed; {count} more are not.",
+  "entity.seo-meta": "SEO metadata"
 }

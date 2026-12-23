@@ -1,11 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { SeoMetaOverrideReadPort, SeoProductMetaOwnValue, SeoProductOverrideRow } from '@endora-commerce/contracts';
+import { exportSeoMetaSheetRows, type SeoMetaSheetExportDeps } from './seo-meta-sheet-export.js';
 import { SeoMetaOverride } from '../entities/seo-meta-override.entity.js';
 import { seoMetaOverrideAuditState } from '../commands/seo-meta-override.commands.js';
 
 /**
  * `seoMetaOverrideReadPort` (spec 216, `contracts/ports.md` §1) — the read side of the override
- * aggregate, for `catalog`'s products export.
+ * aggregate, for `catalog`'s products export and the SEO metadata sheet (`exportSheetRows`,
+ * `seo-meta-sheet-export.ts`).
  *
  * `listProductOverrides` pages every product row in (productId, channelId, languageCode) order, a
  * missing channel or language first, by keyset: the cursor is the last row's key, so a row written
@@ -55,8 +57,13 @@ function valuesOf(row: SeoMetaOverride): Record<string, SeoProductMetaOwnValue> 
   return values;
 }
 
-export function createSeoMetaOverrideReadPort(emFactory: () => EntityManager): SeoMetaOverrideReadPort {
+export function createSeoMetaOverrideReadPort(
+  emFactory: () => EntityManager,
+  owners: Omit<SeoMetaSheetExportDeps, 'emFactory'>,
+): SeoMetaOverrideReadPort {
   return {
+    exportSheetRows: (cursor, limit) => exportSeoMetaSheetRows({ emFactory, ...owners }, cursor, limit),
+
     async listProductOverrides(cursor, limit) {
       if (!Number.isInteger(limit) || limit < 1 || limit > LIMIT_MAX) {
         throw new Error(`seoMetaOverrideReadPort.listProductOverrides: limit must be 1 – ${LIMIT_MAX}, got ${limit}`);
