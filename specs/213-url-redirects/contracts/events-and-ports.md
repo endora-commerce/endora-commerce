@@ -66,7 +66,13 @@ way round, for spec 214's redirect-shadow warning on category URL keys (214
 `contracts/ports-and-events.md` §8, ruling OQ-4a). A rule answers an item when it is enabled, matches
 **exactly**, is not bound to a query (`queryHandling` `match` fires only with its query), is on the
 channel or on all channels, and is in the item's language or language-neutral; an item with no
-language is answered by language-neutral rules only. Paths compare as the channel's compiled map
+language is answered by language-neutral rules only. Each rule is compared with the path the
+storefront matches it against (`contracts/storefront-map.md` §3.2): a language rule with the item's
+logical path (`/c/akku`), a language-neutral rule with the item's page path in the browser —
+`storefrontPagePath` of the logical path in the item's language, so `/en/c/akku` where English sits
+under `/en` and `/c/akku` for an unprefixed default language — or with the logical path as given
+when the item has no language. An item in a language the channel does not serve has no page path
+there and is answered by language rules only. Paths compare as the channel's compiled map
 compares them — normalised, case-folded unless `url_redirects.case_sensitive` is on for the channel.
 Another channel's rule is never answered: rules are platform-global (research R-14), so the channel
 is the boundary. Rules targeting `exceptTarget` are left out. Each list is ordered by rule id; an address no rule sits

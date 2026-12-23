@@ -409,3 +409,6 @@ export * from './url-redirects.js';
 export * from './url-redirect-matcher.js';
 // The redirect tester's shapes (specs/213-url-redirects/ User Story 7).
 export * from './url-redirect-tester.js';
+// Product reviews (`specs/215-product-reviews/`): the vocabularies, setting codes and events of the
+// module `product_reviews`.
+export * from './product-reviews.js';

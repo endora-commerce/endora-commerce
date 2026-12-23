@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   gateCommands,
   pullRequestPaths,
+  pushPaths,
   readWorkflowJobs,
 } from '../../helpers/actions-workflows.js';
 import { readJobs } from '../../helpers/ci-jobs.js';
@@ -26,9 +27,9 @@ import { readJobs } from '../../helpers/ci-jobs.js';
  * go green over something it no longer does:
  *
  *   * **what it runs** — `gateCommands` over both hosts, in order;
- *   * **when it runs** — GitLab's two rules (always on the default branch; on a
- *     merge request when a listed path changed) against the workflow's `push`
- *     and `pull_request` triggers. A path dropped from the `pull_request`
+ *   * **when it runs** — on a pull request when one of GitLab's listed paths
+ *     changed. On `master` GitLab ran every push; only `pack-gate` still does,
+ *     and `which pushes to master run a tranche job` holds the rest. A path dropped from the `pull_request`
  *     filter is a pull request that changes the gate's subject and is not
  *     judged by it, which is invisible from a green run.
  *
@@ -168,14 +169,11 @@ describe('every tranche job runs exactly what its GitLab twin runs', () => {
 
 describe('every tranche job runs when its GitLab twin runs', () => {
   for (const { name, workflow } of TRANCHE) {
-    it(`\`${name}\` runs on every push to master, unfiltered`, () => {
-      // GitLab's first rule: `$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`, with no
-      // `changes:`. `pack-gate`'s run on `master` is the one T052 relies on.
+    it(`\`${name}\` runs on a push to master`, () => {
       expect(gitlabRules(name)).toMatch(/- if: '\$CI_COMMIT_BRANCH == \$CI_DEFAULT_BRANCH'\s*\n/);
       const push = /^ {2}push:\s*\n((?: {4}.*\n|\s*\n)*)/m.exec(triggers(workflowSource(workflow)))?.[1];
       expect(push, `${workflow} has no push trigger`).toBeDefined();
       expect(push).toMatch(/^ {4}branches: \[master\]\s*$/m);
-      expect(push, 'a `master` run filtered by path is not GitLab\'s first rule').not.toMatch(/paths/);
     });
 
     it(`\`${name}\` runs on a pull request touching exactly GitLab's \`changes:\` list`, () => {
@@ -190,6 +188,60 @@ describe('every tranche job runs when its GitLab twin runs', () => {
       ).toEqual(expected);
     });
   }
+});
+
+/**
+ * GitLab ran every one of these on every push to the default branch. On Actions
+ * the organisation shares 20 concurrent jobs, and most of those runs judged a
+ * merge that had not touched the job's subject (#2849). So a push runs the job
+ * when it touches the paths a pull request is judged by, and a nightly run
+ * catches a dependency the list does not name.
+ */
+describe('which pushes to master run a tranche job', () => {
+  const UNFILTERED = 'pack-gate';
+
+  it(`\`${UNFILTERED}\` runs on every one`, () => {
+    // The deliberate exception. Its run on `master` is the one T052 relies on:
+    // it stands between a tarball that packs the wrong files and a version on
+    // npmjs that nobody can take back.
+    const { workflow } = TRANCHE.find(({ name }) => name === UNFILTERED)!;
+    const on = triggers(workflowSource(workflow));
+    expect(on).toMatch(/^ {2}push:\s*\n {4}branches: \[master\]\s*$/m);
+    expect(pushPaths(workflowSource(workflow))).toEqual([]);
+    expect(on).not.toMatch(/paths-ignore/);
+  });
+
+  const filtered = TRANCHE.filter(({ name }) => name !== UNFILTERED);
+
+  for (const { name, workflow } of filtered) {
+    const on = triggers(workflowSource(workflow));
+
+    it(`\`${name}\` runs on a push that touches what a pull request is judged by`, () => {
+      const paths = pushPaths(workflowSource(workflow));
+      expect(paths, 'the two filters differ').toEqual(pullRequestPaths(workflowSource(workflow)));
+      expect(paths, 'a change to the workflow does not run it').toContain(workflow);
+      expect(on).not.toMatch(/paths-ignore/);
+    });
+
+    it(`\`${name}\` also runs every night and by hand`, () => {
+      expect(on).toMatch(/^ {2}schedule:\s*\n(?: {4}#.*\n)* {4}- cron: '\d+ \d+ \* \* \*'\s*$/m);
+      expect(on).toMatch(/^ {2}workflow_dispatch:\s*$/m);
+    });
+  }
+
+  it('no two nightly runs start together, the backend suite included', () => {
+    const starts = [...filtered.map(({ workflow }) => workflow), '.github/workflows/backend-suite.yml'].map(
+      (workflow) => {
+        const [, minute, hour] = /cron: '(\d+) (\d+) \* \* \*'/.exec(triggers(workflowSource(workflow)))!;
+        // Minutes after noon, so that a night is one stretch.
+        return ((Number(hour) + 12) % 24) * 60 + Number(minute);
+      },
+    );
+    const ordered = [...starts].sort((a, b) => a - b);
+    for (let i = 1; i < ordered.length; i += 1) {
+      expect(ordered[i]! - ordered[i - 1]!, ordered.join(' ')).toBeGreaterThanOrEqual(30);
+    }
+  });
 });
 
 describe('the tranche workflows hold the canonical host\'s supply-chain rules', () => {

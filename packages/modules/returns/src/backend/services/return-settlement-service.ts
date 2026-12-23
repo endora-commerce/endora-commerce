@@ -1,6 +1,13 @@
 import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, compareDecimals, isUuidShape, returnCaseOrderLockKey, roundHalfUp } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  RETURN_REFUND_SETTLED_EVENT,
+  compareDecimals,
+  isUuidShape,
+  returnCaseOrderLockKey,
+  roundHalfUp,
+} from '@endora-commerce/contracts';
 import type {
   CorrectiveInvoiceBasis,
   CorrectiveInvoiceInput,
@@ -9,6 +16,7 @@ import type {
   OrderReturnContext,
   OrderReturnContextPort,
   PaymentRefundPort,
+  ReturnRefundSettledEventV1,
   SettlementPrefill,
   SettlementRequest,
   SettlementResult,
@@ -949,17 +957,19 @@ export class ReturnSettlementService {
   }
 
   private emitSettled(rc: ReturnCase, refund: Refund | null, total: number): void {
-    const payload = {
+    const payload: ReturnRefundSettledEventV1 = {
       eventId: randomUUID(),
       occurredAt: new Date().toISOString(),
       returnCaseId: rc.id,
+      // `specs/215-product-reviews/` §1b — additive; `null` for a case without a platform order.
+      orderId: rc.orderId ?? null,
       refundId: refund?.id ?? null,
-      resolutionType: rc.resolutionType,
+      resolutionType: rc.resolutionType ?? null,
       amount: total,
       currency: rc.currency,
       settlementState: refund?.settlementState ?? null,
     };
-    this.deps.events.emit('return.refund.settled.v1', payload);
+    this.deps.events.emit(RETURN_REFUND_SETTLED_EVENT, payload);
   }
 }
 

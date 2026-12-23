@@ -1,7 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asFunction, type Resolver } from 'awilix';
-import { ERROR_CODES, parseCsv, serializeCsv, toScopeChannel, type BulkImportWarning, type UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  channelUrlLanguages,
+  parseCsv,
+  serializeCsv,
+  storefrontPagePath,
+  toScopeChannel,
+  type BulkImportWarning,
+  type ChannelUrlFacts,
+  type UrlRedirectRuleReadPort,
+} from '@endora-commerce/contracts';
 import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
@@ -358,11 +368,19 @@ describe('214 T046 — the categories file writes URL keys through the one write
    * Feature 214 (T066; ruling OQ-4a, `contracts/csv-format.md` § *Warnings*) — a key the file writes
    * at the exact source of an enabled URL redirects rule is written, and the report warns about it
    * per row; the port is asked once per channel for the whole file, before the import's Command.
-   * With `url_redirects` off the port is not resolved and nothing warns.
+   * With `url_redirects` off the port is not resolved and nothing warns. A language rule meets the
+   * logical path `/c/<key>`, a language-neutral rule the browser path (`/en/c/<key>`), as the
+   * request-time matcher compares them (url_redirects PR #2890).
    */
   describe('keys over a URL redirects rule\'s source (214 T066)', () => {
     const PORT = 'urlRedirectRuleReadPort';
     const rules: string[] = [];
+    /** Where a category at `key` is served on this file's channel in `languageCode` — what a language-neutral rule meets. */
+    const browserPath = async (key: string, languageCode: string): Promise<string> => {
+      const row = await h.em().fork().findOneOrFail(SalesChannel, { id: channel.id });
+      const facts: ChannelUrlFacts = { languages: channel.languages, defaultLanguage: row.defaultLanguage, prefixDefaultLanguage: row.prefixDefaultLanguage };
+      return storefrontPagePath({ path: `/c/${key}`, languageCode, channel: facts });
+    };
 
     async function createRule(body: Record<string, unknown>): Promise<string> {
       const res = await h.app.inject({
@@ -407,7 +425,8 @@ describe('214 T046 — the categories file writes URL keys through the one write
 
     it('a cell over a rule\'s source is written and the report warns about it; one rulesAtSources call per channel for the file', async () => {
       const scoped = await createRule({ source: `/c/${k('shadowed')}`, languageCode: language });
-      const global = await createRule({ source: `/c/${k('sh-global')}`, salesChannelId: null, applies: 'if_not_found' });
+      // Language-neutral: it meets the browser path, here this channel's default language's.
+      const global = await createRule({ source: await browserPath(k('sh-global'), 'pl-PL'), salesChannelId: null, applies: 'if_not_found' });
       const column = `urlKey@${channel.code}/${language}`;
       const { status, report, body, seen } = await counting(async (seen) => ({
         ...(await importCsv([
@@ -431,6 +450,31 @@ describe('214 T046 — the categories file writes URL keys through the one write
       // Every channel the file makes an address live on is asked once, this file's channel among them.
       expect(seen.calls.filter((id) => id === channel.id)).toHaveLength(1);
       expect(new Set(seen.calls).size).toBe(seen.calls.length);
+    });
+
+    it('a language-neutral rule at the browser path /<prefix>/c/<key> warns with its index; one at the bare /c/<key> does not', async () => {
+      const row = await h.em().fork().findOneOrFail(SalesChannel, { id: channel.id });
+      const url = channelUrlLanguages({ languages: channel.languages, defaultLanguage: row.defaultLanguage, prefixDefaultLanguage: row.prefixDefaultLanguage })
+        .find((l) => l.languageCode === language)!;
+      expect(url.prefixed, `the file's channel serves ${language} under a prefix`).toBe(true);
+      const path = `/${url.prefix}/c/${k('nb-browser')}`;
+      expect(await browserPath(k('nb-browser'), language)).toBe(path);
+      const browser = await createRule({ source: path });
+      await createRule({ source: `/c/${k('nb-bare')}` });
+      const column = `urlKey@${channel.code}/${language}`;
+      const { status, report, body } = await importCsv([
+        `slug,parent_slug,sort_order,name_en,${column}`,
+        `${k('nb-a')},,1,A,${k('nb-bare')}`,
+        `${k('nb-b')},,2,B,${k('nb-browser')}`,
+      ]);
+      expect(status, body).toBe(200);
+      expect(report.errors).toEqual([]);
+      expect(report.imported).toBe(2);
+      expect((report as Report & { warnings?: unknown[] }).warnings).toEqual([
+        { kind: 'url_key_shadows_redirect', index: 1, column, key: k('nb-browser'), ruleIds: [browser] },
+      ]);
+      const b = await categoryBySlug(k('nb-b'));
+      expect(await keysOf(b!.id)).toEqual([{ channel: channel.id, language, key: k('nb-browser') }]);
     });
 
     /**

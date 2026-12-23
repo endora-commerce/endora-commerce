@@ -689,9 +689,9 @@ export interface CustomerAuthPort {
 /**
  * Container name: `passwordResetService`. Owner: `customer_accounts`.
  *
- * `requestReset` and `issueResetToken` return `{ rawToken: null }` for an
- * unknown address on purpose — the caller must not be able to tell an unknown
- * e-mail from a known one.
+ * `issueResetToken` returns `{ rawToken: null }` for an unknown address on
+ * purpose — the caller must not be able to tell an unknown e-mail from a known
+ * one.
  *
  * **Owner off:** the seam fails closed — resolving this port throws
  * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
@@ -700,25 +700,6 @@ export interface CustomerAuthPort {
  * `nonDeactivatable` never enters one.
  */
 export interface CustomerPasswordResetPort {
-  /**
-   * Counted per normalised e-mail address in the customer authentication
-   * throttle, whether or not an account has it: rejects with 429
-   * `CUSTOMER_AUTHENTICATION_THROTTLED` once the address has asked too often.
-   * A new token retires every earlier unconsumed one of the account.
-   *
-   * No caller in this repository uses it any more: a request by e-mail address
-   * goes through {@link issueResetToken}, counted in the throttle through
-   * {@link countResetRequest}, and a request for a known account
-   * through {@link issueResetTokenForAccount}. It is removed in a later
-   * breaking release, under `specs/conventions/contract-surface.md`
-   * (issue #2548).
-   *
-   * @deprecated since 0.116.0; use {@link CustomerPasswordResetPort.issueResetToken} instead.
-   */
-  requestReset(
-    email: string,
-    context?: CustomerAuthenticationOrigin,
-  ): Promise<{ rawToken: string | null }>;
   /**
    * Counts one self-service reset request for the normalised address in the
    * customer authentication throttle and reads no account, so it does the same
@@ -741,7 +722,7 @@ export interface CustomerPasswordResetPort {
    * every earlier unconsumed token of the account, mints a new one and writes
    * the one audit entry — naming the actor of the current TenantContext, with
    * no state — in the same transaction. Counted in the customer authentication
-   * throttle exactly as {@link requestReset} is, under the account's normalised
+   * throttle exactly as {@link countResetRequest} counts, under the account's normalised
    * e-mail address, so it shares that budget with the account holder's own
    * requests and rejects with 429 `CUSTOMER_AUTHENTICATION_THROTTLED` once the
    * address has asked too often; a refused request mints nothing and writes

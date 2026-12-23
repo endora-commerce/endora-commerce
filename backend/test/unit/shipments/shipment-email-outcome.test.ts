@@ -79,6 +79,7 @@ function orderReadPort(order: OrderRecord | null): OrderReadPort {
     salesChannelIdsForCustomer: async () => [],
     findStatusDefinition: async () => null,
     isTerminal: async () => false,
+    listPurchasesOfProductForCustomer: async () => [],
   };
 }
 
@@ -222,6 +223,7 @@ describe('shipments — the shipment-created notifier reports what happened (#78
       salesChannelIdsForCustomer: async () => [],
       findStatusDefinition: async () => null,
       isTerminal: async () => false,
+      listPurchasesOfProductForCustomer: async () => [],
     };
 
     const subject = new ShipmentEmailNotifier({
