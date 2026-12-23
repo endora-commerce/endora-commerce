@@ -214,7 +214,7 @@ storefront can link the last page. It is a read of its own, so a listing page ne
 
 | Parameter | Narrows the count to |
 | --- | --- |
-| `filter[category]=<slug>` | The category and its active subcategories, as the listing lists them. A slug that names no active category counts `0` |
+| `filter[category]=<slug>` | The category and its active subcategories, as far as the Sales Channel shows them. A slug that names no active category the channel shows counts `0` |
 | `filter[attr.<key>]=<value>`, repeatable | The selected values, with the listing's meaning: values of one attribute are alternatives, different attributes must all match |
 
 Every other parameter is ignored. A `filter[attr.<key>]` naming an attribute that is not filterable

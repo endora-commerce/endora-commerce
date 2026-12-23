@@ -222,7 +222,7 @@ niego nie czeka.
 
 | Parametr | Zawęża liczbę do |
 | --- | --- |
-| `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, tak jak pokazuje je lista. Slug, który nie wskazuje aktywnej kategorii, daje `0` |
+| `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, o ile pokazuje je kanał sprzedaży. Slug, który nie wskazuje aktywnej kategorii pokazywanej w kanale, daje `0` |
 | `filter[attr.<key>]=<value>`, powtarzalny | Wybranych wartości, w znaczeniu listy: wartości jednego atrybutu są alternatywami, różne atrybuty muszą pasować wszystkie |
 
 Pozostałe parametry są pomijane. `filter[attr.<key>]` wskazujący atrybut, który nie jest

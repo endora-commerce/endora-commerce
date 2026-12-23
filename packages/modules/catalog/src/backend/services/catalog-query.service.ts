@@ -1415,7 +1415,11 @@ export class CatalogQueryService {
     return this.#narrowingFor(await this.#listingCategoryIds(em, params, scope.channel.id), scope);
   }
 
-  /** The category and its active subtree, as far as the channel shows them (issue #2680); `null` without a category, empty for one naming nothing. */
+  /**
+   * The category and its active subtree, as far as the channel shows them (issue #2680); `null`
+   * without a category, empty for one naming nothing. A numbered page, its product count and the
+   * count's cache key all come from these ids, so none can disagree about what the channel shows.
+   */
   async #listingCategoryIds(
     em: EntityManager,
     params: Pick<ListProductsParams, 'categorySlug'>,
