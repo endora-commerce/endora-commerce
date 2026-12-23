@@ -152,5 +152,9 @@
   "directives.canonical.cmsUnavailable": "CMS pages cannot be listed here: it takes CMS switched on and permission to read CMS pages.",
   "directives.productTab.title": "Indexing",
   "directives.productTab.inForce": "In force here: {value}",
-  "directives.productTab.globalNeutral": "For all sales channels, “Index, follow” and “This page” clear the setting."
+  "directives.productTab.globalNeutral": "For all sales channels, “Index, follow” and “This page” clear the setting.",
+  "directives.screen.title": "Indexing",
+  "directives.screen.hint": "For this language on every sales channel. Saved with the fields above.",
+  "directives.screen.home": "This CMS page is the home page: its robots directive and canonical page have no effect while it is.",
+  "directives.screen.readOnly": "You can view these settings. Changing them takes permission to edit the catalogue."
 }

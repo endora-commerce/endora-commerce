@@ -152,5 +152,9 @@
   "directives.canonical.cmsUnavailable": "Nie można tu wyświetlić stron CMS: wymaga to włączonego CMS i uprawnienia do odczytu stron CMS.",
   "directives.productTab.title": "Indeksowanie",
   "directives.productTab.inForce": "Obowiązuje tutaj: {value}",
-  "directives.productTab.globalNeutral": "Dla wszystkich kanałów sprzedaży „Indeksuj, podążaj” i „Ta strona” czyszczą ustawienie."
+  "directives.productTab.globalNeutral": "Dla wszystkich kanałów sprzedaży „Indeksuj, podążaj” i „Ta strona” czyszczą ustawienie.",
+  "directives.screen.title": "Indeksowanie",
+  "directives.screen.hint": "Dla tego języka we wszystkich kanałach sprzedaży. Zapisywane razem z polami powyżej.",
+  "directives.screen.home": "Ta strona CMS jest stroną główną: dopóki nią jest, jej dyrektywa dla robotów i strona kanoniczna nie działają.",
+  "directives.screen.readOnly": "Możesz przeglądać te ustawienia. Ich zmiana wymaga uprawnienia do edycji katalogu."
 }

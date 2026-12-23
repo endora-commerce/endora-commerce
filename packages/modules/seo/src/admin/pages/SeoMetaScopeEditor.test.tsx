@@ -1,0 +1,358 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import type { SeoDirectiveStatus } from '@endora-commerce/contracts';
+import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
+import en from '../../../i18n/en.json' with { type: 'json' };
+import pl from '../../../i18n/pl.json' with { type: 'json' };
+
+/**
+ * `specs/220-page-robots-canonical/` T040 (FR-004, FR-006, FR-007, FR-018; `contracts/directives-api.md`
+ * §2) — the SEO screen's editor of a category or CMS page gains an *Indexing* section per language:
+ * the robots directive and the canonical page as stored on the language row, saved with the row's
+ * metadata by the existing `PUT` (`robots` / `canonical`); a refused canonical
+ * (`422 SEO_CANONICAL_INVALID`) shows its specific reason beside the field; the noindex warning is
+ * computed from the values shown; where the canonical applies, per channel and language, from the
+ * `GET`'s `directives.status` (the home page flagged); read-only without `catalog:write`.
+ *
+ * A directive the operator did not change is not sent, so a metadata save never rewrites (or
+ * re-validates) a stored canonical, and a directive save never loses the metadata.
+ */
+
+const getSpy = vi.fn();
+const putSpy = vi.fn();
+const deleteSpy = vi.fn();
+const permissions = { write: true };
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return {
+    ...actual,
+    apiClient: {
+      get: (...args: unknown[]) => getSpy(...args),
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: (...args: unknown[]) => putSpy(...args),
+      delete: (...args: unknown[]) => deleteSpy(...args),
+    },
+    useAuth: () => ({ hasPermission: (code: string) => code !== 'catalog:write' || permissions.write }),
+    useModulePresence: () => ({ isPresent: () => true }),
+  };
+});
+
+const { ApiError } = await import('@endora-commerce/admin-kit/lib');
+const { SeoMetaScopeEditor } = await import('./SeoMetaScopeEditor.js');
+
+const enBundle = en as Record<string, string>;
+const plBundle = pl as Record<string, string>;
+/** The `core` keys the editor reads (its metadata half predates the module bundle). */
+const CORE = { 'seo.meta.saveOverride': 'Save override', 'seo.meta.saving': 'Saving…', 'seo.meta.field.title': 'Title' };
+
+function tr(key: string, values: Record<string, string> = {}, bundle: Record<string, string> = enBundle): string {
+  const raw = bundle[key];
+  if (raw === undefined) throw new Error(`missing seo key ${key}`);
+  return raw.replace(/\{(\w+)\}/g, (_m, name: string) => values[name] ?? `{${name}}`);
+}
+
+const CATEGORY = '33333333-3333-4333-8333-333333333301';
+const RETAIL = '11111111-1111-4111-8111-111111111101';
+const TARGET = '22222222-2222-4222-8222-222222222201';
+
+interface Stored {
+  title?: string | null;
+  robots?: string | null;
+  canonical?: string | null;
+}
+
+function statusOf(canonical: SeoDirectiveStatus['canonical'], isHome = false): SeoDirectiveStatus[] {
+  return [{ channelId: RETAIL, languageCode: 'en-US', canonical, excluded: false, isHome }];
+}
+
+/** The meta `GET` per language: `null` = no row there. */
+function serve(rows: Record<string, Stored | null>, status: SeoDirectiveStatus[] = statusOf({ state: 'none' })): void {
+  getSpy.mockImplementation(async (url: string) => {
+    if (url.startsWith('/api/v1/admin/seo/meta/')) {
+      const locale = new URL(url, 'http://x').searchParams.get('locale') ?? 'en-US';
+      const row = rows[locale] ?? null;
+      return {
+        data: {
+          resolved: { title: 'Drills', description: null, openGraph: { title: 'Drills', description: null, image: null }, source: 'rule', locale },
+          sources: {},
+          override: row
+            ? { title: row.title ?? null, description: null, ogTitle: null, ogDescription: null, ogImageUrl: null, robots: row.robots ?? null, canonical: row.canonical ?? null }
+            : null,
+          directives: { robots: row?.robots ?? null, canonical: row?.canonical ?? null, status },
+        },
+      };
+    }
+    if (url.startsWith('/api/v1/admin/sales-channels')) {
+      return { items: [{ id: RETAIL, code: 'retail', name: { 'en-US': 'Retail' } }], total: 1, page: 1, pageSize: 100 };
+    }
+    return { data: [], nextCursor: null };
+  });
+}
+
+function renderEditor(language: 'en' | 'pl' = 'en', entityType: 'category' | 'cms_page' = 'category') {
+  return render(
+    <TranslationProvider language={language} initialBundle={{ seo: language === 'pl' ? plBundle : enBundle, core: CORE }}>
+      <SeoMetaScopeEditor entityType={entityType} entityId={CATEGORY} />
+    </TranslationProvider>,
+  );
+}
+
+async function section(bundle: Record<string, string> = enBundle): Promise<HTMLElement> {
+  const heading = await screen.findByRole('heading', { name: tr('directives.screen.title', {}, bundle) });
+  const region = heading.closest('section');
+  if (!region) throw new Error('the Indexing heading is not inside a section');
+  return region;
+}
+
+function robotsSelect(region: HTMLElement, bundle: Record<string, string> = enBundle): HTMLSelectElement {
+  return within(region).getByLabelText(tr('directives.robots.label', {}, bundle)) as HTMLSelectElement;
+}
+
+function canonicalKind(region: HTMLElement, bundle: Record<string, string> = enBundle): HTMLSelectElement {
+  return within(region).getByLabelText(tr('directives.canonical.kind.label', {}, bundle)) as HTMLSelectElement;
+}
+
+function lastPutBody(): Record<string, unknown> {
+  const call = putSpy.mock.calls.at(-1);
+  if (!call) throw new Error('no PUT');
+  return call[1] as Record<string, unknown>;
+}
+
+async function expectNoAxeViolations(container: HTMLElement): Promise<void> {
+  const result = await axe.run(container, { rules: { region: { enabled: false } } });
+  expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+}
+
+beforeEach(() => {
+  getSpy.mockReset();
+  putSpy.mockReset();
+  deleteSpy.mockReset();
+  putSpy.mockResolvedValue({ data: {} });
+  deleteSpy.mockResolvedValue(undefined);
+  permissions.write = true;
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
+  it('shows the stored robots directive and canonical page of the language row, and where it applies', async () => {
+    serve(
+      { 'en-US': { robots: 'NOINDEX, FOLLOW', canonical: `product:${TARGET}` } },
+      statusOf({ state: 'inactive', reason: 'target_noindex', target: { entityType: 'product', entityId: TARGET } }),
+    );
+    renderEditor();
+    const region = await section();
+    expect(robotsSelect(region).value).toBe('NOINDEX, FOLLOW');
+    expect(within(region).getByText(tr('directives.source.set'))).toBeTruthy();
+    expect(canonicalKind(region).value).toBe('product');
+    const item = await within(region).findByText(/Retail · en-US/);
+    expect(item.closest('li')?.textContent).toContain(tr('directives.status.inactiveReason', { reason: tr('directives.reason.target_noindex') }));
+  });
+
+  it('saves a changed robots directive with the metadata, and leaves an unchanged canonical out', async () => {
+    serve({ 'en-US': { title: 'Drills', canonical: `product:${TARGET}` } });
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.noindexFollow'));
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    expect(putSpy.mock.calls[0]![0]).toBe(`/api/v1/admin/seo/meta/category/${CATEGORY}`);
+    const body = lastPutBody();
+    expect(body).toMatchObject({ locale: 'en-US', title: 'Drills', robots: 'NOINDEX, FOLLOW' });
+    expect(body).not.toHaveProperty('canonical');
+  });
+
+  it('a metadata save sends no directive, so stored directives are kept', async () => {
+    serve({ 'en-US': { title: 'Drills', robots: 'NOINDEX, FOLLOW', canonical: '/en/c/power-tools' } });
+    const user = userEvent.setup();
+    renderEditor();
+    await section();
+    const title = screen.getByLabelText(CORE['seo.meta.field.title']);
+    await user.clear(title);
+    await user.type(title, 'Cordless drills');
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    const body = lastPutBody();
+    expect(body).toMatchObject({ title: 'Cordless drills' });
+    expect(body).not.toHaveProperty('robots');
+    expect(body).not.toHaveProperty('canonical');
+  });
+
+  it('a directive save keeps the metadata and inherit sends null', async () => {
+    serve({ 'en-US': { title: 'Drills', robots: 'NOINDEX, FOLLOW', canonical: 'self' } });
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.inherit'));
+    await user.selectOptions(canonicalKind(region), tr('directives.canonical.kind.inherit'));
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    expect(lastPutBody()).toMatchObject({ title: 'Drills', robots: null, canonical: null });
+  });
+
+  it('an unfinished canonical choice neither overwrites nor clears the stored value', async () => {
+    serve({ 'en-US': { robots: 'INDEX, NOFOLLOW', canonical: `product:${TARGET}` } });
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    // A category with no page picked yet, then an empty path: nothing chosen.
+    await user.selectOptions(canonicalKind(region), tr('directives.canonical.kind.category'));
+    await user.selectOptions(canonicalKind(region), tr('directives.canonical.kind.path'));
+    await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.noindexNofollow'));
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    const body = lastPutBody();
+    expect(body).toMatchObject({ robots: 'NOINDEX, NOFOLLOW' });
+    expect(body).not.toHaveProperty('canonical');
+  });
+
+  it('saves a typed path as written', async () => {
+    serve({ 'en-US': null });
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    await user.selectOptions(canonicalKind(region), tr('directives.canonical.kind.path'));
+    await user.type(within(region).getByLabelText(tr('directives.canonical.path.label')), '/en/c/power-tools');
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    expect(lastPutBody()).toMatchObject({ canonical: '/en/c/power-tools' });
+  });
+
+  it.each([
+    ['en', enBundle],
+    ['pl', plBundle],
+  ] as const)('shows the specific reason of a refused canonical beside the field (%s)', async (language, bundle) => {
+    serve({ 'en-US': null });
+    putSpy.mockRejectedValue(
+      new ApiError(422, { error: { code: 'SEO_CANONICAL_INVALID', message: 'refused', details: { reason: 'target_missing' } } } as never),
+    );
+    const user = userEvent.setup();
+    renderEditor(language);
+    const region = await section(bundle);
+    await user.selectOptions(canonicalKind(region, bundle), tr('directives.canonical.kind.path', {}, bundle));
+    const path = within(region).getByLabelText(tr('directives.canonical.path.label', {}, bundle));
+    await user.type(path, '/en/c/gone');
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    expect(await within(region).findByText(tr('directives.problem.target_missing', {}, bundle))).toBeTruthy();
+    expect(path.getAttribute('aria-invalid')).toBe('true');
+    // The typed path stays for correcting; the reason goes once it is changed.
+    expect((path as HTMLInputElement).value).toBe('/en/c/gone');
+    await user.type(path, 's');
+    expect(within(region).queryByText(tr('directives.problem.target_missing', {}, bundle))).toBeNull();
+  });
+
+  it('an unknown refusal reason is shown as refused, without a reason (@extensible)', async () => {
+    serve({ 'en-US': { canonical: 'self' } });
+    putSpy.mockRejectedValue(new ApiError(422, { error: { code: 'SEO_CANONICAL_INVALID', message: 'refused', details: { reason: 'later_reason' } } } as never));
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.indexNofollow'));
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    expect(await within(region).findByText(tr('directives.problem.unknown'))).toBeTruthy();
+  });
+
+  it('warns that the canonical page has no effect while the page is noindex', async () => {
+    serve({ 'en-US': { canonical: `product:${TARGET}` } });
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    expect(within(region).queryByText(tr('directives.warning.noindexCanonical'))).toBeNull();
+    await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.noindexFollow'));
+    expect(within(region).getByText(tr('directives.warning.noindexCanonical'))).toBeTruthy();
+  });
+
+  it('flags the CMS page chosen as home: its directives have no effect', async () => {
+    serve({ 'en-US': { robots: 'NOINDEX, FOLLOW' } }, statusOf({ state: 'none' }, true));
+    renderEditor('en', 'cms_page');
+    const region = await section();
+    expect(within(region).getByText(tr('directives.screen.home'))).toBeTruthy();
+    expect(await within(region).findByText(tr('directives.status.home'))).toBeTruthy();
+  });
+
+  it('names the page a stored path resolves to', async () => {
+    serve(
+      { 'en-US': { canonical: '/en/p/drill' } },
+      statusOf({ state: 'active', path: '/en/p/drill', verified: true, target: { entityType: 'product', entityId: TARGET } }),
+    );
+    renderEditor();
+    const region = await section();
+    expect(await within(region).findByText(tr('directives.status.resolvesToType', { type: tr('entityType.product') }))).toBeTruthy();
+  });
+
+  it('starts the canonical field again from the read after a save and on another language', async () => {
+    const rows: Record<string, Stored | null> = { 'en-US': { canonical: '/en/c/a' }, 'pl-PL': { canonical: `category:${TARGET}` } };
+    serve(rows);
+    const user = userEvent.setup();
+    renderEditor();
+    let region = await section();
+    const path = within(region).getByLabelText(tr('directives.canonical.path.label')) as HTMLInputElement;
+    expect(path.value).toBe('/en/c/a');
+    await user.clear(path);
+    await user.type(path, '/en/c/b');
+    putSpy.mockImplementation(async () => {
+      rows['en-US'] = { canonical: '/en/c/b-saved' };
+      return { data: {} };
+    });
+    await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
+    await waitFor(() => expect((within(region).getByLabelText(tr('directives.canonical.path.label')) as HTMLInputElement).value).toBe('/en/c/b-saved'));
+    const language = screen.getByLabelText(tr('metaScope.language'));
+    await user.clear(language);
+    await user.type(language, 'pl-PL{Enter}');
+    region = await section();
+    await waitFor(() => expect(canonicalKind(region).value).toBe('category'));
+    expect(within(region).queryByLabelText(tr('directives.canonical.path.label'))).toBeNull();
+  });
+
+  it('counts a directive change as unsaved, and names the directives among what "use inherited" removes', async () => {
+    serve({ 'en-US': { robots: 'NOINDEX, FOLLOW' }, 'de-DE': null });
+    const user = userEvent.setup();
+    renderEditor();
+    const region = await section();
+    // A row whose metadata is all null is still a row: it can be removed.
+    await user.click(screen.getByRole('button', { name: tr('metaScope.useInherited') }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain(tr('directives.robots.label'));
+    expect(dialog.textContent).toContain(tr('directives.canonical.kind.label'));
+    await user.click(within(dialog).getByRole('button', { name: tr('metaScope.inherit.cancel') }));
+    await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.indexNofollow'));
+    const language = screen.getByLabelText(tr('metaScope.language'));
+    await user.clear(language);
+    await user.type(language, 'de-DE{Enter}');
+    expect(await screen.findByText(tr('metaScope.discard.title'))).toBeTruthy();
+  });
+
+  it('is read-only without catalog:write', async () => {
+    permissions.write = false;
+    serve({ 'en-US': { robots: 'NOINDEX, FOLLOW', canonical: '/en/c/a' } });
+    renderEditor();
+    const region = await section();
+    expect(robotsSelect(region).disabled).toBe(true);
+    expect(canonicalKind(region).disabled).toBe(true);
+    expect((within(region).getByLabelText(tr('directives.canonical.path.label')) as HTMLInputElement).disabled).toBe(true);
+    expect(within(region).getByText(tr('directives.screen.readOnly'))).toBeTruthy();
+  });
+
+  it.each([
+    ['en', enBundle],
+    ['pl', plBundle],
+  ] as const)('has no axe violations with the warning and the status list (%s)', async (language, bundle) => {
+    serve(
+      { 'en-US': { robots: 'NOINDEX, FOLLOW', canonical: '/en/c/a' } },
+      statusOf({ state: 'active', path: '/en/c/a', verified: false, target: null }),
+    );
+    const { container } = renderEditor(language);
+    const region = await section(bundle);
+    expect(within(region).getByText(tr('directives.warning.noindexCanonical', {}, bundle))).toBeTruthy();
+    await within(region).findByText(/Retail · en-US/);
+    await expectNoAxeViolations(container);
+  });
+});
