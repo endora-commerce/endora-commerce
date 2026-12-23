@@ -74,9 +74,10 @@ import { useLandingReferences } from '../lib/use-references.js';
  *
  * A changed address is redirected by URL redirects while that module is on (PR-6, research R-9):
  * the module's address source gives the former address an automatic permanent redirect, and the
- * version panel says so; a deleted page's addresses answer "not found". Not in this release
- * (tasks.md T072/T073): the confirmation of an address a redirect rule answers (the server's
- * `428`). There is no undo for landing pages.
+ * version panel says so; a deleted page's addresses answer "not found". A save that would give
+ * the page an address where a URL redirects rule starts is answered `428` naming the rules
+ * (T072/T073); the editor lists them, says what each does there, and sends the same save again with
+ * their ids once the operator confirms. There is no undo for landing pages.
  */
 
 const DEFAULT_CHECK_DELAY_MS = 400;

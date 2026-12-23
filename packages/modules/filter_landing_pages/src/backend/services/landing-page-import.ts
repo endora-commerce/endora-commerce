@@ -268,7 +268,13 @@ export class LandingPageImportService {
       const paths = pathsByChannel.get(row.address.channelId)?.get(row.address.categoryId);
       const categoryPath = paths === undefined ? undefined : [...paths].find(([language]) => sameLanguage(language, row.address!.languageCode))?.[1];
       if (categoryPath === undefined) continue;
-      addresses.push({ line: row.line, channelId: row.address.channelId, languageCode: row.address.languageCode, logicalPath: landingLogicalPath(categoryPath, row.address.slug) });
+      addresses.push({
+        line: row.line,
+        channelId: row.address.channelId,
+        pageId: row.address.pageId,
+        languageCode: row.address.languageCode,
+        logicalPath: landingLogicalPath(categoryPath, row.address.slug),
+      });
     }
     const pathOf = new Map(addresses.map((address) => [address.line, address.logicalPath]));
     for (const [line, rules] of await importRedirectShadows(source, addresses)) {

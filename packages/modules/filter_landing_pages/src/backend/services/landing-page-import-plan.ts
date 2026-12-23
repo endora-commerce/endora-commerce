@@ -127,7 +127,7 @@ export interface PlannedRow {
    * changed URL key — as settled after the whole file; `null` for a refused row and one whose URL key
    * stays. The `shadows_redirect` warning asks URL redirects about it.
    */
-  readonly address: SlugAddress | null;
+  readonly address: (SlugAddress & { readonly pageId: string | null }) | null;
 }
 
 export interface LandingImportPlan {
@@ -491,7 +491,10 @@ export async function planLandingImport(
           before === null || signatureChanged
             ? { channelId: group.channel.id, categoryId: group.categoryId, filters: group.filters, signature: group.signature, languageCode: row.languageCode }
             : null,
-        address: before === null || slugChanged ? { channelId: group.channel.id, categoryId: group.categoryId, languageCode: row.languageCode, slug: row.slug } : null,
+        address:
+          before === null || slugChanged
+            ? { channelId: group.channel.id, categoryId: group.categoryId, languageCode: row.languageCode, slug: row.slug, pageId: stored?.id ?? null }
+            : null,
       });
     }
     if (stored !== null && !sharedChanged && versions.length === 0) continue;

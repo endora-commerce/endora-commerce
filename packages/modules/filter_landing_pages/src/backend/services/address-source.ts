@@ -3,6 +3,7 @@ import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
   filterLandingPagesChangedEventSchema,
   type AddressClass,
+  type AdminViewerContext,
   type CatalogAttributeView,
   type CompiledEntityAddresses,
   type TrackedAddress,
@@ -34,9 +35,10 @@ import { servableLandingPages, type ServablePage, type StoredLandingPage } from 
  * - **`changedIds`** reads the module's own `filter_landing_pages.changed.v1`, which every landing
  *   Command emits and the module's category subscribers re-emit in landing ids: see
  *   {@link changedLandingPageIds}.
- * - **Administrators**: landing pages carry no visibility rule of their own (research R-9), so every
- *   existing page is visible, resolvable and labelled; the URL redirects routes keep their own
- *   permission gate.
+ * - **Administrators**: `visibleToAdmin`, `resolveKeys` and `labels` answer only for an administrator
+ *   who may read landing pages (`filter_landing_pages:read`, the permission of the module's own
+ *   list) or for the system (`adminUserId` `null`); to anyone else no page is visible, resolvable
+ *   or named (research R-9), as the CMS and catalog sources apply their own read permissions.
  */
 
 export const LANDING_ADDRESS_ENTITY_TYPE = 'filter_landing_page';
@@ -71,6 +73,8 @@ export interface LandingAddressSourceDeps {
   attributes(): Promise<readonly CatalogAttributeView[]>;
   /** `catalogCategoryReadPort.reachableStorefrontPaths`: category id → language → logical path. */
   reachablePaths(categoryIds: readonly string[], channelId: string): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>>;
+  /** Whether the administrator may read landing pages (`filter_landing_pages:read`); the system (`null`) may. */
+  mayRead(viewer: AdminViewerContext): Promise<boolean>;
 }
 
 /**
@@ -109,12 +113,39 @@ function slugOf(logicalPath: string): string | null {
 }
 
 export function createLandingAddressSource(deps: LandingAddressSourceDeps): UrlAddressSource {
+  /**
+   * The catalogue reads of one call: the attributes once, and each category's paths once per
+   * channel, however many batches of pages the call reads.
+   */
+  const readsOfOneCall = () => {
+    let attributes: Promise<readonly CatalogAttributeView[]> | undefined;
+    const paths = new Map<string, ReadonlyMap<string, string> | null>();
+    return {
+      attributes: () => (attributes ??= deps.attributes()),
+      async paths(categoryIds: readonly string[], channelId: string): Promise<Map<string, ReadonlyMap<string, string>>> {
+        const key = (id: string) => `${channelId}\u0000${id}`;
+        const unread = [...new Set(categoryIds)].filter((id) => !paths.has(key(id)));
+        if (unread.length > 0) {
+          const read = await deps.reachablePaths(unread, channelId);
+          for (const id of unread) paths.set(key(id), read.get(id) ?? null);
+        }
+        const out = new Map<string, ReadonlyMap<string, string>>();
+        for (const id of categoryIds) {
+          const known = paths.get(key(id));
+          if (known !== undefined && known !== null) out.set(id, known);
+        }
+        return out;
+      },
+    };
+  };
+  type CallReads = ReturnType<typeof readsOfOneCall>;
+
   /** The servable pages among `stored` on the channel; nothing on an unknown or inactive channel. */
-  const servableOn = async (channel: LandingChannel | null, stored: readonly LandingAddressPage[]): Promise<ServablePage[]> => {
+  const servableOn = async (channel: LandingChannel | null, stored: readonly LandingAddressPage[], reads: CallReads = readsOfOneCall()): Promise<ServablePage[]> => {
     if (channel === null || !channel.active) return [];
     const own = stored.filter((page) => page.salesChannelId === channel.id && page.isActive);
     if (own.length === 0) return [];
-    const [attributes, paths] = await Promise.all([deps.attributes(), deps.reachablePaths([...new Set(own.map((page) => page.categoryId))], channel.id)]);
+    const [attributes, paths] = await Promise.all([reads.attributes(), reads.paths(own.map((page) => page.categoryId), channel.id)]);
     return servableLandingPages(channel, own, attributes, paths);
   };
 
@@ -162,10 +193,10 @@ export function createLandingAddressSource(deps: LandingAddressSourceDeps): UrlA
       return out;
     },
 
-    async resolveKeys(keys) {
+    async resolveKeys(keys, viewer) {
       const out = new Map<string, string>();
       const wanted = [...new Set(keys)];
-      if (wanted.length === 0) return out;
+      if (wanted.length === 0 || !(await deps.mayRead(viewer))) return out;
       // `<channel code>/<page code>`, the channel code in any case.
       const channels = await deps.channels();
       const byCode = new Map(channels.map((channel) => [channel.code.toLowerCase(), channel.id]));
@@ -185,11 +216,11 @@ export function createLandingAddressSource(deps: LandingAddressSourceDeps): UrlA
       return out;
     },
 
-    visibleToAdmin: (ids) => deps.store.existing(ids),
+    visibleToAdmin: async (ids, viewer) => ((await deps.mayRead(viewer)) ? deps.store.existing(ids) : new Set<string>()),
 
-    async labels(ids, _viewer, languageCode) {
+    async labels(ids, viewer, languageCode) {
       const out = new Map<string, string>();
-      if (ids.length === 0) return out;
+      if (ids.length === 0 || !(await deps.mayRead(viewer))) return out;
       for (const page of await deps.store.pagesByIds(ids)) {
         const heading = page.versions.find((version) => sameLanguage(version.languageCode, languageCode))?.heading;
         out.set(page.id, heading === undefined || heading.trim() === '' ? page.code : heading);
@@ -221,12 +252,13 @@ export function createLandingAddressSource(deps: LandingAddressSourceDeps): UrlA
       const channel = await deps.channel(channelId);
       if (channel === null || !channel.active) return { items: [], next: null };
       const batch = Math.max(1, limit) + 1;
+      const reads = readsOfOneCall();
       const items: TrackedAddress[] = [];
       let after = cursor;
       for (;;) {
         const stored = await deps.store.pagesOfChannel(channelId, after, batch);
         if (stored.length === 0) return { items, next: null };
-        const servable = new Map((await servableOn(channel, stored)).map((page) => [page.id, page]));
+        const servable = new Map((await servableOn(channel, stored, reads)).map((page) => [page.id, page]));
         for (const page of stored) {
           const own = servable.has(page.id) ? trackedOf(channelId, servable.get(page.id)!) : [];
           if (items.length > 0 && items.length + own.length > limit) return { items, next: after };

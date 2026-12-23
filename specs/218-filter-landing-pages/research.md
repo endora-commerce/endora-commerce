@@ -453,8 +453,8 @@ only, `contributes-to` edge), `entityType: 'filter_landing_page'`, `tracksMoves:
 | `compileAddresses(channelId, ids)` | per servable id, `visibility: 'public'` and its logical path per language; unservable ids absent |
 | `visibleAddress(req, id, L)` | the path at L when servable, else `null` |
 | `classifyPaths(channelId, items)` | `live` only for the current address of a version that is **servable** at (channel, L) — the data-model §3 predicate `compileAddresses` already applies (active, filters valid, category reachable, language offered, channel active); otherwise not `live`, so 213 does not compile away a rule whose source answers 404 (review S3, spec FR-032). Never `former` |
-| `resolveKeys(keys, viewer)` | `<channel code>/<page code>` or the id |
-| `visibleToAdmin(ids)` / `labels(ids, viewer, L)` | every existing id (landing pages carry no visibility rule, and the binding edges stay those of R-1); the label is the version's heading at L, else the page code |
+| `resolveKeys(keys, viewer)` | `<channel code>/<page code>` or the id — only for a viewer who holds `filter_landing_pages:read`, or the system; nothing for anyone else |
+| `visibleToAdmin(ids, viewer)` / `labels(ids, viewer, L)` | for a viewer who holds `filter_landing_pages:read`, or the system (`adminUserId` `null`): every existing id; for anyone else none, as the contract's "under the owner's own admin read rule" asks and as `cms` (`cms.read`) and catalog do with theirs. The permission is read through `admin_roles`' `permissionService`, a binding dependency since the import (#2989). The label is the version's heading at L, else the page code (PR #3003 review: the first version answered every id to every viewer) |
 | `missing(ids)` | deleted ids |
 | `formerAddresses` | empty — former addresses are 213's automatic rules |
 | `addressesOf(ids, { includeDependents })` / `listAddresses(channelId, …)` | current addresses per servable (page, language), on the page's own channel; no dependents; `listAddresses` pages whole pages in id order |

@@ -158,7 +158,7 @@
   "version.openInShop": "Open in shop",
   "version.newTab": "(opens in a new tab)",
   "version.addressPending": "shown after the check",
-  "version.slugChanged": "After saving, the old address {path} redirects permanently to the new one while URL redirects is on; without it, the old address answers \"not found\".",
+  "version.slugChanged": "After saving, the old address {path} will redirect permanently to the new one while URL redirects is on; without it, the old address will answer \"not found\".",
   "check.idle": "The page is checked once you choose a channel, a category and a filter value and enter a code and a URL key.",
   "check.running": "Checking…",
   "check.failed": "The check could not run. Saving still checks everything.",

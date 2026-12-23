@@ -107,6 +107,8 @@ export function unacceptedShadows(shadows: readonly LandingRedirectShadow[], acc
 export interface ImportRowAddress {
   readonly line: number;
   readonly channelId: string;
+  /** The stored page the row belongs to; `null` for a page the file creates, which no rule can lead to yet. */
+  readonly pageId: string | null;
   readonly languageCode: string;
   readonly logicalPath: string;
 }
@@ -121,9 +123,13 @@ export const RULES_AT_SOURCES_CHUNK = 1_000;
 /**
  * The landing pages file's `shadows_redirect` (`contracts/csv-format.md` §3): per line, the rules at
  * the address the row gives its page. One read for the file — a `rulesAtSources` call per channel
- * (the port is scoped to one), of at most {@link RULES_AT_SOURCES_CHUNK} distinct addresses — with no
- * target left out, since the port takes one per call and a file writes many pages. Lines with no
- * rule are absent. With URL redirects absent, or nothing to ask, the port is not resolved.
+ * (the port is scoped to one), of at most {@link RULES_AT_SOURCES_CHUNK} distinct addresses. The port
+ * leaves out one target per call, and a file writes many pages, so the first read leaves none out;
+ * a stored page that has a rule at its address is then asked about again with itself left out, as
+ * the editor asks ({@link landingRedirectShadows}): a rule that leads to the row's own page — its
+ * automatic rule from a former address, when the file sets that address back — is not reported.
+ * Lines with no rule are absent. With URL redirects absent, or nothing to ask, the port is not
+ * resolved.
  */
 export async function importRedirectShadows(
   source: LandingRedirectShadowSource | undefined,
@@ -148,9 +154,24 @@ export async function importRedirectShadows(
       chunk.forEach(([key], index) => answered.set(`${channelId}\u0000${key}`, answers[index] ?? []));
     }
   }
+  const again = new Map<string, ImportRowAddress[]>();
   for (const address of addresses) {
     const rules = answered.get(`${address.channelId}\u0000${itemKey(address)}`) ?? [];
-    if (rules.length > 0) found.set(address.line, rules);
+    if (rules.length === 0) continue;
+    if (address.pageId === null) found.set(address.line, rules);
+    else again.set(`${address.channelId}\u0000${address.pageId}`, [...(again.get(`${address.channelId}\u0000${address.pageId}`) ?? []), address]);
   }
-  return found;
+  for (const own of again.values()) {
+    const { channelId, pageId } = own[0]!;
+    const except = { entityType: LANDING_REDIRECT_ENTITY_TYPE, entityId: pageId! };
+    for (let start = 0; start < own.length; start += RULES_AT_SOURCES_CHUNK) {
+      const chunk = own.slice(start, start + RULES_AT_SOURCES_CHUNK);
+      const answers = await port.rulesAtSources(channelId, chunk.map((address) => ({ languageCode: address.languageCode, logicalPath: address.logicalPath })), except);
+      chunk.forEach((address, index) => {
+        const rules = answers[index] ?? [];
+        if (rules.length > 0) found.set(address.line, rules);
+      });
+    }
+  }
+  return new Map([...found].sort(([left], [right]) => left - right));
 }

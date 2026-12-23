@@ -191,7 +191,11 @@ export function createLandingAddressStore(emFactory: () => EntityManager): Landi
     },
 
     async pagesOfChannel(channelId, after, limit) {
-      return selectLandingPages(emFactory, `p."sales_channel_id" = ? and (?::uuid is null or p."id" > ?::uuid)`, [channelId, after, after], limit);
+      // The cursor condition is written only when there is a cursor: a plain `id > ?` lets the
+      // planner read the primary key as a range, where `? is null or id > ?` could not.
+      return after === null
+        ? selectLandingPages(emFactory, `p."sales_channel_id" = ?`, [channelId], limit)
+        : selectLandingPages(emFactory, `p."sales_channel_id" = ? and p."id" > ?::uuid`, [channelId, after], limit);
     },
 
     async pagesWithSlugs(channelId, slugs) {

@@ -158,7 +158,7 @@
   "version.openInShop": "Otwórz w sklepie",
   "version.newTab": "(otwiera się w nowej karcie)",
   "version.addressPending": "pojawi się po sprawdzeniu",
-  "version.slugChanged": "Po zapisaniu stary adres {path} trwale przekierowuje na nowy, gdy moduł Przekierowania URL jest włączony; bez niego stary adres zwraca błąd 404 (nie znaleziono).",
+  "version.slugChanged": "Po zapisaniu stary adres {path} będzie trwale przekierowywał na nowy, gdy moduł Przekierowania URL jest włączony; bez niego stary adres będzie zwracał błąd 404 (nie znaleziono).",
   "check.idle": "Strona zostanie sprawdzona, gdy wybierzesz kanał, kategorię i wartość filtra oraz podasz kod i klucz URL.",
   "check.running": "Sprawdzanie…",
   "check.failed": "Nie udało się sprawdzić strony. Zapis i tak sprawdzi wszystko.",

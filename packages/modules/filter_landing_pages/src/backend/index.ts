@@ -83,6 +83,8 @@ export interface FilterLandingPagesCradle {
 
 /** What an administrator needs for the import to look up a category or an attribute the file names. */
 const CATALOG_READ_PERMISSION = 'catalog:read';
+/** The landing pages' own read permission: the address source shows, resolves and names a page only under it (research R-9). */
+const FILTER_LANDING_PAGES_READ_PERMISSION = 'filter_landing_pages:read';
 
 const SUBSCRIBER_SCOPE_REASON = 'filter_landing_pages: follow a landing page or category change';
 
@@ -306,6 +308,10 @@ export function registerModule(ctx: ModuleContext): void {
         channels: () => channelPort.listAll(),
         attributes: () => catalog.attributes(),
         reachablePaths: (ids, channelId) => catalog.reachablePaths(ids, channelId),
+        mayRead: async (viewer) =>
+          viewer.adminUserId === null ||
+          permissionsNotHeld([FILTER_LANDING_PAGES_READ_PERMISSION], await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(viewer.adminUserId))
+            .length === 0,
       }),
       'filter_landing_pages',
     );
