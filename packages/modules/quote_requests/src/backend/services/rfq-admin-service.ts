@@ -378,15 +378,11 @@ export class RfqAdminService {
     }
 
     if (filter.scope === 'mine') {
-      // The Organizations the administrator looks after, and the quotes they raised themselves for
-      // any other one: without the second half an author loses sight of their own quote.
-      const assigned = await this.deps.salesRepAssignment.listAssignedOrganizationIds(ctx.adminUserId);
-      and.push({
-        $or: [
-          { createdByAdminUserId: ctx.adminUserId },
-          ...(assigned.length > 0 ? [{ organizationId: { $in: assigned } }] : []),
-        ],
-      });
+      // The Organizations the administrator looks after, and the quotes they raised or are assigned
+      // to for any other one. It is the rule of `quote_requests.visibility = own`, asked here
+      // whatever the setting, so the default list never leaves out a quote of the administrator's.
+      const organizationIds = await this.deps.salesRepAssignment.listAssignedOrganizationIds(ctx.adminUserId);
+      and.push(quoteVisibilityWhere({ adminUserId: ctx.adminUserId, organizationIds }));
     } else if (filter.scope === 'unassigned') {
       // The flat rule `isUnassigned` answered per row: no assignment row.
       const governed = await this.deps.salesRepAssignment.listOrganizationIdsWithAssignments();

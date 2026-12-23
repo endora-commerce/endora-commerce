@@ -1141,8 +1141,8 @@ and **Delete view**.
   results. After you load a view, the list is read with *your* permissions and
   *your* organizations, whoever saved it. *My organizations* means the
   organizations assigned to you, the admin loading the view — not to the one
-  who saved it — together with the quotes you raised yourself for any other
-  organization, and *All* still shows only what you are allowed to see. The
+  who saved it — together with the quotes you raised yourself, or are
+  assigned to, for any other organization, and *All* still shows only what you are allowed to see. The
   organization is stored as an id: if it is outside your reach, its name is not
   shown and the list is simply empty.
 - **Saving.** **Save view** opens one dialog with a **Name** field and a

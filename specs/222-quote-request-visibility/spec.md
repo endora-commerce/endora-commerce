@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/220-quote-request-visibility`
 **Created**: 2026-12-22
-**Status**: Implemented; owner rulings on Q-1 and Q-2 pending. Task: Endora Hub `TM-274` (groundwork for `TM-197`)
+**Status**: Implemented; owner rulings received 2026-12-23 (Q-2 provisional). Task: Endora Hub `TM-274` (groundwork for `TM-197`)
 **Input**: A salesperson with a custom role opened a colleague's quote from a link, although the
 list had not shown it. The list had only been **filtered** (*My organizations*); every
 administrator holding `rfqs:handle` reaches every organization's quotes (owner ruling, issue #957).
@@ -26,7 +26,8 @@ modelled on `projects.visibility`; the default keeps #957.
   all sales channels. A write for a single sales channel is refused: it would never be read.
 - **FR-002** Under `own`, an administrator without `rfqs:see_all` sees a quote iff it is within
   their organization reach **and** they created it, are its assignee, or are assigned to its
-  organization (as *My organizations* resolves assignments).
+  organization. *My organizations* is the same rule, asked whatever the setting, so an
+  administrator's default list never leaves out a quote of theirs.
 - **FR-003** The rule only narrows. It never lifts the reach of a sales representative (#305), and
   neither does `rfqs:see_all`.
 - **FR-004** A hidden quote answers exactly as an unknown id (404) on every admin route that names
@@ -64,10 +65,10 @@ modelled on `projects.visibility`; the default keeps #957.
   module's own integrity reads.
 - **D-2** Who is asking comes from the ambient tenant context, never from a parameter.
 
-## Open questions for the owner
+## Owner rulings (2026-12-23)
 
-- **Q-1** The assignee sees the quote (FR-002). Built so: an assignee answered 404 could not work.
-- **Q-2** A customer's own quote from an organization nobody is assigned to is seen only by
+- **Q-1** The assignee sees the quote (FR-002): **yes**.
+- **Q-2** Accepted provisionally, to be confirmed in use. A customer's own quote from an organization nobody is assigned to is seen only by
   `rfqs:see_all` holders, and only they are notified of it. An operator turning the setting on must
   give that permission to somebody.
 
@@ -78,5 +79,6 @@ modelled on `projects.visibility`; the default keeps #957.
   refused, as for a quote that is gone. No admin screen does this.
 - What CRM stored from a quote stays readable to whoever reads the Opportunity: an automatic title
   holding the quote's number, the value (the quote's own when it is the only document) and carried
-  custom fields. Opportunities have no visibility rule of their own yet.
+  custom fields. Opportunities have no visibility rule of their own yet; the owner left both to
+  `TM-197`.
 - `audit_logs`: a holder of `audit_logs:read` reads its entries, quotes included.

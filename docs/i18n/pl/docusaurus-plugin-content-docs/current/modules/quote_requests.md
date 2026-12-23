@@ -1069,8 +1069,8 @@ pozycja to **— Wybierz widok —**, a obok niej dwa przyciski: **Zapisz widok*
 - **Widok nigdy nie poszerza tego, co widzisz.** Przechowuje wartości filtrów, nigdy wyniki. Po
   wczytaniu widoku lista jest odczytywana z *twoimi* uprawnieniami i *twoimi* organizacjami,
   niezależnie od tego, kto widok zapisał. *Moje organizacje* oznacza organizacje przypisane do
-  ciebie, administratora, który wczytuje widok — a nie do tego, kto go zapisał — oraz zapytania,
-  które sam utworzyłeś dla innych organizacji, a *Wszystkie*
+  ciebie, administratora, który wczytuje widok — a nie do tego, kto go zapisał — oraz zapytania
+  innych organizacji, które sam utworzyłeś albo które są przypisane do ciebie, a *Wszystkie*
   nadal pokazuje tylko to, co wolno ci widzieć. Organizacja jest zapisana jako identyfikator:
   jeśli jest poza twoim zasięgiem, jej nazwa nie jest pokazywana, a lista jest po prostu pusta.
 - **Zapisywanie.** **Zapisz widok** otwiera jedno okno z polem **Nazwa** i polem wyboru

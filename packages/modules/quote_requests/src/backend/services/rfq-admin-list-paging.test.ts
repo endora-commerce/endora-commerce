@@ -85,7 +85,7 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect([options.limit, options.offset]).toEqual([25, 0]);
   });
 
-  it('"mine" is one assignment read and one condition: an assigned organization, or raised by the administrator', async () => {
+  it('"mine" is one assignment read and one condition: an assigned organization, or raised by or assigned to the administrator', async () => {
     const { service, findAndCount, salesRepAssignment } = rig();
     await service.listAll(REP, { scope: 'mine' });
     expect(salesRepAssignment.listAssignedOrganizationIds).toHaveBeenCalledTimes(1);
@@ -94,16 +94,22 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect(salesRepAssignment.listForOrganization).not.toHaveBeenCalled();
     const [, where] = listCall(findAndCount);
     expect(where['$and']).toContainEqual({
-      $or: [{ createdByAdminUserId: REP.adminUserId }, { organizationId: { $in: [ORG_A] } }],
+      $or: [
+        { createdByAdminUserId: REP.adminUserId },
+        { assignedAdminUserId: REP.adminUserId },
+        { organizationId: { $in: [ORG_A] } },
+      ],
     });
   });
 
-  it('"mine" with nothing assigned is only what the administrator raised', async () => {
+  it('"mine" with no organization is only the quotes the administrator raised or is assigned to', async () => {
     const { service, findAndCount, salesRepAssignment } = rig();
     salesRepAssignment.listAssignedOrganizationIds.mockResolvedValueOnce([]);
     await service.listAll(REP, { scope: 'mine' });
     const [, where] = listCall(findAndCount);
-    expect(where['$and']).toContainEqual({ $or: [{ createdByAdminUserId: REP.adminUserId }] });
+    expect(where['$and']).toContainEqual({
+      $or: [{ createdByAdminUserId: REP.adminUserId }, { assignedAdminUserId: REP.adminUserId }],
+    });
   });
 
   it('"unassigned" is one read of the assigned organizations, excluded in the query', async () => {
