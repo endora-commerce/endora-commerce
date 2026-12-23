@@ -118,6 +118,7 @@ describe('admin SEO directives for categories and CMS pages (220 T012)', () => {
         const own = ownStatus(status);
         expect(own.get(channelId)).toEqual({
           channelId,
+          channelCode: `dir-${run}`,
           languageCode: 'en-US',
           canonical: { state: 'active', path: `/en/c/x-${run}`, verified: false, target: null },
           excluded: true,

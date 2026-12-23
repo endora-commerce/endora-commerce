@@ -72,7 +72,7 @@ export function formatSeoCanonicalOverride(value: SeoCanonicalOverride): string;
 
 `SeoEntityType` is the existing `seoEntityTypeSchema` (`product` | `category` | `cms_page`).
 
-## 2. Admin API — categories and CMS pages (existing routes, `catalog:write` as today)
+## 2. Admin API — categories and CMS pages (existing routes; writes `catalog:write` as today)
 
 Products are already refused as a whole by both write routes (`refuseProductWrite`,
 `packages/modules/seo/src/backend/routes.ts`: `422 VALIDATION_FAILED`, `reason:
@@ -93,6 +93,9 @@ Products are already refused as a whole by both write routes (`refuseProductWrit
   - `directives: { robots: SeoPageRobotsToken | null; canonical: string | null; status:
     SeoDirectiveStatus[] }` — the values in force at the request's language and the per-channel status
     below. No separate status route: the editor already makes this read.
+  It is gated on `catalog:read` or `catalog:write` (issue #2926); for `cms_page`, `cms.read` or
+  `catalog:write` is required as well, because `resolved` carries the page's own texts, a draft's
+  included.
 - `DELETE` — unchanged; removing the row removes its directives with it.
 
 ```ts
@@ -108,6 +111,8 @@ export type SeoCanonicalInactiveReason = z.infer<typeof seoCanonicalInactiveReas
 
 export const seoDirectiveStatusSchema = z.object({
   channelId: uuidSchema,
+  /** For an administrator who cannot list the channels (issue #2926). */
+  channelCode: z.string().optional(),
   languageCode: z.string(),
   canonical: z.discriminatedUnion('state', [
     z.object({ state: z.literal('none') }),

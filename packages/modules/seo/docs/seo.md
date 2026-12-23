@@ -26,7 +26,7 @@ sitemap, and what search engines are told about a sales channel's storefront as 
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | admin (`catalog:write`) | The same row for one channel |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, inline or as a download (`?download=1`) |
 | `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from; `directives` holds the robots directive and canonical page at that scope and where the canonical page applies |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:read` or `catalog:write`; a CMS page also needs `cms.read` or `catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Remove a category's or CMS page's override at a language (`?locale=`); a product answers `422 VALIDATION_FAILED` |
 
@@ -637,8 +637,8 @@ appears in the address bar after the shop address, language prefix included: `/e
   languages therefore works in one language only; choose the page instead.
 - **A path is checked as the page whose address it is.** On each sales channel, in the path's
   language, a path that is the current address of a product, a category or a CMS page is treated
-  exactly as if that page had been chosen, and the list says *Resolves to a page of type*
-  and names the type. Its own address is then used, so letter case and a trailing slash in what you typed do not
+  exactly as if that page had been chosen, and the list says *Resolves to* and
+  gives the page's type and name; where the name cannot be read, it gives the type alone. Its own address is then used, so letter case and a trailing slash in what you typed do not
   matter. The same path can be a page's address on one sales channel and not on another, and a page
   that takes the address later is recognised without a new save.
 - **A path is never rewritten.** When the page's address changes, the path becomes its former
@@ -686,9 +686,16 @@ fields.
 
 ### Who may change them {#page-robots-and-canonical-permissions}
 
-The SEO screen takes `catalog:write`; an administrator without it cannot open it. In the product
-editor, an administrator who may see a product but not change it sees both settings read-only, like
-the product's other SEO fields.
+Changing them takes `catalog:write`. An administrator with `catalog:read` alone opens the SEO screen
+read-only: the meta tags, both settings and where they apply are shown, every field is locked, and
+there is no button to save or to remove an override. The sitemap card, whose requests take
+`catalog:write`, is not shown. CMS pages are offered only to an administrator who also has
+`cms.read`, because the screen shows the page's own texts, a draft's included. Without
+`sales_channels:read`, the list of where a canonical page applies gives each sales channel's code
+instead of its name.
+
+In the product editor, an administrator who may see a product but not change it sees both settings
+read-only, like the product's other SEO fields.
 
 ### For a custom storefront {#page-robots-and-canonical-custom-storefront}
 

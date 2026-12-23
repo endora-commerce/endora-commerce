@@ -19,7 +19,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
 import type { Queue } from 'bullmq';
@@ -97,6 +97,7 @@ export interface SeoCradle {
   /** Every SEO override write is a Command (feature 163, analyze C1). */
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
+  readonly requireAdminAny: RequireAdminAnyFactory;
   readonly settingsReadPort: StorefrontAddressSettingsPort;
   /** Composition-specific sitemap tuning; `{}` in production. */
   readonly sitemapOptions: SitemapOptions;
@@ -487,7 +488,7 @@ export function registerModule(ctx: ModuleContext): void {
   }
 
   ctx.routes(async (app) => {
-    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, seoPageDirectives, requireAdmin } =
+    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, seoPageDirectives, requireAdmin, requireAdminAny } =
       ctx.cradle<SeoCradle>();
     // The route registrar is where `app.log` exists, so the revalidator picks it up here.
     seoStorefrontRevalidator.setLogger(app.log);
@@ -496,6 +497,7 @@ export function registerModule(ctx: ModuleContext): void {
       sitemap: seoSitemapServe,
       crawlerFilePreview: seoCrawlerFilePreview,
       requireAdmin,
+      requireAdminAny,
       // Resolved per call, like the sitemap's own read of the same port.
       settings: lazyPort<SeoRouteSettingsPort>(ctx, 'settingsReadPort'),
       pageDirectives: seoPageDirectives,

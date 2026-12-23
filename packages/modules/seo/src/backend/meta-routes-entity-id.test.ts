@@ -37,6 +37,7 @@ beforeAll(async () => {
     sitemap: {},
     crawlerFilePreview: { preview: vi.fn() },
     requireAdmin: () => async () => undefined,
+    requireAdminAny: () => async () => undefined,
     settings: {},
     pageDirectives: { storefront: vi.fn(), servedIn: vi.fn(async () => false) },
   } as unknown as SeoRoutesDeps);

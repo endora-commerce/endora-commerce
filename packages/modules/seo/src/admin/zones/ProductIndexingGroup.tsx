@@ -17,8 +17,8 @@ import { DirectiveStatusList, DirectiveStatusSkeleton } from '../components/Dire
 import { NoindexCanonicalWarning } from '../components/NoindexCanonicalWarning.js';
 import { RobotsSelect, type RobotsSource } from '../components/RobotsSelect.js';
 import { canonicalFieldProblem, canonicalKindOf, robotsChoiceKey } from '../lib/directives.js';
-import { useChannelNames } from '../lib/use-channel-names.js';
-import { usePageName } from '../lib/use-page-name.js';
+import { channelLabelOf, useChannelNames } from '../lib/use-channel-names.js';
+import { usePageName, useStatusTargetLabel } from '../lib/use-page-name.js';
 
 /** The product SEO read's directives member (`directives-api.md` §3). */
 export interface ProductDirectivesRead {
@@ -102,6 +102,8 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
 
   // Channel names for the status list: none shown by id while they load (`null`).
   const channelNames = useChannelNames();
+  const canonicalIsPath = canonicalKindOf(canonicalView.value) === 'path';
+  const targetLabel = useStatusTargetLabel(directives.status, canonicalIsPath, cmsPages);
 
   // A canonical the field holds that is not staged: a cell with a problem, kept so the field shows it.
   const [draft, setDraft] = useState<string | null>(null);
@@ -225,11 +227,12 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
           ) : (
             <DirectiveStatusList
               status={directives.status}
-              channelLabel={(id) => channelNames?.get(id) ?? id}
+              channelLabel={channelLabelOf(channelNames, directives.status)}
               // The read's own value, as the status is: a staged change is evaluated once it is saved.
               unsaved={unsaved}
               labelledBy={statusHeadingId}
-              canonicalIsPath={canonicalKindOf(canonicalView.value) === 'path'}
+              canonicalIsPath={canonicalIsPath}
+              targetLabel={targetLabel}
             />
           )}
         </div>

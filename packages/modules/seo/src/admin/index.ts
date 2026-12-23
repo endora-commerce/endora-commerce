@@ -12,11 +12,10 @@
  * it moved into `@endora-commerce/admin-kit` and the shard is deleted rather
  * than edited.
  *
- * **The permission is `catalog:write`, and it is not a mistake.** Every
- * `/api/v1/admin/seo/*` route enforces it; this module never declared a code of
- * its own, and the hand-written sidebar entry carried the same one. Giving it
- * one would be a product change bought to make a declaration read tidily, and
- * the off-state test drives the code the platform actually enforces.
+ * **The permission is `catalog`'s, and it is not a mistake.** This module never
+ * declared a code of its own: its screen edits the metadata of what `catalog`
+ * holds. `catalog:read` opens it read-only (issue #2926), and every write and
+ * the sitemap card take `catalog:write`.
  *
  * **This entry exports data and nothing else** (R2), like every `./admin`
  * layer: `check:module-boundary`'s D-171 rule designates a subpath as contract
@@ -32,8 +31,8 @@ import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-k
 /** The module's only route: sitemaps and metadata overrides. */
 const ROUTE_PATH = '/seo';
 
-/** The code every `/api/v1/admin/seo/*` route of the module's own screen enforces. */
-const SEO_PERMISSION = 'catalog:write';
+/** What opens the module's own screen: reading it, or editing on it. */
+const SEO_PERMISSION = ['catalog:read', 'catalog:write'];
 
 /**
  * The code that shows somebody the Settings screen, and the one the preview
@@ -48,7 +47,7 @@ export const contributions: AdminContributions = {
     {
       path: ROUTE_PATH,
       component: () => import('./pages/SeoPage.js'),
-      requiredPermission: SEO_PERMISSION,
+      requiredPermission: [...SEO_PERMISSION],
       index: true,
     },
   ],
@@ -69,7 +68,7 @@ export const contributions: AdminContributions = {
       // one already had — and the weight orders it against the converted
       // entries that join the section later.
       weight: 400,
-      requiredPermission: SEO_PERMISSION,
+      requiredPermission: [...SEO_PERMISSION],
     },
   ],
   // What this module shows beside the settings it declared, on the Settings

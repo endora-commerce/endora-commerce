@@ -43,7 +43,7 @@ _None._
 | Action | Opens | Permission |
 | --- | --- | --- |
 | `open-search-engine-robots` | `/settings` | `settings:read` |
-| `open-seo` | `/seo` | `catalog:write` |
+| `open-seo` | `/seo` | `catalog:read` |
 
 ## Settings
 

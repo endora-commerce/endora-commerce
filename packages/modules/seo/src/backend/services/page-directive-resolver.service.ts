@@ -234,6 +234,7 @@ function statusElements(evaluation: PageDirectiveEvaluation, channel: DirectiveC
       if (!sameLanguage(languageCode, asked)) continue;
       out.push({
         channelId: channel.id,
+        channelCode: channel.code,
         languageCode,
         canonical: state.canonical,
         excluded: state.excluded,

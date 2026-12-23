@@ -134,6 +134,8 @@ const seoDirectiveTargetSchema = z.object({ entityType: seoEntityTypeSchema, ent
  */
 export const seoDirectiveStatusSchema = z.object({
   channelId: uuidSchema,
+  /** The channel's code, for an editor whose administrator cannot list the channels; absent from a backend that does not report it. */
+  channelCode: z.string().optional(),
   languageCode: z.string(),
   canonical: z.discriminatedUnion('state', [
     z.object({ state: z.literal('none') }),

@@ -506,6 +506,7 @@ describe('status (T010)', () => {
     expect(status).toEqual([
       {
         channelId: RETAIL.id,
+        channelCode: 'retail',
         languageCode: 'pl-PL',
         canonical: { state: 'active', path: '/o-firmie', verified: false, target: null },
         excluded: true,
@@ -699,6 +700,7 @@ describe('statusWhereServed (review of PR-1 — one evaluation per channel)', ()
     expect(status).toEqual([
       {
         channelId: RETAIL.id,
+        channelCode: 'retail',
         languageCode: 'pl-PL',
         canonical: { state: 'active', path: '/c/inne', verified: false, target: null },
         excluded: true,
@@ -739,7 +741,7 @@ describe('statusWhereServed (review of PR-1 — one evaluation per channel)', ()
     w.cms.set(HOME, { slug: 'start', links: {} });
     w.homeSlug[RETAIL.id] = 'start';
     expect(await w.resolver.statusWhereServed({ entityType: 'cms_page', entityId: HOME }, RETAIL, ['en-US'])).toEqual([
-      { channelId: RETAIL.id, languageCode: 'en-US', canonical: { state: 'none' }, excluded: false, pageNoindex: false, isHome: true },
+      { channelId: RETAIL.id, channelCode: 'retail', languageCode: 'en-US', canonical: { state: 'none' }, excluded: false, pageNoindex: false, isHome: true },
     ]);
   });
 });

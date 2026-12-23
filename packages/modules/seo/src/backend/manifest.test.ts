@@ -140,7 +140,7 @@ describe('seo manifest — command palette', () => {
   it('opens the SEO screen for those who may use it', () => {
     expect(action('open-seo')).toMatchObject({
       targetRoute: '/seo',
-      requiredPermission: 'catalog:write',
+      requiredPermission: 'catalog:read',
       icon: 'Search',
       labelKey: 'actions.openSeo.label',
       descriptionKey: 'actions.openSeo.description',

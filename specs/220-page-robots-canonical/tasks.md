@@ -247,8 +247,8 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
 
 - [x] T040 [US4] Failing component test for `SEO/src/admin/pages/SeoMetaScopeEditor.tsx`: the *Indexing*
   section per language, save sends `robots`/`canonical`, refusal reason shown, `noindex` warning shown,
-  status list rendered (home flagged); the screen itself stays closed without `catalog:write` (US4
-  scenario 4), its section read-only should it ever be shown to one. Then implement; i18n
+  status list rendered (home flagged); the screen is read-only without `catalog:write` (US4
+  scenario 4; opened to `catalog:read` by issue #2926). Then implement; i18n
   `directives.screen.*` EN + PL (FR-004, FR-006, FR-007, FR-018).
 - [x] T041 Designer review of the section (UX laws skill); changeset; verification.
   Changeset `.changeset/220-seo-screen-indexing.md`; the design review's findings are applied in PR-3.

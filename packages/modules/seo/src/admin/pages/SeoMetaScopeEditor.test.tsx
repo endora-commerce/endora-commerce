@@ -24,7 +24,7 @@ import pl from '../../../i18n/pl.json' with { type: 'json' };
 const getSpy = vi.fn();
 const putSpy = vi.fn();
 const deleteSpy = vi.fn();
-const permissions = { write: true };
+const permissions = { write: true, channels: true };
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
@@ -37,7 +37,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       put: (...args: unknown[]) => putSpy(...args),
       delete: (...args: unknown[]) => deleteSpy(...args),
     },
-    useAuth: () => ({ hasPermission: (code: string) => code !== 'catalog:write' || permissions.write }),
+    useAuth: () => ({ hasPermission: (code: string) => (code === 'catalog:write' ? permissions.write : code !== 'sales_channels:read' || permissions.channels) }),
     useModulePresence: () => ({ isPresent: () => true }),
   };
 });
@@ -59,6 +59,10 @@ function tr(key: string, values: Record<string, string> = {}, bundle: Record<str
 const CATEGORY = '33333333-3333-4333-8333-333333333301';
 const RETAIL = '11111111-1111-4111-8111-111111111101';
 const TARGET = '22222222-2222-4222-8222-222222222201';
+const OTHER_CHANNEL = '11111111-1111-4111-8111-111111111102';
+const THIRD_CHANNEL = '11111111-1111-4111-8111-111111111103';
+const UNREADABLE = '22222222-2222-4222-8222-222222222202';
+const PRODUCT_URL = `/api/v1/admin/catalog/products/${TARGET}`;
 const TITLE = 'Drills';
 const NEW_TITLE = 'Cordless drills';
 const NOINDEX_FOLLOW = 'NOINDEX, FOLLOW';
@@ -141,6 +145,7 @@ beforeEach(() => {
   putSpy.mockResolvedValue({ data: {} });
   deleteSpy.mockResolvedValue(undefined);
   permissions.write = true;
+  permissions.channels = true;
 });
 
 afterEach(() => {
@@ -473,7 +478,52 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(robotsSelect(region).disabled).toBe(true);
     expect(canonicalKind(region).disabled).toBe(true);
     expect((within(region).getByLabelText(tr('directives.canonical.path.label')) as HTMLInputElement).disabled).toBe(true);
-    expect(within(region).getByText(tr('directives.screen.readOnly'))).toBeTruthy();
+    // One sentence for the whole editor (#2926); no field, Save or removal is left to try.
+    expect(screen.getAllByText(tr('directives.screen.readOnly'))).toHaveLength(1);
+    // The language input alone stays open: it chooses what is shown.
+    const open = screen.getAllByRole('textbox').filter((box) => !(box as HTMLInputElement).disabled);
+    expect(open).toEqual([screen.getByLabelText(tr('metaScope.language'))]);
+    expect((screen.getByLabelText(CORE['seo.meta.field.title']) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: CORE['seo.meta.saveOverride'] })).toBeNull();
+    expect(screen.queryByRole('button', { name: tr('metaScope.useInherited') })).toBeNull();
+  });
+
+  it('names a channel by its code to an administrator who cannot list the channels, and asks for no list', async () => {
+    permissions.channels = false;
+    serve({ 'en-US': null }, statusOf({ state: 'none' }).map((element) => ({ ...element, channelCode: 'retail' })));
+    renderEditor();
+    expect((await within(await section()).findByRole('listitem')).textContent).toContain('retail · en-US');
+    expect(getSpy.mock.calls.some(([url]) => String(url).startsWith('/api/v1/admin/sales-channels'))).toBe(false);
+  });
+
+  it('names the page a typed path leads to, and keeps its type when it cannot be read (#2931)', async () => {
+    serve(
+      { 'en-US': { canonical: '/en/p/drill' } },
+      [
+        ...statusOf({ state: 'active', path: '/en/p/drill', verified: true, target: { entityType: 'product', entityId: TARGET } }),
+        { channelId: OTHER_CHANNEL, languageCode: 'en-US', canonical: { state: 'active', path: '/en/p/drill', verified: true, target: { entityType: 'product', entityId: TARGET } }, excluded: false, isHome: false },
+        { channelId: THIRD_CHANNEL, languageCode: 'en-US', canonical: { state: 'active', path: '/en/p/drill', verified: true, target: { entityType: 'cms_page', entityId: UNREADABLE } }, excluded: false, isHome: false },
+      ],
+    );
+    const answer = getSpy.getMockImplementation()!;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    getSpy.mockImplementation(async (url: string) => {
+      if (url === PRODUCT_URL) {
+        await held;
+        return { data: { name: 'Impact drill' } };
+      }
+      if (url.startsWith('/api/v1/admin/cms/pages/')) throw new Error('unreadable');
+      return answer(url);
+    });
+    renderEditor();
+    const region = await section();
+    const type = tr('entityType.product');
+    expect(await within(region).findAllByText(tr('directives.status.resolvesToType', { type }))).toHaveLength(2);
+    release();
+    expect(await within(region).findAllByText(tr('directives.status.resolvesTo', { type, name: 'Impact drill' }))).toHaveLength(2);
+    expect(within(region).getByText(tr('directives.status.resolvesToType', { type: tr('entityType.cms_page') }))).toBeTruthy();
+    expect(getSpy.mock.calls.filter(([url]) => url === PRODUCT_URL)).toHaveLength(1);
   });
 
   it.each([

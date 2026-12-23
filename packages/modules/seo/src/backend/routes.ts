@@ -20,7 +20,7 @@ import type { PageDirectiveResolver } from './services/page-directive-resolver.s
 import { HttpError } from '@endora-commerce/platform/http';
 import { canonicalCellOf, type MetaTagResolverService } from './services/meta-tag-resolver.service.js';
 import type { SitemapDocument, SitemapIndexAnswer, SitemapServeService } from './services/sitemap-serve.service.js';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 import {
@@ -48,6 +48,7 @@ export interface SeoRoutesDeps {
   sitemap: SitemapServeService;
   crawlerFilePreview: Pick<CrawlerFilePreviewService, 'preview'>;
   requireAdmin: RequireAdminFactory;
+  requireAdminAny: RequireAdminAnyFactory;
   settings: SeoRouteSettingsPort;
   /** `specs/220-page-robots-canonical/` — the storefront read of a page's directives. */
   pageDirectives: Pick<PageDirectiveResolver, 'storefront' | 'servedIn'>;
@@ -57,7 +58,7 @@ export async function registerSeoRoutes(
   app: FastifyInstance,
   deps: SeoRoutesDeps,
 ): Promise<void> {
-  const { metaResolver, sitemap, crawlerFilePreview, requireAdmin, settings, pageDirectives } = deps;
+  const { metaResolver, sitemap, crawlerFilePreview, requireAdmin, requireAdminAny, settings, pageDirectives } = deps;
 
   // -- Public: a sales channel's default robots policy ----------------------
   //
@@ -421,8 +422,7 @@ export async function registerSeoRoutes(
 
   // Feature 174 (FR-093, `contracts/seo-ports.md` §4) — a product's metadata at one scope, on
   // `catalog:read`: whoever may read the product may read its SEO. A static route, so Fastify
-  // answers it before the parametric one below, which stays on `catalog:write` for categories
-  // and CMS pages. The scope is the editor's (`scoped-values-api.md` §1): neither half = Global,
+  // answers it before the parametric one below, for categories and CMS pages. The scope is the editor's (`scoped-values-api.md` §1): neither half = Global,
   // a channel = Channel, both = Channel × language; a language alone, a channel the product is
   // not sold in or a language the channel does not offer is `422`. `scoped` is each field's view
   // at that scope; `resolved` is what the storefront would show there, the derived value filling
@@ -456,11 +456,19 @@ export async function registerSeoRoutes(
     },
   );
 
+  // Issue #2926 — `catalog:read` opens the SEO screen read-only; saving and removing stay on
+  // `catalog:write`. The derived values are the page's own texts, a draft's included, so for a CMS
+  // page a reader also needs `cms.read`, the code the page itself is read with.
+  const mayReadCmsPage = requireAdminAny(['catalog:write', 'cms.read']);
+  const cmsPageReaders: typeof mayReadCmsPage = async (request, reply) => {
+    if ((request.params as { entityType: string }).entityType === 'cms_page') await mayReadCmsPage(request, reply);
+  };
+
   app.get<{
     Params: { entityType: string; entityId: string };
   }>(
     '/api/v1/admin/seo/meta/:entityType/:entityId',
-    { preHandler: requireAdmin('catalog:write') },
+    { preHandler: [requireAdminAny(['catalog:read', 'catalog:write']), cmsPageReaders] },
     async (request) => {
       assertEntityId(request.params.entityId);
       const entityType = seoEntityTypeSchema.parse(request.params.entityType);

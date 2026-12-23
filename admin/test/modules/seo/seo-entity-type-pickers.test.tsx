@@ -243,3 +243,22 @@ describe('the SEO meta card — CMS pages follow the cms module (issue #2703, FR
     expect(requested('/api/v1/admin/seo/meta/cms_page/')).toBe(false);
   });
 });
+
+describe('the SEO screen read-only (issue #2926)', () => {
+  const SITEMAPS = '/api/v1/admin/seo/sitemap';
+
+  it('gives a catalog:read administrator the meta card alone and asks for no sitemap', async () => {
+    renderScreen({ url: `/seo?entityType=category&entityId=${CATEGORY_ID}`, permissions: ['catalog:read'] });
+    expect(await screen.findByText(seoEn['directives.screen.readOnly'])).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: coreEn['seo.sitemap.title'] })).toBeNull();
+    expect(screen.queryByRole('button', { name: coreEn['seo.meta.saveOverride'] })).toBeNull();
+    expect(requested(SITEMAPS)).toBe(false);
+  });
+
+  it('keeps the sitemaps and Save for catalog:write', async () => {
+    renderScreen({ url: `/seo?entityType=category&entityId=${CATEGORY_ID}` });
+    expect(await screen.findByRole('button', { name: coreEn['seo.meta.saveOverride'] })).toBeTruthy();
+    expect(screen.queryByText(seoEn['directives.screen.readOnly'])).toBeNull();
+    expect(requested(SITEMAPS)).toBe(true);
+  });
+});
