@@ -1303,10 +1303,11 @@ export interface InvoiceDetailZoneProps {
  * A zone mounted once at the end of the category editor's form, before its save
  * row (feature 180, FR-052).
  *
- * The entity's own id and nothing else, which is what the one contribution
- * reads: `DisplayModeOverrideRow` takes a scope and a target id, and the scope
- * is the contributor's constant — `catalog`'s editor is always editing a
- * category.
+ * The category's id, the editor's Save, and a way to open another category in
+ * the editor. `price_lists`' `DisplayModeOverrideRow` takes a scope and a target
+ * id, and the scope is the contributor's constant — `catalog`'s editor is always
+ * editing a category; `sales_channels`' channel membership also links to other
+ * categories (issue #2680).
  */
 export interface CategoryEditorZoneProps {
   readonly categoryId: string;
