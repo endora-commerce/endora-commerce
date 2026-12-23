@@ -95,6 +95,11 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     // then promise the same units. The ORM's own auto-flush covers a row the
     // reservation opened but not one it only changed, so it is written here.
     // Placement locks once, before it reserves, and never takes this branch.
+    //
+    // command-coverage-ignore: this writes out what `reserveForPlacement` below
+    // changed, earlier than the caller's commit would, and changes nothing of
+    // its own. The transaction belongs to the order placement, whose own
+    // Command audits it as one operation.
     if (this.#reservedOn.has(em)) {
       await em.flush();
       this.#reservedOn.delete(em);
