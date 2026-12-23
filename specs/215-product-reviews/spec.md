@@ -696,8 +696,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   verified, reported, source (`storefront` | `import`) and product, with the review, product, channel,
   language, display name, author link (when present), verification marker, report count and reply.
   The *Pending* queue is sorted oldest first and offers **no rating filter or rating sort**; the
-  rating filter and sorts are offered on the other tabs, where bulk reject is not offered while a
-  rating filter is active (FR-094). The queue shows the age of its oldest pending review.
+  rating filter and sorts are offered on the other tabs, where no bulk decision is offered while a
+  rating filter or a rating sort is active (FR-094). The queue shows the age of its oldest pending review.
 - **FR-021**: Operators with the moderation permission MUST be able to approve, reject (a reason code
   is required, from the closed set `spam`, `offensive`, `off_topic`, `personal_data`,
   `not_a_product_review`, `other`; an internal note ≤ 1 000 characters is optional, and required
@@ -930,7 +930,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   moderation path — automatic decision, operator action, bulk action, setting — MAY take the rating
   as input: the automatic decision is a function of the moderation mode, the verification and the
   hold rules only; bulk actions act on explicitly selected reviews, with no "reject everything
-  matching the filter" action; the settings manifest declares no rating-related setting.
+  matching the filter" action, and neither bulk approve nor bulk reject is offered while the list is
+  filtered or sorted by rating; the settings manifest declares no rating-related setting.
 - **FR-095**: The module documentation (EN, PL) MUST warn operators that rejecting, hiding or
   redacting reviews because they are negative is a misleading practice under the Directive as
   implemented in Polish law (UOKiK), explain the verification statement and the operator's

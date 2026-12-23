@@ -137,12 +137,18 @@ A rule for all channels counts against every channel.
 When a CMS page gets a new address — its slug is renamed, or it is moved under another parent — the
 module leaves a rule from the former address, in every sales channel and language the page was
 served in. A child page whose address includes its parent's moves with it and gets its own rule.
-Categories are not tracked yet.
 
-An automatic rule is an exact `308` rule that applies `if_not_found`, its target is the page
-itself, and the list shows it with the origin *Automatic (page moved)*. Because the target is the page, the rule
-follows the page through later moves; if a second page later takes the former address and moves
-away too, the rule is pointed at that second page.
+When a category gets a new address — its Global key, a sales channel's key or a language's key
+changes — the module leaves a rule from the former address, in every sales channel and language
+where that address was the category's. A category has an address on every sales channel, so its
+rules are on every channel too. Where the former key is still one of the category's keys at that
+channel and language, the rule does not apply: catalog serves or redirects that address itself.
+
+An automatic rule is an exact `308` rule that applies `if_not_found`, and its target is the CMS page
+or category itself. The list shows it with the origin *Automatic (page moved)*, a category's rule
+too. Because the target is the CMS page or category, the rule follows it through later moves; if a
+second CMS page or category later takes the former address and moves away too, the rule is pointed
+at that second one.
 
 - **When** — a change is picked up a few seconds after it is saved, and a pass every 15 minutes
   compares every tracked address with the one stored, so a move made while the module was off or
@@ -370,8 +376,8 @@ id or its business key: a product SKU, a category slug path such as `tools/drill
 category key such as `drills`, a CMS page or blog slug. A key is looked up only among the
 entities the importing administrator may see, so one they may not see is refused as one that does
 not exist. An administrator sees a product with `catalog:read`, within the product visibility
-rules, a CMS page with `cms.read`, and a blog post or category with `blog.read` — for an id as for
-a key, and in the export. A column the format does not have refuses the whole file; a file holds at most
+rules, a category with `catalog:read`, a CMS page with `cms.read`, and a blog post or blog category
+with `blog.read` — for an id as for a key, and in the export. A column the format does not have refuses the whole file; a file holds at most
 100 000 rows.
 
 A row is matched to a stored rule by its channel, language, match type and old address: a match
@@ -575,8 +581,8 @@ then offers *Search further* rather than saying nothing matches.
 
 A rule whose target is an entity shows the entity's address in each language (`resolvedTarget`),
 also when the administrator may not see that entity. `targetLabel` is the entity's name, present
-only when the administrator may see the entity: products, CMS pages, blog posts and blog categories
-supply names. It is absent when the module that owns the entity is off, and for an entity the
+only when the administrator may see the entity: products, categories, CMS pages, blog posts and
+blog categories supply names. It is absent when the module that owns the entity is off, and for an entity the
 administrator may not see.
 
 ### Errors
