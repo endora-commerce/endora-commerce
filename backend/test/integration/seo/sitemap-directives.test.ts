@@ -51,10 +51,10 @@ describe('the sitemap leaves out the language versions a page excludes (220 PR-5
       ],
     );
 
-  /** What each channel lists of this file's products. */
+  /** What each channel lists of this file's products (its category is listed too, and left aside). */
   const listed = async (channelCode: string) => {
     const xml = await readSitemap(h.app, channelCode, { rebuild: true });
-    return { xml, paths: sitemapPaths(xml).filter((path) => path.includes(tag)).sort() };
+    return { xml, paths: sitemapPaths(xml).filter((path) => path.includes(`/p/sd-`) && path.includes(tag)).sort() };
   };
   /** Neither listed nor named by any alternate, `x-default` included. */
   const absent = (xml: string, path: string) => {
@@ -81,8 +81,9 @@ describe('the sitemap leaves out the language versions a page excludes (220 PR-5
     );
     absent(r.xml, `/en/p/${slug(0)}`);
     absent(r.xml, `/p/${slug(1)}`);
-    expect(xDefaultOf(r.xml, 0)).toBe(`/p/${slug(0)}`);
+    // A page left with one version has no alternates at all (217); one with both keeps its x-default.
     expect(xDefaultOf(r.xml, 1)).toBeNull();
+    expect(xDefaultOf(r.xml, 2)).toBe(`/p/${slug(2)}`);
 
     const w = await listed(wholesale.code);
     expect(w.paths).toEqual(
@@ -97,8 +98,8 @@ describe('the sitemap leaves out the language versions a page excludes (220 PR-5
     );
     absent(w.xml, `/pl/p/${slug(3)}`);
     absent(w.xml, `/p/${slug(4)}`);
-    expect(xDefaultOf(w.xml, 3)).toBe(`/p/${slug(3)}`);
     expect(xDefaultOf(w.xml, 4)).toBeNull();
+    expect(xDefaultOf(w.xml, 2)).toBe(`/p/${slug(2)}`);
   }
 
   beforeAll(async () => {
@@ -129,9 +130,10 @@ describe('the sitemap leaves out the language versions a page excludes (220 PR-5
 
   afterAll(async () => {
     if (!h) return;
-    await sql(`delete from seo_meta_overrides where entity_id = any(?)`, [[...products, categoryId]]);
-    await sql(`delete from sales_channel_products where product_id = any(?)`, [products]);
-    await sql(`delete from products where id = any(?)`, [products]);
+    const list = (ids: readonly string[]) => ids.map(() => '?').join(', ');
+    await sql(`delete from seo_meta_overrides where entity_id in (${list([...products, categoryId])})`, [...products, categoryId]);
+    await sql(`delete from sales_channel_products where product_id in (${list(products)})`, products);
+    await sql(`delete from products where id in (${list(products)})`, products);
     await sql(`delete from categories where id = ?`, [categoryId]);
     await sql(`delete from sales_channels where id in (?, ?)`, [retail.id, wholesale.id]);
     await h.salesChannels.cache.invalidateAll();
@@ -155,7 +157,11 @@ describe('the sitemap leaves out the language versions a page excludes (220 PR-5
 
   it('serves no sitemap while seo is off, and applies the directives again once it is back (FR-050)', async () => {
     await withModuleOff('seo', 'deactivated', async () => {
-      expect(await readSitemap(h.app, retail.code)).toBe('');
+      for (const url of ['/api/v1/catalog/sitemap.xml', '/api/v1/storefront/seo/sitemap']) {
+        const res = await h.app.inject({ method: 'GET', url, headers: { 'x-sales-channel': retail.code } });
+        expect(res.statusCode, url).toBe(503);
+        expect(res.json().error.code, url).toBe('MODULE_DISABLED');
+      }
     });
     await expectDirectivesApplied();
   }, 60_000);
