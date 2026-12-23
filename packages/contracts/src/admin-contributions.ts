@@ -1476,6 +1476,16 @@ export interface QuoteRequestDetailZoneProps {
 }
 
 /**
+ * `quote_request.detail.sidebar` alone (`specs/219-quote-base-document/`, research
+ * R-10): beside the request's id, the id of the quote it is based on — passed
+ * only when the reader may read that quote, absent otherwise. The other two
+ * quote zones keep {@link QuoteRequestDetailZoneProps}.
+ */
+export interface QuoteRequestDetailSidebarZoneProps extends QuoteRequestDetailZoneProps {
+  readonly baseQuoteRequestId?: string;
+}
+
+/**
  * The create screen of a quote request opened from another record
  * (`quote_request.create.origin`): the origin's type and id, exactly as the
  * screen was handed them and as it will send them on the create request. No
@@ -1724,7 +1734,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'order.detail.sidebar': OrderDetailZoneProps;
   'order.detail.tabs': OrderDetailZoneProps;
   'quote_request.detail.after': QuoteRequestDetailZoneProps;
-  'quote_request.detail.sidebar': QuoteRequestDetailZoneProps;
+  'quote_request.detail.sidebar': QuoteRequestDetailSidebarZoneProps;
   'quote_request.detail.tabs': QuoteRequestDetailZoneProps;
   'quote_request.create.origin': QuoteRequestCreateOriginZoneProps;
   'opportunity.detail.after': OpportunityDetailZoneProps;

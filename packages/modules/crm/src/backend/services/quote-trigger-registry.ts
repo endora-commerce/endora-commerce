@@ -7,7 +7,7 @@ import {
 
 /**
  * The quote triggers the trigger mapping offers (`specs/209-quote-led-crm/` FR-047,
- * contracts/events-and-ports.md §8): CRM's seven built-ins, derived from the quote's own events
+ * contracts/events-and-ports.md §8): CRM's built-ins (`BUILT_IN_QUOTE_TRIGGERS`), derived from the quote's own events
  * and record, and any trigger another module registers and fires through
  * `opportunityCommandPort.applyQuoteTrigger`.
  *

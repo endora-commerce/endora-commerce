@@ -18,6 +18,7 @@ export const quoteRequestStatusLabels = defineEnumLabels<RfqStatus>({
   Approved: 'detail.rfqs.status.approved',
   Completed: 'detail.rfqs.status.completed',
   Expired: 'detail.rfqs.status.expired',
+  Superseded: 'detail.rfqs.status.superseded',
 });
 
 export const cartStatusLabels = defineEnumLabels({
