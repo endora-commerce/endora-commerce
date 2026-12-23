@@ -131,6 +131,8 @@ function visitorOf(request: FastifyRequest, salesChannelId: string): ResolveVisi
 }
 
 async function holdUntilFloor(reply: FastifyReply, floorMs: number): Promise<void> {
-  const wait = floorMs - reply.elapsedTime;
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, Math.ceil(wait)));
+  // A timer counts whole milliseconds and can fire a fraction early, so the time is read again.
+  for (let wait = floorMs - reply.elapsedTime; wait > 0; wait = floorMs - reply.elapsedTime) {
+    await new Promise((resolve) => setTimeout(resolve, Math.ceil(wait)));
+  }
 }
