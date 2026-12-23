@@ -141,23 +141,26 @@ describe('Import/Export — the SEO metadata sheet (216)', () => {
   });
 
   it('imports its own export back without writing anything, an override that holds nothing included', async () => {
-    const [full, empty] = (await f.categories(2)) as [string, string];
+    const [full, empty, robotsOnly, canonicalOnly] = (await f.categories(4)) as [string, string, string, string];
+    await f.override(robotsOnly, { robots: 'NOINDEX, FOLLOW' });
+    await f.override(canonicalOnly, { canonical_kind: 'self' });
     await f.override(full, { title: '-10%', description: 'INHERIT', og_title: "'a", og_description: ' b\nc ', og_image_url: '/a.png', robots: 'NOINDEX, NOFOLLOW', canonical_kind: 'entity', canonical_entity_type: 'category', canonical_entity_id: empty });
     await f.override(full, { title: 'lower case', canonical_kind: 'path', canonical_path: '/pl/c/wiertarki' }, 'pl-pl');
     await f.override(empty);
-    const before = [await f.overridesOf(full), await f.overridesOf(empty)];
+    const all = () => Promise.all([full, empty, robotsOnly, canonicalOnly].map((id) => f.overridesOf(id)));
+    const before = await all();
 
     const csv = await exportCsv();
     expect(csv.startsWith('\uFEFFentity_type,')).toBe(true);
-    expect(parseCsv(csv)).toHaveLength(4);
+    expect(parseCsv(csv)).toHaveLength(6);
     expect(await send(csv)).toMatchObject({
       imported: 0,
-      outcomes: { created: 0, updated: 0, removed: 0, unchanged: 3, refused: 0 },
+      outcomes: { created: 0, updated: 0, removed: 0, unchanged: 5, refused: 0 },
       importId: null,
       errors: [],
       fieldErrors: [],
     });
-    expect([await f.overridesOf(full), await f.overridesOf(empty)]).toEqual(before);
+    expect(await all()).toEqual(before);
     expect(await imports()).toBe(0);
     expect(await f.audit('seo_meta_override.import')).toEqual([]);
     expect(announced).toEqual([]);

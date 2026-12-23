@@ -506,6 +506,13 @@ adds columns and changes none of 216's behaviour.
 - **SC-001**: An operator migrates meta titles and descriptions for 30 000 products in two languages
   with no script, in files within the import's limits (10 MiB, 50 000 rows, 500 columns — about
   three files of 10 000 products each), dry run and apply of each file within 5 minutes.
+  *Measured 2026-12-23* (`backend/test/perf/import_export/products-seo-import.bench.ts`, development
+  machine, 10 000 products with a title, a description and a robots directive in two languages, 4.6 MiB):
+  check 2.0 min; **apply 5.6 min creating every override and 5.8 min updating every one, over the
+  budget**; the same file again 2.6 min. Each product is its own Command and about 37 statements one
+  after another, no slow one among them; most of them any products import makes, and 7 are the SEO
+  values' own. The export of 50 000 products takes 1.4 s without and 5.5 s with the SEO columns (28.1 MiB,
+  heap at most +231 MB against +136 MB).
 - **SC-002**: Exporting the products file and the SEO sheet and importing them unchanged, file by
   file within the import's limits, changes zero values and writes zero audit entries, on a
   catalogue of 50 000 products.
