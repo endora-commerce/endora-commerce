@@ -83,10 +83,14 @@ describe('ProductReviewsTab', () => {
     productTab();
     await waitFor(() => expect(summaryCalls()).toEqual([`${API}/summaries?productId=${PRODUCT_ID}`]));
     const channelRow = (await screen.findByText('Retail PL', { selector: 'td' })).closest('tr')!;
-    const approved = channelRow.querySelector('[data-column="approved-ratings"] [aria-label]')!;
-    const rejected = channelRow.querySelector('[data-column="rejected-ratings"] [aria-label]')!;
-    expect(approved.getAttribute('aria-label')).toBe(en('summary.distributionLabel', { counts: '0, 0, 1, 1, 2' }));
-    expect(rejected.getAttribute('aria-label')).toBe(en('summary.distributionLabel', { counts: '5, 1, 0, 0, 0' }));
+    const approved = channelRow.querySelector<HTMLElement>('[data-column="approved-ratings"]')!;
+    const rejected = channelRow.querySelector<HTMLElement>('[data-column="rejected-ratings"]')!;
+    // In words for a screen reader: a name on a plain span is not read.
+    expect(within(approved).getByText(en('summary.distributionLabel', { counts: '0, 0, 1, 1, 2' }))).toBeTruthy();
+    expect(within(rejected).getByText(en('summary.distributionLabel', { counts: '5, 1, 0, 0, 0' }))).toBeTruthy();
+    // The average is its number; no star image announces a rounded one beside it.
+    expect(screen.getByText('4.3')).toBeTruthy();
+    expect(within(screen.getByText('4.3').closest('td')!).queryByRole('img')).toBeNull();
     expect(within(channelRow).getByText('4.3')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: en('summary.col.rejectedRatings') })).toBeTruthy();
   });

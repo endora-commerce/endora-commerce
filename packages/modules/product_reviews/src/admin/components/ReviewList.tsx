@@ -85,7 +85,9 @@ export interface ReviewListProps {
   readonly onChanged?: () => void;
 }
 
-type Bulk = { kind: 'idle' } | { kind: 'rejecting' } | { kind: 'running' };
+/** `rejecting`: the dialog is open, and stays open with what was typed while its request runs. */
+type Bulk = { rejecting: boolean; running: boolean };
+const IDLE: Bulk = { rejecting: false, running: false };
 
 /**
  * The reviews list every surface of the module shows — the queue, the Reported page and the two record
@@ -124,7 +126,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
   /** Why each review of the last bulk request was not decided, by id. */
   const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map());
   const [notice, setNotice] = useState<{ tone: 'warning' | 'error'; text: string } | null>(null);
-  const [bulk, setBulk] = useState<Bulk>({ kind: 'idle' });
+  const [bulk, setBulk] = useState<Bulk>(IDLE);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const bulkStatus = useInlineStatus();
@@ -136,20 +138,25 @@ export function ReviewList(props: ReviewListProps): ReactNode {
     [filters, debouncedQ, scope.productId, scope.customerAccountId, scope.reported, pager.query.page, pager.query.pageSize],
   );
 
+  /** The last list asked for: an earlier answer that arrives later is dropped. */
+  const asked = useRef(0);
   const reload = useCallback(async (): Promise<void> => {
+    asked.current += 1;
+    const mine = asked.current;
     setLoading(true);
     setLoadError(null);
     try {
       const page = await productReviewsClient.list(query);
+      if (mine !== asked.current) return;
       setRows(page.reviews);
       setTotal(page.total);
       setOldestPendingAt(page.oldestPendingAt);
       syncTotal(page.total);
       setLoaded(true);
     } catch (err) {
-      setLoadError(errorMessage(err, t('list.loadError')));
+      if (mine === asked.current) setLoadError(errorMessage(err, t('list.loadError')));
     } finally {
-      setLoading(false);
+      if (mine === asked.current) setLoading(false);
     }
   }, [query, syncTotal, t]);
 
@@ -179,10 +186,11 @@ export function ReviewList(props: ReviewListProps): ReactNode {
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
 
+  /** What a bulk decision would name: the selected rows on screen, never one of another page. */
+  const ids = bulkIdsOf(rows, selected);
   const runBulk = async (action: 'approve' | 'reject', decision?: RejectDecision): Promise<void> => {
-    const ids = bulkIdsOf(rows, selected);
     if (ids.length === 0) return;
-    setBulk({ kind: 'running' });
+    setBulk({ rejecting: decision !== undefined, running: true });
     setBulkError(null);
     setNotice(null);
     bulkStatus.clear();
@@ -190,7 +198,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       const result = await productReviewsClient.bulk({ action, ids, ...(decision ?? {}) });
       setFailures(new Map(result.failed.map((failure) => [failure.id, failure.code])));
       setSelected(new Set());
-      setBulk({ kind: 'idle' });
+      setBulk(IDLE);
       bulkStatus.show(
         t('bulk.done', { succeeded: result.succeeded.length, failed: result.failed.length }),
         result.failed.length > 0 ? 'error' : 'success',
@@ -205,10 +213,10 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       if (decision) {
         // The rejection's own refusal (a note required with *Other*) belongs in its dialog.
         setBulkError(message);
-        setBulk({ kind: 'rejecting' });
+        setBulk({ rejecting: true, running: false });
       } else {
         setNotice({ tone: 'error', text: message });
-        setBulk({ kind: 'idle' });
+        setBulk(IDLE);
       }
     }
   };
@@ -496,27 +504,27 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       : empty;
   const hintId = `${idBase}-reject-hint`;
   const noticeNode =
-    notice || (canModerate && selected.size > 0) ? (
+    notice || (canModerate && ids.length > 0) ? (
       <>
         {notice ? (
           <Alert variant={notice.tone === 'error' ? 'destructive' : 'warning'}>
             <AlertDescription>{notice.text}</AlertDescription>
           </Alert>
         ) : null}
-        {canModerate && selected.size > 0 ? (
+        {canModerate && ids.length > 0 ? (
           <div className="flex flex-wrap items-center gap-3 border-b pb-3">
-            <span className="text-sm text-muted-foreground">{t('bulk.selected', { count: selected.size })}</span>
-            <Button size="sm" disabled={bulk.kind === 'running'} onClick={(): void => void runBulk('approve')}>
+            <span className="text-sm text-muted-foreground">{t('bulk.selected', { count: ids.length })}</span>
+            <Button size="sm" disabled={bulk.running} onClick={(): void => void runBulk('approve')}>
               {t('bulk.approve')}
             </Button>
             <Button
               size="sm"
               variant="outline"
-              disabled={rejectBlocked || bulk.kind === 'running'}
+              disabled={rejectBlocked || bulk.running}
               aria-describedby={rejectBlocked ? hintId : undefined}
               onClick={(): void => {
                 setBulkError(null);
-                setBulk({ kind: 'rejecting' });
+                setBulk({ rejecting: true, running: false });
               }}
             >
               {t('bulk.reject')}
@@ -565,12 +573,12 @@ export function ReviewList(props: ReviewListProps): ReactNode {
           }}
         />
       ) : null}
-      {bulk.kind === 'rejecting' ? (
+      {bulk.rejecting ? (
         <RejectDialog
-          count={bulkIdsOf(rows, selected).length}
-          busy={false}
+          count={ids.length}
+          busy={bulk.running}
           error={bulkError}
-          onCancel={(): void => setBulk({ kind: 'idle' })}
+          onCancel={(): void => setBulk(IDLE)}
           onSubmit={(decision): void => void runBulk('reject', decision)}
         />
       ) : null}

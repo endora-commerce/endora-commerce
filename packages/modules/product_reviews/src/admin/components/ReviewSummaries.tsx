@@ -49,7 +49,8 @@ export function ReviewSummaries({
 
   const average = new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const distribution = (counts: Channel['distribution']): ReactNode => (
-    <span aria-label={t('summary.distributionLabel', { counts: counts.join(', ') })} className="whitespace-nowrap font-mono text-xs">
+    <span className="whitespace-nowrap font-mono text-xs">
+      <span className="sr-only">{t('summary.distributionLabel', { counts: counts.join(', ') })}</span>
       {counts.map((count, index) => (
         <span key={index} aria-hidden="true" className="mr-2">
           {t('summary.distributionItem', { rating: index + 1, count })}
@@ -102,7 +103,9 @@ export function ReviewSummaries({
                       '—'
                     ) : (
                       <span className="inline-flex items-center gap-1">
-                        <RatingStars rating={channel.averageRating} />
+                        <span aria-hidden="true" className="inline-flex">
+                          <RatingStars rating={channel.averageRating} />
+                        </span>
                         <span>{average.format(channel.averageRating)}</span>
                       </span>
                     )}

@@ -58,7 +58,8 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
   const [problem, setProblem] = useState<{ readonly tone: 'warning' | 'error'; readonly text: string } | null>(null);
   const [dialog, setDialog] = useState<'reject' | 'redact' | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const [reply, setReply] = useState('');
+  /** The answer being written; `null` shows the stored one, so no other write or reload discards it. */
+  const [draft, setDraft] = useState<string | null>(null);
   const [replyError, setReplyError] = useState<string | null>(null);
   const status = useInlineStatus();
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -67,7 +68,6 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
     try {
       const review = await productReviewsClient.detail(reviewId);
       setLoad({ kind: 'ready', review });
-      setReply(review.reply?.body ?? '');
     } catch (err) {
       setLoad({ kind: 'error', message: errorMessage(err, t('detail.loadError')) });
     }
@@ -79,6 +79,7 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
   }, [read]);
 
   const review = load.kind === 'ready' ? load.review : null;
+  const reply = draft ?? review?.reply?.body ?? '';
   /** A dismissed or closed report no longer counts against the review. */
   const openReports = review?.reports.filter((report) => report.status === 'open') ?? [];
 
@@ -139,19 +140,19 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
     if (ok) setDialog(null);
   };
 
-  const saveReply = (): void => {
+  const saveReply = async (): Promise<void> => {
     if (!review) return;
     if (reply.trim() === '') {
       setReplyError(t('reply.required'));
       return;
     }
     setReplyError(null);
-    void write(() => productReviewsClient.setReply(review.id, reply.trim()), t('reply.saved'));
+    if (await write(() => productReviewsClient.setReply(review.id, reply.trim()), t('reply.saved'))) setDraft(null);
   };
 
-  const removeReply = (): void => {
+  const removeReply = async (): Promise<void> => {
     if (!review) return;
-    void write(() => productReviewsClient.removeReply(review.id), t('reply.removed'));
+    if (await write(() => productReviewsClient.removeReply(review.id), t('reply.removed'))) setDraft(null);
   };
 
   const dismissReports = async (): Promise<void> => {
@@ -227,6 +228,7 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
         placement="end"
         widthClassName="max-w-xl"
         busy={busy}
+        dismissOnScrim={draft === null}
         footer={actions}
       >
         {load.kind === 'loading' ? (
@@ -356,14 +358,14 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
               {canModerate ? (
                 <>
                   <FormField label={t('reply.label')} hint={t('reply.hint')} error={replyError ?? undefined}>
-                    <Textarea value={reply} maxLength={2000} rows={3} onChange={(event): void => setReply(event.target.value)} />
+                    <Textarea value={reply} maxLength={2000} rows={3} onChange={(event): void => setDraft(event.target.value)} />
                   </FormField>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={saveReply} disabled={busy}>
+                    <Button type="button" variant="outline" size="sm" onClick={(): void => void saveReply()} disabled={busy}>
                       {t('reply.save')}
                     </Button>
                     {review.reply ? (
-                      <Button type="button" variant="ghost" size="sm" onClick={removeReply} disabled={busy}>
+                      <Button type="button" variant="ghost" size="sm" onClick={(): void => void removeReply()} disabled={busy}>
                         {t('reply.remove')}
                       </Button>
                     ) : null}

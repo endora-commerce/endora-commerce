@@ -67,6 +67,7 @@ export function RedactDialog({
       <ModalDialog
         title={t('redact.title')}
         onClose={onCancel}
+        dismissOnScrim={false}
         busy={busy}
         widthClassName="max-w-2xl"
         footer={

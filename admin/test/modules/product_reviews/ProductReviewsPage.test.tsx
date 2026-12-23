@@ -255,6 +255,53 @@ describe('ProductReviewsPage — bulk decisions (FR-022, FR-094)', () => {
     expect((postSpy.mock.calls[0]![1] as { ids: unknown[] }).ids).toHaveLength(3);
   });
 
+  it('keeps the reason and the note when a bulk rejection is refused', async () => {
+    postSpy.mockRejectedValue(apiError(503, 'MODULE_DISABLED', 'Product reviews are switched off.'));
+    renderReviews(<ProductReviewsPage />);
+    await selectRows('Wobbly legs');
+    await userEvent.click(screen.getByRole('button', { name: en('bulk.reject') }));
+    const dialog = await screen.findByRole('dialog', { name: en('reject.titleBulk', { count: 1 }) });
+    await userEvent.selectOptions(within(dialog).getByLabelText(new RegExp(en('reject.reason'))), 'other');
+    await userEvent.type(within(dialog).getByLabelText(new RegExp(en('reject.note'))), 'Advertises another shop');
+    await userEvent.click(within(dialog).getByRole('button', { name: en('reject.submit') }));
+    expect(await screen.findByText('Product reviews are switched off.')).toBeTruthy();
+    const again = screen.getByRole('dialog', { name: en('reject.titleBulk', { count: 1 }) });
+    expect((within(again).getByLabelText(new RegExp(en('reject.note'))) as HTMLTextAreaElement).value).toBe('Advertises another shop');
+    expect((within(again).getByLabelText(new RegExp(en('reject.reason'))) as HTMLSelectElement).value).toBe('other');
+  });
+
+  it('counts only the selected rows it shows, so the number is the number decided', async () => {
+    listAnswer = (): unknown => ({ data: page(ROWS, { total: 60, pageCount: 3 }) });
+    renderReviews(<ProductReviewsPage />);
+    await selectRows('Sturdy chair', 'Wobbly legs');
+    expect(screen.getByText(en('bulk.selected', { count: 2 }))).toBeTruthy();
+    listAnswer = (): unknown => ({ data: page([row({ id: REVIEW_C, title: 'Fine', version: 1 })], { page: 2, total: 60, pageCount: 3 }) });
+    await userEvent.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(screen.queryByText('Sturdy chair')).toBeNull());
+    expect(screen.queryByText(en('bulk.selected', { count: 2 }))).toBeNull();
+    expect(screen.queryByRole('button', { name: en('bulk.approve') })).toBeNull();
+  });
+
+  it('shows the answer to the last question asked, even when an earlier one arrives later', async () => {
+    renderReviews(<ProductReviewsPage />);
+    await screen.findByText('Sturdy chair');
+    let answerSlow: (value: unknown) => void = () => {};
+    const slow = new Promise((resolve) => {
+      answerSlow = resolve;
+    });
+    listAnswer = (): unknown => slow;
+    await userEvent.click(screen.getByRole('tab', { name: en('list.tab.approved') }));
+    await waitFor(() => expect(lastQuery().get('status')).toBe('approved'));
+    listAnswer = (): unknown => ({ data: page([row({ id: REVIEW_C, title: 'Rejected one', status: 'rejected' })]) });
+    await userEvent.click(screen.getByRole('tab', { name: en('list.tab.rejected') }));
+    await screen.findByText('Rejected one');
+    answerSlow({ data: page([row({ id: REVIEW_B, title: 'Approved one', status: 'approved' })]) });
+    await slow;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Approved one')).toBeNull();
+    expect(screen.getByText('Rejected one')).toBeTruthy();
+  });
+
   it('says a refused bulk request in words', async () => {
     postSpy.mockRejectedValue(apiError(503, 'MODULE_DISABLED', 'Product reviews are switched off.'));
     renderReviews(<ProductReviewsPage />);

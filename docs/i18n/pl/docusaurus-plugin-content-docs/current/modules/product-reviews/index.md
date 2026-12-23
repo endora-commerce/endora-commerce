@@ -189,8 +189,8 @@ zgłoszenia i usuwa właśnie tam. Każda z tych zmian zapisuje się od razu.
 
 Zakup jest pokazany jako:
 
-- **Potwierdzony zakup**, z odnośnikiem do zamówienia, gdy administrator może je otworzyć;
-- **Zakup potwierdzony przez poprzedni sklep** — przy zaimportowanej opinii, którą poprzedni sklep
+- **Zweryfikowany zakup**, z odnośnikiem do zamówienia, gdy administrator może je otworzyć;
+- **Zakup zweryfikowany przez poprzedni sklep** — przy zaimportowanej opinii, którą poprzedni sklep
   zweryfikował;
 - **Niepotwierdzony**, z datą ostatniego sprawdzenia — przy opinii napisanej w sklepie bez
   kwalifikującego się zamówienia, także gdy miała oznaczenie i je straciła. Powód utraty ani

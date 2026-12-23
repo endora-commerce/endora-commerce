@@ -49,6 +49,7 @@ export function RejectDialog({
     <ModalDialog
       title={count === undefined ? t('reject.title') : t('reject.titleBulk', { count })}
       onClose={onCancel}
+      dismissOnScrim={false}
       busy={busy}
       footer={
         <>

@@ -248,6 +248,21 @@ describe('ReviewDrawer — actions (FR-021, FR-094)', () => {
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(`${API}/${REVIEW_A}/reply`));
   });
 
+  it('keeps an answer being written through another action and through a version conflict', async () => {
+    postSpy.mockResolvedValueOnce({ data: row() }).mockRejectedValueOnce(apiError(409, 'VERSION_CONFLICT'));
+    mount();
+    const view = await drawer();
+    const answer = (): HTMLTextAreaElement => within(view).getByLabelText(new RegExp(en('reply.label'))) as HTMLTextAreaElement;
+    await within(view).findByLabelText(new RegExp(en('reply.label')));
+    await userEvent.type(answer(), 'Thank you, Anna');
+    await userEvent.click(within(view).getByRole('button', { name: en('action.approve') }));
+    expect(await within(view).findByText(en('action.approved'))).toBeTruthy();
+    expect(answer().value).toBe('Thank you, Anna');
+    await userEvent.click(within(view).getByRole('button', { name: en('action.approve') }));
+    expect(await within(view).findByText(en('conflict.single'))).toBeTruthy();
+    expect(answer().value).toBe('Thank you, Anna');
+  });
+
   it('dismisses open reports after a confirmation; offers it only when a report is open', async () => {
     current = detail({
       openReportCount: 1,

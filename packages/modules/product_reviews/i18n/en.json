@@ -166,7 +166,7 @@
   "detail.noText": "No text, rating only.",
   "detail.reports": "Abuse reports",
   "detail.reportsOpen": "Open reports: {count}",
-  "detail.reportsNone": "No abuse reports.",
+  "detail.reportsNone": "No open abuse reports.",
   "detail.reportCount": "{reason}: {count}",
   "reply.heading": "Shop’s answer",
   "reply.label": "Answer as the shop",
