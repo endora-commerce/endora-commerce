@@ -62,6 +62,8 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'catalog',
   'checkout',
   'compare',
+  // Spec 215 — `app/consent/withdraw/`, the pages behind the withdrawal link of an e-mail.
+  'consent',
   // Feature 169 — `app/forms/contact/route.ts`, the contact form's handler; feature 170 —
   // `app/forms/submit/route.ts`, the `forms.Form` block's handler.
   'forms',

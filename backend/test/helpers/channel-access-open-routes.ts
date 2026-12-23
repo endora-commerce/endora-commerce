@@ -168,6 +168,8 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
   },
   'GET /api/v1/newsletter/confirm': { owner: 'newsletter', reason: EMAIL_LINK },
   'GET /api/v1/newsletter/unsubscribe': { owner: 'newsletter', reason: EMAIL_LINK },
+  'POST /api/v1/communication-consents/withdraw': { owner: 'customer_accounts', reason: EMAIL_LINK },
+  'POST /api/v1/communication-consents/withdraw/check': { owner: 'customer_accounts', reason: EMAIL_LINK },
   'POST /api/v1/newsletter/unsubscribe': { owner: 'newsletter', reason: EMAIL_LINK },
   'GET /api/v1/newsletter/open.gif': { owner: 'newsletter', reason: EMAIL_LINK },
   'GET /api/v1/newsletter/click': { owner: 'newsletter', reason: EMAIL_LINK },

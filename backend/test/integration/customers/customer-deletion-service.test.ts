@@ -813,6 +813,7 @@ describe('CustomerDeletionService', () => {
       anonymizedAt: null,
       customFieldKeys: ['birthday', 'shoe_size'],
       hadBlockReason: false,
+      communicationConsentCount: 0,
     });
   });
 
