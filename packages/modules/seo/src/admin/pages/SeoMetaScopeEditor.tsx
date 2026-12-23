@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { House, RotateCcw } from 'lucide-react';
 import {
   ERROR_CODES,
   SEO_PAGE_ROBOTS_TOKENS,
@@ -16,7 +16,6 @@ import {
   Button,
   Input,
   Label,
-  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -27,7 +26,7 @@ import {
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CanonicalTargetField } from '../components/CanonicalTargetField.js';
-import { DirectiveStatusList } from '../components/DirectiveStatusList.js';
+import { DirectiveStatusList, DirectiveStatusSkeleton } from '../components/DirectiveStatusList.js';
 import { NoindexCanonicalWarning } from '../components/NoindexCanonicalWarning.js';
 import { RobotsSelect } from '../components/RobotsSelect.js';
 import { canonicalFieldProblem, canonicalKindOf } from '../lib/directives.js';
@@ -124,11 +123,11 @@ function canonicalRefusalOf(err: unknown): string | null {
   return typeof details?.reason === 'string' ? details.reason : 'unknown';
 }
 
-/** The message of a validation refusal naming `robots`, or `null` for any other failure. */
-function robotsRefusalOf(err: unknown): string | null {
-  if (!(err instanceof ApiError) || err.envelope.error.code !== ERROR_CODES.VALIDATION_FAILED) return null;
+/** Whether a failure is a validation refusal naming `robots`. */
+function isRobotsRefusal(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== ERROR_CODES.VALIDATION_FAILED) return false;
   const details = err.envelope.error.details;
-  return Array.isArray(details) && details.some((issue) => issue.path === 'robots') ? err.envelope.error.message : null;
+  return Array.isArray(details) && details.some((issue) => issue.path === 'robots');
 }
 
 /** One addressable row: `channelId` `''` = the language row; `locale` `''` = the whole channel. */
@@ -304,12 +303,13 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
       setStatus(tCore('seo.meta.info.saved'));
     } catch (err) {
       const refusal = canonicalRefusalOf(err);
-      const robotsRefused = robotsRefusalOf(err);
+      const robotsRefused = isRobotsRefusal(err);
       if (refusal !== null) {
         // Said beside the canonical field, where it can be corrected; the draft stays as typed.
         setCanonicalRefusal(refusal);
-      } else if (robotsRefused !== null) {
-        setRobotsRefusal(robotsRefused);
+      } else if (robotsRefused) {
+        // Said on the robots select in the screen's own words, not the server's.
+        setRobotsRefusal(t('directives.problem.robots_invalid'));
       } else {
         setError(err instanceof ApiError ? err.envelope.error.message : tCore('seo.meta.error.save'));
       }
@@ -317,7 +317,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
       return;
     }
     await load(target);
-  }, [scope, draft, directivesDraft, meta, metaPath, load, tCore]);
+  }, [scope, draft, directivesDraft, meta, metaPath, load, tCore, t]);
 
   const inheritScope = useCallback(async (): Promise<void> => {
     const target = scope;
@@ -581,12 +581,17 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, ro
         <p className="text-sm text-muted-foreground">{t('directives.screen.hint')}</p>
         {readOnly ? <p className="text-sm text-muted-foreground">{t('directives.screen.readOnly')}</p> : null}
       </div>
-      {isHome ? <p className="text-sm">{t('directives.screen.home')}</p> : null}
-      <div className="grid gap-4 md:grid-cols-2">
+      {isHome ? (
+        <Alert>
+          <House className="h-4 w-4" aria-hidden="true" />
+          <AlertDescription>{t('directives.screen.home')}</AlertDescription>
+        </Alert>
+      ) : null}
+      {/* Stacked: a long choice and its hint are never cut off beside the other field. */}
+      <div className="space-y-6">
         <RobotsSelect
           value={draft.robots}
           onChange={onRobots}
-          source={draft.robots === null ? 'none' : 'set'}
           {...(robotsError !== null ? { error: robotsError } : {})}
           disabled={readOnly}
         />
@@ -597,7 +602,6 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, ro
           onChange={onCanonical}
           {...(refusal !== null ? { refusal } : {})}
           cmsPages={cmsPages}
-          source={draft.canonical === null ? 'none' : 'set'}
           disabled={readOnly}
         />
       </div>
@@ -607,7 +611,7 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, ro
           {t('directives.status.title')}
         </h4>
         {channelNames === null && view.status.length > 0 ? (
-          <Skeleton className="h-5 w-64" aria-hidden="true" />
+          <DirectiveStatusSkeleton rows={view.status.length} labelledBy={statusHeadingId} />
         ) : (
           <DirectiveStatusList
             status={view.status}

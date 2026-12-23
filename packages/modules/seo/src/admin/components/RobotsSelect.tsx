@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { SEO_PAGE_ROBOTS_TOKENS, type SeoPageRobotsToken } from '@endora-commerce/contracts';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Badge, FormField, Select } from '@endora-commerce/admin-kit/ui';
@@ -15,6 +15,8 @@ export interface RobotsSelectProps {
   source?: RobotsSource;
   /** Why the last save refused the value: shown on the field, tied to its control. */
   error?: string;
+  /** Ids of further descriptions the host renders beside the field (an *In force here* note). */
+  describedBy?: string;
   disabled?: boolean;
   id?: string;
 }
@@ -26,15 +28,27 @@ const INHERIT = '';
  * choices of *Default robots*, in the same order (FR-001). A native select: five fixed choices, no
  * search (Hick's Law), the platform's own keyboard behaviour (Jakob's Law).
  */
-export function RobotsSelect({ value, onChange, source, error, disabled, id }: RobotsSelectProps): ReactNode {
+export function RobotsSelect({ value, onChange, source, error, describedBy, disabled, id }: RobotsSelectProps): ReactNode {
   const t = useTranslation('seo');
+  // The badge sits beside the label, outside it: the control is described by it, so it is heard.
+  const badgeId = useId();
+  const described = [source !== undefined ? badgeId : undefined, describedBy].filter(Boolean).join(' ');
   return (
     <FormField
       label={t('directives.robots.label')}
       hint={t('directives.robots.hint')}
       {...(id !== undefined ? { id } : {})}
       {...(error !== undefined ? { error } : {})}
-      {...(source !== undefined ? { labelAddon: <Badge variant="outline">{t(`directives.source.${source}`)}</Badge> } : {})}
+      {...(source !== undefined
+        ? {
+            labelAddon: (
+              <Badge id={badgeId} variant="outline">
+                {t(`directives.source.${source}`)}
+              </Badge>
+            ),
+          }
+        : {})}
+      {...(described !== '' ? { describedBy: described } : {})}
     >
       <Select
         value={value ?? INHERIT}

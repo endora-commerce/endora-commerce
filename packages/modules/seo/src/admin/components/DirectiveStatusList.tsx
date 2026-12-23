@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { CircleCheck, CircleDashed, CircleSlash, House } from 'lucide-react';
 import type { SeoDirectiveStatus, SeoEntityType } from '@endora-commerce/contracts';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { Badge } from '@endora-commerce/admin-kit/ui';
+import { Badge, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { inactiveReasonKey } from '../lib/directives.js';
 
 export interface DirectiveStatusListProps {
@@ -113,5 +113,19 @@ function ResolvesTo({ element, targetLabel }: { element: SeoDirectiveStatus; tar
     <span className="text-muted-foreground">
       {name === undefined ? t('directives.status.resolvesToType', { type }) : t('directives.status.resolvesTo', { type, name })}
     </span>
+  );
+}
+
+/**
+ * The status list while the channel names load: one placeholder row per status row, in a region
+ * marked busy and named by the host's heading, so no channel id is shown in the meantime.
+ */
+export function DirectiveStatusSkeleton({ rows, labelledBy }: { rows: number; labelledBy: string }): ReactNode {
+  return (
+    <section aria-labelledby={labelledBy} aria-busy="true" className="space-y-2">
+      {Array.from({ length: rows }, (_, index) => (
+        <Skeleton key={index} className="h-5 w-72 max-w-full" />
+      ))}
+    </section>
   );
 }

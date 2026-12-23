@@ -232,13 +232,34 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     const indexing = await group();
     for (const [label, message] of [
       ['directives.canonical.kind.label', 'The chosen page no longer exists.'],
-      ['directives.robots.label', 'Not a robots value.'],
+      // A refused robots choice says what to do, not the server's wording.
+      ['directives.robots.label', tr('directives.problem.robots_invalid')],
     ] as const) {
       const control = within(indexing).getByLabelText(tr(label));
       expect(control.getAttribute('aria-invalid')).toBe('true');
       const described = control.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent);
       expect(described.join(' ')).toContain(message);
     }
+    expect(within(indexing).queryByText('Not a robots value.')).toBeNull();
+  });
+
+  it('lets a screen reader hear where each value comes from and what is in force', async () => {
+    serve({ robots: view('NOINDEX, FOLLOW', 'inherited_global'), canonical: view('/pl/c/x', 'inherited_channel'), status: [] });
+    renderSection();
+    const indexing = await group();
+    const describedText = (label: string): string =>
+      within(indexing)
+        .getByLabelText(tr(label))
+        .getAttribute('aria-describedby')!
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join(' | ');
+    const robots = describedText('directives.robots.label');
+    expect(robots).toContain(tr('directives.source.inherited_global'));
+    expect(robots).toContain(tr('directives.productTab.inForce', { value: tr('directives.robots.choice.noindexFollow') }));
+    const canonical = describedText('directives.canonical.kind.label');
+    expect(canonical).toContain(tr('directives.source.inherited_channel'));
+    expect(canonical).toContain(tr('directives.productTab.inForce', { value: '/pl/c/x' }));
   });
 
   it('says the status list shows the saved settings while a directive is staged', async () => {
@@ -305,6 +326,9 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     renderSection();
     const indexing = await group();
     expect(indexing.textContent).not.toContain(RETAIL);
+    const busy = indexing.querySelector('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(busy!.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
     release();
     expect(await within(indexing).findByText(/Retail · pl-PL/)).toBeTruthy();
   });

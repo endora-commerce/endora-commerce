@@ -154,8 +154,8 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     renderEditor();
     const region = await section();
     expect(robotsSelect(region).value).toBe('NOINDEX, FOLLOW');
-    // Both are stored on this row: each says so.
-    expect(within(region).getAllByText(tr('directives.source.set'))).toHaveLength(2);
+    // The screen edits one row: no badge repeats what the select shows.
+    expect(within(region).queryByText(tr('directives.source.set'))).toBeNull();
     expect(canonicalKind(region).value).toBe('product');
     const item = await within(region).findByText(/Retail · en-US/);
     expect(item.closest('li')?.textContent).toContain(tr('directives.status.inactiveReason', { reason: tr('directives.reason.target_noindex') }));
@@ -279,8 +279,12 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(kind.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
   });
 
-  it('shows no channel id while the channel names load', async () => {
-    serve({ 'en-US': { canonical: '/en/c/a' } }, statusOf({ state: 'active', path: '/en/c/a', verified: false, target: null }));
+  it('shows no channel id while the channel names load: one placeholder row per status row, busy', async () => {
+    const status = [
+      ...statusOf({ state: 'active', path: '/en/c/a', verified: false, target: null }),
+      { channelId: '11111111-1111-4111-8111-111111111102', languageCode: 'en-US', canonical: { state: 'none' as const }, excluded: false, isHome: false },
+    ];
+    serve({ 'en-US': { canonical: '/en/c/a' } }, status);
     const answered = getSpy.getMockImplementation()!;
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
@@ -293,8 +297,12 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     renderEditor();
     const region = await section();
     expect(region.textContent).not.toContain(RETAIL);
+    const busy = region.querySelector('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(busy!.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(2);
     release();
     expect(await within(region).findByText(/Retail · en-US/)).toBeTruthy();
+    expect(region.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
   it('warns that the canonical page has no effect while the page is noindex', async () => {
@@ -311,7 +319,9 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     serve({ 'en-US': { robots: NOINDEX_FOLLOW } }, statusOf({ state: 'none' }, true));
     renderEditor('en', 'cms_page');
     const region = await section();
-    expect(within(region).getByText(tr('directives.screen.home'))).toBeTruthy();
+    const notice = within(region).getByText(tr('directives.screen.home')).closest('[data-slot="alert"]');
+    expect(notice).not.toBeNull();
+    expect(notice!.querySelector('svg.lucide-house')).not.toBeNull();
     expect(await within(region).findByText(tr('directives.status.home'))).toBeTruthy();
   });
 
@@ -367,11 +377,15 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(await screen.findByText(tr('metaScope.discard.title'))).toBeTruthy();
   });
 
-  it('says where each directive comes from, and names the status list by its heading', async () => {
+  it('stacks the two directive fields, shows no source badge, and names the status list by its heading', async () => {
     serve({ 'en-US': { robots: NOINDEX_FOLLOW, canonical: '/en/c/a' } });
     renderEditor();
     const region = await section();
-    expect(within(region).getAllByText(tr('directives.source.set'))).toHaveLength(2);
+    // One column: a long choice and its hint are never cut off beside the other field.
+    expect(robotsSelect(region).closest('[class*="grid-cols-2"]')).toBeNull();
+    expect(canonicalKind(region).closest('[class*="grid-cols-2"]')).toBeNull();
+    // Both directives are stored here, so a badge would read "Set here".
+    expect(within(region).queryByText(tr('directives.source.set'))).toBeNull();
     const list = await within(region).findByRole('region', { name: tr('directives.status.title') });
     expect(list.hasAttribute('aria-label')).toBe(false);
   });
@@ -394,8 +408,9 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
 
   it('ties a refused robots directive to the robots select', async () => {
     serve({ 'en-US': null });
-    const refusal = 'robots: Invalid option';
-    putSpy.mockRejectedValue(new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: refusal, details: [{ path: 'robots', issue: 'invalid_value' }] } } as never));
+    const serverText = 'robots: Invalid option';
+    const refusal = tr('directives.problem.robots_invalid');
+    putSpy.mockRejectedValue(new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: serverText, details: [{ path: 'robots', issue: 'invalid_value' }] } } as never));
     const user = userEvent.setup();
     renderEditor();
     const region = await section();
@@ -406,6 +421,8 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(robots.getAttribute('aria-invalid')).toBe('true');
     expect(robots.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
     expect(screen.queryByRole('alert')).toBeNull();
+    // The server's own wording is not shown: the field says what to do.
+    expect(screen.queryByText(serverText)).toBeNull();
     await user.selectOptions(robots, tr('directives.robots.choice.indexNofollow'));
     expect(within(region).queryByText(refusal)).toBeNull();
   });

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { SeoEntityType } from '@endora-commerce/contracts';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CategorySelect, CmsPagePicker, ProductPicker } from '@endora-commerce/admin-kit/components';
@@ -35,6 +35,8 @@ export interface CanonicalTargetFieldProps {
   cmsPages: boolean;
   /** Where the canonical in force comes from, shown as a badge beside the label as `RobotsSelect` shows it. */
   source?: RobotsSource;
+  /** Ids of further descriptions the host renders beside the field (an *In force here* note). */
+  describedBy?: string;
   disabled?: boolean;
 }
 
@@ -46,8 +48,11 @@ export interface CanonicalTargetFieldProps {
  * page itself are shown inline before any save; a refusal the server answered is shown the same way,
  * and one this build does not know is shown as refused, without a reason (`@extensible`).
  */
-export function CanonicalTargetField({ page, value, onChange, refusal, error: saveError, cmsPages, source, disabled }: CanonicalTargetFieldProps): ReactNode {
+export function CanonicalTargetField({ page, value, onChange, refusal, error: saveError, cmsPages, source, describedBy, disabled }: CanonicalTargetFieldProps): ReactNode {
   const t = useTranslation('seo');
+  // The badge and the host's notes describe the kind select, so a screen reader hears them.
+  const badgeId = useId();
+  const described = [source !== undefined ? badgeId : undefined, describedBy].filter(Boolean).join(' ');
   const [kind, setKind] = useState<CanonicalKind>(() => canonicalKindOf(value));
   const [pathText, setPathText] = useState(() => (canonicalKindOf(value) === 'path' ? (value ?? '') : ''));
   const problem = canonicalFieldProblem(value, page) ?? refusal ?? null;
@@ -74,7 +79,16 @@ export function CanonicalTargetField({ page, value, onChange, refusal, error: sa
       <FormField
         label={t('directives.canonical.kind.label')}
         hint={t('directives.canonical.hint')}
-        {...(source !== undefined ? { labelAddon: <Badge variant="outline">{t(`directives.source.${source}`)}</Badge> } : {})}
+        {...(source !== undefined
+          ? {
+              labelAddon: (
+                <Badge id={badgeId} variant="outline">
+                  {t(`directives.source.${source}`)}
+                </Badge>
+              ),
+            }
+          : {})}
+        {...(described !== '' ? { describedBy: described } : {})}
         {...(hasInput ? {} : inputError)}
       >
         <Select value={kind} disabled={disabled} onChange={(event) => chooseKind(event.target.value as CanonicalKind)}>
