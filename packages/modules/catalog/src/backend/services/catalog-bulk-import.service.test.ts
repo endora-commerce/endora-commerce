@@ -208,10 +208,10 @@ describe('importProducts — the SEO check step (spec 216, T112)', () => {
   it('an seo:<x> family the column table does not hold is not_supported, and is not sent to the check', async () => {
     const { service, seo } = harness();
     const report = await (service.importProducts as (rows: ProductImportRow[], options: object) => ReturnType<typeof service.importProducts>)(
-      [{ sku: 'SKU-0', cells: [cell('seo:robots', G, 'NOINDEX, FOLLOW', 'seo:robots'), cell('name', C, 'Wiertarka', 'name@web')] }],
+      [{ sku: 'SKU-0', cells: [cell('seo:keywords', G, 'x', 'seo:keywords'), cell('name', C, 'Wiertarka', 'name@web')] }],
       { writeSeo: true },
     );
-    expect(report).toEqual({ imported: 1, errors: [], fieldErrors: [{ index: 0, column: 'seo:robots', code: 'not_supported' }] });
+    expect(report).toEqual({ imported: 1, errors: [], fieldErrors: [{ index: 0, column: 'seo:keywords', code: 'not_supported' }] });
     expect(seo.checkCells).not.toHaveBeenCalled();
   });
 

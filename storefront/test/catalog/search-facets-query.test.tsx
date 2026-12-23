@@ -18,6 +18,8 @@ vi.mock('../../lib/server-context', () => ({
 vi.mock('../../lib/api/catalog', () => ({
   listProducts: async () => ({ data: [], pagination: { cursor: null, hasMore: false, limit: 24 } }),
   getFilters: (...args: unknown[]) => getFilters(...args),
+  // Spec 221 — numbered pages read the product count beside the listing; unknown here.
+  getProductCount: async () => null,
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => undefined }),

@@ -89,7 +89,7 @@ describe('checkSeoCells — the runner (spec 216, ports.md §11.2)', () => {
   });
 
   it('a field with no binding answers not_supported', async () => {
-    expect(await checkSeoCells(SEO_COLUMN_BINDINGS, [cell('robots', { op: 'set', value: 'NOINDEX, FOLLOW' })], noLookup)).toEqual([
+    expect(await checkSeoCells(SEO_COLUMN_BINDINGS, [cell('keywords', { op: 'set', value: 'x' })], noLookup)).toEqual([
       { ok: false, code: 'not_supported' },
     ]);
   });
@@ -174,7 +174,7 @@ describe('seoProductMetaWritePort.checkCells (ports.md §11.3)', () => {
       cells: [
         { productId: PRODUCT, scope: { level: 'global' }, field: 'title', op: { op: 'inherit' } },
         { productId: PRODUCT, scope: { level: 'channel', channelId: CHANNEL }, field: 'testProbe', op: { op: 'set', value: 'v' } },
-        { productId: PRODUCT, scope: { level: 'global' }, field: 'robots', op: { op: 'empty' } },
+        { productId: PRODUCT, scope: { level: 'global' }, field: 'keywords', op: { op: 'empty' } },
       ],
     });
 
@@ -193,5 +193,68 @@ describe('seoProductMetaWritePort.checkCells (ports.md §11.3)', () => {
       { ok: true, op: { op: 'set', value: 'T' } },
     ]);
     expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+/** Spec 220, FR-040 (`specs/220-page-robots-canonical/contracts/import-export-columns.md`). */
+describe('the robots and canonical bindings (spec 220)', () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+  const set = (field: string, value: string, page?: SeoPageRef) => cell(field, { op: 'set', value }, undefined, page);
+  const owners = (exists: (type: SeoEntityType) => boolean = () => true) =>
+    vi.fn<SeoPageExistenceLookup>(async (type, ids) => new Set(exists(type) ? ids : []));
+
+  it('reads a robots cell in any letter case as its token, and refuses anything else', async () => {
+    const cells = ['noindex, Follow', 'INDEX, FOLLOW', 'noindex', ' NOINDEX, FOLLOW'].map((value) => set('robots', value));
+    expect(await checkSeoCells(SEO_COLUMN_BINDINGS, cells, noLookup)).toEqual([
+      { ok: true, op: { op: 'set', value: 'NOINDEX, FOLLOW' } },
+      { ok: true, op: { op: 'set', value: 'INDEX, FOLLOW' } },
+      { ok: false, code: 'invalid_robots' },
+      { ok: false, code: 'invalid_robots' },
+    ]);
+  });
+
+  it.each([
+    ['https://shop.example/en/c/drills', 'canonical_malformed'],
+    ['//evil.example/x', 'canonical_unsafe_path'],
+    ['/en/c/drills?page=2', 'canonical_has_query'],
+    ['/api/x', 'canonical_protected_path'],
+    [`/${'a'.repeat(2048)}`, 'canonical_too_long'],
+    [`product:${PRODUCT.toUpperCase()}`, 'canonical_target_self'],
+  ])('refuses the canonical cell %s as %s without asking an owner', async (value, code) => {
+    expect(await checkSeoCells(SEO_COLUMN_BINDINGS, [set('canonical', value)], noLookup)).toEqual([{ ok: false, code }]);
+  });
+
+  it('refuses only the cells whose page does not exist, and writes an accepted one as it is stored', async () => {
+    const lookup = owners((type) => type === 'product');
+    const cells = [`product:${uuid(0xab).toUpperCase()}`, `cms_page:${uuid(2)}`, 'self', '/en/c/drills'].map((value) => set('canonical', value));
+    expect(await checkSeoCells(SEO_COLUMN_BINDINGS, cells, lookup)).toEqual([
+      { ok: true, op: { op: 'set', value: `product:${uuid(0xab)}` } },
+      { ok: false, code: 'canonical_target_missing' },
+      { ok: true, op: { op: 'set', value: 'self' } },
+      { ok: true, op: { op: 'set', value: '/en/c/drills' } },
+    ]);
+    expect(lookup.mock.calls).toEqual([
+      ['product', [uuid(0xab)]],
+      ['cms_page', [uuid(2)]],
+    ]);
+  });
+
+  it('asks about each page once, in reads of at most 1 000', async () => {
+    const lookup = owners();
+    const cells = Array.from({ length: 1001 }, (_, i) => set('canonical', `category:${uuid(i + 1)}`));
+    const answers = await checkSeoCells(SEO_COLUMN_BINDINGS, [...cells, ...cells], lookup);
+    expect(answers.every((answer) => answer.ok)).toBe(true);
+    expect(lookup.mock.calls.map(([, ids]) => ids.length)).toEqual([1000, 1]);
+  });
+
+  it.each(['robots', 'canonical'])('%s is never empty, and inherits anywhere but at Global', async (field) => {
+    const language = { kind: 'language', language: 'pl-PL' } as const;
+    const cells = [cell(field, { op: 'empty' }), cell(field, { op: 'inherit' }, GLOBAL), cell(field, { op: 'inherit' }), cell(field, { op: 'inherit' }, language)];
+    expect(await checkSeoCells(SEO_COLUMN_BINDINGS, cells, noLookup)).toEqual([
+      { ok: false, code: 'not_emptyable' },
+      { ok: false, code: 'inherit_at_global' },
+      { ok: true, op: { op: 'inherit' } },
+      { ok: true, op: { op: 'inherit' } },
+    ]);
   });
 });

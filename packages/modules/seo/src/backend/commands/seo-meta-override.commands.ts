@@ -2,9 +2,15 @@ import { randomUUID } from 'node:crypto';
 import {
   ERROR_CODES,
   SEO_META_CHANGED_EVENT,
+  SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS,
+  formatSeoCanonicalOverride,
+  type SeoCanonicalOverride,
   type SeoEntityType,
   type SeoMetaChangedEvent,
+  type SeoPageDirectivesChangedEvent,
+  type SeoPageRobotsToken,
 } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SeoMetaOverride } from '../entities/seo-meta-override.entity.js';
@@ -35,13 +41,52 @@ export interface SeoMetaOverrideAddress {
   readonly locale: string | null;
 }
 
-/** The five fields an override sets; `undefined` leaves a field as it is. */
+/** The fields an override sets; `undefined` leaves a field as it is, `null` inherits. */
 export interface SeoMetaOverrideFields {
   readonly title?: string | null;
   readonly description?: string | null;
   readonly ogTitle?: string | null;
   readonly ogDescription?: string | null;
   readonly ogImageUrl?: string | null;
+  /** Feature 220 — the page's robots directive. */
+  readonly robots?: SeoPageRobotsToken | null;
+  /** Feature 220 — the canonical override, already parsed and checked (`parseSeoCanonicalOverride`). */
+  readonly canonical?: SeoCanonicalOverride | null;
+}
+
+/**
+ * The keys of {@link seoMetaOverrideAuditState} (`audit-state.md` §6). `seo_meta_overrides` is a
+ * platform-global table (`@GlobalEntity()`), so §5 lets the state carry the values: operator-entered
+ * settings of public pages, nothing secret or personal.
+ */
+export const SEO_META_OVERRIDE_AUDIT_KEYS = [
+  'entityType',
+  'entityId',
+  'channelId',
+  'locale',
+  'title',
+  'description',
+  'ogTitle',
+  'ogDescription',
+  'ogImageUrl',
+  'robots',
+  'canonical',
+] as const;
+
+/** A row's stored canonical override, or `null` when it inherits. */
+export function storedCanonicalOverride(row: SeoMetaOverride): SeoCanonicalOverride | null {
+  switch (row.canonicalKind) {
+    case 'self':
+      return { kind: 'self' };
+    case 'entity':
+      return row.canonicalEntityType && row.canonicalEntityId
+        ? { kind: 'entity', entityType: row.canonicalEntityType, entityId: row.canonicalEntityId }
+        : null;
+    case 'path':
+      return row.canonicalPath ? { kind: 'path', path: row.canonicalPath } : null;
+    default:
+      return null;
+  }
 }
 
 /**
@@ -51,8 +96,9 @@ export interface SeoMetaOverrideFields {
  */
 export type SeoMetaOverrideState = Readonly<Record<string, unknown>>;
 
-/** The audit projection of a row: its address and its five fields. */
+/** The audit projection of a row: its address and its fields, the canonical as its cell (`directives-api.md` §1). */
 export function seoMetaOverrideAuditState(row: SeoMetaOverride): Record<string, unknown> {
+  const canonical = storedCanonicalOverride(row);
   return {
     entityType: row.entityType,
     entityId: row.entityId,
@@ -63,6 +109,8 @@ export function seoMetaOverrideAuditState(row: SeoMetaOverride): Record<string, 
     ogTitle: row.ogTitle ?? null,
     ogDescription: row.ogDescription ?? null,
     ogImageUrl: row.ogImageUrl ?? null,
+    robots: row.robots ?? null,
+    canonical: canonical === null ? null : formatSeoCanonicalOverride(canonical),
   };
 }
 
@@ -109,6 +157,59 @@ export function applySeoMetaOverrideState(row: SeoMetaOverride, state: SeoMetaOv
   for (const [key, write] of Object.entries(WRITE_VALUE)) write(row, (state[key] as string | null | undefined) ?? null);
 }
 
+/** Writes the canonical override as exactly one of the shapes the migration's check holds. */
+function applyCanonical(row: SeoMetaOverride, canonical: SeoCanonicalOverride | null): void {
+  row.canonicalKind = canonical?.kind ?? null;
+  row.canonicalEntityType = canonical?.kind === 'entity' ? canonical.entityType : null;
+  row.canonicalEntityId = canonical?.kind === 'entity' ? canonical.entityId : null;
+  row.canonicalPath = canonical?.kind === 'path' ? canonical.path : null;
+}
+
+/** The directive half of an audit state, for comparing a row before and after a write. */
+function directivesOf(state: Record<string, unknown> | null): string {
+  return JSON.stringify([state?.['robots'] ?? null, state?.['canonical'] ?? null]);
+}
+
+/**
+ * Feature 220 (`contracts/directives-api.md` §5) — how a Command announces that a page's directives
+ * changed. Called inside the Command's `run`, so the event bus buffers it in the Command's scope and
+ * dispatches it on commit only (a rolled-back write announces nothing).
+ */
+export type AnnounceSeoPageDirectives = (event: SeoPageDirectivesChangedEvent) => void;
+
+/** The change announcements of these pages, each page once, at most {@link SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS} per event. */
+export function directiveAnnouncements(
+  pages: ReadonlyArray<{ readonly entityType: SeoEntityType; readonly entityId: string }>,
+): SeoPageDirectivesChangedEvent[] {
+  const targets = [...new Map(pages.map((page) => [`${page.entityType}:${page.entityId}`, { entityType: page.entityType, entityId: page.entityId }])).values()];
+  const events: SeoPageDirectivesChangedEvent[] = [];
+  for (let i = 0; i < targets.length; i += SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS) {
+    events.push({
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      targets: targets.slice(i, i + SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS),
+      salesChannelIds: null,
+    });
+  }
+  return events;
+}
+
+/**
+ * The written page and every page whose **stored** canonical names it by identity (the reverse
+ * lookup on `seo_meta_overrides_canonical_target_idx`), each once, in announcements of at most
+ * {@link SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS} targets. A page naming it by a path is not found:
+ * the path is resolved per channel at evaluation, and its answer follows within the storefront's
+ * cache window (ruling OQ-1).
+ */
+async function announceDirectives(em: EntityManager, address: SeoMetaOverrideAddress, announce: AnnounceSeoPageDirectives): Promise<void> {
+  const namers = await em.find(
+    SeoMetaOverride,
+    { canonicalKind: 'entity', canonicalEntityType: address.entityType, canonicalEntityId: address.entityId },
+    { fields: ['entityType', 'entityId'] },
+  );
+  for (const event of directiveAnnouncements([address, ...namers])) announce(event);
+}
+
 /** The `where` that finds exactly the addressed row — a `null` half matches only `null`. */
 export function seoMetaOverrideWhere(address: SeoMetaOverrideAddress): Record<string, unknown> {
   return {
@@ -145,6 +246,8 @@ export interface UpsertSeoMetaOverrideInput {
    * is refused rather than duplicated.
    */
   readonly existingId: string | null;
+  /** Feature 220 — where a directive change is announced; absent, it is not. */
+  readonly announce?: AnnounceSeoPageDirectives;
 }
 
 export function makeUpsertSeoMetaOverrideCommand(input: UpsertSeoMetaOverrideInput): Command<SeoMetaOverride> {
@@ -186,8 +289,14 @@ export function makeUpsertSeoMetaOverrideCommand(input: UpsertSeoMetaOverrideInp
       if (fields.ogTitle !== undefined) row.ogTitle = fields.ogTitle;
       if (fields.ogDescription !== undefined) row.ogDescription = fields.ogDescription;
       if (fields.ogImageUrl !== undefined) row.ogImageUrl = fields.ogImageUrl;
+      if (fields.robots !== undefined) row.robots = fields.robots;
+      if (fields.canonical !== undefined) applyCanonical(row, fields.canonical);
       await em.flush();
-      return { result: row, before, after: seoMetaOverrideAuditState(row) };
+      const after = seoMetaOverrideAuditState(row);
+      if (input.announce !== undefined && directivesOf(before) !== directivesOf(after)) {
+        await announceDirectives(em, input.address, input.announce);
+      }
+      return { result: row, before, after };
     },
     event: () => changedEvent(input.address),
   };
@@ -197,6 +306,8 @@ export interface DeleteSeoMetaOverrideInput {
   readonly address: SeoMetaOverrideAddress;
   /** The id of the row at this address when the caller looked; `null` = nothing there. */
   readonly existingId: string | null;
+  /** Feature 220 — where a directive change is announced; absent, it is not. */
+  readonly announce?: AnnounceSeoPageDirectives;
 }
 
 /**
@@ -215,6 +326,9 @@ export function makeDeleteSeoMetaOverrideCommand(input: DeleteSeoMetaOverrideInp
       const before = seoMetaOverrideAuditState(row);
       em.remove(row);
       await em.flush();
+      if (input.announce !== undefined && directivesOf(before) !== directivesOf(null)) {
+        await announceDirectives(em, input.address, input.announce);
+      }
       return { result: { deleted: true }, before, after: null };
     },
     // Nothing deleted, nothing changed for the storefront either.

@@ -58,6 +58,7 @@ function servedPage(overrides: Partial<ServedPage> = {}): ServedPage {
     status: 200,
     html,
     declaredJsonLd: ['Product', 'Offer'],
+    shopDescription: null,
     domainContent: {
       heading: 'Pump 01',
       priceOrQuote: { currencyAffix: 'zł', quotePhrase: 'Request a quote' },
@@ -136,6 +137,13 @@ describe('the served-HTML findings', () => {
     expect(kinds({ ...page, html: page.html.replace(/<meta[^>]*>/u, '') })).toContain(
       'missing-meta-description',
     );
+  });
+
+  it('a page about one thing may have no description, and never the shop\'s', () => {
+    const page = servedPage({ shopDescription: 'A B2B shop.' });
+    expect(kinds(page)).toEqual([]);
+    expect(kinds({ ...page, html: page.html.replace(/<meta[^>]*>/u, '') })).toEqual([]);
+    expect(kinds({ ...page, html: page.html.replace('A pump.', 'A B2B shop. – page 2') })).toEqual(['shop-meta-description']);
   });
 
   it('missing-canonical', () => {

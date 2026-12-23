@@ -51,6 +51,7 @@ import {
   type ScopedProduct,
 } from './product-availability.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
+import type { ProductCountListing, ProductCountOutcome } from './product-count-cache.js';
 import { findCurrentKeyHolder, loadEffectiveKeys } from './url-key-resolution.service.js';
 import { effectiveCategoryKeysAt } from './category-storefront-paths.js';
 import {
@@ -92,6 +93,7 @@ import {
   type ProductPageContentAttribute,
   type ProductListSort,
   type ProductPagePaths,
+  type ProductListPageInfo,
   type ProductSummary,
   type ProductVariant as VariantDto,
   type SeoProductMetaValues,
@@ -99,7 +101,7 @@ import {
   type ScopeLevel,
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
@@ -315,6 +317,22 @@ export interface ListProductsParams {
   /** Feature 086 — inclusive bounds on the viewer's own resolved unit price. */
   minPrice?: number | undefined;
   maxPrice?: number | undefined;
+  /**
+   * `specs/221-numbered-pagination/` FR-041 — page N of the default ordering, `limit` a page: read
+   * by `offset (N − 1) × limit` under {@link LISTING_STATEMENT_TIME_LIMIT}. The route refuses it
+   * beside a cursor, a text query, ids, `changedSince`, another ordering or a price bound
+   * (`productListPageRefusals`); here a cursor beside it is ignored.
+   */
+  page?: number | undefined;
+}
+
+/** `specs/221-numbered-pagination/` — what {@link CatalogQueryService.listProducts} may consult beside its params. */
+export interface ListProductsOptions {
+  /**
+   * FR-043 — the listing's product count as the count cache holds it for this caller, **read from
+   * the cache only**: `undefined` when none is cached. Asked only for a page beyond the first.
+   */
+  knownCount?: ((listing: ProductCountListing) => Promise<number | undefined>) | undefined;
 }
 
 /**
@@ -604,6 +622,17 @@ export type ResolveSeoProductMeta = (input: {
   languageCode: string;
   fallback: SeoProductMetaValues;
 }) => Promise<SeoProductMetaValues | null>;
+
+/**
+ * `specs/221-numbered-pagination/` FR-050 — the statement time limit of a numbered page read and of
+ * the product count. A page read that reaches it fails as any failed listing read does; a count
+ * answers `null`.
+ */
+export const LISTING_STATEMENT_TIME_LIMIT = '5s';
+
+/** PostgreSQL's `query_canceled`, which a reached `statement_timeout` raises; MikroORM copies `code` onto its exception. */
+const isStatementTimeout = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '57014';
 
 export interface ListResult<T> {
   data: T[];
@@ -1129,7 +1158,8 @@ export class CatalogQueryService {
   async listProducts(
     params: ListProductsParams,
     ctx: CatalogQueryContext,
-  ): Promise<ListResult<ProductSummary>> {
+    options: ListProductsOptions = {},
+  ): Promise<ListResult<ProductSummary> & { pageInfo?: ProductListPageInfo }> {
     // Issue #420 — refused before anything is read, the cursor included. The
     // answer travels on with the context, so a walk that re-enters this method
     // (`#listUnordered`) does not resolve it again.
@@ -1185,17 +1215,41 @@ export class CatalogQueryService {
     // name, feature 163 D6) for `name`. Decoded here; its `where` fragment is
     // made in the statement below, because under `name` it is a `raw()` key.
     const keyset = this.#keysetFor(params.sort, ctx);
-    const decodedCursor = params.cursor
-      ? keyset.parse(decodeObjectCursor<unknown>(params.cursor))
-      : null;
+    // `specs/221-numbered-pagination/` — a numbered page is cut by position, so it has no cursor to
+    // start from; its answer names the page it is.
+    const pageInfo: ProductListPageInfo | undefined =
+      params.page === undefined ? undefined : { page: params.page, pageSize: params.limit };
+    const decodedCursor =
+      params.cursor && pageInfo === undefined ? keyset.parse(decodeObjectCursor<unknown>(params.cursor)) : null;
+    const nothing = (): ListResult<ProductSummary> & { pageInfo?: ProductListPageInfo } => ({
+      data: [],
+      pagination: { cursor: null, hasMore: false, limit: params.limit },
+      ...(pageInfo !== undefined ? { pageInfo } : {}),
+    });
 
     // Issue #151 — everything that decides whether a row is on the listing is
     // part of the statement the page is cut from. See `#listingNarrowing`.
-    const narrowing = await this.#listingNarrowing(em, params, scope);
+    const categoryIds = await this.#listingCategoryIds(em, params);
+    const narrowing = this.#narrowingFor(categoryIds, scope);
     if (narrowing === null) {
       // The category names nothing a storefront may browse, so no row matches
       // and there is no statement worth issuing.
-      return { data: [], pagination: { cursor: null, hasMore: false, limit: params.limit } };
+      return nothing();
+    }
+
+    // FR-043 — a page that starts at least one full page beyond the count cached for this caller is
+    // past the end, and is answered without reading a product. The margin of one page lets a listing
+    // that has just grown answer its new last page. Only the cache is asked: with no count cached
+    // the page is read as any other, and nothing waits for a count.
+    const offset = pageInfo === undefined ? 0 : (pageInfo.page - 1) * params.limit;
+    if (offset > 0 && options.knownCount !== undefined) {
+      const known = await options.knownCount({
+        channelId: scope.channel.id,
+        languageCode: scope.languageCode,
+        categoryIds,
+        attributeFilters: params.attributeFilters ?? {},
+      });
+      if (known !== undefined && offset >= known + params.limit) return nothing();
     }
 
     // Over-fetch by one to detect hasMore — one more **matching** row, which is
@@ -1209,17 +1263,31 @@ export class CatalogQueryService {
     // querying is held for the life of the process — which an anonymous caller
     // could repeat at will. Nothing may sit between the two: no `await`, no
     // early return, nothing that can throw.
-    const products = await em.find(
-      Product,
-      {
-        $and: [
-          where,
-          ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
-          ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-        ],
-      },
-      { limit: params.limit + 1, orderBy: keyset.orderBy() },
-    );
+    //
+    // A numbered page (`specs/221-numbered-pagination/`) is the same statement with an offset, under
+    // the listing's statement time limit (FR-050): one that reaches it fails the request as any
+    // failed listing read does. The availability condition stays in its row-by-row form — the
+    // statement stops at `limit + 1` rows, which is what that form is for (issue #2845).
+    const products =
+      pageInfo === undefined
+        ? await em.find(
+            Product,
+            {
+              $and: [
+                where,
+                ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
+                ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
+              ],
+            },
+            { limit: params.limit + 1, orderBy: keyset.orderBy() },
+          )
+        : await this.#underListingTimeLimit(em, (tx) =>
+            tx.find(
+              Product,
+              { $and: [where, ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] }))] },
+              { limit: params.limit + 1, offset, orderBy: keyset.orderBy() },
+            ),
+          );
 
     const hasMore = products.length > params.limit;
     const page = hasMore ? products.slice(0, params.limit) : products;
@@ -1262,6 +1330,7 @@ export class CatalogQueryService {
     return {
       data: summaries,
       pagination: { cursor: nextCursor, hasMore, limit: params.limit },
+      ...(pageInfo !== undefined ? { pageInfo } : {}),
     };
   }
 
@@ -1324,11 +1393,23 @@ export class CatalogQueryService {
   ): Promise<[AvailabilityCondition, ...ListingCondition[]] | null> {
     // First, because it is the one part that can end the request: an unknown,
     // inactive or deleted category means no row matches.
-    let categoryIds: string[] | null = null;
-    if (params.categorySlug) {
-      categoryIds = await this.#categoryTreeIds(em, params.categorySlug);
-      if (categoryIds.length === 0) return null;
-    }
+    return this.#narrowingFor(await this.#listingCategoryIds(em, params), scope);
+  }
+
+  /** The category and its active subtree; `null` without a category, empty for one naming nothing. */
+  async #listingCategoryIds(
+    em: EntityManager,
+    params: Pick<ListProductsParams, 'categorySlug'>,
+  ): Promise<string[] | null> {
+    return params.categorySlug ? this.#categoryTreeIds(em, params.categorySlug) : null;
+  }
+
+  /** {@link #listingNarrowing} over category ids already resolved. */
+  #narrowingFor(
+    categoryIds: string[] | null,
+    scope: PageAvailabilityScope,
+  ): [AvailabilityCondition, ...ListingCondition[]] | null {
+    if (categoryIds !== null && categoryIds.length === 0) return null;
 
     const conditions: [AvailabilityCondition, ...ListingCondition[]] = [this.#availabilityNarrowing(scope)];
 
@@ -2142,7 +2223,8 @@ export class CatalogQueryService {
    * `productPath()` here because only catalog knows the channel's URL languages
    * and where the product is available. An alternate is listed only for a channel
    * language where the product is available to the **anonymous** audience,
-   * whoever is asking: `hreflang` tells a crawler what it may open.
+   * whoever is asking: `hreflang` tells a crawler what it may open. The same holds
+   * for `x-default` (spec 217).
    */
   #pagePaths(
     product: Product,
@@ -2170,8 +2252,11 @@ export class CatalogQueryService {
       )
       .map((languageCode) => ({ languageCode, path: pathAt(languageCode) }));
     // Feature 167 (url-shape §8) — `x-default` is the unprefixed URL of the key at the
-    // channel's default language, in both setting states.
-    const xDefault = productDefaultPath(keys.get(channel.defaultLanguage) ?? product.slug);
+    // channel's default language, in both setting states. Spec 217 — none when that
+    // language's version is not open to anonymous visitors, as the sitemap.
+    const xDefault = alternates.some((alternate) => alternate.languageCode === channel.defaultLanguage)
+      ? productDefaultPath(keys.get(channel.defaultLanguage) ?? product.slug)
+      : null;
     return { canonical: pathAt(scope.languageCode), alternates, xDefault };
   }
 
@@ -3025,6 +3110,89 @@ export class CatalogQueryService {
       [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
     );
     return rows.map((row) => em.map(Product, row));
+  }
+
+  /**
+   * `specs/221-numbered-pagination/` FR-046 — the product count of a listing narrowed by `filter`
+   * (the listing's category and attribute filters, read by `parseListingFilterQuery`): what it is
+   * keyed by, and the count itself, for {@link ProductCountCache} to run when it has no answer, with
+   * the audience its key stands for.
+   *
+   * An attribute that is not filterable is refused here, as the listing refuses it. The count is
+   * `count(*)` over the listing's own narrowing with the availability condition in its **joined**
+   * form — every matching row is read, so the scope tables are joined once (issue #2845) — under the
+   * listing's statement time limit; reaching it is the outcome `'timeout'` (FR-050). A category that
+   * names nothing a storefront may browse counts 0 without a statement.
+   */
+  async prepareProductCount(
+    filter: { categorySlug?: string | undefined; attributeFilters?: Record<string, string[]> | undefined },
+    ctx: CatalogQueryContext,
+  ): Promise<{ listing: ProductCountListing; count: (audience: ProductAudience) => Promise<ProductCountOutcome> }> {
+    const params: ListProductsParams = {
+      limit: 0,
+      categorySlug: filter.categorySlug,
+      attributeFilters: filter.attributeFilters,
+    };
+    let attributeViews: CatalogAttributeView[] = [];
+    const keys = Object.keys(params.attributeFilters ?? {});
+    if (keys.length > 0) {
+      attributeViews = await this.#requireAttributeRead().listAll();
+      this.#assertFilterable(keys, attributeViews);
+    }
+    const em = this.emFactory();
+    const scope = this.#availabilityScope(ctx);
+    const categoryIds = await this.#listingCategoryIds(em, params);
+    const filters = await this.#listingFilters(params, ctx, attributeViews);
+    const listing: ProductCountListing = {
+      channelId: scope.channel.id,
+      languageCode: scope.languageCode,
+      categoryIds,
+      attributeFilters: params.attributeFilters ?? {},
+    };
+    return {
+      listing,
+      count: async (audience) => {
+        const narrowing = this.#narrowingFor(categoryIds, { ...scope, audience });
+        if (narrowing === null) return 0;
+        const [availability, ...rest] = narrowing;
+        const conditions = [...rest, ...filters.conditions];
+        const { joins, where } = availability.joined('p');
+        try {
+          return await this.#underListingTimeLimit(em, async (tx) => {
+            const rows = await tx.execute<Array<{ total: string | number }>>(
+              `select count(*) as "total" from products p ${joins.sql} ` +
+                `where ${[where.sql, ...conditions.map((c) => c.sql('p'))].join(' and ')}`,
+              [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
+            );
+            return Number(rows[0]?.total ?? 0);
+          });
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          if (!isStatementTimeout(error)) throw error;
+          this.log?.warn({ err: error, listing }, 'catalog: the product count reached its statement time limit');
+          return 'timeout';
+        }
+      },
+    };
+  }
+
+  /**
+   * `specs/221-numbered-pagination/` FR-050 — `run` inside a transaction of its own (a savepoint
+   * inside a caller's) whose statements are bounded by {@link LISTING_STATEMENT_TIME_LIMIT}: the
+   * precedent of spec 208's bound in `catalog-admin.service.ts`. `set_config(…, true)` is local to
+   * the transaction; the previous value is put back after a success, and a failure rolls the
+   * setting back with the transaction.
+   */
+  async #underListingTimeLimit<T>(em: EntityManager, run: (tx: EntityManager) => Promise<T>): Promise<T> {
+    return em.transactional(async (tx) => {
+      const [current] = await tx.execute<Array<{ previous: string }>>(
+        `select current_setting('statement_timeout') as "previous"`,
+      );
+      await tx.execute(`select set_config('statement_timeout', ?, true)`, [LISTING_STATEMENT_TIME_LIMIT]);
+      const result = await run(tx);
+      await tx.execute(`select set_config('statement_timeout', ?, true)`, [current?.previous ?? '0']);
+      return result;
+    });
   }
 
   /**

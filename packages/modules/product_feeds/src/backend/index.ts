@@ -27,9 +27,11 @@ import type {
   InventoryAvailabilityPort,
   ObjectStoragePort,
   PriceListReadPort,
+  SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import { productFeedsModule, type ProductFeedsModuleOptions } from './plugin.js';
 import { feedDeliveryConfigurationType } from './services/delivery/delivery-credential.type.js';
+import { createTaxonomyScheduleValidator } from './services/taxonomy-schedule-validator.js';
 import { presenceAwareRecorder } from './services/failed-run-notifier.js';
 import {
   FEED_CACHE_INVALIDATION_EVENTS,
@@ -455,6 +457,13 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     lazyPort<ConfigurationTypeRegistryPort>(ctx, 'configurationTypeRegistry').register(
       feedDeliveryConfigurationType,
+    );
+  });
+
+  // The same kind of push: an inert contribution `settings` filters by presence.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      createTaxonomyScheduleValidator(),
     );
   });
 }

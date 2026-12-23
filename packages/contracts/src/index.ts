@@ -76,6 +76,12 @@ export * from './api-keys.js';
 export * from './webhooks.js';
 export * from './analytics.js';
 export * from './seo.js';
+export * from './seo-sitemap.js';
+// Feature 220 — per-page robots directives and canonical overrides (values, schemas, the change
+// event) and the one resolver of a page's robots, canonical and alternates
+// (`specs/220-page-robots-canonical/`). Also reachable by their own subpaths.
+export * from './seo-page-directives.js';
+export * from './seo-page-head.js';
 export * from './i18n.js';
 export * from './platform-language.js';
 export * from './accept-language.js';
@@ -304,6 +310,8 @@ export * from './storefront-value-overrides.js';
 export * from './product-scopes.js';
 export * from './product-url-keys.js';
 export * from './category-url-keys.js';
+// `specs/221-numbered-pagination/` — the numbered listing-page rules a storefront applies.
+export * from './listing-pages.js';
 // Feature 174 — the three-level scope model, the one write encoding, the editor's scoped values
 // and the PIM locale mapping (`specs/174-product-editor-scope-switcher/`).
 export * from './product-scope-model.js';

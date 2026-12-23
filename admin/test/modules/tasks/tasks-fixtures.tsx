@@ -74,13 +74,18 @@ export function renderTasks(
      * omitted, the session carries none and nothing is saved.
      */
     readonly preferences?: Partial<AdminPreferences>;
+    /** The navigation state the screen is arrived at with, as another screen hands it over. */
+    readonly state?: unknown;
   } = {},
 ): RenderResult {
+  const path = options.path ?? '/';
+  const [pathname = '/', query] = path.split('?');
+  const entry = options.state === undefined ? path : { pathname, search: query ? `?${query}` : '', state: options.state };
   const session = adminSession({ permissions: options.permissions ?? EVERY_TASKS_PERMISSION, id: ME_ID });
   return renderWithI18n(
     withSession(
       <AppLanguageContext.Provider value={{ language: 'en', setLanguage: (): void => {} }}>
-        <MemoryRouter initialEntries={[options.path ?? '/']}>
+        <MemoryRouter initialEntries={[entry]}>
           <Routes>
             <Route path={options.pattern ?? '*'} element={ui} />
             <Route path="/tasks" element={<p>tasks list screen</p>} />

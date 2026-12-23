@@ -1109,6 +1109,10 @@ export const CONTRIBUTION_POLICY_STATED: Readonly<Record<string, 'skip' | 'honou
   // the lazy resolve — never missing: nothing is purged while it is off
   // (`specs/213-url-redirects/` research R-8, R-19).
   'url_redirects:urlAddressSourceRegistry': 'skip',
+  // Skipped: a build enumerates only the sources whose contributor is effectively present, and
+  // serving withholds a switched-off contributor's files. Their rows are kept, never dropped, and
+  // answer again when it returns (`specs/217-sitemap-index/research.md` R-11).
+  'seo:seoSitemapSourceRegistry': 'skip',
   // Skipped: a surface, and the worked example of the split the class writes
   // down — `get`, `resolve` and `list` answer as if an absent owner's adapter
   // were not registered, while `entry`, `ownerOf` and `listAll` stay

@@ -368,6 +368,7 @@
   "panel.empty": "Z tym rekordem nie powiązano żadnych zadań.",
   "panel.error": "Nie udało się wczytać zadań.",
   "panel.add": "Dodaj zadanie",
+  "panel.created": "Utworzono zadanie {number}.",
   "panel.all": "Pokaż na liście zadań",
   "recordTab.label": "Zadania",
   "recordTab.countLabel": "{label}, otwarte: {count}",

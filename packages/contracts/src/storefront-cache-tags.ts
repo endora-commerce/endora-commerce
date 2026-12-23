@@ -22,7 +22,7 @@ export const CMS_STOREFRONT_CACHE_TAGS = {
   pages: 'cms:page',
   /** One page's reads, on every channel and language it is served under. */
   page: (slug: string): string => `cms:page:${slug}`,
-  /** The published-page index the sitemap is built from. */
+  /** The published-page index (`GET /api/v1/cms/pages/by-channel`), as a storefront's own sitemap reads it. */
   pageIndex: 'cms:page-index',
   /** Every block-by-code read. */
   blocks: 'cms:block',
@@ -87,6 +87,18 @@ export const FORMS_STOREFRONT_CACHE_TAGS = {
 export const SEO_META_STOREFRONT_CACHE_TAGS = {
   /** One category's or CMS page's override reads. */
   entity: (entityType: 'category' | 'cms_page', entityId: string): string => `seo:meta:${entityType}:${entityId}`,
+} as const;
+
+/**
+ * Feature 220 (`specs/220-page-robots-canonical/contracts/directives-api.md` §4) — the storefront's
+ * read of one page's robots directive and canonical override
+ * (`GET /api/v1/storefront/seo/directives/:entityType/:entityId`), kept 300 s. `seo` drops it when a
+ * directive of that page, or of a page whose canonical names it, changes
+ * (`SEO_PAGE_DIRECTIVES_CHANGED_EVENT`).
+ */
+export const SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS = {
+  /** One page's directive reads. */
+  entity: (entityType: 'product' | 'category' | 'cms_page', entityId: string): string => `seo:directives:${entityType}:${entityId}`,
 } as const;
 
 /**

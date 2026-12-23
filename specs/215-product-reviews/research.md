@@ -376,7 +376,8 @@ so each part has a test that fails if it is broken:
 *(review S7)* Shape alone still allows "filter rating = 1, select the page, bulk reject" in two
 clicks, so the admin closes that path too: the *Pending* queue offers **no rating filter and no
 rating sort** (pending reviews are worked oldest first); on the other tabs a rating filter may be
-used for reading, but **bulk reject is disabled while a rating filter is active**. The admin
+used for reading, but **no bulk decision is offered while a rating filter or a rating sort is active** —
+approving a page of five-star reviews decides by rating as much as rejecting one-star reviews does. The admin
 summaries show the **rating distribution of rejected reviews** beside the approved one (FR-028), the
 queue shows the **age of its oldest pending review**, and the pending notification carries it too.
 Each rejection's audit entry records its reason code, so a pattern of rejecting low ratings with

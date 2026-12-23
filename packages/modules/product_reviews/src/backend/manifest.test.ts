@@ -11,6 +11,7 @@ describe('the product_reviews manifest', () => {
 
   it('binds only owners no operator can switch off (research R-2)', () => {
     expect(manifest.dependencies).toEqual([
+      'admin_roles',
       'auth',
       'catalog',
       'customer_accounts',
@@ -86,10 +87,7 @@ describe('the product_reviews manifest', () => {
     ]);
   });
 
-  /** A palette action, a nav entry or a tab would lead to a screen that does not exist yet (PR B4). */
-  it('declares no palette action before the admin screen that one would open', () => {
-    expect(manifest.actions ?? []).toEqual([]);
-  });
+  // Its palette actions, and the screens they open, are held by `src/admin/index.test.ts` (PR B4).
 
   it('declares the error codes its storefront and admin routes raise', () => {
     expect((manifest.errorCodes ?? []).map((entry) => entry.code)).toEqual([

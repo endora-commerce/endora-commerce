@@ -366,6 +366,9 @@ export const manifest = defineModuleManifest({
     // Issue #2787 (PR 3) — `debit-note-service.ts` refuses a debit note with
     // no line or no amount. Its `details` carry `returnCaseId`, no token.
     { code: 'DEBIT_NOTE_EMPTY' },
+    // Issue #2903 — the same service refuses a note asked again for a case
+    // with other amounts than the note issued for it states. No token.
+    { code: 'DEBIT_NOTE_AMOUNT_CHANGED' },
   ],
   actions: [
     {

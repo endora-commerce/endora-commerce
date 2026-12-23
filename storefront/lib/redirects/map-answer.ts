@@ -2,17 +2,17 @@ import type { CompiledRedirectMap } from '@endora-commerce/contracts/url-redirec
 
 /**
  * What one answer of `GET /api/v1/storefront/url-redirects/map` means
- * (`specs/213-url-redirects/contracts/storefront-map.md` §1, research R-7) — the **one** response
- * check the middleware's map reader (`redirect-map.ts`) and the sitemap's (`lib/api/url-redirects.ts`)
- * share, so the two cannot classify an answer differently.
+ * (`specs/213-url-redirects/contracts/storefront-map.md` §1, research R-7), as the middleware's map
+ * reader (`redirect-map.ts`) reads it. The storefront's own sitemap, which read the map too, is gone:
+ * the backend builds the sitemap and filters it itself (`specs/217-sitemap-index/`).
  *
- * | The backend said | Kind | The middleware | The sitemap |
- * | --- | --- | --- | --- |
- * | `200` and a format-1 map | `map` | replaces its copy | filters with it |
- * | `304` | `unchanged` | keeps its copy | — (never asks conditionally) |
- * | `503` with code `MODULE_DISABLED` | `absent` | drops its copy: off means absent | filters nothing, silently |
- * | `200` and a map of another format version | `absent` | drops its copy | filters nothing |
- * | anything else — `404`, `5xx`, a `503` without the code, an unreadable body | `unreadable` | keeps its copy | filters nothing, and warns |
+ * | The backend said | Kind | The middleware |
+ * | --- | --- | --- |
+ * | `200` and a format-1 map | `map` | replaces its copy |
+ * | `304` | `unchanged` | keeps its copy |
+ * | `503` with code `MODULE_DISABLED` | `absent` | drops its copy: off means absent |
+ * | `200` and a map of another format version | `absent` | drops its copy |
+ * | anything else — `404`, `5xx`, a `503` without the code, an unreadable body | `unreadable` | keeps its copy |
  *
  * The map is checked with {@link isCompiledRedirectMap}, a hand-written guard held equal to the
  * contract's `compiledRedirectMapSchema` by `test/redirects/redirect-map.test.ts`, because this file is

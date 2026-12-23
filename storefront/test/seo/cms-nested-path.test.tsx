@@ -13,7 +13,7 @@ import type { CmsResolvedPage } from '@endora-commerce/contracts';
  * - The canonical link and `og:url` are the path.
  */
 
-const state: { page: CmsResolvedPage | null; homeSlug: string | null } = { page: null, homeSlug: null };
+const state: { page: CmsResolvedPage | null; homeSlug: string | null; homeFails?: boolean } = { page: null, homeSlug: null };
 const redirects: string[] = [];
 
 vi.mock('next/navigation', () => ({
@@ -23,6 +23,12 @@ vi.mock('next/navigation', () => ({
   permanentRedirect: (url: string) => {
     redirects.push(url);
     throw new Error(`NEXT_REDIRECT ${url}`);
+  },
+}));
+// The visitor-only redirect rules have their own tests (`test/redirects/`).
+vi.mock('../../lib/redirects/lazy-resolve', () => ({
+  notFoundOrRedirect: async () => {
+    throw new Error('NEXT_NOT_FOUND');
   },
 }));
 vi.mock('../../lib/server-context', () => ({
@@ -36,12 +42,17 @@ vi.mock('../../lib/server-context', () => ({
 // Issue #2688 — no SEO override for the page: its head is its own
 // (`test/seo/category-cms-seo-overrides.test.ts` covers the overrides).
 vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
+// Spec 220 — no page directives: the head as it was (`test/seo/page-directives-heads.test.ts`).
+vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => null }));
 vi.mock('../../lib/api/cms', () => ({
   getCmsPageBySlug: async () => state.page,
   normalizeCmsUrlPath: (path: string) => path.replace(/^\/+|\/+$/g, ''),
 }));
 vi.mock('../../lib/api/homepage', () => ({
-  getHomepageConfig: async () => ({ cmsPageSlug: state.homeSlug }),
+  getHomepageConfig: async () => {
+    if (state.homeFails) throw new Error('HTTP 500');
+    return { cmsPageSlug: state.homeSlug };
+  },
 }));
 vi.mock('../../components/CmsPageRenderer', () => ({
   CmsPageRenderer: () => <div data-testid="page-body" />,
@@ -92,6 +103,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   state.page = null;
   state.homeSlug = null;
+  state.homeFails = false;
   redirects.length = 0;
 });
 
@@ -104,6 +116,14 @@ describe('a nested CMS page', () => {
     expect(html).toContain('href="/services/consulting"');
     expect(html).not.toContain('href="/consulting"');
     expect(html).toContain(`${ORIGIN}/services/consulting/workshops`);
+  });
+
+  it('does not depend on the home page setting: unread, a page is shown and a missing one is a 404', async () => {
+    state.homeFails = true;
+    state.page = page();
+    expect(await render(['services', 'consulting', 'workshops'])).toContain('page-body');
+    state.page = null;
+    await expect(render(['no-such-page'])).rejects.toThrow('NEXT_NOT_FOUND');
   });
 
   it('redirects its flat slug permanently to its path', async () => {

@@ -266,6 +266,8 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
        * collects them and posts the tag once (`withDeferredCategoryRevalidation`).
        */
       categoryRevalidator?: CategoryRevalidator;
+      /** Spec 217 — called once after a file that wrote is committed. */
+      onImported?: () => void;
       /**
        * Spec 216 (`contracts/ports.md` §4; research R-5) — `seo`'s stored product overrides for the
        * products export's SEO columns, behind the presence probe that decides whether the port is
@@ -338,6 +340,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       if (error instanceof CategoryImportRefusal) return error.report;
       throw error;
     }
+    if (report.imported > 0) this.scoped?.onImported?.();
     const warnings = shadowWarnings(report, candidates, rules);
     return warnings.length === 0 ? report : { ...report, warnings: [...(report.warnings ?? []), ...warnings] };
   }
@@ -420,7 +423,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // Issue #1999 — a row can move an existing category under a parent,
         // so the import takes the tree lock a move takes before it reads the
         // tree, and waits for a move in flight to commit.
-        if (rows.some((row) => row.parentSlug !== undefined)) await lockCategoryTree(em);
+        if (rows.some((row) => row.parentSlug !== undefined)) await lockCategoryTree(em, categoriesImportInProgress);
         // Live categories only: a soft-deleted one keeps its slug, which a live category may reuse.
         const existing = await em.find(Category, { deletedAt: null });
         const bySlug = new Map(existing.map((category) => [category.slug, category]));
@@ -751,7 +754,10 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         );
       }
     }
-    if (!options.dryRun && imported > 0) await this.scoped?.requestTableMaintenance?.();
+    if (!options.dryRun && imported > 0) {
+      this.scoped?.onImported?.();
+      await this.scoped?.requestTableMaintenance?.();
+    }
     return { imported, errors, ...(fieldErrors.length > 0 ? { fieldErrors } : {}) };
   }
 

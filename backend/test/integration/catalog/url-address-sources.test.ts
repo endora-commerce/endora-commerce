@@ -4,13 +4,23 @@ import { addressClassKey, type UrlAddressSource } from '@endora-commerce/contrac
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
- * `specs/213-url-redirects/` T035 (product) — catalog's `product` address source, as registered in
- * `urlAddressSourceRegistry` by catalog's contribution hook, over the database: addresses and
- * visibility per channel, the visitor's own reachability, live and former keys, SKU resolution,
- * deleted products and the former keys it keeps (`contracts/events-and-ports.md` §3).
+ * `specs/213-url-redirects/` T035 — catalog's `product` and `category` address sources, as
+ * registered in `urlAddressSourceRegistry` by catalog's contribution hook, over the database
+ * (`contracts/events-and-ports.md` §3).
+ *
+ * Product: addresses and visibility per channel, the visitor's own reachability, live and former
+ * keys, SKU resolution, deleted products and the former keys it keeps.
+ *
+ * Category (T041b; spec 214 §7.2, §7.4, §7.5, `contracts/ports-and-events.md` §4): a thin adapter
+ * over 214's `categoryStorefrontPaths` / `classifyCategoryPaths` — an address on **every** sales
+ * channel where those answer the category, whether or not it has a `sales_channel_categories` row
+ * there; always `public`; an unreachable category (inactive, under an inactive parent, deleted)
+ * absent; every current key at (channel, language) — effective, Channel or Global — `live`, never
+ * `former`; `resolveKeys` by slug path and by a bare Global key; no former addresses.
  */
 
 const ORG = randomUUID();
+const CATEGORY_EVENTS = ['category.updated.v1', 'category.url_keys.updated.v1', 'category.created.v1', 'category.deleted.v1'];
 const OTHER_ORG = randomUUID();
 
 describe('catalog product address source (213 T035)', () => {
@@ -163,5 +173,166 @@ describe('catalog product address source (213 T035)', () => {
     expect((await source.formerAddresses(channelY, null, 100)).items.some((item) => item.entityId === ids.keyed)).toBe(false);
     const first = await source.formerAddresses(null, null, 1);
     expect(first.items).toHaveLength(1);
+  });
+});
+
+describe('catalog category address source (213 T035, T041b)', () => {
+  let h: BackendServerHandle;
+  let source: UrlAddressSource;
+  const tag = randomUUID().slice(0, 8);
+  const channelX = randomUUID();
+  const channelY = randomUUID();
+  const ids = { root: randomUUID(), child: randomUUID(), off: randomUUID(), underOff: randomUUID(), gone: randomUUID(), keyed: randomUUID() };
+  const slug = (name: string) => `ucs-${name}-${tag}`;
+  const path = (name: string) => `/c/${slug(name)}`;
+  const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+  const system = { adminUserId: null };
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    for (const id of [channelX, channelY]) {
+      await sql(
+        `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency, active, created_at, updated_at)
+         values (?, ?, '{"en-US":"213 category source"}'::jsonb, 'en-US', '["en-US","pl-PL"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, now(), now())`,
+        [id, `ucs-${id.slice(0, 8)}`],
+      );
+    }
+    const category = async (id: string, name: string, extra: { parent?: string; active?: boolean; deleted?: boolean } = {}) => {
+      await sql(
+        `insert into categories (id, parent_category_id, name, slug, sort_order, is_active, custom_field_values, deleted_at, created_at, updated_at)
+         values (?, ?, ?::jsonb, ?, 0, ?, '{}'::jsonb, ?, now(), now())`,
+        [id, extra.parent ?? null, JSON.stringify({ 'en-US': `Category ${name}` }), slug(name), extra.active ?? true, extra.deleted === true ? new Date() : null],
+      );
+    };
+    await category(ids.root, 'root');
+    await category(ids.child, 'child', { parent: ids.root });
+    await category(ids.off, 'off', { active: false });
+    await category(ids.underOff, 'under-off', { parent: ids.off });
+    await category(ids.gone, 'gone', { deleted: true });
+    await category(ids.keyed, 'keyed');
+    // A Channel × language key on X (pl-PL), a Channel key on Y; no `sales_channel_categories` row anywhere.
+    await sql(
+      `insert into category_url_keys (id, category_id, sales_channel_id, language_code, key, created_at, updated_at)
+       values (?, ?, ?, 'pl-PL', ?, now(), now()), (?, ?, ?, null, ?, now(), now())`,
+      [randomUUID(), ids.keyed, channelX, slug('klucz'), randomUUID(), ids.keyed, channelY, slug('channel')],
+    );
+    const registry = h.container.resolve<{ lookup(type: string): { source: UrlAddressSource; contributorModuleId: string } | null }>(
+      'urlAddressSourceRegistry',
+    );
+    const entry = registry.lookup('category');
+    expect(entry?.contributorModuleId).toBe('catalog');
+    source = entry!.source;
+  });
+
+  afterAll(async () => {
+    if (h) {
+      const all = Object.values(ids);
+      const list = all.map(() => '?').join(',');
+      await sql(`delete from category_url_keys where category_id in (${list})`, all);
+      await sql(`update categories set parent_category_id = null where id in (${list})`, all);
+      await sql(`delete from categories where id in (${list})`, all);
+      await sql(`delete from sales_channels where id in (?, ?)`, [channelX, channelY]);
+      await teardownBackendServer(h);
+    }
+  });
+
+  it('declares itself: it tracks moves, the four category change events, the category each event names', () => {
+    expect(source.tracksMoves).toBe(true);
+    expect([...source.changeEvents].sort()).toEqual([...CATEGORY_EVENTS].sort());
+    expect(source.changedIds).toBeTypeOf('function');
+    const changedIds = source.changedIds!.bind(source);
+    for (const event of CATEGORY_EVENTS) expect(changedIds(event, { eventId: randomUUID(), categoryId: ids.root })).toEqual([ids.root]);
+    // A payload that names no category: every category.
+    expect(changedIds('category.updated.v1', { eventId: randomUUID() })).toBe('*');
+    expect(changedIds('category.updated.v1', null)).toBe('*');
+  });
+
+  it('answers public paths on every channel for reachable categories, membership or not, and nothing for unreachable ones', async () => {
+    const onX = await source.compileAddresses(channelX, Object.values(ids));
+    expect(onX.get(ids.root)).toEqual({
+      visibility: 'public',
+      paths: new Map([
+        ['en-US', path('root')],
+        ['pl-PL', path('root')],
+      ]),
+    });
+    expect(onX.get(ids.child)?.paths.get('en-US')).toBe(path('child'));
+    expect(onX.get(ids.keyed)).toEqual({
+      visibility: 'public',
+      paths: new Map([
+        ['en-US', path('keyed')],
+        ['pl-PL', path('klucz')],
+      ]),
+    });
+    for (const id of [ids.off, ids.underOff, ids.gone]) expect(onX.has(id)).toBe(false);
+    const onY = await source.compileAddresses(channelY, [ids.root, ids.keyed]);
+    expect(onY.get(ids.root)?.visibility).toBe('public');
+    expect(onY.get(ids.keyed)?.paths).toEqual(
+      new Map([
+        ['en-US', path('channel')],
+        ['pl-PL', path('channel')],
+      ]),
+    );
+    expect((await source.compileAddresses(randomUUID(), [ids.root])).size).toBe(0);
+  });
+
+  it('answers the address of a reachable category to any visitor, in a language of the channel', async () => {
+    const anonymous = { salesChannelId: channelX, customerAccountId: null, organizationId: null };
+    expect(await source.visibleAddress(anonymous, ids.root, 'en-US')).toBe(path('root'));
+    expect(await source.visibleAddress(anonymous, ids.keyed, 'pl-PL')).toBe(path('klucz'));
+    expect(await source.visibleAddress({ ...anonymous, salesChannelId: channelY }, ids.keyed, 'en-US')).toBe(path('channel'));
+    expect(await source.visibleAddress(anonymous, ids.off, 'en-US')).toBeNull();
+    expect(await source.visibleAddress(anonymous, ids.gone, 'en-US')).toBeNull();
+    expect(await source.visibleAddress(anonymous, ids.root, 'de-DE')).toBeNull();
+  });
+
+  it('classifies every current key at the channel and language as live, and nothing as former', async () => {
+    const items = [
+      { languageCode: 'en-US', logicalPath: path('root') },
+      { languageCode: 'pl-PL', logicalPath: path('klucz') },
+      // The Global key stays a current key of the category where a narrower key overrides it.
+      { languageCode: 'pl-PL', logicalPath: path('keyed') },
+      // Another language's key only: resolve step 3's 307, not live.
+      { languageCode: 'en-US', logicalPath: path('klucz') },
+      { languageCode: 'en-US', logicalPath: path('off') },
+      { languageCode: 'en-US', logicalPath: path('gone') },
+      { languageCode: 'en-US', logicalPath: path('unknown') },
+      { languageCode: 'en-US', logicalPath: `/p/${slug('root')}` },
+    ];
+    const classes = await source.classifyPaths(channelX, items);
+    expect(classes.get(addressClassKey('en-US', path('root')))).toBe('live');
+    expect(classes.get(addressClassKey('pl-PL', path('klucz')))).toBe('live');
+    expect(classes.get(addressClassKey('pl-PL', path('keyed')))).toBe('live');
+    expect(classes.size).toBe(3);
+    expect([...classes.values()]).not.toContain('former');
+    const onY = await source.classifyPaths(channelY, [
+      { languageCode: 'en-US', logicalPath: path('channel') },
+      { languageCode: 'en-US', logicalPath: path('klucz') },
+    ]);
+    expect(onY).toEqual(new Map([[addressClassKey('en-US', path('channel')), 'live']]));
+  });
+
+  it('resolves a slug path and a bare Global key, and tells which ids an administrator may see', async () => {
+    const resolved = await source.resolveKeys(
+      [slug('root'), `${slug('root')}/${slug('child')}`, slug('child'), slug('off'), slug('gone'), `${slug('child')}/${slug('root')}`, 'no-such-category'],
+      system,
+    );
+    expect(resolved).toEqual(
+      new Map([
+        [slug('root'), ids.root],
+        [`${slug('root')}/${slug('child')}`, ids.child],
+        [slug('child'), ids.child],
+        [slug('off'), ids.off],
+      ]),
+    );
+    // The admin category list's rule: every live category, active or not.
+    expect(await source.visibleToAdmin([ids.root, ids.off, ids.gone, randomUUID()], system)).toEqual(new Set([ids.root, ids.off]));
+  });
+
+  it('answers deleted and unknown ids as missing, and keeps no former addresses', async () => {
+    const unknown = randomUUID();
+    expect(await source.missing([ids.root, ids.off, ids.gone, unknown])).toEqual(new Set([ids.gone, unknown]));
+    expect(await source.formerAddresses(channelX, null, 100)).toEqual({ items: [], next: null });
+    expect(await source.formerAddresses(null, null, 100)).toEqual({ items: [], next: null });
   });
 });
