@@ -244,8 +244,9 @@ klucze kanału i kanału × języka kategorii (`applies: false` oznacza klucz dl
 już nie oferuje — nadal rezerwuje on swój klucz), klucz obowiązujący, jego źródło i ścieżkę w każdym
 kanale i języku oraz `upgradeRenames`: co aktualizacja zmieniła w tej kategorii.
 `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` (`catalog:write`)
-sprawia, że dawna pisownia przestaje prowadzić do kategorii; polecenie
-`category.former_spelling.disable` trafia do dziennika audytu i można je cofnąć.
+sprawia, że dawna pisownia przestaje prowadzić do kategorii, jako polecenie
+`category.former_spelling.disable` zapisywane w dzienniku audytu. Nie ma jeszcze trasy ani
+kontrolki, która by je cofała.
 
 Każdy zapis kluczy to jedno polecenie zapisywane w dzienniku audytu — `category.create`,
 `category.update` albo `category.url_keys.set` dla integracji — a zmiana dowolnego klucza ogłasza
@@ -349,8 +350,8 @@ każdym języku, bo wcześniej slug działał wszędzie.
 Edytor wymienia je w sekcji **Dawne zapisy adresu (aktualizacja)**, każdy z adresem, na który
 prowadzi w każdym kanale. Z uprawnieniem `catalog:write` przycisk **Wyłącz** wyłącza go od razu, bez
 zapisywania, po potwierdzeniu: stary zapis odpowiada wtedy „nie znaleziono” (albo regułą
-Przekierowań URL, jeśli taka istnieje). Zmiana jest zapisywana jako `category.former_spelling.disable`
-i można ją cofnąć.
+Przekierowań URL, jeśli taka istnieje). Zmiana jest zapisywana jako `category.former_spelling.disable`;
+edytor nie pozwala jeszcze jej cofnąć.
 
 ### Gdy zmienia się klucz kategorii {#when-a-category-key-changes}
 
@@ -370,7 +371,11 @@ przykład `/en/c/cordless`, gdy nadajesz kategorii angielski klucz `cordless`. G
 Bierze pod uwagę adresy, które zapis dodaje kategorii, w każdym kanale i języku: nowy klucz w jego
 zakresie i nowy klucz globalny w każdym kanale, w którym obowiązuje. Klucz, który się nie zmienia,
 nie jest sprawdzany. Liczą się włączone reguły dokładnego adresu w tym kanale lub we wszystkich
-kanałach, w tym języku lub bez języka; nie liczą się reguła, która już prowadzi do tej kategorii,
+kanałach, w tym języku lub bez języka. Reguła jest porównywana tak, jak dopasowuje ją sklep: reguła
+w tym języku z adresem bez prefiksu języka (`/c/cordless`), a reguła bez języka tylko z adresem
+widocznym w przeglądarce — z prefiksem (`/en/c/cordless`), gdy język jest serwowany pod prefiksem,
+więc reguła bez języka pod `/c/cordless` się tam nie liczy. Nie liczą się reguła, która już prowadzi
+do tej kategorii,
 reguła związana z parametrami zapytania ani reguły prefiksu i wzorca. Wyjątkiem dla reguły, która
 prowadzi do kategorii, jest plik kategorii: sprawdza cały plik naraz, więc zgłasza też taką regułę,
 choć klucz jedynie czyni ją nieosiągalną. To, co kategoria robi z regułą, zależy od reguły:
