@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { MissingTenantContextError, type TenantContext } from '@endora-commerce/platform/tenancy';
 import { createQuoteVisibility, quoteInScope, quoteVisibilitySql, quoteVisibilityWhere } from './quote-visibility.js';
 
-/** `specs/220-quote-request-visibility/` — who is narrowed, by what, and that nothing fails open. */
+/** `specs/222-quote-request-visibility/` — who is narrowed, by what, and that nothing fails open. */
 const ME = '00000000-0000-4000-8000-000000022001';
 const COLLEAGUE = '00000000-0000-4000-8000-000000022002';
 const MY_ORG = '00000000-0000-4000-8000-0000000220a1';

@@ -106,7 +106,7 @@ export interface QuoteRequestBuyerCreateInput {
    */
   readonly currency: string;
   /**
-   * `specs/220-quote-request-visibility/` FR-013 — the administrator raising it the customer's way
+   * `specs/222-quote-request-visibility/` FR-013 — the administrator raising it the customer's way
    * (an order cloned to a quote, a quick order), whom the visibility rule would otherwise hide it from.
    */
   readonly createdByAdminUserId?: string | null;

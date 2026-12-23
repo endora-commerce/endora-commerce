@@ -234,6 +234,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'nothing: the invoices boundary refuses it, whoever asks, so no empty corrective invoice ' +
       'is issued. Before it, such a correction was issued empty. New with the code; no earlier answer.',
   },
+  DEBIT_NOTE_EMPTY: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2787 (PR 3) for a debit note with no line or no amount: damages withheld ' +
+      'on a return are documented by a note, and one that documents nothing is refused before ' +
+      'any money moves. New with the debit notes; no earlier answer.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:
@@ -271,6 +278,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'envelope, from the Zod issue `line-bounds.ts` tags, and `carts`, for a line a merge or a ' +
       'packaging unit would take past the bound. `VALIDATION_FAILED` is not reused: the envelope ' +
       'never translates that code.',
+  },
+  TRANSACTION_CONFLICT: {
+    to: '_i18n',
+    reason:
+      'Minted by issue #2225 for a Postgres deadlock (`40P01`) or serialization failure (`40001`) ' +
+      'that used to answer unclassified `500 INTERNAL`. One retryable 409 for every module, so it ' +
+      'sits in the platform block; its raiser is the HTTP error envelope. The Command Bus does not ' +
+      'retry — hooks, the outbox and audit are not built to re-run. Lock order stays the primary fix.',
   },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     to: '_i18n',
@@ -3301,6 +3316,95 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
       'read the running storefront (502); the stored copy stays. Sits in the platform block.',
   },
+  // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
+  STOCK_SYNC_NOT_FOUND: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a stock synchronisation id no session holds (404). ' +
+      'The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_NOT_OPEN: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a batch or a completion sent to a session that is ' +
+      'completed, superseded or expired (409, `details.status`). The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_INCOMPLETE: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a completion whose staged batches are not exactly ' +
+      '`1..batchCount` (409); the session stays open. The noun is the stock synchronisation, which ' +
+      '`inventory` owns and raises.',
+  },
+  STOCK_SYNC_EMPTY: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a completion that recognised no product, which ' +
+      'would set the whole warehouse to 0 (422); the session stays open. The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_DUPLICATE_SKU: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a SKU sent twice in one synchronisation (422, ' +
+      '`details.skus`). The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_SYNC_SNAPSHOT_INVALID: {
+    to: 'inventory',
+    reason:
+      'Minted by `specs/219-erp-stock-sync/` for a `snapshotAt` in the future or not later than the ' +
+      'last completed synchronisation of the warehouse (422). The noun is the stock ' +
+      'synchronisation, which `inventory` owns and raises.',
+  },
+  PRODUCT_REVIEW_NOT_FOUND: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: no review of the caller\'s with this id; another customer\'s review answers the same.',
+  },
+  PRODUCT_REVIEW_ALREADY_EXISTS: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: the caller has already reviewed the product, on any channel (FR-014).',
+  },
+  PRODUCT_REVIEW_PURCHASE_REQUIRED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a channel that collects reviews from verified buyers only, and no qualifying order (FR-012).',
+  },
+  PRODUCT_REVIEW_RATE_LIMITED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: the 31st author write of an account within 24 hours (FR-016).',
+  },
+  PRODUCT_REVIEWS_NOT_OFFERED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a write on a sales channel that does not collect reviews (FR-003).',
+  },
+  PRODUCT_REVIEW_ON_BEHALF_REFUSED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
+  },
+  PRODUCT_REVIEW_INVALID_TRANSITION: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/admin-api.md, ' +
+      'PR B3a), which did not exist when the prefix chain was deleted: an operator rejecting a review that is already rejected.',
+  },
+  PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/admin-api.md, ' +
+      'PR B3a), which did not exist when the prefix chain was deleted: a rejection for the reason `other` without an internal note (FR-021).',
+  },
 };
 
 /**
@@ -4251,6 +4355,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'shopping lists, returns, external pricing and the promotion preview. The noun is the ' +
       'request\'s line quantity, which no one module owns; the raisers are the error envelope reading ' +
       'the Zod issue `line-bounds.ts` tags and `carts` for a merged or packaging-unit line.',
+  },
+  TRANSACTION_CONFLICT: {
+    tier: 'T3',
+    reason:
+      'A Postgres deadlock (`40P01`) or serialization failure (`40001`) (issue #2225), mapped at ' +
+      'the HTTP error boundary to a retryable 409. The noun is a concurrent write no one module ' +
+      'owns; the raiser is the error envelope. Lock order stays the primary fix; this is the safety net.',
   },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     tier: 'T3',

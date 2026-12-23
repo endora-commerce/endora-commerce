@@ -160,7 +160,7 @@ export interface RfqServiceDeps {
   notificationKick?: NotificationKick;
   salesRepAssignment: SalesRepAssignmentPort;
   /**
-   * `specs/220-quote-request-visibility/` — an administrator reads a customer's quotes through
+   * `specs/222-quote-request-visibility/` — an administrator reads a customer's quotes through
    * {@link RfqService.listForCustomer} too. Narrows nothing for a customer.
    */
   quoteVisibility: Pick<QuoteVisibility, 'current'>;

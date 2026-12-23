@@ -52,7 +52,7 @@ import { payerFreezeRefusal } from '../services/party-rules.js';
 
 export interface ShareCommandDeps extends ApplyShareDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
-  /** The module's visibility setting (`specs/220-quote-request-visibility/`), beside the reach. */
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
   readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   /** `specs/199-quote-request-parties/` — the branch's root and payer candidates now. */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;

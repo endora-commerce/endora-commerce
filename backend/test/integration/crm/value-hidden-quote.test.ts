@@ -24,14 +24,14 @@ import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 
 /**
- * `specs/220-quote-request-visibility/` FR-008 — the stored computed value of an Opportunity is
+ * `specs/222-quote-request-visibility/` FR-008 — the stored computed value of an Opportunity is
  * everybody's figure. An administrator the setting `quote_requests.visibility` hides a linked
  * quote from must not lower it by causing a recalculation, nor learn the quote from it.
  */
 describe('crm computed value with a quote hidden from the caller', () => {
   let h: BackendServerHandle;
   const stamp = Date.now();
-  const SELLER = { b2b_session: `stub-220-crm-seller-${stamp}` };
+  const SELLER = { b2b_session: `stub-222-crm-seller-${stamp}` };
 
   const detail = async (id: string, cookies: Record<string, string>) => {
     const res = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${id}`, cookies });
@@ -39,26 +39,26 @@ describe('crm computed value with a quote hidden from the caller', () => {
     return OpportunityDetailResponseSchema.parse(res.json()).data;
   };
   const stored = (id: string) =>
-    withSystemScope('220: the stored value', async () => (await h.em().fork().findOneOrFail(CrmOpportunity, { id })).computedValue);
+    withSystemScope('222: the stored value', async () => (await h.em().fork().findOneOrFail(CrmOpportunity, { id })).computedValue);
 
   beforeAll(async () => {
     h = await setupBackendServer();
     await restoreDefaultCrmWorkflow(h.em());
     const configured = await setCrmCountingStatuses(h, { order: ['paid'], quoteRequest: ['Pending'] });
     expect(configured.statusCode, configured.body).toBe(202);
-    await withSystemScope('220: seed a seller with CRM rights', async () => {
+    await withSystemScope('222: seed a seller with CRM rights', async () => {
       const em = h.em().fork();
       const role = em.create(AdminRole, {
         code: `crm_seller_220_${stamp}`,
-        name: 'CRM seller (220)',
+        name: 'CRM seller (222)',
         permissions: ['rfqs:handle', 'crm:read', 'crm:write', 'orders:read', 'customers:read'],
       });
       await em.persist(role).flush();
       const admin = em.create(AdminUser, {
-        email: `220-crm-seller-${stamp}@scope.local`,
+        email: `222-crm-seller-${stamp}@scope.local`,
         passwordHash: 'x'.repeat(60),
         adminRoleId: role.id,
-        firstName: '220',
+        firstName: '222',
         lastName: 'Seller',
       });
       await em.persist(admin).flush();
@@ -133,7 +133,7 @@ describe('crm computed value with a quote hidden from the caller', () => {
 
   it('refuses a link to a quote beyond the caller’s reach only while the setting is on', async () => {
     const em = h.em().fork();
-    const elsewhere = await seedCrmOrganization(em, '220 elsewhere');
+    const elsewhere = await seedCrmOrganization(em, '222 elsewhere');
     const leaveBook = await assignToCrmBook(em, [TEST_ORGANIZATION_ID]);
     const rep = await seedCrmSalesRep(em, [TEST_ORGANIZATION_ID], ['rfqs:handle', 'crm:read', 'crm:write']);
     try {

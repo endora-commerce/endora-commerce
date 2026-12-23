@@ -19,7 +19,7 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
 
 /**
- * `specs/220-quote-request-visibility/` — with `quote_requests.visibility` = `own`, a quote an
+ * `specs/222-quote-request-visibility/` — with `quote_requests.visibility` = `own`, a quote an
  * administrator may not see answers on **every** surface as one that does not exist.
  *
  * The administrator under test holds a custom role: platform-wide by reach (issue #957), so
@@ -29,8 +29,8 @@ describe('quote_requests.visibility [integration]', () => {
   let h: BackendServerHandle;
   const stamp = Date.now();
   const PLATFORM = { b2b_session: 'stub-admin-session' };
-  const SELLER = { b2b_session: `stub-220-seller-${stamp}` };
-  const LEAD = { b2b_session: `stub-220-lead-${stamp}` };
+  const SELLER = { b2b_session: `stub-222-seller-${stamp}` };
+  const LEAD = { b2b_session: `stub-222-lead-${stamp}` };
   const UNKNOWN_ID = '00000000-0000-4000-8000-0000002200ff';
   const LIST = '/api/v1/admin/quote-requests';
 
@@ -116,16 +116,16 @@ describe('quote_requests.visibility [integration]', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    await withSystemScope('220: seed the visibility tenants', async () => {
+    await withSystemScope('222: seed the visibility tenants', async () => {
       const em = h.orm.em.fork();
       const sales = ['rfqs:handle', 'customers:read', 'price_lists:read', 'catalog:read'];
       const role = (code: string, permissions: string[]) =>
-        em.create(AdminRole, { code: `${code}_220_${stamp}`, name: `${code} (220)`, permissions });
+        em.create(AdminRole, { code: `${code}_220_${stamp}`, name: `${code} (222)`, permissions });
       const seller = role('seller', sales);
       const lead = role('lead', [...sales, 'rfqs:see_all']);
       const org = (label: string) =>
         em.create(Organization, {
-          name: `220 ${label} ${stamp}`,
+          name: `222 ${label} ${stamp}`,
           taxId: `PL220${label.slice(0, 1).toUpperCase()}${String(stamp).slice(-7)}`,
           status: 'active',
           vatStatus: 'vat_payer',
@@ -135,10 +135,10 @@ describe('quote_requests.visibility [integration]', () => {
       await em.persist([seller, lead, ...Object.values(created)]).flush();
       const admin = (label: string, adminRoleId: string) =>
         em.create(AdminUser, {
-          email: `220-${label}-${stamp}@scope.local`,
+          email: `222-${label}-${stamp}@scope.local`,
           passwordHash: 'x'.repeat(60),
           adminRoleId,
-          firstName: '220',
+          firstName: '222',
           lastName: label,
         });
       const me = admin('seller', seller.id);
@@ -154,9 +154,9 @@ describe('quote_requests.visibility [integration]', () => {
         orgs[key] = created[key].id;
         const account = em.create(CustomerAccount, {
           organizationId: created[key].id,
-          email: `220-${key}-${stamp}@scope.local`,
+          email: `222-${key}-${stamp}@scope.local`,
           passwordHash: 'x'.repeat(60),
-          firstName: '220',
+          firstName: '222',
           lastName: key,
         });
         await em.persist(account).flush();
@@ -189,7 +189,7 @@ describe('quote_requests.visibility [integration]', () => {
   });
 
   it('refuses a value for one sales channel, and one outside the two', async () => {
-    const { code } = await withSystemScope('220: any sales channel', () => h.em().fork().findOneOrFail(SalesChannel, { active: true }));
+    const { code } = await withSystemScope('222: any sales channel', () => h.em().fork().findOneOrFail(SalesChannel, { active: true }));
     const scoped = await putSetting({ scope: 'subset', salesChannelCodes: [code], value: 'own' });
     expect(scoped.statusCode, scoped.body).toBe(400);
     const unknown = await putSetting({ scope: 'all', value: 'nobody' });
@@ -209,7 +209,7 @@ describe('quote_requests.visibility [integration]', () => {
 
     it('answers a hidden quote as an unknown id on every route, and writes nothing', async () => {
       const stored = () =>
-        withSystemScope('220: read the stored quote', async () => {
+        withSystemScope('222: read the stored quote', async () => {
           const row = await h.em().fork().findOneOrFail(QuoteRequest, { id: quotes.hidden });
           return { version: row.version, status: row.status, assignee: row.assignedAdminUserId, contact: row.customerAccountId, shared: row.sharedWithCustomer };
         });
@@ -250,7 +250,7 @@ describe('quote_requests.visibility [integration]', () => {
       const found = async (id: string) => {
         const hits = await asAdmin(id, () =>
           providerFor(h, 'quote_requests.quote_request').search(
-            providerQuery(`220 foreign ${stamp}`, ['organizationName'], { limit: 20, adminUserId: id }),
+            providerQuery(`222 foreign ${stamp}`, ['organizationName'], { limit: 20, adminUserId: id }),
           ),
         );
         return named(hits.hits.map((hit) => hit.id));
@@ -277,7 +277,7 @@ describe('quote_requests.visibility [integration]', () => {
       expect(await asked(leadId)).toEqual(everything);
       expect((await asAdmin(sellerId, () => port().listItems(quotes.authored))).length).toBe(1);
       // Work of the platform itself is not an administrator's reading.
-      expect(await withSystemScope('220: the system reads', async () => (await port().findByIds(ids)).length)).toBe(5);
+      expect(await withSystemScope('222: the system reads', async () => (await port().findByIds(ids)).length)).toBe(5);
     });
 
     it('takes no write from another module for a hidden quote', async () => {
@@ -293,7 +293,7 @@ describe('quote_requests.visibility [integration]', () => {
           const carried = await (h.container.resolve('quoteRequestCustomFieldCarryPort') as CustomFieldCarryReceiverPort).receiveCarriedValues({
             recordId: quoteRequestId,
             organizationId,
-            source: { entityType: 'opportunity', recordId: UNKNOWN_ID, reference: 'OPP-220', values: {} },
+            source: { entityType: 'opportunity', recordId: UNKNOWN_ID, reference: 'OPP-222', values: {} },
           });
           return { set, merged: merges.length, carried: carried.outcome };
         });
@@ -303,7 +303,7 @@ describe('quote_requests.visibility [integration]', () => {
 
     it('leaves hidden quotes out of the customer screen and of a representative’s open count', async () => {
       // The customer screen lists shared quotes only.
-      await withSystemScope('220: share two quotes', async () => {
+      await withSystemScope('222: share two quotes', async () => {
         const em = h.em().fork();
         for (const quote of await em.find(QuoteRequest, { id: { $in: [quotes.hidden, quotes.authored] } })) quote.sharedWithCustomer = true;
         await em.flush();

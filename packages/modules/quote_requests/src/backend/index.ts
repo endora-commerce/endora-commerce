@@ -198,7 +198,7 @@ export interface QuoteRequestsCradle {
    * name, and nobody can assemble it differently.
    */
   readonly organizationSalesRepScopePort: QuoteRequestsModuleOptions['salesRepAssignment'];
-  /** `specs/220-quote-request-visibility/` — which quotes the caller sees, for every read and write here. */
+  /** `specs/222-quote-request-visibility/` — which quotes the caller sees, for every read and write here. */
   readonly quoteRequestVisibility: QuoteVisibility;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's

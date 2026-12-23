@@ -98,13 +98,13 @@ export class QuoteLedGuard {
 
 export interface QuoteLedQuotesDeps {
   guard: Pick<QuoteLedGuard, 'activeQuotesOf'>;
-  /** Whether `quote_requests.visibility` hides quotes at all (`specs/220-quote-request-visibility/` FR-014). */
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/222-quote-request-visibility/` FR-014). */
   quotesNarrowed: () => Promise<boolean>;
   /** Whether an administrator may open quotes (`rfqs:handle`) — a quote's id is kept only for one who may. */
   mayOpenQuotes: (adminUserId: string) => Promise<boolean>;
   /**
    * Which of these quotes the ambient caller sees, as `quote_requests` answers it
-   * (`specs/220-quote-request-visibility/` FR-011).
+   * (`specs/222-quote-request-visibility/` FR-011).
    */
   visibleQuoteIds: (quoteRequestIds: readonly string[]) => Promise<ReadonlySet<string>>;
 }

@@ -299,7 +299,7 @@ describe('operator side (T021, FR-005) — assignee and representatives holding 
     expect(deps.adminUsers.listAll).toHaveBeenCalledTimes(1);
   });
 
-  it('nobody assigned → the visibility setting drops those it hides the request from (spec 220)', async () => {
+  it('nobody assigned → the visibility setting drops those it hides the request from (spec 222)', async () => {
     const { resolver, deps } = rig({ hiddenFrom: [SALES_ADMIN, REP] });
     const side = await resolver.operatorSide(rfq());
     expect([...side].sort()).toEqual([ASSIGNEE, PLATFORM_ADMIN].sort());

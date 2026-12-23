@@ -225,7 +225,7 @@ export interface QuoteRequestsModuleOptions {
    * `organizations`', so it is resolved, not rebuilt.
    */
   salesRepAssignment: SalesRepAssignmentPort;
-  /** `specs/220-quote-request-visibility/` — the one rule over the setting `quote_requests.visibility`. */
+  /** `specs/222-quote-request-visibility/` — the one rule over the setting `quote_requests.visibility`. */
   quoteVisibility: QuoteVisibility;
   /**
    * Feature 153 — the quote PDF's service (choices, remembered template,

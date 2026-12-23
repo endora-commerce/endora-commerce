@@ -94,7 +94,7 @@ export async function holdsRfqHandle(
  * and holding `rfqs:handle` (the wildcard role included, as `requireAdmin`
  * judges it); when none remains, every active administrator holding it. Either
  * way only those `quote_requests.visibility` lets see the request
- * (`specs/220-quote-request-visibility/`).
+ * (`specs/222-quote-request-visibility/`).
  *
  * Both answers are de-duplicated and in a stable order: the requester first,
  * then members as `listByOrganization` orders them; the assignee first, then

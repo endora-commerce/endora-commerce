@@ -59,7 +59,7 @@ const settings = defineModuleSettingsManifest({
       defaultValue: true,
     },
     {
-      // `specs/220-quote-request-visibility/` — read by `services/quote-visibility.ts`, platform-wide.
+      // `specs/222-quote-request-visibility/` — read by `services/quote-visibility.ts`, platform-wide.
       code: QUOTE_REQUESTS_SETTING_CODES.VISIBILITY,
       name: 'Who sees a quote request',
       description:
@@ -700,7 +700,7 @@ export const manifest = defineModuleManifest({
       requires: ['price_lists:read', 'customers:read', 'catalog:read'],
     },
     {
-      // `specs/220-quote-request-visibility/` — lifts the module setting `quote_requests.visibility`,
+      // `specs/222-quote-request-visibility/` — lifts the module setting `quote_requests.visibility`,
       // never the Organization reach. No route asks for it: `services/quote-visibility.ts` reads it.
       code: 'rfqs:see_all',
       label: 'See every quote request regardless of the visibility setting',

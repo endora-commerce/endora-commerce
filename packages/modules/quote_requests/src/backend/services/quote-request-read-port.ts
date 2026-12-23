@@ -35,7 +35,7 @@ import { quoteRequestStatusName, type QuoteRequestsTranslate } from './quote-req
  * platform's `entityExtensionReads`. Without `include` nothing is resolved.
  *
  * Under an administrator every read applies `quote_requests.visibility`
- * (`specs/220-quote-request-visibility/`): a quote it hides is answered as one out of scope. A
+ * (`specs/222-quote-request-visibility/`): a quote it hides is answered as one out of scope. A
  * caller that **writes** a figure derived from a quote reads it under a system scope instead.
  */
 const HOST = 'quote_requests.QuoteRequest';

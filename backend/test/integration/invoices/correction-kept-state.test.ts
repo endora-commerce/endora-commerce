@@ -13,7 +13,7 @@ import {
 } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings, settledPastTheMandatoryCorrection } from './helpers.js';
-import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from '../returns/helpers.js';
 
 let CH: string;
 
@@ -67,6 +67,10 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
   }
 
   /** A completed, paid per-rate order, the way `OrderService.placeOrder` writes one. */
+  /** Issue #2787 (PR 3) — a settlement's lines, each reduced return line with its reason. */
+  const reasoned = <L extends { returnCaseItemId: string; approvedRefundAmount: number }>(caseId: string, lines: L[], movesMoney: boolean) =>
+    movesMoney ? withDeductionReasons(h, caseId, lines) : Promise.resolve(lines);
+
   async function seedOrder(
     lines: SeedLine[],
     totals: { subtotal: string; taxTotal: string; discount?: string; delivery?: string; surcharge?: string },
@@ -174,10 +178,15 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       cookies: ADMIN_COOKIE,
       payload: {
         resolutionType,
-        lines: detail.items.map((it, i) => ({
-          returnCaseItemId: it.id,
-          approvedRefundAmount: movesMoney ? (opts.amounts?.[i] ?? it.defaultRefundAmount) : 0,
-        })),
+        // Issue #2787 (PR 3) — a reduced return line says what it withheld.
+        lines: await reasoned(
+          detail.id,
+          detail.items.map((it, i) => ({
+            returnCaseItemId: it.id,
+            approvedRefundAmount: movesMoney ? (opts.amounts?.[i] ?? it.defaultRefundAmount) : 0,
+          })),
+          movesMoney,
+        ),
         ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
         ...(opts.createCorrectiveInvoice === false ? { createCorrectiveInvoice: false } : {}),
       },
@@ -315,7 +324,7 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       }).format(settledCase.resolvedAt as Date);
       expect(lines.map((l) => [l.name, l.quantity, l.unitNetPrice, l.taxRate, l.netValue, l.grossValue])).toEqual([
         // Named in the invoice's language (owner answer N5).
-        [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${agreedOn}): Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],
+        [`Uznana reklamacja (${rmaNumber} uzgodniona ${agreedOn}) – obniżka ceny: Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],
       ]);
       const refund = await withSystemScope('test: read the refund', () => h.em().fork().findOneOrFail(Refund, { returnCaseId: caseId }));
       expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', correction.id]);

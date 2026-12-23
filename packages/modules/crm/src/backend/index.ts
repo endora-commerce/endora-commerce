@@ -247,7 +247,7 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
     () => effectiveState.isPresent('quote_requests'),
   );
-  // `specs/220-quote-request-visibility/` FR-014 — off, crm asks nothing more about quotes than before.
+  // `specs/222-quote-request-visibility/` FR-014 — off, crm asks nothing more about quotes than before.
   const crmQuotesNarrowed = (): Promise<boolean> => areQuotesNarrowed(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'));
   const crmQuoteLedQuotes = new QuoteLedQuotes({
     guard: crmQuoteLedGuard,

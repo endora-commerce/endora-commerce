@@ -19,6 +19,9 @@ export type ApiKeyStatus = z.infer<typeof apiKeyStatusSchema>;
  * - `catalog:write` — PIM by-SKU upsert — UNBOUND KEYS ONLY
  * - `orders:read`   — distributor order reads — BOUND KEYS ONLY
  * - `orders:write`  — distributor order intake — BOUND KEYS ONLY
+ * - `inventory:write` — full stock synchronisation pushed by an ERP
+ *   (`/api/v1/external/inventory/stock-syncs`) — UNBOUND KEYS ONLY; the same
+ *   code an administrator's role holds to manage stock
  * - `platform.api_description.read` — the API description
  *   (`GET /api/v1/_openapi.json`, `GET /api/v1/_docs`); the same code an
  *   administrator's role holds to read it, and like every scope it can be
@@ -29,6 +32,7 @@ export const apiKeyScopeSchema = z.enum([
   'catalog:write',
   'orders:read',
   'orders:write',
+  'inventory:write',
   'platform.api_description.read',
 ]);
 export type ApiKeyScope = z.infer<typeof apiKeyScopeSchema>;

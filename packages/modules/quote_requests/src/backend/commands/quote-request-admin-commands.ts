@@ -116,7 +116,7 @@ export interface QuoteRequestWriteOptions {
 /** What the Commands ask of the world besides their own `em`. */
 export interface QuoteRequestAdminCommandDeps {
   readonly salesRepAssignment: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
-  /** The module's visibility setting (`specs/220-quote-request-visibility/`), beside the reach. */
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
   readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   readonly rfqService: Pick<RfqService, 'generateBusinessId' | 'lineNames'>;
   readonly eventService: Pick<RfqEventService, 'append'>;

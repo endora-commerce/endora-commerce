@@ -494,6 +494,16 @@ transition X→Y additionally emits four **templated** events (built by
 (synchronous, veto-capable) and `order.status.from_<x>_to_<y>.after`,
 `order.status.to_<y>.after` (post-commit, isolated).
 
+`order.payment_status_changed.v1` announces an operator's change of the
+payment status — *Change…* on the order screen, `POST
+/api/v1/admin/orders/:id/payment-status`, or `orderCommandPort.applyPaymentStatus`
+— once the change has committed. It carries `orderId`, `organizationId`,
+`salesChannelId`, the payment status `from` and `to`, and `actor`: `admin`, or
+`system` for a change made by a background job. A request for the status the
+order already has, and a refused change, announce nothing. A payment recorded
+by a payment gateway is not announced here: the Payments module's own events
+say it. Like `order.cancelled.v1`, it is internal to the event bus.
+
 `order.created.v1` carries `orderId` and `organizationId`. For an order an
 administrator created with an `origin` (see *Create on behalf* below) it also
 carries that `origin`, unchanged; for every other order the key is absent.
@@ -1373,9 +1383,13 @@ sent (best effort).
 - **Access scoping** — `order-access-service.ts` is the single place that
   enforces the buyer's order scope (own orders, or the Organization's with
   `orders.view_organization`, asked of `organizationPermissionPort`); the list,
-  the detail, reorder, clone to a quote request and
-  `OrderReadPort.findByIdForCustomer` all go through it. `invoices` and
-  `returns` reach it through that port.
+  the detail, reorder, clone to a quote request,
+  `OrderReadPort.findByIdForCustomer` and
+  `OrderReadPort.listPurchasesOfProductForCustomer` all go through it. `invoices`
+  and `returns` reach it through that port. `listPurchasesOfProductForCustomer`
+  answers the orders of one product the customer may read — not cancelled,
+  `paid` or `deferred`, placed no later than a given time, newest first, at most
+  20 — each with its lines of that product, a variant's included.
 - **Panels on the order screen** — the admin zone `order.detail.after` is
   mounted once at the end of an order's screen, below its tabs, and hands a
   contribution `{ orderId }`. A module adds a panel by declaring

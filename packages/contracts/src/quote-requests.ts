@@ -1503,7 +1503,7 @@ export type QuoteRequestStatus =
   | 'Expired';
 
 /**
- * The module setting `quote_requests.visibility` (`specs/220-quote-request-visibility/`): which
+ * The module setting `quote_requests.visibility` (`specs/222-quote-request-visibility/`): which
  * quote requests an administrator without `rfqs:see_all` sees among those of the Organizations
  * they reach — `everyone` (the default): all of them; `own`: the ones they raised, the ones
  * assigned to them and those of the Organizations they are assigned to.

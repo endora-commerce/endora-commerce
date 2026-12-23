@@ -34,7 +34,7 @@ import { AddressForm } from './AddressForm';
  * *Remove* in the role-deletion button's `border-bad text-bad`, its label
  * still naming it.
  */
-const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-11';
+const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-touch';
 
 export function AddressBook({
   heading,

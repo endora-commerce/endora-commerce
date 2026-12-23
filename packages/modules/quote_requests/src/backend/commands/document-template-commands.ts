@@ -33,7 +33,7 @@ export const QUOTE_REQUEST_PDF_EMAIL_CODE = 'quote_request_pdf';
 
 export interface DocumentCommandDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
-  /** The module's visibility setting (`specs/220-quote-request-visibility/`), beside the reach. */
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
   readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   /** The quote templates a document of this channel may use (`documentRenderPort.listChoices`). */
   readonly listChoices: (salesChannelId: string | null) => Promise<DocumentTemplateChoices>;

@@ -47,8 +47,8 @@ describe('.b2b-account__link (issue #1178)', () => {
 
   it('meets the 44px floor inside an account table cell without growing the row', () => {
     const inCell = rule('.b2b-account__table .b2b-account__link');
-    expect(inCell).toMatch(/\bmin-h-11\b/);
-    expect(inCell).toMatch(/\bmin-w-11\b/);
+    expect(inCell).toMatch(/\bmin-h-touch\b/);
+    expect(inCell).toMatch(/\bmin-w-touch\b/);
     expect(inCell).toMatch(/-my-\[10px\]/);
   });
 
@@ -76,7 +76,7 @@ describe('.b2b-account__link outside the tables (issue #1214)', () => {
   it('grows a link on its own line to the 44px floor', () => {
     const standalone = rule('.b2b-account__link--standalone');
     expect(standalone).toMatch(/\binline-flex\b/);
-    expect(standalone).toMatch(/\bmin-h-11\b/);
+    expect(standalone).toMatch(/\bmin-h-touch\b/);
     expect(standalone).toMatch(/\bitems-center\b/);
   });
 

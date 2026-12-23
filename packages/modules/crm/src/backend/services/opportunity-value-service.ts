@@ -21,7 +21,7 @@ import { isUuid, loadOpportunity } from './opportunity-access.js';
 import type { OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityValueServiceDeps {
-  /** Whether `quote_requests.visibility` hides quotes at all (`specs/220-quote-request-visibility/` FR-014). */
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/222-quote-request-visibility/` FR-014). */
   quotesNarrowed: () => Promise<boolean>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;

@@ -10,7 +10,7 @@ import { QUOTE_REQUESTS_SETTING_CODES } from '../../manifest.js';
 
 /**
  * Which quote requests an administrator may see, beside their Organization reach
- * (`specs/220-quote-request-visibility/`).
+ * (`specs/222-quote-request-visibility/`).
  *
  * The module setting `quote_requests.visibility` decides. `everyone` — the default — adds
  * nothing: the tenant scope alone answers, as before. With `own`, an administrator without

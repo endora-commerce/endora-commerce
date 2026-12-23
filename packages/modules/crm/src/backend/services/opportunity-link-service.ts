@@ -28,7 +28,7 @@ import { carryIntoOpportunityBestEffort, type OpportunityCarrySource } from './o
 import { assertMayReadQuoteRequests, type OwnerReadChecks } from './owner-read-permissions.js';
 
 export interface OpportunityLinkServiceDeps {
-  /** Whether `quote_requests.visibility` hides quotes at all (`specs/220-quote-request-visibility/` FR-014). */
+  /** Whether `quote_requests.visibility` hides quotes at all (`specs/222-quote-request-visibility/` FR-014). */
   quotesNarrowed: () => Promise<boolean>;
   /** `specs/209-quote-led-crm/` research R-10 — an operator's link acts are refused in the mode. */
   quoteLed?: Pick<QuoteLedGuard, 'refuseInMode'>;
@@ -437,7 +437,7 @@ export class OpportunityLinkService {
 
   /**
    * A link to a quote that exists but is hidden from the caller is not theirs to change
-   * (`specs/220-quote-request-visibility/` FR-011): 404, as for a link that is not there. A link
+   * (`specs/222-quote-request-visibility/` FR-011): 404, as for a link that is not there. A link
    * whose quote is gone stays removable, which is why the system is asked second. Before the
    * Command, since a Command here reads no other module's port.
    */

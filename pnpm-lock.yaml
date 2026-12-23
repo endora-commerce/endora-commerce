@@ -207,6 +207,9 @@ importers:
       '@endora-commerce/mod-product-feeds':
         specifier: workspace:*
         version: link:../packages/modules/product_feeds
+      '@endora-commerce/mod-product-reviews':
+        specifier: workspace:*
+        version: link:../packages/modules/product_reviews
       '@endora-commerce/mod-product-visibility-rules':
         specifier: workspace:*
         version: link:../packages/modules/product_visibility_rules
@@ -547,6 +550,9 @@ importers:
       '@endora-commerce/mod-product-feeds':
         specifier: workspace:*
         version: link:../packages/modules/product_feeds
+      '@endora-commerce/mod-product-reviews':
+        specifier: workspace:*
+        version: link:../packages/modules/product_reviews
       '@endora-commerce/mod-product-visibility-rules':
         specifier: workspace:*
         version: link:../packages/modules/product_visibility_rules
@@ -3825,6 +3831,57 @@ importers:
       ssh2-sftp-client:
         specifier: ^12.1.1
         version: 12.1.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(happy-dom@21.0.4)(jsdom@31.0.1(@noble/hashes@2.4.0))(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/modules/product_reviews:
+    devDependencies:
+      '@endora-commerce/admin-kit':
+        specifier: workspace:*
+        version: link:../../admin-kit
+      '@endora-commerce/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@endora-commerce/platform':
+        specifier: workspace:*
+        version: link:../../platform
+      '@endora-commerce/test-kit':
+        specifier: workspace:*
+        version: link:../../test-kit
+      '@fastify/rate-limit':
+        specifier: ^10.3.0
+        version: 10.3.0
+      '@mikro-orm/core':
+        specifier: ^7.2.13
+        version: 7.2.13(dataloader@2.2.3)
+      '@mikro-orm/decorators':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))(reflect-metadata@0.2.2)
+      '@mikro-orm/migrations':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))
+      '@mikro-orm/postgresql':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      bullmq:
+        specifier: ^5.76.1
+        version: 5.76.1
+      fastify:
+        specifier: ^5.12.8
+        version: 5.12.8
+      ioredis:
+        specifier: ^5.10.1
+        version: 5.10.1
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

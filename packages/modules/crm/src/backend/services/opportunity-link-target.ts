@@ -38,7 +38,7 @@ export function createOpportunityLinkTargets(deps: {
   activeQuotes: ActiveQuotesOf;
   /** `admin_roles`' port — lazy, never captured. */
   permissions: Pick<PermissionReadPort, 'listPermissions'>;
-  /** Whether `quote_requests` shows the quote to that administrator (`specs/220-quote-request-visibility/`). */
+  /** Whether `quote_requests` shows the quote to that administrator (`specs/222-quote-request-visibility/`). */
   quoteVisibleTo: (adminUserId: string, quoteRequestId: string) => Promise<boolean>;
 }): OpportunityLinkTargetOf {
   const mayOpen = createMayOpenQuotes(deps.permissions);

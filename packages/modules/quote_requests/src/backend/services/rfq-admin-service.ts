@@ -205,7 +205,7 @@ export interface RfqAdminServiceDeps {
   /** As `RfqServiceDeps.notificationKick`: after a commit that recorded deliveries. */
   notificationKick?: NotificationKick;
   salesRepAssignment: SalesRepAssignmentPort;
-  /** The module's visibility setting (`specs/220-quote-request-visibility/`), beside the reach. */
+  /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
   quoteVisibility: Pick<QuoteVisibility, 'current' | 'sees'>;
   /**
    * Issue #1824 — the bus the operator's writes run on, as Commands

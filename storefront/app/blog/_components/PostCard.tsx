@@ -20,11 +20,11 @@ export function PostCard({ post, locale }: { post: BlogPostCard; locale: string 
   return (
     <article
       data-test="post-card"
-      className="group flex flex-col overflow-hidden rounded-lg border border-[--line] bg-[--surface] transition hover:shadow-lg"
+      className="group flex flex-col overflow-hidden rounded-lg border border-line bg-surface transition hover:shadow-lg"
     >
       <LocalizedLink href={post.url ?? `/blog/${post.slug}`} className="block">
         {post.mainImageUrl ? (
-          <div className="relative aspect-[16/9] overflow-hidden bg-[--surface-alt]">
+          <div className="relative aspect-[16/9] overflow-hidden bg-surface-alt">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={post.mainImageUrl}
@@ -34,29 +34,29 @@ export function PostCard({ post, locale }: { post: BlogPostCard; locale: string 
             />
           </div>
         ) : (
-          <div className="flex aspect-[16/9] items-center justify-center bg-[--surface-alt] text-[--ink-300]">
+          <div className="flex aspect-[16/9] items-center justify-center bg-surface-alt text-subtle">
             <span className="font-mono text-sm">{post.slug}</span>
           </div>
         )}
         <div className="flex flex-1 flex-col gap-2 p-4">
           {date ? (
             <time
-              className="font-mono text-xs uppercase tracking-wider text-[--ink-400]"
+              className="font-mono text-xs uppercase tracking-wider text-subtle"
               dateTime={post.publishedAt ?? undefined}
             >
               {date}
             </time>
           ) : null}
-          <h3 className="text-lg font-semibold leading-snug text-[--ink-700] group-hover:text-[--brand-700]">
+          <h3 className="text-lg font-semibold leading-snug text-fg group-hover:text-accent-text">
             {post.name}
           </h3>
           {post.author ? (
-            <p data-test="post-card-author" className="text-xs text-[--ink-400]">
+            <p data-test="post-card-author" className="text-xs text-subtle">
               {post.author.name}
             </p>
           ) : null}
           {post.excerpt ? (
-            <p className="line-clamp-3 text-sm text-[--ink-400]">{post.excerpt}</p>
+            <p className="line-clamp-3 text-sm text-subtle">{post.excerpt}</p>
           ) : null}
         </div>
       </LocalizedLink>
