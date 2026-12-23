@@ -40,6 +40,7 @@ import { SitemapCache } from './entities/sitemap-cache.entity.js';
 import { marksSitemapStale } from './services/sitemap-staleness.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
+import type { SeoPageExistenceLookup } from './services/seo-file-columns.js';
 import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
 
 /**
@@ -210,7 +211,15 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<SeoProductMetaWritePort<EntityManager>>(
     'seoProductMetaWritePort',
-    ctx.asFunction((): SeoProductMetaWritePort<EntityManager> => createSeoProductMetaWritePort()).singleton(),
+    ctx
+      .asFunction(
+        (): SeoProductMetaWritePort<EntityManager> =>
+          // Spec 216 (FR-062, `contracts/ports.md` §11.2) — `checkCells`' stored-data lookup: which
+          // pages exist, one owner read per page type per batch. None of 216's columns asks it; a
+          // later column's check (spec 220's canonical target) does, through its binding's `needs`.
+          createSeoProductMetaWritePort({ lookup: pageExistenceLookup(ctx) }),
+      )
+      .singleton(),
   );
 
   /**
@@ -304,6 +313,27 @@ export function registerModule(ctx: ModuleContext): void {
     );
     validators.register(createCrawlerTextValidator());
   });
+}
+
+/**
+ * Spec 216 (FR-062) — the SEO import files' page-existence lookup over the owners' read ports, each
+ * resolved per call (a switched-off owner answers 503 at the call). Live rows only: a deleted product
+ * or category is not a page an override may name.
+ */
+function pageExistenceLookup(ctx: ModuleContext): SeoPageExistenceLookup {
+  const products = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
+  const categories = lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort');
+  const pages = lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort');
+  return async (entityType, ids) => {
+    if (ids.length === 0) return new Set<string>();
+    const found =
+      entityType === 'product'
+        ? await products.findByIds(ids, { liveOnly: true })
+        : entityType === 'category'
+          ? await categories.findByIds(ids, { liveOnly: true })
+          : await pages.findByIds(ids);
+    return new Set(found.map((record) => record.id));
+  };
 }
 
 /**
