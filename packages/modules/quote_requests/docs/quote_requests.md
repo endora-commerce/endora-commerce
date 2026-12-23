@@ -351,6 +351,12 @@ their representative.
 - **A quote the reader may not open** is never named by number or link. The administrator reads one
   sentence, *A related quote exists outside your access.*, and never a count; the customer reads
   nothing, and a `Superseded` quote says it was replaced, without a link.
+- **With `quote_requests.visibility` set to `own`** (see
+  [Who sees a quote request](#who-sees-a-quote-request)), a related quote the setting hides from an
+  administrator without `rfqs:see_all` is one they may not open, exactly as above: not named, no
+  status, no link, in the panel, the history and the share confirmation. Sharing never closes a base
+  quote the administrator does not see, and a quote cannot be based on one: the prefill and the
+  create answer as for an unknown quote.
 
 **Ids withheld.** The replies leave out the id of a quote the reader may not open — read these
 fields as optional:

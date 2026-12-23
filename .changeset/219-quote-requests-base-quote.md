@@ -20,3 +20,8 @@ that one exists (`baseQuoteOutOfReach`, `derivedQuotesOutOfReach`), and the ids 
 quotes, keeps its buyer Organization (`409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED`). The admin create and quote
 screens offer the action, the prefill, the panel of related quotes and the history links, in English and
 Polish.
+
+With `quote_requests.visibility` set to `own`, a related quote the setting hides from an administrator
+without `rfqs:see_all` reads exactly like one out of their reach: not named in the panel, the history or
+the share confirmation; a share never closes it, and the base-quote choice, the derivation draft and a
+create based on it answer the unknown quote's `404`.

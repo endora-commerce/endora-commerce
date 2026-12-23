@@ -342,6 +342,12 @@ nowszej oferty, widzi status i komunikat bez odnośnika i pyta swojego opiekuna.
 - **Oferta, której czytelnik nie może otworzyć**, nigdy nie jest wskazana numerem ani odnośnikiem.
   Administrator czyta jedno zdanie, *Powiązana oferta jest poza Twoim dostępem.*, i nigdy liczbę;
   klient nie czyta nic, a oferta `Superseded` mówi, że została zastąpiona, bez odnośnika.
+- **Gdy `quote_requests.visibility` ma wartość `own`** (zob.
+  [Kto widzi zapytanie ofertowe](#who-sees-a-quote-request)), powiązana oferta, którą ustawienie
+  ukrywa przed administratorem bez `rfqs:see_all`, jest ofertą, której nie może on otworzyć, tak jak
+  wyżej: bez numeru, statusu i odnośnika, w panelu, historii i potwierdzeniu udostępnienia.
+  Udostępnienie nigdy nie zamyka oferty bazowej, której administrator nie widzi, i nie można utworzyć
+  oferty na jej podstawie: wypełnienie formularza i utworzenie odpowiadają jak dla nieznanej oferty.
 
 **Wstrzymane identyfikatory.** Odpowiedzi pomijają identyfikator oferty, której czytelnik nie może
 otworzyć — traktuj te pola jako opcjonalne:
