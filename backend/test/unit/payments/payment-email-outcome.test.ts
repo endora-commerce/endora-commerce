@@ -80,6 +80,7 @@ function orderReadPort(order: OrderRecord | null): OrderReadPort {
     salesChannelIdsForCustomer: async () => [],
     findStatusDefinition: async () => null,
     isTerminal: async () => false,
+    listPurchasesOfProductForCustomer: async () => [],
   };
 }
 

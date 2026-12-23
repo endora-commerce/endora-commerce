@@ -308,6 +308,8 @@ export * from './storefront-value-overrides.js';
 export * from './product-scopes.js';
 export * from './product-url-keys.js';
 export * from './category-url-keys.js';
+// `specs/221-numbered-pagination/` — the numbered listing-page rules a storefront applies.
+export * from './listing-pages.js';
 // Feature 174 — the three-level scope model, the one write encoding, the editor's scoped values
 // and the PIM locale mapping (`specs/174-product-editor-scope-switcher/`).
 export * from './product-scope-model.js';

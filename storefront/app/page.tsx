@@ -57,7 +57,9 @@ export async function generateMetadata(): Promise<Metadata> {
   );
   return {
     title: head.title,
-    description: head.description,
+    // Absent rather than `undefined`: a key present with `undefined` replaces the layout's
+    // default description with nothing (#2836 review).
+    ...(head.description !== undefined ? { description: head.description } : {}),
     keywords: cmsPage.meta.keywords ?? undefined,
     alternates: { ...alternates, canonical: alternates.canonical },
     openGraph: head.openGraph,
