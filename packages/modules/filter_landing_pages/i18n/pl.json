@@ -206,5 +206,6 @@
   "import.refusal.slug_taken": "Strona filtrów „{holderCode}” z tej kategorii używa już klucza URL „{slug}” w tym języku.",
   "import.refusal.limit_reached": "Kanał sprzedaży ma już {limit} stron filtrów, czyli najwięcej, ile może mieć.",
   "import.warning.language_not_offered_any_more": "Kanał sprzedaży nie ma już tego języka, więc ta wersja nie jest pokazywana.",
-  "import.warning.no_matching_products": "Żaden produkt nie pasuje teraz do tych filtrów, więc strona nie ma czego pokazać."
+  "import.warning.no_matching_products": "Żaden produkt nie pasuje teraz do tych filtrów, więc strona nie ma czego pokazać.",
+  "import.warning.shadows_redirect": "Pod adresem {path}, który ten wiersz nadaje stronie filtrów, zaczyna się reguła przekierowania URL: {ruleIds}. Sprawdź ją w Przekierowaniach URL."
 }

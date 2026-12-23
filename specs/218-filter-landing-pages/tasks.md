@@ -383,8 +383,10 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
   `urlRedirectRuleReadPort.rulesAtSources`; create/update without the accepted rule ids ⇒ `428`; with
   them ⇒ saved; URL redirects absent ⇒ no warning and no `428`. (Unit: `landing-redirect-shadows.test.ts`,
   `landing-page-admin.service.test.ts`; contract: `BT/contract/filter_landing_pages/redirect-confirmation.test.ts`;
-  admin: the editor's confirmation in `FilterLandingPageEditor.test.tsx`. The import's `shadows_redirect`
-  warning is not part of this task.)
+  admin: the editor's confirmation in `FilterLandingPageEditor.test.tsx`. The import's dry-run
+  `shadows_redirect` row warning — one `rulesAtSources` call per channel for the file, after the plan
+  settles the URL keys, accepted rows only, never on apply — is in `landing-page-import-plan.test.ts`,
+  `landing-redirect-shadows.test.ts` and `BT/contract/filter_landing_pages/import-redirect-shadows.test.ts`.)
 - [x] T073 Implement the warning (`lazyPort` after `effectiveState.isPresent('url_redirects')`) and the
   `degrades-without` edge; `check:port-dependencies`, `check:port-catches`; T072 green. The `428` is
   `FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED` with `details.shadows[]` `{ languageCode, path,

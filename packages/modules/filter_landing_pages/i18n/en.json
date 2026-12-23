@@ -206,5 +206,6 @@
   "import.refusal.slug_taken": "The landing page “{holderCode}” of this category already uses the URL key “{slug}” in this language.",
   "import.refusal.limit_reached": "The sales channel already has {limit} landing pages, the most it may have.",
   "import.warning.language_not_offered_any_more": "The sales channel no longer offers this language, so this version is not shown.",
-  "import.warning.no_matching_products": "No product matches these filters now, so the page has nothing to list."
+  "import.warning.no_matching_products": "No product matches these filters now, so the page has nothing to list.",
+  "import.warning.shadows_redirect": "A URL redirect rule starts at {path}, the address this row gives the page: {ruleIds}. Check it under URL redirects."
 }

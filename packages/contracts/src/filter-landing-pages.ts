@@ -469,7 +469,7 @@ export const FILTER_LANDING_PAGE_IMPORT_REFUSALS = [
 export type FilterLandingPageImportRefusal = (typeof FILTER_LANDING_PAGE_IMPORT_REFUSALS)[number];
 
 /** What a written or unchanged row is warned of; a warning never refuses it. */
-export const FILTER_LANDING_PAGE_IMPORT_WARNINGS = ['language_not_offered_any_more', 'no_matching_products'] as const;
+export const FILTER_LANDING_PAGE_IMPORT_WARNINGS = ['language_not_offered_any_more', 'no_matching_products', 'shadows_redirect'] as const;
 export type FilterLandingPageImportWarning = (typeof FILTER_LANDING_PAGE_IMPORT_WARNINGS)[number];
 
 export interface FilterLandingPageImportReportRow {
@@ -481,7 +481,11 @@ export interface FilterLandingPageImportReportRow {
   readonly details?: Readonly<Record<string, unknown>>;
   /** The refusal in the language of {@link FilterLandingPageImportOptions.language}. */
   readonly message?: string;
-  readonly warnings?: ReadonlyArray<{ readonly code: FilterLandingPageImportWarning; readonly message: string }>;
+  /**
+   * `shadows_redirect` carries `details` `{ path, rules: [{ ruleId, applies }] }`: the address the row
+   * gives the page (its logical path) and the URL redirects rules that start there.
+   */
+  readonly warnings?: ReadonlyArray<{ readonly code: FilterLandingPageImportWarning; readonly message: string; readonly details?: Readonly<Record<string, unknown>> }>;
 }
 
 export interface FilterLandingPageImportReport {
@@ -490,7 +494,7 @@ export interface FilterLandingPageImportReport {
   readonly updated: number;
   readonly unchanged: number;
   readonly refused: number;
-  /** Rows with at least one warning. `no_matching_products` is asked on a dry run only, so an applied file is not warned of it. */
+  /** Rows with at least one warning. `no_matching_products` and `shadows_redirect` are asked on a dry run only, so an applied file is not warned of them. */
   readonly warned: number;
   /** In file order; when not all fit, refused rows are kept first, then warned, then changed ones. */
   readonly rows: readonly FilterLandingPageImportReportRow[];

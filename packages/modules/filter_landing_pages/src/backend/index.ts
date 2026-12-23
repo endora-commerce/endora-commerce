@@ -171,6 +171,12 @@ export function registerModule(ctx: ModuleContext): void {
                   listSellable: (query) => productFilterPort.listSellable(query),
                 }),
               ),
+            categoryPaths: (categoryIds, channelId) => catalog.reachablePaths(categoryIds, channelId),
+            // `shadows_redirect` — `degrades-without` url_redirects, as the editor's save (T073).
+            redirectShadows: {
+              isPresent: () => effectiveState.isPresent('url_redirects'),
+              port: () => lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
+            },
             translate: async (key, language, params) => {
               const sentence = await lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('filter_landing_pages', key, language, params);
               return sentence === `filter_landing_pages.${key}` ? null : sentence;

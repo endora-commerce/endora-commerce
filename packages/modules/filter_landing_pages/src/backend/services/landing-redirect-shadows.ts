@@ -1,4 +1,4 @@
-import type { FilterLandingPageRedirectConfirmationDetails, RuleAtSource, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
+import type { FilterLandingPageRedirectConfirmationDetails, RuleAtSource, RuleAtSourceItem, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import type { LandingChannel } from './landing-page-admin.service.js';
 import { landingLogicalPath, landingStorefrontPath, sameLanguage } from './landing-page-addresses.js';
 
@@ -101,4 +101,56 @@ export async function landingRedirectShadows(
 export function unacceptedShadows(shadows: readonly LandingRedirectShadow[], accepted: readonly string[]): LandingRedirectShadow[] {
   const ids = new Set(accepted.map((id) => id.toLowerCase()));
   return shadows.filter((shadow) => !ids.has(shadow.ruleId.toLowerCase()));
+}
+
+/** One address an import row gives its page, as {@link importRedirectShadows} asks about it. */
+export interface ImportRowAddress {
+  readonly line: number;
+  readonly channelId: string;
+  readonly languageCode: string;
+  readonly logicalPath: string;
+}
+
+/**
+ * The most addresses one `rulesAtSources` call asks about: the port looks the paths up in one `$in`,
+ * and Postgres takes at most 65 535 parameters in a statement. Catalog's categories file uses the
+ * same bound.
+ */
+export const RULES_AT_SOURCES_CHUNK = 1_000;
+
+/**
+ * The landing pages file's `shadows_redirect` (`contracts/csv-format.md` §3): per line, the rules at
+ * the address the row gives its page. One read for the file — a `rulesAtSources` call per channel
+ * (the port is scoped to one), of at most {@link RULES_AT_SOURCES_CHUNK} distinct addresses — with no
+ * target left out, since the port takes one per call and a file writes many pages. Lines with no
+ * rule are absent. With URL redirects absent, or nothing to ask, the port is not resolved.
+ */
+export async function importRedirectShadows(
+  source: LandingRedirectShadowSource | undefined,
+  addresses: readonly ImportRowAddress[],
+): Promise<Map<number, RuleAtSource[]>> {
+  const found = new Map<number, RuleAtSource[]>();
+  if (source === undefined || addresses.length === 0 || !source.isPresent()) return found;
+  const itemKey = (address: ImportRowAddress): string => `${address.languageCode.toLowerCase()}\u0000${address.logicalPath}`;
+  const byChannel = new Map<string, Map<string, RuleAtSourceItem>>();
+  for (const address of addresses) {
+    const items = byChannel.get(address.channelId) ?? new Map<string, RuleAtSourceItem>();
+    if (!items.has(itemKey(address))) items.set(itemKey(address), { languageCode: address.languageCode, logicalPath: address.logicalPath });
+    byChannel.set(address.channelId, items);
+  }
+  const port = source.port();
+  const answered = new Map<string, RuleAtSource[]>();
+  for (const [channelId, items] of byChannel) {
+    const entries = [...items];
+    for (let start = 0; start < entries.length; start += RULES_AT_SOURCES_CHUNK) {
+      const chunk = entries.slice(start, start + RULES_AT_SOURCES_CHUNK);
+      const answers = await port.rulesAtSources(channelId, chunk.map(([, item]) => item));
+      chunk.forEach(([key], index) => answered.set(`${channelId}\u0000${key}`, answers[index] ?? []));
+    }
+  }
+  for (const address of addresses) {
+    const rules = answered.get(`${address.channelId}\u0000${itemKey(address)}`) ?? [];
+    if (rules.length > 0) found.set(address.line, rules);
+  }
+  return found;
 }
