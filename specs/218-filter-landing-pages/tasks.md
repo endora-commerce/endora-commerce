@@ -306,12 +306,12 @@ lists them.
   (`specs/conventions/module-documentation.md`).
 - [ ] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
   `check:docs-translations`.
-- [ ] T053 Upgrade note in the open release's `docs/docs/upgrading-an-instance/<version>.md` + Polish:
+- [x] T053 Upgrade note in the open release's `docs/docs/upgrading-an-instance/<version>.md` + Polish:
   **Operators** (new module, on by default, no storefront change until a landing page is defined
   `[OQ-10]`); **Storefronts** (the two endpoints, the landing route, the category redirect, the bare
   canonical, cache tags; an unchanged custom storefront serves no landing pages and keeps today's
   behaviour); **Module authors** (`reachableStorefrontPaths`, the event, the zone). The filtered-listing
-  robots section is PR-9's (T111), in the same file.
+  robots section is PR-9's (T111), in the same file. *Done with PR-3b.*
 - [ ] T054 `check:module-docs`, `build:docs`; changesets completed; PR-8 verification.
 
 ## Phase 7: Sitemap source (PR-5) — US4
