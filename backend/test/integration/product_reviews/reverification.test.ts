@@ -115,8 +115,8 @@ describe('product_reviews — the badge follows its order', () => {
 
   const row = async (id: string) => (await readRows(h, `select * from "product_reviews" where "id" = ?`, [id]))[0]!;
   const badge = async (id: string) => {
-    const { verified, verified_order_id } = await row(id);
-    return [verified, verified_order_id];
+    const stored = await row(id);
+    return [stored.verified, stored.verified_order_id];
   };
   const setOrder = (id: string, column: 'status' | 'payment_status', value: string) =>
     readRows(h, `update "orders" set "${column}" = ? where "id" = ?`, [value, id]);
@@ -166,6 +166,17 @@ describe('product_reviews — the badge follows its order', () => {
     await announce('order.cancelled.v1', { orderId });
     expect(announced).toHaveLength(1);
     expect((await row(id))['version']).toBe(2);
+  });
+
+  it('keeps the badge of an order that counts behind twenty newer ones that do not', async () => {
+    const by = await author();
+    const productId = randomUUID();
+    const earned = await purchase(by, productId);
+    for (let n = 0; n < 20; n += 1) await purchase(by, productId, { placedAt: ago(9), paymentStatus: 'refunded' });
+    const id = await review(by, productId, verifiedBy(earned));
+
+    await job('revoke', earned);
+    expect(await badge(id)).toEqual([true, earned]);
   });
 
   it('moves to another order that qualifies, without a public change', async () => {

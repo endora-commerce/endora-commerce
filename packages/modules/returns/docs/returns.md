@@ -44,6 +44,7 @@ Admin routes are gated by `returns:read` (read) / `returns:write` (mutations).
 | `POST /api/v1/admin/returns/:id/transition` | admin | Guarded status transition |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | admin | Prefill / execute settlement |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | admin | Mark a return's parcel refused and never delivered, or clear the mark, before settlement (see *A parcel refused and never delivered*) |
+| `POST /api/v1/admin/returns/:id/debit-note` | admin (`returns:write`) | Issue the debit note of a settled case's damages that failed or waited for `invoices` (see *Fee or damages withheld on a return line*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
 | `GET /api/v1/admin/returns/notification-health` | admin | Where the new-case e-mail goes to nobody (see *Notifications*) |
@@ -339,7 +340,8 @@ return address and files from the case a set time after it **closes** — after 
 final status (*Closed*, *Rejected* or *Cancelled*). The period is **Guest data retention
 (days)** (`returns.guest_data_retention_days`), 90 by default; a value below 30 is read as
 30 and above 3650 as 3650. The products, purchase data, statuses, comments and the
-resolution stay for the shop's records; the case shows when its data was erased, and its
+resolution stay for the shop's records, without the reason an operator gave for an
+amount withheld on a line; the case shows when its data was erased, and its
 tracking link stops working.
 
 - **Close settled cases.** The period runs from closing, not from settling: a case left
@@ -433,7 +435,9 @@ moves the case to *Resolved* from any open status.
 ## Erasing personal data
 
 When a customer account is anonymised, its cases keep their lines, purchase data
-and comments, and lose the contact details, the return address and every file. A
+and comments, and lose the contact details, the return address, every file, and
+the reason an operator gave for an amount withheld on a line. A debit note already
+issued keeps its own copy of that reason: it is an accounting document. A
 case shows when this happened. If `returns` was switched off at that moment, the
 daily `returns-maintenance` pass catches up once it is back on. Guest cases carrying
 the same e-mail address are not the account's and are not touched; see *Erasing a
@@ -518,10 +522,8 @@ still names.
   *The corrective invoice after a VAT invoice* below for a settlement after it. The
   correction's line names the return and the calendar day it was settled in the
   shop's `returns.time_zone`. What was withheld — the effective default less the
-  approved amount — is a fee included in the sale: it stays on the invoice at
-  the line's VAT rate, and the line names it, gross. The settlement says so as
-  soon as a return line is approved below its default, and that damages or a
-  contractual penalty need an accounting note issued outside the platform. When
+  approved amount — is a fee or damages, as the operator declares it on the
+  line (see *Fee or damages withheld on a return line*). When
   a line came back in full before the invoice after a complaint on it, the
   return case that completes the line carries the complaint money in the same
   correction, and the complaint gets none of its own for that line; its case
@@ -530,8 +532,9 @@ still names.
   invoice the VAT per rate on the nets the buyer kept. The returned goods carry
   their whole share of the order discount back, whatever amount was approved:
   the correction credits the goods at the approved amount plus that share and
-  the share on the discount line, so what was withheld stays at the goods' VAT
-  rate, as on an invoice issued after the return.
+  the share on the discount line, so a fee withheld stays at the goods' VAT
+  rate, as on an invoice issued after the return; damages are credited with
+  the goods.
 - **A complaint refund is a price reduction** — a complaint settled with a
   refund or a credit leaves the goods with the buyer, so on an invoiced order
   its correction credits the approved amount at the line's VAT rate as a price
@@ -691,15 +694,15 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
   and stays so; *Issue corrective invoice* is not offered. Its refund is not
   held back for a correction. An order whose every parcel was refused is not
   invoiced.
-- **Refunded in full.** A refused parcel was never delivered, so in 0.117.0
-  nothing may be withheld on it as a fee: every line is refunded at its
-  default. Marking a case whose line is approved below its default, and
-  settling a marked case with a refund or a credit below a line's default, are
-  refused with `422 VALIDATION_FAILED`, `details.code`
-  `delivery_refused_withheld` and the line's `returnCaseItemId`, before any
-  money moves. The case page says the way out: refund every line in full, or do
-  not mark the parcel refused. It says so as soon as a refused parcel's line is
-  approved below its default.
+- **Only damages may be withheld.** A refused parcel was never delivered, so
+  there is no supply to charge a fee with VAT on. What is withheld
+  on a refused parcel's line is damages for not taking delivery, documented on
+  a debit note (see *Fee or damages withheld on a return line*); the settlement
+  offers only *Damages* for it, and says why. Settling a marked case below a
+  line's default as a fee, or without a kind, is refused with
+  `422 VALIDATION_FAILED`, `details.code` `delivery_refused_withheld`, the
+  line's `returnCaseItemId` and `allowedKinds: ["damages"]`, before any money
+  moves.
 - **After the order's first VAT invoice** the goods are on it, so the refusal is
   corrected like any return, and the correction is mandatory: goods never
   delivered cannot stay on the invoice. The settlement shows *Create corrective
@@ -709,6 +712,93 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
   names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an
   English invoice, and the Polish equivalent on a Polish one, the date being
   the day the case was settled in `returns.time_zone`.
+
+## Fee or damages withheld on a return line {#fee-or-damages}
+
+When an operator approves a return line below its default refund, the amount
+withheld is either part of the sale or a charge outside it, and the two are
+documented differently. Since 0.117.0 (issue #2787) the operator says which, per
+line, at settlement:
+
+- **Fee** — *Fee / part of the sale (with VAT)*: a charge for the return, such
+  as opened packaging. It stays in the goods' value on the VAT invoice, at the
+  line's VAT rate, and the corrective invoice's line names it, gross, with the
+  operator's reason: *…; potrącono 5,00 PLN brutto: Opened packaging): product*.
+  No other document is issued.
+- **Damages** — *Damages / contractual penalty (debit note, outside VAT)*:
+  compensation for a loss, such as a damaged item or a parcel the buyer refused.
+  It is outside VAT, so the corrective invoice credits the returned goods in
+  full, and a **debit note** issued by the `invoices` module documents the
+  amount, settled by set-off against the refund. The note names the case, the
+  order and, when there is one, the VAT invoice and the corrective invoice. It
+  is printed in Polish, as invoices are: its line reads
+  *Odszkodowanie (reason) — zwrot RMA-…: product*, and on a refused parcel
+  *Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: product* (damages
+  for not taking delivery), which does not print the operator's reason.
+
+What the screen and the API ask for:
+
+- **A reason on every reduced line.** *Reason* is required, up to
+  200 characters, whichever the kind, and its label says which document
+  prints it: the corrective invoice's line for a fee, the debit note for
+  damages; on a refused parcel it is kept on the case only; it is refused without one with
+  `422 VALIDATION_FAILED`, `details.code` `deduction_reason_required` and the
+  line's `returnCaseItemId`. The settlement sends `deductionKind` (`fee` or
+  `damages`) and `deductionReason` on the line. No kind is a fee, as before
+  0.117.0. Where both kinds are allowed the screen preselects neither, and
+  each option says in one line what it does: a fee lowers the correction;
+  damages credit the goods in full and issue a debit note. A refused
+  parcel's one kind, *Damages*, is chosen already.
+- **Only where something is withheld.** A kind on a line refunded at its
+  default, or on a complaint's line, is refused with `details.code`
+  `deduction_not_applicable`. The prefill
+  (`GET /api/v1/admin/returns/:id/settlement`) names the kinds a return line
+  allows in `allowedDeductionKinds`, `["damages"]` on a refused parcel.
+- **Damages need the debit note.** When `invoices` is on, the note is checked
+  before any money moves, with the correction: one that cannot be issued — the
+  seller's company data missing, say — refuses the settlement. The note is
+  issued after the refund and the correction. If it then fails, the settlement
+  stands and the case shows the note as failed. When `invoices` is off the
+  settlement warns, settles all the same, and records the note as *Not issued:
+  invoices were off*.
+- **Issuing it later.** On a case whose note failed or waited for `invoices`,
+  an operator with `returns:write` chooses *Issue debit note* on the case page
+  (`POST /api/v1/admin/returns/:id/debit-note`). It answers the note's id and
+  number. While `invoices` is off it answers `503`; on a case whose note is
+  issued, or that withheld no damages, `409 INVALID_TRANSITION` with
+  `details.code` `debit_note_not_pending`. A note is never issued twice for one
+  case.
+- **On the case.** Each settled line that withheld an amount shows it with its
+  kind and reason, and the case shows its debit note with its number; holders
+  of `invoices:read` download it from there. The admin read carries
+  `items[].deduction` and `debitNote`; the storefront's read of the case does
+  neither.
+
+Damages are not money paid toward the order's VAT documents: the buyer paid
+them and did not get them back, but the corrective invoice credits the goods in
+full and the debit note settles the damages. The invoice therefore states paid
+what the buyer paid less what was refunded less the damages (see *Invoices*).
+
+A line settled before 0.117.0 stores no kind and no reason; it reads as a fee,
+and its correction names the fee as it did then. A case settled before 0.117.0
+gets no debit note.
+
+### Terms and conditions
+
+A debit note documents damages, or a contractual penalty, that the buyer owes
+under the shop's terms; the platform does not create that claim. Before you
+withhold damages — on a refused parcel above all — check that your terms and
+conditions provide for them, and describe the deduction there as damages, or a
+contractual penalty, for not taking delivery, never as a handling fee, a
+restocking cost or a transport service, which would be a supply with VAT. An
+example clause, in translation (not legal advice; have it checked for your
+shop):
+
+> In the event of the Buyer's unjustified refusal to take delivery of the
+> parcel, the Seller is entitled to charge the Buyer a contractual penalty /
+> liquidated damages of `[amount]` to redress the loss caused by the failure to
+> perform the obligation to take delivery of the goods. This amount is set off
+> against the amount to be refunded and is documented by a debit note.
 
 ## The corrective invoice after a VAT invoice {#corrective-invoice-after-invoice}
 
@@ -955,11 +1045,14 @@ A return case is an Organization's record, and the platform-wide audit log is re
 by everybody holding `audit_log:read` whatever Organizations they may see. So the
 case's entries name and count, and hold no amount and no free text:
 `return.settled` records the resolution, the currency, the settlement state and
-the correction's outcome, with the lines and charges it concerns by id or kind;
+the correction's outcome, with the lines and charges it concerns by id or kind,
+each reduced line's deduction kind, and the debit note's outcome and id;
 `return.status_changed` records the status and whether a reason was given;
 `return_case.corrective_invoice.record` records the outcome a complaint's
 waiting, failed or 0.115.0 `not_due` correction moved to, with the refund and the correction by id
-and whether the order's invoice or an operator issued it. The
+and whether the order's invoice or an operator issued it;
+`return_case.debit_note.record` records a debit note issued from the case, the
+outcome before and the note's id. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
 is not recorded anywhere else. Marking a parcel
@@ -1019,6 +1112,9 @@ internal imports:
   that none is due because the order carries no invoice to correct. A
   consumer's completing withdrawal also names the delivery and surcharge it
   refunds (`charges`).
+- `DebitNotePort` (invoices) — check and issue the debit note of a case's
+  damages; optional: without `invoices` the note waits (see *Fee or damages
+  withheld on a return line*).
 - `CreditTopupPort` (credit_limits) — credit the organization grant.
 - `ShipmentService` (shipments) — optional replacement outbound shipment.
 - `TransactionalEmailSender` (transactional_emails) — every e-mail of this module.
@@ -1115,6 +1211,13 @@ refused while a guest case exists.
 Migration `20261221T093810_returns_case_delivery_refused.ts` adds
 `return_cases.delivery_refused`, `false` for every existing case (see *A parcel
 refused and never delivered*). Rolling it back drops the column and the marks.
+
+Migration `20261221T133825_returns_deduction_kind_and_debit_note.ts` adds
+`return_case_items.deduction_kind` (`fee` or `damages`), `deduction_amount` and
+`deduction_reason`, and `return_cases.debit_note_outcome`, `debit_note_id` and
+`debit_note_number`, all `null` for every existing row (see *Fee or damages
+withheld on a return line*). Rolling it back drops the six columns, with the
+kinds, reasons and outcomes recorded; the debit notes stay in `invoices`.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

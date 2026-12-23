@@ -79,12 +79,12 @@ export function BlogPostPage({
         {date ? (
           <time
             dateTime={post.publishedAt ?? undefined}
-            className="font-mono text-xs uppercase tracking-wider text-[--ink-400]"
+            className="font-mono text-xs uppercase tracking-wider text-subtle"
           >
             {date}
           </time>
         ) : null}
-        <h1 className="text-4xl font-bold leading-tight text-[--ink-700]">{post.name}</h1>
+        <h1 className="text-4xl font-bold leading-tight text-fg">{post.name}</h1>
       </header>
 
       <div className="prose prose-slate max-w-none">

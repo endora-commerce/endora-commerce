@@ -15,6 +15,8 @@ import { describe, expect, it } from 'vitest';
  * them, in every theme and in dark mode.
  *
  * Issue #2835 — the `text-subtle` and `text-muted` tokens themselves, on every surface a theme sets.
+ *
+ * Issue #2914 — the accent as text, `--accent-text`, on the same surfaces.
  */
 const css = readFileSync(resolve(__dirname, '../../app/globals.css'), 'utf8');
 const footer = readFileSync(resolve(__dirname, '../../components/Footer.tsx'), 'utf8');
@@ -117,6 +119,22 @@ describe('small secondary text in the storefront chrome meets 4.5:1 (#2781)', ()
           expect(on('muted')).toBeGreaterThan(on('subtle'));
           // Told apart from the body text at a glance, not only by a measurement.
           expect(on('fg-soft') / on('muted')).toBeGreaterThan(1.15);
+        });
+      }
+    }
+  }
+
+  /** `--accent-text` names a brand colour, a different one in dark mode. */
+  const accentText = (name: string, theme: string, dark: boolean): Color => {
+    const brand = new RegExp(`${name}:\\s*var\\((--brand-\\d+)\\)`).exec(block(dark ? ':root.is-dark' : ':root'))?.[1];
+    if (!brand) throw new Error(`${name} names no brand colour in ${dark ? 'dark' : 'light'} mode`);
+    return token(brand, theme, dark);
+  };
+  for (const theme of themes) {
+    for (const dark of [false, true]) {
+      for (const surface of ['--bg', '--surface', '--surface-alt']) {
+        it.each(['--accent-text', '--accent-text-hover'])(`%s on ${surface}, ${theme} ${dark ? 'dark' : 'light'}`, (name) => {
+          expect(contrast(accentText(name, theme, dark), token(surface, theme, dark))).toBeGreaterThanOrEqual(FLOOR);
         });
       }
     }

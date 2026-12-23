@@ -71,6 +71,9 @@ and so does a complaint settled with money, in part or in full: that customer bo
 product. It makes no difference whether the money went back by bank transfer or through a payment
 gateway. An order refunded in full without a complaint does not count.
 
+The shop looks at the customer's 20 newest orders of the product, so an older one that would qualify is
+not found behind 20 newer ones that do not.
+
 The purchase is checked again, and a review can gain the marker or lose it:
 
 - **When the customer edits the review.**

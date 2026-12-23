@@ -237,6 +237,8 @@ describe('ReturnSettlementService — the discount a returned line carries back 
     deliveryRefused?: boolean;
     /** When given, the settlement is expected to be refused before any correction is asked for; the refusal lands here. */
     refusal?: { error?: unknown };
+    /** Issue #2787 (PR 3) — what the operator said was withheld on each line. */
+    deductions?: Array<{ deductionKind?: 'fee' | 'damages'; deductionReason?: string } | undefined>;
     /** When true, the settlement is expected to move the money and ask for no correction at all. */
     noCorrection?: boolean;
   }) {
@@ -298,12 +300,15 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       awaitingFirstInvoice: vi.fn(async () => opts.awaitingFirstInvoice ?? false),
       vatInvoiceIssuer: vi.fn(async () => opts.vatInvoiceIssuer ?? null),
       commandBus: { run: vi.fn() },
+      // Issue #2787 (PR 3) — the debit note damages are documented on.
+      debitNote: { validateForReturn: vi.fn(), issueForReturn: vi.fn() },
+      debitNoteAvailable: vi.fn(() => true),
     };
     const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
     const settling = service.settle(CASE_ID, 'admin', {
       resolutionType: opts.resolutionType ?? 'refund',
       refundPaymentMethodId: 'aaaaaaaa-0000-4000-8000-000000000006',
-      lines: items.map((it, i) => ({ returnCaseItemId: it.id, approvedRefundAmount: opts.approved[i]! })),
+      lines: items.map((it, i) => ({ returnCaseItemId: it.id, approvedRefundAmount: opts.approved[i]!, ...opts.deductions?.[i] })),
       ...(opts.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: opts.createCorrectiveInvoice }),
     });
     if (opts.noCorrection) {
@@ -335,7 +340,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
   const oneBolt: Line = { orderItemId: A, quantity: 1, defaultRefundAmount: '10.01', defaultDiscountAmount: '2.31' };
 
   it('RD1 — 5.00 approved of a 10.01 default sends the whole 2.31, the figure the read port reports', async () => {
-    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5] });
+    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5], deductions: [{ deductionReason: 'Opened' }] });
     expect(asked.total).toBe(5);
     expect(asked.lines).toEqual([expect.objectContaining({ orderItemId: A, amount: 5, basis: 'returned_goods', discount: 2.31 })]);
     const read = settledReturnLine({ defaultRefundAmount: '10.01', defaultDiscountAmount: '2.31', approvedRefundAmount: '5.00' });
@@ -343,7 +348,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
   });
 
   it('RD2 — 0.00 approved still sends the whole 2.31', async () => {
-    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [0] });
+    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [0], deductions: [{ deductionReason: 'Opened' }] });
     expect(asked.total).toBe(0);
     expect(asked.lines).toEqual([expect.objectContaining({ amount: 0, basis: 'returned_goods', discount: 2.31 })]);
   });
@@ -359,6 +364,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       kind: 'return',
       lines: [{ orderItemId: A, quantity: 2, defaultRefundAmount: '22.05', defaultDiscountAmount: '2.58' }],
       approved: [15],
+      deductions: [{ deductionReason: 'Opened' }],
       history: [
         {
           id: COMPLAINT_ID,
@@ -395,8 +401,14 @@ describe('ReturnSettlementService — the discount a returned line carries back 
   // Issue #2787 (Q-7) — the reason the correction names: the return's day,
   // and what the operator withheld below the line's effective default.
   it('names the fee withheld below the effective default, a gross amount, and the day of the return', async () => {
-    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5] });
-    expect(asked.lines).toEqual([expect.objectContaining({ amount: 5, fee: { amount: 5.01 } })]);
+    const asked = await correctionAsked({
+      order: discountedBolts(),
+      kind: 'return',
+      lines: [oneBolt],
+      approved: [5],
+      deductions: [{ deductionReason: 'Missing packaging' }],
+    });
+    expect(asked.lines).toEqual([expect.objectContaining({ amount: 5, fee: { amount: 5.01, reason: 'Missing packaging' } })]);
     expect(asked.returnedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
@@ -406,6 +418,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       kind: 'return',
       lines: [{ orderItemId: A, quantity: 2, defaultRefundAmount: '22.05', defaultDiscountAmount: '2.58' }],
       approved: [15],
+      deductions: [{ deductionKind: 'fee', deductionReason: 'Opened' }],
       history: [
         {
           id: COMPLAINT_ID,
@@ -416,7 +429,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       ],
     });
     // 22.04 effective (the ceiling), 15.00 approved: 7.04 withheld, not 7.05.
-    expect(asked.lines).toEqual([expect.objectContaining({ amount: 15, fee: { amount: 7.04 } })]);
+    expect(asked.lines).toEqual([expect.objectContaining({ amount: 15, fee: { amount: 7.04, reason: 'Opened' } })]);
     const settledAtDefault = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [10.01] });
     expect(settledAtDefault.lines[0]).not.toHaveProperty('fee');
   });
@@ -430,20 +443,103 @@ describe('ReturnSettlementService — the discount a returned line carries back 
     expect(delivered).not.toHaveProperty('deliveryRefused');
   });
 
-  // Issue #2787 (coordinator's ruling on PR 2) — a refused parcel was never
-  // delivered, so nothing may be withheld on it as a fee with VAT: until
-  // damages can be declared (PR 3) it is refunded in full.
-  it('refuses to withhold anything on a refused parcel, before any money moves', async () => {
-    const refusal: { error?: unknown } = {};
-    await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5], deliveryRefused: true, refusal });
-    expect(refusal.error).toMatchObject({
-      statusCode: 422,
-      code: 'VALIDATION_FAILED',
-      details: { code: 'delivery_refused_withheld', returnCaseItemId: 'cccccccc-0000-4000-8000-000000000000' },
-    });
+  // Issue #2787 — a refused parcel was never delivered, so nothing withheld on
+  // it is a fee with VAT (accountant's ruling of 2026-12-21): it is damages,
+  // documented on a debit note, or the parcel is refunded in full.
+  it('refuses a fee, or no kind, on a refused parcel, before any money moves', async () => {
+    for (const deductions of [undefined, [{ deductionKind: 'fee' as const, deductionReason: 'Not collected' }]]) {
+      const refusal: { error?: unknown } = {};
+      await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5], deliveryRefused: true, refusal, ...(deductions ? { deductions } : {}) });
+      expect(refusal.error).toMatchObject({
+        statusCode: 422,
+        code: 'VALIDATION_FAILED',
+        details: { code: 'delivery_refused_withheld', returnCaseItemId: 'cccccccc-0000-4000-8000-000000000000', allowedKinds: ['damages'] },
+      });
+    }
     // Refunded in full, it settles as before.
     const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [10.01], deliveryRefused: true });
     expect(asked.lines[0]).not.toHaveProperty('fee');
+  });
+
+  it('settles damages on a refused parcel: the goods credited in full, no fee named', async () => {
+    const asked = await correctionAsked({
+      order: discountedBolts(),
+      kind: 'return',
+      lines: [oneBolt],
+      approved: [5],
+      deliveryRefused: true,
+      deductions: [{ deductionKind: 'damages', deductionReason: 'Parcel not collected' }],
+    });
+    expect(asked).toMatchObject({ deliveryRefused: true, total: 10.01 });
+    expect(asked.lines).toEqual([expect.objectContaining({ amount: 10.01, basis: 'returned_goods', discount: 2.31 })]);
+    expect(asked.lines[0]).not.toHaveProperty('fee');
+  });
+
+  // Issue #2787 (PR 3) — the operator says what each withheld amount is.
+  it('credits damages in full after the invoice, and counts them in the correction total', async () => {
+    const asked = await correctionAsked({
+      order: discountedBolts(),
+      kind: 'return',
+      lines: [oneBolt],
+      approved: [5],
+      deductions: [{ deductionKind: 'damages', deductionReason: 'Scratched housing' }],
+    });
+    expect(asked.total).toBe(10.01);
+    expect(asked.lines).toEqual([expect.objectContaining({ amount: 10.01, basis: 'returned_goods' })]);
+    expect(asked.lines[0]).not.toHaveProperty('fee');
+  });
+
+  it('refuses a reduced line without a reason', async () => {
+    for (const deductions of [undefined, [{ deductionKind: 'damages' as const }], [{ deductionKind: 'fee' as const }]]) {
+      const refusal: { error?: unknown } = {};
+      await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5], refusal, ...(deductions ? { deductions } : {}) });
+      expect(refusal.error).toMatchObject({
+        statusCode: 422,
+        code: 'VALIDATION_FAILED',
+        details: { code: 'deduction_reason_required', returnCaseItemId: 'cccccccc-0000-4000-8000-000000000000' },
+      });
+    }
+  });
+
+  it('refuses a kind or a reason on a line nothing is withheld on, or on a complaint line', async () => {
+    const cases = [
+      { kind: 'return' as const, approved: [10.01], deductions: [{ deductionKind: 'damages' as const }] },
+      { kind: 'return' as const, approved: [10.01], deductions: [{ deductionReason: 'Opened' }] },
+      { kind: 'complaint' as const, approved: [6.15], deductions: [{ deductionKind: 'fee' as const, deductionReason: 'Opened' }] },
+    ];
+    for (const c of cases) {
+      const refusal: { error?: unknown } = {};
+      await correctionAsked({ order: discountedBolts(), lines: [oneBolt], refusal, ...c });
+      expect(refusal.error).toMatchObject({
+        statusCode: 422,
+        code: 'VALIDATION_FAILED',
+        details: { code: 'deduction_not_applicable', returnCaseItemId: 'cccccccc-0000-4000-8000-000000000000' },
+      });
+    }
+  });
+
+  // The kind is judged against the effective default recomputed under the
+  // lock: the ceiling's cut for complaint money is not a withheld amount.
+  it('judges the kind against the recomputed effective default, not the stored one', async () => {
+    const refusal: { error?: unknown } = {};
+    await correctionAsked({
+      order: twoRate(),
+      kind: 'return',
+      lines: [{ orderItemId: A, quantity: 2, defaultRefundAmount: '22.05', defaultDiscountAmount: '2.58' }],
+      // 22.04 is the effective default: nothing is withheld, so no kind.
+      approved: [22.04],
+      deductions: [{ deductionKind: 'fee', deductionReason: 'Opened' }],
+      refusal,
+      history: [
+        {
+          id: COMPLAINT_ID,
+          kind: 'complaint',
+          resolutionType: 'refund',
+          lines: [{ orderItemId: A, quantity: 1, defaultRefundAmount: '11.03', defaultDiscountAmount: '1.29', approvedRefundAmount: '11.03' }],
+        },
+      ],
+    });
+    expect(refusal.error).toMatchObject({ statusCode: 422, details: { code: 'deduction_not_applicable' } });
   });
 
   // Issue #2819 (owner's ruling, 2026-12-22) — after the VAT invoice the
@@ -510,5 +606,260 @@ describe('ReturnSettlementService — the discount a returned line carries back 
         noCorrection: true,
       });
     }
+  });
+});
+
+/**
+ * Issue #2787 (PR 3) — what a settlement stores of the deduction: the kind
+ * (absent: a fee), the gross amount withheld below the effective default, and
+ * the operator's reason; the audit entry names the kind by line, never the
+ * amount or the reason (#470).
+ */
+describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', () => {
+  const ORDER_ID = 'eeeeeeee-0000-4000-8000-000000000001';
+  const A = 'eeeeeeee-0000-4000-8000-0000000000a1';
+  const B = 'eeeeeeee-0000-4000-8000-0000000000b1';
+  const line = (orderItemId: string) => ({
+    orderItemId,
+    productId: orderItemId,
+    name: orderItemId === A ? 'Bolt' : 'Washer',
+    purchasedQty: 1,
+    paidUnitAmount: 10,
+    paidLineAmount: 10,
+    unitNetPrice: '8.1301',
+    taxRate: '0.2300',
+    returnableAtPurchase: true,
+  });
+  const order = {
+    salesChannelId: 'eeeeeeee-0000-4000-8000-000000000003',
+    customerAccountId: 'eeeeeeee-0000-4000-8000-000000000004',
+    organizationId: 'eeeeeeee-0000-4000-8000-000000000005',
+    payerOrganizationId: null,
+    currency: 'PLN',
+    completingStatusEnteredAt: new Date(),
+    placedAt: new Date(),
+    paymentMethodId: null,
+    vatMethod: 'per_rate' as const,
+    productsPaidTotal: '20.00',
+    discountTotal: '0.00',
+    deliveryTotal: '0.00',
+    paymentSurcharge: '0.00',
+    lines: [line(A), line(B)],
+  };
+
+  function settled(over: { kind?: 'return' | 'complaint'; deliveryRefused?: boolean; resolutionType?: string | null } = {}) {
+    const rc: Record<string, unknown> = {
+      id: CASE_ID,
+      kind: over.kind ?? 'return',
+      deliveryRefused: over.deliveryRefused ?? false,
+      orderId: ORDER_ID,
+      statusCode: 'received',
+      resolutionType: over.resolutionType ?? null,
+      currency: 'PLN',
+      organizationId: order.organizationId,
+      salesChannelId: order.salesChannelId,
+      freeReturnEligible: false,
+      submittedAt: new Date(),
+    };
+    const items: Array<Record<string, unknown>> = [A, B].map((orderItemId, i) => ({
+      id: `ffffffff-0000-4000-8000-00000000000${i}`,
+      returnCaseId: CASE_ID,
+      orderItemId,
+      productName: orderItemId === A ? 'Bolt' : 'Washer',
+      quantity: 1,
+      defaultRefundAmount: '10.00',
+      defaultDiscountAmount: '0.00',
+      approvedRefundAmount: '10.00',
+    }));
+    const em = {
+      findOne: vi.fn(async () => rc),
+      find: vi.fn(async (_entity: unknown, where: { orderId?: string; returnCaseId?: unknown }) => (where.orderId ? [rc] : items)),
+      getConnection: () => ({
+        transactional: async <T>(work: (lock: unknown) => Promise<T>) => work({}),
+        execute: async () => [],
+      }),
+      flush: vi.fn(),
+      persist: vi.fn(),
+    };
+    const audited: Array<{ action: string; after: unknown }> = [];
+    const deps = {
+      emFactory: () => em as unknown as EntityManager,
+      events: { emit: vi.fn() },
+      transitions: {
+        prepare: vi.fn(async (_id: string, _to: string, _actor: unknown, opts: { mutate: (target: unknown, tx: unknown) => Promise<void> }) => {
+          await opts.mutate(rc, { find: async () => items, create: (_e: unknown, data: unknown) => data, persist: () => undefined });
+          return { kind: 'changed', command: {}, afterCommit: async () => undefined };
+        }),
+      },
+      graphService: { loadGraph: vi.fn(async () => ({ canTransition: () => true })) },
+      paymentRefund: { refund: vi.fn(async () => ({ state: 'succeeded' })) },
+      correctiveInvoice: {
+        validateCorrection: vi.fn(),
+        createCorrection: vi.fn(async () => ({ issued: true, invoiceId: 'eeeeeeee-0000-4000-8000-0000000000c1', number: 'FK 1/2026' })),
+      },
+      creditTopup: { creditFromReturn: vi.fn() },
+      orderContext: { getReturnContext: vi.fn(async () => order) },
+      resolveTimeZone: vi.fn(async () => 'Europe/Warsaw'),
+      awaitingFirstInvoice: vi.fn(async () => false),
+      vatInvoiceIssuer: vi.fn(async () => null),
+      commandBus: {
+        run: vi.fn(async (cmd: { action: string; run: (ctx: unknown) => Promise<{ result: unknown; after: unknown }> }) => {
+          const out = await cmd.run({ run: async () => rc });
+          audited.push({ action: cmd.action, after: out.after });
+          return out.result;
+        }),
+      },
+      debitNote: {
+        validateForReturn: vi.fn(),
+        issueForReturn: vi.fn(async () => ({ id: 'eeeeeeee-0000-4000-8000-0000000000d1', number: 'NK 1/2026' })),
+      },
+      debitNoteAvailable: vi.fn(() => true),
+    };
+    const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
+    return { service, rc, items, audited, deps };
+  }
+
+  const settle = (service: ReturnSettlementService, lines: Array<Record<string, unknown>>, resolutionType = 'refund') =>
+    service.settle(CASE_ID, 'admin', {
+      resolutionType,
+      ...(resolutionType === 'refund' ? { refundPaymentMethodId: 'eeeeeeee-0000-4000-8000-000000000006' } : {}),
+      lines: lines.map((l, i) => ({ returnCaseItemId: `ffffffff-0000-4000-8000-00000000000${i}`, approvedRefundAmount: 10, ...l })),
+    } as never);
+
+  it('stores the kind, the amount withheld and the reason; an absent kind is a fee', async () => {
+    const { service, items, audited } = settled();
+    await settle(service, [
+      { approvedRefundAmount: 8, deductionKind: 'damages', deductionReason: 'Scratched housing' },
+      { approvedRefundAmount: 7, deductionReason: 'Opened' },
+    ]);
+    expect(items[0]).toMatchObject({ approvedRefundAmount: '8.00', deductionKind: 'damages', deductionAmount: '2.00', deductionReason: 'Scratched housing' });
+    expect(items[1]).toMatchObject({ approvedRefundAmount: '7.00', deductionKind: 'fee', deductionAmount: '3.00', deductionReason: 'Opened' });
+    const settledEntry = audited.find((a) => a.action === 'return.settled')!;
+    expect((settledEntry.after as { deductions: unknown }).deductions).toEqual([
+      { itemId: 'ffffffff-0000-4000-8000-000000000000', kind: 'damages' },
+      { itemId: 'ffffffff-0000-4000-8000-000000000001', kind: 'fee' },
+    ]);
+  });
+
+  it('stores nothing on a line nothing is withheld on, and names no deductions', async () => {
+    const { service, items, audited } = settled();
+    await settle(service, [{}, {}]);
+    for (const it of items) {
+      expect(it['deductionKind'] ?? null).toBeNull();
+      expect(it['deductionAmount'] ?? null).toBeNull();
+      expect(it['deductionReason'] ?? null).toBeNull();
+    }
+    expect(audited.find((a) => a.action === 'return.settled')!.after).not.toHaveProperty('deductions');
+  });
+
+  it('refuses a kind or a reason on a settlement that moves no money', async () => {
+    const { service, deps } = settled();
+    await expect(settle(service, [{ deductionKind: 'damages', deductionReason: 'Scratched' }, {}], 'replacement')).rejects.toMatchObject({
+      statusCode: 422,
+      details: { code: 'deduction_not_applicable' },
+    });
+    expect(deps.commandBus.run).not.toHaveBeenCalled();
+  });
+
+  it('offers a fee or damages on a delivered parcel, damages only on a refused one, nothing on a complaint', async () => {
+    const delivered = await settled().service.getPrefill(CASE_ID);
+    expect(delivered.items.map((it) => it.allowedDeductionKinds)).toEqual([
+      ['fee', 'damages'],
+      ['fee', 'damages'],
+    ]);
+    expect(delivered.debitNoteAvailable).toBe(true);
+    const refused = await settled({ deliveryRefused: true }).service.getPrefill(CASE_ID);
+    expect(refused.items.map((it) => it.allowedDeductionKinds)).toEqual([['damages'], ['damages']]);
+    const complaint = await settled({ kind: 'complaint' }).service.getPrefill(CASE_ID);
+    expect(complaint.items.every((it) => it.allowedDeductionKinds === undefined)).toBe(true);
+  });
+
+  // T12 — the debit note damages are documented by: validated before any money
+  // moves, issued after the refund and the correction, its outcome stored on
+  // the case in the settlement's unit of work and named in its audit entry.
+  describe('the debit note (#2787, PR 3)', () => {
+    const DAMAGES = [{ approvedRefundAmount: 8, deductionKind: 'damages', deductionReason: 'Scratched housing' }, {}];
+
+    it('validates the note before the refund, and issues it after the refund and the correction', async () => {
+      const { service, rc, deps } = settled();
+      rc['rmaNumber'] = 'RMA-7';
+      await settle(service, DAMAGES);
+      const input = {
+        returnCaseId: CASE_ID,
+        orderId: ORDER_ID,
+        currency: 'PLN',
+        rmaNumber: 'RMA-7',
+        settledOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        lines: [{ orderItemId: A, productName: 'Bolt', amount: '2.00', reason: 'Scratched housing' }],
+      };
+      expect(deps.debitNote.validateForReturn).toHaveBeenCalledWith(input);
+      expect(deps.debitNote.issueForReturn).toHaveBeenCalledWith(input);
+      const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0]!;
+      expect(order(deps.debitNote.validateForReturn)).toBeLessThan(order(deps.paymentRefund.refund));
+      expect(order(deps.paymentRefund.refund)).toBeLessThan(order(deps.correctiveInvoice.createCorrection));
+      expect(order(deps.correctiveInvoice.createCorrection)).toBeLessThan(order(deps.debitNote.issueForReturn));
+      expect(order(deps.debitNote.issueForReturn)).toBeLessThan(order(deps.commandBus.run));
+    });
+
+    it('stores the note on the case, and names its outcome and id in the audit entry', async () => {
+      const { service, rc, audited } = settled();
+      await settle(service, DAMAGES);
+      expect(rc).toMatchObject({
+        debitNoteOutcome: 'issued',
+        debitNoteId: 'eeeeeeee-0000-4000-8000-0000000000d1',
+        debitNoteNumber: 'NK 1/2026',
+      });
+      expect(audited.find((a) => a.action === 'return.settled')!.after).toMatchObject({
+        debitNote: 'issued',
+        debitNoteId: 'eeeeeeee-0000-4000-8000-0000000000d1',
+      });
+    });
+
+    it('marks the note of a refused parcel as one', async () => {
+      const { service, deps } = settled({ deliveryRefused: true });
+      await settle(service, [{ approvedRefundAmount: 8, deductionKind: 'damages', deductionReason: 'Not collected' }, {}]);
+      expect(deps.debitNote.issueForReturn).toHaveBeenCalledWith(expect.objectContaining({ deliveryRefused: true }));
+    });
+
+    it('a refusal of the note before the money refuses the settlement, with nothing moved', async () => {
+      const { service, deps } = settled();
+      deps.debitNote.validateForReturn.mockRejectedValueOnce(Object.assign(new Error('no seller'), { statusCode: 422 }));
+      await expect(settle(service, DAMAGES)).rejects.toThrow('no seller');
+      expect(deps.paymentRefund.refund).not.toHaveBeenCalled();
+      expect(deps.commandBus.run).not.toHaveBeenCalled();
+    });
+
+    it('a note that fails after the refund leaves the settlement standing, recorded as failed', async () => {
+      const { service, rc, deps, audited } = settled();
+      deps.debitNote.issueForReturn.mockRejectedValueOnce(new Error('numbering down'));
+      await expect(settle(service, DAMAGES)).resolves.toMatchObject({ totalRefundAmount: 18 });
+      expect(rc).toMatchObject({ debitNoteOutcome: 'failed', debitNoteId: null, debitNoteNumber: null });
+      expect(audited.find((a) => a.action === 'return.settled')!.after).toMatchObject({ debitNote: 'failed' });
+    });
+
+    it('a switched-off invoices met while issuing is a presence answer, never a failed note', async () => {
+      const { service, deps } = settled();
+      deps.debitNote.issueForReturn.mockRejectedValueOnce(new ModuleDisabledError('invoices'));
+      await expect(settle(service, DAMAGES)).rejects.toBeInstanceOf(ModuleDisabledError);
+    });
+
+    it('with invoices absent, settles and records the note as unavailable, asking nothing', async () => {
+      const { service, rc, deps, audited } = settled();
+      deps.debitNoteAvailable.mockReturnValue(false);
+      await settle(service, DAMAGES);
+      expect(deps.debitNote.validateForReturn).not.toHaveBeenCalled();
+      expect(deps.debitNote.issueForReturn).not.toHaveBeenCalled();
+      expect(rc).toMatchObject({ debitNoteOutcome: 'unavailable', debitNoteId: null, debitNoteNumber: null });
+      expect(audited.find((a) => a.action === 'return.settled')!.after).toMatchObject({ debitNote: 'unavailable' });
+    });
+
+    it('asks for no note, and records none, when only a fee is withheld', async () => {
+      const { service, rc, deps, audited } = settled();
+      await settle(service, [{ approvedRefundAmount: 8, deductionReason: 'Opened' }, {}]);
+      expect(deps.debitNote.validateForReturn).not.toHaveBeenCalled();
+      expect(deps.debitNote.issueForReturn).not.toHaveBeenCalled();
+      expect(rc['debitNoteOutcome'] ?? null).toBeNull();
+      expect(audited.find((a) => a.action === 'return.settled')!.after).not.toHaveProperty('debitNote');
+    });
   });
 });
