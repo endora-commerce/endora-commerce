@@ -143,6 +143,13 @@ export function TaskCreate(): ReactNode {
     setError(null);
     try {
       const created = await tasksApi.createTask(body);
+      // Added from a record (its Tasks panel, or a record it is placed in): back to that record,
+      // where the new Task is listed — the representative was working there. A draft is still
+      // to be finished, so it opens.
+      if (returnTo && (link || context) && !asDraft) {
+        void navigate(returnTo);
+        return;
+      }
       // The new Task's Back still leads to the screen this form was opened from.
       const target = `/tasks/${created.id}`;
       void navigate(returnTo ? withReturnTo(target, returnTo) : target);

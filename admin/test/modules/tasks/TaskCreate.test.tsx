@@ -119,6 +119,41 @@ describe('TaskCreate', () => {
     expect(screen.queryByText(en('create.description'))).toBeNull();
   });
 
+  describe('opened from a record with a way back (`?link=` / `?context=` and `?returnTo=`)', () => {
+    const RECORD = '0f8d6c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f';
+    const BACK = `/quote-requests/${RECORD}`;
+
+    function renderFromRecord(query: string): void {
+      renderTasks(
+        <Routes>
+          <Route path="/tasks/new" element={<TaskCreate />} />
+          <Route path="/tasks/:id" element={<Where />} />
+          <Route path="/quote-requests/:id" element={<Where />} />
+        </Routes>,
+        { path: `/tasks/new?${query}&returnTo=${encodeURIComponent(BACK)}` },
+      );
+    }
+
+    it.each([
+      ['link', `link=quote_request:${RECORD}`],
+      ['context', `context=projects_project:${RECORD}`],
+    ])('returns to the record once the Task is created (%s)', async (_case, query) => {
+      postSpy.mockResolvedValue({ data: taskDetail() });
+      renderFromRecord(query);
+      await userEvent.type(screen.getByLabelText(new RegExp(en('field.title'))), 'Call the buyer');
+      await userEvent.click(screen.getByRole('button', { name: en('create.submit') }));
+      expect(await screen.findByText(BACK)).toBeTruthy();
+    });
+
+    it('opens a draft, which is still to be finished, with Back leading to the record', async () => {
+      postSpy.mockResolvedValue({ data: taskDetail() });
+      renderFromRecord(`link=quote_request:${RECORD}`);
+      await userEvent.type(screen.getByLabelText(new RegExp(en('field.title'))), 'Call the buyer');
+      await userEvent.click(screen.getByRole('button', { name: en('create.saveDraft') }));
+      expect(await screen.findByText(`/tasks/${taskDetail().id}?returnTo=${encodeURIComponent(BACK)}`)).toBeTruthy();
+    });
+  });
+
   it('ignores a returnTo that is not a path of this application', async () => {
     renderTasks(
       <Routes>
