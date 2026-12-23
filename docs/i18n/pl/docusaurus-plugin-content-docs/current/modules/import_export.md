@@ -158,7 +158,10 @@ Profil określa:
 - `sourceLanguageForGlobal` — język pliku, którego wartości stają się wartością **globalną**
   (na przykład `en_US`), albo `null`, gdy żaden język nie zapisuje wartości globalnej;
 - `localeMapping` — dla każdego języka źródłowego (i opcjonalnie kanału źródłowego) pary kanał
-  sprzedaży i język, do których zapisuje.
+  sprzedaży i język, do których zapisuje;
+- `allowSeoColumns` — **Zezwalaj na kolumny metadanych SEO**: czy kolumny `seo:*` z pliku są
+  importowane (zobacz [Kolumny SEO](#kolumny-seo)). Domyślnie wyłączone, także w każdym profilu
+  utworzonym przed pojawieniem się tego ustawienia.
 
 Profil jest odczytywany raz na początku przebiegu, więc jego zmiana w trakcie przebiegu nie wpływa
 na ten przebieg. Nazwy profili są unikalne bez względu na wielkość liter
@@ -223,11 +226,72 @@ kanału albo język, którego kanał nie oferuje, powodują odrzucenie **całego
 (`400 VALIDATION_FAILED`, nic nie zostaje zaimportowane). Plik jest odrzucany także powyżej
 50 000 wierszy lub 500 kolumn. Kolumna ceny jest odrzucana: ceny ustawia się w cennikach.
 
+Plik, który nie jest w UTF-8 (na przykład zapisany przez arkusz kalkulacyjny jako zwykły „CSV”
+w Windows-1250), jest odrzucany w całości. Dotyczy to importu każdej encji, nie tylko produktów,
+oraz klientów API, nie tylko panelu. Ekran importu informuje o tym w języku operatora, ze wskazaniem
+wiersza: zapisz plik w Excelu jako „CSV UTF-8 (rozdzielany przecinkami)” i wgraj go ponownie.
+Przez API odpowiedzią jest `400 VALIDATION_FAILED` z jednym szczegółem, `{ path: 'body',
+issue: 'row N: not valid UTF-8', code: 'not_utf8', row: N }`. `row` to pierwszy wiersz CSV
+zawierający bajt, który nie jest poprawnym UTF-8: nagłówek to wiersz 1, a podział linii wewnątrz
+komórki w cudzysłowie nie zaczyna nowego wiersza. Znacznik kolejności bajtów (BOM) na początku pliku
+jest akceptowany, podobnie jak znak U+FFFD w komórce — to poprawny UTF-8, który wcześniejszy import
+mógł zostawić w zapisanych danych. Sprawdzane są bajty pliku wysłanego jako
+`Content-Type: text/csv`, tak jak wysyła go panel; treść wysłana jako ciąg JSON jest czytana jako
+tekst, jak dotąd, a treść JSON, która nie jest ciągiem, daje `400 VALIDATION_FAILED`.
+
 **Aktualizacja pliku z kolumnami dla języków.** Przed funkcją 174 plik produktów miał osobną
 kolumnę dla każdego języka, na przykład `name_en` albo `description_pl`. Takie nagłówki powodują
 teraz odrzucenie całego pliku. Zmień nazwę każdego z nich na zakres, który ma zapisywać: `name_en`
 staje się `name@<channel>/en-US` dla każdego kanału sprzedającego po angielsku albo `name[en_US]`
 z profilem, który mapuje `en_US`.
+
+### Kolumny SEO
+
+Plik produktów może zawierać metadane SEO każdego produktu obok jego wartości katalogowych.
+Kolumny SEO korzystają z tej samej składni zakresów co pozostałe kolumny:
+
+| Kolumna | Znaczenie |
+| --- | --- |
+| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl` | Wartość SEO na poziomie **globalnym**. |
+| `seo:<field>@<channel code>` | Wartość **kanału**, na przykład `seo:title@pl_b2b_vip`. |
+| `seo:<field>@<channel code>/<language>` | Wartość **kanału i języka**, na przykład `seo:description@pl_retail/en-US`. |
+| `seo:<field>[<locale>]`, `seo:<field>[<locale>\|<source channel>]` | Wartość języka źródłowego, zapisywana tam, dokąd profil mapuje ten język. |
+
+Komórki działają jak opisane niżej [wartości komórek](#wartości-komórek): pusta oznacza brak zmian,
+`NULL` celowo pustą wartość, `INHERIT` usuwa własną wartość (odrzucane w kolumnie globalnej),
+a ochrona przed formułami obowiązuje. Komórki SEO i komórki katalogu z jednego wiersza to jedna
+zmiana: jeden wpis audytu i jedna aktualizacja produktu, tak jak zapis w edytorze produktu.
+
+O tym, czy kolumny są importowane, decyduje **profil** przebiegu:
+
+| Profil zezwala na kolumny SEO | Moduł SEO | Wynik |
+| --- | --- | --- |
+| nie | włączony lub wyłączony | Kolumny SEO są pomijane, a reszta pliku jest importowana. Raport zawiera jedno ostrzeżenie `seo_columns_ignored` z nazwami kolumn i liczbą pominiętych wypełnionych komórek. |
+| tak | włączony | Komórki SEO są importowane. |
+| tak | wyłączony | Cały plik jest odrzucany (`400 VALIDATION_FAILED`), po jednym problemie na kolumnę SEO: „SEO is switched off”. Usuń te kolumny albo użyj profilu, który na nie nie zezwala. |
+
+Dzięki temu zaplanowany import działa dalej po wyłączeniu SEO, o ile jego profil nie zezwala
+na kolumny SEO.
+
+Komórka odrzucona przez moduł SEO jest odrzuconą komórką z własnym kodem, a reszta wiersza jest
+importowana:
+
+| Kod | Znaczenie |
+| --- | --- |
+| `too_long` | Dłuższa, niż pozwala pole (tytuł i tytuł Open Graph 160 znaków, opisy 400, adres obrazu 2 048). |
+| `unsafe_url` | `seo:ogImageUrl`, który nie jest ani adresem `http`/`https` bez nazwy użytkownika i hasła, ani ścieżką zaczynającą się od jednego `/`. |
+| `inherit_at_global` | `INHERIT` w kolumnie globalnej. |
+| `not_supported` | SEO zostało wyłączone między sprawdzeniem a zapisem. |
+
+Tytuł dłuższy niż 60 znaków albo opis dłuższy niż 160 znaków jest importowany, a raport ostrzega
+`seo_display_length`: wyniki wyszukiwania zwykle skracają takie teksty. Ostrzeżenie podaje kolumnę,
+limit, liczbę dłuższych wartości i pierwsze wiersze (najwyżej 20).
+
+**Z Magento 2.** `meta_title` przy `store_id = 0` to `seo:title`; dla widoku sklepu to
+`seo:title@<channel>/<language>` z kanałem widoku sklepu i jego językiem (`general/locale/code`).
+`meta_description` mapuje się tak samo na `seo:description`. `meta_keyword` nie ma kolumny: nie jest
+przechowywane. Wartości można też wyeksportować dla każdego widoku sklepu jako kolumny języka
+źródłowego (`seo:title[pl_PL]`) i zmapować języki w profilu.
 
 ### Wartości komórek
 
@@ -264,6 +328,15 @@ Kolumny liczbowe i logiczne nigdy nie są zmieniane.
 }
 ```
 
+Ostrzeżenia, które może zawierać raport pliku produktów:
+
+| `kind` | Pola | Znaczenie |
+| --- | --- | --- |
+| `unmapped_locale` | `locale`, `sourceChannel`, `products` | Profil nie mapuje tego języka źródłowego, więc jego kolumny zostały pominięte. |
+| `url_key_shadows_redirect` | `index`, `column`, `key`, `ruleIds` | Zapisany klucz URL jest starym adresem włączonych przekierowań URL. |
+| `seo_columns_ignored` | `columns`, `cells`, `profileSetting` | Profil nie zezwala na kolumny SEO, więc zostały pominięte (`cells` wypełnionych komórek). |
+| `seo_display_length` | `column`, `limit`, `rows`, `firstRows` | `rows` wartości kolumny jest dłuższych niż `limit` znaków; `firstRows` to numery wierszy arkusza. |
+
 Raport wymienia najwyżej 1 000 błędów wierszy i 1 000 odrzuconych komórek. Gdy jest ich więcej,
 zawiera też `"truncated": { "errors": <wszystkie błędy wierszy>, "fieldErrors": <wszystkie odrzucone komórki> }`;
 popraw wymienione i sprawdź plik ponownie.
@@ -275,6 +348,33 @@ jedną kolumnę `<field>@<channel>` lub `<field>@<channel>/<language>` wszędzie
 produkt ma własną wartość. Produkt, który w tym miejscu dziedziczy, dostaje `INHERIT`, celowo pusta
 wartość to `NULL`, a tekst równy tokenowi jest poprzedzany znakiem ucieczki. Import niezmienionego
 pliku z eksportu nie zapisuje niczego nowego.
+
+Kolumny SEO trzeba zamówić parametrem `?columns=` (poniżej): eksport bez niego to plik katalogu,
+bajt w bajt taki jak przed pojawieniem się kolumn SEO. Dopóki eksport w panelu nie oferuje tego
+wyboru, dopisz parametr do adresu samodzielnie. Przy `all` lub `seo`, gdy moduł SEO jest włączony,
+eksport zapisuje kolumny SEO wszędzie tam, gdzie którykolwiek produkt ma własną wartość SEO: kolumny globalne (`seo:title`, …) zaraz po kolumnach stałych, a
+kolumny kanału oraz kanału i języka po kolumnach katalogu. Produkt bez globalnej wartości SEO dostaje
+**pustą** komórkę w globalnej kolumnie SEO (poziom globalny nie ma skąd dziedziczyć), a `INHERIT`
+w kolumnie zakresu. Wartość w kanale, w którym produkt nie jest już sprzedawany, albo w języku,
+którego kanał już nie oferuje, nie jest eksportowana.
+
+`?columns=` wybiera kolumny:
+
+| Wartość | Plik |
+| --- | --- |
+| `catalog` (domyślnie) | Tylko kolumny katalogu, jak przed pojawieniem się kolumn SEO. |
+| `all` | Kolumny katalogu i kolumny SEO. |
+| `seo` | `sku` i tylko kolumny SEO. Odrzucane z kodem `400`, gdy SEO jest wyłączone. |
+
+Plik może mieć najwyżej 500 kolumn. Gdy kolumny SEO przekroczyłyby ten limit w eksporcie `all`,
+eksport jest odrzucany z kodem `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` (`details: { columns, limit }`);
+wyeksportuj wtedy `columns=catalog` i `columns=seo` jako dwa pliki. Eksport `catalog` nigdy nie jest
+odrzucany z powodu szerokości.
+
+Przy `all` lub `seo` plik zaczyna się znacznikiem kolejności bajtów UTF-8 (BOM), dzięki czemu arkusz
+kalkulacyjny otwiera go jako UTF-8; domyślny plik `catalog` go nie ma, tak jak dotąd. Import akceptuje
+plik ze znacznikiem i bez niego. Plik większy niż limit importu 10 MiB importuje się ponownie
+w częściach wierszy, z wierszem nagłówka w każdej części.
 
 ```http
 POST /api/v1/admin/import/products?profileId=7c2e…&dryRun=true

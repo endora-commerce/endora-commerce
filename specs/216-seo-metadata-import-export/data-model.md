@@ -172,7 +172,7 @@ schema follows (`partial`).
 | title > 60 / description > 160 | warning `seo_display_length` | warning `seo_display_length` |
 | scope | channel membership and offered language (`SCOPE_INVALID`) | language 2–10 characters; exact, then unique case-insensitive match; not offered ⇒ warning |
 | identity | `sku` | `id` within `entity_type` wins, else (`entity_type`, `key`) — key NFC + lower case for categories, slug for CMS pages |
-| file | UTF-8 (buffer parser, fatal decode, no U+FFFD), ≤ 10 MiB, ≤ 50 000 rows, ≤ 500 columns on import; export refused only when SEO columns take it past 500 | UTF-8, ≤ 10 MiB, ≤ 50 000 rows (400, adapter before port) |
+| file | UTF-8 (buffer parser, fatal decode; U+FFFD in a cell accepted), ≤ 10 MiB, ≤ 50 000 rows, ≤ 500 columns on import; export refused only when SEO columns take it past 500 | UTF-8, ≤ 10 MiB, ≤ 50 000 rows (400, adapter before port) |
 
 ## 8. Whole-row functions (`seo`, no table) *(2026-12-23, requirements from spec 220)*
 

@@ -190,6 +190,9 @@ export const manifest = defineModuleManifest({
     { code: 'IMPORT_PROFILE_NAME_TAKEN' },
     { code: 'IMPORT_PROFILE_NOT_FOUND' },
     { code: 'IMPORT_PROFILE_REQUIRED' },
+    // Spec 216 — the products export's SEO columns would take it past 500 columns
+    // (`details: { columns, limit }`, which fill the sentence).
+    { code: 'IMPORT_EXPORT_TOO_MANY_COLUMNS' },
   ],
   actions: [
     {

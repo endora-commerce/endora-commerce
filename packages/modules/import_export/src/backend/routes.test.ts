@@ -182,3 +182,175 @@ describe('url-redirects import language (213 T081a)', () => {
     expect(seen[0]).toMatchObject({ dryRun: true, language: 'pl' });
   });
 });
+
+/**
+ * Spec 216 (FR-027, FR-045; T011) — every import body must be UTF-8. Fastify used to decode the
+ * `text/csv` body as a string before the route, lossily, so a spreadsheet re-saved in a Windows code
+ * page imported as mojibake. Over HTTP, through the module's own parser registration: a cp1250 body
+ * is `400 VALIDATION_FAILED` naming the first affected CSV record in `details[{ path: 'body', code:
+ * 'not_utf8', row }]`, for `products` and for another entity; a valid UTF-8 body — U+FFFD in a cell
+ * included — and one with a byte order mark import as before, and so does a JSON string body.
+ */
+describe('UTF-8 import bodies (216 T011)', () => {
+  async function server() {
+    const { default: Fastify } = await import('fastify');
+    const { registerCsvBodyParser } = await import('./routes.js');
+    const app = Fastify();
+    // An inherited string parser, as a root may register one: this module's context replaces it.
+    app.addContentTypeParser('text/csv', { parseAs: 'string' }, (_req, body, done) => done(null, body));
+    app.setErrorHandler((err: HttpError, _req, reply) => {
+      void reply.status(err.statusCode ?? 500).send({ error: { code: err.code, message: err.message, details: err.details } });
+    });
+    const service = new ImportExportService({} as ConstructorParameters<typeof ImportExportService>[0]);
+    const seen: string[] = [];
+    vi.spyOn(service, 'importFromCsv').mockImplementation(async (_entity, csv) => {
+      seen.push(csv);
+      return { imported: 1, errors: [] };
+    });
+    await app.register(async (scoped) => {
+      registerCsvBodyParser(scoped);
+      await registerImportExportRoutes(scoped, {
+        service,
+        profiles: { snapshot: async () => ({}) } as unknown as Parameters<typeof registerImportExportRoutes>[1]['profiles'],
+        productScopeNarrowed: async () => false,
+        requireAdmin: () => async () => {},
+        requireAdminAny: () => async () => {},
+      });
+    });
+    await app.ready();
+    return { app, seen };
+  }
+
+  const post = (app: Awaited<ReturnType<typeof server>>['app'], entity: string, payload: Buffer) =>
+    app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/import/${entity}${entity === 'products' ? '?profileId=00000000-0000-4000-8000-000000000001' : ''}`,
+      headers: { 'content-type': 'text/csv' },
+      payload,
+    });
+
+  // `sku,name` then a row whose name is "Wiertarka ł" in cp1250 (`ł` = 0xB3, not UTF-8).
+  const cp1250 = Buffer.concat([Buffer.from('sku,name\nA-1,ok\nA-2,Wiertarka '), Buffer.from([0xb3]), Buffer.from('\n')]);
+
+  it.each(['products', 'categories'])('refuses a cp1250 body for %s, naming the first affected row', async (entity) => {
+    const { app, seen } = await server();
+    const res = await post(app, entity, cp1250);
+    expect(res.statusCode, res.body).toBe(400);
+    const error = (res.json() as { error: { code: string; message: string; details: Array<{ path: string; issue: string }> } }).error;
+    expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    // Coordinator ruling (2026-12-23): the sentence says what to do, and the issue carries a code and
+    // the row, so the import screen words it in the operator's language.
+    expect(error.message).toMatch(/"CSV UTF-8"/);
+    expect(error.details).toEqual([{ path: 'body', issue: expect.stringMatching(/row 3/), code: 'not_utf8', row: 3 }]);
+    expect(seen).toEqual([]);
+    await app.close();
+  });
+
+  // Review of #2987: U+FFFD is a valid character. Earlier Windows-1250 imports left it in stored data,
+  // so an export of that data re-imported unchanged must not be refused; only bytes that fail a
+  // strict decode are.
+  it.each(['products', 'categories'])('imports a valid UTF-8 body carrying U+FFFD in a cell for %s', async (entity) => {
+    const { app, seen } = await server();
+    const res = await post(app, entity, Buffer.from('sku,name\nA-1,Wiertarka \uFFFD\n', 'utf8'));
+    expect(res.statusCode, res.body).toBe(200);
+    expect(seen).toEqual(['sku,name\nA-1,Wiertarka \uFFFD\n']);
+    await app.close();
+  });
+
+  // Review of #2987: the row is the CSV record a spreadsheet shows, not a line of the file — a quoted
+  // line break inside a cell does not move it.
+  it('names the CSV record, not the line, after a quoted multi-line cell', async () => {
+    const { app } = await server();
+    const body = Buffer.concat([Buffer.from('sku,name\nA-1,"line one\nline two\r\nline three"\nA-2,Wiertarka '), Buffer.from([0xb3]), Buffer.from('\n')]);
+    const res = await post(app, 'categories', body);
+    expect(res.statusCode, res.body).toBe(400);
+    expect((res.json() as { error: { details: unknown[] } }).error.details).toEqual([
+      { path: 'body', issue: 'row 3: not valid UTF-8', code: 'not_utf8', row: 3 },
+    ]);
+    await app.close();
+  });
+
+  // Review of #2987: an API caller that sends the CSV as a JSON string keeps working, U+FFFD included;
+  // a JSON body that is not a string is a 400, not a 500.
+  it('imports a JSON string body as before', async () => {
+    const { app, seen } = await server();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/import/categories',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify('sku,name\nA-1,Wiertarka ł \uFFFD\n'),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(seen).toEqual(['sku,name\nA-1,Wiertarka ł \uFFFD\n']);
+    await app.close();
+  });
+
+  it.each([{ csv: 'sku,name' }, ['sku,name'], 42])('refuses a JSON body that is not a string (%j) with 400', async (payload) => {
+    const { app, seen } = await server();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/import/categories',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify(payload),
+    });
+    expect(res.statusCode, res.body).toBe(400);
+    const error = (res.json() as { error: { code: string; details: unknown[] } }).error;
+    expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    expect(error.details).toEqual([{ path: 'body', issue: expect.stringMatching(/text\/csv/) }]);
+    expect(seen).toEqual([]);
+    await app.close();
+  });
+
+  it('imports a UTF-8 body with a byte order mark as before, Polish text intact', async () => {
+    const { app, seen } = await server();
+    const res = await post(app, 'products', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('sku,name\nA-1,Wiertarka ł\n', 'utf8')]));
+    expect(res.statusCode, res.body).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.replace(/^\uFEFF/, '')).toBe('sku,name\nA-1,Wiertarka ł\n');
+    await app.close();
+  });
+});
+
+/**
+ * Spec 216 (FR-010, FR-012; T015) — the profile routes carry **Allow SEO metadata columns**: a create
+ * without it stores `false`, a create or a patch may set it, and a patch without it leaves it alone.
+ */
+describe('import profiles allowSeoColumns (216 T015)', () => {
+  async function profileRoutes() {
+    const calls: Array<{ method: string; body: unknown }> = [];
+    const routes = new Map<string, Handler>();
+    const record = (method: string) => (url: string, _options: unknown, handler: Handler) => routes.set(`${method} ${url}`, handler);
+    const app = { get: record('GET'), post: record('POST'), patch: record('PATCH'), delete: record('DELETE') } as unknown as FastifyInstance;
+    const service = new ImportExportService({} as ConstructorParameters<typeof ImportExportService>[0]);
+    await registerImportExportRoutes(app, {
+      service,
+      profiles: {
+        create: async (body: unknown) => (calls.push({ method: 'create', body }), body),
+        update: async (_id: string, body: unknown) => (calls.push({ method: 'update', body }), body),
+      } as unknown as Parameters<typeof registerImportExportRoutes>[1]['profiles'],
+      productScopeNarrowed: async () => false,
+      requireAdmin: () => async () => {},
+      requireAdminAny: () => async () => {},
+    });
+    return { calls, routes };
+  }
+  const base = { name: 'PIM nightly', entity: 'products', sourceLanguageForGlobal: null, localeMapping: [] };
+  const reply = { status: () => reply } as unknown as FastifyReply;
+
+  it('creates with allowSeoColumns false unless asked, true when asked', async () => {
+    const { calls, routes } = await profileRoutes();
+    const create = routes.get('POST /api/v1/admin/import-export/profiles')!;
+    await create({ body: base } as unknown as FastifyRequest, reply);
+    await create({ body: { ...base, allowSeoColumns: true } } as unknown as FastifyRequest, reply);
+    expect(calls.map((c) => (c.body as { allowSeoColumns?: boolean }).allowSeoColumns)).toEqual([false, true]);
+  });
+
+  it('patches allowSeoColumns alone, and leaves it out when the patch does', async () => {
+    const { calls, routes } = await profileRoutes();
+    const patch = routes.get('PATCH /api/v1/admin/import-export/profiles/:id')!;
+    const params = { id: '00000000-0000-4000-8000-000000000001' };
+    await patch({ params, body: { allowSeoColumns: true } } as unknown as FastifyRequest, reply);
+    await patch({ params, body: { name: 'Renamed' } } as unknown as FastifyRequest, reply);
+    expect(calls.map((c) => c.body)).toEqual([{ allowSeoColumns: true }, { name: 'Renamed' }]);
+  });
+});

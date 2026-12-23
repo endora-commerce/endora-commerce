@@ -122,6 +122,11 @@ export const ERROR_CODES = {
    * (`details.entity`). Raised as `VALIDATION_FAILED` until issue #644 (#86).
    */
   IMPORT_NOT_SUPPORTED: 'IMPORT_NOT_SUPPORTED',
+  /**
+   * 422 — spec 216: the products export would exceed 500 columns because of its SEO columns
+   * (`details: { columns, limit }`); `?columns=catalog` and `?columns=seo` are the partial exports.
+   */
+  IMPORT_EXPORT_TOO_MANY_COLUMNS: 'IMPORT_EXPORT_TOO_MANY_COLUMNS',
 
   // Catalog 002 — Product Links (US4)
   SELF_LINK_NOT_ALLOWED: 'SELF_LINK_NOT_ALLOWED',

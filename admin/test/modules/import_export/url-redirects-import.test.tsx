@@ -172,7 +172,9 @@ describe('URL redirects import in the import centre (213 T081)', () => {
     fireEvent.click(await c.findByRole('button', { name: 'urlRedirects.apply' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
     expect(api.post.mock.calls[1]?.[0]).toBe('/api/v1/admin/import/url-redirects?fileName=redirects.csv');
-    expect(api.post.mock.calls[1]?.[1]).toBe('source,target_type,target\n/a,path,/b\n');
+    // Spec 216: the checked file itself, as its bytes — the same File the dry run sent.
+    expect(api.post.mock.calls[1]?.[1]).toBeInstanceOf(File);
+    expect(api.post.mock.calls[1]?.[1]).toBe(api.post.mock.calls[0]?.[1]);
     expect(await c.findByRole('link', { name: 'urlRedirects.openImports' })).toHaveAttribute('href', '/url-redirects/imports');
     expect(c.queryByRole('button', { name: 'urlRedirects.apply' })).toBeNull();
   });

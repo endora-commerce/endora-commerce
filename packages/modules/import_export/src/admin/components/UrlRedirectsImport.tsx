@@ -82,17 +82,19 @@ export function UrlRedirectsImport(): ReactNode {
   const flattenId = useId();
   const [flattenChains, setFlattenChains] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ csv: string; fileName: string; report: UrlRedirectsReport } | null>(null);
+  // The operator's file itself, sent as its bytes (spec 216), so the server's strict UTF-8 decode sees
+  // what the file holds.
+  const [pending, setPending] = useState<{ file: File; fileName: string; report: UrlRedirectsReport } | null>(null);
   const [applied, setApplied] = useState<UrlRedirectsReport | null>(null);
   const [requestError, setRequestError] = useState<{ step: 'check' | 'apply'; message: string } | null>(null);
   const status = useInlineStatus();
 
-  const post = (csv: string, fileName: string, dryRun: boolean): Promise<{ data: UrlRedirectsReport }> => {
+  const post = (file: File, fileName: string, dryRun: boolean): Promise<{ data: UrlRedirectsReport }> => {
     const qs = new URLSearchParams();
     if (dryRun) qs.set('dryRun', 'true');
     if (flattenChains) qs.set('flattenChains', 'true');
     qs.set('fileName', fileName);
-    return apiClient.post<{ data: UrlRedirectsReport }>(`/api/v1/admin/import/url-redirects?${qs.toString()}`, csv, {
+    return apiClient.post<{ data: UrlRedirectsReport }>(`/api/v1/admin/import/url-redirects?${qs.toString()}`, file, {
       headers: { 'Content-Type': 'text/csv' },
     });
   };
@@ -107,9 +109,8 @@ export function UrlRedirectsImport(): ReactNode {
     setRequestError(null);
     status.clear();
     try {
-      const csv = await file.text();
-      const res = await post(csv, file.name, true);
-      setPending({ csv, fileName: file.name, report: res.data });
+      const res = await post(file, file.name, true);
+      setPending({ file, fileName: file.name, report: res.data });
       const refused = res.data.summary?.refused ?? 0;
       status.show(t('urlRedirects.checked', { count: res.data.imported, refused }), refused > 0 ? 'warning' : 'info');
     } catch (err) {
@@ -124,7 +125,7 @@ export function UrlRedirectsImport(): ReactNode {
     setBusy(true);
     setRequestError(null);
     try {
-      const res = await post(pending.csv, pending.fileName, false);
+      const res = await post(pending.file, pending.fileName, false);
       setPending(null);
       setApplied(res.data);
       const refused = res.data.summary?.refused ?? 0;
