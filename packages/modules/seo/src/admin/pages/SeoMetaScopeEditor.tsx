@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { House, RotateCcw } from 'lucide-react';
+import { AlertCircle, House, RotateCcw } from 'lucide-react';
 import {
   ERROR_CODES,
   SEO_PAGE_ROBOTS_TOKENS,
@@ -48,9 +48,10 @@ import { useChannelNames } from '../lib/use-channel-names.js';
  *
  * `specs/220-page-robots-canonical/` T040 (FR-004, FR-006, FR-007, FR-018) — an *Indexing* section
  * per language: the row's robots directive and canonical page, saved by the same `PUT`. A directive
- * the operator did not change is not sent, so a metadata save never rewrites (or re-checks) a stored
- * canonical, and a directive save keeps the metadata. A refused canonical
- * (`422 SEO_CANONICAL_INVALID`) shows its reason beside the field; where the canonical applies, per
+ * or a text the operator did not change is not sent, so a metadata save never rewrites (or re-checks)
+ * a stored canonical, and no save writes back a value somebody else has changed since the read. A
+ * refused canonical (`422 SEO_CANONICAL_INVALID`) shows its reason beside the field, the screen says
+ * that nothing was saved, and the focus moves to the refused control; where the canonical applies, per
  * channel and language, is the read's `directives.status`, the home page flagged. The screen and its
  * routes require `catalog:write`, so an administrator without it never reaches this editor (US4
  * scenario 4; reading it read-only is issue #2926); should one ever be shown it, the section is
@@ -165,10 +166,12 @@ function draftOf(override: MetaOverrideFields | null): MetaOverrideFields {
   };
 }
 
-/** Whether the draft differs from what the scope holds (`null` and `''` read alike). */
-function isDraftDirty(draft: MetaOverrideFields, override: MetaOverrideFields | null): boolean {
+/** The fields that differ from what the scope holds (`null` and `''` read alike). */
+function changedFields(draft: MetaOverrideFields, override: MetaOverrideFields | null): Partial<MetaOverrideFields> {
   const saved = draftOf(override);
-  return OVERRIDE_FIELDS.some((field) => (draft[field] ?? '') !== (saved[field] ?? ''));
+  return Object.fromEntries(
+    OVERRIDE_FIELDS.filter((field) => (draft[field] ?? '') !== (saved[field] ?? '')).map((field) => [field, draft[field]]),
+  );
 }
 
 export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorProps): ReactNode {
@@ -204,6 +207,14 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
   /** A scope change waiting on "discard the unsaved draft?". */
   const [pendingScope, setPendingScope] = useState<Scope | null>(null);
   const [confirmInherit, setConfirmInherit] = useState(false);
+  // Read here, not in the section: a language switch unmounts it, and the names stay the same.
+  const channelNames = useChannelNames();
+  const indexingRef = useRef<HTMLDivElement>(null);
+  const refused = canonicalRefusal !== null || robotsRefusal !== null;
+  // A refused save takes the operator to the setting to correct, whichever control holds it.
+  useEffect(() => {
+    if (refused) indexingRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refused]);
   /** Bumped by every load; an answer carrying an older number is for a scope no longer shown. */
   const loadSeq = useRef(0);
 
@@ -248,7 +259,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
   const directivesDirty =
     meta?.directives !== undefined &&
     (directivesDraft.robots !== storedDirectives.robots || directivesDraft.canonical !== storedDirectives.canonical);
-  const dirty = meta !== null && (isDraftDirty(draft, meta.override) || directivesDirty);
+  const dirty = meta !== null && (Object.keys(changedFields(draft, meta.override)).length > 0 || directivesDirty);
 
   const applyScope = useCallback((next: Scope): void => {
     setPendingScope(null);
@@ -290,13 +301,16 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
     setBusy(true);
     setError(null);
     setStatus('');
-    // Only a directive the operator changed is sent: one left out keeps what the row holds.
+    // Cleared first, so that a second refusal is announced and takes the focus as the first did.
+    setCanonicalRefusal(null);
+    setRobotsRefusal(null);
+    // Only what the operator changed is sent: a field left out keeps what the row holds by now.
     const stored = directivesDraftOf(meta?.directives);
     const withDirectives = meta?.directives !== undefined;
     const body: UpsertSeoMetaOverrideRequest = {
       ...(target.channelId ? { channelId: target.channelId } : {}),
       ...(target.locale ? { locale: target.locale } : target.channelId ? {} : { locale: FALLBACK_LOCALE }),
-      ...draft,
+      ...changedFields(draft, meta?.override ?? null),
       ...(withDirectives && directivesDraft.robots !== stored.robots ? { robots: directivesDraft.robots } : {}),
       ...(withDirectives && directivesDraft.canonical !== stored.canonical ? { canonical: directivesDraft.canonical } : {}),
     };
@@ -366,7 +380,14 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
   return (
     <div className="space-y-4">
       <div role="status" aria-live="polite" className="text-sm text-muted-foreground">
-        {status}
+        {refused ? (
+          <span className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {t('directives.screen.refused')}
+          </span>
+        ) : (
+          status
+        )}
       </div>
       {error ? (
         <Alert variant="destructive">
@@ -452,26 +473,29 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
           </div>
 
           {meta.directives ? (
-            <IndexingSection
-              key={`${entityType}:${entityId}`}
-              page={{ entityType, entityId }}
-              view={meta.directives}
-              draft={directivesDraft}
-              onRobots={(robots): void => {
-                setRobotsRefusal(null);
-                setDirectivesDraft((d) => ({ ...d, robots }));
-              }}
-              onCanonical={(next): void => {
-                setCanonicalRefusal(null);
-                // An unfinished choice (`undefined`) neither overwrites nor clears the stored value.
-                const canonical = next === undefined ? storedDirectives.canonical : next;
-                setDirectivesDraft((d) => ({ ...d, canonical }));
-              }}
-              refusal={canonicalRefusal}
-              robotsError={robotsRefusal}
-              unsaved={dirty}
-              fieldKey={`${scope.channelId}|${scope.locale}|${storedDirectives.canonical ?? ''}|${loaded}`}
-            />
+            <div ref={indexingRef}>
+              <IndexingSection
+                key={`${entityType}:${entityId}`}
+                page={{ entityType, entityId }}
+                view={meta.directives}
+                draft={directivesDraft}
+                onRobots={(robots): void => {
+                  setRobotsRefusal(null);
+                  setDirectivesDraft((d) => ({ ...d, robots }));
+                }}
+                onCanonical={(next): void => {
+                  setCanonicalRefusal(null);
+                  // An unfinished choice (`undefined`) neither overwrites nor clears the stored value.
+                  const canonical = next === undefined ? storedDirectives.canonical : next;
+                  setDirectivesDraft((d) => ({ ...d, canonical }));
+                }}
+                refusal={canonicalRefusal}
+                robotsError={robotsRefusal}
+                channelNames={channelNames}
+                unsaved={dirty}
+                fieldKey={`${scope.channelId}|${scope.locale}|${storedDirectives.canonical ?? ''}|${loaded}`}
+              />
+            </div>
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
@@ -546,6 +570,8 @@ interface IndexingSectionProps {
   refusal: string | null;
   /** The message of a refused robots directive, tied to the robots select. */
   robotsError: string | null;
+  /** The sales channels' names by id; `null` while they load. */
+  channelNames: ReadonlyMap<string, string> | null;
   /** The form holds changes not saved: the status list, read from the server, does not show them yet. */
   unsaved: boolean;
   /** Changes with the scope, the stored canonical and every load: the canonical field starts again from the read. */
@@ -558,7 +584,7 @@ interface IndexingSectionProps {
  * channel and language (FR-007), the home page flagged (FR-018). The language row is the only level
  * this screen edits, so the value shown is the value in force.
  */
-function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, robotsError, unsaved, fieldKey }: IndexingSectionProps): ReactNode {
+function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, robotsError, channelNames, unsaved, fieldKey }: IndexingSectionProps): ReactNode {
   const t = useTranslation('seo') as Translate;
   const headingId = useId();
   const statusHeadingId = useId();
@@ -567,12 +593,18 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, ro
   const readOnly = !hasPermission('catalog:write');
   const cmsPages = isPresent('cms') && hasPermission('cms.read');
 
-  // Channel names for the status list: none shown by id while they load (`null`).
-  const channelNames = useChannelNames();
-
   // A canonical with a problem the field already shows is not in force; the warning waits for a valid one.
   const canonicalShown = canonicalFieldProblem(draft.canonical, page) === null ? draft.canonical : null;
-  const isHome = view.status.some((element) => element.isHome);
+  // Each channel chooses its own home page: where it is not this one, the directives do apply.
+  const homeChannels = view.status.filter((element) => element.isHome).map((element) => element.channelId);
+  const homeNotice =
+    homeChannels.length === 0
+      ? null
+      : homeChannels.length === view.status.length
+        ? t('directives.screen.home')
+        : channelNames === null
+          ? null
+          : t('directives.screen.homeOn', { channels: homeChannels.map((id) => channelNames.get(id) ?? id).join(', ') });
 
   return (
     <section aria-labelledby={headingId} className="space-y-4 border-t pt-4">
@@ -583,10 +615,10 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, ro
         <p className="text-sm text-muted-foreground">{t('directives.screen.hint')}</p>
         {readOnly ? <p className="text-sm text-muted-foreground">{t('directives.screen.readOnly')}</p> : null}
       </div>
-      {isHome ? (
+      {homeNotice !== null ? (
         <Alert>
           <House className="h-4 w-4" aria-hidden="true" />
-          <AlertDescription>{t('directives.screen.home')}</AlertDescription>
+          <AlertDescription>{homeNotice}</AlertDescription>
         </Alert>
       ) : null}
       {/* Stacked: a long choice and its hint are never cut off beside the other field. */}

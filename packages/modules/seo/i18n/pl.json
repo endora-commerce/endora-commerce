@@ -123,6 +123,7 @@
   "directives.canonical.target.category": "Kategoria kanoniczna",
   "directives.canonical.target.cms_page": "Kanoniczna strona CMS",
   "directives.canonical.target.hint": "Działa dalej, gdy zmieni się adres wybranej strony.",
+  "directives.canonical.pending": "Nic jeszcze nie wybrano. Dopóki nie wybierzesz strony, zostaje zapisane ustawienie.",
   "directives.canonical.named": "{type} „{name}”",
   "directives.problem.malformed": "Wpisz ścieżkę zaczynającą się od jednego /, bez adresu sklepu.",
   "directives.problem.unsafe_path": "Tej ścieżki nie można użyć. Wpisz zwykłą ścieżkę, np. /pl/c/wiertarki.",
@@ -134,7 +135,7 @@
   "directives.problem.unknown": "Nie można zapisać tej strony kanonicznej.",
   "directives.problem.robots_invalid": "Tego wyboru nie można zapisać. Wybierz inny.",
   "directives.status.title": "Gdzie obowiązuje strona kanoniczna",
-  "directives.status.unsaved": "Pokazuje zapisane ustawienia. Zapisz, aby je odświeżyć.",
+  "directives.status.unsaved": "Lista pokazuje zapisane ustawienia. Zapisz, aby ją odświeżyć.",
   "directives.status.empty": "Żaden kanał sprzedaży nie pokazuje tej strony w tym języku.",
   "directives.status.active": "Obowiązuje: {path}",
   "directives.status.activeUnverified": "Obowiązuje, nie sprawdzono względem strony: {path}",
@@ -161,5 +162,7 @@
   "directives.screen.title": "Indeksowanie",
   "directives.screen.hint": "Dla tego języka we wszystkich kanałach sprzedaży. Zapisywane razem z polami powyżej.",
   "directives.screen.home": "Ta strona CMS jest stroną główną: dopóki nią jest, jej dyrektywa dla robotów i strona kanoniczna nie działają.",
+  "directives.screen.homeOn": "Ta strona CMS jest stroną główną w kanałach: {channels}. Jej dyrektywa dla robotów i strona kanoniczna tam nie działają.",
+  "directives.screen.refused": "Nie zapisano. Popraw ustawienie oznaczone poniżej.",
   "directives.screen.readOnly": "Możesz przeglądać te ustawienia. Ich zmiana wymaga uprawnienia do edycji katalogu."
 }
