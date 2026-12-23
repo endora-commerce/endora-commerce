@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { BackendServerHandle } from './test-server.js';
 
 /**
  * Feature 161 (G15, G18) — large price books for the tests and benches that
@@ -148,25 +150,40 @@ export async function seedEmptyBookSql(em: EntityManager, name: string, currency
   return rows[0]!.id;
 }
 
-/** Wrap the connection's `execute`, counting statements and the rows they answered, for `work`. */
+/** Marks everything `measureStatements`' work runs, across its awaits. */
+const measured = new AsyncLocalStorage<true>();
+
+/**
+ * Count the statements `work` issues, and the rows they answered.
+ *
+ * Only `work`'s own: a price change is announced once it is committed, and what a subscriber then
+ * reads runs beside the request, so part of it lands before the answer on one run and after it on
+ * the next. Work handed to a subscriber, and anything else on the connection, is left out.
+ */
 export async function measureStatements<T>(
-  em: EntityManager,
+  h: Pick<BackendServerHandle, 'em' | 'eventBus'>,
   work: () => Promise<T>,
 ): Promise<{ statements: number; rows: number; result: T }> {
-  const conn = em.getConnection() as unknown as { execute: (...args: unknown[]) => Promise<unknown> };
-  const original = conn.execute.bind(conn);
+  const conn = h.em().getConnection() as unknown as { execute: (...args: unknown[]) => Promise<unknown> };
+  const execute = conn.execute;
+  const emit = h.eventBus.emit;
   let statements = 0;
   let rows = 0;
   conn.execute = async (...args: unknown[]) => {
-    statements += 1;
-    const answer = await original(...args);
-    if (Array.isArray(answer)) rows += answer.length;
+    const counted = measured.getStore() === true;
+    if (counted) statements += 1;
+    const answer = await execute.apply(conn, args);
+    if (counted && Array.isArray(answer)) rows += answer.length;
     return answer;
   };
+  h.eventBus.emit = (...args) => measured.exit(() => emit.apply(h.eventBus, args));
   try {
-    const result = await work();
+    const result = await measured.run(true, work);
+    // Two counts of nothing would compare equal.
+    if (statements === 0) throw new Error('measureStatements saw no statement: the work ran outside its context');
     return { statements, rows, result };
   } finally {
-    conn.execute = original;
+    conn.execute = execute;
+    h.eventBus.emit = emit;
   }
 }
