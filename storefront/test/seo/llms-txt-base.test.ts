@@ -10,6 +10,7 @@ import {
   LLMS_TXT_PAGE_TITLES,
   renderLlmsTxtBase,
 } from '../../lib/seo/llms-txt-base';
+import { blogServedAt } from '../../lib/seo/llms-txt-pages';
 import { ROBOTS_SYSTEM_RULES } from '../../lib/seo/robots-system-rules';
 
 /**
@@ -268,5 +269,14 @@ describe('the generated llms.txt base — a page served under another address (f
     const base = renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [], servedAt: { '/blog': '/aktualnosci' } });
     expect(base).toContain('- [Blog](https://shop.example/aktualnosci)');
     expect(linkedAddresses(base)).not.toContain('https://shop.example/blog');
+  });
+});
+
+describe('llms.txt learns where the blog lives from the blog index (feature 171)', () => {
+  it('reads the served address of /blog from the index’s prefix', () => {
+    expect(blogServedAt({ data: { urlPrefix: 'aktualnosci' } })).toBe('/aktualnosci');
+    expect(blogServedAt({ data: { urlPrefix: 'blog' } })).toBe('/blog');
+    expect(blogServedAt({ data: {} })).toBe('/blog');
+    expect(blogServedAt(null)).toBeNull();
   });
 });

@@ -294,6 +294,26 @@ describe('robots.txt — `?part=system`', () => {
     }
   });
 
+  it('waits for the read on a process that knows nothing, and answers once the reader gives up', async () => {
+    // The reader ends every read within READ_TIMEOUT_MS; the preview names the sitemap the file
+    // names, so it does not answer ahead of it.
+    let settle: (read: CrawlerFilesRead) => void = () => undefined;
+    const reading = new Promise<CrawlerFilesRead>((resolve) => {
+      settle = resolve;
+    });
+    let answered = false;
+    const response = robotsTxtResponse(new Request('http://shop.test/robots.txt?part=system'), {
+      readCrawlerFiles: () => reading,
+    }).then((served) => {
+      answered = true;
+      return served;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(answered).toBe(false);
+    settle({ kind: 'unknown' });
+    expect((await response).status).toBe(200);
+  });
+
   it('may be kept by no cache', async () => {
     // It is the file **without** the operator's instructions, at an address
     // that differs from the real one only by a query string. A cache set up to

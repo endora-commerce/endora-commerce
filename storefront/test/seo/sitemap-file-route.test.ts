@@ -100,6 +100,7 @@ describe('a backend file', () => {
     expect(response.headers.get('etag')).toBe('"abc"');
     expect(response.headers.get('last-modified')).toBe('Thu, 17 Dec 2026 10:02:11 GMT');
     expect(response.headers.get('cache-control')).toBe('public, no-cache');
+    expect(response.headers.get('vary')).toBe('X-Sales-Channel');
     expect(await response.text()).toBe(XML);
     expect(fileCalls()[0]!.url.pathname).toBe(`${SITEMAP_FILE_PATH}/sitemap-products-3.xml`);
   });
@@ -130,6 +131,7 @@ describe('a backend file', () => {
       deps,
     );
     expect(response.status).toBe(304);
+    expect(response.headers.get('vary')).toBe('X-Sales-Channel');
     expect(response.headers.get('etag')).toBe('"abc"');
     expect(await response.text()).toBe('');
     expect(fileCalls()[0]!.headers.get('if-none-match')).toContain('"abc"');

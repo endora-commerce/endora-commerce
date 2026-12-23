@@ -97,6 +97,16 @@ describe('the middleware — sitemap files are files', () => {
   );
 });
 
+describe('the middleware — a language prefix before a sitemap address', () => {
+  // Kept from before the index: a sitemap submitted under a language prefix keeps answering. It is
+  // the same document — it names the files at the host root — and nothing links to the prefixed address.
+  it('serves /en/sitemap.xml as /sitemap.xml', async () => {
+    const response = await middleware(new NextRequest('http://shop.test/en/sitemap.xml'));
+    expect(response.headers.get('x-middleware-rewrite')).toBe('http://shop.test/sitemap.xml');
+    expect(response.headers.has('location')).toBe(false);
+  });
+});
+
 describe('reserved segments and protected paths', () => {
   it('reserves sitemap.xml and seo-sitemaps as top-level segments, both language-neutral', () => {
     for (const segment of ['sitemap.xml', 'seo-sitemaps']) {

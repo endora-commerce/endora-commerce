@@ -67,9 +67,11 @@
  *
  * For `?part=system` the handler asks the per-process reader only for the
  * `Sitemap:` line (`specs/217-sitemap-index/`), and answers whatever it says,
- * so the preview names the sitemap the file names. The middleware in front of
- * this route also reads the channel's default robots policy for the response
- * header, and waits for that read on a process that knows nothing yet.
+ * so the preview names the sitemap the file names. On a process that knows
+ * nothing yet it waits for that read, up to the reader's `READ_TIMEOUT_MS`,
+ * like the file and like the middleware in front of this route, which reads the
+ * channel's default robots policy for the response header. The Admin UI's
+ * preview is asked for by the backend itself, so the wait is short in practice.
  *
  * ## The `Sitemap:` line
  *
@@ -143,9 +145,11 @@ export async function robotsTxtResponse(request: Request, deps: RobotsTxtDeps): 
   const systemRules = renderRobotsSystemRules(sitemapOf(read));
 
   // The system-generated rules alone, with the `Sitemap:` line the file
-  // itself names, so the Admin UI's preview and the file agree. Answered
-  // while the backend is down: the reader then knows nothing, and the line
-  // names this deployment's own sitemap.
+  // itself names, so the Admin UI's preview and the file agree. It waits for
+  // the read above as the file does — on a process that knows nothing, up to
+  // the reader's `READ_TIMEOUT_MS` — and is answered while the backend is
+  // down too: the read then ends with nothing known, and the line names this
+  // deployment's own sitemap.
   if (new URL(request.url).searchParams.get('part') === 'system') {
     return crawlerFileGeneratedPart(systemRules);
   }
