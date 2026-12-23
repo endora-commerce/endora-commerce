@@ -658,8 +658,9 @@ Only what an anonymous visitor can open:
 - **CMS pages** — published, active and assigned to the channel, in each language it is served in.
 
 An address that a public redirect rule in force on the channel would redirect is left out, in that
-language. While *URL redirects* is off, no address is left out for that reason. An address two pages
-share is listed once. When the version in the default language is left out, the others name no
+language. While *URL redirects* is off, no address is left out for that reason. While it is on and its
+rules cannot be read, nothing is rebuilt: the last sitemap stays, and the build is retried by itself.
+An address two pages share is listed once. When the version in the default language is left out, the others name no
 `x-default`.
 
 The redirects that products, categories and blog posts keep from their former URL keys follow this module's
@@ -722,6 +723,7 @@ A problem is shown on the row itself, as a badge and a message that names the fi
 | --- | --- |
 | *Storefront URL not set* | Enter the channel's *Storefront URL* in *Settings → Sales channels*, or have the deployment's default storefront address (`STOREFRONT_BASE_URL`) set |
 | *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must forward the original `Host` header. The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
+| *Redirect rules could not be read* | The sitemap was not rebuilt, because it could have listed addresses that redirect. It is retried by itself within minutes; if the message stays, look for `seo.sitemap.build_failed` in the server log |
 | *Sitemap rebuild failed* or *was interrupted* | The message names the reason — a module's content with no sitemap source, a worker that stopped, an error — and how old the sitemap still served is |
 
 *Host not checked*, a quiet line in the opened row and not a problem, means that no sitemap request

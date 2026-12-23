@@ -317,3 +317,28 @@ describe('seo bundles', () => {
     );
   });
 });
+
+/**
+ * `specs/217-sitemap-index/` T057a (FR-074, ruling OQ-3): the platform modules screen shows the
+ * description beside the switch, so it says that switching `seo` off now also withdraws every
+ * channel's sitemap and its `Sitemap:` line, beside the `NOINDEX` sentence.
+ */
+describe('seo manifest — what switching it off withdraws (217)', () => {
+  const read = (language: string): Record<string, string> =>
+    JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+
+  it('says the sitemap and the Sitemap: line are withdrawn, beside the NOINDEX sentence', () => {
+    expect(manifest.description).toMatch(/noindex becomes indexable again/);
+    expect(manifest.description).toMatch(/every channel's sitemap/);
+    expect(manifest.description).toMatch(/Sitemap: line in robots\.txt/);
+    expect(manifest.description).toMatch(/discoverability/);
+  });
+
+  it('carries the same English in the bundle, and a Polish sentence that names the sitemap', () => {
+    expect(read('en')['module.description']).toBe(manifest.description);
+    const polish = read('pl')['module.description'];
+    expect(polish).not.toBe(read('en')['module.description']);
+    expect(polish).toMatch(/mapę witryny|mapy witryny/);
+    expect(polish).toMatch(/Sitemap:/);
+  });
+});

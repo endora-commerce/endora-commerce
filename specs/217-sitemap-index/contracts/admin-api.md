@@ -28,7 +28,7 @@ lastError: z.string().nullable(),
  * Why the last build or refresh failed (owner ruling OQ-12); `null` when the last one succeeded.
  * @extensible unknown values: show as a failure with the code as text.
  */
-failureCode: sitemapFailureCodeSchema.nullable(),  // z.enum(['source_missing', 'interrupted', 'render_error', 'error'])
+failureCode: sitemapFailureCodeSchema.nullable(),  // z.enum(['source_missing', 'interrupted', 'redirects_unreadable', 'render_error', 'error'])
 /** With `source_missing`: the content type that has no source and the module that should contribute it. */
 missingSource: z.object({ type: z.string(), contributorModuleId: z.string() }).nullable(),
 /** Completion time of the served sitemap, and its age in seconds at the time of the answer. */
@@ -118,6 +118,7 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
   | `hostCheck.state: 'mismatch'` | "Host header does not match" | "A sitemap request reported host {seenHost}, but this channel's storefront URL is {configuredHost}; that request was told to retry later. If {seenHost} is your storefront's address, the proxy in front of it must forward the original Host header. The host is reported by the requester and is not verified. Last reported {lastMismatchAt}." |
   | `failureCode: 'source_missing'` | "Sitemap rebuild failed" | "The {missingSource.type} content of module {missingSource.contributorModuleId} did not register a sitemap source. The sitemap built {servedAge} ago is still served. Check the module's boot log, then rebuild." |
   | `failureCode: 'interrupted'` | "Sitemap rebuild was interrupted" | "The worker stopped during the rebuild; it is retried automatically. The sitemap built {servedAge} ago is still served." |
+  | `failureCode: 'redirects_unreadable'` | "Redirect rules could not be read" | "The sitemap was not rebuilt, because it could have listed addresses that redirect. The rebuild is retried automatically within minutes; if this message stays, check the server log for `seo.sitemap.build_failed`. The sitemap built {servedAge} ago is still served." |
   | `failureCode: 'render_error'` / `'error'` | "Sitemap rebuild failed" | "Server message: “{lastError}.” Rebuild, or check the server log for `seo.sitemap.build_failed`. The sitemap built {servedAge} ago is still served." — `lastError` is the server's untranslated sentence, so it is framed as quoted |
   | unknown code (D-302) | the code as text | "See the server log." |
 
@@ -134,7 +135,7 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
 - **i18n keys** (each in `SEO/i18n/en.json` **and** `pl.json`, the Polish written by the implementer and
   asserted present by T063): `seo.sitemap.problem.originUnconfigured.title`, `….body`;
   `seo.sitemap.problem.hostMismatch.title`, `….body`; `seo.sitemap.hostUnchecked.title`, `….body`; `seo.sitemap.problem.sourceMissing.title`,
-  `….body`; `seo.sitemap.problem.interrupted.title`, `….body`; `seo.sitemap.problem.buildFailed.title`,
+  `….body`; `seo.sitemap.problem.interrupted.title`, `….body`; `seo.sitemap.problem.redirectsUnreadable.title`, `….body`; `seo.sitemap.problem.buildFailed.title`,
   `….body`; `seo.sitemap.problem.unknown.body`; `seo.sitemap.servedAge`, `seo.sitemap.notServedYet`;
   `seo.sitemap.state.{notBuilt,queued,building,built,failed}`;
   `seo.sitemap.advertised.{yes,closed,noindex,originUnconfigured}`.

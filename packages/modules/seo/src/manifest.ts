@@ -13,9 +13,10 @@ export const manifest = defineModuleManifest({
   name: 'SEO',
   // The platform modules screen renders this sentence verbatim beside the
   // switch, so what switching the module off withdraws is said here
-  // (`specs/144-seo-search-engine-robots/`, FR-033).
+  // (`specs/144-seo-search-engine-robots/`, FR-033), the sitemap and its
+  // `Sitemap:` line included (`specs/217-sitemap-index/`, FR-074).
   description:
-    'SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; custom robots.txt instructions and llms.txt are withdrawn with it.',
+    'SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; it also withdraws every channel\'s sitemap and the Sitemap: line in robots.txt, so search engines lose the shop\'s sitemap-based discoverability; custom robots.txt instructions and llms.txt are withdrawn with it.',
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port the admin routes are gated by. Feature
   // 072 made it a container resolution rather than a constructor argument.

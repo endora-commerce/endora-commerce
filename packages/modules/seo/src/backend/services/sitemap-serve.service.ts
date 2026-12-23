@@ -8,8 +8,9 @@ import {
   type SitemapHostCheckState,
   type SitemapManifest,
 } from '@endora-commerce/contracts';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapBuildService } from './sitemap-build.service.js';
+import { SitemapRedirectsUnreadableError } from './sitemap-redirect-filter.js';
 import type { SitemapChannelContext, SitemapChannels } from './sitemap-channels.js';
 import type { SitemapWork } from './sitemap-work.js';
 
@@ -92,7 +93,7 @@ export class SitemapServeService {
       indexUrl: `${context.origin}/sitemap.xml`,
     };
     if (context.advertised !== 'yes') return { ...base, state: 'none', reason: context.advertised, pagesUrlCount: 0, files: [] };
-    const pagesUrlCount = options.paths.length === 0 ? 0 : (await this.deps.build.renderPages(context, options.paths)).urlCount;
+    const pagesUrlCount = await this.pagesUrlCount(context, options.paths);
     const files = await this.servedFiles(context);
     if (files === null) return { ...base, state: 'pending', pagesUrlCount, files: [] };
     return {
@@ -111,6 +112,26 @@ export class SitemapServeService {
         };
       }),
     };
+  }
+
+  /**
+   * How many addresses the fixed pages would list. While the redirect rules cannot be read that is not
+   * known, and it must not take the stored files down with it: the index keeps naming the pages file,
+   * which answers an error until the rules can be read.
+   */
+  private async pagesUrlCount(context: SitemapChannelContext, paths: readonly string[]): Promise<number> {
+    if (paths.length === 0) return 0;
+    try {
+      return (await this.deps.build.renderPages(context, paths)).urlCount;
+    } catch (err) {
+      rethrowIfModuleDisabled(err);
+      if (!(err instanceof SitemapRedirectsUnreadableError)) throw err;
+      this.deps.log.warn(
+        { module: 'seo', event: 'seo.sitemap.redirects_unreadable', salesChannelId: context.channel.id, err },
+        'seo: the redirect rules could not be read; the sitemap index names the pages file without counting it',
+      );
+      return paths.length;
+    }
   }
 
   /** The index of the stored files, for a storefront that proxies it whole. */

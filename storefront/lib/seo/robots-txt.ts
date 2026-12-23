@@ -23,10 +23,10 @@
  * | What is known about the channel | Served |
  * | --- | --- |
  * | its custom instructions, read now or remembered from an earlier read | `200`, the system rules and the instructions |
- * | that there are none — `seo` is switched off, or the backend has no such feature | `200`, the system rules alone |
+ * | that there are none — `seo` is switched off, or the backend has no such feature | `200`, the system rules alone, with no `Sitemap:` line |
  * | nothing: the backend could not be asked and never has been | **`503`** with `Retry-After` |
  * | that the store is closed to anonymous visitors | `200`, `Disallow: /` for every crawler and nothing else |
- * | `?part=system`, whatever is known | `200`, the system rules alone, **without asking**, and `no-store` |
+ * | `?part=system`, whatever is known | `200`, the system rules alone, and `no-store` |
  *
  * ## Why the third row is a failure and not the system rules
  *
@@ -65,10 +65,20 @@
  * string only — and a cache set up to ignore query strings would file it
  * under `/robots.txt`. Only the Admin UI's preview asks for it.
  *
- * The handler asks nothing of the backend for `?part=system`. The request as
- * a whole is not free of it: the middleware in front of this route still reads
- * the channel's default robots policy for the response header, and waits for
- * that read on a process that knows nothing yet.
+ * For `?part=system` the handler asks the per-process reader only for the
+ * `Sitemap:` line (`specs/217-sitemap-index/`), and answers whatever it says,
+ * so the preview names the sitemap the file names. On a process that knows
+ * nothing yet it waits for that read, up to the reader's `READ_TIMEOUT_MS`,
+ * like the file and like the middleware in front of this route, which reads the
+ * channel's default robots policy for the response header. The Admin UI's
+ * preview is asked for by the backend itself, so the wait is short in practice.
+ *
+ * ## The `Sitemap:` line
+ *
+ * It names the channel's sitemap as the backend advertises it (the crawler
+ * files' `sitemapUrl`), and none when the channel advertises none or `seo` is
+ * off. A backend older than that member leaves it unsaid, and the line names
+ * this deployment's own `/sitemap.xml`, as before.
  *
  * ## The text is an operator's, and it is served as text
  *
@@ -118,16 +128,31 @@ function fileFor(systemRules: string, configuration: CrawlerFiles): string {
   return body;
 }
 
-export async function robotsTxtResponse(request: Request, deps: RobotsTxtDeps): Promise<Response> {
-  const systemRules = renderRobotsSystemRules();
+/**
+ * The `Sitemap:` line's address for what is known (`specs/217-sitemap-index/`):
+ * the channel's, as the backend advertises it; none with `seo` off — no sitemap
+ * is served then (ruling OQ-3); this deployment's own when nothing is known or
+ * the backend predates the member.
+ */
+function sitemapOf(read: CrawlerFilesRead): string | null | undefined {
+  if (read.kind === 'none') return null;
+  if (read.kind === 'unknown') return undefined;
+  return read.value.sitemapUrl;
+}
 
-  // The system-generated rules alone. Answered from this storefront's own
-  // sources, so it answers while the backend is down.
+export async function robotsTxtResponse(request: Request, deps: RobotsTxtDeps): Promise<Response> {
+  const read = await deps.readCrawlerFiles(requestChannelCode(request));
+  const systemRules = renderRobotsSystemRules(sitemapOf(read));
+
+  // The system-generated rules alone, with the `Sitemap:` line the file
+  // itself names, so the Admin UI's preview and the file agree. It waits for
+  // the read above as the file does — on a process that knows nothing, up to
+  // the reader's `READ_TIMEOUT_MS` — and is answered while the backend is
+  // down too: the read then ends with nothing known, and the line names this
+  // deployment's own sitemap.
   if (new URL(request.url).searchParams.get('part') === 'system') {
     return crawlerFileGeneratedPart(systemRules);
   }
-
-  const read = await deps.readCrawlerFiles(requestChannelCode(request));
 
   // Not a robots.txt, and not shaped like one: nothing in it is a rule.
   if (read.kind === 'unknown') return crawlerFileUnavailable('robots.txt');
