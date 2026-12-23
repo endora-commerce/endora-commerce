@@ -205,9 +205,9 @@ const SUBJECTS: readonly Subject[] = [
     labelKey: 'nav.invoices.label',
     specifier: '@endora-commerce/mod-invoices/admin',
     section: 'sales',
-    routes: ['/invoices', '/invoices/templates', '/invoices/templates/:id', '/invoices/:id'],
-    // One row, and the templates screens deliberately have none: they are
-    // reached through `InvoiceSectionTabs`, which is this module's own strip.
+    routes: ['/invoices', '/invoices/debit-notes', '/invoices/templates', '/invoices/templates/:id', '/invoices/:id'],
+    // One row, and the debit-notes and templates screens deliberately have
+    // none: they are reached through `InvoiceSectionTabs`, this module's own strip.
     navTargets: ['/invoices'],
     retiredSharedKeys: ['appShell.nav.invoices'],
     zones: [],

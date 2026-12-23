@@ -16,7 +16,8 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { Product } from '../entities/product.entity.js';
-import { ProductLink, type ProductLinkKind } from '../entities/product-link.entity.js';
+import { ProductLink, type ProductLinkKind, type StoredProductLinkKind } from '../entities/product-link.entity.js';
+import { isPublicLinkKind, publicLinkKindWhere } from './public-link-kinds.js';
 import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
 import { viewerOrganizationFor, pricingViewerFields } from './viewer-organization.js';
 import { availableAmong, toScopeChannel } from './product-availability.service.js';
@@ -90,7 +91,8 @@ interface StorefrontContext {
 
 export interface CreateLinkInput {
   targetProductId: string;
-  kind: ProductLinkKind;
+  /** Spec 208 — `accessory` is written by the admin HTTP routes only; the published port takes the public kinds. */
+  kind: StoredProductLinkKind;
   position?: number | undefined;
 }
 
@@ -98,8 +100,18 @@ export interface ProductLinkRow {
   id: string;
   sourceProductId: string;
   targetProductId: string;
-  kind: ProductLinkKind;
+  kind: StoredProductLinkKind;
   position: number;
+}
+
+/** A link row of a public kind: what every reader outside the admin HTTP surface answers (spec 208 FR-035). */
+export interface PublicProductLinkRow extends ProductLinkRow {
+  kind: ProductLinkKind;
+}
+
+/** Spec 208 — keep the public-kind rows of an answer (the published port's narrowing). */
+export function publicLinkRows(rows: readonly ProductLinkRow[]): PublicProductLinkRow[] {
+  return rows.filter((r): r is PublicProductLinkRow => isPublicLinkKind(r.kind));
 }
 
 export interface StorefrontLinkSummary {
@@ -209,16 +221,40 @@ export class ProductLinkService {
     return w.result;
   }
 
-  /** Spec 202 (FR-080) — a target hidden from the caller (`hidden`) is left out. */
+  /**
+   * Spec 202 (FR-080) — a target hidden from the caller (`hidden`) is left out.
+   *
+   * Spec 208 (FR-035) — the **public** kinds only, as the published `productLinkService` port answers:
+   * an `accessory` link is never returned. The admin product editor reads {@link listForAdminEditor}.
+   */
   async listForAdmin(
     sourceProductId: string,
     kind: ProductLinkKind | undefined,
     hidden: HiddenProducts,
+  ): Promise<PublicProductLinkRow[]> {
+    return publicLinkRows(await this.#listLinks(sourceProductId, publicLinkKindWhere(kind), hidden));
+  }
+
+  /**
+   * Spec 208 (R-5) — the admin product editor's read: every stored kind, `accessory` included. Only the
+   * admin HTTP route (`catalog:read`) calls it; a hidden target is left out as in {@link listForAdmin}.
+   */
+  async listForAdminEditor(
+    sourceProductId: string,
+    kind: StoredProductLinkKind | undefined,
+    hidden: HiddenProducts,
+  ): Promise<ProductLinkRow[]> {
+    return this.#listLinks(sourceProductId, kind ? { kind } : {}, hidden);
+  }
+
+  async #listLinks(
+    sourceProductId: string,
+    kindWhere: Record<string, unknown>,
+    hidden: HiddenProducts,
   ): Promise<ProductLinkRow[]> {
     const em = this.emFactory();
     if (!isUuidShape(sourceProductId)) return [];
-    const where: Record<string, unknown> = { sourceProductId };
-    if (kind) where['kind'] = kind;
+    const where: Record<string, unknown> = { sourceProductId, ...kindWhere };
     const all = await em.find(ProductLink, where, {
       orderBy: { position: 'asc', id: 'asc' },
     });
@@ -304,7 +340,7 @@ export class ProductLinkService {
     }
 
     // 5) Default position: append to the end of the (source, kind) list.
-    const nextPositionByKind = new Map<ProductLinkKind, number>();
+    const nextPositionByKind = new Map<StoredProductLinkKind, number>();
     const tally = await em.find(ProductLink, { sourceProductId });
     for (const row of tally) {
       const cur = nextPositionByKind.get(row.kind) ?? -1;
@@ -328,7 +364,8 @@ export class ProductLinkService {
         );
       }
       await cem.flush();
-      return { result: rows, before: null, after: { sourceProductId, count: rows.length } };
+      const kinds = [...new Set(rows.map((r) => r.kind))];
+      return { result: rows, before: null, after: { sourceProductId, count: rows.length, kinds } };
     });
     return created.map((r) => ({
       id: r.id,
@@ -339,8 +376,17 @@ export class ProductLinkService {
     }));
   }
 
-  /** Spec 202 (FR-080) — a link to a target hidden from the caller (`hidden`) is a link not found. */
-  async removeLink(sourceProductId: string, linkId: string, hidden: HiddenProducts): Promise<void> {
+  /**
+   * Spec 202 (FR-080) — a link to a target hidden from the caller (`hidden`) is a link not found.
+   * Spec 208 (FR-035) — so is a link whose kind is not in `kinds`, when given: the published port passes
+   * the public kinds, so an `accessory` link is not found there. The admin routes pass none.
+   */
+  async removeLink(
+    sourceProductId: string,
+    linkId: string,
+    hidden: HiddenProducts,
+    kinds?: readonly StoredProductLinkKind[],
+  ): Promise<void> {
     await this.#audited('product_link.delete', linkId, async (em) => {
       if (!isUuidShape(linkId) || !isUuidShape(sourceProductId)) {
         throw new HttpError(
@@ -350,7 +396,11 @@ export class ProductLinkService {
         );
       }
       const link = await em.findOne(ProductLink, { id: linkId, sourceProductId });
-      if (!link || (await hidden([link.targetProductId])).has(link.targetProductId)) {
+      if (
+        !link ||
+        (kinds !== undefined && !kinds.includes(link.kind)) ||
+        (await hidden([link.targetProductId])).has(link.targetProductId)
+      ) {
         throw new HttpError(
           404,
           ERROR_CODES.PRODUCT_LINK_NOT_FOUND,
@@ -374,8 +424,8 @@ export class ProductLinkService {
     kind?: ProductLinkKind,
   ): Promise<StorefrontLinkSummary[]> {
     const em = this.emFactory();
-    const where: Record<string, unknown> = { sourceProductId };
-    if (kind) where['kind'] = kind;
+    // Spec 208 (FR-035, S3) — the positive allow-list of public kinds: an `accessory` never reaches a buyer.
+    const where: Record<string, unknown> = { sourceProductId, ...publicLinkKindWhere(kind) };
     const rows = await em.find(ProductLink, where, {
       orderBy: { position: 'asc', id: 'asc' },
     });
@@ -466,6 +516,7 @@ export class ProductLinkService {
       const name = effectiveSystemText(overridesByProduct.get(target.id), 'name', overrideCtx, target.name) ?? '';
       const resolved = resolvedPrices.get(target.id);
       const price = resolved === undefined ? null : listingPriceMoney(resolved);
+      if (!isPublicLinkKind(link.kind)) continue;
       out.push({
         id: link.id,
         kind: link.kind,
@@ -485,7 +536,7 @@ export class ProductLinkService {
 
   async reorderForKind(
     sourceProductId: string,
-    kind: ProductLinkKind,
+    kind: StoredProductLinkKind,
     linkIds: string[],
     /** Spec 202 (FR-080) — a link to a target hidden from the caller is not part of the set. */
     hidden: HiddenProducts,

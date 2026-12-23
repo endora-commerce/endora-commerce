@@ -137,6 +137,9 @@ import { Migration20261104T121504CatalogProductContentValues } from '@endora-com
 import { Migration20261107T093126CatalogSkuUniqueAmongLive } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261107T120008CatalogProductCreatedAtMilliseconds } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261114T000706CatalogCategoryMainImage } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101034CatalogProductLinkAccessoryKind } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101038CatalogProductsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261216T101042CatalogProductVariantsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261217T205641CatalogCategoryUrlKeys } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261222T201644CatalogCategoryDefaultChannelBackfill } from '@endora-commerce/mod-catalog/migrations';
 
@@ -275,6 +278,7 @@ import { Migration20260830T182139InventoryOrganizationAttribution } from '@endor
 import { Migration20260912T125716InventoryOrganizationWarehouses } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261115T065605InventoryAvailabilityNotificationScope } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261222T140949InventoryStockSyncs } from '@endora-commerce/mod-inventory/migrations';
 
 // ── invoice_ledger ──────────────────────────────────────────────────────────
 import { Migration20260908T125013InvoiceLedgerInit } from '@endora-commerce/mod-invoice-ledger/migrations';
@@ -291,6 +295,8 @@ import { Migration20261017T075839InvoicesDropInvoiceTemplates } from '@endora-co
 import { Migration20261024T145631InvoicesVatSummary } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261108T073244InvoicesInvoiceLineKind } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261116T204304InvoicesInvoiceLineKindRetained } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261221T135630InvoicesDebitNotes } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261222T073820InvoicesCorrectionReason } from '@endora-commerce/mod-invoices/migrations';
 
 // ── languages ───────────────────────────────────────────────────────────────
 import { Migration20260425T161557LanguagesCurrenciesInit } from '@endora-commerce/mod-languages/migrations';
@@ -346,6 +352,7 @@ import { Migration20261108T073238OrdersChargeLines } from '@endora-commerce/mod-
 import { Migration20261110T143322OrdersOrderExternalReferences } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261118T162646OrdersPayerOnOrder } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261217T180424OrdersChildForeignKeys } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261222T202120OrdersOrderItemsProductOrderIdx } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -412,6 +419,11 @@ import { Migration20260806T125806ProductFeedsDelivery } from '@endora-commerce/m
 import { Migration20261023T195611ProductFeedsRunWithdrawalReason } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261023T234605ProductFeedsPriceListFkDropped } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from '@endora-commerce/mod-product-feeds/migrations';
+
+// ── product_reviews ─────────────────────────────────────────────────────────
+import { Migration20261222T144536ProductReviewsInit } from '@endora-commerce/mod-product-reviews/migrations';
+import { Migration20261222T235500ProductReviewsKeptOrder } from '@endora-commerce/mod-product-reviews/migrations';
+import { Migration20261223T053101ProductReviewsReportAttributionCheck } from '@endora-commerce/mod-product-reviews/migrations';
 
 // ── product_visibility_rules ────────────────────────────────────────────────
 import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration } from '@endora-commerce/mod-product-visibility-rules/migrations';
@@ -488,6 +500,7 @@ import { Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys } from
 import { Migration20261218T200247ReturnsLineForeignKeys } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261221T093810ReturnsCaseDeliveryRefused } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261221T133825ReturnsDeductionKindAndDebitNote } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -644,6 +657,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261107T093126CatalogSkuUniqueAmongLive),
   migration('catalog', Migration20261107T120008CatalogProductCreatedAtMilliseconds),
   migration('catalog', Migration20261114T000706CatalogCategoryMainImage),
+  migration('catalog', Migration20261216T101034CatalogProductLinkAccessoryKind),
+  migration('catalog', Migration20261216T101038CatalogProductsAttributeValuesGin),
+  migration('catalog', Migration20261216T101042CatalogProductVariantsAttributeValuesGin),
   migration('catalog', Migration20261217T205641CatalogCategoryUrlKeys),
   migration('catalog', Migration20261222T201644CatalogCategoryDefaultChannelBackfill),
 
@@ -782,6 +798,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('inventory', Migration20260912T125716InventoryOrganizationWarehouses),
   migration('inventory', Migration20261115T065605InventoryAvailabilityNotificationScope),
   migration('inventory', Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus),
+  migration('inventory', Migration20261222T140949InventoryStockSyncs),
 
   // ── invoice_ledger ──────────────────────────────────────────────────────────
   migration('invoice_ledger', Migration20260908T125013InvoiceLedgerInit),
@@ -798,6 +815,8 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('invoices', Migration20261024T145631InvoicesVatSummary),
   migration('invoices', Migration20261108T073244InvoicesInvoiceLineKind),
   migration('invoices', Migration20261116T204304InvoicesInvoiceLineKindRetained),
+  migration('invoices', Migration20261221T135630InvoicesDebitNotes),
+  migration('invoices', Migration20261222T073820InvoicesCorrectionReason),
 
   // ── languages ───────────────────────────────────────────────────────────────
   migration('languages', Migration20260425T161557LanguagesCurrenciesInit),
@@ -853,6 +872,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261110T143322OrdersOrderExternalReferences),
   migration('orders', Migration20261118T162646OrdersPayerOnOrder),
   migration('orders', Migration20261217T180424OrdersChildForeignKeys),
+  migration('orders', Migration20261222T202120OrdersOrderItemsProductOrderIdx),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),
@@ -919,6 +939,11 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_feeds', Migration20261023T195611ProductFeedsRunWithdrawalReason),
   migration('product_feeds', Migration20261023T234605ProductFeedsPriceListFkDropped),
   migration('product_feeds', Migration20261025T145041ProductFeedsGoogleTemplatePackFields),
+
+  // ── product_reviews ─────────────────────────────────────────────────────────
+  migration('product_reviews', Migration20261222T144536ProductReviewsInit),
+  migration('product_reviews', Migration20261222T235500ProductReviewsKeptOrder),
+  migration('product_reviews', Migration20261223T053101ProductReviewsReportAttributionCheck),
 
   // ── product_visibility_rules ────────────────────────────────────────────────
   migration('product_visibility_rules', Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration),
@@ -995,6 +1020,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261218T200247ReturnsLineForeignKeys),
   migration('returns', Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting),
   migration('returns', Migration20261221T093810ReturnsCaseDeliveryRefused),
+  migration('returns', Migration20261221T133825ReturnsDeductionKindAndDebitNote),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

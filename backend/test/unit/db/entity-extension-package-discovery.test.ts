@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { INSTALLED_PACKAGE_INSTANCES_DIR } from '../../helpers/temp-fixture-dirs.js';
 import { configuredMigrationsFrom } from '@endora-commerce/platform/db';
 import { packageSchemaContributionsUnder } from '@endora-commerce/platform/packages';
 
@@ -18,7 +19,7 @@ import { packageSchemaContributionsUnder } from '@endora-commerce/platform/packa
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = join(here, '..', '..', 'fixtures', 'installed-packages', 'mod-acme-links');
-const scratch = join(here, '..', '..', '.installed-package-instances');
+const scratch = join(here, '..', '..', INSTALLED_PACKAGE_INSTANCES_DIR);
 
 describe('the installed mod-acme-links', () => {
   let root: string | undefined;

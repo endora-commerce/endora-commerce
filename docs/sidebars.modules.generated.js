@@ -434,6 +434,14 @@ const modules = [
   },
   {
     type: 'category',
+    label: 'Product reviews', key: 'product_reviews',
+    link: { type: 'doc', id: 'modules/product-reviews/index' },
+    items: [
+      'module-reference/product-reviews',
+    ],
+  },
+  {
+    type: 'category',
     label: 'Product visibility rules', key: 'product_visibility_rules',
     link: { type: 'doc', id: 'modules/product-visibility-rules' },
     items: [

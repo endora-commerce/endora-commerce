@@ -132,6 +132,17 @@ export function headerSection(
       },
     ],
   ];
+  // Issue #2820 — a correction states why it corrects (art. 106j ust. 2
+  // pkt 2a of the Polish VAT Act), right under its title. A correction issued
+  // before 0.117.0 stored none and prints none.
+  if (inv.kind === 'correction' && inv.correctionReason) {
+    rows.push([
+      {
+        text: `${labels['pdf.label.correctionReason']}: ${inv.correctionReason}`,
+        alignment: align,
+      },
+    ]);
+  }
   // The invoice's KSeF number — `invoices`' own statutory data, whichever path
   // recorded it (T137, D22 §3(a)). A label prop and deliberately **no**
   // show/hide prop: an operator may not switch off a statutory identifier that

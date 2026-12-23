@@ -47,7 +47,8 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
     review N11); submits through a server action to
     `POST /api/v1/product-reviews`; success message differs for `pending` and `approved`); when
     `eligibility.reason` is `already_reviewed`, a link to edit in the account; when
-    `purchase_required`, the explanation.
+    `purchase_required`, the explanation; when `on_behalf`, no form and a short reason (FR-010a) — the
+    account's own list then offers no edit or delete either.
   - per review, signed-in non-author → *Report* (client, PR C) with a reason select.
 - Accessibility: WCAG 2.2 AA per `.claude/skills/ux-laws/SKILL.md`; the form works without JavaScript
   (server action + native radios); focus moves to the status message after submit.

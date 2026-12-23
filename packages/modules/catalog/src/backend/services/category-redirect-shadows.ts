@@ -55,9 +55,16 @@ export interface NewlyLiveCategoryAddress {
   channelCode: string;
   languageCode: string;
   key: string;
-  /** `/c/<key>` — what `rulesAtSources` compares with a rule's source. */
+  /**
+   * `/c/<key>` — what `rulesAtSources` is asked with. The port compares a language rule with it and
+   * a language-neutral rule with the browser path it composes from it in `languageCode` (`path`
+   * below), as the request-time matcher does (url_redirects PR #2890).
+   */
   logicalPath: string;
-  /** The storefront path under the language's prefix — what the operator is shown. */
+  /**
+   * The storefront path under the language's prefix (`/en/c/<key>`) — what the operator is shown, and
+   * the path a language-neutral rule must sit at to shadow this address.
+   */
   path: string;
 }
 

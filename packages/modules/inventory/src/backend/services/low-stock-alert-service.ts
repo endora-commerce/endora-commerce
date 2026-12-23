@@ -31,6 +31,11 @@ const LOW_STOCK_PROSE_EN = {
   'lowStockAlert.email.text':
     'Cumulative on-hand for "{name}" (SKU {sku}) has crossed the low-stock threshold.\n\n' +
     '  Current cumulative on-hand: {cumulative}\n  Threshold: {threshold}\n',
+  'lowStockDigest.email.subject': 'Low stock after a stock synchronisation: {count}',
+  'lowStockDigest.email.text':
+    'Products a stock synchronisation took to their low-stock threshold or below it: {count}\n\n{list}\n',
+  'lowStockDigest.email.line': '{name} (SKU {sku}): {cumulative}, threshold {threshold}',
+  'lowStockDigest.email.more': '…and {count} more. The Low stock screen in the admin panel lists every product.',
 } as const;
 
 type LowStockProseKey = keyof typeof LOW_STOCK_PROSE_EN;
@@ -67,12 +72,33 @@ export interface LowStockSummaryRow {
   lowStockThreshold: number;
 }
 
+/**
+ * How many products a synchronisation's digest lists, lowest stock first. A run can empty tens of
+ * thousands of products; the message says how many more there are.
+ */
+export const LOW_STOCK_DIGEST_PRODUCTS_MAX = 50;
+
+/** How many changed products one read of the digest covers. */
+const LOW_STOCK_DIGEST_READ_CHUNK = 1000;
+
 export interface AdjustedPayload {
   productId: string;
   warehouseId: string;
   variantId: string | null;
   before: number;
   after: number;
+  /** The stock synchronisation that made the change, when one did. */
+  syncId?: string;
+}
+
+/** One alert, in both the forms it can be sent in. */
+interface AlertMessage {
+  code: 'low_stock_alert' | 'low_stock_digest';
+  messageId: string;
+  variables: Record<string, unknown>;
+  meta: Record<string, unknown>;
+  /** The plain text sent when the template is not available, in `language`. */
+  fallback: (language: TranslationLanguage) => Promise<{ subject: string; text: string }>;
 }
 
 /**
@@ -84,6 +110,9 @@ export interface AdjustedPayload {
  * is platform-wide (not per-channel) because the recipient is a
  * single platform-side mailbox configured by
  * `inventory.low_stock_alert_recipient_email`.
+ *
+ * A stock synchronisation changes many products at once, so its crossings go
+ * out together as one digest (`sendSyncDigest`, issue #2897).
  *
  * `listLowStock()` powers the admin Home Stock Alerts panel + the
  * dedicated `/inventory/low-stock` page.
@@ -155,6 +184,8 @@ export class LowStockAlertService {
    * `eventBus.on` here, which kept mailing while `inventory` was switched off.
    */
   async handleAdjusted(payload: AdjustedPayload): Promise<void> {
+    // The run reports its products together, in `sendSyncDigest`.
+    if (payload.syncId) return;
     const em = this.emFactory();
     const product = await this.catalogProducts.findById(payload.productId);
     if (!product || !product.manageStock) return;
@@ -177,54 +208,161 @@ export class LowStockAlertService {
     }
   }
 
+  /**
+   * One e-mail listing the products a stock synchronisation took to their
+   * low-stock threshold or below it; none when there is no such product.
+   *
+   * `changes` are the levels the run changed. A run writes one level per
+   * product, the product's own in the run's warehouse, so a change's delta is
+   * the product's whole delta.
+   */
+  async sendSyncDigest(
+    syncId: string,
+    changes: readonly { productId: string; before: number; after: number }[],
+  ): Promise<void> {
+    // Only a decrease can cross.
+    const lowered = changes.filter((change) => change.after < change.before);
+    if (lowered.length === 0) return;
+    const crossed: LowStockSummaryRow[] = [];
+    for (let at = 0; at < lowered.length; at += LOW_STOCK_DIGEST_READ_CHUNK) {
+      crossed.push(...(await this.crossedBy(lowered.slice(at, at + LOW_STOCK_DIGEST_READ_CHUNK))));
+    }
+    if (crossed.length === 0) return;
+    crossed.sort((a, b) => a.cumulativeOnHand - b.cumulativeOnHand || a.productSku.localeCompare(b.productSku));
+
+    const count = crossed.length;
+    const listed = crossed.slice(0, LOW_STOCK_DIGEST_PRODUCTS_MAX);
+    const more = count - listed.length;
+    await this.deliver({
+      code: 'low_stock_digest',
+      messageId: `inventory.low-stock-digest:${syncId}`,
+      variables: {
+        digest: {
+          productCount: count,
+          products: listed.map((row) => ({
+            name: row.productName,
+            sku: row.productSku,
+            cumulativeOnHand: row.cumulativeOnHand,
+            threshold: row.lowStockThreshold,
+          })),
+          productList: listed
+            .map((row) => `${row.productName} (${row.productSku}): ${row.cumulativeOnHand} / ${row.lowStockThreshold}`)
+            .join('\n'),
+          ...(more > 0 ? { moreCount: more } : {}),
+        },
+      },
+      meta: { syncId, productCount: count },
+      fallback: async (language) => {
+        const lines: string[] = [];
+        for (const row of listed) {
+          lines.push(
+            await this.prose('lowStockDigest.email.line', language, {
+              name: row.productName,
+              sku: row.productSku,
+              cumulative: row.cumulativeOnHand,
+              threshold: row.lowStockThreshold,
+            }),
+          );
+        }
+        if (more > 0) lines.push(await this.prose('lowStockDigest.email.more', language, { count: more }));
+        return {
+          subject: await this.prose('lowStockDigest.email.subject', language, { count }),
+          text: await this.prose('lowStockDigest.email.text', language, { count, list: lines.join('\n') }),
+        };
+      },
+    });
+  }
+
+  /** The products among `changes` whose cumulative on-hand crossed their threshold downwards. */
+  private async crossedBy(
+    changes: readonly { productId: string; before: number; after: number }[],
+  ): Promise<LowStockSummaryRow[]> {
+    const products = (await this.catalogProducts.findByIds(changes.map((change) => change.productId))).filter(
+      (product) => product.manageStock && product.lowStockThreshold !== null,
+    );
+    if (products.length === 0) return [];
+    const sums = (await this.emFactory().execute(
+      `select product_id, sum(on_hand) as on_hand from stock_levels
+        where product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid) group by product_id`,
+      [JSON.stringify(products.map((product) => product.id))],
+    )) as Array<{ product_id: string; on_hand: string | null }>;
+    const onHandById = new Map(sums.map((row) => [row.product_id, Number(row.on_hand ?? 0)]));
+    const deltaById = new Map(changes.map((change) => [change.productId, change.after - change.before]));
+    return products.flatMap((product) => {
+      const threshold = product.lowStockThreshold!;
+      const cumulativeAfter = onHandById.get(product.id) ?? 0;
+      const cumulativeBefore = cumulativeAfter - deltaById.get(product.id)!;
+      if (cumulativeBefore <= threshold || cumulativeAfter > threshold) return [];
+      return [
+        {
+          productId: product.id,
+          productSku: product.sku,
+          productName: String(product.name || product.sku),
+          cumulativeOnHand: cumulativeAfter,
+          lowStockThreshold: threshold,
+        },
+      ];
+    });
+  }
+
   private async fireEmail(
     product: CatalogProductRecord,
     cumulative: number,
     threshold: number,
   ): Promise<void> {
+    const productName = String(product.name || product.sku);
+    await this.deliver({
+      code: 'low_stock_alert',
+      messageId: `inventory.low-stock:${product.id}:${Date.now()}`,
+      variables: {
+        product: { name: productName, sku: product.sku },
+        cumulativeOnHand: cumulative,
+        threshold,
+      },
+      meta: { productId: product.id, cumulativeOnHand: cumulative, threshold },
+      fallback: async (language) => {
+        const params = { name: productName, sku: product.sku, cumulative, threshold };
+        return {
+          subject: await this.prose('lowStockAlert.email.subject', language, params),
+          text: await this.prose('lowStockAlert.email.text', language, params),
+        };
+      },
+    });
+  }
+
+  /** Sends `message` to the configured mailbox: its template, else its plain text. */
+  private async deliver(message: AlertMessage): Promise<void> {
     const recipient = await this.resolveRecipient();
     if (!recipient) return;
-    const productName = product.name || product.sku;
-    const messageId = `inventory.low-stock:${product.id}:${Date.now()}`;
-    const meta = { productId: product.id, cumulativeOnHand: cumulative, threshold };
+    const { code, messageId, variables, meta } = message;
     // Resolved once and handed to both paths (issue #2581): the template reads
     // the tag as its content language, the fallback its enabled primary language.
     const contentLanguage = (await this.language.resolveAlertLanguage?.()) ?? null;
     if (this.templateEmail) {
       const sent = await this.templateEmail.trySend({
-        code: 'low_stock_alert',
+        code,
         to: recipient,
         messageId,
-        variables: {
-          product: { name: productName, sku: product.sku },
-          cumulativeOnHand: cumulative,
-          threshold,
-        },
+        variables,
         meta,
         ...(contentLanguage ? { language: contentLanguage } : {}),
       });
       if (sent) return;
     }
-    const bundleLanguage = messageLanguageOf(contentLanguage);
-    const params = { name: String(productName), sku: product.sku, cumulative, threshold };
     const outcome = await this.mailer.send({
       messageId,
       to: recipient,
-      subject: await this.prose('lowStockAlert.email.subject', bundleLanguage, params),
-      text: await this.prose('lowStockAlert.email.text', bundleLanguage, params),
-      kind: 'low_stock_alert',
+      ...(await message.fallback(messageLanguageOf(contentLanguage))),
+      kind: code,
       meta,
     });
     // Only the transport's refusal is named here. `logged` (issue #186) is the
     // console driver saying no mail server is configured: it has already
     // written the message to the log itself, and the delivery record says so.
     if (outcome.status === 'suppressed') {
-      // This fires from a crossing detector with no caller to answer, so the
-      // non-send is named here and durable in D-59's record.
-      console.warn('[inventory] the low-stock alert was not sent', {
-        productId: product.id,
-        reason: outcome.reason,
-      });
+      // An alert has no caller to answer, so the non-send is named here and
+      // durable in D-59's record.
+      console.warn('[inventory] the low-stock alert was not sent', { ...meta, reason: outcome.reason });
     }
   }
 

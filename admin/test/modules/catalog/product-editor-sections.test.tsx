@@ -148,7 +148,7 @@ describe('product editor tabs are sections, not cards in the card (issue #1488, 
     expectSectionsOnly(panel, [en['productEditor.links.title']!]);
     const kinds = [...topSections(panel)[0]!.querySelectorAll('section[data-slot=editor-section] h3')];
     expect(kinds.map((h) => h.textContent)).toEqual(
-      ['related', 'up_sell', 'cross_sell'].map((kind) => expect.stringContaining(en[`productEditor.links.kind.${kind}`]!)),
+      ['related', 'up_sell', 'cross_sell', 'accessory'].map((kind) => expect.stringContaining(en[`productEditor.links.kind.${kind}`]!)),
     );
   });
 

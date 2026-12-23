@@ -32,10 +32,10 @@
  * green across the whole workspace. Its own header is below.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import {
   nodeWorkspaceFs,
@@ -43,6 +43,12 @@ import {
   type WorkspaceMember,
 } from '../../../scripts/lib/workspace-packages.js';
 import { platformSourceRootOf } from '../../../scripts/lib/platform-root.js';
+import {
+  INSTALLED_PACKAGE_INSTANCES_DIR,
+  LEDGER_SHARD_FIXTURE_PREFIX,
+  OVERLAY_SCAFFOLD_PROBE_PREFIX,
+  isTempFixtureDir,
+} from '../../helpers/temp-fixture-dirs.js';
 import {
   ALLOW_FOREIGN_ENV,
   assertWorkspacePackagesAreLocal,
@@ -942,7 +948,11 @@ export function nodeTestFileLister(): TestFileLister {
   return nodeFileLister((entry) => /\.(?:test|spec)\.tsx?$/.test(entry));
 }
 
-/** Every file under a member whose name `matches`, skipping {@link NOT_SOURCE}. */
+/**
+ * Every file under a member whose name `matches`, skipping {@link NOT_SOURCE} and the
+ * temporary fixture directories other test files write into `backend/test` meanwhile
+ * (issue #2839, {@link isTempFixtureDir}).
+ */
 function nodeFileLister(matches: (entry: string) => boolean): TestFileLister {
   const walk = (dir: string, found: string[]): string[] => {
     let entries: readonly string[];
@@ -952,7 +962,7 @@ function nodeFileLister(matches: (entry: string) => boolean): TestFileLister {
       return found;
     }
     for (const entry of entries) {
-      if (NOT_SOURCE.has(entry)) continue;
+      if (NOT_SOURCE.has(entry) || isTempFixtureDir(entry)) continue;
       const path = join(dir, entry);
       let directory: boolean;
       try {
@@ -1646,5 +1656,57 @@ describe('which program owns each backend source file', () => {
       { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} } as ts.ParseConfigFileHost,
     );
     expect(parsed?.options.erasableSyntaxOnly).toBe(true);
+  });
+});
+
+/**
+ * Issue #2839 — three unit tests write a directory into `backend/test` and delete it again
+ * while other test files walk that tree in parallel workers:
+ * `check-module-boundary.test.ts` (`ledger-shard-fixture-*`),
+ * `cli-overlay-entities-scaffold.test.ts` (`.overlay-scaffold-probe-*`) and every user of
+ * `test/helpers/acme-erp-instance.ts` (`.installed-package-instances`). A walker that lists
+ * such a directory reports a file no `tsconfig` program owns, or throws `ENOENT` when the
+ * directory goes between its listing and its read. The walkers skip those directories by
+ * name, through the one predicate below, and the writers take their names from the same
+ * module, so a renamed fixture cannot slip out of the prune.
+ */
+describe('temporary fixture directories under backend/test (#2839)', () => {
+  it('names each directory a test writes there, and nothing else', () => {
+    expect(isTempFixtureDir(`${LEDGER_SHARD_FIXTURE_PREFIX}6zhDmi`)).toBe(true);
+    expect(isTempFixtureDir(`${OVERLAY_SCAFFOLD_PROBE_PREFIX}Ab12Cd`)).toBe(true);
+    expect(isTempFixtureDir(INSTALLED_PACKAGE_INSTANCES_DIR)).toBe(true);
+
+    // By name only: neighbours that merely look alike are sources.
+    expect(isTempFixtureDir('ledger-shard')).toBe(false);
+    expect(isTempFixtureDir('fixtures')).toBe(false);
+    expect(isTempFixtureDir('.installed-package-instances-old')).toBe(false);
+    expect(isTempFixtureDir('.github')).toBe(false);
+  });
+
+  describe('the workspace-resolution source walk', () => {
+    let member: string;
+    const plant = (path: string): void => {
+      mkdirSync(dirname(join(member, path)), { recursive: true });
+      writeFileSync(join(member, path), 'export {};\n');
+    };
+
+    beforeAll(() => {
+      member = mkdtempSync(join(tmpdir(), 'temp-fixture-dirs-'));
+      plant('src/index.ts');
+      plant('test/unit/scripts/check.test.ts');
+      plant(`test/unit/scripts/${LEDGER_SHARD_FIXTURE_PREFIX}6zhDmi/payments.ts`);
+      plant(`test/${OVERLAY_SCAFFOLD_PROBE_PREFIX}Ab12Cd/src/entity.ts`);
+      plant(`test/${INSTALLED_PACKAGE_INSTANCES_DIR}/instance-x/src/index.ts`);
+      plant('test/.hand-made/kept.ts');
+    });
+
+    afterAll(() => rmSync(member, { recursive: true, force: true }));
+
+    it('skips the temporary fixture directories and keeps every other file', () => {
+      const listed = nodeTypeScriptSourceLister()(member)
+        .map((path) => relative(member, path).split(sep).join('/'))
+        .sort();
+      expect(listed).toEqual(['src/index.ts', 'test/.hand-made/kept.ts', 'test/unit/scripts/check.test.ts']);
+    });
   });
 });

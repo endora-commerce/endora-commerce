@@ -143,12 +143,20 @@ pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału.
 Gdy strona CMS dostaje nowy adres — zmienia się jej slug albo zostaje przeniesiona pod innego
 rodzica — moduł zostawia regułę z poprzedniego adresu, w każdym kanale sprzedaży i języku, w którym
 strona była serwowana. Strona podrzędna, której adres zawiera adres rodzica, przenosi się razem z
-nim i dostaje własną regułę. Kategorie nie są jeszcze śledzone.
+nim i dostaje własną regułę.
 
-Reguła automatyczna to reguła dokładna `308` stosowana `if_not_found`; jej celem jest sama strona,
-a lista pokazuje ją z pochodzeniem *Automatyczne (strona przeniesiona)*. Ponieważ celem jest strona, reguła podąża za nią
-przy kolejnych przeniesieniach; jeśli poprzedni adres zajmie później druga strona i również się
-przeniesie, reguła zostaje skierowana na tę drugą stronę.
+Gdy kategoria dostaje nowy adres — zmienia się jej klucz globalny, klucz kanału sprzedaży albo klucz
+języka — moduł zostawia regułę z poprzedniego adresu, w każdym kanale sprzedaży i języku, w którym
+ten adres należał do kategorii. Kategoria ma adres w każdym kanale sprzedaży, więc jej reguły też są
+w każdym kanale. Tam, gdzie poprzedni klucz nadal jest jednym z kluczy kategorii w tym kanale i
+języku, reguła nie działa: tym adresem zajmuje się sam moduł `catalog`, wyświetlając kategorię albo
+przekierowując.
+
+Reguła automatyczna to reguła dokładna `308` stosowana `if_not_found`, a jej celem jest sama strona
+CMS lub kategoria. Lista pokazuje ją z pochodzeniem *Automatyczne (strona przeniesiona)*, także
+regułę kategorii. Ponieważ celem jest strona CMS lub kategoria, reguła podąża za nią przy kolejnych
+przeniesieniach; jeśli poprzedni adres zajmie później druga strona CMS lub kategoria i również się
+przeniesie, reguła zostaje skierowana na nią.
 
 - **Kiedy** — zmiana zostaje przechwycona kilka sekund po zapisie, a przebieg co 15 minut porównuje
   każdy śledzony adres z zapamiętanym, więc przeniesienie wykonane, gdy moduł był wyłączony albo
@@ -383,8 +391,8 @@ identyfikatorem albo kluczem biznesowym: SKU produktu, ścieżką slugów katego
 samym kluczem kategorii, np. `drills`, slugiem strony CMS albo wpisu na blogu. Klucz jest szukany
 tylko wśród encji, które importujący administrator może zobaczyć, więc encja dla niego niewidoczna
 zostaje odrzucona tak samo jak nieistniejąca. Administrator widzi produkt z uprawnieniem
-`catalog:read`, w granicach reguł widoczności produktów, stronę CMS z `cms.read`, a wpis lub
-kategorię bloga z `blog.read` — przy identyfikatorze tak samo jak przy kluczu, i w eksporcie.
+`catalog:read`, w granicach reguł widoczności produktów, kategorię z `catalog:read`, stronę CMS z
+`cms.read`, a wpis lub kategorię bloga z `blog.read` — przy identyfikatorze tak samo jak przy kluczu, i w eksporcie.
 Kolumna, której format nie zna, odrzuca cały plik;
 plik ma najwyżej 100 000 wierszy.
 
@@ -594,7 +602,8 @@ a potem proponuje *Szukaj dalej* zamiast informować, że nic nie pasuje.
 
 Reguła, której celem jest encja, pokazuje adres encji w każdym języku (`resolvedTarget`), także gdy
 administrator nie może widzieć tej encji. `targetLabel` to nazwa encji, obecna tylko wtedy, gdy
-administrator może ją widzieć: nazwy dostarczają produkty, strony CMS, wpisy i kategorie bloga. Nie
+administrator może ją widzieć: nazwy dostarczają produkty, kategorie, strony CMS, wpisy i kategorie
+bloga. Nie
 ma jej, gdy moduł będący właścicielem encji jest wyłączony, ani dla encji, której administrator nie
 może widzieć.
 

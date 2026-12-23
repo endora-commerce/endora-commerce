@@ -30,6 +30,7 @@ import { Migration20260830T182139InventoryOrganizationAttribution } from './2026
 import { Migration20260912T125716InventoryOrganizationWarehouses } from './20260912T125716_inventory_organization_warehouses.js';
 import { Migration20261115T065605InventoryAvailabilityNotificationScope } from './20261115T065605_inventory_availability_notification_scope.js';
 import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus } from './20261115T182156_inventory_availability_notification_notified_status.js';
+import { Migration20261222T140949InventoryStockSyncs } from './20261222T140949_inventory_stock_syncs.js';
 
 export const migrations = [
   Migration20260503T182812InventoryWorkflow,
@@ -40,6 +41,7 @@ export const migrations = [
   Migration20260912T125716InventoryOrganizationWarehouses,
   Migration20261115T065605InventoryAvailabilityNotificationScope,
   Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus,
+  Migration20261222T140949InventoryStockSyncs,
 ];
 
 export {
@@ -51,4 +53,5 @@ export {
   Migration20260912T125716InventoryOrganizationWarehouses,
   Migration20261115T065605InventoryAvailabilityNotificationScope,
   Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus,
+  Migration20261222T140949InventoryStockSyncs,
 };

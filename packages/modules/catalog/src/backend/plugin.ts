@@ -482,6 +482,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       options.copySeoProductMeta,
       options.stockFilter,
       options.adminProductVisibility,
+      options.log ?? app.log,
     );
     // Feature 163 — scoped values per channel and channel × language. Needs the
     // membership accessor for FR-014 and the C4 warning, like the overrides.

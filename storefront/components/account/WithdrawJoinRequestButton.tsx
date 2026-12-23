@@ -35,7 +35,7 @@ export function WithdrawJoinRequestButton({
     <ModalDialog
       role="alertdialog"
       triggerLabel={t('account.joinRequest.withdraw')}
-      triggerClassName="btn btn--outline btn--sm min-h-11 border-bad text-bad"
+      triggerClassName="btn btn--outline btn--sm min-h-touch border-bad text-bad"
       title={t('account.joinRequest.withdrawDialog.title')}
       closeLabel={t('account.common.close')}
       footer={
