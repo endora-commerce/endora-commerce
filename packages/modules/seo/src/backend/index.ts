@@ -272,7 +272,7 @@ export function registerModule(ctx: ModuleContext): void {
 
     seoSitemapBuild: ctx
       .asFunction(
-        ({ emFactory, seoSitemapSourceRegistry, sitemapOptions }: SeoCradle) =>
+        ({ emFactory, seoSitemapSourceRegistry, sitemapOptions, seoPageDirectives }: SeoCradle) =>
           new SitemapBuildService({
             emFactory,
             registry: seoSitemapSourceRegistry,
@@ -285,10 +285,9 @@ export function registerModule(ctx: ModuleContext): void {
                 redirects: lazyPort<UrlRedirectMapPort>(ctx, 'urlRedirectMapPort'),
               }),
               // Spec 220 PR-5 — step 4: the language versions a page's directives exclude are not
-              // listed, nor named as alternates. The resolver is resolved per part, never captured.
-              indexability: createSitemapIndexability({
-                excludedVersions: (entityType, ids, channel) => ctx.cradle<SeoCradle>().seoPageDirectives.excludedVersions(entityType, ids, channel),
-              }),
+              // listed, nor named as alternates. The resolver asks a module's presence before it
+              // resolves that module's port (`cms`, `url_redirects`), as the redirect filter does.
+              indexability: createSitemapIndexability(seoPageDirectives),
               log: ctx.log,
             }),
             presenceOf: (moduleId) => {
