@@ -172,19 +172,19 @@ Never the API alone (ruling OQ-10): PR-1 – PR-5 reach `master` together with t
 
 ## PR-6 — Landing pages
 
-- [ ] T049 [US3] Pointer in `specs/218-filter-landing-pages/spec.md` beside FR-012, FR-018 and ruling
+- [X] T049 [US3] Pointer in `specs/218-filter-landing-pages/spec.md` beside FR-012, FR-018 and ruling
   OQ-3: "Amended for page N ≥ 2 of a canonical state by `specs/221-numbered-pagination/` FR-026".
-- [ ] T050 [P] [US3] Failing `SF/test/catalog/landing-pages-numbered.test.tsx`: `?page=2` lists page 2
+- [X] T050 [P] [US3] Failing `SF/test/filter-landing-pages/landing-pages-numbered.test.tsx`: `?page=2` lists page 2
   with canonical `…/<slug>?page=2` and no alternates (FR-020, FR-026); the category's directives do
   not reach it (FR-025); spec 218 FR-014's redirect with `page=3` → one 308 to `…/<slug>?page=3`;
   FR-013's letter-case variant with `?page=007` → one 308 to `?page=7`, another language's slug with
   `?page=01` → one temporary redirect (FR-004); introduction and footer on page 1 only (FR-014); an
   empty version's `?page=2` answers status 404; `filter_landing_pages` off ⇒ every page not found (FR-071).
-- [ ] T051 [US3] `SF/app/(catalog)/c/[slug]/[landing]/page.tsx`: the T044 handling (404 before the
+- [X] T051 [US3] `SF/app/(catalog)/c/[slug]/[landing]/page.tsx`: the T044 handling (404 before the
   boundary), count with the
   landing's filters, S with E. T050 green.
-- [ ] T052 [US3] Upgrade-note section EN + PL for landing pages, kept in spec 218's integration branch.
-- [ ] T053 Verify PR-6: storefront typecheck, lint, test; `check:storefront-indexability`.
+- [X] T052 [US3] Upgrade-note section EN + PL for landing pages, kept in spec 218's integration branch.
+- [X] T053 Verify PR-6: storefront typecheck, lint, test; `check:storefront-indexability`.
 
 ## Close
 

@@ -6,7 +6,7 @@ import type { RequestContext } from '../api/client';
 import type { ModulePresenceSet } from '../api/module-presence';
 import { parseCatalogPriceQuery } from '../catalog-price-query';
 import { collectAttributeFilters } from './listing-query';
-import { listingSearchParams, withListingQuery, type ListingSearchParams } from './listing-page';
+import { listingSearchParams, readListingPageRequest, withListingQuery, type ListingSearchParams } from './listing-page';
 
 /**
  * Which filter state of a category has a page of its own (`specs/218-filter-landing-pages/` FR-014,
@@ -69,9 +69,10 @@ export function narrowedLandingState(
  * The redirect of a category request whose filters equal a landing page's, or `null`: to the landing
  * page's address, every parameter that is not a filter carried over.
  *
- * One request takes one redirect: a category key that itself redirects, and the redirect the
- * request's `page` asks for (`pageRedirect`, spec 221), are taken in the same hop, and the answer is
- * temporary when any part is. It never fails and never answers "not found": whatever cannot be read
+ * One request takes one redirect: a category key that itself redirects is taken in the same hop, and
+ * so is what the landing page would do with the request's `page` (spec 221 FR-004) — page N of a
+ * numbered landing page is kept, which on the filtered category it is not. The answer is temporary
+ * when any part is. It never fails and never answers "not found": whatever cannot be read
  * here is the category page's to answer, as without landing pages.
  */
 export async function landingRedirectFor(input: {
@@ -81,13 +82,13 @@ export async function landingRedirectFor(input: {
   readonly hasPriceBound: boolean;
   readonly ctx: RequestContext;
   readonly modules: ModulePresenceSet;
-  readonly pageRedirect?: { readonly query: { toString(): string }; readonly permanent: boolean } | null;
 }): Promise<ListingRedirect | null> {
   const signature = requestLandingSignature(input);
   if (signature === null || !input.modules.isPresent('filter_landing_pages')) return null;
-  const pageRedirect = input.pageRedirect ?? null;
+  const { param } = readListingPageRequest(input.search, { textQuery: false, landingPage: true });
+  if (param.kind === 'not-found') return null;
   let resolution: CategoryKeyResolution;
-  let permanent = pageRedirect?.permanent ?? true;
+  let permanent = param.kind === 'redirect' ? param.permanent : true;
   try {
     resolution = await resolveCategoryKey(input.key, input.ctx);
     if (resolution.kind === 'redirect') {
@@ -101,5 +102,6 @@ export async function landingRedirectFor(input: {
   const pages = await getCategoryLandingPages(resolution.categoryId, input.ctx, input.modules);
   const path = pages.find((page) => page.signature === signature)?.path;
   if (path === undefined || !isLandingPagePath(path)) return null;
-  return { path: withListingQuery(path, withoutAttributeFilters(pageRedirect ? new URLSearchParams(pageRedirect.query.toString()) : listingSearchParams(input.search))), permanent };
+  const query = param.kind === 'redirect' ? new URLSearchParams(param.query.toString()) : listingSearchParams(input.search);
+  return { path: withListingQuery(path, withoutAttributeFilters(query)), permanent };
 }

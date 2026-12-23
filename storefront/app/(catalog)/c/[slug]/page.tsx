@@ -154,7 +154,6 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
     hasPriceBound: priceQuery.minPrice !== undefined || priceQuery.maxPrice !== undefined,
     ctx,
     modules,
-    pageRedirect,
   });
   if (landingRedirect) {
     if (landingRedirect.permanent) permanentRedirect(landingRedirect.path);
