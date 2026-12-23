@@ -3350,6 +3350,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'URL key namespace, a `catalog` lock; the raise sites are the category key writer and the ' +
       'categories import.',
   },
+  CATEGORY_TREE_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
+      'held by a categories file with parent categories or by another move. The noun is the category ' +
+      'tree, a `catalog` lock; the one raise site is `category.update`.',
+  },
   CATEGORY_URL_KEY_WRITE_CONTENDED: {
     to: 'catalog',
     reason:

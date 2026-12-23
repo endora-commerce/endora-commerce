@@ -395,7 +395,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // Issue #1999 — a row can move an existing category under a parent,
         // so the import takes the tree lock a move takes before it reads the
         // tree, and waits for a move in flight to commit.
-        if (rows.some((row) => row.parentSlug !== undefined)) await lockCategoryTree(em);
+        if (rows.some((row) => row.parentSlug !== undefined)) await lockCategoryTree(em, categoriesImportInProgress);
         // Live categories only: a soft-deleted one keeps its slug, which a live category may reuse.
         const existing = await em.find(Category, { deletedAt: null });
         const bySlug = new Map(existing.map((category) => [category.slug, category]));
