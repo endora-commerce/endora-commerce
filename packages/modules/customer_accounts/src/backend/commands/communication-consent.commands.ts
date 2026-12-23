@@ -1,0 +1,107 @@
+import { LockMode } from '@mikro-orm/core';
+import {
+  ERROR_CODES,
+  type CommunicationConsentGrantInput,
+  type CommunicationConsentWithdrawalSource,
+} from '@endora-commerce/contracts';
+import type { Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
+import { CustomerAccount } from '../entities/customer-account.entity.js';
+import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
+
+/**
+ * The writes of the communication-consent register
+ * (`specs/215-product-reviews/contracts/communication-consents.md` §5). Their audit state holds codes and
+ * ids only (`specs/conventions/audit-state.md`): never the text, its hash, the link's token or the account.
+ */
+
+const OBJECT_TYPE = 'customer_communication_consent';
+
+/**
+ * `communication_consent.grant` — stores one consent, with the text as proof. The caller has compared
+ * the text with the one the customer saw.
+ *
+ * The account's row is locked first, so two grants at once make one consent, and a grant and the
+ * account's anonymisation exclude each other: nothing is granted on an account that is being erased. A
+ * grant while one is active writes nothing and answers the active one.
+ */
+export function makeGrantCommunicationConsentCommand(
+  consentId: string,
+  input: CommunicationConsentGrantInput & { readonly text: string },
+): Command<CustomerCommunicationConsent> {
+  return {
+    action: 'communication_consent.grant',
+    objectType: OBJECT_TYPE,
+    objectId: consentId,
+    run: async ({ em }) => {
+      const account = await em.findOne(
+        CustomerAccount,
+        { id: input.customerAccountId, deletedAt: null, anonymizedAt: null },
+        { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
+      );
+      if (!account) throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
+      const active = await em.findOne(CustomerCommunicationConsent, {
+        customerAccountId: input.customerAccountId,
+        purposeCode: input.purposeCode,
+        withdrawnAt: null,
+      });
+      if (active) return { result: active, skipAudit: true };
+
+      const now = new Date();
+      const row = em.create(CustomerCommunicationConsent, {
+        id: consentId,
+        customerAccountId: input.customerAccountId,
+        purposeCode: input.purposeCode,
+        grantedAt: now,
+        source: input.source,
+        salesChannelId: input.salesChannelId,
+        provenanceKind: input.provenance?.kind ?? null,
+        provenanceId: input.provenance?.id ?? null,
+        language: input.language,
+        text: input.text,
+        textHash: input.textHash,
+        createdAt: now,
+      });
+      em.persist(row);
+      await em.flush();
+      return {
+        result: row,
+        before: null,
+        after: {
+          purposeCode: row.purposeCode,
+          source: row.source,
+          language: row.language,
+          salesChannelId: row.salesChannelId,
+          provenanceKind: row.provenanceKind,
+        },
+      };
+    },
+  };
+}
+
+/**
+ * `communication_consent.withdraw` — ends one consent. The row is locked and read again: one that was
+ * withdrawn meanwhile, or went with its account, writes nothing.
+ */
+export function makeWithdrawCommunicationConsentCommand(
+  consentId: string,
+  source: CommunicationConsentWithdrawalSource,
+): Command<void> {
+  return {
+    action: 'communication_consent.withdraw',
+    objectType: OBJECT_TYPE,
+    objectId: consentId,
+    run: async ({ em }) => {
+      const row = await em.findOne(
+        CustomerCommunicationConsent,
+        { id: consentId, withdrawnAt: null },
+        { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
+      );
+      if (!row) return { result: undefined, skipAudit: true };
+      row.withdrawnAt = new Date();
+      row.withdrawalSource = source;
+      await em.flush();
+      return { result: undefined, before: null, after: { purposeCode: row.purposeCode, withdrawalSource: source } };
+    },
+  };
+}

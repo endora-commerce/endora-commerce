@@ -206,7 +206,9 @@ never its values:
   `callerSource`;
 - a roll-up change (`customer_account.set_subtree_rollup`) records the
   `subtreeRollupEnabled` flag before and after. It is a Command, so the entry
-  is written in the change's transaction.
+  is written in the change's transaction;
+- a consent to an e-mail (`communication_consent.grant`, `.withdraw`) records
+  its purpose, source, language and channel, never the text.
 
 The account itself holds the values.
 
@@ -377,9 +379,91 @@ audit entry, never logged, and the anonymisation sweep erases it with the name
 and the e-mail; an account anonymised before the field existed that still holds
 one is finished by the next sweep.
 
+## Consents to e-mails {#communication-consents}
+
+Some e-mails may be sent only to a customer who has agreed to them. This module keeps one register of
+those consents, for every module that sends such an e-mail. The register is here because this module
+cannot be switched off: a customer can always withdraw, whether or not the module that sends the e-mail
+is on. No module of this version asks for such a consent yet, so the register is empty until one does.
+Newsletter consents are not kept here; the `newsletter` module has its own.
+
+**What is stored.** One row per consent, as the proof that it was given: when, where (at checkout or in
+the account), on which sales channel, in which language, the text exactly as the customer saw it with the
+deployment's own wording, and what it was given with, such as an order. A withdrawal adds its time and
+way to the row. The row is otherwise never changed, and agreeing again makes a new one. The audit log
+records each grant and withdrawal with codes and ids only, never the text. When the account is
+anonymised, its consents are deleted with it.
+
+**How a customer withdraws.**
+
+- **By the link in the e-mail.** It opens a page with one button and needs no sign-in. Opening the page
+  withdraws nothing, so a mail program that follows links cannot withdraw. A link used twice confirms
+  again and writes nothing.
+- **In the account**, on *E-mail consents*, which lists the active consents with the text agreed to and a
+  *Withdraw* button each. The account menu shows the page while there is a consent in it, or while a
+  module that asks for one is on.
+
+**While the module that asked for a consent is off**, it sends nothing. Its consents stay valid, can be
+seen and withdrawn, and apply again when the module is switched on.
+
+**When a link no longer works**, the customer sees one page, in the language of the e-mail, that says so
+and leads to *E-mail consents*, through sign-in when needed. It does not say why. A link stops working
+when:
+
+- the instance's session key (`SESSION_COOKIE_SECRET`) is changed. That voids every link already sent, as
+  it signs everyone out and voids the guest links of `returns`. The account page still withdraws;
+- the customer withdrew the consent and has agreed again since. The old link does not end the new
+  consent; the link in a newer e-mail does.
+
+The link of an account that was deleted or anonymised still confirms, because nothing will be sent.
+
+**The limit on the link** is 60 requests in ten minutes per visitor. The storefront calls the backend for
+the visitor and passes the address on, so the backend has to trust the storefront as a proxy:
+`TRUSTED_PROXY_HOPS` or `TRUSTED_PROXY_ADDRESSES`. Without that, all visitors share one limit, and a flood
+from one of them stops the link for everyone.
+
+| Verb + Path | Purpose |
+| --- | --- |
+| `GET /api/v1/me/communication-consents` | The signed-in customer's active consents, and whether any module that asks for one is on (`offered`). `label` is `null` while the consent's module is off |
+| `DELETE /api/v1/me/communication-consents/:purposeCode` | Withdraw one, `204`; the same when none is active |
+| `POST /api/v1/communication-consents/withdraw` | Withdraw by the link's `token`, no sign-in, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` for a link that no longer works |
+| `POST /api/v1/communication-consents/withdraw/check` | What the route above would answer; writes nothing |
+
+### Asking for a consent from another module
+
+Declare the purpose from a contribution `ctx.onBoot` hook, with `customer_accounts` in the manifest's
+`dependencies`:
+
+```ts
+ctx.onBoot(() => {
+  const purposes = lazyPort<CommunicationConsentPurposeRegistryPort>(ctx, 'communicationConsentPurposeRegistry');
+  purposes.register({
+    code: 'my_module.follow_up',
+    contributorModuleId: 'my_module',
+    resolveText: (language) => i18n.translate('my_module', 'followUp.consentText', language),
+    labelMessage: { scope: 'my_module', key: 'followUp.consentLabel' },
+  });
+});
+```
+
+The code is the module's id, a dot and a name in `snake_case`. The text may have up to 2 000 characters.
+Then use `communicationConsentPort` (`CommunicationConsentPort` in `@endora-commerce/contracts`):
+
+- `state(accountId, code, language)` answers the current text, its hash and whether a consent is active.
+  Show that text and send the hash back with the customer's decision;
+- `grant(…)` records the consent. A hash of another text is refused with `409
+  COMMUNICATION_CONSENT_TEXT_CHANGED`, so what is stored is always what was shown. Your route decides who
+  may grant; the port checks no session. `state` and `grant` answer `422
+  COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` for a purpose whose module is off;
+- `activeAmong(accountIds, code)` answers which accounts agreed. Ask it right before sending;
+- `withdrawalToken(accountId, code)` answers the token for the e-mail's link, or `null` when no consent is
+  active. The link is `/consent/withdraw/link?token=…` on the channel's storefront, with the e-mail
+  language's URL prefix.
+
 ## Entities
 
-`CustomerAccount` (email, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`.
+`CustomerAccount` (email, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`,
+`CustomerCommunicationConsent` (one consent to a kind of e-mail; see *Consents to e-mails*).
 `organizationRoleId` names the account's organization role. The older two-value
 `role` (`organization_admin | regular_user`) is still kept in step with it while
 the platform moves off it, and will be removed.
