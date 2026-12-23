@@ -21,6 +21,7 @@ import { AssigneePicker, type ChosenAssignee } from '../components/AssigneePicke
 import { dueOf, TaskFieldInputs, taskFieldValuesOf, type TaskFieldValues } from '../components/TaskFieldInputs.js';
 import { useCurrentAdmin } from '../lib/current-admin.js';
 import { errorMessage } from '../lib/labels.js';
+import { TASK_CREATED_STATE } from '../lib/created-task.js';
 
 const UUID = UUID_SHAPE_PATTERN;
 const LINK_PARAM = new RegExp(`^(${TASK_LINK_KINDS.join('|')}):(${UUID})$`, 'i');
@@ -53,7 +54,8 @@ function contextFromParam(value: string | null): TaskContext | null {
  * description in the kit's reference editor, the due date with an optional
  * time, the start date, the priority, the tags, the assignees and the `task`
  * custom fields (`specs/165-task-management/` User Story 1). The new Task
- * starts in the workflow's initial status and opens.
+ * starts in the workflow's initial status and opens — or, added from a record
+ * with a way back, returns to that record, whose Tasks panel says it was created.
  *
  * `?parent=<taskId>` — *Add sub-task* on a Task's screen — creates the Task as
  * a sub-task of that one (User Story 5), named at the top of the form. The
@@ -146,8 +148,10 @@ export function TaskCreate(): ReactNode {
       // Added from a record (its Tasks panel, or a record it is placed in): back to that record,
       // where the new Task is listed — the representative was working there. A draft is still
       // to be finished, so it opens.
+      // `replace`: Back from the record does not reopen this form, which would invite a second
+      // Task. The record's Tasks panel says which Task was created (`TASK_CREATED_STATE`).
       if (returnTo && (link || context) && !asDraft) {
-        void navigate(returnTo);
+        void navigate(returnTo, { replace: true, state: { [TASK_CREATED_STATE]: created.number } });
         return;
       }
       // The new Task's Back still leads to the screen this form was opened from.

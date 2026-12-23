@@ -35,7 +35,12 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 /** Where the screen went: the path and query of the Task route. */
 function Where(): ReactNode {
   const location = useLocation();
-  return <p>{`${location.pathname}${location.search}`}</p>;
+  return (
+    <>
+      <p>{`${location.pathname}${location.search}`}</p>
+      {location.state ? <p>{`state ${JSON.stringify(location.state)}`}</p> : null}
+    </>
+  );
 }
 
 const { TaskCreate } = await import('../../../../packages/modules/tasks/src/admin/pages/TaskCreate');
@@ -143,6 +148,8 @@ describe('TaskCreate', () => {
       await userEvent.type(screen.getByLabelText(new RegExp(en('field.title'))), 'Call the buyer');
       await userEvent.click(screen.getByRole('button', { name: en('create.submit') }));
       expect(await screen.findByText(BACK)).toBeTruthy();
+      // The record's Tasks panel is told which Task was created.
+      expect(screen.getByText(`state ${JSON.stringify({ tasksCreatedTask: taskDetail().number })}`)).toBeTruthy();
     });
 
     it('opens a draft, which is still to be finished, with Back leading to the record', async () => {

@@ -125,7 +125,8 @@ anyone else already chosen off, and says whom. A task created here belongs to no
 record: a task of a project is added on the project's *Tasks* tab, into one of
 its stages. Started from a record's *Tasks* panel, the task is linked to that
 record, and *Back* returns to that record; once the task is created you are back
-on the record, where it is listed (a draft opens instead, to be finished).
+on the record, whose *Tasks* panel says which task was created and lists it (a
+draft opens instead, to be finished).
 Started from a task's *Add sub-task*, it is that task's sub-task.
 
 **A task's screen** is laid out as an opportunity's. The header shows the
