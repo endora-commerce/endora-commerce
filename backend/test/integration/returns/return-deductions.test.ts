@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { moneyDifference, moneySum, type InvoiceReadPort } from '@endora-commerce/contracts';
-import { Invoice, InvoiceLine, Order, OrderItem, Refund, ReturnCase, ReturnCaseItem } from '../../helpers/package-entities.js';
+import { Invoice, InvoiceLine, Order, OrderItem, Payment, Refund, ReturnCase, ReturnCaseItem } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -408,6 +408,129 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     expect((await detailOf(caseId)).items[0]!.deduction).toEqual({ kind: 'damages', amount: 9.6, reason: null });
     expect(await noteOf(caseId)).toEqual(before);
     expect(before!.lines[0]!.name).toBe(`Odszkodowanie (Scratched housing) — zwrot ${rmaNumber}: Gadget`);
+  });
+
+  // Backend review of #2818 — a retry after erasure has no reason left: the
+  // note's line states the generic wording, never an empty "()".
+  it('a note issued after the customer was erased names its line in the generic wording', async () => {
+    const { orderId, gadget } = await seedOrder();
+    const { caseId, itemId, rmaNumber } = await receivedReturn(orderId, gadget);
+    await withModuleOff('invoices', 'deactivated', async () => {
+      await settled(caseId, itemId, { kind: 'damages', reason: 'Scratched housing' }, { createCorrectiveInvoice: false });
+    });
+    const erasure = h.container.resolve('returnsErasureService') as ReturnErasureService;
+    expect(await erasure.eraseForAccount(TEST_CUSTOMER_ID)).toBeGreaterThan(0);
+
+    const res = await admin('POST', `/api/v1/admin/returns/${caseId}/debit-note`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await noteOf(caseId))!.lines).toEqual([
+      expect.objectContaining({ amount: 9.6, name: `Odszkodowanie (związane ze zwrotem towaru) — zwrot ${rmaNumber}: Gadget` }),
+    ]);
+  });
+
+  /**
+   * Backend review of #2818 — one case withholding a fee on one line and
+   * damages on another: a Widget approved at 10.00 of its 12.30 (a 2.30 fee)
+   * and the Gadget at 15.00 of its 24.60 (9.60 damages), 25.00 refunded.
+   */
+  async function feeAndDamagesReturn(orderId: string, widget: string, gadget: string) {
+    const reasonId = await anyReasonId(h.em());
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/returns',
+      cookies: CUSTOMER_COOKIE,
+      payload: {
+        orderId,
+        kind: 'return',
+        lines: [
+          { orderItemId: widget, quantity: 1, reasonId },
+          { orderItemId: gadget, quantity: 1, reasonId },
+        ],
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const detail = (created.json() as { data: { id: string; items: Array<{ id: string; orderItemId: string }> } }).data;
+    const authorized = await admin('POST', `/api/v1/admin/returns/${detail.id}/authorize`);
+    expect(authorized.statusCode, authorized.body).toBe(200);
+    const rmaNumber = (authorized.json() as { data: { rmaNumber: string } }).data.rmaNumber;
+    const received = await admin('POST', `/api/v1/admin/returns/${detail.id}/transition`, { to: 'received' });
+    expect(received.statusCode, received.body).toBe(200);
+    const widgetItem = detail.items.find((it) => it.orderItemId === widget)!.id;
+    const gadgetItem = detail.items.find((it) => it.orderItemId === gadget)!.id;
+    const res = await admin('POST', `/api/v1/admin/returns/${detail.id}/settlement`, {
+      resolutionType: 'refund',
+      refundPaymentMethodId: randomUUID(),
+      lines: [
+        { returnCaseItemId: widgetItem, approvedRefundAmount: 10, deductionKind: 'fee', deductionReason: 'Opened packaging' },
+        { returnCaseItemId: gadgetItem, approvedRefundAmount: 15, deductionKind: 'damages', deductionReason: 'Scratched housing' },
+      ],
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { data: { totalRefundAmount: number } }).data.totalRefundAmount).toBe(25);
+    return { caseId: detail.id, rmaNumber };
+  }
+
+  async function expectFeeAndDamagesDocuments(caseId: string, orderId: string, rmaNumber: string): Promise<void> {
+    const detail = await detailOf(caseId);
+    expect(detail.items.map((it) => it.deduction).sort((a, b) => a!.kind.localeCompare(b!.kind))).toEqual([
+      { kind: 'damages', amount: 9.6, reason: 'Scratched housing' },
+      { kind: 'fee', amount: 2.3, reason: 'Opened packaging' },
+    ]);
+    expect((await refundOf(caseId)).amount).toBe('25.00');
+    // The note documents the damages only: one line, the Gadget's.
+    const note = await noteOf(caseId);
+    expect(note).toMatchObject({ total: 9.6, number: detail.debitNote!.number });
+    expect(note!.lines).toEqual([
+      expect.objectContaining({ amount: 9.6, name: `Odszkodowanie (Scratched housing) — zwrot ${rmaNumber}: Gadget` }),
+    ]);
+    // One correction: the Widget's fee stays in the sale (10.00 credited, named
+    // with the reason), the Gadget is credited in full (24.60): 25.00 + 9.60.
+    const { corrections, lines } = await documentsOf(orderId);
+    expect(corrections.map((c) => c.total)).toEqual(['34.60']);
+    const names = lines.map((l) => l.name);
+    expect(names.some((n) => n.includes('potrącono 2,30 PLN brutto: Opened packaging): Widget'))).toBe(true);
+    expect(names.filter((n) => n.includes('Gadget')).every((n) => !n.includes('potrącono'))).toBe(true);
+  }
+
+  it('a fee and damages on one case, before the first invoice: the refund, the correction, the note and what the invoice states paid', async () => {
+    const { orderId, widget, gadget } = await seedOrder();
+    const { caseId, rmaNumber } = await feeAndDamagesReturn(orderId, widget, gadget);
+
+    // The correction follows the invoice: the invoice states paid what it
+    // charges, neither the refund nor the damages netted out of it.
+    const invoice = await issueInvoice(orderId);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([61.5, 61.5, 0]);
+    await expectFeeAndDamagesDocuments(caseId, orderId, rmaNumber);
+    // 61.50 − 34.60 = 26.90 = 61.50 received − 25.00 refunded − 9.60 damages.
+    await expectMoneyIdentity(orderId);
+  });
+
+  it('a fee and damages on one case, after the first invoice: one correction for both, and the note', async () => {
+    const { orderId, widget, gadget } = await seedOrder();
+    const invoice = await issueInvoice(orderId);
+    const { caseId, rmaNumber } = await feeAndDamagesReturn(orderId, widget, gadget);
+    await expectFeeAndDamagesDocuments(caseId, orderId, rmaNumber);
+    const { corrections } = await documentsOf(orderId);
+    expect(await noteOf(caseId)).toMatchObject({ invoiceId: invoice.id, invoiceNumber: invoice.number, correctionId: corrections[0]!.id });
+    await expectMoneyIdentity(orderId);
+  });
+
+  it('a fee and damages on one case of a partly paid order: the invoice states paid what was received', async () => {
+    const { orderId, widget, gadget } = await seedOrder();
+    await withSystemScope('test: a partly paid order', async () => {
+      const em = h.em().fork();
+      await em.nativeUpdate(Order, { id: orderId }, { paymentStatus: 'partially_paid' });
+      em.create(Payment, { orderId, paymentMethodId: randomUUID(), status: 'paid', amount: '40.00', currency: 'PLN', paidAt: new Date() } as never);
+      await em.flush();
+    });
+    const { caseId } = await feeAndDamagesReturn(orderId, widget, gadget);
+
+    // 40.00 received; the refund and the damages wait for the correction.
+    const invoice = await issueInvoice(orderId);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([61.5, 40, 21.5]);
+    const { corrections } = await documentsOf(orderId);
+    expect(corrections.map((c) => c.total)).toEqual(['34.60']);
+    expect((await noteOf(caseId))!.total).toBe(9.6);
   });
 
   it('a line settled before 0.117.0 — no kind stored — is a fee, and takes no note', async () => {
