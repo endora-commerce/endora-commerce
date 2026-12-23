@@ -93,7 +93,8 @@ const NAMESPACE_ISSUER = Symbol('CategoryUrlKeyNamespaceLock');
 /** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
 const LOCK_NOT_AVAILABLE = '55P03';
 
-const lockNotAvailable = (err: unknown): boolean =>
+/** Whether a lock statement failed because `lock_timeout` elapsed. */
+export const lockNotAvailable = (err: unknown): boolean =>
   ((err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code) === LOCK_NOT_AVAILABLE;
 
 /**

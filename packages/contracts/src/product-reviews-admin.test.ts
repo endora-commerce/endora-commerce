@@ -49,6 +49,7 @@ const ROW = {
   verificationBasis: 'order',
   verifiedOrderId: OTHER,
   verifiedCheckedAt: AT,
+  verificationLost: false,
   redactedAt: null,
   redactionReason: null,
   externalSource: null,

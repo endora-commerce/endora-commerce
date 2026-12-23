@@ -11,7 +11,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * of the channel leaves the public map (US1 scenario 7); a blog post reaches it once published.
  *
  * The category triggers (`category.updated.v1`, `category.url_keys.updated.v1`, created, deleted)
- * wait for the category address source, gated on spec 214 (tasks.md T041b).
+ * are catalog's `category` address source's `changeEvents` (T041b; spec 214 §7.1): each asks for a
+ * compile of every channel, as the other owners' events do, since none names a channel.
  */
 
 interface RecordedJob {
@@ -124,6 +125,10 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
     ['product.archived.v1', { productId }],
     [CMS_CONTENT_CHANGED_EVENT, { kind: 'page', id: randomUUID() }],
     [BLOG_CONTENT_CHANGED_EVENT, { salesChannelIds: [channelX] }],
+    ['category.updated.v1', { categoryId: randomUUID() }],
+    ['category.url_keys.updated.v1', { categoryId: randomUUID() }],
+    ['category.created.v1', { categoryId: randomUUID() }],
+    ['category.deleted.v1', { categoryId: randomUUID() }],
     ['sales_channels.lifecycle_changed', { channelCode: `urk-${tag}`, invalidateAll: false }],
     ['sales_channels.identity_changed', { channelCode: `urk-${tag}` }],
   ])('asks for a compile of every channel after %s, once per channel however often it arrives', async (event, payload) => {

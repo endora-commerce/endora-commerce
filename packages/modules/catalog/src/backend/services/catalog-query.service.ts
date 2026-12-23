@@ -2223,7 +2223,8 @@ export class CatalogQueryService {
    * `productPath()` here because only catalog knows the channel's URL languages
    * and where the product is available. An alternate is listed only for a channel
    * language where the product is available to the **anonymous** audience,
-   * whoever is asking: `hreflang` tells a crawler what it may open.
+   * whoever is asking: `hreflang` tells a crawler what it may open. The same holds
+   * for `x-default` (spec 217).
    */
   #pagePaths(
     product: Product,
@@ -2251,8 +2252,11 @@ export class CatalogQueryService {
       )
       .map((languageCode) => ({ languageCode, path: pathAt(languageCode) }));
     // Feature 167 (url-shape §8) — `x-default` is the unprefixed URL of the key at the
-    // channel's default language, in both setting states.
-    const xDefault = productDefaultPath(keys.get(channel.defaultLanguage) ?? product.slug);
+    // channel's default language, in both setting states. Spec 217 — none when that
+    // language's version is not open to anonymous visitors, as the sitemap.
+    const xDefault = alternates.some((alternate) => alternate.languageCode === channel.defaultLanguage)
+      ? productDefaultPath(keys.get(channel.defaultLanguage) ?? product.slug)
+      : null;
     return { canonical: pathAt(scope.languageCode), alternates, xDefault };
   }
 

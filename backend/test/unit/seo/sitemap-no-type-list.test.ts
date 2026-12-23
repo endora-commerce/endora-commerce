@@ -46,7 +46,7 @@ describe('the open enums carry the D-302 marker', () => {
     ['SitemapHostCheck', ['ok', 'mismatch', 'unchecked']],
     ['SitemapAdminState', ['not_built', 'queued', 'building', 'built', 'failed']],
     ['SitemapAdvertised', ['yes', 'closed', 'noindex', 'origin_unconfigured']],
-    ['SitemapFailureCode', ['source_missing', 'interrupted', 'render_error', 'error']],
+    ['SitemapFailureCode', ['source_missing', 'interrupted', 'redirects_unreadable', 'render_error', 'error']],
     ['SitemapHostCheckState', ['ok', 'mismatch', 'unchecked']],
   ])('%s', (alias, members) => {
     const set = [...sets.values()].find((candidate) => candidate.file === CONTRACT && candidate.alias === alias);

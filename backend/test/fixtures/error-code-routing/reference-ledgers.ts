@@ -241,6 +241,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'on a return are documented by a note, and one that documents nothing is refused before ' +
       'any money moves. New with the debit notes; no earlier answer.',
   },
+  DEBIT_NOTE_AMOUNT_CHANGED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for a debit note asked again for a return case with other amounts than ' +
+      'the note already issued for it states: a settlement retried after a failed commit with other ' +
+      'damages is refused before any document is issued or money moves, and the sentence names the ' +
+      'issued note. Before it, the issued note was answered and disagreed with the stored damages.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:
@@ -1385,6 +1393,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #631 (#86) for a feed slug another feed holds, on create, update and ' +
       'duplicate. It was `VALIDATION_FAILED`: the request is well formed, and the sentence has ' +
       'to tell the operator to choose another slug.',
+  },
+  PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted for a value of `product_feeds.taxonomy_fetch_cron` that is not a five-field cron ' +
+      'expression. `VALIDATION_FAILED` is not reused, because the sentence has to say what a ' +
+      'valid value looks like.',
   },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
@@ -3334,6 +3349,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'reused, because an editor shows each reason inline. The noun is a page’s canonical ' +
       'override, a `seo_meta_overrides` column; the one raise site is `seo`’s override write.',
   },
+  SITEMAP_NOT_ADVERTISED: {
+    to: 'seo',
+    reason:
+      'Minted by feature 217 (`contracts/admin-api.md` §3) for a rebuild asked of a channel that ' +
+      'lists no sitemap, which would build nothing. The noun is a channel’s sitemap, `seo` rows; ' +
+      'the one raise site is the `seo` rebuild route.',
+  },
   // `specs/214-category-url-keys/` — category URL keys per channel and language.
   CATEGORY_URL_KEY_TAKEN: {
     to: 'catalog',
@@ -3359,6 +3381,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'namespace shared is refused the same way (ruling after PR #2809). The noun is the category ' +
       'URL key namespace, a `catalog` lock; the raise sites are the category key writer and the ' +
       'categories import.',
+  },
+  CATEGORY_TREE_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
+      'held by a categories file with parent categories or by another move. The noun is the category ' +
+      'tree, a `catalog` lock; the one raise site is `category.update`.',
   },
   CATEGORY_URL_KEY_WRITE_CONTENDED: {
     to: 'catalog',

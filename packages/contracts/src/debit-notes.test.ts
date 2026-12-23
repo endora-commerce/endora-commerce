@@ -17,8 +17,10 @@ import * as contracts from './index.js';
  * `InvoiceKind`, and a port of its own.
  */
 describe('the debit note (#2787)', () => {
-  it('is issued and validated through a port of two required methods', () => {
+  it('is issued and validated through a port of three required methods', () => {
     expectTypeOf<DebitNotePort['validateForReturn']>().toEqualTypeOf<(input: DebitNoteInput) => Promise<void>>();
+    // #2903 — a settlement withholding no damages asks whether the case has a note.
+    expectTypeOf<DebitNotePort['validateNoNoteForReturn']>().toEqualTypeOf<(returnCaseId: string) => Promise<void>>();
     expectTypeOf<DebitNotePort['issueForReturn']>().toEqualTypeOf<(input: DebitNoteInput) => Promise<DebitNoteResult>>();
     expectTypeOf<DebitNoteResult>().toEqualTypeOf<{ id: string; number: string }>();
   });
@@ -58,6 +60,10 @@ describe('the debit note (#2787)', () => {
 
   it('refuses a note with nothing to charge under its own code', () => {
     expect(ERROR_CODES.DEBIT_NOTE_EMPTY).toBe('DEBIT_NOTE_EMPTY');
+  });
+
+  it('refuses a note asked again for other amounts under its own code (#2903)', () => {
+    expect(ERROR_CODES.DEBIT_NOTE_AMOUNT_CHANGED).toBe('DEBIT_NOTE_AMOUNT_CHANGED');
   });
 
   it('is exported from the package root, and publishes no event of its own (Q-6)', () => {

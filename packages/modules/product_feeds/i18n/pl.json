@@ -677,6 +677,7 @@
   "errors.PRODUCT_FEED_LANGUAGE_INACTIVE": "Język „{languageCode}” nie jest aktywny w tej instalacji, więc nie można publikować w nim feedu. Aktywuj ten język albo wybierz inny.",
   "errors.PRODUCT_FEED_CURRENCY_NOT_OFFERED": "Kanał sprzedaży nie oferuje waluty „{currencyCode}”. Wybierz jedną z oferowanych: {allowed}.",
   "errors.PRODUCT_FEED_SLUG_TAKEN": "Inny feed używa już adresu (slug) „{slug}”. Wybierz inny adres.",
+  "errors.PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID": "Harmonogram musi być wyrażeniem cron z pięcioma polami: minuta, godzina, dzień miesiąca, miesiąc i dzień tygodnia. Na przykład „0 4 * * 1” oznacza każdy poniedziałek o 04:00 UTC.",
   "settingLabels.product_feeds.enabled.name": "Feedy produktowe włączone",
   "settingLabels.product_feeds.artefact_retention_count.name": "Zachowywane wygenerowane pliki na feed",
   "settingLabels.product_feeds.artefact_retention_count.description": "Ile wcześniej wygenerowanych plików zachować dla feedu, oprócz opublikowanego.",

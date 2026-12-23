@@ -180,8 +180,13 @@ następna sekcja.
 
 ## Rezerwacja i zwolnienie
 
-`OrderService.placeOrder` w transakcji składania zamówienia wykonuje `SELECT … FOR UPDATE` na każdym
-wierszu `(product_id, variant_id, warehouse_id)`. Magazyn domyślny jest wyznaczany z
+`OrderService.placeOrder` w transakcji składania zamówienia blokuje wiersze stanów całego koszyka
+jednym `SELECT … FOR UPDATE`: każdy wiersz `(product_id, variant_id, warehouse_id)` pozycji ze
+śledzonym stanem, w każdym magazynie kandydującym kanału, rosnąco według produktu, wariantu (najpierw
+wiersze bez wariantu) i magazynu — w tej samej kolejności, w jakiej blokują je zakończenie
+synchronizacji stanów i zwolnienie przy anulowaniu. Produkt bez śledzenia stanu niczego nie blokuje.
+Każda pozycja jest planowana względem tego, co zostawiły pozycje przed nią w koszyku, więc dwie
+pozycje tego samego produktu nie mogą obiecać tych samych sztuk. Magazyn domyślny jest wyznaczany z
 `warehouse_channel_assignments` dla kanału sprzedaży zamówienia. Równoczesne zamówienia są
 wykonywane po kolei; to, które przegra, kończy się `409 STOCK_UNAVAILABLE`, chyba że produkt ma
 `backorderEnabled = true`, a `inventory.allow_negative_stock` jest włączone dla kanału — wtedy pozycja przechodzi z `is_backorder = true`.

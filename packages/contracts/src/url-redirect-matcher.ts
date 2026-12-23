@@ -133,12 +133,21 @@ export const PROTECTED_PATHS: readonly string[] = [
   '/_next',
   '/robots.txt',
   '/sitemap.xml',
+  // Spec 217 — the route the sitemap's files are rewritten to; the files themselves are below.
+  '/seo-sitemaps',
   '/llms.txt',
   '/manifest.webmanifest',
   '/auth/federated',
   '/service-unavailable',
   '/gone',
 ];
+
+/**
+ * Spec 217 — a sitemap file at the storefront's root (`/sitemap-products-3.xml`), protected like
+ * `/sitemap.xml`. `SITEMAP_FILE_NAME_RE` of `seo-sitemap.ts`, spelled out because this file imports
+ * nothing; a test holds the two equal.
+ */
+export const PROTECTED_SITEMAP_FILE_RE = /^sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\.xml$/;
 
 /** Query parameters that survive the `ignore` handling (FR-011). `utm_*` is a prefix. */
 export const TRACKING_PARAMETERS: readonly string[] = ['utm_*', 'gclid', 'fbclid', 'msclkid'];
@@ -499,6 +508,7 @@ function normalizeLiteral(text: string, caseSensitive: boolean): string | null {
 
 /** Whether normalised segments are a technical address or below one (§3). */
 export function isProtectedPath(segments: readonly string[]): boolean {
+  if (segments.length === 1 && PROTECTED_SITEMAP_FILE_RE.test((segments[0] ?? '').toLowerCase())) return true;
   for (const protectedPath of PROTECTED_PATHS) {
     const parts = protectedPath.slice(1).split('/');
     if (segments.length < parts.length) continue;

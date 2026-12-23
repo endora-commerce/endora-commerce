@@ -128,12 +128,4 @@ export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
     reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
     repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
   },
-  {
-    route: '/search',
-    rule: 'target-size',
-    target: 'a',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
 ];

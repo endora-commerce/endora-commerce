@@ -39,7 +39,7 @@ One row per sales channel that has ever been asked for a sitemap.
 | `last_error` | text NULL | operator-safe message (no stack), ≤ 2 000 chars; `interrupted` for a killed build; names type and module for a missing source (R-11) |
 | `origin` | text NULL | the storefront origin the served generation was stamped with |
 | `origin_source` | varchar(16) NULL | `setting` \| `env` \| `fallback`; `fallback` is never advertised (R-6 step 2) |
-| `last_failure_code` | varchar(24) NULL | `source_missing` \| `interrupted` \| `render_error` \| `error`; cleared by the next successful build or refresh (owner ruling OQ-12, R-21) |
+| `last_failure_code` | varchar(24) NULL | `source_missing` \| `interrupted` \| `redirects_unreadable` \| `render_error` \| `error`; cleared by the next successful build or refresh (owner ruling OQ-12, R-21) |
 | `last_failure_type` | varchar(24) NULL | with `source_missing`: the content type that has no source |
 | `last_failure_module` | varchar(64) NULL | with `source_missing`: the contributing module |
 | `scope_signature` | char(64) NULL | SHA-256 of origin + channel languages + prefixes the served generation was built with; a different value requests a new generation (R-4) |

@@ -149,6 +149,11 @@ describe('productPagePathsSchema', () => {
     expect(productPagePathsSchema.safeParse(paths).success).toBe(false);
     expect(productPagePathsSchema.safeParse({ ...paths, xDefault: '/p/wiertarka' }).success).toBe(true);
   });
+
+  it('takes a null xDefault when the default language is not open to anonymous visitors (217)', () => {
+    const paths = { canonical: '/en/p/drill', alternates: [{ languageCode: 'en-US', path: '/en/p/drill' }] };
+    expect(productPagePathsSchema.parse({ ...paths, xDefault: null }).xDefault).toBeNull();
+  });
 });
 
 describe('error details and the import outcome', () => {

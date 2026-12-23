@@ -61,21 +61,27 @@ export interface DebitNoteServiceDeps {
  * a ledger or e-invoicing, may take it for one.
  *
  * One note per return case: the case id is the idempotency key, and asked
- * again the service answers the note already issued (D-91).
+ * again the service answers the note already issued (D-91) — when its
+ * amounts are the ones asked for. Other amounts are refused with
+ * `DEBIT_NOTE_AMOUNT_CHANGED` (issue #2903): a settlement retried after a
+ * failed commit must not settle with damages the note does not state.
  */
 export class DebitNoteService implements DebitNotePort {
   constructor(private readonly deps: DebitNoteServiceDeps) {}
 
+  async validateNoNoteForReturn(returnCaseId: string): Promise<void> {
+    await this.#issuedWithSameAmounts({ returnCaseId, lines: [] });
+  }
+
   async validateForReturn(input: DebitNoteInput): Promise<void> {
-    const em = this.deps.emFactory();
-    if (await em.findOne(DebitNote, { returnCaseId: input.returnCaseId })) return;
+    if (await this.#issuedWithSameAmounts(input)) return;
     await this.#prepare(input);
   }
 
   async issueForReturn(input: DebitNoteInput): Promise<DebitNoteResult> {
-    const em = this.deps.emFactory();
-    const already = await em.findOne(DebitNote, { returnCaseId: input.returnCaseId });
+    const already = await this.#issuedWithSameAmounts(input);
     if (already) return { id: already.id, number: already.number };
+    const em = this.deps.emFactory();
 
     const { order, seller, total, lines } = await this.#prepare(input);
     const invoice = await em.findOne(Invoice, { orderId: input.orderId, kind: 'invoice' });
@@ -158,6 +164,51 @@ export class DebitNoteService implements DebitNotePort {
       ),
     );
     return { id: note.id, number: note.number };
+  }
+
+  /**
+   * Issue #2903 — the note already issued for the case, or `null`. Its line
+   * amounts, by order line, and its total must be the input's: a retry with
+   * the same damages is answered with it, other damages are refused, so no
+   * settlement stores damages its note does not state. No lines asks for no
+   * note at all: any issued note is then refused.
+   */
+  async #issuedWithSameAmounts(input: Pick<DebitNoteInput, 'returnCaseId' | 'lines'>): Promise<DebitNote | null> {
+    const em = this.deps.emFactory();
+    const note = await em.findOne(DebitNote, { returnCaseId: input.returnCaseId });
+    if (!note) return null;
+    const stored = (await em.find(DebitNoteLine, { debitNoteId: note.id }, { orderBy: { ordinal: 'asc' } })).sort(
+      (a, b) => a.ordinal - b.ordinal,
+    );
+    const issued = stored.map((l) => ({ orderItemId: l.orderItemId ?? null, amount: roundHalfUp(l.amount) }));
+    const names = stored.map((l) => l.name);
+    const requested = input.lines.map((l) => ({ orderItemId: l.orderItemId, amount: roundHalfUp(l.amount) }));
+    const requestedTotal = moneySum(requested.map((l) => l.amount));
+    if (sameAmounts(issued, requested) && compareDecimals(note.total, requestedTotal) === 0) return note;
+    // The sentence names each line by its product, as the operator settles
+    // it; a line the input no longer has, by the text the note states.
+    const productOf = new Map(input.lines.map((l) => [l.orderItemId, l.productName]));
+    const lineAmounts = issued
+      .map((l, i) => `${(l.orderItemId && productOf.get(l.orderItemId)) || names[i]}: ${l.amount} ${note.currency}`)
+      .join('; ');
+    const total = roundHalfUp(note.total);
+    throw new HttpError(
+      422,
+      ERROR_CODES.DEBIT_NOTE_AMOUNT_CHANGED,
+      `Debit note ${note.number} was already issued for this return for ${total} ${note.currency} (${lineAmounts}), ` +
+        'so a note for other amounts cannot be issued. Settle the return with these damages on each line. Nothing was issued.',
+      {
+        returnCaseId: input.returnCaseId,
+        debitNoteId: note.id,
+        number: note.number,
+        currency: note.currency,
+        total,
+        lineAmounts,
+        lines: issued,
+        requestedTotal,
+        requestedLines: requested,
+      },
+    );
   }
 
   /**
@@ -283,6 +334,25 @@ function listItem(note: DebitNote): AdminDebitNoteListItem {
     currency: note.currency,
     total: Number(note.total),
   };
+}
+
+/**
+ * Whether two sets of note lines carry the same amount on the same order
+ * line, in any order. A stored line whose order line is no longer known
+ * matches nothing, so such a note is never taken for the input.
+ */
+function sameAmounts(
+  issued: ReadonlyArray<{ orderItemId: string | null; amount: string }>,
+  requested: ReadonlyArray<{ orderItemId: string; amount: string }>,
+): boolean {
+  if (issued.length !== requested.length) return false;
+  const remaining = [...requested];
+  for (const line of issued) {
+    const at = remaining.findIndex((r) => r.orderItemId === line.orderItemId && compareDecimals(r.amount, line.amount) === 0);
+    if (at < 0) return false;
+    remaining.splice(at, 1);
+  }
+  return true;
 }
 
 function notFound(): HttpError {

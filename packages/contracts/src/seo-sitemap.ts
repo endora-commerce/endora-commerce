@@ -204,7 +204,10 @@ export const sitemapManifestSchema = z.object({
   /** Only with `none`. */
   reason: sitemapManifestReasonSchema.optional(),
   hostCheck: sitemapHostCheckSchema,
-  /** Rendered URL count of `sitemap-pages.xml` for the `path`s sent; `0` = the index omits the file. */
+  /**
+   * Rendered URL count of `sitemap-pages.xml` for the `path`s sent; `0` = the index omits the file.
+   * The number of `path`s while the redirect rules cannot be read, when it is not known.
+   */
   pagesUrlCount: z.number().int().min(0),
   /** Absolute origin the URLs are stamped with, no trailing slash. */
   origin: z.string().url(),
@@ -254,7 +257,7 @@ export const sitemapAdvertisedSchema = z.enum(['yes', 'closed', 'noindex', 'orig
  */
 export type SitemapAdvertised = z.infer<typeof sitemapAdvertisedSchema>;
 
-export const sitemapFailureCodeSchema = z.enum(['source_missing', 'interrupted', 'render_error', 'error']);
+export const sitemapFailureCodeSchema = z.enum(['source_missing', 'interrupted', 'redirects_unreadable', 'render_error', 'error']);
 /**
  * Why the last build or refresh failed.
  * @extensible unknown values: show as a failure with the code as text.

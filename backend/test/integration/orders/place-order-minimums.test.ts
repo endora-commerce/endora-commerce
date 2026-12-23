@@ -61,7 +61,7 @@ const PLACEMENT = {
 
 /** The two writes of `inventory`'s placement port this file watches for. */
 interface ReservationWrites {
-  lockAvailabilityForPlacement(...args: unknown[]): Promise<unknown>;
+  lockStockForPlacement(...args: unknown[]): Promise<unknown>;
   reserveForPlacement(...args: unknown[]): Promise<unknown>;
 }
 
@@ -272,7 +272,7 @@ describe('155 — placement and the checkout preview refuse below-minimum lines 
     const sequenceBefore = await businessIdSequence();
     const reservedBefore = await reservedOf101();
     const ordersBefore = await orderCount();
-    const lock = vi.spyOn(cradle().inventoryReservationApplyPort, 'lockAvailabilityForPlacement');
+    const lock = vi.spyOn(cradle().inventoryReservationApplyPort, 'lockStockForPlacement');
     const reserve = vi.spyOn(cradle().inventoryReservationApplyPort, 'reserveForPlacement');
     try {
       const res = await placeHttp();
