@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   parseSeoCanonicalOverride,
   SEO_PAGE_ROBOTS_TOKENS,
@@ -9,15 +9,16 @@ import {
   type SeoPageRobotsToken,
   type SeoProductDirectiveField,
 } from '@endora-commerce/contracts';
-import { listScopeSalesChannels } from '@endora-commerce/admin-kit/components';
-import { useAdminName, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { EditorSection } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CanonicalTargetField } from '../components/CanonicalTargetField.js';
-import { DirectiveStatusList } from '../components/DirectiveStatusList.js';
+import { DirectiveStatusList, DirectiveStatusSkeleton } from '../components/DirectiveStatusList.js';
 import { NoindexCanonicalWarning } from '../components/NoindexCanonicalWarning.js';
 import { RobotsSelect, type RobotsSource } from '../components/RobotsSelect.js';
 import { canonicalFieldProblem, canonicalKindOf, robotsChoiceKey } from '../lib/directives.js';
+import { useChannelNames } from '../lib/use-channel-names.js';
+import { usePageName } from '../lib/use-page-name.js';
 
 /** The product SEO read's directives member (`directives-api.md` §3). */
 export interface ProductDirectivesRead {
@@ -86,8 +87,10 @@ function inForce(view: ScopedFieldView<string>, op: ScopedWriteOp<string> | unde
 export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNode {
   const { productId, scope, directives, staged, onStage, readOnly, errors, version } = props;
   const t = useTranslation('seo');
-  const adminName = useAdminName();
   const { hasPermission } = useAuth();
+  const statusHeadingId = useId();
+  const robotsNoteId = useId();
+  const canonicalNoteId = useId();
   const { isPresent } = useModulePresence();
   const cmsPages = isPresent('cms') && hasPermission('cms.read');
   const atGlobal = scope.level === 'global';
@@ -97,19 +100,8 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
   const robotsOp = staged.get('robots');
   const canonicalOp = staged.get('canonical');
 
-  // Channel names for the status list; a channel the list cannot name shows by its id.
-  const [channelNames, setChannelNames] = useState<ReadonlyMap<string, string>>(new Map());
-  useEffect(() => {
-    let live = true;
-    listScopeSalesChannels()
-      .then((res) => {
-        if (live) setChannelNames(new Map(res.items.map((channel) => [channel.id, adminName(channel.name, channel.code)])));
-      })
-      .catch(() => undefined);
-    return (): void => {
-      live = false;
-    };
-  }, [adminName]);
+  // Channel names for the status list: none shown by id while they load (`null`).
+  const channelNames = useChannelNames();
 
   // A canonical the field holds that is not staged: a cell with a problem, kept so the field shows it.
   const [draft, setDraft] = useState<string | null>(null);
@@ -166,14 +158,31 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
   const robots = robotsInForce !== null && ROBOTS.has(robotsInForce) ? (robotsInForce as SeoPageRobotsToken) : null;
   const fieldKey = `${scopeId}|${ownCanonical ?? ''}|${version ?? ''}|${reset}`;
 
-  const inheritedNote = (shown: string | null, value: string | null, label: (value: string) => string): ReactNode =>
-    shown === null && value !== null ? <p className="text-sm text-muted-foreground">{t('directives.productTab.inForce', { value: label(value) })}</p> : null;
+  // Shown below its field and describing its control, so a screen reader hears it with the field.
+  const hasNote = (shown: string | null, value: string | null): boolean => shown === null && value !== null;
+  const inheritedNote = (id: string, shown: string | null, value: string | null, label: (value: string) => string): ReactNode =>
+    hasNote(shown, value) ? (
+      <p id={id} className="text-sm text-muted-foreground">
+        {t('directives.productTab.inForce', { value: label(value!) })}
+      </p>
+    ) : null;
+  // The page an inherited identity override names, by its name once it is read.
+  const inForceParsed = canonicalInForce !== null ? parseSeoCanonicalOverride(canonicalInForce) : null;
+  const inForceTarget = inForceParsed?.ok && inForceParsed.value.kind === 'entity' ? inForceParsed.value : null;
+  const inForceName = usePageName(canonicalShown === null ? inForceTarget : null, cmsPages);
   const canonicalLabel = (cell: string): string => {
     const parsed = parseSeoCanonicalOverride(cell);
-    return parsed.ok && parsed.value.kind === 'path' ? parsed.value.path : t(`directives.canonical.kind.${canonicalKindOf(cell)}`);
+    if (parsed.ok && parsed.value.kind === 'path') return parsed.value.path;
+    if (parsed.ok && parsed.value.kind === 'entity' && inForceName !== undefined) {
+      return t('directives.canonical.named', { type: t(`entityType.${parsed.value.entityType}`), name: inForceName });
+    }
+    return t(`directives.canonical.kind.${canonicalKindOf(cell)}`);
   };
   // A refusal of the save belongs to its field: the message is tied to the control.
-  const refusal = (field: SeoProductDirectiveField): { error?: string } => (errors[field] ? { error: errors[field] } : {});
+  // A refused robots choice says what to do rather than the server's wording; the canonical keeps the
+  // save's sentence, which names the specific reason.
+  const refusal = (field: SeoProductDirectiveField): { error?: string } =>
+    errors[field] ? { error: field === 'robots' ? t('directives.problem.robots_invalid') : errors[field] } : {};
   const unsaved = robotsOp !== undefined || canonicalOp !== undefined || draft !== null;
 
   return (
@@ -186,10 +195,11 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
             value={robotsShown !== null && ROBOTS.has(robotsShown) ? (robotsShown as SeoPageRobotsToken) : null}
             onChange={onRobots}
             {...refusal('robots')}
+            {...(hasNote(robotsShown, robotsInForce) ? { describedBy: robotsNoteId } : {})}
             source={robotsOp !== undefined ? (robotsOp.op === 'set' ? 'set' : 'none') : sourceOf(robotsView)}
             disabled={readOnly}
           />
-          {inheritedNote(robotsShown, robotsInForce, (value) => (ROBOTS.has(value) ? t(robotsChoiceKey(value as SeoPageRobotsToken)) : value))}
+          {inheritedNote(robotsNoteId, robotsShown, robotsInForce, (value) => (ROBOTS.has(value) ? t(robotsChoiceKey(value as SeoPageRobotsToken)) : value))}
         </div>
         <div className="space-y-2" id="product-seo-canonical">
           <CanonicalTargetField
@@ -198,21 +208,30 @@ export function ProductIndexingGroup(props: ProductIndexingGroupProps): ReactNod
             value={canonicalShown}
             onChange={onCanonical}
             cmsPages={cmsPages}
+            source={canonicalOp !== undefined ? (canonicalOp.op === 'set' ? 'set' : 'none') : sourceOf(canonicalView)}
             {...refusal('canonical')}
+            {...(hasNote(canonicalShown, canonicalInForce) ? { describedBy: canonicalNoteId } : {})}
             disabled={readOnly}
           />
-          {inheritedNote(canonicalShown, canonicalInForce, canonicalLabel)}
+          {inheritedNote(canonicalNoteId, canonicalShown, canonicalInForce, canonicalLabel)}
         </div>
         <NoindexCanonicalWarning robots={robots} canonical={canonicalInForce} />
         <div className="space-y-2">
-          <h3 className="text-sm font-medium">{t('directives.status.title')}</h3>
-          <DirectiveStatusList
-            status={directives.status}
-            channelLabel={(id) => channelNames.get(id) ?? id}
-            // The read's own value, as the status is: a staged change is evaluated once it is saved.
-            unsaved={unsaved}
-            canonicalIsPath={canonicalKindOf(canonicalView.value) === 'path'}
-          />
+          <h3 id={statusHeadingId} className="text-sm font-medium">
+            {t('directives.status.title')}
+          </h3>
+          {channelNames === null && directives.status.length > 0 ? (
+            <DirectiveStatusSkeleton rows={directives.status.length} labelledBy={statusHeadingId} />
+          ) : (
+            <DirectiveStatusList
+              status={directives.status}
+              channelLabel={(id) => channelNames?.get(id) ?? id}
+              // The read's own value, as the status is: a staged change is evaluated once it is saved.
+              unsaved={unsaved}
+              labelledBy={statusHeadingId}
+              canonicalIsPath={canonicalKindOf(canonicalView.value) === 'path'}
+            />
+          )}
         </div>
       </div>
     </EditorSection>

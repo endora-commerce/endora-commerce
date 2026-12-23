@@ -245,11 +245,13 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
 
 ## Phase 6: PR-3 — SEO screen (US4)
 
-- [ ] T040 [US4] Failing component test for `SEO/src/admin/pages/SeoMetaScopeEditor.tsx`: the *Indexing*
+- [x] T040 [US4] Failing component test for `SEO/src/admin/pages/SeoMetaScopeEditor.tsx`: the *Indexing*
   section per language, save sends `robots`/`canonical`, refusal reason shown, `noindex` warning shown,
-  status list rendered (home flagged), read-only without `catalog:write`. Then implement; i18n
+  status list rendered (home flagged); the screen itself stays closed without `catalog:write` (US4
+  scenario 4), its section read-only should it ever be shown to one. Then implement; i18n
   `directives.screen.*` EN + PL (FR-004, FR-006, FR-007, FR-018).
-- [ ] T041 Designer review of the section (UX laws skill); changeset; verification.
+- [x] T041 Designer review of the section (UX laws skill); changeset; verification.
+  Changeset `.changeset/220-seo-screen-indexing.md`; the design review's findings are applied in PR-3.
 
 ## Phase 7: PR-4 — storefront: products, categories and CMS pages (US1, US2, US3, US6)
 
