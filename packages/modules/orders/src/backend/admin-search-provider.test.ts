@@ -80,7 +80,7 @@ describe('orders admin search provider — mapping', () => {
       hits: [
         {
           id: row.id,
-          title: 'ZAM/2026/0042',
+          title: '#ZAM/2026/0042',
           subtitle: 'ACME Sp. z o.o. · 1 paź 2026 · 1234.50 PLN',
           status: { code: 'confirmed', label: 'Potwierdzone' },
           targetRoute: `/orders/${row.id}`,

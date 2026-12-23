@@ -73,7 +73,7 @@ export function createOrderAdminSearchProvider(deps: OrderAdminSearchProviderDep
         hasMore,
         hits: rows.map((row) => ({
           id: row.id,
-          title: row.businessId,
+          title: `#${row.businessId}`,
           subtitle: [row.organizationName, day.format(new Date(row.placedAt)), `${row.total.toFixed(2)} ${row.currency}`]
             .filter((part): part is string => Boolean(part))
             .join(' · '),
