@@ -1,6 +1,6 @@
 {
   "module.name": "Product reviews",
-  "module.description": "Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API; it has no admin screen and no storefront page yet.",
+  "module.description": "Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API, and lets administrators moderate, answer and redact them through the admin API; it has no admin screen and no storefront page yet.",
   "settingGroups.product_reviews.name": "Product reviews",
   "settingLabels.product_reviews.enabled.name": "Product reviews enabled",
   "settingLabels.product_reviews.enabled.description": "Switches product reviews on or off. Reviews are kept while they are off.",
@@ -34,5 +34,14 @@
   "errors.PRODUCT_REVIEW_PURCHASE_REQUIRED": "Only customers who bought this product can review it.",
   "errors.PRODUCT_REVIEW_RATE_LIMITED": "You have written too many reviews today. Please try again later.",
   "errors.PRODUCT_REVIEWS_NOT_OFFERED": "Reviews are not collected in this shop.",
-  "errors.PRODUCT_REVIEW_ON_BEHALF_REFUSED": "Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf."
+  "errors.PRODUCT_REVIEW_ON_BEHALF_REFUSED": "Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf.",
+  "adminRoles.permission.product_reviews:read": "View product reviews",
+  "adminRoles.permission.product_reviews:moderate": "Moderate product reviews",
+  "settingLabels.product_reviews.notify_pending.name": "Notify about reviews to moderate",
+  "settingLabels.product_reviews.notify_pending.description": "Whether administrators get a notification when a review waits for moderation.",
+  "errors.PRODUCT_REVIEW_INVALID_TRANSITION": "This review is already rejected.",
+  "errors.PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED": "Add an internal note when you reject a review for another reason.",
+  "notifications.pending.title": "A review of {product} on {channel} is waiting for moderation",
+  "notifications.pendingUnnamed.title": "A review on {channel} is waiting for moderation",
+  "notifications.pending.body": "The oldest review waiting for moderation was written on {oldest}."
 }

@@ -48,13 +48,22 @@ product is gone), `productSku`, `salesChannelId`, `status`, `rejectionReason`, `
 `customerAccountReadPort`, null when absent), `openReportCount`, `moderatedByAdminUserId`,
 `statusChangedAt`, `updatedAt`, `version`.
 
+**The verifying order** *(PR B3a)*. A review's verifying order can belong to an organisation the
+operator does not reach (a head-office buyer who qualified through a subsidiary's order). So
+`verifiedOrderId` is answered only when `orderReadPort.findById`, asked in the **operator's own
+ambient scope** — never inside a system scope — returns that order; otherwise it is `null`, and the
+row still answers `verificationBasis: 'order'`, `verification: 'order'` and `verifiedCheckedAt`. A
+review whose mark was dropped answers only that it is not confirmed (`verification: 'none'`,
+`verificationBasis: null`) and when it was last checked (`verifiedCheckedAt`): no order, no
+organisation, no reason.
+
 Detail adds `reports: Array<{ id, reason, status, createdAt }>` (no reporter identity beyond a count
 per reason — reporters are not shown to operators in v1).
 
 ## Writes
 
 - `approve` body `{ expectedVersion: number }` → row. `409 VERSION_CONFLICT`; approving an approved
-  review is a no-op answering the row (no audit entry).
+  review is a no-op answering the row (no audit entry), whatever version is named.
 - `reject` body `{ expectedVersion, reason, internalNote? }` → row. `reason` is required (closed set);
   `other` without `internalNote` → `422 PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`. Closes open reports.
   No field and no reason code refers to the rating (FR-094).
@@ -72,12 +81,32 @@ per reason — reporters are not shown to operators in v1).
   Command Bus), when (the entry time and `redactedAt`), why (`redactionReason`) and what
   (`changedFields`) — never the old or new text, nor the note (research R-15). The admin confirms with *The
   original text will not be kept anywhere and cannot be restored.*
-- `reply` PUT body `{ body: string(1..2000) }` → row; DELETE → row.
+- `reply` PUT body `{ body: string(1..2000) }` → row; DELETE → row (no reply: a no-op answering the
+  row). No event: the admin service drops the product's storefront tag after `commandBus.run`.
 - `reports/dismiss` → row (`open_report_count = 0`).
 - DELETE → `204`. Irreversible; the admin asks for confirmation.
+- A redaction's `other` without `internalNote` is refused by the schema (`400 VALIDATION_FAILED`);
+  a rejection's by the Command (`422 PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`), and so is a bulk
+  rejection's, before any id is run *(PR B3a)*.
+
+Every write reads the review under a row lock (`select … for update`, refreshed) before it compares
+the version, and moves the version by one when it changes the row. The author's Commands take the
+author's account lock first and the row lock second; the operator's take the row lock only, and the
+summary lock after it, so the two cannot wait on each other in a cycle *(PR B3a)*. Invalid moves —
+rejecting a rejected review — answer `422 PRODUCT_REVIEW_INVALID_TRANSITION`.
 
 Every write recomputes the product's summaries when it changes the approved set (research R-10), and
 emits its event after commit (contracts/ports-and-events.md).
+
+## Pending notification *(FR-025, PR B3a)*
+
+On `product_review.submitted.v1` with status `pending`, and on `product_review.status_changed.v1` to
+`pending`, while `product_reviews.notify_pending` is on and `admin_notifications` is present, one
+`all_admins` bell entry (kind `product_reviews.pending`, subject `product_review` / the review id): the
+product's name, the channel's name and the date of the oldest pending review, with a `titleMessage`
+/ `bodyMessage` and the English sentences. No review text. At most one per review per 24 hours,
+claimed on `pending_notified_at` in the same transaction as the entry. No link until the admin
+screens exist (PR B4).
 
 ## Summaries — `GET /api/v1/admin/product-reviews/summaries?productId=`
 
