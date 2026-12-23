@@ -311,6 +311,20 @@ describe('ProductReviewsPage — bulk decisions (FR-022, FR-094)', () => {
   });
 });
 
+describe('ProductReviewsPage — cards on a narrow screen', () => {
+  it('gives a card one checkbox, its own, and says the reports and the purchase check', async () => {
+    setMobileViewport(true);
+    listAnswer = (): unknown => ({ data: page([row({ id: REVIEW_A, title: 'Sturdy chair', openReportCount: 2 })]) });
+    renderReviews(<ProductReviewsPage />);
+    const card = (await screen.findByText('Sturdy chair')).closest<HTMLElement>('.b2b-responsive-card')!;
+    expect(within(card).getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+      en('list.selectRow', { product: 'Oak chair' }),
+    ]);
+    expect(within(card).getByText(en('detail.reportsOpen', { count: 2 }))).toBeTruthy();
+    expect(within(card).getByText(en('verification.order'))).toBeTruthy();
+  });
+});
+
 describe('ProductReviewsPage — permissions and language', () => {
   it('offers no selection and no decision without product_reviews:moderate', async () => {
     renderReviews(<ProductReviewsPage />, { permissions: READ });

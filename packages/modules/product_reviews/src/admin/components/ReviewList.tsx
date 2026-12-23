@@ -24,6 +24,7 @@ import {
   AlertDescription,
   Badge,
   Button,
+  Checkbox,
   EmptyState,
   InlineStatus,
   Input,
@@ -234,18 +235,13 @@ export function ReviewList(props: ReviewListProps): ReactNode {
           {
             id: 'select',
             header: (
-              <input
-                type="checkbox"
-                className="size-4"
-                aria-label={t('list.selectAll')}
-                checked={allSelected}
-                onChange={toggleAll}
-              />
+              <Checkbox aria-label={t('list.selectAll')} checked={allSelected} onChange={toggleAll} />
             ),
+            // Primary, so a narrow screen's card keeps the row's own checkbox beside the title.
+            primary: true,
+            className: 'w-8 pl-3.5',
             render: (row: ProductReviewAdminRow): ReactNode => (
-              <input
-                type="checkbox"
-                className="size-4"
+              <Checkbox
                 aria-label={t('list.selectRow', { product: productLabel(row) })}
                 checked={selected.has(row.id)}
                 onChange={(): void => toggleOne(row.id)}
@@ -281,7 +277,13 @@ export function ReviewList(props: ReviewListProps): ReactNode {
           ) : null}
         </span>
       ),
-      meta: (row) => <RatingStars rating={row.rating} />,
+      meta: (row) => (
+        <span className="flex flex-wrap items-center gap-2">
+          <RatingStars rating={row.rating} />
+          <VerificationFact review={row} compact />
+          {row.openReportCount > 0 ? <Badge variant="outline">{t('detail.reportsOpen', { count: row.openReportCount })}</Badge> : null}
+        </span>
+      ),
     },
     ...(scope.productId
       ? []
@@ -426,9 +428,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
           </Select>
           {scope.reported ? null : (
             <label className="inline-flex min-h-9 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-4"
+              <Checkbox
                 checked={filters.reportedOnly}
                 onChange={(event): void => update({ reportedOnly: event.target.checked })}
               />

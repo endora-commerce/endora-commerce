@@ -188,32 +188,38 @@ export function ReviewDrawer({ reviewId, canModerate, channelName, onClose, onCh
 
   const date = (iso: string): ReactNode => <time dateTime={iso}>{formatDateTime(iso, language)}</time>;
 
-  const actions =
-    review && canModerate ? (
-      <div className="flex flex-wrap items-center gap-2">
-        <InlineStatus {...status.props} className="mr-auto max-w-xs" />
-        {review.status !== 'approved' ? (
-          <Button type="button" onClick={approve} disabled={busy}>
-            {t('action.approve')}
-          </Button>
-        ) : null}
-        {review.status !== 'rejected' ? (
-          <Button type="button" variant="outline" onClick={(): void => setDialog('reject')} disabled={busy}>
-            {t('action.reject')}
-          </Button>
-        ) : null}
-        <RowActionMenu label={t('action.more')} showLabel disabled={busy}>
-          <RowActionMenuItem onSelect={(): void => setDialog('redact')}>{t('action.edit')}</RowActionMenuItem>
-          {openReports.length > 0 ? (
-            <RowActionMenuItem onSelect={(): void => void dismissReports()}>{t('action.dismissReports')}</RowActionMenuItem>
+  const actions = (
+    <div className="flex flex-wrap items-center gap-2">
+      <InlineStatus {...status.props} className="mr-auto max-w-xs" />
+      <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+        {core('common.action.close')}
+      </Button>
+      {review && canModerate ? (
+        <>
+          {review.status !== 'approved' ? (
+            <Button type="button" onClick={approve} disabled={busy}>
+              {t('action.approve')}
+            </Button>
           ) : null}
-          <RowActionMenuSeparator />
-          <RowActionMenuItem destructive onSelect={(): void => void remove()}>
-            {t('action.delete')}
-          </RowActionMenuItem>
-        </RowActionMenu>
-      </div>
-    ) : null;
+          {review.status !== 'rejected' ? (
+            <Button type="button" variant="outline" onClick={(): void => setDialog('reject')} disabled={busy}>
+              {t('action.reject')}
+            </Button>
+          ) : null}
+          <RowActionMenu label={t('action.more')} showLabel disabled={busy}>
+            <RowActionMenuItem onSelect={(): void => setDialog('redact')}>{t('action.edit')}</RowActionMenuItem>
+            {openReports.length > 0 ? (
+              <RowActionMenuItem onSelect={(): void => void dismissReports()}>{t('action.dismissReports')}</RowActionMenuItem>
+            ) : null}
+            <RowActionMenuSeparator />
+            <RowActionMenuItem destructive onSelect={(): void => void remove()}>
+              {t('action.delete')}
+            </RowActionMenuItem>
+          </RowActionMenu>
+        </>
+      ) : null}
+    </div>
+  );
 
   return (
     <>

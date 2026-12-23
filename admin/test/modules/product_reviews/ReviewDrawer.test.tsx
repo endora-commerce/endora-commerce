@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setMobileViewport } from '../../setup';
 import { ACCOUNT_ID, MODERATE, ORDER_ID, PRODUCT_ID, READ, REVIEW_A, apiError, detail, en, renderReviews, row } from './fixtures';
@@ -150,6 +150,20 @@ describe('ReviewDrawer — what it shows', () => {
     expect(within(view).queryByRole('button', { name: en('action.reject') })).toBeNull();
     expect(within(view).queryByRole('button', { name: en('action.more') })).toBeNull();
     expect(within(view).queryByRole('button', { name: en('reply.save') })).toBeNull();
+  });
+
+  it('closes by a button of its own, for a reader and for a moderator writing an answer', async () => {
+    mount({ permissions: READ });
+    const view = await drawer();
+    await within(view).findByText('Sturdy chair');
+    await userEvent.click(within(view).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+    mount();
+    const mine = await drawer();
+    await userEvent.type(await within(mine).findByLabelText(new RegExp(en('reply.label'))), 'Thank you');
+    await userEvent.click(within(mine).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it('says a failed load in words and reads again on request', async () => {
