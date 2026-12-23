@@ -33,10 +33,10 @@ export function createSitemapChannelTriggers(deps: { readonly work: () => Trigge
       if (work.queued) await run(work);
       else work.markStale(channelIds);
     } catch (err) {
-      // A request writes a row and builds nothing, but the work it reaches builds through the page
-      // directives' ports: a module that is off is that module's answer, never a failed request.
-      rethrowIfModuleDisabled(err);
       deps.log.error({ module: 'seo', event: 'seo.sitemap.trigger_failed', err }, 'seo: a sitemap build could not be requested; the 6-hour refresh covers it');
+      // A trigger only writes a row, so no module that is off is met here today. Should one ever be,
+      // the bus hears it, after the log above: the bus's own warning does not name the sitemap.
+      rethrowIfModuleDisabled(err);
     }
   };
   /** The signature decides: a change that moves no address asks for nothing. */
@@ -102,7 +102,7 @@ export function watchSitemapPresence(deps: SitemapPresenceWatchDeps): { observe(
       if (reactivated) await work.requestOutdated(() => true);
       await work.requestRefresh(null);
     } catch (err) {
-      rethrowIfModuleDisabled(err);
+      // Nobody waits for this work, so nothing may leave it: a rejection would end the process.
       deps.log.error({ module: 'seo', event: 'seo.sitemap.trigger_failed', err }, 'seo: a sitemap refresh could not be requested; the 6-hour refresh covers it');
     }
   };

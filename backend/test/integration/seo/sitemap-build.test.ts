@@ -373,6 +373,32 @@ describe('the sitemap builder and its work loop (217)', () => {
       expect(widgets).not.toContain(`${ORIGIN}/w/b`);
     });
 
+    it('fails when the directives cannot be read, and keeps serving the files built before (220 PR-5)', async () => {
+      registry.register({ ...source('widgets', 'widgets', [entity('a'), entity('hidden')]), seoEntityType: 'product' });
+      let away = false;
+      indexability = createSitemapIndexability({
+        excludedVersions: async () => {
+          if (away) throw new Error('directives are away');
+          return new Map([['hidden', ['pl-PL', 'en-US']]]);
+        },
+      });
+      const { work } = make();
+      expect(await work.runChannel(channelId)).toBe('built');
+      const served = await files();
+      expect(await locs()).toEqual(['/w/a', '/en/w/a']);
+      away = true;
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('failed');
+      // Not listed as if nothing were hidden: no new generation, and the served files unchanged.
+      expect(await state()).toMatchObject({ served_generation: 1, building_generation: null, status: 'failed', last_failure_code: 'error' });
+      expect(await files()).toEqual(served);
+      // The refresh in place, which writes over the served generation, fails the same way.
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('failed');
+      expect(await files()).toEqual(served);
+      expect(await locs()).toEqual(['/w/a', '/en/w/a']);
+    });
+
     it('lists an address two types give once, under the type that sorts first, and says so', async () => {
       const same = () => ({ entries: [{ languageCode: 'pl-PL', path: '/same', logicalPath: '/same', lastModified: null }], xDefaultPath: null });
       registry.register(source('widgets', 'widgets', [entity('w', same()), entity('x', same())]));

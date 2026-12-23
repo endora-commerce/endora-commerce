@@ -13,7 +13,7 @@ const page: SitemapEntity = {
   xDefaultPath: '/w/a',
 };
 
-const filter = async (over: { redirected?: string; unlisted?: string; listed?: string }) => {
+const filter = async (over: { redirected?: string; unlisted?: string; listed?: string; defaultLanguage?: string }, entity = page) => {
   const indexability: SitemapIndexability =
     over.unlisted === undefined
       ? everyPageIndexable
@@ -28,10 +28,10 @@ const filter = async (over: { redirected?: string; unlisted?: string; listed?: s
   const channel = {
     id: 'c',
     code: 'c',
-    defaultLanguage: 'pl-PL',
+    defaultLanguage: over.defaultLanguage ?? 'pl-PL',
     languages: [{ languageCode: 'pl-PL', prefix: null }, { languageCode: 'en-US', prefix: 'en' }, { languageCode: 'de-DE', prefix: 'de' }],
   };
-  return pipeline.filter({ channel, origin: 'https://shop.test', type: 'widgets', listed }, [page]);
+  return pipeline.filter({ channel, origin: 'https://shop.test', type: 'widgets', listed }, [entity]);
 };
 
 describe('the x-default of a page that keeps some of its versions', () => {
@@ -42,6 +42,12 @@ describe('the x-default of a page that keeps some of its versions', () => {
   ])('goes with the default language’s version, left out for %s', async (_why, over) => {
     const [kept] = await filter(over);
     expect(kept!.entries.map((entry) => entry.path)).toEqual(['/en/w/a', '/de/w/a']);
+    expect(kept!.xDefaultPath).toBeNull();
+  });
+
+  it('goes with it whatever the case of the channel’s language tag', async () => {
+    // The address differs from the version's own, so only the language tells whose x-default it is.
+    const [kept] = await filter({ unlisted: '/w/a', defaultLanguage: 'pl-pl' }, { ...page, xDefaultPath: '/w/a-default' });
     expect(kept!.xDefaultPath).toBeNull();
   });
 
