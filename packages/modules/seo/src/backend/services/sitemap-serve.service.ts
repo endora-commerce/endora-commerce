@@ -8,7 +8,7 @@ import {
   type SitemapHostCheckState,
   type SitemapManifest,
 } from '@endora-commerce/contracts';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapBuildService } from './sitemap-build.service.js';
 import { SitemapRedirectsUnreadableError } from './sitemap-redirect-filter.js';
 import type { SitemapChannelContext, SitemapChannels } from './sitemap-channels.js';
@@ -116,6 +116,7 @@ export class SitemapServeService {
     try {
       return (await this.deps.build.renderPages(context, paths)).urlCount;
     } catch (err) {
+      rethrowIfModuleDisabled(err);
       if (!(err instanceof SitemapRedirectsUnreadableError)) throw err;
       this.deps.log.warn(
         { module: 'seo', event: 'seo.sitemap.redirects_unreadable', salesChannelId: context.channel.id, err },
