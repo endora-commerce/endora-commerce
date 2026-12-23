@@ -377,7 +377,7 @@ export function CustomFieldValuesPanel({
           // is not allowed on plain text, and a value with no input needs no read-only state. The
           // pairing ties the value to its label; no `aria-labelledby`: the value is text, not a control.
           return (
-            <dl key={d.id} className="space-y-1">
+            <dl key={d.id} className="grid gap-1.5">
               <dt className="text-sm font-medium leading-none">{resolveCustomFieldLabel(d.label, d.labelDefault, language)}</dt>
               <dd id={`${fieldIdPrefix}-${d.key}`} className="text-sm">
                 {formatReadValue(d, current[d.key], language, t)}

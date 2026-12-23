@@ -22,8 +22,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
           'appearance-none pr-9 bg-no-repeat',
           'bg-[image:linear-gradient(45deg,transparent_calc(50%-0.75px),currentColor_calc(50%-0.75px),currentColor_calc(50%+0.75px),transparent_calc(50%+0.75px)),linear-gradient(-45deg,transparent_calc(50%-0.75px),currentColor_calc(50%-0.75px),currentColor_calc(50%+0.75px),transparent_calc(50%+0.75px))]',
           'bg-[position:calc(100%-18px)_50%,calc(100%-12px)_50%] bg-[size:6px_6px]',
-          // A list box (`multiple`, or `size` above 1) shows its options, not a chevron.
-          '[&[multiple]]:bg-none [&[multiple]]:pr-3',
+          // A list box (`multiple`) shows its options, not a chevron. In forced colours the
+          // background is dropped, so the browser's own arrow comes back.
+          '[&[multiple]]:bg-none [&[multiple]]:pr-3 forced-colors:appearance-auto',
           'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
           'disabled:cursor-not-allowed disabled:opacity-50',
           className,
