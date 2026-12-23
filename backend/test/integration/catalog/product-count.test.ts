@@ -7,6 +7,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { Category, Product } from '../../helpers/package-entities.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 import { OTHER_TEST_ORGANIZATION_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
 import {
@@ -61,6 +62,7 @@ describe('GET /api/v1/catalog/product-count — the audience and the channel', (
 
     const category = em.create(Category, { name: 'Spec 221 audience', slug: CATEGORY });
     await em.persist(category).flush();
+    await assignCategoriesToRestrictedChannels(em, [category.id]);
     categoryId = category.id;
 
     const conn = em.getConnection();

@@ -7,6 +7,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { Category, Product } from '../../helpers/package-entities.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
 
@@ -44,6 +45,7 @@ describe('GET /api/v1/catalog/products?page= — positions, audience and the tim
     const retailId = (await em.findOne(SalesChannel, { code: 'pl_retail' }))!.id;
     const categories = [CATEGORY, SLOW_CATEGORY].map((slug) => em.create(Category, { name: `Spec 221 ${slug}`, slug }));
     await em.persist(categories).flush();
+    await assignCategoriesToRestrictedChannels(em, categories.map((category) => category.id));
 
     const products = Array.from({ length: PRODUCTS }, (_, i) =>
       em.create(Product, {
