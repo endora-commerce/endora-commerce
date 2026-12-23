@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAdminName } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { listCategories, listChannels, listFilterableAttributes, type FilterableAttribute, type LandingCategory, type LandingChannelSummary } from './api.js';
+import { listCategories, listChannels, listFilterableAttributes, type FilterableAttribute, type LandingCategory, type LandingChannel } from './api.js';
 
 /**
  * What both landing page screens name a page's parts by: the channels, the categories and the
@@ -12,10 +12,12 @@ import { listCategories, listChannels, listFilterableAttributes, type Filterable
 export type ReadStatus = 'loading' | 'failed' | 'ready';
 
 export interface LandingReferences {
-  readonly channels: readonly LandingChannelSummary[];
+  readonly channels: readonly LandingChannel[];
   readonly categories: readonly LandingCategory[];
   readonly attributes: readonly FilterableAttribute[];
   readonly read: { readonly channels: ReadStatus; readonly categories: ReadStatus; readonly attributes: ReadStatus };
+  /** Reads the channels again, after a failed read. */
+  rereadChannels(): void;
   channelName(id: string): string | null;
   categoryName(id: string): string | null;
   /** What to show where `channelName` is `null`: nothing, the id with a note, or "Unknown channel". */
@@ -32,29 +34,41 @@ export interface LandingReferences {
 export function useLandingReferences(attributeLanguage: string): LandingReferences {
   const name = useAdminName();
   const t = useTranslation('filter_landing_pages');
-  const [channels, setChannels] = useState<readonly LandingChannelSummary[]>([]);
+  const [channels, setChannels] = useState<readonly LandingChannel[]>([]);
   const [categories, setCategories] = useState<readonly LandingCategory[]>([]);
   const [attributes, setAttributes] = useState<readonly FilterableAttribute[]>([]);
   const [read, setRead] = useState<LandingReferences['read']>({ channels: 'loading', categories: 'loading', attributes: 'loading' });
 
+  const [channelReads, setChannelReads] = useState(0);
   useEffect(() => {
     let live = true;
-    const settle = (key: 'channels' | 'categories', status: ReadStatus): void => {
-      if (live) setRead((current) => ({ ...current, [key]: status }));
+    const settle = (status: ReadStatus): void => {
+      if (live) setRead((current) => ({ ...current, channels: status }));
     };
+    settle('loading');
     listChannels().then(
       (list) => {
         if (live) setChannels(list);
-        settle('channels', 'ready');
+        settle('ready');
       },
-      () => settle('channels', 'failed'),
+      () => settle('failed'),
     );
+    return () => {
+      live = false;
+    };
+  }, [channelReads]);
+
+  useEffect(() => {
+    let live = true;
+    const settle = (status: ReadStatus): void => {
+      if (live) setRead((current) => ({ ...current, categories: status }));
+    };
     listCategories().then(
       (list) => {
         if (live) setCategories(list);
-        settle('categories', 'ready');
+        settle('ready');
       },
-      () => settle('categories', 'failed'),
+      () => settle('failed'),
     );
     return () => {
       live = false;
@@ -112,6 +126,7 @@ export function useLandingReferences(attributeLanguage: string): LandingReferenc
     categories,
     attributes,
     read,
+    rereadChannels: () => setChannelReads((n) => n + 1),
     channelName,
     categoryName,
     channelFallback: (id) => fallback(read.channels, id, t('list.channelUnknown')),

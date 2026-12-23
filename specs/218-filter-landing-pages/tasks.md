@@ -229,8 +229,8 @@ lists them.
 - [x] T035 `FLP/src/admin/index.ts`: routes, nav entry (catalogue group), breadcrumbs; manifest actions
   `open-filter-landing-pages` and `new-filter-landing-page` with keywords and Polish `keywordsKey`; run
   `palette-coverage.test.ts`, `check:action-route-permissions`, `registered-bundles-shape.test.ts`.
-  *Note (PR-3):* both permissions also advise `sales_channels:read` (D-175): the screens name a page's
-  channel and offer its languages from the sales-channel reads; without it a channel shows as unknown.
+  *Note (PR-3b):* neither permission advises another one: the module answers the channels and the
+  categories itself (`contracts/admin-api.md` §2).
   The palette half is held by `backend/test/contract/filter_landing_pages/palette-actions.test.ts`.
 - [x] T036 [P] Every admin string in `FLP/i18n/{en,pl}.json` (flat), per
   `specs/conventions/module-i18n.md`; `i18n:hardcoded` clean.

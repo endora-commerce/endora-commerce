@@ -1,7 +1,6 @@
-import { useCallback, useState, type ReactNode } from 'react';
-import type { Data } from '@puckeditor/core';
+import type { ReactNode } from 'react';
 import type { AdminZoneProps } from '@endora-commerce/contracts';
-import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
+import { ZoneContentCanvas } from '../components/ZoneContentCanvas.js';
 
 /**
  * The Page Builder canvas on `filter_landing_pages`' landing page editor
@@ -22,34 +21,15 @@ import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
  */
 export type FilterLandingPageContentEditorProps = AdminZoneProps<'filter_landing_page.content.editor'>;
 
-/** A stored document, or the empty one the canvas opens on. */
-function toDocument(data: unknown): Data {
-  if (data && typeof data === 'object' && !Array.isArray(data)) return data as Data;
-  return { root: { props: {} }, content: [] };
-}
-
 export function FilterLandingPageContentEditor({ landingPageId, slot, language, data, onChange }: FilterLandingPageContentEditorProps): ReactNode {
-  const [document, setDocument] = useState<Data>(() => toDocument(data));
-  // Stable for as long as the host's callback is: the canvas keys its own
-  // change handler on this identity.
-  const handleChange = useCallback(
-    (next: Data): void => {
-      setDocument(next);
-      onChange(next);
-    },
-    [onChange],
-  );
   return (
-    <PageBuilderEditor
-      data={document}
-      onChange={handleChange}
-      // What the canvas completes while it loads is not the operator's edit: the host is not told.
-      onLoadNormalized={setDocument}
-      // Puck seeds from `data` on mount only, so the key is what re-seeds the
-      // canvas for another page, slot or language.
+    <ZoneContentCanvas
+      data={data}
+      onChange={onChange}
       contentKey={`filter_landing_page:${landingPageId ?? 'new'}:${slot}:${language}`}
-      activeLanguage={language}
+      language={language}
       resource={{ type: 'filter_landing_page', id: landingPageId }}
+      keepLoadNormalization
     />
   );
 }
