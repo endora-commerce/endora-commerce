@@ -31,6 +31,8 @@ export function ReviewForm({
   initial,
   submitLabel,
   pendingLabel,
+  hint,
+  cancel,
   children,
 }: {
   action: (state: ReviewFormState, formData: FormData) => Promise<ReviewFormState>;
@@ -40,7 +42,11 @@ export function ReviewForm({
   initial: ReviewFormValues;
   submitLabel: string;
   pendingLabel: string;
-  /** Beside the submit button; stays after a save. */
+  /** A line above the fields, gone after a save. */
+  hint?: string;
+  /** Beside the submit button. */
+  cancel?: ReactNode;
+  /** Where to go on to, under the message of a save. */
   children?: ReactNode;
 }): ReactNode {
   const t = useTranslator(locale);
@@ -119,6 +125,7 @@ export function ReviewForm({
         <div>{children}</div>
       ) : (
         <form ref={formRef} action={formAction} onSubmit={onSubmit} className="grid gap-4">
+          {hint ? <p className="m-0 text-[13px] text-muted">{hint}</p> : null}
           {Object.entries(hidden).map(([name, value]) => (
             <input key={name} type="hidden" name={name} value={value} />
           ))}
@@ -160,7 +167,7 @@ export function ReviewForm({
             <button type="submit" className="btn btn--primary min-h-touch" aria-disabled={pending || undefined} aria-busy={pending || undefined}>
               {pending ? pendingLabel : submitLabel}
             </button>
-            {children}
+            {cancel}
           </div>
         </form>
       )}

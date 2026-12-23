@@ -70,7 +70,8 @@ export default async function MyReviewsPage({
         <div role="status" className="text-[13px] text-muted">
           {deleted ? t('reviews.account.deleted') : ''}
         </div>
-        {deleted ? <FocusOnMount targetId={HEADING_ID} /> : null}
+        {/* Keyed by the list, so a second deletion in a row moves focus again. */}
+        {deleted ? <FocusOnMount key={list?.reviews.map((review) => review.id).join()} targetId={HEADING_ID} /> : null}
       </div>
       {errorKey ? (
         <p role="alert" className="b2b-auth__error">
@@ -154,7 +155,6 @@ function OwnReview({
             {t('reviews.account.editHeading')}
           </h4>
           <FocusOnMount targetId={EDIT_HEADING_ID} />
-          <p className="m-0 text-[13px] text-muted">{t('reviews.account.editHint')}</p>
           <ReviewForm
             key={review.id}
             action={updateReviewAction}
@@ -168,6 +168,12 @@ function OwnReview({
             }}
             submitLabel={t('reviews.form.save')}
             pendingLabel={t('reviews.form.saving')}
+            hint={t('reviews.account.editHint')}
+            cancel={
+              <LocalizedLink href={listHref} className="btn btn--outline min-h-touch">
+                {t('reviews.account.cancel')}
+              </LocalizedLink>
+            }
           >
             <LocalizedLink href={listHref} className="btn btn--outline min-h-touch">
               {t('reviews.account.done')}

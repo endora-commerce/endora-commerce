@@ -17,7 +17,7 @@ const action = vi.fn<(state: ReviewFormState, data: FormData) => Promise<ReviewF
 let host: HTMLDivElement;
 let root: Root;
 const form = (initial: ReviewFormValues = VALUES, locale = 'en-US') => (
-  <ReviewForm action={action} locale={locale} hidden={{ reviewId: 'r-1', expectedVersion: '3' }} initial={initial} submitLabel="Save" pendingLabel="Saving">
+  <ReviewForm action={action} locale={locale} hidden={{ reviewId: 'r-1', expectedVersion: '3' }} initial={initial} submitLabel="Save" pendingLabel="Saving" hint="A hint" cancel={<b>Cancel</b>}>
     <a href="/account/reviews">back</a>
   </ReviewForm>
 );
@@ -87,11 +87,15 @@ describe('ReviewForm', () => {
     action.mockResolvedValue({ kind: 'saved', status: saved });
     const region = status();
     expect(region.textContent).toBe('');
+    expect(host.textContent).toContain('A hint');
+    expect(host.textContent).toContain('Cancel');
+    expect(host.textContent).not.toContain('back');
     await submit();
     expect(status()).toBe(region);
     expect(region.textContent).toBe(t(`reviews.form.saved.${saved}`));
     expect(document.activeElement).toBe(region);
     expect(host.querySelector('form')).toBeNull();
+    expect(host.textContent).not.toMatch(/A hint|Cancel/);
     expect(host.querySelector('a')!.textContent).toBe('back');
   });
 

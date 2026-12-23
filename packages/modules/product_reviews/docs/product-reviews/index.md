@@ -15,7 +15,8 @@ This version of the module has the storefront API, the admin API and the admin s
 customers can write, edit, delete and report reviews through the API, anyone can read the published ones, and
 administrators approve, reject, answer and redact reviews in the admin panel
 ([Moderating in the admin panel](#moderating-in-the-admin)) or through the [admin API](#admin-api).
-It has no storefront page yet.
+In the storefront a customer finds, edits and deletes their own reviews in their account
+([My reviews](#my-reviews)); the product page does not show reviews or a form for a new one yet.
 
 :::
 
@@ -40,7 +41,8 @@ from what the customer sends.
   5,000 characters). Both are stored and shown as plain text.
 - It is shown under a public name, by default the customer's first name and the initial of their
   last name ("Anna K."). The customer can choose another, up to 60 characters and without `@`. An
-  account without a name is proposed none, and a review written without one has no public name.
+  account without a name is proposed none. A customer who empties the name has none, and their review
+  is shown as *Anonymous customer*.
 - A customer can make **30 writes in 24 hours**: writing, editing and deleting count together. Past
   that the request is refused and says when to try again.
 - Apart from that, an account can send at most **60 write requests an hour**, refused ones included.
@@ -55,6 +57,20 @@ The customer can edit or delete a review even on a channel that no longer collec
 Only the customer can do this. An administrator who is signed in on a customer's behalf can read the
 customer's reviews, but cannot write, edit, delete or [report](#abuse-reports) one: a review, and a
 report, is the customer's own word.
+
+### My reviews {#my-reviews}
+
+While the module is on, the account menu of the storefront has **My reviews** (`/account/reviews`). It
+lists the customer's reviews from every sales channel, newest first, each with:
+
+- its status: *Waiting for the shop*, *Published*, or *Not published* with the reason the
+  administrator chose. The administrator's internal note is not shown;
+- the shop's reply, and whether the shop edited the review;
+- **Edit** and **Delete**. Deleting asks for confirmation and cannot be undone.
+
+If the review changed while the customer was editing it, the save is refused and what they typed stays
+in the form. In a session an administrator opened on the customer's behalf the list has no **Edit** and
+no **Delete**.
 
 ## Verified purchase {#verified-purchase}
 

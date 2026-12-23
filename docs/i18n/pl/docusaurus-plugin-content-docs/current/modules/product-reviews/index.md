@@ -15,7 +15,9 @@ Ta wersja modułu ma API sklepu, API administracyjne i ekrany panelu administrac
 klienci mogą pisać, zmieniać, usuwać i zgłaszać opinie przez API, każdy może czytać opublikowane, a
 administratorzy zatwierdzają, odrzucają, odpowiadają na opinie i je redagują w panelu
 ([Moderacja w panelu administracyjnym](#moderating-in-the-admin)) albo przez
-[API administracyjne](#admin-api). Nie ma jeszcze strony w sklepie.
+[API administracyjne](#admin-api). W sklepie klient znajduje, zmienia i usuwa swoje opinie na
+koncie ([Moje opinie](#my-reviews)); strona produktu nie pokazuje jeszcze opinii ani formularza nowej
+opinii.
 
 :::
 
@@ -38,7 +40,8 @@ sprzedaży i język pochodzą z sesji i z żądania, nigdy z tego, co wysyła kl
   przechowywane i pokazywane jako zwykły tekst.
 - Opinia jest pokazywana pod publiczną nazwą, domyślnie imieniem klienta i pierwszą literą nazwiska
   („Anna K.”). Klient może wybrać inną, do 60 znaków i bez `@`. Konto bez imienia i nazwiska nie
-  dostaje żadnej propozycji, a opinia napisana bez nazwy nie ma publicznej nazwy.
+  dostaje żadnej propozycji. Klient, który usunie nazwę, nie ma żadnej, a jego opinia jest
+  pokazywana jako *Anonimowy klient*.
 - Klient może wykonać **30 zapisów w ciągu 24 godzin**: pisanie, zmiana i usunięcie liczą się
   razem. Ponad ten limit żądanie zostaje odrzucone z informacją, kiedy spróbować ponownie.
 - Niezależnie od tego konto może wysłać najwyżej **60 żądań zapisu na godzinę**, licząc także
@@ -53,6 +56,20 @@ Klient może zmienić lub usunąć opinię także w kanale, który nie zbiera ju
 Może to zrobić tylko sam klient. Administrator zalogowany w imieniu klienta może czytać jego opinie,
 ale nie może ich pisać, zmieniać, usuwać ani [zgłaszać](#abuse-reports): opinia, tak jak zgłoszenie,
 jest własnym zdaniem klienta.
+
+### Moje opinie {#my-reviews}
+
+Gdy moduł jest włączony, menu konta w sklepie ma pozycję **Moje opinie** (`/account/reviews`). Jest tam
+lista opinii klienta ze wszystkich kanałów sprzedaży, od najnowszej. Przy każdej są:
+
+- status: *Czeka na sklep*, *Opublikowana* albo *Nieopublikowana* z powodem wybranym przez
+  administratora. Wewnętrzna notatka administratora nie jest pokazywana;
+- odpowiedź sklepu i informacja, czy sklep zmienił opinię;
+- **Edytuj** i **Usuń**. Usunięcie wymaga potwierdzenia i nie można go cofnąć.
+
+Jeśli opinia zmieniła się w trakcie edycji, zapis zostaje odrzucony, a wpisany tekst zostaje
+w formularzu. W sesji otwartej przez administratora w imieniu klienta lista nie ma przycisków
+**Edytuj** i **Usuń**.
 
 ## Zweryfikowany zakup {#verified-purchase}
 
