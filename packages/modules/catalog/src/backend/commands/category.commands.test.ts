@@ -246,6 +246,8 @@ describe('category.create — the default-channel bind and the event (issues #19
     (ctx as { em: unknown }).em = {
       findOne: vi.fn(async () => categoryRow({ id: parentId })),
       count: vi.fn(async () => 1),
+      execute: vi.fn(async () => []),
+      flush: vi.fn(async () => undefined),
     };
     const copyMemberships = vi.fn(async () => {
       calls.push('copy');
