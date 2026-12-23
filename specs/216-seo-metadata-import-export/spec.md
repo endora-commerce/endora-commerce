@@ -4,7 +4,9 @@
 **Created**: 2026-12-17
 **Status**: Draft — owner approved the scope on 2026-12-17 (issue #2673); open questions ruled
 2026-12-17 (§ *Rulings*). The category/CMS sheet is release-gated on bug issues #2687 and #2688 (ruling OQ-1 as amended);
-the products file half is not.
+the products file half is not. Amended 2026-12-23 before any code was written, for the
+requirements spec 220 raised (§ *Both files — columns, checks and later columns*, FR-060 – FR-067;
+each amended passage carries the note "(2026-12-23, requirements from spec 220)").
 **Input**: GitHub issue endora-commerce/endora-commerce#2673 — "Bulk import and export of SEO
 metadata": `seo:*` columns in the products file, a sheet for category and CMS page SEO overrides,
 an operator-profile opt-in.
@@ -21,6 +23,16 @@ whole). It does not touch URL keys (214's) or redirects (213's).
   *Open Graph title*, *Open Graph description* and *Open Graph image URL*. Robots directives are a
   per-sales-channel setting and canonical addresses are derived from URL keys; neither is stored
   per page, so neither is SEO metadata here (ruling OQ-3; per-page robots and canonical are feature issue #2689).
+  *(2026-12-23, requirements from spec 220)*: spec 220 (`specs/220-page-robots-canonical/`) stores a
+  per-page robots directive and canonical override **on the same override** as the five values. They
+  stay outside 216's own columns; spec 220's PR-6 adds them to both files as later columns
+  (FR-060). Every rule of 216 that judges an override — whether it is removed, what is audited and
+  restored, what an unchanged file changes — looks at **everything the override holds**, not only at
+  the five values (FR-063 – FR-066).
+- **Later column** *(2026-12-23, requirements from spec 220)* — a value column another feature adds to
+  one of the two files after 216 ships (spec 220's `robots` and `canonical`). 216 defines each file's
+  columns in one place so a later column is read, checked, exported and opted in without a change to
+  216's behaviour (FR-060).
 - **Product scopes** — a product's SEO value sits at **Global**, **Channel** or
   **Channel × language**; a scope without its own value inherits the next one up, and the product
   page falls back to its name and description when no scope holds one.
@@ -99,6 +111,10 @@ product changed, no audit entry written.
    guard is applied and removed again on import, as for the other text columns.
 4. **Given** an own value at a channel the product has since left, or at a language the channel no
    longer offers, **Then** it is not exported (it could not be re-imported there).
+5. *(2026-12-23, requirements from spec 220)* **Given** a product scope whose override holds only a
+   value of a later column (for example only a robots directive) or a value the file has no column
+   for, **When** the products file is exported and imported unchanged, **Then** that value is
+   unchanged, the override is not removed, and no audit entry or announcement is written (FR-064).
 
 ---
 
@@ -164,6 +180,13 @@ run, apply, export again and compare.
    (`pl-PL`, `pl-pl`) export as two rows and re-import unchanged.
 8. **Given** the exported sheet, **When** it is imported unchanged, **Then** every row is reported
    unchanged, nothing is written and no audit entry or import record is created.
+9. *(2026-12-23, requirements from spec 220)* **Given** an override that holds a title and a stored
+   *noindex* robots directive, **When** a row sets the title to `INHERIT`, **Then** the override keeps
+   the directive and is reported `updated`, not `removed`; **given** an override that holds only a
+   directive, **then** the export lists it and an unchanged re-import reports it `unchanged` (FR-063,
+   FR-064).
+10. *(2026-12-23, requirements from spec 220)* **Given** a row with one refused cell, **Then** the
+    report names that cell and its reason, and the row's other cells are applied (FR-061).
 
 ---
 
@@ -189,6 +212,10 @@ the admin; undo; verify the restored state and the reported conflict.
 3. **Given** an import already undone, or older than the most recent 20 imports, **When** undo is
    asked for, **Then** it is refused with a sentence saying the import can no longer be undone.
 4. **Given** an undo, **Then** it is one audit entry naming the import and the counts.
+5. *(2026-12-23, requirements from spec 220)* **Given** an import that changed or removed an override
+   holding values outside the sheet's columns (a robots directive, a canonical override), **When** it is
+   undone, **Then** the override is restored with **every** value it held before the import, those
+   included (FR-065).
 
 ---
 
@@ -223,7 +250,12 @@ open the import/export centre and the import profile dialog.
 - A products file whose `seo:*` header names an unknown channel, a language the channel does not
   offer, or the same column twice: the whole file is refused, as for any other column.
 - `robots`, `canonical` or `seo:robots` columns: not columns of either file; the whole file is
-  refused as for any unknown column (ruling OQ-3).
+  refused as for any unknown column (ruling OQ-3). *(2026-12-23, requirements from spec 220)*: until
+  spec 220's PR-6 adds them as later columns (FR-060); from then on they are columns of both files,
+  with spec 220's values and refusals, and `NULL` in them is refused (`not_emptyable`).
+- *(2026-12-23, requirements from spec 220)* An override holding values the file has no column for:
+  the file neither shows nor changes them; an `INHERIT` in another column never removes the override
+  while it still holds such a value (FR-063).
 - A products row writing the same SEO field through a scope column and a mapped source-locale
   column: the row is refused, as for other fields.
 - A deleted category or CMS page: its row is refused as not found and its overrides are not
@@ -271,7 +303,9 @@ open the import/export centre and the import profile dialog.
   400, the image URL at most 2 048 characters and an `http(s)` address without credentials or a
   path starting with a single `/`; a channel the product is not sold in or a language the
   channel does not offer refuses the cell. A refused cell MUST be reported with its row and column,
-  and the row's other cells MUST apply.
+  and the row's other cells MUST apply. *(2026-12-23, requirements from spec 220)*: the report names
+  the cell's reason — `too_long`, `unsafe_url`, `inherit_at_global`, `SCOPE_INVALID` — rather than a
+  generic `invalid` (FR-061).
 - **FR-004**: A title longer than 60 characters and a description longer than 160 MUST be accepted
   and reported as a warning per column with the number of rows (and the first 20 row numbers) —
   the dry run and the import alike.
@@ -317,6 +351,9 @@ open the import/export centre and the import profile dialog.
 - **FR-020**: The import/export centre MUST offer an **SEO metadata** entity whose file holds one row
   per category or CMS page and language with an override, with the columns `entity_type`, `id`,
   `key`, `language`, `title`, `description`, `ogTitle`, `ogDescription`, `ogImageUrl`.
+  *(2026-12-23, requirements from spec 220)*: one row per stored override of a covered page, whatever
+  it holds — an override holding none of these five values is still a row (FR-064); later columns
+  follow `ogImageUrl` (FR-060).
 - **FR-021**: The export MUST always write `id`; `key` MUST be the category's Global URL key or the
   CMS page's slug; the overrides of every category that is not deleted and every existing CMS page
   MUST be exported. An override of an inactive category MUST be exported and importable even though
@@ -330,7 +367,10 @@ open the import/export centre and the import profile dialog.
 - **FR-023**: Values MUST follow FR-002 (except that `NULL` is refused: these pages have no
   deliberately empty value) and FR-003's lengths and image URL rule; FR-004's warnings MUST apply.
 - **FR-024**: `INHERIT` MUST remove that field's override; an override left with no field MUST be
-  removed.
+  removed. *(2026-12-23, requirements from spec 220)*: "no field" means no value of **any** kind the
+  override stores — the five values, spec 220's robots directive and canonical override, and anything
+  a later feature stores on it — not only the sheet's columns. An override a row did not change is
+  never removed, even if it holds nothing (FR-063).
 - **FR-025**: The dry run MUST report per row whether it would create, update, leave unchanged or
   remove an override, or refuse it with a reason, and counts of each; nothing is written.
 - **FR-026**: An applied import MUST write every accepted row in one audited operation recording the
@@ -374,8 +414,11 @@ open the import/export centre and the import profile dialog.
   (spec 202), as the products file is today; the SEO sheet MUST be allowed to them.
 - **FR-047**: Every change the SEO sheet import or its undo makes MUST be announced to the
   storefront exactly as the SEO editor's own save of the same override is (bug #2688 defines that
-  signal); the sheet MUST have no sitemap and no search effect. A product change that touched only
-  SEO MUST NOT trigger a search re-index.
+  signal); the sheet MUST have no search effect. A product change that touched only
+  SEO MUST NOT trigger a search re-index. *(2026-12-23, requirements from spec 220)*: the earlier
+  clause that the sheet has no sitemap effect is withdrawn — an override whose robots directive or
+  canonical override changed is announced as spec 220 requires, and that announcement reaches the
+  sitemap (FR-066).
 
 **Cross-cutting**
 
@@ -394,13 +437,56 @@ open the import/export centre and the import profile dialog.
   documentation state that category and CMS page SEO overrides — imported or entered in the admin —
   are stored but not yet applied.
 
+**Both files — columns, checks and later columns** *(2026-12-23, requirements from spec 220)*
+
+Spec 220's PR-6 adds `robots` and `canonical` to the sheet and `seo:robots`, `seo:canonical` to the
+products file. These requirements hold from 216's first release, before PR-6 exists, so that PR-6
+adds columns and changes none of 216's behaviour.
+
+- **FR-060**: Each file's SEO value columns MUST be defined in one place per file — the column's
+  name, its position, how the export reads the stored value, how an import cell is checked, and
+  whether `NULL` is accepted. Every rule of 216 that concerns "the SEO columns" — the header grammar,
+  the cell counts, the display-length warnings, the profile opt-in, the off-state handling, the export
+  — MUST apply to every column defined there, so a later column needs no other change. Spec 220's
+  columns follow `ogImageUrl` in the sheet and the five `seo:*` fields in the products file, at every
+  scope, and refuse `NULL` (`not_emptyable`).
+- **FR-061**: Every SEO cell of either file MUST be checked on its own before anything of its row is
+  written. A refused cell MUST be reported with its row, its column and its reason; it MUST NOT refuse
+  the row's other cells, which apply. A check that later fails at the write itself (the stored data
+  changed between the check and the write) refuses that one product row or sheet import as today.
+- **FR-062**: Checks that need stored data (spec 220's: whether a page a canonical override names
+  exists) MUST run in batches of rows, with at most one lookup per page type per batch — never one per
+  cell or per row.
+- **FR-063**: Whether an override is removed MUST be decided on everything the override stores, not
+  only on the file's columns: a row whose `INHERIT` cells clear the file's values MUST keep an
+  override that still holds a robots directive, a canonical override or any other stored value. An
+  override is removed only when the row changed it and it then holds nothing. This holds for product
+  overrides as well, where `seo`'s write rule already decides it.
+- **FR-064**: Importing an exported file unchanged MUST change nothing — no value, no removal, no
+  audit entry, no import record, no announcement — including for overrides that hold only values of
+  later columns or values the file has no column for. The exports MUST therefore list every stored
+  override of the pages they cover, whatever it holds, and write each column's value **as stored**
+  (a canonical override as written, never the address it resolves to).
+- **FR-065**: The SEO sheet's import record and its undo MUST hold each touched override's **whole**
+  state before and after — every value it stores, not only the sheet's columns — as `seo` records the
+  override in its own audit entries; an undo MUST restore that whole state. A value added to the
+  override after the import was recorded counts as empty in that record.
+- **FR-066**: The SEO sheet's import and its undo MUST know, per override they changed, which values
+  changed — not only which pages — so that overrides whose robots directive or canonical override
+  changed announce spec 220's directive change (`SEO_PAGE_DIRECTIVES_CHANGED_EVENT`), and the others
+  do not. [NEEDS CLARIFICATION] the products file — see ruling question OQ-7.
+- **FR-067**: The import profile's **Allow SEO metadata columns** MUST cover every SEO column of the
+  products file, spec 220's `seo:robots` and `seo:canonical` included: without it they are ignored
+  with FR-011's warning, and while `seo` is off they follow FR-040.
+
 ### Key Entities
 
 - **SEO metadata override** (existing, `seo`) — one page's SEO values at one scope; for a product
   Global, Channel or Channel × language, for a category or CMS page a language.
 - **Import profile** (existing, `import_export`) — gains **Allow SEO metadata columns**.
 - **SEO sheet import** (new, `seo`) — one applied SEO sheet: when, who (in the audit log), counts,
-  what each touched override held before and after (for undo), undo status.
+  what each touched override held before and after (for undo), undo status. *(2026-12-23,
+  requirements from spec 220)*: "what it held" is the override's whole stored state (FR-065).
 
 ## Success Criteria *(mandatory)*
 
@@ -439,7 +525,9 @@ open the import/export centre and the import profile dialog.
 - Fixing the meta-tag resolver's language walk for category and CMS page overrides (#2687) and
   rendering them on the storefront (#2688): bugs, fixed in their own standalone PRs **before** 216
   ships; 216's category/CMS sheet is release-gated on both (ruling OQ-1 as amended).
-- Per-page robots and canonical: feature issue #2689 (ruling OQ-3).
+- Per-page robots and canonical: feature issue #2689 (ruling OQ-3). *(2026-12-23, requirements from
+  spec 220)*: their columns are spec 220's PR-6; 216 provides the column definitions, the per-cell
+  check, the batched lookup and the whole-override rules they plug into (FR-060 – FR-067).
 - CMS pages' own meta title and description fields, which `cms` stores on the page.
 - Blog posts and blog categories: `seo` stores no overrides for them; they can join the sheet
   additively as entity types later.
@@ -474,7 +562,9 @@ rejected alternatives.
   that would allow them; nothing of them is written. Refusing the whole file was rejected because
   every re-import of an export through an existing profile would fail.
 - **OQ-3 — Robots and canonical per page: out of scope.** `seo` stores neither per page; it is
-  feature issue **#2689**. The sheet can gain the columns additively then.
+  feature issue **#2689**. The sheet can gain the columns additively then. *(2026-12-23, requirements
+  from spec 220)*: spec 220 now stores both on the override row; the ruling stands for 216's own
+  columns, and "additively" is made concrete by FR-060 – FR-067.
 - **OQ-4 — Open Graph image paths on products: widen.** The product editor's save schema moves from
   `httpUrlSchema` to the shared `ogImageUrlSchema` (`http(s)` without credentials, or a single-`/`
   path), so the editor, the products file and the sheet accept one rule.
@@ -482,3 +572,23 @@ rejected alternatives.
   products file.**
 - **OQ-6 — Permission: `catalog:write` for both export and import of the sheet; no new permission
   code.**
+
+**Open question raised by the amendment of 2026-12-23 (requirements from spec 220)** — not ruled;
+for the coordinator, who may refer it to the owner. Nothing in PR-1 – PR-5 blocks on it.
+
+- **OQ-7 — [NEEDS CLARIFICATION] Which product imports announce a directive change?** The products
+  file writes through `catalog`'s per-product Command, whose `product.updated.v1` names only `seo`
+  among its changed fields. Spec 220 (`packages/modules/seo/src/backend/services/directive-target-changes.ts`
+  on `integration/220-page-robots-canonical`) reads **every** product event naming `seo` as a
+  directive change, so once spec 220 is on `master` a products file that changes only titles
+  announces `SEO_PAGE_DIRECTIVES_CHANGED_EVENT` for each product and marks its sitemap parts — 30 000
+  marks for SC-001's migration, none of them needed. Options:
+  - **A** — keep it: correct, and the sitemap absorbs the marks within spec 217's bound; cost: wasted
+    sitemap work on every SEO-only products import and every editor save of a title.
+  - **B (recommended)** — the product Command also names each SEO field it changed as
+    `seo:<field>` in `changedFields` (beside `seo`, which stays for every existing reader); spec 220's
+    handler announces only for `seo:robots` / `seo:canonical`, and `search`'s skip (FR-047) reads "every
+    changed field is `seo` or `seo:<field>`". Compatible (`changedFields` is a list of strings); 216
+    lands the `catalog` side for the import and the save alike; 220 narrows its handler.
+  - **C** — `catalog` emits a separate product directive event: a second event for one write, and a
+    contract of its own; rejected as heavier than B for the same information.

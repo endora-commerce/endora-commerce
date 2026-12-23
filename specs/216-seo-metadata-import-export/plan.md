@@ -17,6 +17,20 @@ key — the category's Global key, the CMS page's slug (213's keying) — import
 aggregate command port in one reversible Command with whole-import undo (213's model), its pre-state
 in a child table. The sheet merges only after bugs #2687 and #2688 are fixed (ruling OQ-1).
 
+**Amendment (2026-12-23, requirements from spec 220)** — spec 220 stores per-page robots and
+canonical on the same `seo_meta_overrides` row, and its PR-6 adds `robots` / `canonical` to the sheet
+and `seo:robots` / `seo:canonical` to the products file. Before any code, 216 gains the seams PR-6
+plugs into (spec FR-060 – FR-067, research R-14 – R-17): **one column table per file** (data in
+`contracts`, reader and check per column in `seo`); **one async per-cell check step** before any
+write, in the dry run and the run alike, with stored-data lookups once per page type per batch
+(`seoProductMetaWritePort.checkCells` for products, `checkSeoCells` in the sheet's service); **one
+projection of the whole row** (`seoMetaOverrideAuditState`) behind "is it empty", the items' before
+and after, and undo's compare and restore; **one place after the write** where the sheet's Commands
+hand over the rows they changed, with the keys that changed (announcers); return types open to later
+columns (`ScopedValuesExport.seoScopedColumns?`, record-valued `values`). The sheet's "no sitemap
+effect" is withdrawn. The products part (PR-1, PR-2, PR-4a) stays complete and useful without the
+sheet; PR-1 is delivered in two steps so its seams can be pushed first (§ *Phases*).
+
 ## Technical Context
 
 **Language/Version**: TypeScript 5.x strict, Node.js ≥ 22.22.2 (repo baseline).
@@ -25,7 +39,9 @@ Bus and its reversible-operation contract (`@endora-commerce/platform/commands`)
 `@endora-commerce/admin-kit`. **No new runtime dependency** (`TextDecoder` is a Node global).
 **Storage**: PostgreSQL — two new tables in `seo` (`seo_meta_imports`, `seo_meta_import_items`),
 one new column in `import_export` (`import_profiles.allow_seo_columns`). No change to
-`seo_meta_overrides`.
+`seo_meta_overrides` by 216 (spec 220's PR-1 adds its directive columns; 216 reads and writes the
+row only through `seo`'s whole-row functions, so it is correct before and after that migration —
+research R-16; 2026-12-23, requirements from spec 220).
 **Testing**: Vitest — co-located unit tests in the module packages, backend contract and integration
 suites (`backend/test/{contract,integration}/{seo,import_export,catalog}/`), two perf benches,
 admin component tests.
@@ -47,7 +63,7 @@ caps); a migration larger than one file is imported in several files; undo depth
 
 ## Constitution Check
 
-*GATE: passed before Phase 0; re-checked after Phase 1 design and after review of PR #2685 —
+*GATE: passed before Phase 0; re-checked after Phase 1 design, after review of PR #2685, and after the amendment of 2026-12-23 (requirements from spec 220) —
 unchanged.*
 
 | Principle | Verdict | How |
@@ -57,12 +73,12 @@ unchanged.*
 | III TDD (NN) | Pass | Every test is its own task before the implementation task it proves; each FR maps to a test (tasks.md § *Requirement coverage*). |
 | IV YAGNI / deps | Pass | No dependency. No adapter registry, no column-contributor mechanism, no `channel` or `action` column on the sheet, no undo port method, no products undo, no purge worker, no setting. |
 | V / VI / VIII | Pass | Tables `seo_meta_imports`, `seo_meta_import_items` plural snake_case; entity slug `seo_meta` (the centre's `FILENAME_RE` is `^[a-z][a-z0-9_]*$`); Command actions `seo_meta_override.import`, `seo_meta_override.import.revert`; English artefacts; `check:naming`, `check:language`. |
-| VII SEO / performance | Pass | Product SEO reaches the storefront as an editor save does (event + outbox); the sheet announces as the editor does (#2688's signal). No sitemap effect; search skips SEO-only product events (it indexes no SEO field). Benches gate SC-001 and SC-003. |
+| VII SEO / performance | Pass | Product SEO reaches the storefront as an editor save does (event + outbox); the sheet announces as the editor does (#2688's signal). *(2026-12-23, requirements from spec 220)*: the sheet's rows whose robots or canonical changed are announced with `SEO_PAGE_DIRECTIVES_CHANGED_EVENT` (an announcer PR-6 composes, R-17), which marks the sitemap; the earlier "no sitemap effect" is withdrawn. Products: OQ-7 open. Search skips SEO-only product events (it indexes no SEO field). Stored-data checks batched (one lookup per page type per batch, R-15). Benches gate SC-001 and SC-003. |
 | IX UI reuse | Pass | Profile checkbox, export choice and report entries in existing components; Recent imports on the admin-kit data table and dialog; designer review. |
 | X Queues | Pass | No queue needed at the targets; if the apply bench exceeds 60 s the fallback is a BullMQ job behind the same port (research R-10), decided on measurement. |
 | XI Tenancy (NN) | Pass | `seo_meta_overrides`, `seo_meta_imports`, `seo_meta_import_items`, `import_profiles` are `@GlobalEntity()` platform configuration; no tenant-scoped row is read or written; no "no-organization" path. The new entities are classified. |
 | XII Channel scoping (NN) | Pass | Product SEO cells at a channel go through `catalog`'s `resolveRequestScope` (membership via the sanctioned accessor); orphans not exported. Category/CMS rows have no channel. No storefront read changes. A narrowed administrator (spec 202) keeps being refused the products file (`403`); the sheet carries no product and is allowed. |
-| XIII Command Bus (NN) | Pass | Product SEO: inside `product.scoped_values.import` (one entry per product, SEO cells keyed, SEO in hook scopes). Sheet: `seo_meta_override.import` (counts + import id; pre-state in operation rows per `audit-state.md` §4), `seo_meta_override.import.revert`. Profile flag: `import_profile.update`. A dry run is a read. |
+| XIII Command Bus (NN) | Pass | Product SEO: inside `product.scoped_values.import` (one entry per product, SEO cells keyed, SEO in hook scopes). Sheet: `seo_meta_override.import` (counts + import id; pre-state in operation rows per `audit-state.md` §4), `seo_meta_override.import.revert`. Profile flag: `import_profile.update`. A dry run is a read. *(2026-12-23, requirements from spec 220)*: the operation rows hold the override's whole state from `seoMetaOverrideAuditState`, and undo restores it whole (R-16). |
 | XIV Entity-agnostic | Pass | The sheet is keyed by entity type; #2668 landing pages join by a type value. |
 | XV Untouched core | Pass | No deployment names; an overlay can call the new ports. |
 | XVI Palette | Pass | No new screen; existing actions `open-seo`, `open-import-export-center` gain English manifest `keywords` and Polish bundle words. |
@@ -85,7 +101,11 @@ unchanged.*
 | R-9 | Sheet write/audit/undo | One reversible Command, `seo_meta_imports` + `seo_meta_import_items`, `applyUndo` reading by address, depth 20 (ruling OQ-5) |
 | R-10 | Size and encoding | Per file: 50 000 rows (400 before the port), 10 MiB, 500 columns; UTF-8 fatal decode for every entity; BOM on the two exports |
 | R-11 | Off-state | Ignore SEO columns without opt-in, refuse with it; withdraw sheet; keep everything |
-| R-12 | Cross-cutting | Announce through #2688's signal; no sitemap/search effect; narrowed admins; no setting, no permission, keywords only |
+| R-12 | Cross-cutting | Announce through #2688's signal; no search effect (sitemap: withdrawn 2026-12-23, see R-17); narrowed admins; no setting, no permission, keywords only |
+| R-14 | Later columns *(2026-12-23)* | One column table per file (`SEO_PRODUCT_FILE_COLUMNS`, `SEO_META_SHEET_VALUE_COLUMNS`, `readonly SeoFileColumn[]`); reader and check per column in `seo`; open return types, `ScopedValuesExport.seoScopedColumns?`, `ProductImportCell.field` widened (write direction) |
+| R-15 | Per-cell checks *(2026-12-23)* | `SeoColumnCheck` (`needs` + pure `check`), runner `checkSeoCells` with one lookup per page type per batch; products through `seoProductMetaWritePort.checkCells` once per `importProducts` call, the adapter calling in batches of ≤ 1 000 rows; codes name the reason |
+| R-16 | Whole row *(2026-12-23)* | `seoMetaOverrideHoldsNothing`, `changedSeoMetaKeys`, `applySeoMetaOverrideState` over `seoMetaOverrideAuditState`; items hold whole states; absent key = `null`; ORM-metadata guard test |
+| R-17 | Directive-changed rows *(2026-12-23)* | `SeoMetaRowChange` list with `changedKeys`, handed after the writes to composed announcers; 216 composes the pages announcer, PR-6 the directives announcer |
 
 ## Project Structure
 
@@ -121,6 +141,9 @@ packages/modules/seo/
 ├── src/backend/entities/seo-meta-import.entity.ts, seo-meta-import-item.entity.ts   # new
 ├── src/backend/services/seo-meta-import.service.ts      # validation, key resolution, dry run
 ├── src/backend/services/seo-meta-override-read.ts       # read port implementation
+├── src/backend/services/seo-file-columns.ts             # (2026-12-23) column bindings: reader + check per field; checkSeoCells runner; page-existence lookup type
+├── src/backend/services/product-meta-write.ts           # (2026-12-23) checkCells on the write port
+├── src/backend/commands/seo-meta-override.commands.ts   # (2026-12-23) seoMetaOverrideHoldsNothing, changedSeoMetaKeys, applySeoMetaOverrideState beside the projection
 ├── src/backend/commands/seo-meta-import.commands.ts     # import + revert Commands, RevertHandlers, announcement
 ├── src/backend/routes.ts                                # meta-imports list + revert
 ├── src/backend/index.ts                                 # providePort ×2
@@ -161,7 +184,7 @@ error code or manifest edge.
 
 | PR | Content | Depends on |
 | --- | --- | --- |
-| PR-1 | Contracts and centre report schema; UTF-8 refusal; profile flag (migration, entity, Commands, API); products grammar; `catalog` import path with `writeSeo` and hook scopes; search skip; products adapter opt-in / ignore / off-state; warnings; docs EN + PL | — |
+| PR-1 | Contracts and centre report schema; UTF-8 refusal; profile flag (migration, entity, Commands, API); products grammar; `catalog` import path with `writeSeo` and hook scopes; search skip; products adapter opt-in / ignore / off-state; warnings; docs EN + PL. *(2026-12-23)* Delivered in two steps: **PR-1 step A — seams** (pushable alone, so spec 220 can build on it): the products column table and `SeoColumnFamily`, `ProductImportCell.field` widened, `checkCells` on `seoProductMetaWritePort` with `seo`'s check runner and bindings for the five fields, `catalog`'s pure planner plus the async check step before the write (dry run and run), the write through `readWithin` / `applyWithin` and `addSeoAudit`, `seo` in `changedFields`, refusal codes as text in the report. Off-safe on its own: no adapter passes `writeSeo` yet, so `catalog` refuses every SEO cell `not_supported` and the grammar still refuses `seo:*` headers. **Step B** — the rest of PR-1 (grammar from the table, profile flag, adapter opt-in, report schema, warnings, UTF-8, search skip, docs) | — |
 | PR-2 | Products export with SEO columns (`seoMetaOverrideReadPort.listProductOverrides`, `catalog` export, `columns`, 500-column refusal, BOM); round trip; docs EN + PL | PR-1 |
 | PR-3 | Release-gate check first; `cms.listBySlugs`; `seo` sheet backend: read/command ports, import service, import + revert Commands, the two tables, announcement, routes; `seo_meta` adapter, route and service mapping; docs EN + PL | PR-1 **and the fixes of #2687 and #2688 merged** (§ *Release gate*) |
 | PR-4a | Products admin UI: profile checkbox, products report warnings, export column choice and the `422` sentence; designer review; docs EN + PL, products-only — **ungated** | PR-2 |
@@ -169,6 +192,10 @@ error code or manifest edge.
 | PR-5 | Perf benches; Magento 2 mapping pages EN + PL; upgrade-note section | PR-1 – PR-4b |
 
 Phases 1–4 (US1, US3, US2, and US6 for products) are the MVP: product SEO in and out.
+*(2026-12-23, requirements from spec 220)*: the products part — PR-1, PR-2, PR-4a — is complete and
+useful without the sheet: it carries its own column table, check step and round trip, and depends on
+nothing of PR-3. What ships is the owner's decision just before the release; nothing is moved out of
+216 now. Spec 220's PR-6 needs PR-1 step A for its products columns and PR-3 for its sheet columns.
 PR-4a gives them their admin UI, so a products-only release has the opt-in checkbox and the
 export choice. PR-3/PR-4b add US4–US5. Off-state tests (US6) and Polish docs ship with the surface they cover in each
 PR.
@@ -218,6 +245,16 @@ changeset cannot hold code back. The gate is therefore a **merge** gate:
 
 No constitution violation; no new runtime dependency (the default answer, Principle IV).
 
+*(2026-12-23, requirements from spec 220)* — extension points 216's own columns do not use, kept
+deliberately because spec 220's PR-6 is designed and accepted and the coordinator made them binding:
+
+| Element | Unused by 216 itself | Why it is not YAGNI here |
+| --- | --- | --- |
+| `SeoColumnCheck.needs` and the page-existence lookup (wired over the owners' `findByIds`) | none of the five columns needs stored data | PR-6's canonical check does; without the batch seam it would look up per cell (FR-062) or edit 216's runner |
+| `ScopedValuesExport.seoScopedColumns?` and record-valued `values` | the five fields fit `FieldPath` | `FieldPath` cannot widen (`check:release-intent`); a closed type now would make PR-6 a breaking change |
+| Announcer list on the sheet's Commands | 216 composes one announcer | PR-6 composes the directive announcer without editing 216's Commands |
+| `importProducts` called in batches of ≤ 1 000 rows by the products adapter | — | gives `catalog` a batch for the one-lookup-per-type rule; per-row transactions unchanged |
+
 ## Handoff summary (for `endora-commerce-dev`)
 
 Implement tasks.md in PR order. PR-1 and PR-2 are ungated but products-only in every changeset and
@@ -231,3 +268,14 @@ the warnings live on the centre's `importExportImportReportSchema`. The sheet's 
 `applyUndo` with `readCurrent` by address and absence as `{ exists: false }`, its pre-state in
 `seo_meta_import_items`. Do not assign migration numbers — scaffold with `migration:new`. The open
 questions are ruled (spec.md § *Rulings*).
+
+*(2026-12-23, requirements from spec 220)*: push PR-1 step A (the seams) first and tell spec 220's
+session; it is off-safe alone. Never name the five SEO fields outside the two column tables
+(`SEO_PRODUCT_FILE_COLUMNS`, `SEO_META_SHEET_VALUE_COLUMNS`) and `seo`'s bindings — grammar, guards,
+counts, warnings, opt-in, export order and `writeSeo` all derive from the table. Keep `planImport` /
+`planIntegrationCells` pure; the SEO check is the async step before them, called once per
+`importProducts` call, the same in dry run and run. Every whole-row decision of the sheet — empty,
+before, after, undo compare, undo restore — goes through `seoMetaOverrideAuditState` and its three
+companions (`data-model.md` §8); never compare or write five named fields. The sheet's Commands hand
+their `SeoMetaRowChange` list to the composed announcers once, after the writes. Do not widen
+`FieldPath`. OQ-7 (products directive announcements) is open and blocks nothing in 216.
