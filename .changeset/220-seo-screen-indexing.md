@@ -9,7 +9,7 @@ The SEO screen's editor of a category or CMS page has an *Indexing* section per 
 - A canonical refused with `422 SEO_CANONICAL_INVALID` shows its `details.reason` beside the field; an unknown reason is shown as refused, without a reason.
 - A warning when a `noindex` page names a canonical page; where the canonical applies, per channel and language, from the `GET`'s `directives.status`, and an alert when the CMS page is the home page, whose directives have no effect. The two fields are stacked, without source badges: the screen edits one row.
 - While the form has unsaved changes the status list says it shows the saved settings; a validation refusal of `robots` is the robots select's error, worded by the screen (`directives.problem.robots_invalid`), not by the server.
-- *Use inherited* names the two directives among what it removes. Without `catalog:write` the section is read-only.
+- *Use inherited* names the two directives among what it removes. The screen still takes `catalog:write`; should the section ever be shown without it, it is read-only.
 - New bundle keys `directives.screen.title`, `.hint`, `.home`, `.readOnly` (English and Polish).
 
 In both directive editors (this screen and the product editor's SEO tab):
