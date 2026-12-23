@@ -8,6 +8,7 @@ import {
   type CatalogAttributeReadPort,
   type CatalogCategoryReadPort,
   type CatalogProductFilterPort,
+  type SeoSitemapSourceRegistry,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -36,8 +37,15 @@ import {
 import { registerLandingPageAssetReferences } from './services/landing-page-asset-references.js';
 import { anyLandingPage, createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
 import { configuredStorefrontOrigin } from './services/storefront-origin.js';
+import { createLandingSitemapSource, reportLandingChange, type LandingSitemapSource } from './services/sitemap-source.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
-import { CategoryChangeBatch, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS, LANDING_CATEGORY_CHANGES_COLLECTED_EVENT } from './subscribers.js';
+import {
+  CategoryChangeBatch,
+  createChannelCategoriesHandler,
+  createLandingChangedHandler,
+  FILTER_LANDING_PAGES_CATEGORY_EVENTS,
+  LANDING_CATEGORY_CHANGES_COLLECTED_EVENT,
+} from './subscribers.js';
 
 /**
  * `filter_landing_pages` — composition root (`specs/218-filter-landing-pages/`).
@@ -63,6 +71,8 @@ export interface FilterLandingPagesCradle {
   readonly filterLandingPageAdminService: LandingPageAdminService;
   readonly filterLandingPageIndex: LandingPageIndex;
   readonly filterLandingPagesRevalidator: StorefrontRevalidator;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly filterLandingPagesSitemapSource: LandingSitemapSource;
 }
 
 const SUBSCRIBER_SCOPE_REASON = 'filter_landing_pages: follow a landing page or category change';
@@ -145,6 +155,18 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
+    /** The `landing` source of every channel's sitemap (`services/sitemap-source.ts`). */
+    filterLandingPagesSitemapSource: ctx
+      .asFunction(({ emFactory, filterLandingPageIndex }: FilterLandingPagesCradle) =>
+        createLandingSitemapSource({
+          activePages: createLandingPageReadStore(emFactory).activePages,
+          attributes: () => catalog.attributes(),
+          reachablePaths: (ids, channelId) => catalog.reachablePaths(ids, channelId),
+          nonEmpty: (channelId, page, languageCode) => filterLandingPageIndex.nonEmpty(channelId, page, languageCode),
+        }),
+      )
+      .singleton(),
+
     /**
      * Drops the storefront's tagged landing reads (`FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS`)
      * after every change. A no-op unless `STOREFRONT_BASE_URL` and `REVALIDATE_SECRET` are set.
@@ -203,6 +225,35 @@ export function registerModule(ctx: ModuleContext): void {
     const { assetReferenceRegistry, emFactory } = ctx.cradle<FilterLandingPagesCradle>();
     registerLandingPageAssetReferences(assetReferenceRegistry, emFactory);
   });
+
+  /**
+   * `specs/217-sitemap-index/` — the `landing` source of every channel's sitemap. A **contribution**
+   * hook: it pushes an inert source and carries no presence probe; the registry enumerates only
+   * sources whose contributor is present, and fails a build whose present contributor has none.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesSitemapSource);
+  });
+
+  /**
+   * What changes those pages, reported to the sitemap. Beside the index's own subscriber above, and
+   * after it, so this process renders with the emptiness records already dropped.
+   */
+  ctx.subscribe(FILTER_LANDING_PAGES_CHANGED_EVENT, (payload) => reportLandingChange(ctx.cradle<FilterLandingPagesCradle>().filterLandingPagesSitemapSource, payload));
+
+  /** Which categories a channel shows may have changed: every landing page there with it. */
+  for (const eventName of ['sales_channels.membership_changed', 'category.deleted.v1'] as const) {
+    ctx.subscribe(eventName, (payload) =>
+      enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
+        const { filterLandingPageIndex, filterLandingPagesRevalidator, filterLandingPagesSitemapSource } = ctx.cradle<FilterLandingPagesCradle>();
+        return createChannelCategoriesHandler({
+          index: filterLandingPageIndex,
+          revalidate: (tags) => filterLandingPagesRevalidator.revalidate(tags),
+          reportSitemap: (change) => filterLandingPagesSitemapSource.notify(change),
+        })(eventName, payload);
+      }),
+    );
+  }
 
   /** Other processes' drops arrive on the changed channel. */
   ctx.onBoot(async () => {

@@ -3,6 +3,7 @@ import type {
   CatalogAttributeView,
   CatalogProductRecord,
   CatalogSellableProductQuery,
+  ChannelUrlFacts,
   StorefrontCategoryLandingIndex,
   StorefrontLandingResolution,
 } from '@endora-commerce/contracts';
@@ -54,6 +55,8 @@ export interface StoredLandingVersion {
   readonly title: string;
   readonly metaDescription: string | null;
   readonly heading: string;
+  /** When the version's content last changed: the sitemap's `lastmod`. */
+  readonly contentChangedAt: string;
 }
 
 /** A stored landing page of one channel, with its versions. */
@@ -115,7 +118,7 @@ export interface LandingPageIndexDeps {
   readonly log?: { warn: (obj: object, msg: string) => void };
 }
 
-interface ServableVersion {
+export interface ServableVersion {
   readonly id: string;
   /** The channel's spelling of the language. */
   readonly languageCode: string;
@@ -123,11 +126,12 @@ interface ServableVersion {
   readonly title: string;
   readonly metaDescription: string | null;
   readonly heading: string;
+  readonly contentChangedAt: string;
   readonly logicalPath: string;
   readonly path: string;
 }
 
-interface ServablePage {
+export interface ServablePage {
   readonly id: string;
   readonly categoryId: string;
   readonly filters: readonly CanonicalLandingFilter[];
@@ -184,6 +188,37 @@ function byPositionThenHeading(left: { position: number; heading: string; id: st
   if (left.position !== right.position) return left.position - right.position;
   if (left.heading !== right.heading) return left.heading < right.heading ? -1 : 1;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+/** The page with its servable versions in the channel's language order (data-model §3), or `null` when none is servable. */
+export function servablePage(
+  page: StoredLandingPage,
+  channel: ChannelUrlFacts,
+  attributes: readonly CatalogAttributeView[],
+  paths: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): ServablePage | null {
+  const categoryPaths = paths.get(page.categoryId);
+  if (!page.isActive || categoryPaths === undefined || landingFilterProblems(page.filters, attributes).length > 0) return null;
+  const versions = channel.languages.flatMap((languageCode): ServableVersion[] => {
+    const version = page.versions.find((entry) => sameLanguage(entry.languageCode, languageCode));
+    const categoryPath = categoryPaths.get(languageCode);
+    if (version === undefined || categoryPath === undefined) return [];
+    return [
+      {
+        id: version.id,
+        languageCode,
+        slug: version.slug,
+        title: version.title,
+        metaDescription: version.metaDescription,
+        heading: version.heading,
+        contentChangedAt: version.contentChangedAt,
+        logicalPath: landingLogicalPath(categoryPath, version.slug),
+        path: landingStorefrontPath(categoryPath, version.slug, languageCode, channel),
+      },
+    ];
+  });
+  if (versions.length === 0) return null;
+  return { id: page.id, categoryId: page.categoryId, filters: page.filters, signature: page.signature, position: page.position, versions };
 }
 
 export class LandingPageIndex {
@@ -287,7 +322,8 @@ export class LandingPageIndex {
     if (salesChannelIds === null) {
       this.indexes.clear();
       this.loading.clear();
-      this.emptiness.clear();
+      if (categoryIds === null) this.emptiness.clear();
+      else for (const key of [...this.emptiness.keys()]) if (categoryIds.some((categoryId) => key.endsWith(`|${categoryId}`))) this.emptiness.delete(key);
       return;
     }
     for (const id of salesChannelIds) {
@@ -339,7 +375,7 @@ export class LandingPageIndex {
   handleMessage(message: string): void {
     try {
       const parsed = JSON.parse(message) as { salesChannelIds?: unknown; categoryIds?: unknown };
-      if (isStringArray(parsed.salesChannelIds)) {
+      if (parsed.salesChannelIds === null || isStringArray(parsed.salesChannelIds)) {
         this.dropLocal(parsed.salesChannelIds, isStringArray(parsed.categoryIds) ? parsed.categoryIds : null);
         return;
       }
@@ -387,27 +423,10 @@ export class LandingPageIndex {
       this.deps.source.reachablePaths([...new Set(stored.map((page) => page.categoryId))], channelId),
     ]);
     for (const page of stored) {
-      const categoryPaths = paths.get(page.categoryId);
-      if (categoryPaths === undefined || landingFilterProblems(page.filters, attributes).length > 0) continue;
-      const versions: ServableVersion[] = [];
-      for (const languageCode of channel.languages) {
-        const version = page.versions.find((entry) => sameLanguage(entry.languageCode, languageCode));
-        const categoryPath = categoryPaths.get(languageCode);
-        if (version === undefined || categoryPath === undefined) continue;
-        versions.push({
-          id: version.id,
-          languageCode,
-          slug: version.slug,
-          title: version.title,
-          metaDescription: version.metaDescription,
-          heading: version.heading,
-          logicalPath: landingLogicalPath(categoryPath, version.slug),
-          path: landingStorefrontPath(categoryPath, version.slug, languageCode, channel),
-        });
-      }
-      if (versions.length === 0) continue;
+      const servable = servablePage(page, channel, attributes, paths);
+      if (servable === null) continue;
       const list = byCategory.get(page.categoryId) ?? [];
-      list.push({ id: page.id, categoryId: page.categoryId, filters: page.filters, signature: page.signature, position: page.position, versions });
+      list.push(servable);
       byCategory.set(page.categoryId, list);
     }
     return { channel, byCategory, loadedAt };
@@ -418,11 +437,13 @@ export class LandingPageIndex {
   // -------------------------------------------------------------------------
 
   /** Whether the record says the version at `languageCode` lists a product, read when missing or stale. */
-  private async nonEmpty(channelId: string, page: ServablePage, languageCode: string): Promise<boolean> {
+  async nonEmpty(channelId: string, page: ServablePage, languageCode: string): Promise<boolean> {
     const bucketKey = `${channelId}|${page.categoryId}`;
     const bucket: CategoryEmptiness = this.emptiness.get(bucketKey) ?? { records: new Map(), reading: new Map() };
     this.emptiness.set(bucketKey, bucket);
-    const key = `${page.id}|${languageCode.toLowerCase()}`;
+    // The filters are part of the key: a process that has not yet heard of a change to them must not
+    // answer the new filters with what the old ones listed.
+    const key = `${page.id}|${languageCode.toLowerCase()}|${page.signature}`;
     const previous = bucket.records.get(key);
     if (previous !== undefined && this.now() - previous.checkedAt < LANDING_EMPTINESS_TTL_MS) return previous.nonEmpty;
     const pending = bucket.reading.get(key);

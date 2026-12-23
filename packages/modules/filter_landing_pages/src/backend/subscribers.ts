@@ -3,6 +3,7 @@ import {
   FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS,
   filterLandingPagesChangedEventSchema,
   type FilterLandingPagesChangedEvent,
+  type SitemapChange,
 } from '@endora-commerce/contracts';
 import type { LandingPageIndex } from './services/landing-page-index.js';
 
@@ -17,6 +18,8 @@ import type { LandingPageIndex } from './services/landing-page-index.js';
  *   in this module's own ids, and an import of many categories costs one read of the tree.
  * - The module's own event — from a Command (`cause: 'write'`) or from the re-announcement above —
  *   drops the landing index in every API process and the storefront's tagged copies.
+ * - A category assigned to a channel or removed from it, and a deleted one, may change which
+ *   categories the channel shows at all ({@link createChannelCategoriesHandler}).
  */
 
 /** The category events whose landing pages this module re-announces. */
@@ -185,5 +188,34 @@ export function createLandingChangedHandler(deps: LandingChangedHandlerDeps): (p
     await deps.index.publishDrop(parsed.data.salesChannelIds, parsed.data.categoryIds);
     for (const categoryId of parsed.data.categoryIds) tags.push(FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.category(categoryId));
     await deps.revalidate(tags);
+  };
+}
+
+export interface ChannelCategoriesHandlerDeps extends LandingChangedHandlerDeps {
+  /** The sitemap source's `notify`. */
+  reportSitemap(change: SitemapChange): void;
+}
+
+/**
+ * Which categories a channel shows may have changed, for every category there at once (issue #2680):
+ * a channel with no category assigned shows them all, so the first one assigned, or the last one
+ * removed or deleted, decides about every other. Nothing in the event says whether it was that one.
+ *
+ * `sales_channels.membership_changed` of a category concerns its channel; `category.deleted.v1`
+ * every channel, since a deleted category is no assignment. The indexes and the storefront's copies
+ * are dropped and the sitemap told to render the type again there; the emptiness records stay, as no
+ * product changed.
+ */
+export function createChannelCategoriesHandler(deps: ChannelCategoriesHandlerDeps): (eventName: 'sales_channels.membership_changed' | 'category.deleted.v1', payload: unknown) => Promise<void> {
+  return async (eventName, payload) => {
+    let salesChannelIds: string[] | null = null;
+    if (eventName === 'sales_channels.membership_changed') {
+      const { entityType, channelId } = payload as { entityType?: unknown; channelId?: unknown };
+      if (entityType !== 'category' || typeof channelId !== 'string') return;
+      salesChannelIds = [channelId];
+    }
+    await deps.index.publishDrop(salesChannelIds, []);
+    await deps.revalidate([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
+    deps.reportSitemap({ salesChannelIds, entityIds: null });
   };
 }

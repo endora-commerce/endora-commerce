@@ -21,6 +21,17 @@ export const manifest = defineModuleManifest({
   // `assets_library` answers which files a document may embed and refuses deleting one in use. All
   // are non-deactivatable, so the binding edges cost no operator a switch (research R-1).
   dependencies: ['assets_library', 'auth', 'catalog', 'settings'],
+  nonBindingDependencies: [
+    {
+      moduleId: 'seo',
+      name: 'seoSitemapSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'Lists this module’s landing pages in each channel’s sitemap: a push, from its contribution-only ' +
+        'boot hook, of the `landing` source. Nothing is read back. Not `dependencies`: either module ' +
+        'may be switched off without the other.',
+    },
+  ],
   settings: {
     moduleCode: 'filter_landing_pages',
     groups: [{ code: 'filter_landing_pages', name: 'Filter landing pages' }],

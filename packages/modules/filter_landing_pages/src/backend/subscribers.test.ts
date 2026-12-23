@@ -5,6 +5,7 @@ import {
   LANDING_CHANGED_EVENT_MAX_IDS,
   affectedCategoryIds,
   CategoryChangeBatch,
+  createChannelCategoriesHandler,
   createLandingChangedHandler,
   type LandingCategoryEventName,
   type LandingCategoryNode,
@@ -276,5 +277,37 @@ describe('the module\'s own change event: every index dropped, the storefront re
     await createLandingChangedHandler({ index: { publishDrop }, revalidate })({ landingPageIds: 'nope' });
     expect(publishDrop).toHaveBeenCalledWith(null);
     expect(revalidate).toHaveBeenCalledWith([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
+  });
+});
+
+describe('createChannelCategoriesHandler — which categories a channel shows may have changed (issue #2680)', () => {
+  function setup() {
+    const publishDrop = vi.fn(async () => undefined);
+    const revalidate = vi.fn(async () => undefined);
+    const reportSitemap = vi.fn();
+    return { publishDrop, revalidate, reportSitemap, handle: createChannelCategoriesHandler({ index: { publishDrop }, revalidate, reportSitemap }) };
+  }
+
+  it('a category assigned to a channel or removed: every landing page of that channel, no emptiness record', async () => {
+    const h = setup();
+    await h.handle('sales_channels.membership_changed', { entityType: 'category', entityId: CHILD, channelId: CHANNEL_A, action: 'added' });
+    expect(h.publishDrop).toHaveBeenCalledWith([CHANNEL_A], []);
+    expect(h.revalidate).toHaveBeenCalledWith([FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all]);
+    expect(h.reportSitemap).toHaveBeenCalledWith({ salesChannelIds: [CHANNEL_A], entityIds: null });
+  });
+
+  it('a deleted category may have been the last one assigned anywhere: every channel', async () => {
+    const h = setup();
+    await h.handle('category.deleted.v1', { categoryId: CHILD });
+    expect(h.publishDrop).toHaveBeenCalledWith(null, []);
+    expect(h.reportSitemap).toHaveBeenCalledWith({ salesChannelIds: null, entityIds: null });
+  });
+
+  it('a product entering or leaving a channel changes nothing here', async () => {
+    const h = setup();
+    await h.handle('sales_channels.membership_changed', { entityType: 'product', entityId: CHILD, channelId: CHANNEL_A, action: 'added' });
+    expect(h.publishDrop).not.toHaveBeenCalled();
+    expect(h.revalidate).not.toHaveBeenCalled();
+    expect(h.reportSitemap).not.toHaveBeenCalled();
   });
 });
