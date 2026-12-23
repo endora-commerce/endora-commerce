@@ -1,5 +1,6 @@
 import {
   ERROR_CODES,
+  delimiterOf,
   parseCsv,
   rowsToRecords,
   serializeCsv,
@@ -245,7 +246,9 @@ export class ImportExportService {
 
     let parsed: string[][];
     try {
-      parsed = parseCsv(csv);
+      // Issue #3006 — Excel on a Polish Windows saves "CSV UTF-8" with `;`: the header row says
+      // which separator the file uses, for every entity. Exports stay `,`-separated.
+      parsed = parseCsv(csv, { delimiter: delimiterOf(csv) });
     } catch (err) {
       throw new HttpError(
         400,

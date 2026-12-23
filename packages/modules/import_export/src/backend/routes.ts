@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   ERROR_CODES,
   createImportProfileRequestSchema,
+  delimiterOf,
   importChannelTargetListResponseSchema,
   importProfileListQuerySchema,
   productsImportQuerySchema,
@@ -63,11 +64,13 @@ const LOSSY_UTF8 = new TextDecoder('utf-8');
 
 /**
  * The 1-based CSV record a character offset sits in — the row a spreadsheet shows, the header being
- * row 1 — by the quoting rule of `parseCsv` (`@endora-commerce/contracts`, `,`-separated, as every
- * import here is): a line break inside a quoted cell does not end the record. Quotes, commas and line
- * breaks are ASCII, so the lossily decoded text holds them where the bytes do.
+ * row 1 — by the quoting rule of `parseCsv` (`@endora-commerce/contracts`) and the separator
+ * `delimiterOf` reads from the header row, as the import does (#3006): a line break inside a quoted
+ * cell does not end the record. Quotes, separators and line breaks are ASCII, so the lossily decoded
+ * text holds them where the bytes do.
  */
 function recordAt(text: string, offset: number): number {
+  const delimiter = delimiterOf(text);
   let record = 1;
   let inQuotes = false;
   let fieldStart = true;
@@ -82,7 +85,7 @@ function recordAt(text: string, offset: number): number {
     }
     if (c === '"' && fieldStart) inQuotes = true;
     else if (c === '\n') record++;
-    fieldStart = c === ',' || c === '\n' || (c === '\r' && fieldStart) || (i === 0 && c === '\uFEFF');
+    fieldStart = c === delimiter || c === '\n' || (c === '\r' && fieldStart) || (i === 0 && c === '\uFEFF');
   }
   return record;
 }

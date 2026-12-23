@@ -206,3 +206,13 @@ describe('the column table', () => {
     expect(report.fieldErrors).toEqual([{ index: 1, column: 'x-robots', code: 'not_emptyable' }]);
   });
 });
+
+/** Issue #3006 — the sheet saved with semicolons, as Excel on a Polish Windows writes "CSV UTF-8". */
+describe('a semicolon-separated sheet (#3006)', () => {
+  it('reads its columns after a byte order mark, a bare comma in a cell being text', async () => {
+    await service.importFromCsv(ENTITY, '\uFEFFentity_type;key;language;title;description\r\ncategory;drills;pl-PL;Wiertarki, wkrętarki;\r\n');
+    expect(sent()).toEqual([
+      { entityType: 'category', key: 'drills', language: 'pl-PL', cells: { title: { op: 'set', value: 'Wiertarki, wkrętarki' } } },
+    ]);
+  });
+});

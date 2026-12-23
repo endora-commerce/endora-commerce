@@ -321,6 +321,13 @@ earlier import may have left in stored data. The check reads the file's bytes, s
 `Content-Type: text/csv`, which is how the admin sends it; a body sent as a JSON string is read as
 text, as before, and a JSON body that is not a string is `400 VALIDATION_FAILED`.
 
+A file whose cells are separated by semicolons is accepted too, for every entity's import. That is
+how Excel saves "CSV UTF-8 (Comma delimited)" on a Windows set to Polish, and to other languages that
+write a decimal comma. The header row decides: a header with semicolons and no comma is read as
+semicolon-separated, anything else as comma-separated, as before. In a semicolon file a comma inside
+a cell is plain text and needs no quotes. The row number of a file that is not UTF-8 counts by the
+same separator. Exports are always comma-separated.
+
 **Upgrading from a file with per-language columns.** Before feature 174 the products file carried
 one column per language, such as `name_en` or `description_pl`. Those headers now refuse the
 whole file. Rename each to the scope it should write: `name_en` becomes `name@<channel>/en-US` for

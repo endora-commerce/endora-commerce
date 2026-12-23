@@ -329,6 +329,14 @@ mógł zostawić w zapisanych danych. Sprawdzane są bajty pliku wysłanego jako
 `Content-Type: text/csv`, tak jak wysyła go panel; treść wysłana jako ciąg JSON jest czytana jako
 tekst, jak dotąd, a treść JSON, która nie jest ciągiem, daje `400 VALIDATION_FAILED`.
 
+Akceptowany jest też plik, w którym komórki rozdziela średnik, przy imporcie każdej encji. Tak Excel
+zapisuje „CSV UTF-8 (rozdzielany przecinkami)” w Windows ustawionym na język polski i na inne języki,
+w których część dziesiętną oddziela przecinek. Rozstrzyga wiersz nagłówka: nagłówek ze średnikami
+i bez przecinka jest czytany jako rozdzielany średnikami, każdy inny jako rozdzielany przecinkami, jak
+dotąd. W pliku ze średnikami przecinek w komórce jest zwykłym tekstem i nie wymaga cudzysłowu. Numer
+wiersza pliku, który nie jest w UTF-8, jest liczony według tego samego separatora. Eksport zawsze
+rozdziela komórki przecinkami.
+
 **Aktualizacja pliku z kolumnami dla języków.** Przed funkcją 174 plik produktów miał osobną
 kolumnę dla każdego języka, na przykład `name_en` albo `description_pl`. Takie nagłówki powodują
 teraz odrzucenie całego pliku. Zmień nazwę każdego z nich na zakres, który ma zapisywać: `name_en`

@@ -172,6 +172,44 @@ describe('ImportExportService — the products report warnings (216)', () => {
   });
 });
 
+/**
+ * Issue #3006 — a "CSV UTF-8" file saved by Excel on a Polish Windows separates its cells with
+ * semicolons; the centre reads the separator from the header row, for products as for every entity.
+ */
+describe('ImportExportService — a semicolon-separated products file (#3006)', () => {
+  it('reads the columns of a semicolon file, a bare comma in a cell being text', async () => {
+    present.clear();
+    for (const owner of ALL_OWNERS) present.add(owner);
+    const seen: unknown[][] = [];
+    const ports = {
+      salesChannels: { listAll: async () => [] },
+      catalogAttributes: { listAll: async () => [] },
+      catalogProducts: { findBySkus: async () => [] },
+      catalogBulkImport: {
+        importProducts: async (rows: readonly unknown[]) => {
+          seen.push([...rows]);
+          return { imported: rows.length, errors: [] };
+        },
+      },
+    } as unknown as Ports;
+    const report = await service2(ports).importFromCsv('products', '\uFEFFsku;name\r\nA-1;Wiertarka, 18 V\r\n', {
+      profileId: '00000000-0000-4000-8000-0000000000f1',
+      loadProfile: async () => ({
+        id: '00000000-0000-4000-8000-0000000000f1',
+        name: 'p',
+        entity: 'products' as const,
+        sourceLanguageForGlobal: null,
+        localeMapping: [],
+        allowSeoColumns: false,
+        createdAt: '2026-12-23T00:00:00.000Z',
+        updatedAt: '2026-12-23T00:00:00.000Z',
+      }),
+    });
+    expect(report.errors).toEqual([]);
+    expect(seen.flat()).toMatchObject([{ sku: 'A-1', cells: [{ field: 'name', op: { op: 'set', value: 'Wiertarka, 18 V' } }] }]);
+  });
+});
+
 function service2(ports: Ports): InstanceType<typeof ImportExportService> {
   return new ImportExportService(ports);
 }
