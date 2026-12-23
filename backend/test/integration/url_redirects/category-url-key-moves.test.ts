@@ -308,9 +308,10 @@ describe('214 T054 — category URL key moves with url_redirects installed', () 
     const pending = await h.redis.smembers(`${prefix}reconcile-pending:category`);
     expect(pending).toContain(id);
     expect(pending).not.toContain('*');
-    const delay = jobs.find((job) => job.data.entityType === 'category')!.options.delay ?? 0;
+    const delay = jobs.find((job) => job.data.entityType === 'category')!.options.delay;
+    expect(delay).toBe(2_000);
     await reconciler().drain('category');
-    expect(performance.now() - started + delay).toBeLessThan(60_000);
+    expect(performance.now() - started + delay!).toBeLessThan(60_000);
 
     expect(await automaticTo(id)).toEqual([`en-US /c/${k('drivers-en')} if_not_found 308`]);
     const map = await publicMap();
