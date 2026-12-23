@@ -118,6 +118,7 @@ export interface LandingPageIndexDeps {
   readonly log?: { warn: (obj: object, msg: string) => void };
 }
 
+/** A version servable at (channel, L): its path on the category's effective key in L. */
 export interface ServableVersion {
   readonly id: string;
   /** The channel's spelling of the language. */
@@ -131,6 +132,7 @@ export interface ServableVersion {
   readonly path: string;
 }
 
+/** A page with at least one servable version on its channel. */
 export interface ServablePage {
   readonly id: string;
   readonly categoryId: string;
@@ -190,7 +192,13 @@ function byPositionThenHeading(left: { position: number; heading: string; id: st
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
-/** The page with its servable versions in the channel's language order (data-model §3), or `null` when none is servable. */
+/**
+ * The page with its servable versions in the channel's language order (data-model §3), or `null` when none is servable:
+ * active, filters valid against `attributes`, category reachable on the channel (present in `paths`), and
+ * a version in a language of the channel. The one statement of the predicate: the storefront index, the
+ * sitemap source and the URL redirects address source all answer by it (FR-032). Pure; whether the
+ * channel itself is active is the caller's to ask.
+ */
 export function servablePage(
   page: StoredLandingPage,
   channel: ChannelUrlFacts,
@@ -219,6 +227,17 @@ export function servablePage(
   });
   if (versions.length === 0) return null;
   return { id: page.id, categoryId: page.categoryId, filters: page.filters, signature: page.signature, position: page.position, versions };
+}
+
+/** The servable pages among `stored`, the channel's own ({@link servablePage}); none on an inactive channel. */
+export function servableLandingPages(
+  channel: LandingChannel,
+  stored: readonly StoredLandingPage[],
+  attributes: readonly CatalogAttributeView[],
+  paths: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): ServablePage[] {
+  if (!channel.active) return [];
+  return stored.flatMap((page) => servablePage(page, channel, attributes, paths) ?? []);
 }
 
 export class LandingPageIndex {
@@ -422,11 +441,9 @@ export class LandingPageIndex {
       this.deps.source.attributes(),
       this.deps.source.reachablePaths([...new Set(stored.map((page) => page.categoryId))], channelId),
     ]);
-    for (const page of stored) {
-      const servable = servablePage(page, channel, attributes, paths);
-      if (servable === null) continue;
+    for (const page of servableLandingPages(channel, stored, attributes, paths)) {
       const list = byCategory.get(page.categoryId) ?? [];
-      list.push(servable);
+      list.push(page);
       byCategory.set(page.categoryId, list);
     }
     return { channel, byCategory, loadedAt };

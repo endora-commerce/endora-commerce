@@ -21,7 +21,7 @@ non-filter parameters; chip and clear links and a "popular selections" block lin
 canonicalising to the first page (cursor pagination; numbered pages are #2698). Landing pages are a
 contributed `landing` source of spec 217's declared sitemap registry, reporting their own changes
 through its change relay, and a tracked entity type of spec 213's address registry (with
-`entityIdsFrom`, #2682), so slug and category-key changes leave one-hop redirects. A new module
+`changedIds`, #2682), so slug and category-key changes leave one-hop redirects. A new module
 `filter_landing_pages` owns it all; `catalog` gains one additive read-port method, `cms` one zone
 contribution, `import_export` one adapter.
 
@@ -83,7 +83,7 @@ breaking-change upgrade note. No new dependency.
 | R-6 | Content (OQ-6) | Own title/description/heading; Page Builder intro and footer via a new zone `cms` fills; no `seo` override type |
 | R-7 | Storefront data | Two cached, tagged storefront endpoints; backend in-process index invalidated by Redis pub/sub and category events; `StorefrontRevalidator` |
 | R-8 | Sitemap (217) | `landing` source in `seoSitemapSourceRegistry`, built on `createSitemapChangeRelay()`; this module's own subscribers (its event, category membership) call `notify`; no edit to `seo` or 217's contracts |
-| R-9 | Redirects (213) | Tracked `filter_landing_page` address source with `entityIdsFrom` (#2682); own change event, re-emitted on category events with the landing ids of the category's whole subtree (review S2); `classifyPaths` answers `live` only for a servable version (review S3, FR-032); 15-minute reconcile as the safety net |
+| R-9 | Redirects (213) | Tracked `filter_landing_page` address source with `changedIds` (#2682); own change event, re-emitted on category events with the landing ids of the category's whole subtree (review S2); `classifyPaths` answers `live` only for a servable version (review S3, FR-032); 15-minute reconcile as the safety net |
 | R-10 | Shadow warning | `urlRedirectRuleReadPort.rulesAtSources` (#2682), `degrades-without` |
 | R-11 – R-13 | Admin, audit, file (OQ-8) | Two permissions, two palette actions; four Commands; one row per page × language, `filters` = signature grammar, no documents in the file, no delete by omission |
 | R-14 | Off-state (rulings OQ-9, OQ-10) | As never installed; the activation control's description warns of the 404s; on by default and inert until a landing page exists; retirement through URL redirects documented |
@@ -146,7 +146,7 @@ packages/modules/filter_landing_pages/   # NEW module package @endora-commerce/m
     │   │   ├── landing-page-validity.ts      # attribute checks
     │   │   ├── landing-page-import.ts        # importRows / exportRows
     │   │   ├── sitemap-source.ts             # 217 contribution (relay + list)
-    │   │   └── address-source.ts             # 213 contribution (incl. entityIdsFrom)
+    │   │   └── address-source.ts             # 213 contribution (incl. changedIds)
     │   ├── routes.admin.ts, routes.storefront.ts
     │   └── *.test.ts                         # co-located
     └── admin/
@@ -203,7 +203,7 @@ its own docs fragment and changeset.
 | **PR-8** docs (core) | `filter_landing_pages` | module page EN + PL, upgrade note EN + PL (landing sections), changesets completed | PR-1 – PR-4 | integration |
 | **PR-9** listing robots policy | **`seo`** (+ contracts, storefront) | setting `seo.noindex_filtered_listings`, robots-policy `listings` member, schema + pure helpers + vectors, middleware header, `listingNoindex` used by the category and `/catalog` pages (threshold; plus the route-declared `/catalog?q=…` `noindex`), no canonical and no hreflang beside `noindex`, `seo` description, `seo` docs EN + PL, breaking upgrade-note section (filtered listings; `/catalog?q=…`; `/search` cited to 217), changeset | — | integration |
 | **PR-5** sitemap source | `filter_landing_pages` | `landing` source on 217's relay, own subscribers, tests | core merged; spec 217's registry merged (217 PR-1 + PR-2) | master |
-| **PR-6** automatic redirects | `filter_landing_pages` | address source incl. `entityIdsFrom`, redirect-shadow warning (`rulesAtSources`), tests | core merged; spec 213 PR-2 + PR-7 and the #2682 amendment merged | master |
+| **PR-6** automatic redirects | `filter_landing_pages` | address source incl. `changedIds`, redirect-shadow warning (`rulesAtSources`), tests | core merged; spec 213 PR-2 + PR-7 and the #2682 amendment merged | master |
 | **PR-7** import/export | `filter_landing_pages` + `import_export` | read/command ports, `import_export` adapter, dry run, SC-006 bench | core merged | master |
 
 No release gate on 213 is needed: landing pages are new, so no address existing before this feature
@@ -230,8 +230,8 @@ can break while 213's automatic redirects are absent. Until PR-5, landing pages 
 3. **Spec 217 / PR-9 — shared files.** 217 T057a/T057b rewrite `seo`'s description and
    `module.description`, and 217 T057 edits `storefront/lib/seo/crawler-policy.ts`; PR-9 edits both.
    Whichever lands second keeps the other's clause and member (research R-17).
-4. **Spec 213 — reading ids from change events.** Settled: `UrlAddressSource.entityIdsFrom(eventName,
-   payload)` is agreed as part of the #2682 amendment; PR-6 implements it over `landingPageIds`; the
+4. **Spec 213 — reading ids from change events.** Settled: `UrlAddressSource.changedIds(event,
+   payload)` of 213's contract (T089a), which replaced the `entityIdsFrom` the #2682 amendment proposed; PR-6 implements it over `landingPageIds`; the
    15-minute reconcile stays the safety net.
 5. **Spec 217 — `/search`** (217 at `0da348f93c`, ruling OQ-13). The search page is `noindex, follow`
    with no canonical and no alternates in every state, declared by its route (217 T050a, T051), held by

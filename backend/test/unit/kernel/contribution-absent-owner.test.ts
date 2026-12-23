@@ -64,8 +64,8 @@ import { registerModule as registerForms } from '@endora-commerce/mod-forms/back
 // (`specs/213-url-redirects/` T042, T043), by their published specifiers like the rest.
 import { registerModule as registerCms } from '@endora-commerce/mod-cms/backend';
 import { registerModule as registerBlog } from '@endora-commerce/mod-blog/backend';
-// `filter_landing_pages` contributes the `landing` type to `seo`'s sitemap registry
-// (`specs/218-filter-landing-pages/` T061).
+// `filter_landing_pages` contributes its address source to the same registry (T071), and the `landing`
+// type to `seo`'s sitemap registry (T061, both `specs/218-filter-landing-pages/`).
 import { registerModule as registerFilterLandingPages } from '@endora-commerce/mod-filter-landing-pages/backend';
 
 /**
@@ -362,9 +362,12 @@ const COMPOSERS: Readonly<
       languageReferenceRegistry: { register: () => {} },
     });
   },
-  // `filter_landing_pages` offers the `landing` type to `seo`'s sitemap registry. Its other boot
-  // hooks push its asset references, into a registry of a module it declares in `dependencies`, and
-  // arm its index's subscriber — work, gated on its own presence, so it is composed like the two above.
+  // `filter_landing_pages` offers its `filter_landing_page` address source to `url_redirects`'
+  // registry (`specs/218-filter-landing-pages/` T071), and the `landing` type to `seo`'s sitemap
+  // registry (T061). Its other boot hooks push its document
+  // references into `assets_library`'s registry, a module it declares in `dependencies`, and arm
+  // the landing index's cross-process listener — work gated on its own presence, so it is
+  // composed with itself reported off, as `cms` and `blog` are.
   filter_landing_pages: (withOwner, ownerNames) => {
     withoutOwnWork('filter_landing_pages');
     return compose('filter_landing_pages', registerFilterLandingPages, ownerNames, withOwner, {

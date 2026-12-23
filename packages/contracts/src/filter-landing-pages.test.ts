@@ -13,6 +13,7 @@ import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
   filterableLandingAttributesResponseSchema,
   filterLandingPagesChangedEventSchema,
+  filterLandingPageRedirectConfirmationDetailsSchema,
   filterLandingPageValidateRequestSchema,
   filterLandingPageValidateResponseSchema,
   isLandingSlug,
@@ -458,8 +459,19 @@ describe('FILTER_LANDING_PAGE_ERROR_CODES (storefront-api.md §6)', () => {
         'FILTER_LANDING_PAGE_CATEGORY_UNKNOWN',
         'FILTER_LANDING_PAGE_LIMIT_REACHED',
         'FILTER_LANDING_PAGE_VERSION_CONFLICT',
+        'FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED',
       ].sort(),
     );
+  });
+});
+
+describe('the redirect confirmation (T072, admin-api.md §2)', () => {
+  const shadow = { languageCode: 'pl-PL', path: '/c/wiertarki/bosch', ruleId: '21800000-0000-4000-8000-0000000007a1', applies: 'always' };
+
+  it('names each address with its rule and when the rule applies', () => {
+    expect(filterLandingPageRedirectConfirmationDetailsSchema.parse({ shadows: [shadow] })).toEqual({ shadows: [shadow] });
+    expect(filterLandingPageRedirectConfirmationDetailsSchema.safeParse({ shadows: [{ ...shadow, applies: 'sometimes' }] }).success).toBe(false);
+    expect(filterLandingPageRedirectConfirmationDetailsSchema.safeParse({ shadows: [{ ...shadow, ruleId: 'x' }] }).success).toBe(false);
   });
 });
 

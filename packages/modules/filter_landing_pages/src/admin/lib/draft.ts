@@ -227,7 +227,11 @@ function versionsBody(draft: LandingDraft, documents: ReadonlyMap<string, Versio
   });
 }
 
-export function createBody(draft: LandingDraft, documents: ReadonlyMap<string, VersionDocuments>): CreateFilterLandingPageRequest {
+export function createBody(
+  draft: LandingDraft,
+  documents: ReadonlyMap<string, VersionDocuments>,
+  acceptedRedirectWarnings: readonly string[] = [],
+): CreateFilterLandingPageRequest {
   return {
     salesChannelId: draft.salesChannelId,
     categoryId: draft.categoryId,
@@ -236,12 +240,17 @@ export function createBody(draft: LandingDraft, documents: ReadonlyMap<string, V
     isActive: draft.isActive,
     position: position(draft),
     languages: versionsBody(draft, documents),
-    acceptedRedirectWarnings: [],
+    acceptedRedirectWarnings: [...acceptedRedirectWarnings],
   };
 }
 
 /** An update: `languages` is the complete set, so a version removed here is deleted by the save. */
-export function updateBody(draft: LandingDraft, documents: ReadonlyMap<string, VersionDocuments>, expectedVersion: number): UpdateFilterLandingPageRequest {
-  const { salesChannelId: _channel, categoryId: _category, ...rest } = createBody(draft, documents);
+export function updateBody(
+  draft: LandingDraft,
+  documents: ReadonlyMap<string, VersionDocuments>,
+  expectedVersion: number,
+  acceptedRedirectWarnings: readonly string[] = [],
+): UpdateFilterLandingPageRequest {
+  const { salesChannelId: _channel, categoryId: _category, ...rest } = createBody(draft, documents, acceptedRedirectWarnings);
   return { ...rest, expectedVersion };
 }

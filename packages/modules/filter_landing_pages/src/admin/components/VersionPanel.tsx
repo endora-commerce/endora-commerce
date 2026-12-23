@@ -165,7 +165,7 @@ function CheckSummary(props: VersionPanelProps & { address: string | null; slugC
         {props.warnings.length === 0 ? null : (
           <ul className="space-y-1">
             {props.warnings.map((warning) => (
-              <li key={warning.code} className="flex items-start gap-2 text-[var(--warn-soft-fg)]">
+              <li key={warning.code === 'LANDING_ADDRESS_SHADOWS_REDIRECT' ? `${warning.code} ${warning.ruleId}` : warning.code} className="flex items-start gap-2 text-[var(--warn-soft-fg)]">
                 <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
                 <span>
                   {warning.code === 'LANDING_ADDRESS_SHADOWS_REDIRECT'

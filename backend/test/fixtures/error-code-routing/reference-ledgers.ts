@@ -2968,6 +2968,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
       'not exist when the prefix chain was deleted: an update whose `expectedVersion` is no longer the stored one.',
   },
+  FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/` T072), which did ' +
+      'not exist when the prefix chain was deleted: a landing page save at an address where a URL redirects rule starts, not accepted in `acceptedRedirectWarnings`.',
+  },
   URL_REDIRECT_RULE_NOT_FOUND: {
     to: 'url_redirects',
     reason:

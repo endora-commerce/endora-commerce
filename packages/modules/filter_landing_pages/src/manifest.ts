@@ -33,6 +33,28 @@ export const manifest = defineModuleManifest({
         'boot hook, of the `landing` source. Nothing is read back. Not `dependencies`: either module ' +
         'may be switched off without the other.',
     },
+    {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `filter_landing_page` address ' +
+        'source (research R-9): URL redirects records an automatic redirect from a landing page’s former ' +
+        'address after a slug or category key change, and may target a landing page. Nothing is read ' +
+        'back: the registry lists only sources whose module is effectively present. Not ' +
+        '`dependencies`: either module may be switched off without the other.',
+    },
+    {
+      moduleId: 'url_redirects',
+      name: 'urlRedirectRuleReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'No warning is given when a landing page address is a URL redirect rule source.',
+      reason:
+        '`specs/218-filter-landing-pages/` T073 (FR-031, research R-10). A landing page save asks, before ' +
+        'its Command, which URL redirects rules already start at the addresses it gives the page, and ' +
+        'answers 428 until the operator accepts them. Read only after URL redirects is found present; ' +
+        'without it there is no warning and no 428.',
+    },
   ],
   settings: {
     moduleCode: 'filter_landing_pages',
@@ -64,6 +86,7 @@ export const manifest = defineModuleManifest({
     { code: 'FILTER_LANDING_PAGE_CATEGORY_UNKNOWN' },
     { code: 'FILTER_LANDING_PAGE_LIMIT_REACHED' },
     { code: 'FILTER_LANDING_PAGE_VERSION_CONFLICT' },
+    { code: 'FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

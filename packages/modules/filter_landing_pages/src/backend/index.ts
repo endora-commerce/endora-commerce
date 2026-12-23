@@ -5,6 +5,7 @@ import {
   FILTER_LANDING_PAGES_CHANGED_EVENT,
   permissionsNotHeld,
   type AdminI18nTranslatePort,
+  type AdminViewerContext,
   type AssetReadPort,
   type AssetReferenceRegistryPort,
   type CatalogAttributeReadPort,
@@ -14,6 +15,8 @@ import {
   type FilterLandingPageReadPort,
   type PermissionReadPort,
   type SeoSitemapSourceRegistry,
+  type UrlAddressSourceRegistryPort,
+  type UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -39,9 +42,16 @@ import {
   type LandingIndexPublisher,
   type LandingIndexSubscriber,
 } from './services/landing-page-index.js';
+import { createLandingAddressSource } from './services/address-source.js';
 import { LandingPageImportService, readOncePerRun } from './services/landing-page-import.js';
 import { registerLandingPageAssetReferences } from './services/landing-page-asset-references.js';
-import { anyLandingPage, createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
+import {
+  anyLandingPage,
+  createLandingAddressStore,
+  createLandingPageReadStore,
+  createLandingPageStore,
+  landingPagesOfCategories,
+} from './services/landing-page-store.js';
 import { configuredStorefrontOrigin } from './services/storefront-origin.js';
 import { createLandingSitemapSource, reportLandingChange, type LandingSitemapSource } from './services/sitemap-source.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
@@ -85,6 +95,8 @@ export interface FilterLandingPagesCradle {
 
 /** What an administrator needs for the import to look up a category or an attribute the file names. */
 const CATALOG_READ_PERMISSION = 'catalog:read';
+/** The landing pages' own read permission: the address source shows, resolves and names a page only under it (research R-9). */
+const FILTER_LANDING_PAGES_READ_PERMISSION = 'filter_landing_pages:read';
 
 const SUBSCRIBER_SCOPE_REASON = 'filter_landing_pages: follow a landing page or category change';
 
@@ -135,7 +147,18 @@ export function registerModule(ctx: ModuleContext): void {
     filterLandingPageAdminService: ctx
       .asFunction(
         ({ emFactory, commandBus, filterLandingPageWriter }: FilterLandingPagesCradle) =>
-          new LandingPageAdminService({ emFactory, commandBus, writer: filterLandingPageWriter, catalog, channels }),
+          new LandingPageAdminService({
+            emFactory,
+            commandBus,
+            writer: filterLandingPageWriter,
+            catalog,
+            channels,
+            // T073 — `degrades-without` url_redirects: presence first, the port resolved per use after it.
+            redirectShadows: {
+              isPresent: () => effectiveState.isPresent('url_redirects'),
+              port: () => lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
+            },
+          }),
       )
       .singleton(),
 
@@ -162,6 +185,12 @@ export function registerModule(ctx: ModuleContext): void {
                   listSellable: (query) => productFilterPort.listSellable(query),
                 }),
               ),
+            categoryPaths: (categoryIds, channelId) => catalog.reachablePaths(categoryIds, channelId),
+            // `shadows_redirect` — `degrades-without` url_redirects, as the editor's save (T073).
+            redirectShadows: {
+              isPresent: () => effectiveState.isPresent('url_redirects'),
+              port: () => lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
+            },
             translate: async (key, language, params) => {
               const sentence = await lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('filter_landing_pages', key, language, params);
               return sentence === `filter_landing_pages.${key}` ? null : sentence;
@@ -320,6 +349,32 @@ export function registerModule(ctx: ModuleContext): void {
       });
     }),
   );
+
+  /** Whether an administrator may read landing pages; the system (`null`) may. Resolved per call. */
+  const mayReadLandingPages = async (viewer: AdminViewerContext): Promise<boolean> =>
+    viewer.adminUserId === null ||
+    permissionsNotHeld([FILTER_LANDING_PAGES_READ_PERMISSION], await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(viewer.adminUserId)).length === 0;
+
+  /**
+   * `specs/218-filter-landing-pages/` T071 — the `filter_landing_page` address source for
+   * `url_redirects` (research R-9): automatic redirects from a landing page's former addresses, and
+   * landing pages as redirect targets. A **contribution** hook: it pushes an inert source into the
+   * ungated registry and carries no presence probe; the registry lists only sources whose
+   * contributor is present, and the platform drops the push when `url_redirects` is not composed.
+   */
+  ctx.onBoot(() => {
+    lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry').register(
+      createLandingAddressSource({
+        store: createLandingAddressStore(() => ctx.cradle<FilterLandingPagesCradle>().emFactory()),
+        channel: (id) => channels.getById(id),
+        channels: () => channelPort.listAll(),
+        attributes: () => catalog.attributes(),
+        reachablePaths: (ids, channelId) => catalog.reachablePaths(ids, channelId),
+        mayRead: mayReadLandingPages,
+      }),
+      'filter_landing_pages',
+    );
+  });
 
   /** Other processes' drops arrive on the changed channel. */
   ctx.onBoot(async () => {

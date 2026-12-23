@@ -37,8 +37,9 @@ odpowiada „nie znaleziono”, a kategoria pozostaje zwykłą listą.
 
 Podczas edycji strona jest sprawdzana: edytor pokazuje adres każdej wersji i przybliżoną liczbę
 pasujących produktów. Ostrzega, gdy nie pasuje żaden produkt, gdy pasują wszystkie produkty kategorii,
-więc strona powtarzałaby kategorię, oraz gdy adresu używa już reguła przekierowania URL. Ostrzeżenie
-nie blokuje zapisu. **Otwórz w sklepie** otwiera wersję, którą sklep teraz podaje. Używa adresu
+więc strona powtarzałaby kategorię, oraz gdy adresu używa już reguła przekierowania URL. Dwa pierwsze
+ostrzeżenia nie blokują zapisu; przy trzecim edytor najpierw prosi o potwierdzenie (zob.
+[Automatyczne przekierowania](#redirects)). **Otwórz w sklepie** otwiera wersję, którą sklep teraz podaje. Używa adresu
 sklepu kanału sprzedaży (`sales_channels.storefront_url`), a bez niego adresu instancji
 `STOREFRONT_BASE_URL`; gdy nie ustawiono żadnego, linku nie ma.
 
@@ -72,7 +73,8 @@ ustanie przyczyna. Strona nigdy nie jest pokazywana z mniejszą liczbą filtrów
 Strona filtrów jest pod adresem kategorii uzupełnionym o jej klucz URL: `/c/wiertarki/bosch`, a w
 języku z prefiksem na przykład `/en/c/drills/bosch`. Klucz URL to słowa małymi literami połączone
 myślnikami, najwyżej 160 znaków, niepowtarzalne w obrębie kategorii, kanału sprzedaży i języka. Gdy
-zmienia się klucz URL kategorii, zmieniają się też adresy jej stron filtrów.
+zmienia się klucz URL kategorii, zmieniają się też adresy jej stron filtrów, a stare adresy
+przekierowują na nowe (zob. [Automatyczne przekierowania](#redirects)).
 
 | Żądanie | Odpowiedź |
 | --- | --- |
@@ -81,8 +83,41 @@ zmienia się klucz URL kategorii, zmieniają się też adresy jej stron filtrów
 | Starszy klucz URL kategorii, który nadal do niej prowadzi | Jedno przekierowanie od razu na stronę filtrów. |
 | Dodatkowy filtr albo zakres cen w adresie strony filtrów | Jedno tymczasowe przekierowanie na kategorię ze wszystkimi filtrami albo na stronę filtrów dokładnie tej kombinacji. |
 
-Zmieniony albo usunięty adres odpowiada „nie znaleziono”. Jeśli prowadzą do niego linki, dodaj dla
-niego regułę w module Przekierowania URL.
+Usunięty adres — usuniętej strony albo usuniętej wersji językowej — odpowiada „nie znaleziono”. Jeśli
+prowadzą do niego linki, dodaj dla niego regułę w module Przekierowania URL. Zmieniony adres jest
+przekierowywany, jak opisuje następna sekcja.
+
+## Automatyczne przekierowania {#redirects}
+
+Gdy moduł Przekierowania URL jest włączony, a jego ustawienie *Automatyczne przekierowania* jest
+włączone dla kanału sprzedaży, zmieniony adres strony filtrów zostawia przekierowanie:
+
+- **Co je tworzy.** Zmiana klucza URL strony albo klucza URL jej kategorii — wtedy dla każdej strony
+  filtrów tej kategorii.
+- **Co robi.** Jedno trwałe przekierowanie (`308`) na kanał sprzedaży i język, ze starego adresu od
+  razu na obecny adres strony, w jednym kroku, także po kilku zmianach. Działa tylko wtedy, gdy stary
+  adres nie jest używany, więc strona, która później zajmie ten adres, jest pod nim wyświetlana.
+- **Kiedy się pojawia.** Zwykle w ciągu minuty od zapisu; najpóźniej przy przebiegu Przekierowań URL
+  co 15 minut.
+- **Zmiana zapisana, gdy Przekierowania URL są wyłączone,** nie tworzy przekierowania, także po ich
+  ponownym włączeniu.
+- **Strona, która nie jest wyświetlana** — nieaktywna, wymagająca uwagi albo z niedostępną kategorią
+  lub kanałem — zachowuje przekierowania ze swoich dawnych adresów. Znów prowadzą na nią, gdy zacznie
+  być wyświetlana. Jej obecny adres nie jest wtedy traktowany jako używany, więc działa reguła
+  utworzona dla niego, na przykład kierująca odwiedzających do kategorii.
+- W Przekierowaniach URL te reguły są oznaczone jako **Automatyczne (strona przeniesiona)**.
+
+**Zapis pod adresem, pod którym zaczyna się reguła.** Gdy zapis nadałby stronie adres, pod którym
+zaczyna się reguła Przekierowań URL — automatyczna albo dodana ręcznie — edytor wymienia każdy taki
+adres i mówi, co robi tam reguła: reguła, która przekierowuje zawsze, nie wpuści odwiedzających na
+stronę, a reguła, która przekierowuje tylko, gdy strona nie zostanie znaleziona, ustąpi jej miejsca.
+Strona zostaje zapisana dopiero po potwierdzeniu; zapis integratora jest odrzucany kodem
+`428 FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED`, dopóki identyfikatory reguł nie wrócą w
+`acceptedRedirectWarnings`. O adres, który strona już miała, edytor nie pyta ponownie. Sprawdzenie
+importu ostrzega o tym samym kodem `shadows_redirect`.
+
+Reguła przekierowania może też wskazywać stronę filtrów jako stronę docelową: w pliku reguł
+`target_type` `filter_landing_page` i `target` `<kod kanału sprzedaży>/<kod strony filtrów>`.
 
 ## Linki i przekierowania z kategorii {#category}
 
@@ -171,8 +206,10 @@ dla strony odrzuca wszystkie jej wiersze; błąd w jednym języku odrzuca ten wi
 - Wskazanie kategorii i zmiana filtrów wymagają `catalog:read` obok `filter_landing_pages:write`. Bez
   tego uprawnienia taki wiersz jest z tego powodu odrzucany; inne zmiany działają.
 
-Dwa ostrzeżenia nie zatrzymują wiersza: żaden produkt nie pasuje teraz do filtrów strony (nowa strona
-lub zmienione filtry; szuka tego sprawdzenie, a nie sam import) oraz kanał sprzedaży nie ma już tego języka (istniejąca wersja).
+Trzy ostrzeżenia nie zatrzymują wiersza: żaden produkt nie pasuje teraz do filtrów strony (nowa strona
+lub zmienione filtry), pod adresem, który wiersz nadaje stronie, zaczyna się reguła Przekierowań URL
+(`shadows_redirect`, z regułą; tylko gdy Przekierowania URL są włączone) oraz kanał sprzedaży nie ma
+już tego języka (istniejąca wersja). Dwóch pierwszych szuka sprawdzenie, a nie sam import.
 
 Zastosowany import to jeden wpis w dzienniku audytu, `filter_landing_page.import`, z nazwą pliku,
 liczbami i zmienionymi stronami. **Nie można go cofnąć w całości.** Jeśli obecne strony mogą być
@@ -201,7 +238,10 @@ sklepu:
 | Meta tytuł, meta opis | `title`, `metaDescription` |
 | Tytuł strony | `heading` |
 
-Starych adresów Magento nie ma w tym pliku. Zaimportuj je jako przekierowania URL do nowych stron.
+Starych adresów Magento nie ma w tym pliku i nie obejmuje ich żadne automatyczne przekierowanie:
+automatyczne przekierowania zaczynają się od adresów, które podawała ta platforma. Zaimportuj je jako
+przekierowania URL z `target_type` `filter_landing_page` i `target`
+`<kod kanału sprzedaży>/<kod strony filtrów>`.
 
 ## Wyłączenie modułu {#off}
 
@@ -209,8 +249,10 @@ Użyj ekranu **Platforma → Moduły**. Gdy moduł jest wyłączony, każdy adre
 znaleziono”, kategorie ani nie przekierowują, ani nie prowadzą do stron filtrów, a ekrany panelu
 znikają. Nic nie jest usuwane; po ponownym włączeniu moduł podaje te same strony.
 
-Aby wycofać strony filtrów na stałe, najpierw zaimportuj reguły dla ich adresów do modułu Przekierowania
-URL, a potem wyłącz ten moduł. Sklep każe przeglądarkom nie zapisywać przekierowania z kategorii na
+Aby wycofać strony filtrów na stałe, najpierw zaimportuj reguły dla ich obecnych adresów do modułu
+Przekierowania URL, a potem wyłącz ten moduł. Obecnego adresu nie obejmuje żadna reguła automatyczna,
+a gdy moduł jest wyłączony, reguły automatyczne z dawnych adresów nie mają strony, na którą mogłyby
+prowadzić, więc nigdzie nie przekierowują. Sklep każe przeglądarkom nie zapisywać przekierowania z kategorii na
 stronę filtrów, więc żadna nie będzie dalej tam prowadzić.
 
 ## Własne storefronty {#custom-storefronts}
