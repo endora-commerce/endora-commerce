@@ -205,8 +205,9 @@ canonical override, whether it is active on each channel and language and why no
 3. **Given** a canonical override that is not active somewhere, **Then** the editor lists each
    channel × language where it is not, with the reason.
 4. **Given** an administrator without `catalog:write`, **Then** the product editor shows the directives
-   read-only, exactly as the other SEO fields, and the SEO screen stays closed to them, as it is today
-   (reading it read-only is issue #2926).
+   read-only, exactly as the other SEO fields; with `catalog:read` the SEO screen opens read-only too
+   (issue #2926): every field is disabled, nothing offers to save or remove, and the sitemap card is
+   not shown. A CMS page there also takes `cms.read`, since the screen shows the page's own texts.
 
 ---
 

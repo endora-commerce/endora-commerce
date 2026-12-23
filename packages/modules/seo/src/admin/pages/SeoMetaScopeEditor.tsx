@@ -30,7 +30,8 @@ import { DirectiveStatusList, DirectiveStatusSkeleton } from '../components/Dire
 import { NoindexCanonicalWarning } from '../components/NoindexCanonicalWarning.js';
 import { RobotsSelect } from '../components/RobotsSelect.js';
 import { canonicalFieldProblem, canonicalKindOf } from '../lib/directives.js';
-import { useChannelNames } from '../lib/use-channel-names.js';
+import { channelLabelOf, useChannelNames } from '../lib/use-channel-names.js';
+import { useStatusTargetLabel } from '../lib/use-page-name.js';
 
 /**
  * Feature 163 (T128, US8; `contracts/seo-media-attachments.md` §1) — one entity's meta
@@ -52,10 +53,10 @@ import { useChannelNames } from '../lib/use-channel-names.js';
  * a stored canonical, and no save writes back a value somebody else has changed since the read. A
  * refused canonical (`422 SEO_CANONICAL_INVALID`) shows its reason beside the field, the screen says
  * that nothing was saved, and the focus moves to the refused control; where the canonical applies, per
- * channel and language, is the read's `directives.status`, the home page flagged. The screen and its
- * routes require `catalog:write`, so an administrator without it never reaches this editor (US4
- * scenario 4; reading it read-only is issue #2926); should one ever be shown it, the section is
- * read-only.
+ * channel and language, is the read's `directives.status`, the home page flagged.
+ *
+ * Issue #2926 (US4 scenario 4) — `catalog:read` opens the editor read-only: every field is disabled,
+ * Save and "use inherited" are not offered, and one sentence says why. Languages still switch.
  */
 
 const FALLBACK_LOCALE = 'en-US';
@@ -209,6 +210,8 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
   const [confirmInherit, setConfirmInherit] = useState(false);
   // Read here, not in the section: a language switch unmounts it, and the names stay the same.
   const channelNames = useChannelNames();
+  const { hasPermission } = useAuth();
+  const readOnly = !hasPermission('catalog:write');
   const indexingRef = useRef<HTMLDivElement>(null);
   const refused = canonicalRefusal !== null || robotsRefusal !== null;
   // A refused save takes the operator to the setting to correct, whichever control holds it.
@@ -429,6 +432,8 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
           </Button>
         </div>
 
+      {readOnly ? <p className="text-sm text-muted-foreground">{t('directives.screen.readOnly')}</p> : null}
+
       {meta ? (
         <>
           <div className="space-y-2">
@@ -466,6 +471,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
                   id={fieldIds[field]}
                   type={type}
                   value={draft[field] ?? ''}
+                  disabled={readOnly}
                   onChange={(e): void => setDraft((d) => ({ ...d, [field]: e.target.value || null }))}
                 />
               </div>
@@ -492,23 +498,26 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
                 refusal={canonicalRefusal}
                 robotsError={robotsRefusal}
                 channelNames={channelNames}
+                readOnly={readOnly}
                 unsaved={dirty}
                 fieldKey={`${scope.channelId}|${scope.locale}|${storedDirectives.canonical ?? ''}|${loaded}`}
               />
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" disabled={busy} aria-busy={busy} onClick={(): void => void save()}>
-              {busy ? tCore('seo.meta.saving') : tCore('seo.meta.saveOverride')}
-            </Button>
-            {meta.override ? (
-              <Button type="button" variant="ghost" disabled={busy} onClick={(): void => setConfirmInherit(true)}>
-                <RotateCcw size={14} aria-hidden="true" />
-                {t('metaScope.useInherited')}
+          {readOnly ? null : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" disabled={busy} aria-busy={busy} onClick={(): void => void save()}>
+                {busy ? tCore('seo.meta.saving') : tCore('seo.meta.saveOverride')}
               </Button>
-            ) : null}
-          </div>
+              {meta.override ? (
+                <Button type="button" variant="ghost" disabled={busy} onClick={(): void => setConfirmInherit(true)}>
+                  <RotateCcw size={14} aria-hidden="true" />
+                  {t('metaScope.useInherited')}
+                </Button>
+              ) : null}
+            </div>
+          )}
         </>
       ) : null}
 
@@ -572,6 +581,7 @@ interface IndexingSectionProps {
   robotsError: string | null;
   /** The sales channels' names by id; `null` while they load. */
   channelNames: ReadonlyMap<string, string> | null;
+  readOnly: boolean;
   /** The form holds changes not saved: the status list, read from the server, does not show them yet. */
   unsaved: boolean;
   /** Changes with the scope, the stored canonical and every load: the canonical field starts again from the read. */
@@ -584,15 +594,17 @@ interface IndexingSectionProps {
  * channel and language (FR-007), the home page flagged (FR-018). The language row is the only level
  * this screen edits, so the value shown is the value in force.
  */
-function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, robotsError, channelNames, unsaved, fieldKey }: IndexingSectionProps): ReactNode {
+function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, robotsError, channelNames, readOnly, unsaved, fieldKey }: IndexingSectionProps): ReactNode {
   const t = useTranslation('seo') as Translate;
   const headingId = useId();
   const statusHeadingId = useId();
   const { hasPermission } = useAuth();
   const { isPresent } = useModulePresence();
-  const readOnly = !hasPermission('catalog:write');
   const cmsPages = isPresent('cms') && hasPermission('cms.read');
 
+  // The stored value, as the status is: a change is evaluated once it is saved.
+  const canonicalIsPath = canonicalKindOf(view.canonical) === 'path';
+  const targetLabel = useStatusTargetLabel(view.status, canonicalIsPath, cmsPages);
   // A canonical with a problem the field already shows is not in force; the warning waits for a valid one.
   const canonicalShown = canonicalFieldProblem(draft.canonical, page) === null ? draft.canonical : null;
   // Each channel chooses its own home page: where it is not this one, the directives do apply.
@@ -604,7 +616,7 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, ro
         ? t('directives.screen.home')
         : channelNames === null
           ? null
-          : t('directives.screen.homeOn', { channels: homeChannels.map((id) => channelNames.get(id) ?? id).join(', ') });
+          : t('directives.screen.homeOn', { channels: homeChannels.map(channelLabelOf(channelNames, view.status)).join(', ') });
 
   return (
     <section aria-labelledby={headingId} className="space-y-4 border-t pt-4">
@@ -613,7 +625,6 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, ro
           {t('directives.screen.title')}
         </h3>
         <p className="text-sm text-muted-foreground">{t('directives.screen.hint')}</p>
-        {readOnly ? <p className="text-sm text-muted-foreground">{t('directives.screen.readOnly')}</p> : null}
       </div>
       {homeNotice !== null ? (
         <Alert>
@@ -649,11 +660,11 @@ function IndexingSection({ page, view, draft, onRobots, onCanonical, refusal, ro
         ) : (
           <DirectiveStatusList
             status={view.status}
-            channelLabel={(id) => channelNames?.get(id) ?? id}
+            channelLabel={channelLabelOf(channelNames, view.status)}
             unsaved={unsaved}
             labelledBy={statusHeadingId}
-            // The stored value, as the status is: a change is evaluated once it is saved.
-            canonicalIsPath={canonicalKindOf(view.canonical) === 'path'}
+            canonicalIsPath={canonicalIsPath}
+            targetLabel={targetLabel}
           />
         )}
       </div>

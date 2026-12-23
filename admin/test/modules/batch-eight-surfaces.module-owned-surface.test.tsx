@@ -77,6 +77,8 @@ interface Subject {
   readonly route: string;
   /** The code that opens it. */
   readonly permission: string;
+  /** The whole declared requirement, where it is an any-of. */
+  readonly anyOf?: readonly string[];
   /**
    * A **real** code this module's gate must not accept — a near miss rather
    * than a straw one, so the case fails if the gate compares nothing.
@@ -98,11 +100,11 @@ const SUBJECTS: readonly Subject[] = [
   {
     module: 'seo',
     route: '/seo',
-    // The module never declared a code of its own: every `/api/v1/admin/seo/*`
-    // route enforces `catalog:write`, and the hand-written sidebar entry
-    // carried the same one.
-    permission: 'catalog:write',
-    nearMiss: 'catalog:read',
+    // The module never declared a code of its own: `catalog:read` opens its
+    // screen read-only (issue #2926), `catalog:write` edits on it.
+    permission: 'catalog:read',
+    anyOf: ['catalog:read', 'catalog:write'],
+    nearMiss: 'orders:read',
     labelKey: 'nav.seo.label',
     specifier: '@endora-commerce/mod-seo/admin',
     section: 'channels',
@@ -437,9 +439,9 @@ describe.each(SUBJECTS)('the shell no longer names $module by hand', (subject) =
       /* @vite-ignore */ subject.specifier
     )) as typeof import('@endora-commerce/mod-seo/admin');
     for (const route of contributions.routes ?? []) {
-      expect(route.requiredPermission).toBe(subject.permission);
+      expect(route.requiredPermission).toEqual(subject.anyOf ?? subject.permission);
     }
-    expect(contributions.nav?.[0]?.requiredPermission).toBe(subject.permission);
+    expect(contributions.nav?.[0]?.requiredPermission).toEqual(subject.anyOf ?? subject.permission);
     expect(contributions.nav?.[0]?.section).toBe(subject.section);
     expect(contributions.nav?.[0]?.labelKey).toBe(subject.labelKey);
   });

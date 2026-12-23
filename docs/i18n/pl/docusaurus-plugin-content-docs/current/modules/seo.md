@@ -27,7 +27,7 @@ kanału sprzedaży.
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | administrator (`catalog:write`) | Ten sam wiersz dla jednego kanału |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Indeks map witryny tego kanału, do podglądu lub pobrania (`?download=1`) |
 | `GET /api/v1/admin/seo/meta/product/:id` | administrator (`catalog:read`) | Metadane produktu w danym zakresie (`?channelId=`, `?languageCode=`): własna albo dziedziczona wartość każdego pola, wyznaczone metadane i źródło każdej wartości; `directives` zawiera dyrektywę dla robotów i stronę kanoniczną w tym zakresie oraz informację, gdzie strona kanoniczna obowiązuje |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku; `directives` zawiera obowiązującą tam dyrektywę dla robotów i stronę kanoniczną oraz, dla każdego kanału sprzedaży, informację, gdzie strona kanoniczna obowiązuje |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:read` lub `catalog:write`; strona CMS wymaga też `cms.read` lub `catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku; `directives` zawiera obowiązującą tam dyrektywę dla robotów i stronę kanoniczną oraz, dla każdego kanału sprzedaży, informację, gdzie strona kanoniczna obowiązuje |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania), łącznie z `robots` i `canonical`; odrzucona strona kanoniczna daje odpowiedź `422 SEO_CANONICAL_INVALID`, a produkt — `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Usunięcie nadpisania kategorii lub strony CMS w danym języku (`?locale=`); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
 
@@ -660,7 +660,8 @@ ją tak, jak wygląda w pasku adresu po adresie sklepu, razem z prefiksem język
   wszystkich językach działa więc tylko w jednym z nich; lepiej wybrać stronę.
 - **Ścieżka jest sprawdzana jako strona, której jest adresem.** W każdym kanale sprzedaży, w języku
   ścieżki, ścieżka będąca bieżącym adresem produktu, kategorii albo strony CMS jest traktowana
-  dokładnie tak, jakby wybrano tę stronę, a lista pokazuje *Wskazuje stronę typu:* i podaje ten typ.
+  dokładnie tak, jakby wybrano tę stronę, a lista pokazuje *Wskazuje stronę:* oraz typ
+  i nazwę tej strony, a gdy nazwy nie da się odczytać — sam typ.
   Używany jest wtedy własny adres tej strony, więc wielkość liter i ukośnik na końcu wpisanej ścieżki
   nie mają znaczenia. Ta sama ścieżka może być adresem strony w jednym kanale sprzedaży, a w innym
   nie, a strona, która przejmie ten adres później, zostanie rozpoznana bez ponownego zapisu.
@@ -712,8 +713,15 @@ odrzucany, tak jak każda zmiana pól SEO.
 
 ### Kto może je zmieniać {#page-robots-and-canonical-permissions}
 
-Ekran SEO wymaga uprawnienia `catalog:write`; administrator bez niego nie może go otworzyć. W
-edytorze produktu administrator, który może oglądać produkt, ale nie może go zmieniać, widzi oba
+Zmiana wymaga uprawnienia `catalog:write`. Administrator, który ma tylko `catalog:read`, otwiera
+ekran SEO tylko do odczytu: widzi meta tagi, oba ustawienia i to, gdzie obowiązują, ale wszystkie
+pola są zablokowane i nie ma przycisków zapisu ani usunięcia nadpisania. Karta map witryny, której
+żądania wymagają `catalog:write`, nie jest wtedy pokazywana. Strony CMS są dostępne tylko dla
+administratora, który ma też `cms.read`, bo ekran pokazuje własne teksty strony, także szkicu.
+Bez uprawnienia `sales_channels:read` lista miejsc, w których strona kanoniczna obowiązuje, podaje kod
+kanału sprzedaży zamiast jego nazwy.
+
+W edytorze produktu administrator, który może oglądać produkt, ale nie może go zmieniać, widzi oba
 ustawienia tylko do odczytu, tak jak pozostałe pola SEO produktu.
 
 ### Dla własnego sklepu {#page-robots-and-canonical-custom-storefront}
@@ -821,7 +829,7 @@ wyprowadzonej.
 
 **Edycja w edytorze produktu.** Sekcja SEO edytora produktu pokazuje każde pole w zakresie
 edytora, z „Użyj wartości z *zakresu nadrzędnego*”, i zapisuje je razem z resztą produktu jednym
-poleceniem (`product.scoped_values.save`) — jednym wpisem w dzienniku zdarzeń, którego komórki
+poleceniem (`product.scoped_values.save`) — jednym wpisem w dzienniku audytu, którego komórki
 mają nazwy `seo:<pole>@<zakres>`. Tytuł i tytuł Open Graph mają najwyżej 160 znaków, opisy 400, a
 adres obrazu 2 048; adres obrazu to adres `http(s)` bez danych użytkownika. Odrzucone pole odrzuca
 cały zapis. Ogólne `PUT` i `DELETE /api/v1/admin/seo/meta/product/:id` odpowiadają
@@ -839,7 +847,7 @@ wyznaczone metadane i źródło każdej wartości. Język bez kanału jest odrzu
 oferuje — z kodem `422 SCOPE_INVALID`.
 
 **Dla innych modułów.** `seoProductMetaWritePort` odczytuje i zapisuje metadane produktu w
-dowolnym zakresie, w transakcji wywołującego, bez własnego wpisu w dzienniku zdarzeń; wywołują go
+dowolnym zakresie, w transakcji wywołującego, bez własnego wpisu w dzienniku audytu; wywołują go
 zapis i duplikowanie z modułu `catalog`, które najpierw sprawdzają zakres.
 
 **Strona produktu je wyświetla.** Strona produktu w sklepie bierze tytuł, opis i znaczniki Open
@@ -871,7 +879,7 @@ modułu wszystkie nadpisania wracają. Nadpisania trafiają tylko na strony, kt�
 w kanale sprzedaży, w którym jest: strona opublikowana wyłącznie w innym kanale czy kategoria pod
 nieaktywną kategorią nie pokazuje z nich nic.
 
-**Każda zmiana trafia do dziennika zdarzeń.** Zapis nadpisania to jeden wpis
+**Każda zmiana trafia do dziennika audytu.** Zapis nadpisania to jeden wpis
 `seo_meta_override.upsert`, usunięcie — jeden wpis `seo_meta_override.delete`, każdy z pełnym
 nadpisaniem przed zmianą i po niej. Aby przywrócić wcześniejszą wersję, zapisz wartości ze stanu
 *przed* tego wpisu. Usunięcie nieistniejącego nadpisania niczego nie zmienia i nie tworzy wpisu.

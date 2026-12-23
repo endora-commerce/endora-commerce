@@ -333,14 +333,14 @@ describe('ProductSeoSection — Indexing (220 T036)', () => {
     expect(await within(indexing).findByText(/Retail · pl-PL/)).toBeTruthy();
   });
 
-  it('names the kind of page a stored path resolves to (T029)', async () => {
+  it('names the page a stored path resolves to (T029, #2931)', async () => {
     serve({
       robots: view(null, 'absent'),
       canonical: view('/pl/c/x', 'set'),
       status: statusOf({ state: 'active', path: '/pl/c/x', verified: true, target: { entityType: 'category', entityId: TARGET } }),
     });
     renderSection();
-    expect(await screen.findByText(tr('directives.status.resolvesToType', { type: tr('entityType.category') }))).toBeTruthy();
+    expect(await screen.findByText(tr('directives.status.resolvesTo', { type: tr('entityType.category'), name: TARGET_NAME }))).toBeTruthy();
   });
 
   it('has no axe violations, in Polish too', async () => {

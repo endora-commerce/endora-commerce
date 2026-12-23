@@ -156,8 +156,9 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openSeo.description',
       icon: 'Search',
       targetRoute: '/seo',
-      // The code the screen's own routes are gated by.
-      requiredPermission: 'catalog:write',
+      // The code that opens the screen, read-only at least (issue #2926); its meta editor's read.
+      requiredPermission: 'catalog:read',
+      entryApiRoute: '/api/v1/admin/seo/meta/:entityType/:entityId',
       keywords: ['seo', 'sitemap', 'meta', 'search engines', 'noindex', 'canonical'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
