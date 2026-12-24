@@ -356,7 +356,9 @@ export function planOverlayModule(
           `translate ${where}/i18n/pl.json — both shipped languages carry the same keys, and ` +
             `its values are your English text because a translation is a human judgement.`,
         ]),
-    `pnpm run build — compiles ${where}/ into backend/dist and copies its i18n/ beside the code. ` +
+    // Not the root `build`: it goes on to the admin, whose `endora generate` stops until
+    // `divergence.ts` explains the port or screen this module adds.
+    `pnpm -C backend run build — compiles ${where}/ into backend/dist and copies its i18n/ beside the code. ` +
       `The API and every \`module:*\` command run the compiled module and refuse one that was ` +
       `never built or was edited since; \`pnpm run dev:all\` rebuilds it on every change.`,
     ...(spec.layers.entities

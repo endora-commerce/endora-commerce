@@ -220,14 +220,15 @@ translation.
 
 ## Step 6 — Install the module
 
-Build the instance, so that the module you wrote is compiled and its translations are copied beside
+Build the backend, so that the module you wrote is compiled and its translations are copied beside
 it:
 
 ```bash
-pnpm run build
+pnpm -C backend run build
 ```
 
 Without the build, every command below stops, says the module *was never compiled*, and asks for it.
+
 The platform now sees the module, and reports it as not installed:
 
 ```bash
@@ -398,7 +399,7 @@ pnpm exec endora new module loyalty_points \
   `backend.ts`, and its first migration under `migrations/`. The entity carries exactly one tenancy
   decorator (`--tenant-scope` picks which; organisation-scoped by default), and its MikroORM
   decorators come from `@mikro-orm/decorators/legacy` — which is why the module needs the build.
-  Run `pnpm run build`, then `pnpm run migrate` to create the table. Each later change to it is a
+  Run `pnpm -C backend run build`, then `pnpm run migrate` to create the table. Each later change is a
   new migration:
 
   ```bash

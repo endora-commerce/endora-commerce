@@ -223,15 +223,16 @@ wymaga tłumaczenia.
 
 ## Krok 6 — Zainstaluj moduł
 
-Zbuduj instancję, żeby napisany moduł został skompilowany, a jego tłumaczenia trafiły obok niego:
+Zbuduj backend, żeby napisany moduł został skompilowany, a jego tłumaczenia trafiły obok niego:
 
 ```bash
-pnpm run build
+pnpm -C backend run build
 ```
 
 Bez tego kroku każde z poniższych poleceń zatrzyma się z komunikatem, że moduł *was never compiled*
-(nigdy nie został skompilowany), i poprosi o zbudowanie instancji. Platforma widzi już moduł
-i zgłasza, że nie jest zainstalowany:
+(nigdy nie został skompilowany), i poprosi o jego zbudowanie.
+
+Platforma widzi już moduł i zgłasza, że nie jest zainstalowany:
 
 ```bash
 pnpm run module:status
@@ -402,8 +403,8 @@ pnpm exec endora new module loyalty_points \
 - **`--entities`** tworzy encję w `entities/`, wymienioną w eksporcie `entities` w `backend.ts`,
   oraz jej pierwszą migrację w `migrations/`. Encja ma dokładnie jeden dekorator tenantowy (wybiera
   go `--tenant-scope`; domyślnie zawężenie do organizacji), a jej dekoratory MikroORM pochodzą z
-  `@mikro-orm/decorators/legacy` — dlatego moduł potrzebuje buildu. Uruchom `pnpm run build`, a
-  potem `pnpm run migrate`, aby utworzyć tabelę. Każda późniejsza zmiana tabeli to nowa migracja:
+  `@mikro-orm/decorators/legacy` — dlatego moduł potrzebuje buildu. Uruchom
+  `pnpm -C backend run build`, a potem `pnpm run migrate`, aby utworzyć tabelę. Każda późniejsza zmiana tabeli to nowa migracja:
 
   ```bash
   pnpm exec endora new migration loyalty_points --name add_expiry

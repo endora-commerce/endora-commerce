@@ -769,7 +769,7 @@ async function main(): Promise<number> {
     // refuses an overlay module that was never compiled (#1848).
     const overlayBuilt =
       scaffold?.code === 0
-        ? await exec('pnpm', ['run', 'build'], { cwd: target, env: environment, timeoutMs: STEP_TIMEOUT_MS })
+        ? await exec('pnpm', ['-C', 'backend', 'run', 'build'], { cwd: target, env: environment, timeoutMs: STEP_TIMEOUT_MS })
         : null;
     const overlayInstalled =
       overlayBuilt?.code === 0
