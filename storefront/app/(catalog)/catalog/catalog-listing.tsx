@@ -12,7 +12,7 @@ import { listProducts, getFilters, getProductCount } from '../../../lib/api/cata
 import type { ListingPageRequest, ListingSearchParams } from '../../../lib/catalog/listing-page';
 import {
   parseCatalogPriceQuery,
-  parsePriceBound,
+  parsePriceBounds,
   parseSortParam,
   priceControlsActive,
 } from '../../../lib/catalog-price-query';
@@ -225,11 +225,6 @@ function parseQuery(raw: Record<string, string | string[] | undefined>): {
       }
       continue;
     }
-    if ((key === 'minPrice' || key === 'maxPrice') && typeof value === 'string') {
-      const bound = parsePriceBound(value);
-      if (bound !== undefined) baseQuery[key] = String(bound);
-      continue;
-    }
     if (key === 'limit' && typeof value === 'string') {
       const n = Number(value);
       if (n === 24 || n === 48 || n === 96) {
@@ -255,15 +250,14 @@ function parseQuery(raw: Record<string, string | string[] | undefined>): {
       attributeFilters[attrMatch[1]] = values;
     }
   }
-  const minPrice = parsePriceBound(raw['minPrice']);
-  const maxPrice = parsePriceBound(raw['maxPrice']);
+  const priceBounds = parsePriceBounds(raw);
+  for (const [key, bound] of Object.entries(priceBounds)) baseQuery[key] = String(bound);
   return {
     list: {
       ...(q !== undefined ? { q } : {}),
       ...(sort !== undefined ? { sort } : {}),
       ...(limit !== undefined ? { limit } : {}),
-      ...(minPrice !== undefined ? { minPrice } : {}),
-      ...(maxPrice !== undefined ? { maxPrice } : {}),
+      ...priceBounds,
       ...(baseQuery['cursor'] !== undefined ? { cursor: baseQuery['cursor'] } : {}),
       ...(Object.keys(attributeFilters).length > 0 ? { attributeFilters } : {}),
     },
