@@ -1103,7 +1103,7 @@ describe('the built declarations compile under `moduleResolution: NodeNext` (D-1
         writeFileSync(join(consumer, 'src', file), body);
       }
       // A stylesheet imported for its side effect is copied into the emitted `.d.ts`
-      // (`mod-cms`'s and `page-builder-admin`'s editors import `@puckeditor/core/puck.css`
+      // (`mod-cms`'s and `page-builder-admin`'s editors import `@puckeditor/core/no-external.css`
       // and `@endora-commerce/cms-components/styles.css`). Every program that consumes those
       // layers is a bundler's — the admin's Vite build, whose `vite/client` declares `*.css`
       // — and TypeScript 5.9 checked no side-effect import at all. Since TypeScript 6 does

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  ERROR_CODES,
   type CustomerAccountMemberCommandPort,
   type CustomerAccountReadPort,
 } from '@endora-commerce/contracts';
@@ -23,8 +22,8 @@ import {
  *
  * Two clicks on one link at the same moment: the second waits on the token's
  * row (Postgres shows it waiting on a lock) and, once the first commits, finds
- * the token consumed and is refused `400 TOKEN_INVALID_OR_EXPIRED` with
- * nothing written — no second stamp entry, no second submit, no second event.
+ * the token consumed and answers as the first did with nothing written — no
+ * second stamp entry, no second submit, no second event.
  *
  * The service is built here on the composed ports and bus, with the
  * join-request seam wrapped so a test can fail or hold the run **after** every
@@ -180,7 +179,7 @@ describe('e-mail verification as one Command (issue #2128)', () => {
     expect(events.seen.filter((event) => event.customerAccountId === r.accountId)).toHaveLength(1);
   });
 
-  it('two simultaneous clicks: exactly one succeeds, the other is refused and writes nothing', async () => {
+  it('two simultaneous clicks: one verifies, the other gets the same answer and writes nothing', async () => {
     const r = await registrant();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -216,8 +215,9 @@ describe('e-mail verification as one Command (issue #2128)', () => {
       }
       release();
 
-      await expect(winner).resolves.toMatchObject({ organizationId: r.organizationId, customerAccountId: r.accountId });
-      await expect(loser).rejects.toMatchObject({ statusCode: 400, code: ERROR_CODES.TOKEN_INVALID_OR_EXPIRED });
+      const verified = await winner;
+      expect(verified).toMatchObject({ organizationId: r.organizationId, customerAccountId: r.accountId });
+      await expect(loser).resolves.toEqual(verified);
     } finally {
       release();
       events.off();
