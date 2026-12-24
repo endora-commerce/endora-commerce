@@ -302,9 +302,18 @@ export async function getProductLinks(
   }
 }
 
+/**
+ * Issue #2680 — `?channel=` names the request's channel in a category read's URL: which categories
+ * a channel shows differs per channel, and the Data Cache keys a `fetch` by its URL. The backend
+ * refuses a value that is not the channel the request resolved to.
+ */
+function withChannel(path: string, ctx: RequestContext): string {
+  return ctx.salesChannelCode ? `${path}?${new URLSearchParams({ channel: ctx.salesChannelCode })}` : path;
+}
+
 export async function getCategoryTree(ctx: RequestContext): Promise<CategoryNode[]> {
   const res = await apiGet<{ data: CategoryNode[] }>(
-    '/api/v1/catalog/categories',
+    withChannel('/api/v1/catalog/categories', ctx),
     ctx,
     { revalidate: 300, tags: ['catalog:categories'] },
   );
@@ -354,7 +363,7 @@ export async function getCategoryPageContent(
 ): Promise<CategoryPageContent> {
   try {
     const res = await apiGet<{ data: CategoryPageContent }>(
-      `/api/v1/catalog/categories/${encodeURIComponent(categoryId)}/content`,
+      withChannel(`/api/v1/catalog/categories/${encodeURIComponent(categoryId)}/content`, ctx),
       ctx,
       { revalidate: 300, tags: ['catalog:categories'] },
     );

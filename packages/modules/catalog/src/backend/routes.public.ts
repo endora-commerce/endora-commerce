@@ -442,6 +442,7 @@ export async function registerCatalogPublicRoutes(
   // GET /api/v1/catalog/categories
   app.get('/api/v1/catalog/categories', async (request, reply) => {
     const ctx = await pricedContext(request);
+    assertChannelDiscriminator(request.query, ctx.resolvedChannel.code);
     // Feature 163 — the tree is cut by what this caller may reach (a category
     // whose products are all restricted to an organisation is not shown to the
     // public), so a caller's tree must not enter a shared cache.
@@ -456,6 +457,7 @@ export async function registerCatalogPublicRoutes(
     '/api/v1/catalog/categories/:id/content',
     async (request) => {
       const ctx = await pricedContext(request);
+      assertChannelDiscriminator(request.query, ctx.resolvedChannel.code);
       const content = await queryService.getCategoryPageContent(request.params.id, ctx);
       return { data: content };
     },
@@ -657,4 +659,20 @@ function parseIds(value: unknown): readonly string[] | undefined {
     );
   }
   return parsed.data;
+}
+
+/**
+ * Issue #2680 — which categories a channel shows differs per channel, and the storefront's Data
+ * Cache keys a `fetch` by its URL, so the reference storefront names the channel in the category
+ * reads' URLs (`?channel=`), as it does on the category resolve. The parameter decides nothing:
+ * it must be the code of the channel the request resolved to, or the read is refused.
+ */
+function assertChannelDiscriminator(query: unknown, resolvedCode: string): void {
+  const channel = (query as Record<string, unknown> | undefined)?.['channel'];
+  if (channel === undefined) return;
+  if (typeof channel !== 'string' || channel.toLowerCase() !== resolvedCode.toLowerCase()) {
+    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'channel: must be the sales channel the request resolved to.', [
+      { path: 'channel', issue: 'must be the sales channel the request resolved to' },
+    ]);
+  }
 }

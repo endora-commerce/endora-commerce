@@ -26,12 +26,12 @@ podobnie jak plik bez kolumny wymaganej.
 
 | Kolumna | Wymagana | Co zawiera |
 | --- | --- | --- |
-| `sku` | tak | SKU produktu albo wariantu; opinia należy wtedy do produktu, którego jest to wariant. |
+| `sku` | tak | SKU produktu albo wariantu; opinia należy wtedy do produktu, którego jest to wariant. Wielkość liter ma znaczenie. |
 | `rating` | tak | Od 1 do 5. Ułamek jest zaokrąglany, połowa w górę: 3,5 staje się 4. |
 | `title` | nie | Do 120 znaków. |
 | `body` | nie | Do 5000 znaków zwykłego tekstu. |
 | `author_name` | nie | Publiczna nazwa, do 60 znaków i bez `@`. Pusta: opinia jest pokazywana jako *Anonimowy klient*. |
-| `created_at` | tak | Kiedy opinia powstała, jako `2024-05-31` albo `2024-05-31T14:30:00Z`. Godzina bez strefy jest czytana jako UTC. Nie może być z przyszłości. |
+| `created_at` | tak | Kiedy opinia powstała, jako `2024-05-31` albo `2024-05-31T14:30:00Z`. Godzina bez strefy jest czytana jako UTC. Nie może być z przyszłości; sama data może być dzisiejsza w dowolnej strefie czasowej. |
 | `language` | tak | Język kanału sprzedaży, na przykład `pl-PL`. Wystarczy `pl`. |
 | `channel` | tak | **Kod** kanału sprzedaży. |
 | `status` | nie | `approved` (także gdy puste), `pending` albo `rejected`. |
@@ -46,6 +46,10 @@ Zaimportowana opinia zachowuje swoją datę i nie ma konta klienta. Jest pokazyw
 porównywana z zamówieniami tego sklepu. Opinia oczekująca czeka na decyzję jak każda inna, ale bez
 powiadomienia. Odrzucona dostaje powód *Inny powód* i notatkę wewnętrzną, że odrzucono ją w systemie
 źródłowym.
+
+Opinia o statusie `approved` jest widoczna w sklepie od razu po zastosowaniu pliku. **Nie** przechodzi
+kontroli linków i *Słów wstrzymujących opinię*, której podlegają opinie klientów. Jeśli nikt nie przejrzał opinii
+z pliku, ustaw ich `status` na `pending` i zdecyduj o nich na ekranie **Opinie**.
 
 ### Weryfikacja w poprzednim sklepie {#verified-at-source}
 

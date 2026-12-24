@@ -93,6 +93,18 @@ and so does a complaint settled with money, in part or in full: that customer bo
 product. It makes no difference whether the money went back by bank transfer or through a payment
 gateway. An order refunded in full without a complaint does not count.
 
+:::note
+
+**Cash on delivery:** such an order stays unpaid until you mark it as paid (*Payment status* on the order's
+page). Until then its review is not marked as verified, and the buyer gets no
+[review request](#when-requests-are-sent). A review written earlier gets the marker once the order is paid. If the
+order is still unpaid when the request is due, the request is closed for good, even if you mark the order as paid later.
+
+The request is due 7 days after the order reaches the chosen status. If the courier settles with you later than that, set
+**Days before the request** in **Settings** to a longer time, up to 90 days. It applies to all sales channels.
+
+:::
+
 The shop looks at the customer's 20 newest orders of the product, so an older one that would qualify is
 not found behind 20 newer ones that do not.
 
@@ -352,6 +364,8 @@ product's reviews carries that statement for the page's language:
   therefore keeps the *any signed-in customer* statement while its older unverified reviews are shown.
 
 The shop is responsible for what its own statement says. Write only what the shop really does.
+A channel that shares reviews shows your text beside reviews written on the other sharing channels too, so it has to
+be true of those as well, for example where another channel accepts reviews from any signed-in customer.
 
 The built-in statement is put together from the rules the module works by: which orders verify a
 purchase, how reviews are published on the channel, and the reasons a review can be rejected for.
@@ -434,6 +448,8 @@ every 15 minutes and looks at everything again just before sending. Nothing is s
 - the customer has reviewed every product of the order, sent it back, or cannot see it on the channel any
   more;
 - the customer's account is blocked or deleted;
+- the order is not paid, or was refunded in full without a complaint; while the Returns module is off, any order
+  refunded in full;
 - the request is more than 14 days overdue, for example because the module was off.
 
 An order gets one e-mail. Only if a server process stops in the moment between sending it and noting that it

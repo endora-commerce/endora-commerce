@@ -135,7 +135,9 @@ export {
   cmsResolvedPageSchema,
   cmsResolvedHookSchema,
   // Feature 105, Phase 3 — what the shop advertises to a crawler.
+  CMS_PAGE_INDEX_SLUGS_MAX,
   cmsPageIndexEntrySchema,
+  cmsPageIndexQuerySchema,
   cmsPageIndexResponseSchema,
   // Feature 105, Phase 4 — the reserved set the editor and the refusal share.
   cmsReservedSegmentsResponseSchema,
@@ -208,6 +210,7 @@ export {
   type CmsResolvedPage,
   type CmsResolvedHook,
   type CmsPageIndexEntry,
+  type CmsPageIndexQuery,
   type CmsPageIndexResponse,
   type CmsReservedSegmentsResponse,
   // Feature 075, Phase P — the in-process port surface. Named here like every
@@ -305,6 +308,7 @@ export * from './storefront-value-overrides.js';
 export * from './product-scopes.js';
 export * from './product-url-keys.js';
 export * from './category-url-keys.js';
+export * from './category-channel-visibility.js';
 // Feature 174 — the three-level scope model, the one write encoding, the editor's scoped values
 // and the PIM locale mapping (`specs/174-product-editor-scope-switcher/`).
 export * from './product-scope-model.js';

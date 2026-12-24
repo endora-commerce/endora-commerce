@@ -419,12 +419,25 @@ export class StorefrontResolver {
    * survive every invalidation the module performs and go stale on the first
    * publish. The read is one indexed join per sitemap build, which Next's own
    * route cache already sits in front of.
+   *
+   * With `slugs`, only the pages that have one of them on the channel or in one of their languages
+   * (R24). They are picked from the channel's tree, which every address is computed from anyway, and
+   * their rows, which carry the page documents, are then read by primary key.
    */
   async listPublishedPages(input: {
     resolvedChannel: ResolvedChannel;
+    slugs?: readonly string[] | undefined;
   }): Promise<CmsPageIndexEntry[]> {
     const em = this.emFactory();
     const channel = input.resolvedChannel;
+    // R19D (T282): the address a crawler is given is the page's public path —
+    // R24: in each language the page is served in, its default first.
+    const nodes = await loadChannelPageNodes(em, [channel.id]);
+    const wanted = input.slugs && new Set(input.slugs);
+    const ids = wanted && nodes
+      .filter((node) => wanted.has(node.slug) || node.languages.some((language) => wanted.has(languageSlug(node, language))))
+      .map((node) => node.id);
+    if (ids?.length === 0) return [];
     // R24: the languages each page can be served in — declared and carrying
     // content, as `servableLanguages` reads them — so every one gets its URL.
     const rows = (await em.execute(
@@ -439,14 +452,12 @@ export class StorefrontResolver {
        where cpsc.sales_channel_id = ?
          and p.status = 'published'
          and p.active = true
+         ${ids ? `and p.id in (${ids.map(() => '?').join(', ')})` : ''}
        order by cpsc.slug asc
        limit ${PAGE_INDEX_LIMIT}`,
-      [channel.id],
+      [channel.id, ...(ids ?? [])],
     )) as Array<{ id: string; slug: string; updated_at: Date | string; servable_languages: string[] | null }>;
 
-    // R19D (T282): the address a crawler is given is the page's public path —
-    // R24: in each language the page is served in, its default first.
-    const nodes = await loadChannelPageNodes(em, [channel.id]);
     const pathsByLanguage = new Map<string | undefined, Map<string, string>>();
     const pathIn = (pageId: string, language: string | undefined): string | undefined => {
       let paths = pathsByLanguage.get(language);

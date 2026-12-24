@@ -33,7 +33,9 @@ function index(page: number, totalPages: number): BlogIndexResponse {
 describe('the blog index pages (feature 171)', () => {
   it('links the other pages of the index under its own address', () => {
     const html = renderToString(<BlogIndexPage payload={index(2, 3)} locale="pl-PL" />);
-    expect(html).toContain('href="/aktualnosci?page=1"');
+    // Page 1 has one address, without the parameter, for its number and for "Previous".
+    expect(html.match(/href="\/aktualnosci"/g)).toHaveLength(2);
+    expect(html).not.toContain('page=1"');
     expect(html).toContain('href="/aktualnosci?page=3"');
   });
 });
