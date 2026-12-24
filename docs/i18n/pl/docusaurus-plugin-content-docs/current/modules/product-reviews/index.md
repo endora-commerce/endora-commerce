@@ -9,13 +9,6 @@ Moduł **Opinie o produktach** (`product_reviews`) przechowuje oceny i teksty, k
 o produktach. Opinia dotyczy produktu, nigdy jego wariantu, i ma zapisany kanał sprzedaży oraz
 język, w którym powstała.
 
-:::note
-
-W tej wersji sklep pokazuje średnie oceny w katalogu i w wynikach wyszukiwania, ale jeszcze nie na
-stronach kategorii.
-
-:::
-
 ## Włączanie i wyłączanie modułu {#switching-the-module}
 
 W nowej instalacji moduł jest **wyłączony**. Przełącznik jest na ekranie **Moduły** panelu
@@ -308,8 +301,9 @@ Gdy moduł jest włączony, strona produktu ma sekcję **Opinie klientów**, a g
 kodu produktu prowadzą do niej. Sekcja pokazuje średnią, liczbę opinii dla każdej oceny, sposób
 sprawdzania opinii ([Informacja o weryfikacji opinii](#verification-statement)) i stronę opinii
 z linkami do pozostałych. Produkt bez opinii też ma tę sekcję, z informacją o weryfikacji. Listy
-produktów pokazują średnią i liczbę opinii przy każdym produkcie, który je ma, chyba że ustawienie
-**Średnia na listach produktów** jest wyłączone; one również prowadzą do opinii o produkcie.
+produktów — katalog, wyniki wyszukiwania, strony kategorii i strony filtrów — pokazują średnią i liczbę
+opinii przy każdym produkcie, który je ma, chyba że ustawienie **Średnia na listach produktów** jest
+wyłączone; one również prowadzą do opinii o produkcie.
 
 Przy opinii w innym języku niż język strony jest podany jej język. Zalogowany klient może użyć przycisku
 **Zgłoś** przy opinii, która nie jest jego ([Zgłoszenia nadużyć](#abuse-reports)).

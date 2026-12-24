@@ -31,6 +31,7 @@ import { categoryNodeById } from '../../../../lib/catalog/category-tree';
 import { landingHrefOf, landingRedirectFor } from '../../../../lib/catalog/landing-pages';
 import { collectAttributeFilters, parseChromeQuery } from '../../../../lib/catalog/listing-query';
 import { localizedPath } from '../../../../lib/i18n/navigation';
+import { readProductRatings } from '../../../../lib/reviews/product-reviews-read';
 import {
   listingPageCanonical,
   listingPageHeadFields,
@@ -262,6 +263,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and here — before the count's boundary is returned — so the status is 404.
   if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   // The page's own address: its effective key here, before the language prefix.
   const basePath = categoryLogicalPath(resolution.key);
@@ -275,6 +277,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
       productCount={node.productCount}
       trail={[{ href: basePath, label: node.name }]}
       products={products}
+      ratings={ratings}
       filters={filters}
       selected={attributeFilters}
       chrome={parsed}
