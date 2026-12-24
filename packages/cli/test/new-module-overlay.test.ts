@@ -517,6 +517,27 @@ describe('the next steps are the instance’s own commands', () => {
     expect(steps).not.toMatch(/composer:generate|manifests:check|--filter/);
   });
 
+  it('translates, then builds, before the first command that composes the module', async () => {
+    // Every `module:*` command refuses an overlay module that was never compiled
+    // (#1848), and the build is what copies `i18n/` to where the install reads it.
+    for (const flags of [{}, { entities: true }]) {
+      const root = instance();
+      const steps = (
+        await runNewModule({
+          ...NOTICE,
+          ...flags,
+          permissions: ['store_notice:read=View the store notice'],
+          cwd: root,
+        })
+      ).nextSteps;
+      const at = (start: string): number => steps.findIndex((step) => step.startsWith(start));
+      expect(at('translate ')).toBeGreaterThanOrEqual(0);
+      expect(at('pnpm run build')).toBeGreaterThan(at('translate '));
+      expect(at('pnpm run module:install')).toBeGreaterThan(at('pnpm run build'));
+      expect(steps.filter((step) => step.startsWith('pnpm run build'))).toHaveLength(1);
+    }
+  });
+
   it('an instance that does not declare the contracts package is told how to', async () => {
     const root = instance({ contracts: false });
     const steps = (await runNewModule({ ...NOTICE, cwd: root })).nextSteps;

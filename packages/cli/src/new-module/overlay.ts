@@ -350,11 +350,17 @@ export function planOverlayModule(
             `every command would stop on ERR_MODULE_NOT_FOUND. The part in $(…) prints the ` +
             `exact version the installed platform pins.`,
         ]),
+    ...(spec.permissions.length === 0
+      ? []
+      : [
+          `translate ${where}/i18n/pl.json — both shipped languages carry the same keys, and ` +
+            `its values are your English text because a translation is a human judgement.`,
+        ]),
+    `pnpm run build — compiles ${where}/ into backend/dist and copies its i18n/ beside the code. ` +
+      `The API and every \`module:*\` command run the compiled module and refuse one that was ` +
+      `never built or was edited since; \`pnpm run dev:all\` rebuilds it on every change.`,
     ...(spec.layers.entities
       ? [
-          `pnpm run build — compiles ${where}/ into backend/dist; the entity's decorators are ` +
-            `the one thing in it that needs a compiler, and the platform reads the module's ` +
-            `entities and migrations from there.`,
           `pnpm run migrate — creates its table. The next migration is \`endora new migration ` +
             `${spec.id} --name <slug>\`; the platform reads ${where}/migrations/ file by file.`,
         ]
@@ -370,12 +376,6 @@ export function planOverlayModule(
             `other import between overlay modules.`,
         ]
       : []),
-    ...(spec.permissions.length === 0
-      ? []
-      : [
-          `translate ${where}/i18n/pl.json — both shipped languages carry the same keys, and ` +
-            `its values are your English text because a translation is a human judgement.`,
-        ]),
     ...(spec.layers.admin === null
       ? []
       : [

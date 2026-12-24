@@ -220,6 +220,14 @@ translation.
 
 ## Step 6 — Install the module
 
+Build the instance, so that the module you wrote is compiled and its translations are copied beside
+it:
+
+```bash
+pnpm run build
+```
+
+Without the build, every command below stops, says the module *was never compiled*, and asks for it.
 The platform now sees the module, and reports it as not installed:
 
 ```bash

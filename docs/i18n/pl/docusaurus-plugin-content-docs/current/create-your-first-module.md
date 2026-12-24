@@ -223,7 +223,15 @@ wymaga tłumaczenia.
 
 ## Krok 6 — Zainstaluj moduł
 
-Platforma widzi już moduł i zgłasza, że nie jest zainstalowany:
+Zbuduj instancję, żeby napisany moduł został skompilowany, a jego tłumaczenia trafiły obok niego:
+
+```bash
+pnpm run build
+```
+
+Bez tego kroku każde z poniższych poleceń zatrzyma się z komunikatem, że moduł *was never compiled*
+(nigdy nie został skompilowany), i poprosi o zbudowanie instancji. Platforma widzi już moduł
+i zgłasza, że nie jest zainstalowany:
 
 ```bash
 pnpm run module:status
