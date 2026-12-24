@@ -25,8 +25,9 @@ proces nadrzędny ma własną pętlę zdarzeń i zawsze może zabić proces poto
 
 ## Co robi
 
-1. Uruchamia `storefront/server.js` jako proces potomny. Wyjście serwera trafia do logu kontenera
-   tak jak wcześniej.
+1. Opróżnia `.next/cache/fetch-cache`, czyli odpowiedzi backendu zapisane podczas wcześniejszego
+   uruchomienia ([dlaczego](#what-a-restart-keeps)), po czym uruchamia `storefront/server.js` jako
+   proces potomny. Wyjście serwera trafia do logu kontenera tak jak wcześniej.
 2. Po okresie rozruchu wysyła w stałych odstępach żądanie HTTP `GET` na adres sondy — zawsze
    jedno naraz.
 3. Traktuje **każdą odpowiedź HTTP** jako odpowiedź, niezależnie od statusu. `503`, bo backend
@@ -35,7 +36,7 @@ proces nadrzędny ma własną pętlę zdarzeń i zawsze może zabić proces poto
    brak odpowiedzi w limicie czasu.
 4. Po ustawionej liczbie **kolejnych** niepowodzeń wysyła do serwera `SIGTERM`, a jeśli serwer
    nadal działa po okresie na zatrzymanie — `SIGKILL`, i kończy działanie z kodem `1`. Polityka
-   restartu uruchamia wtedy ponownie ten sam kontener, [z plikami, które miał](#what-a-restart-keeps).
+   restartu uruchamia wtedy ponownie ten sam kontener, z plikami, które miał.
 5. Przekazuje serwerowi sygnały `SIGTERM`, `SIGINT` i `SIGHUP` i kończy działanie z kodem wyjścia
    serwera, więc `docker stop` działa jak dotąd. Serwer, który nie zatrzyma się w okresie na
    zatrzymanie, jest zabijany. W trakcie zamykania sonda nie działa.
@@ -97,22 +98,20 @@ Trwa to do końca czasu życia zapisanej odpowiedzi: najwyżej 5 minut dla prawi
 dla listy języków. Pierwsze wejście po tym czasie może jeszcze dostać stary stan, następne dostaje już
 nowy. Ceny i inne treści dla zalogowanego kupującego nie są przechowywane, więc ich to nie dotyczy.
 
-Katalog zostaje po restarcie wykonanym przez nadzorcę, po `docker restart`, po ponownym uruchomieniu
-hosta oraz po `pnpm run start` na serwerze bez kontenerów, także po `pnpm run build`. Aby uruchomić
-storefront bez starych odpowiedzi:
+**Pod nadzorcą nie trzeba nic robić.** Opróżnia on katalog przy każdym swoim uruchomieniu, zanim
+ruszy serwer. Jeśli nie może tego zrobić, zapisuje w logu `could not empty` z katalogiem i przyczyną,
+a serwer i tak uruchamia.
 
-- **Z Docker Compose** utwórz kontener od nowa, zamiast go restartować. Nowy obraz robi to sam.
+**Bez nadzorcy**, przy `pnpm run start` na serwerze bez kontenerów, zatrzymaj storefront i przed
+uruchomieniem samodzielnie opróżnij katalog, w katalogu storefrontu. `pnpm run build` go nie opróżnia.
 
-  ```bash
-  docker compose --env-file .env -f compose.prod.yml up -d --no-deps --force-recreate storefront
-  ```
+```bash
+rm -rf .next/cache/fetch-cache
+```
 
-- **Bez kontenerów** zatrzymaj storefront i przed uruchomieniem opróżnij katalog, w katalogu
-  storefrontu:
-
-  ```bash
-  rm -rf .next/cache/fetch-cache
-  ```
+Każdy proces storefrontu potrzebuje własnego katalogu. Nie umieszczaj `.next/cache` na wolumenie
+współdzielonym przez kilka kontenerów storefrontu: uruchamiany kontener usunąłby odpowiedzi
+pozostałych. Dostarczane przykłady compose nie umieszczają go na żadnym wolumenie.
 
 ## Gdy backend działa wolno albo zawodzi
 

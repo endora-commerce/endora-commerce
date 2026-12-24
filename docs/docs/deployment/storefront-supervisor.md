@@ -23,8 +23,9 @@ event loop and can always kill a child.
 
 ## What it does
 
-1. Starts `storefront/server.js` as a child process. The server's output goes to the container log
-   as before.
+1. Empties `.next/cache/fetch-cache`, the backend's answers stored by an earlier start
+   ([why](#what-a-restart-keeps)), then starts `storefront/server.js` as a child process. The
+   server's output goes to the container log as before.
 2. After the start grace, sends an HTTP `GET` to the probe address at a fixed interval, one probe
    at a time.
 3. Treats **any HTTP response** as an answer, whatever its status. A `503` because the backend is
@@ -32,7 +33,7 @@ event loop and can always kill a child.
    Only a refused connection, a reset, or no response within the timeout counts as a failure.
 4. After the configured number of **consecutive** failures, sends `SIGTERM` to the server, then
    `SIGKILL` if it is still running after the kill grace, and exits with code `1`. The restart
-   policy then starts the same container again, [with the files it had](#what-a-restart-keeps).
+   policy then starts the same container again, with the files it had.
 5. Forwards `SIGTERM`, `SIGINT` and `SIGHUP` to the server and exits with the server's own exit
    code, so `docker stop` behaves as before. A server that does not stop within the kill grace is
    killed. No probe runs during a shutdown.
@@ -94,23 +95,21 @@ This lasts until the stored answer's own lifetime ends: at most 5 minutes for al
 next one gets the new. Prices and other content for a signed-in buyer are not kept, so they are not
 affected.
 
-Restarts that keep the folder are a restart by the supervisor, `docker restart`, a reboot of the host,
-and `pnpm run start` on a server without containers, also after `pnpm run build`. To start without old
-answers:
+**Under the supervisor there is nothing to do.** It empties the folder each time it starts, before the
+server runs. If it cannot, it logs `could not empty` with the folder and the reason, and starts the
+server all the same.
 
-- **With Docker Compose**, create the container again instead of restarting it. A new image does this
-  by itself.
+**Without the supervisor**, with `pnpm run start` on a server without containers, stop the storefront
+and empty the folder yourself before you start it, in the storefront's own directory.
+`pnpm run build` does not empty it.
 
-  ```bash
-  docker compose --env-file .env -f compose.prod.yml up -d --no-deps --force-recreate storefront
-  ```
+```bash
+rm -rf .next/cache/fetch-cache
+```
 
-- **Without containers**, stop the storefront and empty the folder before you start it, in the
-  storefront's own directory:
-
-  ```bash
-  rm -rf .next/cache/fetch-cache
-  ```
+Each storefront process needs a folder of its own. Do not put `.next/cache` on a volume that several
+storefront containers share: one that starts would remove the answers of the others. The shipped
+compose examples put it on no volume.
 
 ## When the backend is slow or fails
 
