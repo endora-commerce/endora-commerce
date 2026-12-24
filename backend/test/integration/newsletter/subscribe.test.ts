@@ -124,6 +124,26 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect(await row(email)).toMatchObject({ status: 'active' });
     });
 
+    it('sends nothing to an address that bounced, and answers the same', async () => {
+      const email = 'public-bounced@example.com';
+      await signUp(email);
+      const link = await lastLink(1);
+      await service.confirm(link.id, link.signupId);
+      await service.suppress(email, 'bounce');
+      expect(await signUp(email)).toEqual({ status: 'pending' });
+      expect(await row(email)).toMatchObject({ status: 'deactivated' });
+      expect(mailer.sent).toHaveLength(1);
+    });
+
+    it("sends an operator's entry its e-mail after the address had its five", async () => {
+      const email = 'public-five@example.com';
+      for (let n = 0; n < 6; n += 1) await service.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+      expect(mailer.sent).toHaveLength(5);
+      const { status } = await service.subscribe({ email, salesChannelId: null, entry: 'operator', consents: GIVES_MARKETING_CONSENT });
+      expect(status).toBe('pending');
+      expect(mailer.sent).toHaveLength(6);
+    });
+
     it('does not wait for the e-mail, nor fail with it', async () => {
       vi.spyOn(mailer, 'send').mockReturnValueOnce(new Promise(() => {}));
       expect(await signUp('slow-mail@example.com')).toEqual({ status: 'pending' });

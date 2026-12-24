@@ -205,6 +205,12 @@ answers that it is no longer valid.
 
 One address is sent at most five confirmation e-mails in 24 hours. A signup above
 that is answered the same way and sends nothing; the link sent last still works.
+An address an operator adds is not counted and not limited. An address that
+bounced or complained is sent no confirmation and keeps its status; the form
+answers the same.
+
+The e-mail is sent once. A buyer who does not get it signs up again, which sends
+a new one.
 
 On the customer account the page shows the true state: a customer who
 unsubscribed and subscribes again there is told to confirm by e-mail, and one who

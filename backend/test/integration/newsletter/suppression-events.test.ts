@@ -2,7 +2,7 @@
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import type { z } from 'zod';
 import type { AuditPort, RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
@@ -69,6 +69,23 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
     const sub = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'a@x.test' });
     await service.unsubscribe(sub.id, 'bye');
     expect(events.map((e) => e.name)).toContain('newsletter.unsubscribed.v1');
+  });
+
+  it('emits the event of a sign-up by a subscribed address when its link is followed', async () => {
+    const email = 'again@x.test';
+    vi.spyOn(deps.optIn, 'resolveMode').mockResolvedValue('double');
+    const { id } = db.em().create(NewsletterSubscriber, { email, status: 'active' });
+    await db.em().flush();
+    await service.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+    expect(events).toEqual([]);
+
+    db.em().clear();
+    const { pendingSignup } = await db.em().findOneOrFail(NewsletterSubscriber, { id });
+    await service.confirm(id, pendingSignup!.id);
+    await service.confirm(id, pendingSignup!.id);
+    expect(events).toEqual([
+      { name: 'newsletter.subscribed.v1', payload: { subscriberId: id, email, status: 'active' } },
+    ]);
   });
 
   it('suppresses a complaint address: excluded from audience and deactivated', async () => {

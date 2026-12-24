@@ -206,16 +206,16 @@ describe('newsletter declares three hookable actions (issue #1843)', () => {
   });
 
   it('subscribe and resubscribe supply hookData and list-1 outboxData', () => {
-    expectHookableCommand(makeSubscribeSubscriberCommand(plan()), NL.subscribe, { result: { subscriber: sample, confirmation: null }, sentinels: ['s1843-person'] });
+    expectHookableCommand(makeSubscribeSubscriberCommand(plan()), NL.subscribe, { result: { subscriber: sample, applied: true, confirmation: null }, sentinels: ['s1843-person'] });
     expectHookableCommand(makeSubscribeSubscriberCommand(plan({ subscriberId: SUB, isNew: false })), NL.resubscribe, {
-      result: { subscriber: sample, confirmation: null },
+      result: { subscriber: sample, applied: true, confirmation: null },
       sentinels: ['s1843-person'],
     });
   });
 
   it('confirm supplies hookData and list-1 outboxData', () => {
     expectHookableCommand(makeConfirmSubscriberCommand({ subscriberId: SUB }), NL.confirm, {
-      result: sample,
+      result: { subscriber: sample, applied: true },
       sentinels: ['s1843-person'],
     });
   });

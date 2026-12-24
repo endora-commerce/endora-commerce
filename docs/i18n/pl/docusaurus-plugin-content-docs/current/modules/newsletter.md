@@ -183,7 +183,12 @@ otwarty; każde potwierdzenie jest też wpisem w dzienniku audytu. Link należy 
 wysłany przed wypisaniem odpowiada, że nie jest już ważny.
 
 Na jeden adres wychodzi najwyżej pięć e-maili z potwierdzeniem w ciągu 24 godzin. Zapis ponad ten
-limit dostaje tę samą odpowiedź i niczego nie wysyła; link wysłany jako ostatni nadal działa.
+limit dostaje tę samą odpowiedź i niczego nie wysyła; link wysłany jako ostatni nadal działa. Adres
+dodany przez operatora nie jest liczony ani ograniczany. Na adres, z którego wiadomość wróciła albo
+który zgłosił skargę, potwierdzenie nie wychodzi, a jego status się nie zmienia; formularz odpowiada
+tak samo.
+
+E-mail wychodzi raz. Kupujący, do którego nie dotarł, zapisuje się ponownie i dostaje nowy.
 
 Na koncie klienta strona pokazuje stan faktyczny: klient, który się wypisał i zapisuje się tam
 ponownie, widzi prośbę o potwierdzenie e-mailem, a klient, który subskrybuje, zmienia swoje tagi od
