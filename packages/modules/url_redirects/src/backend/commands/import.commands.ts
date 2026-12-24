@@ -237,7 +237,8 @@ export function makeImportRulesCommand(input: ImportRulesInput): Command<ImportR
       // The import row first: every rule it writes references it.
       const record = em.create(UrlRedirectImport, {
         id: input.importId,
-        fileName: input.fileName.slice(0, 255),
+        // By code point, as the column and the request schema count: a UTF-16 cut can split a pair.
+        fileName: [...input.fileName].slice(0, 255).join(''),
         createdCount: input.creates.length,
         updatedCount: input.updates.length + input.rewrites.length,
         deletedCount: input.deletes.length,
