@@ -15,6 +15,7 @@ import type { ListingChrome } from '../lib/catalog/listing-query';
 import { priceControlsActive, type parseCatalogPriceQuery } from '../lib/catalog-price-query';
 import { tForLocale } from '../lib/i18n/messages';
 import { moduleActionPresence } from '../lib/module-action-presence';
+import type { ProductRatings } from '../lib/reviews/product-reviews-read';
 import { JsonLd } from '../lib/seo/JsonLd';
 import { absoluteUrl } from '../lib/seo/site-url';
 
@@ -29,6 +30,8 @@ export interface CategoryListingProps {
   /** The breadcrumb trail after "Home" and "Catalogue". */
   trail: { href: string; label: string }[];
   products: Awaited<ReturnType<typeof listProducts>>;
+  /** The products' average ratings, from `readProductRatings`. */
+  ratings: ProductRatings;
   filters: FilterDefinition[];
   /** The filter values the listing is narrowed by, shown as selected in the panel. */
   selected: Record<string, string[]>;
@@ -181,6 +184,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
             salesChannelCode={props.salesChannelCode}
             more={products.pagination.hasMore}
             presence={moduleActionPresence(props.modules)}
+            ratings={props.ratings}
           />
           {pageInfo && props.count ? (
             <NumberedListingPagination
