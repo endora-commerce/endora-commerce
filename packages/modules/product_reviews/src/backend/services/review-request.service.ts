@@ -50,7 +50,7 @@ export interface ReviewRequestServiceDeps {
   readonly channels: () => Pick<SalesChannelResolutionPort, 'getById'>;
   /** The channel's storefront address, or null while nobody has configured one. */
   readonly storefrontAddress: (salesChannelId: string) => Promise<string | null>;
-  readonly consents: () => Pick<CommunicationConsentPort, 'activeAmong' | 'withdrawalToken'>;
+  readonly consents: () => Pick<CommunicationConsentPort, 'activeAmong' | 'withdrawalToken' | 'emailSent'>;
   readonly orders: () => Pick<OrderReadPort, 'findById' | 'listItems'>;
   readonly customerAccounts: () => Pick<CustomerAccountReadPort, 'findById'>;
   readonly availability: () => Pick<CatalogProductAvailabilityPort, 'filterAvailable' | 'effectiveTexts'>;
@@ -157,7 +157,7 @@ export class ReviewRequestService {
     const channel = await this.deps.channels().getById(salesChannelId);
     if (channel === null || !(await this.deps.requestsOffered(salesChannelId))) return skipped('disabled');
     const consents = this.deps.consents();
-    const consented = await consents.activeAmong([customerAccountId], PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE);
+    const consented = await consents.activeAmong([customerAccountId], PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, salesChannelId);
     if (!consented.has(customerAccountId)) return skipped('no_consent');
     if (now.getTime() - request.dueAt.getTime() > REQUEST_LATE_AFTER_MS) return skipped('late');
     const order = await this.deps.orders().findById(request.orderId);
@@ -174,7 +174,8 @@ export class ReviewRequestService {
     }
 
     if (!(await this.deps.emailState().isActive(REVIEW_REQUEST_EMAIL_CODE))) return this.#mailIsOff(run);
-    const link = await consents.withdrawalToken(customerAccountId, PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE);
+    const consent = { customerAccountId, purposeCode: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, salesChannelId };
+    const link = await consents.withdrawalToken(consent);
     // Withdrawn since the question above.
     if (link === null) return skipped('no_consent');
     const base = address.replace(/\/+$/, '');
@@ -196,6 +197,7 @@ export class ReviewRequestService {
     });
     switch (status) {
       case 'sent':
+        await this.#recordOnConsent(link.consentId, request.id);
         return { status: 'sent' };
       // The console driver: the message is in the process log and will never reach the customer.
       case 'logged':
@@ -205,6 +207,16 @@ export class ReviewRequestService {
         return this.#mailIsOff(run);
       case 'no_definition':
         throw new Error('product_reviews: the review-request e-mail has no template');
+    }
+  }
+
+  /** The e-mail is out: a time that cannot be recorded must not have it sent again. */
+  async #recordOnConsent(consentId: string, requestId: string): Promise<void> {
+    try {
+      await this.deps.consents().emailSent(consentId);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.deps.log.warn({ err: error, requestId }, 'product_reviews: the time of a sent review request was not recorded with its consent');
     }
   }
 

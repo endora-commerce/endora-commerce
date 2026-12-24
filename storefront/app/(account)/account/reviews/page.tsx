@@ -7,7 +7,7 @@ import { FocusOnMount } from '../../../../components/account/FocusOnMount';
 import { DeleteReviewButton } from '../../../../components/reviews/DeleteReviewButton';
 import { RatingStars } from '../../../../components/reviews/RatingStars';
 import { ReviewForm } from '../../../../components/reviews/ReviewForm';
-import { ConsentBox } from '../../../../components/reviews/ReviewRequestConsentField';
+import { ConsentBox, ConsentNotice } from '../../../../components/reviews/ReviewRequestConsentField';
 import { ReviewsPagination } from '../../../../components/reviews/ReviewsPagination';
 import { deleteReviewAction, saveRequestConsentAction, updateReviewAction } from '../../../../lib/actions/product-reviews';
 import { getMe } from '../../../../lib/api/account';
@@ -182,14 +182,17 @@ function ReviewRequests({
             </LocalizedLink>
           </div>
         </div>
-      ) : consent ? (
+      ) : consent?.wording ? (
         <form action={saveRequestConsentAction} className="mt-2 grid justify-items-start gap-2">
-          <input type="hidden" name="textHash" value={consent.textHash} />
+          <input type="hidden" name="textHash" value={consent.wording.textHash} />
           {onBehalf ? (
             // Without the box nothing ticked is posted, which withdraws.
-            <p className="m-0 whitespace-pre-line [overflow-wrap:anywhere]">{consent.text}</p>
+            <>
+              <p className="m-0 whitespace-pre-line [overflow-wrap:anywhere]">{consent.wording.text}</p>
+              <ConsentNotice id="reviewRequestConsent-notice" wording={consent.wording} t={t} />
+            </>
           ) : (
-            <ConsentBox name="reviewRequestConsent" text={consent.text} ticked={consent.active} />
+            <ConsentBox name="reviewRequestConsent" wording={consent.wording} ticked={consent.active} t={t} />
           )}
           <CartSubmitButton
             className="btn btn--outline btn--sm min-h-touch"
@@ -197,6 +200,11 @@ function ReviewRequests({
             pendingLabel={t('reviews.requests.saving')}
           />
         </form>
+      ) : consent?.active ? (
+        // Given before the shop's text stopped naming it; that page can still end the consent.
+        <LocalizedLink href="/account/communication-consents" className="btn btn--outline btn--sm mt-2 min-h-touch">
+          {t('communicationConsents.list.heading')}
+        </LocalizedLink>
       ) : null}
     </section>
   );

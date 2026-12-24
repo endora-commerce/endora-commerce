@@ -9,6 +9,7 @@ import { effectiveState } from '../../../src/kernel/lifecycle/effective-state.js
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { clearConsentSender, setConsentSender } from '../../helpers/consent-sender.js';
 import { expectModuleAbsent, withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 import { PR_CHANNEL_A, channelIdOf, clearProductReviews, insertAuthorWrite, insertReport, insertReview, readRows } from '../../helpers/seed-product-reviews.js';
@@ -155,12 +156,13 @@ describe('product_reviews off-state (Constitution XVII)', () => {
     const salesChannelId = await channelIdOf(h, PR_CHANNEL_A);
     const grant = () =>
       inSystem(async () => {
-        const { textHash } = await consents.state(TEST_CUSTOMER_ID, PURPOSE, { language: 'pl-PL', salesChannelId });
-        await consents.grant({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PURPOSE, source: 'account', language: 'pl-PL', salesChannelId, textHash });
-        return (await consents.withdrawalToken(TEST_CUSTOMER_ID, PURPOSE))!.token;
+        const { wording } = await consents.state(TEST_CUSTOMER_ID, PURPOSE, { language: 'pl-PL', salesChannelId });
+        await consents.grant({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PURPOSE, source: 'account', language: 'pl-PL', salesChannelId, textHash: wording!.textHash });
+        return (await consents.withdrawalToken({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PURPOSE, salesChannelId }))!.token;
       });
-    const active = () => inSystem(async () => (await consents.activeAmong([TEST_CUSTOMER_ID], PURPOSE)).size);
+    const active = () => inSystem(async () => (await consents.activeAmong([TEST_CUSTOMER_ID], PURPOSE, salesChannelId)).size);
     const LIST = '/api/v1/me/communication-consents';
+    await setConsentSender(h, [PR_CHANNEL_A]);
     try {
       const token = await grant();
       await withModuleOff('product_reviews', axis, async () => {
@@ -172,7 +174,8 @@ describe('product_reviews off-state (Constitution XVII)', () => {
       expect(await active()).toBe(0);
       await grant();
       await withModuleOff('product_reviews', axis, async () => {
-        const res = await h.app.inject({ method: 'DELETE', url: `${LIST}/${PURPOSE}`, cookies: CUSTOMER });
+        const [row] = await readRows(h, `select "id" from "customer_communication_consents" where "withdrawn_at" is null`);
+        const res = await h.app.inject({ method: 'DELETE', url: `${LIST}/${row!['id'] as string}`, cookies: CUSTOMER });
         expect(res.statusCode, res.body).toBe(204);
       });
       expect(await active()).toBe(0);
@@ -182,6 +185,7 @@ describe('product_reviews off-state (Constitution XVII)', () => {
       const rows = await readRows(h, `select "withdrawal_source" from "customer_communication_consents" order by "granted_at"`);
       expect(rows.map((row) => row['withdrawal_source'])).toEqual(['email_link', 'account', null]);
     } finally {
+      await clearConsentSender(h, [PR_CHANNEL_A]);
       await readRows(h, `delete from "customer_communication_consents"`);
     }
   });

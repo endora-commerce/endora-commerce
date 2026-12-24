@@ -42,7 +42,7 @@ let write: unknown;
 vi.mock('../../lib/api/mutations', () => ({
   apiGetAuthed: async (request: { path: string }) => {
     // The consent on the same page is `account-request-consent.test.tsx`'s.
-    if (request.path.endsWith('/request-consent')) return { offered: false, active: false, text: '', textHash: '' };
+    if (request.path.endsWith('/request-consent')) return { offered: false, active: false, wording: null };
     sent.push({ method: 'GET', ...request });
     if (list instanceof Error) throw list;
     return list;
