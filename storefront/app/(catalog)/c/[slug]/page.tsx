@@ -39,6 +39,7 @@ import {
   parseSortParam,
   priceControlsActive,
 } from '../../../../lib/catalog-price-query';
+import { localizePath } from '../../../../lib/i18n/locale-path';
 import { localizedPath } from '../../../../lib/i18n/navigation';
 import {
   listingPageCanonical,
@@ -146,7 +147,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
  */
 export default async function CategoryPage({ params, searchParams }: PageProps): Promise<ReactNode> {
   const { slug } = await params;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, urlState } = await getServerContext();
   const t = tForLocale(locale);
   const sp = await searchParams;
 
@@ -263,7 +264,8 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
           itemListElement: products.data.map((product, index) => ({
             '@type': 'ListItem',
             position: firstPosition + index,
-            url: absoluteUrl(`/p/${product.slug}`),
+            // The address the card links to: the page's language, no redirect in between.
+            url: absoluteUrl(localizePath(`/p/${product.slug}`, urlState)),
             name: product.name,
           })),
         }}
