@@ -15,6 +15,7 @@ import {
 import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
+import { blogViewAlternates } from '../../../lib/blog/blog-alternates';
 import { canonicalPath } from '../../../lib/seo/route-seo';
 import { seo } from './seo';
 import { localizedAlternates } from '../../../lib/i18n/navigation';
@@ -65,7 +66,8 @@ async function logicalPathOf(
  * Feature 171 (US4, FR-034) — a post's or category's canonical and `hreflang` links
  * are the paths the backend composed per language: its key under each language's
  * blog prefix. A payload cached before them falls back to one logical path with the
- * language prefix swapped.
+ * language prefix swapped. Page 2 on of a category names no other language, as in
+ * `viewAlternates`.
  */
 async function entryAlternates(
   url: string | undefined,
@@ -76,14 +78,35 @@ async function entryAlternates(
   if (url === undefined || alternates === undefined) {
     return localizedAlternates(await logicalPathOf(url, slug, page));
   }
-  const query = page !== undefined && page > 1 ? `?page=${page}` : '';
+  if (page !== undefined && page > 1) return { canonical: `${url}?page=${page}` };
   return {
-    canonical: `${url}${query}`,
+    canonical: url,
     languages: {
       ...alternates.languages,
       ...(alternates.xDefault !== null ? { 'x-default': alternates.xDefault } : {}),
     },
   };
+}
+
+/**
+ * The index's or a tag's canonical and `hreflang` links: the view under each language's
+ * own blog prefix. Page 2 on names no other language: the lists of two languages do not
+ * hold the same posts, so their pages with one number are not versions of each other.
+ */
+async function viewAlternates(
+  url: string | undefined,
+  slug: string[] | undefined,
+  page: number | undefined,
+): Promise<{ canonical: string; languages?: Record<string, string> }> {
+  const { canonical, languages } = await localizedAlternates(await logicalPathOf(url, slug, page));
+  if (page !== undefined && page > 1) return { canonical };
+  const byLanguage = (await blogViewAlternates(slug ? `/${slug.map(encodeURIComponent).join('/')}` : '')) ?? languages;
+  return { canonical, ...(byLanguage ? { languages: byLanguage } : {}) };
+}
+
+/** A list's title, with the number of its page from page 2 on, so no two pages share one. */
+function listTitle(title: string, page: number | undefined, t: ReturnType<typeof tForLocale>): string {
+  return page !== undefined && page > 1 ? format(t('content.blog.pagedTitle'), { title, page: String(page) }) : title;
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
@@ -99,17 +122,17 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!slug || slug.length === 0) {
     const payload = await getBlogIndex(ctx, readPage(sp));
     if (!payload) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
-    const alternates = await localizedAlternates(await logicalPathOf(payload.url, undefined, readPage(sp)));
-    return { title: t('content.blog.title'), alternates: { ...alternates, canonical: alternates.canonical } };
+    const alternates = await viewAlternates(payload.url, undefined, readPage(sp));
+    return { title: listTitle(t('content.blog.title'), readPage(sp), t), alternates: { ...alternates, canonical: alternates.canonical } };
   }
 
   if (slug[0] === 'tag' && slug.length === 2) {
     const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
     if (!payload) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
-    const alternates = await localizedAlternates(await logicalPathOf(payload.tag.url, slug, readPage(sp)));
+    const alternates = await viewAlternates(payload.tag.url, slug, readPage(sp));
 
     return {
-      title: format(t('content.blog.tagTitle'), { tag: payload.tag.name }),
+      title: listTitle(format(t('content.blog.tagTitle'), { tag: payload.tag.name }), readPage(sp), t),
       alternates: { ...alternates, canonical: alternates.canonical },
     };
   }
@@ -123,7 +146,11 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       const alternates = await entryAlternates(payload.category.url, payload.category.alternates, slug, readPage(sp));
 
       return {
-        title: payload.category.metaTitle ?? format(t('content.blog.categoryTitle'), { category: payload.category.name }),
+        title: listTitle(
+          payload.category.metaTitle ?? format(t('content.blog.categoryTitle'), { category: payload.category.name }),
+          readPage(sp),
+          t,
+        ),
         description: payload.category.metaDescription ?? null,
         keywords: payload.category.metaKeywords ?? undefined,
         alternates: { ...alternates, canonical: alternates.canonical },

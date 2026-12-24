@@ -80,7 +80,7 @@ describe('the review-request scheduler', () => {
     const h = harness();
     expect(await h.scheduler.onOrderStatusChanged(COMPLETED)).toBe('scheduled');
     expect(h.calls).toEqual(['trigger', `offered ${CHANNEL}`, 'order in system', 'consent in system', 'write']);
-    expect(h.activeAmong).toHaveBeenCalledWith([ACCOUNT], 'product_reviews.review_requests');
+    expect(h.activeAmong).toHaveBeenCalledWith([ACCOUNT], 'product_reviews.review_requests', CHANNEL);
     expect(h.inserted).toEqual([
       [expect.any(String), ORDER, ACCOUNT, ORGANIZATION, CHANNEL, new Date('2026-12-30T12:00:00.000Z')],
     ]);

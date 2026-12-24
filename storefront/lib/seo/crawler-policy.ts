@@ -397,7 +397,12 @@ export interface Question<T> {
 }
 
 export interface ChannelCache<T> {
-  read(channelCode: string | undefined): Promise<CrawlerRead<T>>;
+  /**
+   * `freshForMs` asks for a copy no older than that, where a shorter time than the question's own
+   * matters to this one caller; everything else — one shared read, the back-off, the refresh
+   * budget — is the same.
+   */
+  read(channelCode: string | undefined, freshForMs?: number): Promise<CrawlerRead<T>>;
   size(): number;
 }
 
@@ -479,13 +484,13 @@ export function createChannelCache<T>(deps: CrawlerPolicyReaderDeps, question: Q
   return {
     size: () => entries.size,
 
-    async read(channelCode) {
+    async read(channelCode, freshForMs = freshFor) {
       const key = channelKey(channelCode);
       const entry = entryFor(key);
       const lastKnown = (): CrawlerRead<T> => entry.known ?? { kind: 'unknown' };
 
       const now = deps.now();
-      if (entry.known !== null && now - entry.knownAt < freshFor) return entry.known;
+      if (entry.known !== null && now - entry.knownAt < Math.min(freshFor, freshForMs)) return entry.known;
       if (entry.failedAt !== null && now - entry.failedAt < FAILURE_BACKOFF_MS) return lastKnown();
 
       // A read older than any read can be is one this process was frozen

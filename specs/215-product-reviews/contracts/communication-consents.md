@@ -11,6 +11,9 @@ Because the owner can never be switched off, the withdrawal link and its page wo
 purpose's module is on or off, and no module's presence gate is excepted (Constitution XVII
 untouched).
 
+**Amended 2026-12-23** (coordinator, before the first release): one consent per account, purpose **and sales
+channel**, and a consent names its sender (§1a). §§1–7 state the amended contract.
+
 ## 1. Purposes — declared by registration, never a hand-kept list
 
 `packages/contracts/src/communication-consents.ts`:
@@ -33,16 +36,16 @@ export interface CommunicationConsentPurpose {
   /** `<contributorModuleId>.<snake_case>`; the registry refuses a code not prefixed by the contributor. */
   code: string;
   contributorModuleId: string;
-  /** The consent text the customer is shown, by language and sales channel, resolved by the contributor with the
-   *  deployment's translation overrides (spec 206). The register hashes exactly this string. */
-  resolveText(shown: { language: string; salesChannelId: string }): Promise<string>;
+  /** The text of the box, resolved by the contributor with the deployment's translation overrides (spec
+   *  206). It has to contain `senderName`; the register offers no text that does not. */
+  resolveText(shown: { language: string; salesChannelId: string; senderName: string; shopName: string }): Promise<string>;
   /** Short label for the account list, from the contributor's bundle. */
   labelMessage: { scope: string; key: string };
 }
 ```
 
 `product_reviews` registers `{ code: 'product_reviews.review_requests', contributorModuleId:
-'product_reviews', resolveText: ({ language }) => <its requestConsent.text, override-resolved>, labelMessage:
+'product_reviews', resolveText: <its requestConsent.text, override-resolved, with {company} and {shop} filled in>, labelMessage:
 { scope: 'product_reviews', key: 'consentPurpose.reviewRequests.label' } }`.
 
 **Contributor presence (re-review F1).** The register asks `effectiveState.isPresent(contributorModuleId)`
@@ -58,6 +61,30 @@ before touching a purpose's contribution:
 A code that is stored but no longer registered (the contributor was hard-uninstalled) is treated as
 "off": withdrawable and listed with `label: null`; nothing can grant it.
 
+## 1a. The sender of a channel
+
+Two settings of `customer_accounts`, per sales channel, empty by default, group *E-mail consents*:
+
+| Code | Value | Refused |
+| --- | --- | --- |
+| `customer_accounts.consent_sender_name` | the sender's full legal name | over 200 characters; more than one line |
+| `customer_accounts.consent_privacy_policy_url` | where its privacy policy is | anything but an absolute `http(s)` address of at most 2 000 characters |
+
+- While either is empty, `offeredOn` is `false`: `state` answers `wording: null` and no active consent, `grant`
+  is refused, `activeAmong` answers nobody and `withdrawalToken` `null`. Withdrawing and the customer's list
+  are not affected.
+- A text the deployment reworded so that it does not contain the name (or is over 2 000 characters) is not
+  offered: `state` answers `wording: null` and leaves an active consent active, `grant` is refused.
+- A consent stores the name it was given to and counts only while the channel's name is that one. Nothing is
+  written when the setting changes, so the former name put back brings its consents back. A grant to a new
+  name ends the former row with the source `sender_changed` and stores a new one, in one write.
+- A changed address of the privacy policy does not affect consents given before; each row keeps its own.
+- The customer is shown the text of the box and, outside its label, the register's notice
+  (`communicationConsents.notice`: how to withdraw, and who controls the data) with a link to the policy.
+- `product_reviews` treats a channel without a sender as one that sends no requests, and says so with the
+  setting notice `consent_sender_missing` on `product_reviews.requests_enabled`; `consent_text_unnamed` says
+  that in a language of the channel the text cannot be offered.
+
 ## 2. The port — `communicationConsentPort` (owner `customer_accounts`)
 
 ```ts
@@ -70,7 +97,7 @@ export type CommunicationConsentSource = 'checkout' | 'account';
  * How a consent was withdrawn.
  * @extensible unknown values: treat the consent as withdrawn and show no source label.
  */
-export type CommunicationConsentWithdrawalSource = 'email_link' | 'account';
+export type CommunicationConsentWithdrawalSource = 'email_link' | 'account' | 'sender_changed';
 // Both closed sets carry the D-302 marker from their first release (re-review F3,
 // `specs/conventions/contract-surface.md` § Closed sets a consumer reads), so a later purpose may add
 // a member without a contract break.
@@ -80,12 +107,18 @@ export interface CommunicationConsentState {
   active: boolean;
   grantedAt: Date | null;
   source: CommunicationConsentSource | null;
-  /** The current text for `language` and its SHA-256 hex — what a client renders and echoes back. */
-  text: string;
-  textHash: string;
+  /** What a client renders, all of it, and the hash it sends back; null while nothing can be agreed to (§1a). */
+  wording: { text: string; notice: string; privacyPolicyUrl: string; textHash: string } | null;
 }
 
+/** One consent: at most one is not withdrawn for the three together. */
+export interface CommunicationConsentKey { customerAccountId: string; purposeCode: string; salesChannelId: string }
+
 export interface CommunicationConsentPort {
+  /** Whether the channel's sender is stated (§1a). */
+  offeredOn(salesChannelId: string): Promise<boolean>;
+  /** Whether `state` would answer a wording; for an operator's notice. */
+  canBeAgreedTo(purposeCode: string, shown: { language: string; salesChannelId: string }): Promise<boolean>;
   /** The caller's state for one purpose. Refuses an unregistered purpose or an absent contributor
    *  (`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`) without calling its `resolveText`. */
   state(customerAccountId: string, purposeCode: string, shown: { language: string; salesChannelId: string }): Promise<CommunicationConsentState>;
@@ -104,10 +137,12 @@ export interface CommunicationConsentPort {
     provenance?: { kind: string; id: string };
   }): Promise<CommunicationConsentState>;
   /** Withdraws the active consent (Command `communication_consent.withdraw`); none → no write. */
-  withdraw(customerAccountId: string, purposeCode: string, source: CommunicationConsentWithdrawalSource): Promise<void>;
-  /** For senders: the subset of the given accounts holding an active consent for the purpose. A
-   *  soft-deleted account is left out until it is restored. */
-  activeAmong(customerAccountIds: readonly string[], purposeCode: string): Promise<Set<string>>;
+  withdraw(consent: CommunicationConsentKey, source: CommunicationConsentWithdrawalSource): Promise<void>;
+  /** For senders: the subset of the given accounts holding an active consent for the purpose on the
+   *  channel, given to its present sender. A soft-deleted account is left out until it is restored. */
+  activeAmong(customerAccountIds: readonly string[], purposeCode: string, salesChannelId: string): Promise<ReadonlySet<string>>;
+  /** Dates the last e-mail sent under the consent `withdrawalToken` named, ended since or not; no audit entry. */
+  emailSent(consentId: string): Promise<void>;
   /**
    * The withdrawal token of the account's **active** consent for the purpose, or null when none is
    * active. Derived, not stored (re-review N-d1, N-d2, K1): `cursorSeal.seal(
@@ -117,7 +152,7 @@ export interface CommunicationConsentPort {
    * accumulates, and a token withdraws only the consent it was issued for: once that consent is
    * withdrawn, an old (or forwarded) link no longer touches a later re-grant, which has a new id.
    */
-  withdrawalToken(customerAccountId: string, purposeCode: string): Promise<{ token: string } | null>;
+  withdrawalToken(consent: CommunicationConsentKey): Promise<{ token: string; consentId: string } | null>;
 }
 ```
 
@@ -128,9 +163,9 @@ resolving this port adds no new edge and no cycle; `customer_accounts` learns no
 
 | Method | Path | Caller | Answer |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ data: { consents: Array<{ purposeCode, label: string \| null, grantedAt, source, text }>, offered: boolean } }` — the caller's **active** consents, the stored text as granted; `label` from the purpose's message only while its contributor is present and the message can be read, else `null` (F1); `offered` is true when at least one registered purpose's contributor is present |
-| `DELETE` | `/api/v1/me/communication-consents/:purposeCode` | signed-in customer | `204`; withdraws with source `account`; nothing active → `204`, nothing written |
-| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (a `cursorSeal` token, base64url, bounded length). The seal is opened **first**, before any database read. The token binds **one grant**: its payload is the consent row's id, and a renewed consent is a new row with a new id (§4), so a token can only ever name the grant whose e-mail carried it. After the seal opens, the row is read by that id: **active** → withdrawn (`email_link`), `204`; **withdrawn, and no consent of the same account and purpose is active** → `204`, nothing written (idempotent success, the same answer); **withdrawn, and a later consent of the same account and purpose is active** (superseded; amendment WL-1, review S-2) → `422`, nothing written — the link cannot withdraw the new grant (re-review N-d1) and must not confirm a withdrawal the active consent contradicts; **row gone** — deleted with its account, or by anonymisation (§6) → `204`, nothing written: no consent exists and nothing will be sent, so the confirmation is true (as merged; WL-1 review S-3). A token that does not open (mangled, forged, another purpose's, or sealed under a session key since rotated) or a malformed body → `422 COMMUNICATION_CONSENT_LINK_INVALID`, one code and one body for every `422` class, so the storefront lands the customer on *This link no longer works* (§9) and never shows a false confirmation (re-review K2). A refusal reveals nothing usable: the token is authenticated encryption under a purpose-bound derived key, and only the holder of a genuine e-mail reaches the row lookup. Rate-limited **per visitor address** — see the check route. |
+| `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ data: { consents: Array<{ id, purposeCode, shopName: string \| null, label: string \| null, grantedAt, source, text }>, offered: boolean } }` — the caller's consents that are not withdrawn, one given to a former sender included, the stored text as granted; `shopName` is the channel's name in the request's language, `null` once the channel is gone; `label` from the purpose's message only while its contributor is present and the message can be read, else `null` (F1); `offered` is true when at least one registered purpose's contributor is present |
+| `DELETE` | `/api/v1/me/communication-consents/:consentId` | signed-in customer | `204`; withdraws with source `account`; one that has ended already → `204`, nothing written; an unknown id and another customer's → the same `404` |
+| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (a `cursorSeal` token, base64url, bounded length). The seal is opened **first**, before any database read. The token binds **one grant**: its payload is the consent row's id, and a renewed consent is a new row with a new id (§4), so a token can only ever name the grant whose e-mail carried it. After the seal opens, the row is read by that id: **active** → withdrawn (`email_link`), `204`; **withdrawn, and no consent of the same account, purpose and channel is active** → `204`, nothing written (idempotent success, the same answer); **withdrawn, and a later consent of the same account, purpose and channel is active** (superseded; amendment WL-1, review S-2) → `422`, nothing written — the link cannot withdraw the new grant (re-review N-d1) and must not confirm a withdrawal the active consent contradicts; **row gone** — deleted with its account, or by anonymisation (§6) → `204`, nothing written: no consent exists and nothing will be sent, so the confirmation is true (as merged; WL-1 review S-3). A token that does not open (mangled, forged, another purpose's, or sealed under a session key since rotated) or a malformed body → `422 COMMUNICATION_CONSENT_LINK_INVALID`, one code and one body for every `422` class, so the storefront lands the customer on *This link no longer works* (§9) and never shows a false confirmation (re-review K2). A refusal reveals nothing usable: the token is authenticated encryption under a purpose-bound derived key, and only the holder of a genuine e-mail reaches the row lookup. Rate-limited **per visitor address** — see the check route. |
 | `POST` | `/api/v1/communication-consents/withdraw/check` | anonymous | Amendment WL-1, research R-32. The same body and the same verification as `withdraw` — seal opened first, then the row looked up — and **no write, no Command, no audit entry**. `204` when `withdraw` would answer `204`, `422 COMMUNICATION_CONSENT_LINK_INVALID` when it would answer `422`. It tells the caller nothing `withdraw` does not, so it adds no oracle; it exists so the storefront can land an unusable link on §9 **before** asking the customer to confirm. `POST`, never `GET`, so the token never sits in a URL or an access log. Both anonymous routes are rate-limited **per visitor address**, under one ceiling (one limiter instance in both routes' `onRequest`: `config.rateLimit` on each would give every route its own store). Both are called server-side by the storefront, so the socket peer is the storefront server: the storefront forwards the visitor's address as `x-forwarded-for` on **both** calls (§7), as `storefront/lib/api/returns-guest.ts` does for the guest complaint routes (`storefront/lib/api/returns-guest.ts:31` states the rule, `headersFor` sets the header at line 50; the route handler takes the address with `forwardedForOf(request)`, `storefront/lib/returns/guest.ts`, and the server action, which has no `Request`, from `headers()` as `storefront/app/(auth)/register/actions.ts` does in its `forwardedFor()`), and the backend resolves the client from it through its trusted-proxy configuration (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`, `packages/platform/src/http/trusted-proxy.ts`). Without that configuration every visitor shares the storefront's bucket and one flood would deny withdrawal to all (review S-1); the documentation says so (T120). A limited request answers `429`, which the storefront treats as *unavailable*, never as *invalid*. |
 
 Granting has no route of the register's own: a purpose's module grants through the port from its own
@@ -155,14 +190,18 @@ no organisation column, no merge participation):
 | `provenance_kind`, `provenance_id` | varchar(32), uuid | yes | set together; opaque |
 | `language` | varchar(35) | no | the longest tag BCP 47 asks an implementation to hold |
 | `text` | text | no | exactly as shown, override-resolved, ≤ 2 000 |
-| `text_hash` | char(64) | no | SHA-256 hex of `text` |
+| `sender_name` | varchar(200) | no | the legal name the consent was given to; empty on a row older than the amendment, which so never counts |
+| `notice` | text | no | the text under the box as shown, ≤ 2 000 |
+| `privacy_policy_url` | text | no | as linked, ≤ 2 000 |
+| `text_hash` | char(64) | no | SHA-256 hex of the JSON array `[text, notice, privacy_policy_url]` |
 | `withdrawn_at` | timestamptz | yes | |
-| `withdrawal_source` | varchar(16) | yes | `check (withdrawal_source in ('email_link','account'))`; set with `withdrawn_at` |
+| `withdrawal_source` | varchar(16) | yes | `check (withdrawal_source in ('email_link','account','sender_changed'))`; set with `withdrawn_at` |
+| `last_email_at` | timestamptz | yes | when the last e-mail was sent under the consent |
 | `created_at` | timestamptz | no | |
 
-Partial unique index `(customer_account_id, purpose_code) where withdrawn_at is null`; index
-`(purpose_code, customer_account_id) where withdrawn_at is null` for `activeAmong`. Never updated except
-the withdrawal columns; a renewed consent is a new row.
+Partial unique index `(customer_account_id, purpose_code, sales_channel_id) where withdrawn_at is null`; index
+`(purpose_code, sales_channel_id, customer_account_id) where withdrawn_at is null` for `activeAmong`. Never
+updated except the withdrawal columns and `last_email_at`; a renewed consent is a new row.
 
 **No token table and no stored key** (re-review N-d1, N-d2, K1). The token is sealed with the
 platform's `cursorSeal`, the purpose-bound seal the composition root already provides to modules
@@ -180,8 +219,8 @@ Why this and not a stored key: the stored-key design of the previous revision re
 but on master `assertVersion` returns early when `expectedVersion` is null
 (`packages/modules/settings/src/backend/commands/settings.commands.ts`, `assertVersion`), so two
 concurrent boots would be last-write-wins and one process could sign with a key that was overwritten.
-Deriving from the session key removes the stored key, the race, the boot ensure, the `settings`
-dependency and the key validator altogether. Rejected: a session advisory lock around the ensure —
+Deriving from the session key removes the stored key, the race, the boot ensure and the key validator
+altogether. (The `settings` dependency came with §1a.) Rejected: a session advisory lock around the ensure —
 correct, but it keeps a second secret to provision, rotate and order after the settings reconcile,
 for no gain over a derivation the platform already offers.
 
@@ -204,8 +243,9 @@ through sign-in to the account list, which still withdraws. The documentation sa
 
 | Action | Object type | Actor | Audit state (names only) |
 | --- | --- | --- | --- |
-| `communication_consent.grant` | `customer_communication_consent` | customer | `purposeCode`, `source`, `salesChannelId`, `provenanceKind` — **not** `language`, which the module's other entries do not record either and which is on the row, and **not** `textHash`, which is not on `audit-state.md` list 1 and is already on the row (re-review F2) |
+| `communication_consent.grant` | `customer_communication_consent` | customer | `purposeCode`, `source`, `salesChannelId`, `provenanceKind`, and `replacedConsentId` where it ended one given to a former sender — **not** `language`, which the module's other entries do not record either and which is on the row, and **not** `textHash`, which is not on `audit-state.md` list 1 and is already on the row (re-review F2) |
 | `communication_consent.withdraw` | `customer_communication_consent` | customer (account) / system (token) | `purposeCode`, `withdrawalSource` |
+| `communication_consent.email_sent` | `customer_communication_consent` | system | none: the column is the record |
 
 Never the text, its hash, the token or an e-mail address (sentinel tests). The anonymous token route runs the
 withdraw Command under one named `withSystemScope` reason.
@@ -215,7 +255,8 @@ withdraw Command under one named `withSystemScope` reason.
 `customer_accounts`' own anonymisation Command (`customer-account-anonymize.command.ts`) deletes the
 account's consent rows in the same write, as it scrubs its other personal fields — there is
 nobody left to e-mail, so nothing remains to prove (the `specs/196-newsletter-consents/` R-9
-precedent). Otherwise rows are kept as the proof of consent and of its withdrawal.
+precedent). The deletion dialog of a customer, the description of `customers.deletion_retention_days` and the
+documentation warn that the proof goes with the account; keeping it longer is issue #3020. Otherwise rows are kept as the proof of consent and of its withdrawal.
 
 ## 7. Storefront (application code; always rendered — the owner cannot be off)
 
@@ -267,17 +308,16 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
   existing `account` segment, as `(account)/account/notifications/` does; corrected by amendment
   WL-1 from `(account)/communication-consents/`, which would have served `/communication-consents`)
   — and an account-navigation entry: the
-  caller's active consents with their stored text and a *Withdraw* button each (`DELETE`), named after its
-  consent for assistive technology (`list.withdrawNamed`). The redirect after a withdrawal carries the
-  purpose, so a second one in a row is announced and focused too. Not
+  caller's consents with their shop, their stored text and a *Withdraw* button each (`DELETE`), named after its
+  consent and shop for assistive technology (`list.withdrawNamedShop`). The redirect after a withdrawal carries
+  the consent's id, so a second one in a row is announced and focused too. Not
   conditioned on any module: a consent whose purpose's module is off is still listed and withdrawable.
   The navigation entry is shown only when the list is non-empty **or** `offered` is true (a registered
   purpose's module is on), so an instance using no consent-based e-mail shows no empty page; the page
   itself always answers (re-review N-d4). Its heading is the focus target of §9: `id="consents"`,
-  `tabIndex={-1}`; when the URL fragment is `#consents` a small client island moves focus to it on
-  mount. Signed out, the page redirects to
-  `/login?next=${encodeURIComponent('/account/communication-consents#consents')}`, as the other account
-  pages do.
+  `tabIndex={-1}`; when the address names it, as the fragment `#consents` or as `?at=consents`, a small
+  client island moves focus to it on mount. Signed out, the page redirects to
+  `/login?next=${encodeURIComponent('/account/communication-consents?at=consents')}` (§9.4).
 - `consent` is a new top-level segment of the storefront's route tree, so it joins
   `RESERVED_TOP_LEVEL_SEGMENTS` (`storefront/app/reserved-segments.ts`, reconciled by
   `check:storefront-indexability`); it is **not** language-neutral — the withdrawal pages take the
@@ -336,8 +376,9 @@ One region (`<main>`, the storefront's notice layout), in this order:
 4. a secondary text link, signed out only: `communicationConsents.withdrawInvalid.forgotPassword` →
    `/password-reset/request`.
 
-`CONSENTS_RETURN_PATH = '/account/communication-consents#consents'` is a module constant in
-`storefront/lib/consent/withdraw-landing.ts`, exported with a pure `landingAction(signedIn: boolean)`
+`CONSENTS_RETURN_PATH = '/account/communication-consents#consents'`, for a link, and
+`CONSENTS_SIGN_IN_PATH = '/account/communication-consents?at=consents'`, for the way back from sign-in, are
+module constants in `storefront/lib/consent/withdraw-landing.ts`, exported with a pure `landingAction(signedIn: boolean)`
 that answers `{ labelKey, href }` given the URL language state — the testable unit (ux-laws §5:
 logic in pure exported functions).
 
@@ -347,13 +388,10 @@ logic in pure exported functions).
   parameter.
 - The sign-in page validates `next` with `sanitiseNext` (`storefront/lib/auth/next-path.ts`) on render
   and again in its server action; the second-step and forced set-up pages carry the sanitised value
-  forward and validate it again; a refused value falls back to `/account`. The fragment survives
-  `sanitiseNext` (query and fragment are kept as written) and reaches the browser in the `Location` of
-  the final redirect, where it selects the focus target. Federated sign-in may drop the fragment; the
-  list's heading is then still the first
-  heading of the page. So does a password sign-in with JavaScript: Next.js drops the fragment of a
-  redirect a server action answers, so the customer arrives on the list without the focus on its heading.
-  Without JavaScript, and from the signed-in action of the page, the fragment and the focus are kept.
+  forward and validate it again; a refused value falls back to `/account`.
+- The way back names the focus target in the query, `?at=consents`, not in a fragment: Next.js drops the
+  fragment of a redirect a server action answers. `sanitiseNext` keeps the query as written. Without
+  JavaScript no focus is moved; the list's heading is the first heading of the page's content.
 - After sign-in, `localeRedirect(next)` adds the language prefix the visitor signed in under.
 
 ### 9.5 Messages — `storefront/lib/i18n/messages/communication-consents.ts`

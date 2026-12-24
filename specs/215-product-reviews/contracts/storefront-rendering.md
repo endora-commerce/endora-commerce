@@ -118,7 +118,7 @@ is shown without them otherwise. `catalog` and `search` have them; `c/[slug]` ge
 prop after the filter landing pages (`specs/218-filter-landing-pages/`), which change that page.
 
 - Listing routes (`storefront/app/(catalog)/c/[slug]`, `catalog`, `search`) fetch
-  `getProductReviewSummaries(productIds)` once per page (tag `product_reviews:summaries`) when
+  `getProductReviewSummaries(productIds)` once per 60 products of a page (tag `product_reviews:summaries`) when
   present, and pass `{ averageRating, reviewCount }` to `ProductCard` through a new optional `rating`
   prop; `ProductCard` renders `RatingStars` + count when the prop is set, nothing otherwise. The
   stars and count are a link to `<product URL>#reviews`, so the verification statement is one click
@@ -226,8 +226,9 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
 - `storefront/components/reviews/ReviewRequestConsentField.tsx`, rendered by
   `storefront/app/(commerce)/checkout/page.tsx` beside the existing optional-module sections, only when
   `modules.isPresent('product_reviews')`, the shopper is signed in, the account was read and nobody acts on its behalf, and the consent state read answers
-  `offered && !active`. A native, **unticked** checkbox `name="reviewRequestConsent"` in its own
-  `fieldset`, with the backend's consent text as its label; not pre-ticked, not required, not grouped
+  `offered && !active` with a `wording`. A native, **unticked** checkbox `name="reviewRequestConsent"` in its own
+  `fieldset`, with the backend's consent text as its label and, outside the label, the notice with the link to
+  the privacy policy in a new tab; not pre-ticked, not required, not grouped
   with the terms acceptance or a newsletter box.
 - The checkout server action, **after** `placeOrder` succeeds and only when the box was ticked, calls
   `POST /api/v1/me/product-reviews/request-consent` with `{ source: 'checkout', orderId, textHash }` —

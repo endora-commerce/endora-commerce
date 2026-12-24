@@ -345,6 +345,7 @@ function descriptorOf(rule: CompilerRule, channel: CompilerChannel, target: Redi
     queryHandling: rule.queryHandling,
     keepRemainder: rule.keepRemainder,
     createdAt: rule.createdAt.toISOString(),
+    ...(rule.origin === 'automatic' ? { automatic: true } : {}),
     target,
   };
 }

@@ -833,7 +833,10 @@ transaction as the optional `SettingWriteValidationInput.em`. The `case_sensitiv
 
 **Decision**: 301 (default manual/import), 302, 307, 308 (automatic), 410. Permanent answers carry
 `Cache-Control: public, max-age=3600` (the bound the locale and blog redirects already use, because
-an operator can change them); temporary answers `Cache-Control: private, no-store`. 410 is a
+an operator can change them); temporary answers `Cache-Control: private, no-store`, and so do
+automatic redirects, although they are `308`: the system takes such a rule back when a page returns
+to its former address, and a browser that kept the old answer beside the new, opposite one would go
+round in a circle until the hour is over. 410 is a
 middleware `rewrite` to a new storefront route `/gone` with `status: 410` (the 503 outage precedent,
 `middleware.ts` `unavailable()`), which renders a translated page with `noindex`; `gone` joins
 `RESERVED_TOP_LEVEL_SEGMENTS` and the language-neutral handling. The page renders only behind the

@@ -97,7 +97,7 @@ const RULE_KEYS = ['id', 'status', 'target', 'language', 'query', 'keepRemainder
  * every member — no unknown member, so a map carrying the lazy set's `entityTargets` is refused.
  */
 export function isCompiledRedirectMap(value: unknown): value is CompiledRedirectMap {
-  if (!isRecord(value) || !hasExactly(value, MAP_KEYS)) return false;
+  if (!isRecord(value) || !hasExactly(value, 'automatic' in value ? [...MAP_KEYS, 'automatic'] : MAP_KEYS)) return false;
   if (value['formatVersion'] !== 1 || !isString(value['channelId']) || !isIndex(value['revision'])) return false;
   if (!isBoolean(value['caseSensitive']) || !isBoolean(value['notFoundLog'])) return false;
   if (!arrayOf(isString)(value['allowedHosts']) || !arrayOf(isString)(value['languages'])) return false;
@@ -116,6 +116,7 @@ export function isCompiledRedirectMap(value: unknown): value is CompiledRedirect
   }
   const indexes = arrayOf(isIndex);
   return (
+    (value['automatic'] === undefined || indexes(value['automatic'])) &&
     recordOf(value['exact'], indexes) &&
     recordOf(value['queryConditions'], arrayOf(isPair)) &&
     recordOf(value['prefixes'], indexes) &&

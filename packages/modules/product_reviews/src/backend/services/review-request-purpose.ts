@@ -17,7 +17,14 @@ export function createReviewRequestPurpose(
   return {
     code: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE,
     contributorModuleId: MODULE_ID,
-    resolveText: ({ language }) => translate(MODULE_ID, 'requestConsent.text', translationLanguageOf(language) ?? 'en'),
+    resolveText: async ({ language, senderName, shopName }) => {
+      const names: Record<string, string> = { '{company}': senderName, '{shop}': shopName };
+      // In one pass, so a name that holds a placeholder is left as it is.
+      return (await translate(MODULE_ID, 'requestConsent.text', translationLanguageOf(language) ?? 'en')).replace(
+        /\{(?:company|shop)\}/g,
+        (placeholder) => names[placeholder]!,
+      );
+    },
     labelMessage: { scope: MODULE_ID, key: 'consentPurpose.reviewRequests.label' },
   };
 }

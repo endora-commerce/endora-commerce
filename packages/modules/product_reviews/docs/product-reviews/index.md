@@ -86,6 +86,18 @@ and so does a complaint settled with money, in part or in full: that customer bo
 product. It makes no difference whether the money went back by bank transfer or through a payment
 gateway. An order refunded in full without a complaint does not count.
 
+:::note
+
+**Cash on delivery:** such an order stays unpaid until you mark it as paid (*Payment status* on the order's
+page). Until then its review is not marked as verified, and the buyer gets no
+[review request](#when-requests-are-sent). A review written earlier gets the marker once the order is paid. If the
+order is still unpaid when the request is due, the request is closed for good, even if you mark the order as paid later.
+
+The request is due 7 days after the order reaches the chosen status. If the courier settles with you later than that, set
+**Days before the request** in **Settings** to a longer time, up to 90 days. It applies to all sales channels.
+
+:::
+
 The shop looks at the customer's 20 newest orders of the product, so an older one that would qualify is
 not found behind 20 newer ones that do not.
 
@@ -346,6 +358,8 @@ product's reviews carries that statement for the page's language:
   therefore keeps the *any signed-in customer* statement while its older unverified reviews are shown.
 
 The shop is responsible for what its own statement says. Write only what the shop really does.
+A channel that shares reviews shows your text beside reviews written on the other sharing channels too, so it has to
+be true of those as well, for example where another channel accepts reviews from any signed-in customer.
 
 The built-in statement is put together from the rules the module works by: which orders verify a
 purchase, how reviews are published on the channel, and the reasons a review can be rejected for.
@@ -382,6 +396,12 @@ to it beforehand**. An e-mail asking for an opinion counts as marketing: in Pola
 Communications Law (*Prawo komunikacji elektronicznej*, art. 398) allows it only with the recipient's
 prior consent. No setting sends it without one.
 
+Before you switch it on for a channel, state who sends the e-mails: the **legal name of the sender** and the
+**privacy policy address** in **Settings → E-mail consents**. Customers see that company as the sender and as the
+controller of their personal data. While either is missing, customers of the channel
+are not asked, nothing is sent, and the settings screen says so beside the switch. *Consents to e-mails* in the
+Customer accounts documentation describes both, and what happens when the name changes.
+
 ### How a customer agrees and withdraws {#request-consent}
 
 - **At the checkout** a signed-in customer who has not agreed yet sees a box, *E-mails asking for a
@@ -391,7 +411,16 @@ prior consent. No setting sends it without one.
 - **Every e-mail has a link** that withdraws the consent without signing in, and the customer's
   **E-mail consents** page lists it. Both keep working while this module is off.
 
-The consent is kept as proof (when, where, on which channel, in which language and the exact text) in the
+The text beside the box names the sender and the shop. Change it under **Settings → Translations**
+(`requestConsent.text`) and keep `{company}` in it: without the sender's name no consent is asked for in
+that language, and the settings screen says so beside the switch. Consents given before stay valid.
+`{shop}`, the name of the sales channel, is optional. How to withdraw, who controls the data and the link to
+the privacy policy stand under the box.
+
+**A consent counts for one sales channel.** A customer who agreed in one shop gets no e-mail from another, and
+the link in an e-mail withdraws the consent of the shop it came from.
+
+The consent is kept as proof (when, where, on which channel, in which language and the exact texts) in the
 register described in the Customer accounts documentation, *Consents to e-mails*. Switching this
 module off does not end a consent: it applies again when the module is back. An administrator signed in
 on a customer's behalf can withdraw the consent but cannot give it.
@@ -406,11 +435,15 @@ When an order reaches the chosen status (*completed* by default), one request is
 customer who placed it has agreed. It is sent after the chosen number of days (7 by default). A check runs
 every 15 minutes and looks at everything again just before sending. Nothing is sent when:
 
-- requests or reviews were switched off for the channel, or the customer withdrew the consent;
+- requests or reviews were switched off for the channel, or the customer withdrew the consent there;
+- the sender's legal name or the privacy policy address of the channel is missing, or the name is not the one
+  the customer agreed to;
 - the order was cancelled;
 - the customer has reviewed every product of the order, sent it back, or cannot see it on the channel any
   more;
 - the customer's account is blocked or deleted;
+- the order is not paid, or was refunded in full without a complaint; while the Returns module is off, any order
+  refunded in full;
 - the request is more than 14 days overdue, for example because the module was off.
 
 An order gets one e-mail. Only if a server process stops in the moment between sending it and noting that it
@@ -462,7 +495,7 @@ review requests, which apply everywhere.
 | `PATCH /api/v1/me/product-reviews/:id` | signed-in customer | Edits the customer's review; needs the version read |
 | `DELETE /api/v1/me/product-reviews/:id` | signed-in customer | Deletes the customer's review |
 | `POST /api/v1/product-reviews/:id/reports` | signed-in customer | Reports a review with a reason ([Abuse reports](#abuse-reports)) |
-| `GET /api/v1/me/product-reviews/request-consent` | signed-in customer | Whether the channel sends review requests, whether the customer agreed, and the consent's text with its hash |
+| `GET /api/v1/me/product-reviews/request-consent` | signed-in customer | Whether the channel sends review requests, whether the customer agreed there, and `wording`: the consent's text, the text and the link under it, and their hash |
 | `POST /api/v1/me/product-reviews/request-consent` | signed-in customer | Agrees, with the hash of the text that was shown and, from the checkout, the order. A text that changed since is refused with `409` |
 | `DELETE /api/v1/me/product-reviews/request-consent` | signed-in customer | Withdraws the consent |
 

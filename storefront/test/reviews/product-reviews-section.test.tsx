@@ -102,7 +102,7 @@ describe('the reviews section', () => {
 describe('what the viewer may do', () => {
   it('a visitor is asked to sign in, and returns here', () => {
     const html = render();
-    expect(html).toContain('href="/login?next=%2Fp%2Fbolt"');
+    expect(html).toContain('href="/login?next=%2Fp%2Fbolt%3Fat%3Dreviews"');
     expect(html).toContain('Sign in to write a review');
     expect(html).not.toContain('<form');
     expect(html).not.toContain('Report');
