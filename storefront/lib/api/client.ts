@@ -13,11 +13,13 @@
  *   - opts every fetch into Next's native cache machinery; pages choose
  *     `revalidate` per route per Principle VII (SSR for catalog/PDP).
  *
- * `apiGet` forwards **no credential**, deliberately: its answers are public and
+ * `apiGet` asks without a credential, deliberately: its answers are public and
  * shared. A read whose answer depends on the buyer goes through
- * `apiGetForViewer`, which is the only function here that sends one.
+ * `apiGetForViewer`. The buyer's session is sent with `cache: 'no-store'` only,
+ * by one function (`readAsViewer`), so no shared cache ever holds its answer.
  */
 
+import { cache } from 'react';
 import { backendBaseUrl } from '../env.mjs';
 import { activeChannelHeaders } from './channel-headers';
 import { withReadTimeout } from './read-timeout';
@@ -52,10 +54,10 @@ export interface RequestContext {
    * Raw `b2b_session` cookie value of the buyer in front of the page, or
    * `undefined` for a visitor with no session (issue #265).
    *
-   * **Only {@link apiGetForViewer} reads it.** Every other reader stays
-   * anonymous by construction, which is the property that keeps the crawler's
-   * representation and the shared Data Cache entry the ones that shipped
-   * before per-viewer pricing existed.
+   * **{@link apiGetForViewer} sends it, and {@link apiGet} only after a closed
+   * channel refused the anonymous read.** On an open channel a public read
+   * stays anonymous, which keeps the crawler's representation and the shared
+   * Data Cache entry the ones that shipped before per-viewer pricing existed.
    */
   viewerSession?: string | undefined;
 }
@@ -95,11 +97,52 @@ export class StorefrontApiError extends Error {
   }
 }
 
+/** The channels that refused an anonymous read during this page render; outside a render, none. */
+const closedChannels = cache((): Set<string> => new Set());
+
+/**
+ * A GET whose answer is the same for everyone the sales channel admits.
+ *
+ * **First the anonymous read**, on the shared Data Cache entry; on a channel open to anonymous
+ * visitors it is the only request, for a signed-in buyer too. **A channel closed to them** answers
+ * it `403 SALES_CHANNEL_SIGN_IN_REQUIRED`: with the buyer's session in `ctx` the read is then
+ * repeated as the buyer and stored nowhere, and the render's later reads ask as the buyer at once.
+ * Without a session the refusal is thrown.
+ */
 export async function apiGet<T>(
   path: string,
   ctx: RequestContext = {},
   options: FetchOptions = {},
 ): Promise<T> {
+  const session = ctx.viewerSession;
+  if (!session) return await readShared<T>(path, ctx, options);
+  const channel = ctx.salesChannelCode ?? '';
+  if (!closedChannels().has(channel)) {
+    try {
+      return await readShared<T>(path, ctx, options);
+    } catch (err) {
+      if (!isSignInRequired(err)) throw err;
+      closedChannels().add(channel);
+    }
+  }
+  return await readAsViewer<T>(path, ctx, session);
+}
+
+/** Whether a read was refused because the channel is closed to anonymous visitors. */
+export function isSignInRequired(err: unknown): boolean {
+  return err instanceof StorefrontApiError && err.code === 'SALES_CHANNEL_SIGN_IN_REQUIRED';
+}
+
+/**
+ * Whether a closed channel refused a visitor with no session. The middleware sends such a visitor to
+ * sign in from every document path, so what is left is a file-like address (`/c/x.jpg`), and a page
+ * answers it as not found: the answer it gets on an open channel, and one that reveals nothing.
+ */
+export function isClosedToVisitor(err: unknown, ctx: RequestContext): boolean {
+  return isSignInRequired(err) && !ctx.viewerSession;
+}
+
+async function readShared<T>(path: string, ctx: RequestContext, options: FetchOptions): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (ctx.locale) headers['Accept-Language'] = ctx.locale;
 
@@ -153,10 +196,13 @@ export async function apiGetForViewer<T>(
   options: FetchOptions = {},
 ): Promise<T> {
   if (!ctx.viewerSession) return await apiGet<T>(path, ctx, options);
+  return await readAsViewer<T>(path, ctx, ctx.viewerSession);
+}
 
+async function readAsViewer<T>(path: string, ctx: RequestContext, session: string): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    Cookie: `b2b_session=${ctx.viewerSession}`,
+    Cookie: `b2b_session=${session}`,
   };
   if (ctx.locale) headers['Accept-Language'] = ctx.locale;
 
