@@ -484,9 +484,12 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   restricted to another organisation — reads unavailable as before. The re-priced
   copy above (`POST /api/v1/cart/from-quote-request/:id`) still drops such a line
   as `not_purchasable`.
-- **Shopping List → Cart**: delegated to the existing
-  `ShoppingListService.convertToCart`; the carts module
-  exposes a port that composition wires to it.
+- **Shopping List → Cart**, and *Save to list* on a cart line: the
+  `shopping_lists` module does the work. It registers itself at boot in
+  `cartShoppingListRegistry`, a port this module owns, so every installation has
+  both without wiring anything. While `shopping_lists` is off or not installed,
+  both are refused. A composition that contributes its own
+  `cartShoppingListBridge` keeps it.
 
 ## Order minimums
 

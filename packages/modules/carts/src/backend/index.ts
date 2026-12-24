@@ -4,7 +4,6 @@ import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import {
   CUSTOMER_ACCOUNT_ORGANIZATION_ROLE_CHANGED_EVENT,
-  ERROR_CODES,
   createProductTaxRateResolver,
   type CustomerAccountOrganizationRoleChangedEventV1,
   type OrganizationPermissionPort,
@@ -18,6 +17,7 @@ import type {
   CatalogProductUrlKeyReadPort,
   CatalogProductReadPort,
   CustomerAccountReadPort,
+  CartShoppingListRegistryPort,
   CustomerSignInStepRegistryPort,
   EmailDefaultsRegistryPort,
   LinePricesPort,
@@ -34,7 +34,6 @@ import type {
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import type { CartPlacementApplyPort } from '../ports/index.js';
-import { HttpError } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { currentSalesChannel, effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import { providePricingSubjectResolver } from '@endora-commerce/platform/http';
@@ -51,6 +50,7 @@ import { CartLinePricing } from './services/cart-line-pricing.js';
 import { CartBuyingForService } from './services/cart-buying-for.js';
 import { Cart as CartEntity } from './entities/cart.entity.js';
 import { CartReadService, createCartWritePort } from './services/cart-read-port.js';
+import { CartShoppingListRegistry } from './services/cart-shopping-list-registry.js';
 import { CartService } from './services/cart-service.js';
 import { CartUpsellService } from './services/cart-upsell-service.js';
 import { CartCouponService } from './services/cart-coupon-service.js';
@@ -113,9 +113,9 @@ import {
  * `pushLineToShoppingList` / `appendShoppingListToCart`: `carts` reaching into
  * `shopping_lists`, which cannot be a port because `shopping_lists → orders →
  * carts` would close a cycle. That is {@link CartsCradle.cartShoppingListBridge}
- * — a contribution point **this module owns**, defaulted to a refusal naming the
- * absent module, which is the direction `shipmentEmailSender` uses and the
- * mirror image of the `shoppingListServiceSink` this conversion retires.
+ * — a contribution point **this module owns**, defaulted to the module that
+ * registered itself in `cartShoppingListRegistry` (issue #3111), and to a refusal
+ * naming the absent module when none did.
  *
  * The `RfqService` `Proxy` that lived in `orders/plugin.ts` is gone with it:
  * it existed only to late-bind a service that `quote_requests` has provided as
@@ -171,7 +171,7 @@ export interface CartsCradle {
    * no test at all.
    */
   readonly organizationReadPort: OrganizationReadPort;
-  /** Contribution point: absent means save-to-list and list-to-cart refuse. */
+  /** Contribution point: by default the module registered in `cartShoppingListRegistry`. */
   readonly cartShoppingListBridge: CartShoppingListBridge;
   /** Contribution point: absent means the sweep flips status and sends nothing. */
   readonly cartAbandonmentNotifier:
@@ -212,19 +212,6 @@ interface OrganizationRolePermissionsChangedPayload {
   readonly removed?: readonly string[];
 }
 
-/** Refuses in the shape Constitution XVII item 3 requires: an explicit 503. */
-function refuseShoppingList(): CartShoppingListBridge {
-  const refuse = async (): Promise<never> => {
-    throw new HttpError(
-      503,
-      ERROR_CODES.MODULE_DISABLED,
-      'Shopping lists are not available in this deployment.',
-      { module: 'shopping_lists' },
-    );
-  };
-  return { pushLineToShoppingList: refuse, appendShoppingListToCart: refuse };
-}
-
 export function registerModule(ctx: ModuleContext): void {
   // `specs/182-related-payers/` research R-4 — the one pricing-subject contributor: a signed-in
   // buyer whose active basket is on a payer's commercial terms sees the payer's prices on every
@@ -234,11 +221,16 @@ export function registerModule(ctx: ModuleContext): void {
     (request, audience) => pricingSubjectOf(ctx, request, audience.organizationId),
     () => effectiveState.isPresent('carts'),
   );
+  // Issue #3111 — `shopping_lists` registers itself at boot, in every composition.
+  const shoppingListRegistry = new CartShoppingListRegistry((moduleId) => effectiveState.isPresent(moduleId));
+  ctx.di.providePort<CartShoppingListRegistryPort>(
+    'cartShoppingListRegistry',
+    ctx.asFunction((): CartShoppingListRegistryPort => shoppingListRegistry).singleton(),
+  );
   ctx.di.register({
-    // Contribution point, defaulted to a refusal that names the absent module
-    // rather than a 404 that does not.
+    // Contribution point, defaulted to the module that registered itself as the owner of the lists.
     cartShoppingListBridge: ctx
-      .asFunction((): CartShoppingListBridge => refuseShoppingList())
+      .asFunction((): CartShoppingListBridge => shoppingListRegistry.bridge)
       .singleton(),
 
     // Contribution point: a deployment with no outbound mail flips the cart's

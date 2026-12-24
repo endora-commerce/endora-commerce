@@ -395,7 +395,10 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     //
     // **42 -> 41, issue #3110.** `mfaSocialAccountResolvers` left the reference deployment: `mfa` asks
     // `customer_accounts` and `admin_users` itself.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(41);
+    //
+    // **41 -> 39, issue #3111.** `cartShoppingListBridge` and `shoppingListServiceSink` left the reference
+    // deployment: `shopping_lists` registers itself in `carts`' `cartShoppingListRegistry`.
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(39);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {
