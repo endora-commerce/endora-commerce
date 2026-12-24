@@ -54,7 +54,7 @@ import { getResolvedChannel, rethrowIfModuleDisabled } from '@endora-commerce/pl
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { orderTotalsMoney } from './services/order-money.js';
-import type { OrderService } from './services/order-service.js';
+import { assertDeliveryCurrency, assertLineCurrencies, type OrderService } from './services/order-service.js';
 import { assertMethodsOfferedInChannel } from './services/method-channel-gate.js';
 import {
   customerAudience,
@@ -958,7 +958,7 @@ export async function registerOrderRoutes(
         paymentMethodId: paymentMethod?.id,
       });
 
-      const currency = deliveryMethod?.currency ?? salesChannel.defaultCurrency;
+      const currency = salesChannel.defaultCurrency;
       const customerGroupId = customer.customerGroupId ?? organization?.customerGroupId ?? null;
 
       const lines: Array<{
@@ -1078,7 +1078,6 @@ export async function registerOrderRoutes(
                 organization: organization ?? null,
                 customerGroupId,
                 salesChannel,
-                currencyCode: currency,
               },
             })
           : new Map();
@@ -1122,6 +1121,12 @@ export async function registerOrderRoutes(
           currency: resolved.currency,
         });
       }
+
+      // There is no stored basket in admin preview: these are the prices the
+      // working basket would carry. Check both before totaling any amounts.
+      const priced = evaluated.filter((entry) => entry.code === null);
+      if (deliveryMethod) assertDeliveryCurrency(currency, deliveryMethod.currency, priced);
+      assertLineCurrencies(currency, priced);
 
       // Step 5 (feature 155, FR-009, FR-035): the minimum, judged only over the
       // lines that passed steps 1–4 — a line with an earlier code counts toward
