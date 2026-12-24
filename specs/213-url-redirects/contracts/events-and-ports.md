@@ -143,9 +143,9 @@ as `nonBindingDependencies: [{ moduleId: 'url_redirects', name: 'urlAddressSourc
 - The deployment's reserved storefront segments are read from the setting
   `cms.reserved_slug_segments` through that same `settingsReadPort` (the `seo` →
   `sales_channels.storefront_url` precedent). With `cms` off or uninstalled the value reads as its
-  last stored value or empty, and only the fixed `PROTECTED_PATHS` apply — the operator then
-  carries the risk of a rule over `/cart`, which the form still warns about through the storefront's
-  published list in the module documentation.
+  last stored value or empty, and only the fixed `PROTECTED_PATHS` and
+  `PROTECTED_STOREFRONT_SEGMENTS` (the cart, the checkout, the sign-in, the account, …) apply. The
+  setting is empty on a fresh installation, so those areas cannot depend on it (issue #3094).
 - `nonBindingDependencies`:
   - `{ moduleId: 'admin_search', name: 'adminSearchProviderRegistry', kind: 'contributes-to' }` — a
     "URL redirects" provider (rules by source) for the global search. Optional, P3.

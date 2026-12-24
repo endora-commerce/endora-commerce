@@ -8,6 +8,7 @@ import {
   normalizeRequestPath,
   normalizeSource,
   notFoundPathAdmissible,
+  PROTECTED_STOREFRONT_SEGMENTS,
   trailingSlashRedirect,
   validateTarget,
   type RedirectRuleDescriptor,
@@ -67,6 +68,70 @@ describe('normalizeSource — repeated slashes, backslashes, encoding (ruling R1
   it('keeps a match query sorted and canonical', () => {
     const result = normalizeSource('/list?b=2&a=%31', { matchType: 'exact', queryHandling: 'match', caseSensitive: false });
     expect(result).toMatchObject({ ok: true, source: { path: '/list', queryKey: 'a=1&b=2' } });
+  });
+});
+
+describe('the storefront areas no rule may take over', () => {
+  const exact = { matchType: 'exact', queryHandling: 'ignore', caseSensitive: true } as const;
+  const header = {
+    channelId: 'c1',
+    revision: 1,
+    caseSensitive: false,
+    notFoundLog: false,
+    allowedHosts: [],
+    languages: ['en-US', 'pl-PL'],
+  };
+  const descriptor = (matchType: 'exact' | 'prefix' | 'pattern', sourcePath: string, languageCode: string | null = null) => ({
+    id: `${matchType} ${sourcePath}`,
+    scope: 'all' as const,
+    matchType,
+    sourcePath,
+    sourceQuery: [],
+    languageCode,
+    status: 301 as const,
+    queryHandling: 'ignore' as const,
+    keepRemainder: false,
+    createdAt: '2026-12-24T00:00:00.000Z',
+    target: { kind: 'path' as const, path: '/catalog' },
+  });
+
+  it.each(PROTECTED_STOREFRONT_SEGMENTS)('refuses a source in /%s, in any case and below it', (segment) => {
+    for (const source of [`/${segment}`, `/${segment}/`, `/${segment}/step`, `/${segment.toUpperCase()}`]) {
+      expect(normalizeSource(source, exact), source).toMatchObject({ ok: false, problem: { code: 'URL_REDIRECT_SOURCE_PROTECTED' } });
+    }
+    for (const matchType of ['prefix', 'pattern'] as const) {
+      const source = matchType === 'prefix' ? `/${segment}` : `/${segment}/**`;
+      expect(normalizeSource(source, { ...exact, matchType }), source).toMatchObject({
+        ok: false,
+        problem: { code: 'URL_REDIRECT_SOURCE_PROTECTED' },
+      });
+    }
+  });
+
+  it('leaves the addresses a shop moves from another platform free', () => {
+    for (const source of ['/catalog/product/view/7', '/search', '/orders', '/kontakt', '/checkout-info', '/my/cart']) {
+      expect(normalizeSource(source, exact), source).toMatchObject({ ok: true });
+    }
+  });
+
+  it.each([
+    ['a prefix rule over a language', descriptor('prefix', '/pl')],
+    ['a pattern over a language', descriptor('pattern', '/pl/**')],
+    ['a pattern over part of a segment', descriptor('pattern', '/pl/ch*')],
+    ['an address with its language prefix', descriptor('exact', '/pl/checkout')],
+    ['a rule with a language', descriptor('exact', '/checkout', 'pl-PL')],
+  ])('%s never answers for the checkout', (_name, rule) => {
+    const map = buildRedirectMap(header, [rule]);
+    const request = { rawPath: '/pl/checkout', search: '', language: { code: 'pl-PL', logicalPath: '/checkout', prefix: '/pl' } };
+    expect(matchRedirect(map, request)).toBeNull();
+    expect(answeringRuleIds(map, request)).toEqual([]);
+  });
+
+  it('a prefix rule over a language still answers for every other address', () => {
+    const map = buildRedirectMap(header, [descriptor('prefix', '/pl')]);
+    const request = { rawPath: '/pl/stara', search: '', language: { code: 'pl-PL', logicalPath: '/stara', prefix: '/pl' } };
+    expect(matchRedirect(map, request)).toMatchObject({ kind: 'redirect' });
+    expect(answeringRuleIds(map, request)).toHaveLength(1);
   });
 });
 

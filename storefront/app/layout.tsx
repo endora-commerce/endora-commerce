@@ -375,9 +375,9 @@ export default async function RootLayout({
           />
           <main id="main-content" tabIndex={-1} className="flex-1">
             {/* Feature 037 — post-login cart-merge confirmation. The
-                component reads-and-clears its own flash cookie, so it
-                renders to `null` on every page except the one that
-                immediately follows a successful merge. */}
+                component reads its own flash cookie, so it renders to
+                `null` on every page except the one that immediately
+                follows a successful merge. */}
             <CartMergeToast />
             {/* Feature 046 — PWA install prompt + push opt-in. Both render to
                 null unless supported and enabled (graceful degradation). */}

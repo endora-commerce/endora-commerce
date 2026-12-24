@@ -5,6 +5,7 @@ import {
   MFA_CHALLENGE_COOKIE_NAME,
   RETURNS_GUEST_SESSION_COOKIE,
 } from '@endora-commerce/contracts';
+import type { Flash } from './flash';
 import { openCookieValue, sealCookieValue } from './sealed-cookie';
 import { siteUrl } from './seo/site-url';
 
@@ -173,11 +174,14 @@ export async function setMfaRecoveryFlash(codes: string[]): Promise<void> {
   });
 }
 
-export async function readAndClearMfaRecoveryFlash(): Promise<string[] | null> {
+/**
+ * Read the recovery codes to show, or `null`. The render that shows them only reads: it may not
+ * change a cookie (`lib/flash.ts`), so the page drops them with `ForgetFlash`.
+ */
+export async function readMfaRecoveryFlash(): Promise<string[] | null> {
   const jar = await cookies();
   const raw = jar.get(MFA_RECOVERY_FLASH_COOKIE)?.value;
   if (!raw) return null;
-  jar.delete(MFA_RECOVERY_FLASH_COOKIE);
   const value = openCookieValue(MFA_RECOVERY_FLASH_COOKIE, raw);
   return Array.isArray(value) && value.every((code) => typeof code === 'string') ? (value as string[]) : null;
 }
@@ -260,9 +264,9 @@ export async function clearAnonCartCookie(): Promise<void> {
 
 /**
  * Flash-cookie writer used by the login server action after a successful
- * cart-merge. The next authenticated page render reads-and-clears the
- * cookie via `readAndClearCartMergeFlash` and shows a confirmation
- * toast. Lifetime is 30 seconds — long enough to survive the redirect,
+ * cart-merge. The next page render reads the cookie via
+ * `readCartMergeFlash` and shows a confirmation toast, which drops it.
+ * Lifetime is 30 seconds — long enough to survive the redirect,
  * short enough that a dropped render does not leave the toast latent for
  * tomorrow's session.
  */
@@ -278,18 +282,24 @@ export async function setCartMergeFlash(outcome: CartMergeFlashOutcome): Promise
 }
 
 /**
- * Read-and-clear the cart-merge flash cookie. Returns the outcome on the
- * single render that follows the login, then deletes the cookie so the
- * toast never appears twice.
+ * Read the outcome of the sign-in's cart merge, or `null`. The render that shows the toast only
+ * reads: it may not change a cookie (`lib/flash.ts`), so the toast drops it with `ForgetFlash`.
  */
-export async function readAndClearCartMergeFlash(): Promise<CartMergeFlashOutcome | null> {
+export async function readCartMergeFlash(): Promise<CartMergeFlashOutcome | null> {
   const jar = await cookies();
   const value = jar.get(CART_MERGE_FLASH_COOKIE)?.value ?? null;
-  if (value === 'adopted' || value === 'merged') {
-    jar.delete(CART_MERGE_FLASH_COOKIE);
-    return value;
-  }
-  return null;
+  return value === 'adopted' || value === 'merged' ? value : null;
+}
+
+const FLASH_COOKIES: Readonly<Record<Flash, string>> = {
+  'cart-merge': CART_MERGE_FLASH_COOKIE,
+  'recovery-codes': MFA_RECOVERY_FLASH_COOKIE,
+};
+
+/** Forget a one-time notice that was shown. For a route handler or a server action. */
+export async function clearFlash(flash: Flash): Promise<void> {
+  const jar = await cookies();
+  jar.delete(FLASH_COOKIES[flash]);
 }
 
 /**

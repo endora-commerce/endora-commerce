@@ -128,7 +128,9 @@ and `target` `<sales channel code>/<landing page code>`.
   sort order and campaign tags.
 - A filter that removes one value links straight to the landing page when the remaining filters are
   its own.
-- The category page lists up to 24 of its landing pages under *Popular selections*.
+- The category page lists up to 24 of its landing pages under *Popular selections*. A page that lists
+  no product is left out, so it takes no place of another. After a product change the list follows
+  within about 20 minutes.
 
 A price range beside the filters never leads to a landing page.
 

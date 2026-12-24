@@ -90,9 +90,9 @@ async function verifyAction(formData: FormData): Promise<void> {
   await clearMfaChallengeCookie();
   // Issue #368 — the backend merged the signed-out basket on this call; as on
   // the password step, drop the drained anonymous cookie and flash the notice.
-  if (result.cartMerge?.outcome === 'adopted' || result.cartMerge?.outcome === 'merged') {
+  if (result.basketMerge?.outcome === 'adopted' || result.basketMerge?.outcome === 'merged') {
     await clearAnonCartCookie();
-    await setCartMergeFlash(result.cartMerge.outcome);
+    await setCartMergeFlash(result.basketMerge.outcome);
   }
   return await localeRedirect(next);
 }

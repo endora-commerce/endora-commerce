@@ -270,8 +270,10 @@ product count.
   MUST equal them. A category page has a description only when an SEO override gives it one, on every
   page number: the shop's general sentence MUST NOT appear on it, neither as the description nor on
   the sharing card. The same holds for every page about one thing — a product, a content page, a blog
-  entry, a filter landing page. The shop's own pages keep the sentence, `/catalog` with its suffix. *(Coordinator ruling of
-  2026-12-23, issue #2955; page N used to carry the general sentence with the suffix.)*
+  entry, a filter landing page. The shop's own pages keep the sentence, `/catalog` and the blog's index
+  and tag lists with the suffix from page 2; a blog category's own description takes the suffix too.
+  *(Coordinator ruling of 2026-12-23, issue #2955; page N used to carry the general sentence with the
+  suffix. The blog's lists: coordinator ruling of 2026-12-24.)*
 - **FR-024**: Page N's robots, canonical and alternates MUST be spec 220's `resolvePageHead` with page
   N's own head (FR-020 – FR-022) as S and the other inputs from their owners.
 - **FR-025**: A category's `noindex` or active canonical override MUST decide every page number

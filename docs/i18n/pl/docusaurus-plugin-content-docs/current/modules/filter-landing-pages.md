@@ -130,7 +130,9 @@ Reguła przekierowania może też wskazywać stronę filtrów jako stronę docel
   parametry zostają przeniesione, na przykład sortowanie i znaczniki kampanii.
 - Filtr, który usuwa jedną wartość, prowadzi prosto na stronę filtrów, gdy pozostałe filtry są jej
   filtrami.
-- Strona kategorii wymienia do 24 swoich stron filtrów na liście *Popularne wybory*.
+- Strona kategorii wymienia do 24 swoich stron filtrów na liście *Popularne wybory*. Strona, która nie
+  pokazuje żadnego produktu, jest pomijana, więc nie zajmuje miejsca innej. Po zmianie produktów lista
+  aktualizuje się w ciągu około 20 minut.
 
 Zakres cen obok filtrów nigdy nie prowadzi na stronę filtrów.
 

@@ -685,8 +685,8 @@ language is still served (`200`, content, an empty listing), but is not offered 
   false, follow: true }` with **no canonical and no alternates** — the same no-mixed-signals shape as
   the `seo` listing rule (rulings OQ-2 (a), A). A crawler is an anonymous visitor, so the decision a
   crawler sees is the anonymous one.
-- **Everything that speaks for the page from elsewhere** — the sitemap source and the other versions'
-  alternates (`resolve`'s `paths`) — reads the module's **emptiness record**: per (page, language), has
+- **Everything that speaks for the page from elsewhere** — the sitemap source, the other versions'
+  alternates (`resolve`'s `paths`) and the category index's `hasProducts` (FR-016) — reads the module's **emptiness record**: per (page, language), has
   at least one product, evaluated with `catalogProductFilterPort.listSellable({ productIds: subtree ∩
   membership, filter, scope: { channelId, languageTag: L }, limit: 1 })` — effective availability at
   (channel, language) for the anonymous audience. It lives in the per-channel index (R-7), is refreshed
@@ -696,8 +696,13 @@ language is still served (`200`, content, an empty listing), but is not offered 
   changes what its old and new ancestors list; their records follow within the 15 minutes, as after a
   product change. The sitemap source fills the records of its `list` page in one bounded pass before
   answering and leaves out empty versions and their alternates.
+- **The category index asks for no more than its links need** (2026-12-24): in the operator's order,
+  until 25 pages list a product (24 links, and one because a landing page leaves itself out), 8 at a
+  time, and for at most 300 ms. A page not asked about, or not answered in time, goes without the member
+  and is linked; the answer is recorded for the next request.
 - **Staleness, accepted and documented**: product changes emit nothing this module subscribes to, so a
-  version that becomes empty or non-empty reaches the other versions' heads within 15 minutes and the
+  version that becomes empty or non-empty reaches the other versions' heads, and "popular selections",
+  within 15 minutes (and the storefront's own 5 minutes) and the
   sitemap at 217's next reconcile (6 hours) or the next landing or category event. The page's own
   directive is never stale.
 - **Editor**: the per-language count and the two warnings of R-11.

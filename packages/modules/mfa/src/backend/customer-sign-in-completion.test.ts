@@ -19,7 +19,7 @@ import { registerMfaPublicRoutes, type MfaPublicDeps } from './routes.public.js'
  *
  * Both customer routes that issue a session — the second-step verify and the
  * enforced-enrolment completion — now hand the request's cookies to
- * `organizations`' sign-in completion port, answer its `cartMerge`, and drop the
+ * `organizations`' sign-in completion port, answer its `basketMerge`, and drop the
  * anonymous basket's cookie when the port says it was consumed. The admin
  * surface has no basket and never calls it.
  */
@@ -94,7 +94,8 @@ async function buildApp(
 }
 
 const MERGED: CustomerSignInCompletion = {
-  cartMerge: { outcome: 'merged', destinationCartId: CART_ID },
+  basketMerge: { outcome: 'merged', destinationCartId: CART_ID },
+  cartMerge: null,
   clearAnonymousCartCookie: true,
 };
 
@@ -139,7 +140,7 @@ describe('mfa customer sign-in — the post-sign-in step runs where the session 
         data: {
           status: 'authenticated',
           ...route.extra,
-          cartMerge: { outcome: 'merged', destinationCartId: CART_ID },
+          basketMerge: { outcome: 'merged', destinationCartId: CART_ID },
         },
       });
       expect(calls).toHaveLength(1);
@@ -154,7 +155,7 @@ describe('mfa customer sign-in — the post-sign-in step runs where the session 
     });
 
     it(`${route.name} keeps the anonymous cookie and answers no merge when the port merged nothing`, async () => {
-      const { app } = await buildApp('customer', { cartMerge: null, clearAnonymousCartCookie: false });
+      const { app } = await buildApp('customer', { basketMerge: null, cartMerge: null, clearAnonymousCartCookie: false });
 
       const res = await app.inject({ method: 'POST', url: route.url, payload: route.payload });
 
