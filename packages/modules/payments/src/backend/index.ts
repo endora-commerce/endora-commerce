@@ -5,6 +5,7 @@ import type {
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
   GatewayRefundRegistryPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrderCommandPort,
   PaymentAdapterRegistryPort,
@@ -144,10 +145,10 @@ export function registerModule(ctx: ModuleContext): void {
 
     paymentEmailNotifier: ctx
       .asFunction(
-        ({ emFactory }: PaymentsCradle) =>
+        () =>
           new PaymentEmailNotifier({
-            emFactory,
             orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            emailLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
             customerAccountRead: lazyPort<CustomerAccountReadPort>(
               ctx,
               'customerAccountReadPort',

@@ -88,7 +88,7 @@ describe('transactional emails — net-new payment + shipment emails (US5)', () 
       variables: { order: { businessId: 'ORD-9' } },
     });
     expect(mailer.sent).toHaveLength(1);
-    expect(mailer.sent[0]!.subject).toBe('Your order ORD-9 has shipped');
+    expect(mailer.sent[0]!.subject).toBe('A shipment for your order ORD-9 has been prepared');
     expect(mailer.sent[0]!.html).toContain('ORD-9');
     expect(mailer.sent[0]!.html).not.toContain('{{');
   });

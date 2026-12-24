@@ -3,15 +3,14 @@
 // admin-editable template to the order's customer. Best-effort; event-bus
 // dispatch isolates handler errors.
 
-import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   AdminI18nTranslatePort,
   CustomerAccountReadPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 /**
  * Why the payment-status e-mail did — or did not — go out (issue #78).
@@ -55,7 +54,6 @@ export type PaymentEmailResult = { sent: true } | { sent: false; reason: Payment
 export type PaymentEmailLog = (message: string, context: Record<string, unknown>) => void;
 
 export interface PaymentEmailNotifierDeps {
-  emFactory: () => EntityManager;
   /**
    * Feature 075 Phase C — the order and its buyer come from the ports their
    * owners publish, not from `Order` and `CustomerAccount`. Both fail closed
@@ -65,6 +63,8 @@ export interface PaymentEmailNotifierDeps {
    * refusal reaches the subscriber rather than being logged as `failed`.
    */
   orderRead: OrderReadPort;
+  /** The language of the order's confirmation (issue #3109). */
+  emailLanguage: OrderEmailLanguagePort;
   customerAccountRead: CustomerAccountReadPort;
   getTransactionalEmailSender: () => TransactionalEmailSender | undefined;
   /** Words the status in the e-mail's language, with the order's channel's own wording (issue #3109). */
@@ -98,7 +98,6 @@ export class PaymentEmailNotifier {
     const sender = this.deps.getTransactionalEmailSender();
     if (!sender) return this.notSent(orderId, 'no_sender');
     try {
-      const em = this.deps.emFactory();
       const order = await this.deps.orderRead.findById(orderId);
       if (!order) return this.notSent(orderId, 'order_not_found');
       // Read at send time, through the owner's port: `failed` only while the
@@ -110,8 +109,7 @@ export class PaymentEmailNotifier {
         order.placedByCustomerAccountId,
       );
       if (!customer?.email) return this.notSent(orderId, 'no_recipient');
-      const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
-      const language = channel?.defaultLanguage ?? 'en-US';
+      const language = await this.deps.emailLanguage.languageOf(order);
       const statusLabel = await this.deps.translator.translate(
         'payments',
         `email.paymentStatus.${status}`,

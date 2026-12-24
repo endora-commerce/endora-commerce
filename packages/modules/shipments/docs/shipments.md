@@ -74,10 +74,12 @@ shipment's `status` for `mark_failed`. Until issue #637 both refusals were
 
 The buyer gets an e-mail when a shipment is created for their order
 (`shipment_created`): from **Generate shipment**, the API or automatically after
-the payment, but not for a shipment that opens `pending_manual`. Every shipment
-generated again sends its own e-mail. Shipments created earlier send nothing
-later. The e-mail uses the order's sales channel and that channel's default
-language, as the order confirmation does.
+the payment, but not for a shipment that opens `pending_manual`. It says that
+a shipment has been prepared: no carrier has confirmed anything at that moment,
+and the e-mail carries no tracking details. Every shipment generated again sends
+its own e-mail. Shipments created earlier send nothing later. The e-mail uses
+the order's sales channel and the language of the order confirmation
+(`orderEmailLanguagePort` of `orders`).
 
 It is switched off on **Transactional emails** in the admin, in the row
 **Shipment created**. A deployment that contributes its own

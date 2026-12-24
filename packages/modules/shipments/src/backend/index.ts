@@ -5,6 +5,7 @@ import type {
   CustomerAccountReadPort,
   DeliveryMethodReadPort,
   EmailDefaultsRegistryPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrderCommandPort,
   ReceiveShipmentPort,
@@ -91,10 +92,10 @@ export function registerModule(ctx: ModuleContext): void {
 
     shipmentEmailNotifier: ctx
       .asFunction(
-        ({ emFactory }: ShipmentsCradle) =>
+        () =>
           new ShipmentEmailNotifier({
-            emFactory,
             orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            emailLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
             customerAccountRead: lazyPort<CustomerAccountReadPort>(
               ctx,
               'customerAccountReadPort',

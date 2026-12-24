@@ -92,8 +92,8 @@ E-mail do kupującego o statusie płatności jest wysyłany tylko wtedy, gdy zga
 
 Kupujący dostaje e-mail, gdy płatność za jego zamówienie zostanie odebrana albo się nie powiedzie
 (`payment_status_changed`). E-mail wysyła zdarzenie, więc zamówienie opłacone wcześniej nie dostaje
-niczego później. E-mail używa kanału sprzedaży zamówienia i domyślnego języka tego kanału, tak jak
-potwierdzenie zamówienia.
+niczego później. E-mail używa kanału sprzedaży zamówienia i języka potwierdzenia zamówienia
+(`orderEmailLanguagePort` modułu `orders`).
 
 Wyłącza się go w panelu na ekranie **Maile transakcyjne**, w wierszu **Zmiana statusu płatności**.
 Wdrożenie, które dostarcza własny `paymentEmailSender`, wysyła e-mail samo; platforma wtedy go nie

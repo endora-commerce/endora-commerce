@@ -99,8 +99,8 @@ it is failed.
 
 The buyer gets an e-mail when a payment for their order is received or fails
 (`payment_status_changed`). It is sent for the event, so an order that was paid
-earlier gets nothing later. It uses the order's sales channel and that channel's
-default language, as the order confirmation does.
+earlier gets nothing later. It uses the order's sales channel and the language
+of the order confirmation (`orderEmailLanguagePort` of `orders`).
 
 It is switched off on **Transactional emails** in the admin, in the row
 **Payment status changed**. A deployment that contributes its own

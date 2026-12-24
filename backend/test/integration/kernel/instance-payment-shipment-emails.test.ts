@@ -19,7 +19,7 @@ import { setupBackendServer, teardownBackendServer } from '../../helpers/test-se
 /**
  * The payment and shipment e-mails on the composition a generated instance runs (issue #3109).
  *
- * As `instance-customer-sign-in.test.ts` says: `endora new instance` contributes nothing to `composeApp`, and
+ * `endora new instance` contributes nothing to `composeApp`, and
  * this repository's `src/composition.ts` was the only one that handed the two modules a sender. The first case
  * therefore composes without `contribute`. The second contributes a sender of its own, as a deployment that
  * repaired this for itself does, and must send each e-mail once.
@@ -113,7 +113,7 @@ describe('the payment and shipment e-mails of an instance', () => {
       await expect.poll(async () => (await deliveriesOf(em(), orderId)).length, { timeout: 10_000 }).toBe(2);
       const [payment, shipment] = await deliveriesOf(em(), orderId);
       expect(payment).toMatchObject({ kind: 'payment_status_changed', subject: expect.stringContaining('Aktualizacja płatności') });
-      expect(shipment).toMatchObject({ kind: 'shipment_created', subject: expect.stringContaining('zostało wysłane') });
+      expect(shipment).toMatchObject({ kind: 'shipment_created', subject: expect.stringContaining('Przygotowano przesyłkę') });
       expect(payment!.salesChannelId).toBe(shipment!.salesChannelId);
       // An order paid before this instance started gets nothing: an e-mail follows the event, not the order.
       expect(await deliveriesOf(em(), paidEarlier)).toEqual([]);
