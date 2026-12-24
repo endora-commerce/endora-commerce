@@ -186,6 +186,27 @@ function rig(
     flush: async () => {
       writes.flushes += 1;
     },
+    // The one raw statement the service runs: opening a basket (issue #3097).
+    execute: async (statement: string, params: unknown[]) => {
+      if (!statement.includes('insert into "carts"')) throw new Error(`unexpected statement: ${statement}`);
+      const [id, customerAccountId, organizationId, anonymousCartToken, salesChannelId] = params;
+      writes.created += 1;
+      carts.push({
+        id: id as string,
+        customerAccountId,
+        organizationId,
+        anonymousCartToken,
+        salesChannelId,
+        status: 'active',
+        sourceQuoteRequestId: null,
+      });
+      return [{ id }];
+    },
+    findOneOrFail: async (entity: unknown, where: Record<string, unknown>) => {
+      const row = tableOf(entity).find((candidate) => matches(candidate, where));
+      if (!row) throw new Error('not found');
+      return row;
+    },
     remove: (row: Row) => {
       for (const table of [carts, items]) {
         const at = table.indexOf(row);
