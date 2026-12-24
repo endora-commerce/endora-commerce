@@ -848,7 +848,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   nothing stored (at checkout: logged per FR-066). A withdrawal is stored with its time and source
   (`email_link` | `account`). Records are kept as a history: a renewed consent is a new record.
 - **FR-066**: Recording a checkout consent is a separate write after the order is placed and MUST NOT
-  delay, change or fail the placement. When it cannot be recorded, the failure is logged (without the
+  delay, change or fail the placement. The buyer whose order is already placed waits at most 3 seconds for
+  it before the confirmation page opens. When it cannot be recorded, the failure is logged (without the
   consent text or any personal data beyond ids), the customer has no consent and receives no review
   request, and the account-area toggle still lets them consent (ruling OQ-8).
 - **FR-067**: The documentation (EN, PL) MUST state that review requests require prior consent and

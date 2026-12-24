@@ -135,7 +135,9 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
     for (let i = 0; i < 3; i++) {
       h.eventBus.emit(event as never, { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...payload } as never);
     }
-    await vi.waitFor(() => expect(queued()).toEqual(dedupIds(allChannels)));
+    // All three, not only the first: a late one would be recorded in the next test.
+    await vi.waitFor(() => expect(jobs).toHaveLength(3 * allChannels.length));
+    expect(queued()).toEqual(dedupIds(allChannels));
   });
 
   it('asks for the named channel only after a membership change no address source names, and queues no reconcile', async () => {

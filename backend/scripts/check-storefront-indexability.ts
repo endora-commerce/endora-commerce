@@ -1227,7 +1227,7 @@ const REMEDIES: Readonly<Record<StorefrontIndexabilityFindingKind, string>> = {
     '`<Suspense>` it renders itself, **below** the statement that decides the status; that ' +
     'keeps the fallback in the first flush at an unchanged time to last byte ' +
     '(`specs/108-storefront-response-status/research.md` §1.3). A route that decides nothing ' +
-    'keeps its `loading.tsx` — `/catalog` does.',
+    'may keep its `loading.tsx`.',
 };
 
 export interface WalkedRoutes {

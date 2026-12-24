@@ -63,7 +63,7 @@ async function readReviews(productId: string, wanted: number, ctx: RequestContex
   if (!first.offered) return null;
   // An address past the end shows the last page, so the list and the stated count still agree.
   const page = first.pageCount > 0 && wanted > first.pageCount ? await getProductReviewsPage(productId, first.pageCount, ctx) : first;
-  return { page, signedIn: session !== undefined, eligibility };
+  return { page, signedIn: session !== null, eligibility };
 }
 
 /** The averages of the listed products that have reviews, by product id. */

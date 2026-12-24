@@ -297,3 +297,18 @@ describe('answeringRuleIds', () => {
     expect(answeringRuleIds(map, { rawPath: '/nothing', search: '', language: null })).toEqual([]);
   });
 });
+
+describe('automatic rules in the map', () => {
+  const at = (path: string) => ({ rawPath: path, search: '', language: null });
+
+  it('are marked, and their decision says so; no other decision carries the mark', () => {
+    const map = vectorMap([vectorRule({ sourcePath: '/written' }), vectorRule({ sourcePath: '/moved', automatic: true })]);
+    expect(map.automatic?.map((index) => Object.entries(map.exact).find(([, rules]) => rules.includes(index))?.[0])).toEqual(['/moved']);
+    expect(matchRedirect(map, at('/moved'))).toMatchObject({ kind: 'redirect', automatic: true });
+    expect(matchRedirect(map, at('/written'))).not.toHaveProperty('automatic');
+  });
+
+  it('leave a map without one as it was', () => {
+    expect(vectorMap([vectorRule({ sourcePath: '/written' })])).not.toHaveProperty('automatic');
+  });
+});

@@ -355,6 +355,8 @@ describe('the routes that call it', () => {
   const LAZY_ROUTES = [
     '(catalog)/c/[slug]/page.tsx',
     '(catalog)/p/[slug]/page.tsx',
+    // Spec 221 — a page number past the end, or malformed; and with no `loading.tsx` above it.
+    '(catalog)/catalog/page.tsx',
     'blog/[[...slug]]/page.tsx',
     '(content)/[...slug]/page.tsx',
   ];

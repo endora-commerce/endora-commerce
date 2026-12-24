@@ -126,6 +126,13 @@ const SANCTIONED_AUDIENCE_SOURCES: ReadonlyMap<string, string> = new Map([
       'organisation the lazy resolve route took off the session (`StorefrontVisitorContext`)',
   ],
   [
+    // `specs/221-numbered-pagination/`: the shared product count. Its caller passes the request's
+    // audience; the two literals only drop the organisation from it.
+    'packages/modules/catalog/src/backend/services/product-count-cache.ts',
+    '`countedAudience` — narrows the audience the listing resolved from the request to the group its ' +
+      'cache key names (`anon`, `auth`), so that callers who see the same products share one count',
+  ],
+  [
     // `specs/215-product-reviews/` (FR-061): the review-request sweep. A background
     // job has no request; the audience is the customer the e-mail goes to.
     'packages/modules/product_reviews/src/backend/services/review-request.service.ts',

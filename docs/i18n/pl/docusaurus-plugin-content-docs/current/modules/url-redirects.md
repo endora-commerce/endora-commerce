@@ -172,6 +172,11 @@ przeniesie, reguła zostaje skierowana na nią.
   języka blokuje przekierowanie automatyczne, gdy leży pod tym samym adresem w przeglądarce, czyli
   pod starą ścieżką poprzedzoną prefiksem języka, jeśli język go ma. Nowy adres i tak zostaje
   zapamiętany, więc ponowne włączenie ustawienia nie tworzy reguł dla starszych przeniesień.
+- **Gdy strona wraca na poprzedni adres** — albo zajmuje go inna strona — reguła automatyczna z tego
+  adresu przestaje działać w ciągu kilku sekund. Zanim sklep zastosuje regułę automatyczną odczytaną
+  ponad 2 sekundy wcześniej, pyta backend, a przekierowania automatycznego nie przechowuje żadna
+  przeglądarka ani pamięć podręczna. W ciągu tych kilku sekund odwiedzający może jeszcze trafić pod
+  drugi adres.
 - **Limit reguł** — przeniesienie, które przekroczyłoby limit reguł kanału, nie zostaje zapisane, a
   stan kanału pokazuje ostrzeżenie `automatic_overflow`; przeniesienie jest ponawiane w każdym
   przebiegu, a ostrzeżenie znika, gdy przebieg zapisze reguły bez osiągnięcia limitu.
@@ -248,7 +253,8 @@ innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, wła
 
 - **Przekierowania.** Reguła `301`, `302`, `307` albo `308` odpowiada tym statusem i celem jako
   `Location`. Odpowiedź stałą pamięć podręczna może przechowywać przez godzinę, osobno dla każdego
-  kanału (`Vary: X-Sales-Channel`); tymczasowej nie przechowuje. Nie przechowuje też żadnej
+  kanału (`Vary: X-Sales-Channel`); tymczasowej nie przechowuje, podobnie jak przekierowania
+  automatycznego (zob. *Gdy strona wraca na poprzedni adres*). Nie przechowuje też żadnej
   odpowiedzi dla adresu, który sklep najpierw skierowałby na język wybrany przez `Accept-Language`
   albo ciasteczko języka odwiedzającego, gdy kanał ma regułę językową: język innego odwiedzającego
   może trafić na inną regułę, więc taka odpowiedź ma `Vary: Accept-Language, Cookie` i

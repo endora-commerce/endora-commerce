@@ -50,6 +50,8 @@ vi.mock('../../lib/api/catalog', () => ({
   resolveCategoryKey: () => resolveCategoryKey(),
   listProducts: async () => ({ data: [], pagination: { cursor: null, hasMore: false, limit: 24 } }),
   getFilters: (...args: unknown[]) => getFilters(...args),
+  // Spec 221 — numbered pages read the product count beside the listing; unknown here.
+  getProductCount: async () => null,
   getCategoryTree: () => getCategoryTree(),
   getCategoryPageContent: async () => null,
 }));
