@@ -402,6 +402,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     negotiationPolicy: options.negotiationPolicy,
     businessId: businessIdGenerator,
     resolveTaxRate: options.resolveTaxRate,
+    orders: options.orders,
     orgWideViewerRoleIds: orgWideViewers,
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.log ? { log: options.log } : {}),
