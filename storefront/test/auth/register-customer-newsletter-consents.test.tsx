@@ -29,6 +29,8 @@ const state = {
   enabled: true,
   consents: [] as PublicNewsletterConsent[],
   subscribe: vi.fn(),
+  selfSubscribe: vi.fn(),
+  session: 'sess' as string | null,
   consentReads: [] as unknown[],
 };
 
@@ -60,7 +62,7 @@ vi.mock('../../lib/api/customer-registration', () => ({
   getCustomerRegistrationOptions: async () => ({ allowRegistrationWithoutOrganization: true }),
 }));
 vi.mock('../../lib/api/auth', () => ({
-  registerStandaloneCustomer: async () => ({ customerAccount: { email: 'new@example.com' }, sessionCookieValue: 'sess' }),
+  registerStandaloneCustomer: async () => ({ customerAccount: { email: 'new@example.com' }, sessionCookieValue: state.session }),
 }));
 vi.mock('../../lib/api/cms', () => ({
   getCmsBlockByCode: async () => {
@@ -74,6 +76,7 @@ vi.mock('../../lib/api/newsletter', () => ({
     return state.enabled ? state.consents : [];
   },
   subscribeNewsletter: (input: unknown) => state.subscribe(input),
+  selfSubscribeNewsletter: (...input: unknown[]) => state.selfSubscribe(...input),
   NewsletterConsentRequiredError,
 }));
 
@@ -113,6 +116,8 @@ beforeEach(() => {
   state.consents = [MARKETING, PRIVACY, PARTNERS];
   state.subscribe.mockReset();
   state.subscribe.mockResolvedValue({ status: 'pending' });
+  state.selfSubscribe.mockReset();
+  state.session = 'sess';
   state.consentReads = [];
 });
 
@@ -138,9 +143,11 @@ describe('the registration consents (T053)', () => {
     const action = await registerAction();
     expect(await redirectOf(() => action(registration()))).toBe('/account');
     expect(state.subscribe).not.toHaveBeenCalled();
+    expect(state.selfSubscribe).not.toHaveBeenCalled();
   });
 
-  it('some ticked: subscribes with the ticked codes, the page language and source registration', async () => {
+  it.each(['sess', null])('some ticked: subscribes with the ticked codes, the page language and source registration (session: %s)', async (session) => {
+    state.session = session;
     state.locale = 'pl-PL';
     const action = await registerAction();
     const data = registration([
@@ -149,24 +156,26 @@ describe('the registration consents (T053)', () => {
       ['newsletterConsents', 'Bad Code'],
     ]);
     expect(await redirectOf(() => action(data))).toBe('/account');
-    expect(state.subscribe).toHaveBeenCalledWith({
-      email: 'new@example.com',
-      channelCode: 'trade',
-      source: 'registration',
-      consents: ['newsletter_marketing', 'privacy_policy'],
-      language: 'pl-PL',
-    });
+    const signup = { source: 'registration', consents: ['newsletter_marketing', 'privacy_policy'], language: 'pl-PL' };
+    if (session === null) {
+      expect(state.subscribe).toHaveBeenCalledWith({ email: 'new@example.com', channelCode: 'trade', ...signup });
+      expect(state.selfSubscribe).not.toHaveBeenCalled();
+    } else {
+      // The new account's session: the subscriber belongs to the account.
+      expect(state.selfSubscribe).toHaveBeenCalledWith('sess', signup, expect.objectContaining({ salesChannelCode: 'trade' }));
+      expect(state.subscribe).not.toHaveBeenCalled();
+    }
   });
 
   it('a consent refusal still registers, and lands on the account with the notice (US6-2)', async () => {
-    state.subscribe.mockRejectedValue(new NewsletterConsentRequiredError(['privacy_policy']));
+    state.selfSubscribe.mockRejectedValue(new NewsletterConsentRequiredError(['privacy_policy']));
     const action = await registerAction();
     const data = registration([['newsletterConsents', 'newsletter_marketing']]);
     expect(await redirectOf(() => action(data))).toBe('/account?newsletter=not-subscribed');
   });
 
   it('any other subscription failure is ignored, as before', async () => {
-    state.subscribe.mockRejectedValue(new Error('newsletter down'));
+    state.selfSubscribe.mockRejectedValue(new Error('newsletter down'));
     const action = await registerAction();
     expect(await redirectOf(() => action(registration([['newsletterConsents', 'newsletter_marketing']])))).toBe('/account');
   });

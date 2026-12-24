@@ -4,6 +4,7 @@ import {
   isUuidShape,
   type ChannelUrlFacts,
   type CustomerAccountReadPort,
+  type CustomerAccountRecord,
   type EmailMailerPort,
   type NewsletterConsentSource,
   type NewsletterSubscriberHookData,
@@ -21,6 +22,7 @@ import {
   makeSuppressSubscriberCommand,
   type SuppressionTarget,
 } from '../commands/suppress-subscriber.command.js';
+import { makeWithdrawSignupCommand } from '../commands/withdraw-signup.command.js';
 import { makeUnsubscribeSubscriberCommand } from '../commands/unsubscribe-subscriber.command.js';
 import type { SubscriberEnrolmentTransition } from './automation.service.js';
 import { assertConsentsGiven, type ConsentGrant, type NewsletterConsentCatalog } from './consent-catalog.service.js';
@@ -171,7 +173,7 @@ export class NewsletterSubscriberService {
    * export, which is the surface R-6 is about. So the write stops here, where
    * the message can name the account, instead of at the constraint.
    */
-  async #organizationOf(customerAccountId: string): Promise<string> {
+  async #accountOf(customerAccountId: string): Promise<CustomerAccountRecord> {
     const account = await this.deps.customerAccounts.findById(customerAccountId);
     if (!account) {
       throw new Error(
@@ -179,33 +181,64 @@ export class NewsletterSubscriberService {
           'so the subscriber it would own has no organisation to carry.',
       );
     }
-    return account.organizationId;
+    return account;
   }
 
-  /** The caller's owner input, with the organisation a customer owner implies. */
+  /** The caller's owner input, with the organisation a customer owner implies, and whether the account has shown the address to be its own. */
   async #resolveOwner(
     customerAccountId: string | null | undefined,
-  ): Promise<ResolvedSubscriberOwner> {
-    if (customerAccountId === null || customerAccountId === undefined) return { kind: 'anonymous' };
+    email: string,
+  ): Promise<{ owner: ResolvedSubscriberOwner; addressProven: boolean }> {
+    if (customerAccountId === null || customerAccountId === undefined) {
+      return { owner: { kind: 'anonymous' }, addressProven: false };
+    }
+    const { organizationId, emailVerifiedAt, email: own } = await this.#accountOf(customerAccountId);
     return {
-      kind: 'customer',
-      customerAccountId,
-      organizationId: await this.#organizationOf(customerAccountId),
+      owner: { kind: 'customer', customerAccountId, organizationId },
+      addressProven: Boolean(emailVerifiedAt) && own.toLowerCase() === email,
     };
   }
 
   /**
-   * A public form's sign-up. The answer depends on the opt-in mode alone, and
-   * under double opt-in it always says that a confirmation was sent: the address
-   * is confirmed, or its new consents are recorded, when the link is followed.
+   * The subscriber of a customer account's address, and whether it is the
+   * account's: linked to it, or of an address the account has shown to be its own.
+   * Any other subscriber is not to be told to the account.
+   */
+  async forAccount(
+    email: string,
+    customerAccountId: string,
+  ): Promise<{ subscriber: NewsletterSubscriber | null; own: boolean }> {
+    const address = email.trim().toLowerCase();
+    const { addressProven } = await this.#resolveOwner(customerAccountId, address);
+    const subscriber = await this.deps.emFactory().findOne(NewsletterSubscriber, { email: address });
+    return { subscriber, own: addressProven || subscriber?.customerAccountId === customerAccountId };
+  }
+
+  /**
+   * The account a followed link links the subscriber to: the one the link was
+   * sent for, while it exists and still has the address.
+   */
+  async #claimedOwner({ email, pendingSignup }: NewsletterSubscriber): Promise<ResolvedSubscriberOwner | undefined> {
+    if (!pendingSignup?.account?.byLink) return undefined;
+    const account = await this.deps.customerAccounts.findById(pendingSignup.account.id);
+    if (!account || account.anonymizedAt || account.deletedAt || account.email.toLowerCase() !== email) return undefined;
+    return { kind: 'customer', customerAccountId: account.id, organizationId: account.organizationId };
+  }
+
+  /**
+   * A sign-up whose answer says nothing about the address: a public form's, and
+   * a customer account's that has not shown the address to be its own. It depends
+   * on the opt-in mode alone, and under double opt-in it always says that a
+   * confirmation was sent: the address is confirmed, or its new consents are
+   * recorded, when the link is followed.
    * The e-mail goes out after the answer, so a failure to send it is logged.
    */
-  async signUp(input: Omit<SubscribeInput, 'entry' | 'customerAccountId'>): Promise<{ status: 'pending' | 'active' }> {
+  async signUp(input: SubscribeInput): Promise<{ status: 'pending' | 'active' }> {
     const answerable = new Promise<void>((resolve) => setTimeout(resolve, PUBLIC_ANSWER_MS));
     const email = input.email.trim().toLowerCase();
     const submission = await this.#resolveSubmission(input);
     try {
-      const { confirmation } = await this.#write({ ...input, entry: 'public' }, email, submission);
+      const { confirmation } = await this.#write(input, email, submission);
       if (confirmation) {
         void this.sendConfirmation(confirmation, email, submission).catch((err: unknown) => {
           console.warn('[newsletter] the confirmation e-mail was not sent', {
@@ -283,7 +316,7 @@ export class NewsletterSubscriberService {
   }> {
     // D-187 — resolved **before** the write, so a refusal leaves no owned,
     // unattributed subscriber behind.
-    const owner = await this.#resolveOwner(input.customerAccountId);
+    const { owner, addressProven } = await this.#resolveOwner(input.customerAccountId, email);
 
     const em = this.deps.emFactory();
     const existing = await em.findOne(NewsletterSubscriber, { email });
@@ -301,6 +334,7 @@ export class NewsletterSubscriberService {
         mode,
         entry: input.entry ?? 'public',
         owner,
+        addressProven,
         source: input.source ?? null,
         tags: input.tags,
         customFields: input.customFields,
@@ -345,8 +379,9 @@ export class NewsletterSubscriberService {
       subscriber.status === 'active'
         ? (await em.find(NewsletterSubscriberTag, { subscriberId })).map((link) => link.tagId)
         : null;
+    const owner = await this.#claimedOwner(subscriber);
     const { subscriber: confirmed, applied } = await this.deps.commandBus.run(
-      makeConfirmSubscriberCommand({ subscriberId, signupId }),
+      makeConfirmSubscriberCommand({ subscriberId, signupId, ...(owner ? { owner } : {}) }),
     );
     if (!applied) return { ok: confirmed.status === 'active' };
     await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds });
@@ -398,6 +433,12 @@ export class NewsletterSubscriberService {
       });
     }
     return { ok: outcome.ok };
+  }
+
+  /** Takes back a sign-up an account made with an address that is not shown to be its own. */
+  async withdrawSignup(subscriberId: string, customerAccountId: string): Promise<{ ok: true }> {
+    await this.deps.commandBus.run(makeWithdrawSignupCommand({ subscriberId, customerAccountId }));
+    return { ok: true };
   }
 
   /**

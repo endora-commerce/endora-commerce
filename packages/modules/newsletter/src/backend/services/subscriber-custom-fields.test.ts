@@ -86,6 +86,7 @@ describe('the subscribe Command applies the typed merge (T171)', () => {
       mode: 'single',
       entry: 'public',
       owner: { kind: 'anonymous' },
+      addressProven: false,
       source: null,
       customFields: { age: 'abc', vip: true, born: 'tomorrow', company: 'Acme', other: 1 } as never,
       consents: { source: 'storefront', grantedAt: new Date('2026-12-02T10:00:00Z'), grants: [] },

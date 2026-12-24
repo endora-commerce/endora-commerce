@@ -8,6 +8,17 @@ import { randomUUID } from 'crypto';
 export interface NewsletterPendingSignup {
   readonly id: string;
   /**
+   * The customer account that signed up with this address without having shown
+   * that the address is its own. Until the subscriber is linked to it, the
+   * account sees what it was answered (`answered`), never the subscriber.
+   */
+  readonly account?: {
+    readonly id: string;
+    readonly answered: 'pending' | 'active' | 'unsubscribed';
+    /** Whether the waiting link was sent for this account's sign-up, so following it links the subscriber. */
+    readonly byLink: boolean;
+  };
+  /**
    * What the form asked for an address that is subscribed already, applied when
    * the link is followed. Absent on a sign-up begun after an unsubscribe: that
    * one is `pending`, and its consents and tags are recorded as for a new address.

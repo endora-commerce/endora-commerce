@@ -198,10 +198,30 @@ przez operatora, chyba że wiadomość z niego wróciła albo zgłosił skargę.
 
 E-mail wychodzi raz. Kupujący, do którego nie dotarł, zapisuje się ponownie i dostaje nowy.
 
-Na koncie klienta strona pokazuje stan faktyczny: klient, który się wypisał i zapisuje się tam
+Na koncie klienta strona pokazuje stan faktyczny subskrybenta, który jest z kontem powiązany albo
+którego adres konto zweryfikowało: klient, który się wypisał i zapisuje się tam
 ponownie, widzi prośbę o potwierdzenie e-mailem, a klient, który subskrybuje, zmienia swoje tagi od
 razu. Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
 drugiego potwierdzenia, jeśli raz go potwierdzono.
+
+### Zapis z konta klienta {#signup-from-account}
+
+Zapis na stronie rejestracji albo na stronie Newsletter na koncie należy do konta: subskrybent jest
+z nim powiązany. Nowy adres i adres, który czeka jeszcze na pierwsze potwierdzenie, zostaje powiązany
+od razu. Adres, który subskrybował, zanim zapisało go konto, zostaje powiązany dopiero wtedy, gdy
+konto wykaże, że adres jest jego:
+
+| E-mail konta | Podwójne potwierdzenie | Pojedyncze potwierdzenie |
+| --- | --- | --- |
+| zweryfikowany | powiązany od razu | powiązany od razu |
+| niezweryfikowany | powiązany po otwarciu linku z e-maila, razem z tagami i zgodami z zapisu | niepowiązany; adres, który subskrybuje, zachowuje swoje tagi i zgody |
+
+Subskrybent należący do innego konta nigdy nie zostaje przeniesiony. Dopóki subskrybent nie jest
+powiązany, strona Newsletter pokazuje kontu odpowiedź na jego własny zapis, a wypisanie się tam cofa
+tylko ten zapis.
+
+Zapis w stopce lub na stronie sklepu nie należy do żadnego konta, także gdy istnieje klient z tym
+adresem.
 
 Subskrybent dodany przez operatora (na ekranie administracyjnym albo przez
 `POST /api/v1/admin/newsletter/subscribers`) nie musi mieć wymaganych zgód: operator poświadcza zgodę
@@ -247,6 +267,10 @@ Usunięcie subskrybenta usuwa razem z nim jego rekordy zgód; adres zostaje na l
 dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do niego subskrybenci są
 usuwani w ten sam sposób, z rekordami, a ich adresy zostają zablokowane. Subskrybent zapisany bez
 konta nie jest ruszany, nawet z tym samym adresem.
+
+**Zanim zanonimizujesz klienta, wyszukaj jego adres w newsletterze** (*Subskrybenci*, wyszukiwanie po
+e-mailu) i usuń znalezionego subskrybenta. Może nie być powiązany z żadnym kontem: zapisany w stopce
+lub na stronie sklepu albo na stronie rejestracji przed wersją 0.117.0.
 
 Samo usunięcie konta klienta nie kończy jego zapisu: do anonimizacji konta, domyślnie po 365 dniach,
 newsletter przychodzi dalej. Dlatego okno usuwania klienta o to pyta. Gdy konto ma aktywny lub
@@ -512,7 +536,8 @@ dodają źródło zgody i kody wyrażonych zgód (`consentSource`, `consentCodes
 wycofanych rekordów (`withdrawnConsentCount`), usunięcie — liczbę rekordów usuniętych z subskrybentem
 (`consentRecordCount`); nigdy treść ani język zgody. Zapis adresu, który już subskrybuje, przy
 podwójnym potwierdzeniu ma znacznik `awaitingConfirmation`, a jego potwierdzenie podaje zapisane
-kody zgód. Usunięcie subskrybentów zanonimizowanego konta
+kody zgód. Zapis, który czeka tylko na to, aż konto wykaże, że adres jest jego, ma znacznik
+`addressUnproven`; jego cofnięcie to `newsletter_subscriber.withdraw_signup`. Usunięcie subskrybentów zanonimizowanego konta
 klienta to jeden wpis, `newsletter_subscriber.erase_for_account`, zapisany przy koncie, z liczbą
 usuniętych subskrybentów i rekordów. Adres jest przy subskrybencie, powód przy subskrybencie i
 jego blokadzie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały zapisane.

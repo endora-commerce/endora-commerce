@@ -220,11 +220,32 @@ unsubscribe or after an operator deactivated it, unless it bounced or complained
 The e-mail is sent once. A buyer who does not get it signs up again, which sends
 a new one.
 
-On the customer account the page shows the true state: a customer who
+On the customer account the page shows the true state of a subscriber that is
+linked to it, or whose address the account has verified: a customer who
 unsubscribed and subscribes again there is told to confirm by e-mail, and one who
 is subscribed changes their tags at once. An address an operator adds through
 `POST /api/v1/admin/newsletter/subscribers` needs no second confirmation when it
 was confirmed once.
+
+### A signup from a customer account {#signup-from-account}
+
+A signup on the registration page or on the account's Newsletter page belongs to
+the account: the subscriber carries it. A new address, and one that still waits
+for its first confirmation, is linked at once. An address that was subscribed
+before the account signed up is linked only when the account has shown that the
+address is its own:
+
+| The account's e-mail | Double opt-in | Single opt-in |
+| --- | --- | --- |
+| is verified | linked at once | linked at once |
+| is not verified | linked when the link in the e-mail is followed, together with the tags and consents of the signup | not linked; a subscribed address keeps its tags and consents |
+
+A subscriber that belongs to another account is never moved. Until the
+subscriber is linked, the Newsletter page shows the account what its own signup
+was answered, and unsubscribing there takes back that signup only.
+
+A signup in the footer or on a page belongs to no account, also when a customer
+with that address exists.
 
 A subscriber an operator adds (the admin screen or
 `POST /api/v1/admin/newsletter/subscribers`) is not held to the required
@@ -279,6 +300,11 @@ the suppression list, so it is not e-mailed again. When a customer account is
 anonymised, the subscribers it owns are deleted the same way, with their
 records, and their addresses stay suppressed. A subscriber who signed up
 without an account is not touched, even with the same address.
+
+**Before you anonymise a customer, look the address up in the newsletter**
+(*Subscribers*, search by e-mail), and delete the subscriber you find there. It
+may be linked to no account: signed up in the footer or on a page, or on the
+registration page before version 0.117.0.
 
 Deleting a customer account does not end its subscription by itself: until the
 account is anonymised, by default 365 days later, the newsletter goes on. So
@@ -555,7 +581,9 @@ only: a subscribe or resubscribe adds the consent source and the granted codes
 withdrew (`withdrawnConsentCount`), a delete the number of records deleted with
 the subscriber (`consentRecordCount`) — never a consent's text or language.
 A signup of an address that is already subscribed under double opt-in is marked
-`awaitingConfirmation`, and its confirmation names the codes it recorded.
+`awaitingConfirmation`, and its confirmation names the codes it recorded. A
+signup that only waits for its account to show the address is its own is marked
+`addressUnproven`; taking it back is `newsletter_subscriber.withdraw_signup`.
 Deleting the subscribers of an anonymised customer account is one entry,
 `newsletter_subscriber.erase_for_account`, filed under the account with the
 numbers of subscribers and records deleted. The address is on the subscriber, the

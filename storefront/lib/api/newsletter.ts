@@ -146,7 +146,7 @@ export async function getSelfNewsletter(sessionCookie: string): Promise<SelfNews
  */
 export async function selfSubscribeNewsletter(
   sessionCookie: string,
-  body: { consents?: string[]; language?: string } = {},
+  body: { consents?: string[]; language?: string; source?: 'account' | 'registration' } = {},
   ctx?: RequestContext,
 ): Promise<void> {
   try {

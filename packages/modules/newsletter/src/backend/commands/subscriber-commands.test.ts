@@ -181,6 +181,7 @@ function plan(overrides: Partial<SubscribeSubscriberPlan> = {}): SubscribeSubscr
     mode: 'double',
     entry: 'public',
     owner: { kind: 'anonymous' },
+    addressProven: true,
     source: 'storefront',
     consents: { source: 'storefront', grantedAt: GRANTED_AT, grants: [] },
     ...overrides,

@@ -3,7 +3,7 @@ import { registerStandaloneCustomer } from '../../../lib/api/auth';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { clearAnonCartCookie, setCartMergeFlash, setSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
-import { NewsletterConsentRequiredError, subscribeNewsletter } from '../../../lib/api/newsletter';
+import { NewsletterConsentRequiredError, selfSubscribeNewsletter, subscribeNewsletter } from '../../../lib/api/newsletter';
 import { getCustomerRegistrationOptions } from '../../../lib/api/customer-registration';
 import { NewsletterConsent } from '../../../components/newsletter/NewsletterConsent';
 import { newsletterConsentCodes } from '../../../components/newsletter/consent-codes';
@@ -160,13 +160,17 @@ async function registerCustomerAction(formData: FormData): Promise<void> {
   let notSubscribed = false;
   if (consents.length > 0 && result.customerAccount?.email) {
     try {
-      await subscribeNewsletter({
-        email: result.customerAccount.email,
-        channelCode: ctx.salesChannelCode ?? 'default',
-        source: 'registration',
-        consents,
-        ...(ctx.locale ? { language: ctx.locale } : {}),
-      });
+      const signup = { source: 'registration' as const, consents, ...(ctx.locale ? { language: ctx.locale } : {}) };
+      if (result.sessionCookieValue) {
+        // With the new account's session, so the subscriber belongs to the account.
+        await selfSubscribeNewsletter(result.sessionCookieValue, signup, ctx);
+      } else {
+        await subscribeNewsletter({
+          email: result.customerAccount.email,
+          channelCode: ctx.salesChannelCode ?? 'default',
+          ...signup,
+        });
+      }
     } catch (err) {
       notSubscribed = err instanceof NewsletterConsentRequiredError;
     }
