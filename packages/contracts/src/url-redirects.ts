@@ -387,6 +387,7 @@ export const urlRedirectCsvRowSchema = z
     query: urlRedirectQueryHandlingSchema.default('ignore'),
     applies: urlRedirectAppliesSchema.default('always'),
     status: z.enum(['301', '302', '307', '308', '410']).default('301'),
+    /** Absent ⇒ the import reads `path` or `url` from the target, and refuses any other target (issue #3129). */
     target_type: z.string().max(32).optional(),
     target: z.string().max(URL_REDIRECT_TARGET_MAX).optional(),
     keep_remainder: csvBoolean.default('false'),
@@ -400,7 +401,7 @@ export const urlRedirectCsvRowSchema = z
   .strict()
   .superRefine((row, ctx) => {
     if (row.status === '410' || row.action === 'delete') return;
-    if (!row.target_type || !row.target) {
+    if (!row.target) {
       ctx.addIssue({ code: 'custom', path: ['target'], message: 'A target is required unless the status is 410.' });
     }
   });

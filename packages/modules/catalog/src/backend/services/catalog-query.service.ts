@@ -1,4 +1,5 @@
 import { raw } from '@mikro-orm/core';
+import { withProductOfferJsonLd } from './product-structured-data.js';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Product } from '../entities/product.entity.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
@@ -2547,26 +2548,18 @@ export class CatalogQueryService {
           imageUrl: seoMeta.ogImageUrl,
         },
       },
-      structuredDataJsonLd: {
-        '@context': 'https://schema.org/',
-        '@type': 'Product',
-        name: nameText,
-        sku: product.sku,
-        description: descriptionText,
-        ...(summary.price
-          ? {
-              offers: {
-                '@type': 'Offer',
-                price: summary.price.amount,
-                priceCurrency: summary.price.currency,
-                availability:
-                  summary.stockIndicator === 'out_of_stock'
-                    ? 'https://schema.org/OutOfStock'
-                    : 'https://schema.org/InStock',
-              },
-            }
-          : {}),
-      },
+      // Issue #3160 — the offer states the price the page shows. The VAT rate is not known here, so
+      // this is the net, marked as net; the public product route writes it again with the rate.
+      structuredDataJsonLd: withProductOfferJsonLd({
+        ...summary,
+        structuredDataJsonLd: {
+          '@context': 'https://schema.org/',
+          '@type': 'Product',
+          name: nameText,
+          sku: product.sku,
+          description: descriptionText,
+        },
+      }),
       ...(attributeSetEntity
         ? {
             attributeSet: {
