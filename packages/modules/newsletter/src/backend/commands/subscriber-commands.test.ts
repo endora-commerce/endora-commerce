@@ -325,7 +325,12 @@ describe('double opt-in for an address that has a subscriber already', () => {
     expect(h.suppressions()).toHaveLength(1);
   });
 
-  it.each(['public', 'account'] as const)('sends nothing to an address that bounced or complained and keeps its status (%s)', async (entry) => {
+  it.each([
+    ['public', 'double'],
+    ['account', 'double'],
+    ['public', 'single'],
+    ['account', 'single'],
+  ] as const)('sends nothing to an address that bounced or complained and keeps its status (%s, %s opt-in)', async (entry, mode) => {
     for (const reason of ['bounce', 'complaint'])
       for (const status of ['deactivated', 'unsubscribed', 'pending'] as const) {
         const h = harness({
@@ -333,7 +338,7 @@ describe('double opt-in for an address that has a subscriber already', () => {
           suppressions: [{ id: SUPPRESSION_ID, email: EMAIL, reason, detail: null }],
         });
         const { applied, confirmation } = await asSystem(() =>
-          h.bus.run(makeSubscribeSubscriberCommand(again({ entry, ...granting(NEW_TEXT) }))),
+          h.bus.run(makeSubscribeSubscriberCommand(again({ entry, mode, ...granting(NEW_TEXT) }))),
         );
         expect({ applied, confirmation }).toEqual({ applied: false, confirmation: null });
         expect(h.subscribers()[0]!['status']).toBe(status);
