@@ -184,7 +184,7 @@ const storefrontRedirectPathSchema = z
  * `POST /api/v1/auth/customer/oauth/exchange` answer — the same kinds of answer
  * the password sign-in gives. `authenticated`: the session arrives as
  * `Set-Cookie: b2b_session` (as from `POST /api/v1/auth/customer/login`) and
- * `cartMerge` is the signed-out basket's merge. `mfaRequired`: the storefront
+ * `basketMerge` is the signed-out basket's merge. `mfaRequired`: the storefront
  * keeps `challengeId` in its second-step cookie and sends the buyer to
  * `redirectPath`, the code screen. A second factor still to be set up, and every
  * refusal, never reaches the exchange: the callback sends those to
@@ -195,6 +195,8 @@ export const federatedSignInExchangeResponseSchema = z.object({
     z.object({
       status: z.literal('authenticated'),
       redirectPath: storefrontRedirectPathSchema,
+      basketMerge: cartMergeOutcomePublicSchema.nullable(),
+      /** @deprecated Always `null` (issue #3096); read `basketMerge`. */
       cartMerge: cartMergeOutcomePublicSchema.nullable(),
     }),
     z.object({
@@ -243,7 +245,7 @@ export type MfaVerifyRequest = z.infer<typeof mfaVerifyRequestSchema>;
 /**
  * `POST /api/v1/auth/{customer|admin}/mfa/verify` — the second step completed
  * (issue #1352). The session arrives as `Set-Cookie`, beside the known-device
- * cookie. `cartMerge` is present only on the customer surface, when the request
+ * cookie. `basketMerge` is present only on the customer surface, when the request
  * carried a guest basket the merge acted on — as in
  * `customerSignInResponseSchema`'s `authenticated` arm. An administrator has no
  * basket, so the admin surface never answers it.
@@ -251,6 +253,8 @@ export type MfaVerifyRequest = z.infer<typeof mfaVerifyRequestSchema>;
 export const mfaVerifyResponseSchema = z.object({
   data: z.object({
     status: z.literal('authenticated'),
+    basketMerge: cartMergeOutcomePublicSchema.optional(),
+    /** @deprecated No longer answered (issue #3096); read `basketMerge`. */
     cartMerge: cartMergeOutcomePublicSchema.optional(),
   }),
 });
@@ -310,7 +314,7 @@ export type MfaSetupTicketComplete = z.infer<typeof mfaSetupTicketCompleteSchema
  * `POST /api/v1/auth/{customer|admin}/mfa/setup-ticket/complete` — the
  * enforced enrolment completed and the session issued (issue #1352). The
  * second step's answer plus the recovery codes the activation minted, shown
- * once (`mfaActivateResponseSchema`). `cartMerge` follows
+ * once (`mfaActivateResponseSchema`). `basketMerge` follows
  * {@link mfaVerifyResponseSchema}: customer surface only, present when a guest
  * basket was merged.
  */

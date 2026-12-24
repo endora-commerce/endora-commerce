@@ -180,15 +180,15 @@ async function loginAction(formData: FormData): Promise<void> {
   // cookie so the next page render can show the confirmation toast.
   // `noop` outcomes deliberately skip the flash (FR-018).
   if (
-    result.cartMerge?.outcome === 'adopted' ||
-    result.cartMerge?.outcome === 'merged'
+    result.basketMerge?.outcome === 'adopted' ||
+    result.basketMerge?.outcome === 'merged'
   ) {
     // The anon cart was drained into the customer cart and marked completed
     // backend-side; drop the now-stale anon cookie so later reads (e.g. after
     // a session expiry) don't fall back to that emptied cart and make the cart
     // appear to vanish.
     await clearAnonCartCookie();
-    await setCartMergeFlash(result.cartMerge.outcome);
+    await setCartMergeFlash(result.basketMerge.outcome);
   }
   return await localeRedirect(next);
 }

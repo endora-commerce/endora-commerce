@@ -36,7 +36,7 @@ export async function completeMfaSetupTicket(
 ): Promise<{
   recoveryCodes: string[];
   sessionCookieValue: string | null;
-  cartMerge: CartMergeOutcomePublic | null;
+  basketMerge: CartMergeOutcomePublic | null;
 }> {
   const res = await apiMutate<MfaSetupTicketCompleteResponse['data']>({
     method: 'POST',
@@ -53,7 +53,7 @@ export async function completeMfaSetupTicket(
   return {
     recoveryCodes: res.data!.recoveryCodes,
     sessionCookieValue: pickSessionCookie(res.setCookie),
-    cartMerge: res.data!.cartMerge ?? null,
+    basketMerge: res.data!.basketMerge ?? null,
   };
 }
 

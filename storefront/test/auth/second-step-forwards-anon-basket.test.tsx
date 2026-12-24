@@ -155,7 +155,7 @@ function merged(outcome: 'adopted' | 'merged' | 'noop') {
       data: {
         status: 'authenticated',
         recoveryCodes: ['r-1'],
-        cartMerge: { outcome, destinationCartId: CART_ID },
+        basketMerge: { outcome, destinationCartId: CART_ID },
       },
     },
     setCookie: ['b2b_session=s.tok; Path=/; HttpOnly', `${ANON}=; Max-Age=0; Path=/`],

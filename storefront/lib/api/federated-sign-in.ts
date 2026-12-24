@@ -63,7 +63,7 @@ export type FederatedSignInExchangeResult =
       status: 'authenticated';
       redirectPath: string;
       sessionCookieValue: string | null;
-      cartMerge: CartMergeOutcomePublic | null;
+      basketMerge: CartMergeOutcomePublic | null;
     }
   | { status: 'mfaRequired'; redirectPath: string; challengeId: string }
   | { status: 'linked'; redirectPath: string; provider: FederatedProvider };
@@ -105,6 +105,6 @@ export async function exchangeFederatedSignIn(
     status: 'authenticated',
     redirectPath: data.redirectPath,
     sessionCookieValue: extractSessionCookieValue(result.setCookie),
-    cartMerge: data.cartMerge ?? null,
+    basketMerge: data.basketMerge ?? null,
   };
 }

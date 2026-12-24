@@ -89,7 +89,12 @@ import {
   registryLookupPlSourcesSchema,
 } from './schemas/settings.js';
 import { createAdminTenantScopePort } from './services/admin-tenant-scope.js';
-import { completeCustomerSignIn } from './routes.public.js';
+import {
+  completeCustomerSignIn,
+  type CustomerSignInSteps,
+  type OrganizationsLoginHook,
+} from './complete-customer-sign-in.js';
+import { CustomerSignInStepRegistry } from './services/customer-sign-in-step-registry.js';
 import { createOrganizationAdminSearchProvider } from './admin-search-provider.js';
 import { OrganizationAdminSearchService } from './services/organization-admin-search.service.js';
 import { assignedOrganizationIdsForRanking, withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -368,12 +373,12 @@ export interface OrganizationsCradle {
   readonly storefrontBaseUrl: string;
   readonly organizationsExposeTestProbe: boolean;
   /**
-   * Contribution point: what else a login must do. `carts` merges the anonymous
-   * cart, `comparisons` adopts the anonymous comparison. Points *outward* from
-   * this module to two that depend on it, so it cannot be a port; defaulted to
-   * doing nothing, which is a coherent login.
+   * Contribution point: a sign-in hook of the composition; `null` when it contributes none.
+   *
+   * @deprecated Issue #3096 — a module registers a step in `customerSignInStepRegistry`. A contributed hook
+   * still runs, before the steps.
    */
-  readonly organizationsLoginHook: NonNullable<OrganizationsModuleOptions['onLogin']>;
+  readonly organizationsLoginHook: OrganizationsLoginHook | null;
   /**
    * Contribution point: the VAT-ID clients. Production contributes nothing and
    * this module talks to VIES and Ministerstwo Finansów; the harness scripts
@@ -696,12 +701,22 @@ export function registerModule(ctx: ModuleContext): void {
     'organizationRoleReadPort',
     ctx.asFunction(permissionService).singleton(),
   );
+  // Issue #3096 — what a sign-in does beyond issuing the session belongs to the modules that depend on this
+  // one, so they push it here; nothing in this module names them.
+  ctx.di.providePort(
+    'customerSignInStepRegistry',
+    ctx.asFunction(() => new CustomerSignInStepRegistry((id) => effectiveState.isPresent(id))).singleton(),
+  );
+  const signInSteps: CustomerSignInSteps = {
+    steps: () => lazyPort<CustomerSignInStepRegistry>(ctx, 'customerSignInStepRegistry').present(),
+    contributedHook: () => cradle().organizationsLoginHook,
+  };
   /**
    * Issue #368 — the post-sign-in step for a route that establishes a customer
    * session itself: `mfa`'s second-step verify and enforced-enrolment
    * completion, and (issue #1188) its federated callback, which also names the
    * channel the sign-in was started on. The same function the password sign-in
-   * runs, over the same contributed hook, read at call time; the account's
+   * runs, over the same registered steps, read at call time; the account's
    * organization is looked up here because those routes know only the account.
    */
   ctx.di.providePort<CustomerSignInCompletionPort>(
@@ -714,8 +729,8 @@ export function registerModule(ctx: ModuleContext): void {
               ctx,
               'customerAccountReadPort',
             ).findById(customerAccountId);
-            if (!account) return { cartMerge: null, clearAnonymousCartCookie: false };
-            return completeCustomerSignIn((input) => cradle().organizationsLoginHook(input), {
+            if (!account) return { basketMerge: null, cartMerge: null, clearAnonymousCartCookie: false };
+            return completeCustomerSignIn(signInSteps, {
               customerAccountId,
               organizationId: account.organizationId ?? null,
               cookies,
@@ -845,9 +860,9 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
-    // Default: a login does nothing beyond logging in.
+    // Default: no hook beside the registered steps.
     organizationsLoginHook: ctx
-      .asFunction((): OrganizationsCradle['organizationsLoginHook'] => async () => ({}))
+      .asFunction((): OrganizationsCradle['organizationsLoginHook'] => null)
       .singleton(),
 
     organizationModerationService: ctx
@@ -1032,7 +1047,7 @@ export function registerModule(ctx: ModuleContext): void {
             requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
             resolveCustomerContext: (req: FastifyRequest) =>
               cradle().customerContextResolver(req),
-            onLogin: (input) => cradle().organizationsLoginHook(input),
+            signInSteps,
             roleService: cradle().organizationRoleService,
             roleCache: cradle().organizationRoleCache,
             organizationPermissions: () =>
