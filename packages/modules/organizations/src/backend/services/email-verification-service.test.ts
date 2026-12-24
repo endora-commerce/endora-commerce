@@ -42,6 +42,8 @@ function harness(
     /** What the locked read inside the Command finds: a click that won the race consumed it. */
     consumedUnderLock?: boolean;
     withoutJoinRequests?: boolean;
+    /** The account's stamp; `null` for one that is not verified, or changed its address since. */
+    emailVerifiedAt?: Date;
   } = {},
 ) {
   const organization = { id: ORG_ID, status, version: 1, isPersonal: options.isPersonal ?? false } as unknown as Organization;
@@ -110,7 +112,7 @@ function harness(
     accounts: {
       read: {
         async findById() {
-          return { id: ACCOUNT_ID, organizationId: ORG_ID };
+          return { id: ACCOUNT_ID, organizationId: ORG_ID, emailVerifiedAt: options.emailVerifiedAt ?? null };
         },
       } as unknown as Pick<CustomerAccountReadPort, 'findById'>,
       commands,
@@ -120,6 +122,9 @@ function harness(
   const lockedReads = () => reads.filter((read) => (read.options as { lockMode?: LockMode } | undefined)?.lockMode !== undefined);
   return { service, organization, token, runs, submitted, order, reads, lockedReads };
 }
+
+const STAMP = new Date('2026-12-01T10:00:00Z');
+const FIRST_ANSWER = { organizationId: ORG_ID, customerAccountId: ACCOUNT_ID, verifiedAt: STAMP };
 
 describe('EmailVerificationService.verify — one Command (issue #2128)', () => {
   it('runs organization.email_verified once, with the stamp as its child; the bus records and emits', async () => {
@@ -160,26 +165,35 @@ describe('EmailVerificationService.verify — one Command (issue #2128)', () => 
     ]);
   });
 
-  it('refuses the click that lost the race: 400 TOKEN_INVALID_OR_EXPIRED, no child, no submit', async () => {
-    const h = harness('active', { isPersonal: true, consumedUnderLock: true });
+  it('answers the click that lost the race from the stamp the other one left: no child, no submit', async () => {
+    const h = harness('active', { isPersonal: true, consumedUnderLock: true, emailVerifiedAt: STAMP });
 
-    await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({
-      statusCode: 400,
-      code: 'TOKEN_INVALID_OR_EXPIRED',
-    });
+    await expect(h.service.verify(RAW_TOKEN)).resolves.toEqual(FIRST_ANSWER);
 
     expect(h.runs).toEqual([]);
     expect(h.order).toEqual([]);
     expect(h.submitted).toEqual([]);
   });
 
-  it('refuses a token consumed earlier before opening a Command', async () => {
-    const h = harness('active');
+  it('answers a link followed again as the first time, without opening a Command', async () => {
+    const h = harness('active', { emailVerifiedAt: STAMP });
     (h.token as { consumedAt: Date | null }).consumedAt = new Date();
+
+    await expect(h.service.verify(RAW_TOKEN)).resolves.toEqual(FIRST_ANSWER);
+
+    expect(h.lockedReads()).toEqual([]);
+    expect(h.runs).toEqual([]);
+  });
+
+  it.each([
+    ['the account changed its address since', { emailVerifiedAt: undefined, expired: false }],
+    ['the link has expired', { emailVerifiedAt: STAMP, expired: true }],
+  ])('refuses a link followed again when %s', async (_why, { emailVerifiedAt, expired }) => {
+    const h = harness('active', emailVerifiedAt ? { emailVerifiedAt } : {});
+    Object.assign(h.token, { consumedAt: new Date(), ...(expired ? { expiresAt: new Date(Date.now() - 1) } : {}) });
 
     await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({ statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' });
 
-    expect(h.lockedReads()).toEqual([]);
     expect(h.runs).toEqual([]);
   });
 

@@ -728,3 +728,8 @@ przekierowania nie działa: w ciągu 15 sekund sklep odpowiada na każdy adres t
 Sklep przestaje wysyłać zgłoszenia do dziennika nieznalezionych adresów, a zgłoszenie, które mimo
 to dotrze, jest odrzucane. Nic nie jest usuwane: po ponownym włączeniu modułu reguły znów działają,
 a dziennik i liczby trafień są prowadzone dalej.
+
+Reguła może też wskazywać element **innego** modułu, na przykład stronę CMS albo wpis na blogu. Gdy
+ten moduł jest wyłączony, reguła nie działa, bo jej cel nie ma adresu. Po ponownym włączeniu modułu
+działa znowu sama, niczego nie trzeba zapisywać. Jedno i drugie dociera do sklepu w ciągu około
+15 sekund.

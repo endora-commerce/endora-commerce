@@ -19,8 +19,9 @@ import { EmailVerificationToken } from '../entities/email-verification-token.ent
  * 1. The token is read again **under a row lock** (`for update`) and refused
  *    if it was consumed or has expired meanwhile. Two clicks on one link
  *    therefore serialise on the token's row: the second waits for the first
- *    to commit, then finds the token consumed and is refused
- *    `400 TOKEN_INVALID_OR_EXPIRED` with nothing written.
+ *    to commit, then finds the token consumed and fails with
+ *    {@link VerificationTokenConsumed} and nothing written; the service
+ *    answers it from the account's stamp.
  * 2. The token is consumed.
  * 3. `customer_account.email_verified` stamps the account, as a **child**
  *    (`customerAccountMemberCommandPort.markEmailVerifiedCommand`). An account
@@ -73,6 +74,13 @@ export function verificationTokenRefused(message: string): HttpError {
   return new HttpError(400, ERROR_CODES.TOKEN_INVALID_OR_EXPIRED, message);
 }
 
+/** The token was redeemed before: a refusal like the others, told apart so that a repeated click can be answered. */
+export class VerificationTokenConsumed extends HttpError {
+  constructor() {
+    super(400, ERROR_CODES.TOKEN_INVALID_OR_EXPIRED, 'Verification token has already been consumed.');
+  }
+}
+
 /**
  * The stamp, as the bus types it. `@endora-commerce/contracts` names the
  * Command structurally — `run(ctx: never)`, since it may name no
@@ -111,7 +119,7 @@ export function makeVerifyEmailCommand(
       if (!token || token.customerAccountId !== input.customerAccountId) {
         throw verificationTokenRefused('Verification token is invalid or expired.');
       }
-      if (token.consumedAt) throw verificationTokenRefused('Verification token has already been consumed.');
+      if (token.consumedAt) throw new VerificationTokenConsumed();
       if (token.expiresAt.getTime() <= input.now.getTime()) throw verificationTokenRefused('Verification token has expired.');
       // 2.
       token.consumedAt = input.now;

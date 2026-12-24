@@ -699,3 +699,8 @@ actions and settings disappear from the admin, and no redirect rule applies: the
 every address as it did without the module, within 15 seconds. The storefront stops reporting to
 the not-found log, and a report that still arrives is refused. Nothing is deleted: the rules apply
 again, and the log and the hit counts carry on, when the module is switched back on.
+
+A rule can also point at an entity of **another** module, such as a CMS page or a blog post. While
+that module is off, the rule does not apply, because its target has no address. It applies again by
+itself when the module is switched back on; nothing needs saving. Both reach the storefront
+within about 15 seconds.
