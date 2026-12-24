@@ -443,6 +443,8 @@ by the storefront's host. The generated part lists only pages that are public an
 `robots.txt` closes to crawlers (the cart, the checkout, the account, the sign-in pages) or the
 search page, which is never indexed. A listed page that is not there at the moment is left out:
 the blog link is not written while the `blog` module is switched off or the channel has no blog.
+The blog link names the address the blog is served at in the channel's default language, with its
+language prefix and blog prefix, so it answers without a redirect.
 The page links use the storefront's one public origin: a storefront that serves several sales
 channels names that origin in every channel's file, with each channel's own shop name. The
 sitemap link is the channel's sitemap as the backend advertises it, on the channel's own
