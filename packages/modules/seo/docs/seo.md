@@ -27,7 +27,7 @@ sitemap, and what search engines are told about a sales channel's storefront as 
 | `GET /api/v1/admin/seo/sitemap/:channelCode/files` | admin (`catalog:write`) | The files of that channel's sitemap, each with its type, module, addresses, size and last change; a file of a module that is off is marked `withheld` |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, or one of its files (`?file=`), inline or as a download (`?download=1`); `409 SITEMAP_NOT_BUILT` before the first build |
 | `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from; `directives` holds the robots directive and canonical page at that scope and where the canonical page applies |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:read` or `catalog:write`; a CMS page also needs `cms.read` or `catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:read` or `catalog:write`; a CMS page also needs `cms.read` or `catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `overrideLanguages` names every language with an override; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Remove a category's or CMS page's override at a language (`?locale=`); a product answers `422 VALIDATION_FAILED` |
 | `GET /api/v1/admin/seo/meta-imports` | admin (`catalog:write`) | The 20 most recent imports of the SEO metadata sheet, newest first: when, the file's name, who, the counts and whether each can still be undone |
@@ -670,7 +670,9 @@ these settings existed.
   same audit entry as the product's other changes.
 - **A category or a CMS page**: on the SEO screen, in the *Indexing* section below a language's meta
   tags. A value is for that language on every sales channel, and it is saved with the fields above
-  it, as one entry in the audit log.
+  it, as one entry in the audit log. The language is one of the sales channels' languages. A language
+  no sales channel uses any more is offered only while this page has an override in it, so that you can
+  remove it with *Use inherited*.
 
 Below the fields, *Where the canonical page applies* lists every sales channel and language that
 shows the page: whether the canonical page applies there, and whether that language version is *Left
