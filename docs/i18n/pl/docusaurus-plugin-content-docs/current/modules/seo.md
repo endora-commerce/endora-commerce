@@ -1324,8 +1324,10 @@ metadane stron CMS także odpowiadają `404`.
 
 Przy wyłączonym `seo` nie ma mapy witryny: `/sitemap.xml` i jej pliki odpowiadają `404`,
 `robots.txt` nie wskazuje żadnej mapy i nic nie jest budowane. Zapisane pliki pozostają. Po
-ponownym włączeniu `seo` są znów serwowane, a mapa każdego kanału jest odświeżana. Dyrektywy dla
-robotów i strony kanoniczne zapisane w tym czasie znów działają w mapie jak wcześniej.
+ponownym włączeniu `seo` są znów serwowane, a mapa każdego kanału jest odświeżana.
+
+Dyrektywy dla robotów i strony kanoniczne zapisane, gdy `seo` był wyłączony, działają w mapie
+witryny po jego ponownym włączeniu.
 
 ### Na ekranie SEO
 

@@ -59,15 +59,12 @@ const catalog = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/api/catalog', () => catalog);
 
-const seo = vi.hoisted(() => ({ overrides: null as StorefrontSeoMeta | null }));
+const seo = vi.hoisted(() => ({ overrides: null as StorefrontSeoMeta | null, directives: null as PageHeadDirectives | null }));
+vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => seo.directives }));
 vi.mock('../../lib/api/seo-meta', () => ({
   getSeoMetaOverrides: async (_t: unknown, _ctx: unknown, modules: { isPresent(id: string): boolean }) =>
     modules.isPresent('seo') ? seo.overrides : null,
 }));
-
-// Spec 220 — the category's own directives, `null` (no directive, `seo` off) unless a test sets them.
-const directives = vi.hoisted(() => ({ value: null as PageHeadDirectives | null }));
-vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => directives.value }));
 
 const RESOLVED: CategoryKeyResolution = {
   kind: 'category',
@@ -112,7 +109,7 @@ beforeEach(() => {
   server.seoPresent = true;
   server.urlState = PL_EN;
   seo.overrides = null;
-  directives.value = null;
+  seo.directives = null;
   catalog.resolveCategoryKey.mockReset().mockResolvedValue(RESOLVED);
   catalog.getCategoryTree.mockReset().mockResolvedValue(TREE);
   catalog.listProducts.mockReset();
@@ -132,7 +129,8 @@ describe('the robots policy of filtered listings (SC-008)', () => {
     const head = await headOf(surface, searchOf(state.search));
     if (noindex) {
       expect(head.robots).toEqual({ index: false, follow: true });
-      expect(head).not.toHaveProperty('alternates');
+      // The category page writes `canonical: null` (spec 220's `resolvePageHead`), `/catalog` nothing.
+      expect(head.alternates ?? { canonical: null }).toEqual({ canonical: null });
       return;
     }
     expect(head.robots).toBeUndefined();
@@ -147,7 +145,15 @@ describe('the robots policy of filtered listings (SC-008)', () => {
     const search = { 'filter[attr.color]': ['red', 'blue'] };
     const { alternates: _alternates, ...own } = await categoryHead(search);
     request.headers = { 'x-robots-filtered-listings': '2' };
-    expect(await categoryHead(search)).toEqual({ ...own, robots: { index: false, follow: true } });
+    expect(await categoryHead(search)).toEqual({ ...own, robots: { index: false, follow: true }, alternates: { canonical: null } });
+  });
+
+  it('combines with the category\'s own directives: the strictest robots, and no canonical override', async () => {
+    seo.directives = { robots: { index: true, follow: false }, canonicalPath: '/pl/c/inna', excludedLanguages: [], defaultLanguage: 'pl-PL' };
+    const search = { 'filter[attr.color]': ['red', 'blue'] };
+    expect(await categoryHead(search)).toMatchObject({ robots: { follow: false }, alternates: { canonical: '/pl/c/inna' } });
+    request.headers = { 'x-robots-filtered-listings': '2' };
+    expect(await categoryHead(search)).toMatchObject({ robots: { index: false, follow: false }, alternates: { canonical: null } });
   });
 
   it('counts no price bound the listing ignores', async () => {
@@ -187,25 +193,27 @@ describe('the filter threshold with the category\'s own directives (specs 218 an
 
   it('keeps the category\'s own nofollow on a state the threshold takes out of search', async () => {
     request.headers = { 'x-robots-filtered-listings': '2' };
-    directives.value = own({ index: true, follow: false });
+    seo.directives = own({ index: true, follow: false });
     const head = await categoryHead(TWO_FILTERS);
     expect(head.robots).toEqual({ index: false, follow: false });
-    expect(head).not.toHaveProperty('alternates');
+    // No canonical (an explicit `null`, so the layout's own does not apply) and no alternates.
+    expect(head.alternates).toEqual({ canonical: null });
   });
 
   it('names no canonical override target on a state the threshold takes out of search', async () => {
     request.headers = { 'x-robots-filtered-listings': '2' };
-    directives.value = own(null, '/pl/c/narzedzia');
+    seo.directives = own(null, '/pl/c/narzedzia');
     const head = await categoryHead(TWO_FILTERS);
     expect(head.robots).toEqual({ index: false, follow: true });
-    expect(head).not.toHaveProperty('alternates');
+    // No canonical (an explicit `null`, so the layout's own does not apply) and no alternates.
+    expect(head.alternates).toEqual({ canonical: null });
   });
 
   it('applies the category\'s own directives below the threshold, as with no policy', async () => {
     request.headers = { 'x-robots-filtered-listings': '2' };
-    directives.value = own(null, '/pl/c/narzedzia');
+    seo.directives = own(null, '/pl/c/narzedzia');
     expect((await categoryHead({ 'filter[attr.color]': 'red' })).alternates).toEqual({ canonical: '/pl/c/narzedzia' });
-    directives.value = own({ index: false, follow: true });
+    seo.directives = own({ index: false, follow: true });
     const head = await categoryHead({ 'filter[attr.color]': 'red' });
     expect(head.robots).toEqual({ index: false, follow: true });
     expect(head.alternates).toEqual({ canonical: null });

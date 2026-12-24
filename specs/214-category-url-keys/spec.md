@@ -532,6 +532,10 @@ is blocked.
 - **OQ-2 — Keys on every sales channel, no membership check: as recommended.** Aligning category
   visibility with `sales_channel_categories` — including the backend sitemap's divergent membership
   filter — is issue #2680, and is not fixed here.
+  *(2026-12-23)* #2680 replaced this ruling for addresses: a channel with category assignments shows only
+  the categories assigned to it whose every ancestor is assigned too, so the address of any other
+  category is not that category's page there, neither for a visitor, nor for a URL redirect, nor for a
+  typed canonical path (spec 220). Keys are still stored for every channel.
 - **OQ-3 — Categories file: as recommended.** Rows with an `id` are matched by id; `urlKey` is an
   alias of `slug`; a file holding both is refused as a whole; the export writes `id` (it already
   does — `exportHeader` starts with `id` — and a test now holds it, so the round trip works).

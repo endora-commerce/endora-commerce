@@ -3278,8 +3278,8 @@ export interface CatalogCategoryReadPort {
   /**
    * Feature 214 — the effective URL key per channel language of each live category: its
    * Channel × language key, else its Channel key, else its Global key (`slug`). Every live category
-   * is answered for every language of the channel (categories are served on every channel; ruling
-   * OQ-2 — the visibility vs `sales_channel_categories` alignment is issue #2680, not 214).
+   * is answered for every language of the channel, also one the channel does not show (a key is
+   * stored whether or not it is shown; {@link servedOnChannel} answers that, issue #2680).
    * **Applies no reachability**: an inactive category, or one under an inactive ancestor, still has
    * keys here; a caller that links filters `isActive` and the ancestors itself. An unknown channel
    * answers an empty map. One statement per id chunk.
@@ -3289,12 +3289,11 @@ export interface CatalogCategoryReadPort {
   effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
   /**
    * Feature 218 (`specs/218-filter-landing-pages/contracts/sources-and-events.md` §6) — for each
-   * category among the ids that the channel's storefront serves, its effective logical path
-   * (`/c/<key>`) per language of the channel. Served means **reachable** (live, active, every
-   * ancestor the same) and **shown on the channel** (issue #2680): on a channel with category
-   * assignments, the category and every ancestor are assigned; on a channel with none, every
-   * category is shown. Any other id, and every id on an unknown channel, is absent. The paths are
-   * exactly the ones the category route answers (spec 214's `categoryStorefrontPaths`).
+   * **reachable** category among the ids (live, active, every ancestor the same — the tree's rule),
+   * its effective logical path (`/c/<key>`) per language of the channel. Only
+   * the categories the channel shows are answered, by the rule of {@link servedOnChannel} (#2680).
+   * Every other id, and every id on an unknown channel, is absent. Spec 214's `categoryStorefrontPaths`, wrapped: the
+   * paths are exactly the ones the category route and its address source answer.
    *
    * categoryId → languageCode (the channel's spelling) → logical path.
    */

@@ -213,10 +213,12 @@ export function createCategoriesSitemapSource(deps: CategoriesSitemapSourceDeps)
     seoEntityType: 'category',
     contributorModuleId: 'catalog',
 
-    // Feature 220 (ruling OQ-1): spec 214's `classifyCategoryPaths` lookup, with the holder.
+    // Feature 220 (ruling OQ-1): spec 214's `classifyCategoryPaths` lookup, with the holder. An address
+    // of a category the channel does not show answers 404, so nothing holds it (issue #2680).
     async entitiesAtPaths(channel, items) {
       const out = new Map<string, { entityId: string; class: AddressClass }>();
-      for (const [index, entityId] of await categoriesAtPaths(deps.emFactory(), urlLanguagesOf(channel), items)) {
+      const scope = categoriesShownInChannel(deps.membership, channel.id);
+      for (const [index, entityId] of await categoriesAtPaths(deps.emFactory(), urlLanguagesOf(channel), items, { scope })) {
         const item = items[index]!;
         out.set(addressClassKey(item.languageCode, item.logicalPath), { entityId, class: 'live' });
       }

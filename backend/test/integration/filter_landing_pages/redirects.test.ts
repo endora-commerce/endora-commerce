@@ -369,7 +369,7 @@ describe('filter landing pages — automatic redirects (218 T074)', () => {
     expect(await ask(paths.hidden)).toBeNull();
 
     // A product joining a channel is no category change.
-    await h.container.resolve<{ emit(event: string, payload: unknown): unknown }>('eventBus').emit('sales_channels.membership_changed', {
+    h.container.resolve<{ emit(event: string, payload: unknown): void }>('eventBus').emit('sales_channels.membership_changed', {
       eventId: randomUUID(),
       occurredAt: new Date().toISOString(),
       channelId: web.id,

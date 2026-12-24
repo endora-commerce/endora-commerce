@@ -4,10 +4,10 @@ import type { CatalogCategoryReadPort } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
- * `specs/220-page-robots-canonical/` T010a — `catalogCategoryReadPort.reachableStorefrontPaths`, as the
- * composition binds it, follows the decision on issue #2680: a sales channel shows
- * the categories assigned to it in `sales_channel_categories`, and **every** category when it has none
- * assigned (`categoriesShownInChannel`). The storefront and the sitemap read that rule; a canonical
+ * `specs/220-page-robots-canonical/` T010a — `catalogCategoryReadPort.reachableStorefrontPaths`,
+ * as the composition binds it, follows the decision on issue #2680: a sales channel shows
+ * the categories assigned to it whose every ancestor is assigned too, and **every** category when it has
+ * none assigned (`categoriesShownInChannel`). The storefront and the sitemap read that rule; a canonical
  * override's target is reachable exactly where they show it.
  */
 describe('220 T010a — reachableStorefrontPaths follows the channel rule of #2680', () => {
@@ -30,12 +30,12 @@ describe('220 T010a — reachableStorefrontPaths follows the channel rule of #26
     return id;
   }
 
-  async function category(slug: string): Promise<string> {
+  async function category(slug: string, parent: string | null = null): Promise<string> {
     const id = randomUUID();
     await sql(
       `insert into "categories" ("id", "parent_category_id", "name", "slug", "sort_order", "is_active", "deleted_at", "custom_field_values", "created_at", "updated_at")
-       values (?, null, '{"en-US":"T220"}'::jsonb, ?, 0, true, null, '{}'::jsonb, now(), now())`,
-      [id, `t220r-${stamp}-${slug}`],
+       values (?, ?, '{"en-US":"T220"}'::jsonb, ?, 0, true, null, '{}'::jsonb, now(), now())`,
+      [id, parent, `t220r-${stamp}-${slug}`],
     );
     categories.push(id);
     return id;
@@ -48,7 +48,7 @@ describe('220 T010a — reachableStorefrontPaths follows the channel rule of #26
 
   afterAll(async () => {
     if (!h) return;
-    for (const id of categories) {
+    for (const id of [...categories].reverse()) {
       await sql(`delete from "sales_channel_categories" where "category_id" = ?`, [id]);
       await sql(`delete from "categories" where "id" = ?`, [id]);
     }
@@ -56,7 +56,7 @@ describe('220 T010a — reachableStorefrontPaths follows the channel rule of #26
     await teardownBackendServer(h);
   });
 
-  it('on a channel with no category assigned, every reachable category is a member', async () => {
+  it('on a channel with no category assigned, every reachable category is answered', async () => {
     const open = await channel('open');
     const a = await category('a');
     const b = await category('b');
@@ -64,12 +64,16 @@ describe('220 T010a — reachableStorefrontPaths follows the channel rule of #26
     expect([...paths.keys()].sort()).toEqual([a, b].sort());
   });
 
-  it('on a channel with assignments, only the assigned categories are members', async () => {
+  it('on a channel with assignments, only an assigned category whose every ancestor is assigned', async () => {
     const curated = await channel('curated');
     const assigned = await category('assigned');
+    const child = await category('child', assigned);
     const other = await category('other');
-    await sql(`insert into "sales_channel_categories" ("sales_channel_id", "category_id") values (?, ?)`, [curated, assigned]);
-    const paths = await reads.reachableStorefrontPaths([assigned, other], curated);
-    expect([...paths.keys()]).toEqual([assigned]);
+    const underOther = await category('under-other', other);
+    for (const id of [assigned, child, underOther]) {
+      await sql(`insert into "sales_channel_categories" ("sales_channel_id", "category_id") values (?, ?)`, [curated, id]);
+    }
+    const paths = await reads.reachableStorefrontPaths([assigned, child, other, underOther], curated);
+    expect([...paths.keys()].sort()).toEqual([assigned, child].sort());
   });
 });

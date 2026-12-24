@@ -370,7 +370,7 @@ describe('category identity targets (T010a)', () => {
     return w;
   }
 
-  it('is active at its 214 effective path in the language, reachable on the channel', async () => {
+  it('is active at its 214 effective path in the language, reachable where the channel shows it', async () => {
     const w = withCategories();
     expect((await stateOf(w, { entityType: 'product', entityId: A }, RETAIL, 'en-US')).canonical).toMatchObject({
       state: 'active',

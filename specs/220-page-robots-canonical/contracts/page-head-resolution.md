@@ -128,8 +128,8 @@ Computed by `seo`, one hop, no recursion:
 2. **Identity target** T(type, id): *inactive* with reason
    - `target_missing` — T does not exist;
    - `target_unavailable` — T is not reachable by an anonymous visitor on the channel in L (products:
-     member, on, in window, anonymous audience; categories: `catalogCategoryReadPort.reachableStorefrontPaths`
-     with `memberOnly`, which follows the #2680 decision; CMS pages: `cmsPageReadPort.findStorefrontLinks`);
+     member, on, in window, anonymous audience; categories: `catalogCategoryReadPort.reachableStorefrontPaths`,
+     which follows the #2680 decision; CMS pages: `cmsPageReadPort.findStorefrontLinks`);
    - `target_self` — T is X;
    - `target_noindex` — T's own walked robots at (channel, L) is `noindex`;
    - `target_canonicalised` — T's own walked canonical at (channel, L) is an identity or path target

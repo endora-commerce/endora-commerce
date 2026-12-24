@@ -28,7 +28,6 @@ beforeAll(async () => {
     sitemap: {},
     crawlerFilePreview: {},
     requireAdmin: () => async () => undefined,
-    // Spec 216's admin read of the metadata takes either of two codes.
     requireAdminAny: () => async () => undefined,
     settings,
   } as never);

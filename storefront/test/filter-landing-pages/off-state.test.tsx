@@ -12,7 +12,6 @@ vi.mock('../../lib/server-context', async () => ({ getServerContext: async () =>
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => undefined }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
-// Spec 220's page directives are `seo`'s read, not this module's: no directive, as with `seo` off.
 vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => null }));
 vi.mock('../../lib/redirects/lazy-resolve', () => ({
   notFoundOrRedirect: async () => {

@@ -1286,8 +1286,10 @@ answers `404` too.
 
 With `seo` off there is no sitemap: `/sitemap.xml` and its files answer `404`, `robots.txt` names
 none, and nothing is built. The stored files are kept. Switching `seo` back on serves them again and
-refreshes every channel's sitemap. The robots directives and canonical pages stored meanwhile apply to
-the sitemap as before.
+refreshes every channel's sitemap.
+
+The robots directives and canonical pages stored while `seo` was off apply to the sitemap once it is
+on again.
 
 ### On the SEO screen
 

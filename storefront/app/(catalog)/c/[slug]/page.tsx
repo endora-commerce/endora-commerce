@@ -77,16 +77,16 @@ interface PageProps {
  * exists is never decided here — the page component reads it for the visitor (FR-003); a `page` that
  * is malformed is not found whatever the listing holds, so its head is `missing`.
  *
+ * `specs/218-filter-landing-pages/` (`contracts/seo-listing-robots.md`) — with as many filters as the
+ * channel's *Do not index filtered listings* names (two, unless an operator chose *Never*), a state is
+ * `noindex, follow` and carries no canonical and no alternates.
+ *
  * `specs/220-page-robots-canonical/` (`contracts/storefront-head.md`, `page-head-resolution.md` §3a,
  * FR-015) — every state of the listing (filters, sort, page size, view, cursor, page number) reads the
  * category's directives: its `noindex` makes the state `noindex` with no canonical and no alternates,
  * its active canonical override names the target with no alternates, page N included; otherwise
  * the state's own head, minus the excluded language versions. No directives (`seo` off, an older
  * backend, a failure) is the head as it was.
- *
- * `specs/218-filter-landing-pages/` (`contracts/seo-listing-robots.md`) — with as many filters as the
- * channel's *Do not index filtered listings* names (two, unless an operator chose *Never*), a state is
- * `noindex, follow` and carries no canonical and no alternates.
  */
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -119,11 +119,9 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     directivesRead,
   ]);
   const ownCanonical = listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical);
-  // Spec 218 — the channel's filter threshold (`listingIsNoindex`) is `resolvePageHead`'s input F, so
-  // the category's own directives still apply beside it: its `nofollow` stays on a filtered state the
-  // threshold takes out of search, and a filtered state never names its canonical override target.
-  const filteredNoindex = await listingNoindex('category', search);
-  const pageHead = pageHeadMetadata({ canonical: ownCanonical, languages }, { listingNoindex: filteredNoindex, directives });
+  // Spec 218's filter threshold, combined with the directives by the one resolver.
+  const filtersNoindex = await listingNoindex('category', search);
+  const pageHead = pageHeadMetadata({ canonical: ownCanonical, languages }, { listingNoindex: filtersNoindex, directives });
   // A category has a description only when an override gives it one, on every page number: `null`
   // keeps the layout's general sentence about the shop off a page about one category (issue #2955).
   const head = listingPageHeadFields(
@@ -134,19 +132,14 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     page,
     t,
   );
-  if (filteredNoindex) {
-    // Written as a literal, so `check:storefront-indexability` reads the answer from the route.
-    const follow = pageHead.robots?.follow ?? true;
-    return { title: head.title, description: head.description, openGraph: head.openGraph, robots: { index: false, follow } };
-  }
   return {
     title: head.title,
     description: head.description,
     openGraph: head.openGraph,
     // Spec 220 — `resolvePageHead` over this state's own canonical and alternates
-    // (`page-head-resolution.md` §3a): the category's `noindex` drops both on every page number, its
-    // active canonical override replaces page N's own canonical too, and otherwise page N keeps
-    // spec 221's (FR-020 – FR-022).
+    // (`page-head-resolution.md` §3a): the category's `noindex`, or spec 218's filter threshold, drops
+    // both on every page number, its active canonical override replaces page N's own canonical too,
+    // and otherwise page N keeps spec 221's (FR-020 – FR-022).
     ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
     alternates: {
       canonical: pageHead.alternates.canonical,
