@@ -280,6 +280,12 @@ anonymised, the subscribers it owns are deleted the same way, with their
 records, and their addresses stay suppressed. A subscriber who signed up
 without an account is not touched, even with the same address.
 
+Customers who tick the newsletter while registering, or who sign up in the
+footer, are not linked to their account. **Before you anonymise a customer, look
+the address up in the newsletter** (*Subscribers*, search by e-mail). Delete the
+subscriber only if the customer's e-mail is verified or the customer has
+confirmed that the address is theirs.
+
 Deleting a customer account does not end its subscription by itself: until the
 account is anonymised, by default 365 days later, the newsletter goes on. So
 the dialog that deletes a customer asks. When the account owns an active or
