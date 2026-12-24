@@ -1,6 +1,7 @@
-import type { SitemapEntity } from '@endora-commerce/contracts';
+import type { SitemapCandidate, SitemapEntity } from '@endora-commerce/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { ListedAddresses, SitemapPipeline, everyPageIndexable, type SitemapIndexability } from './sitemap-pipeline.js';
+import type { SitemapRedirectFilter } from './sitemap-redirect-filter.js';
 
 /** `specs/217-sitemap-index/research.md` R-6, steps 3 – 5, on one entity in three languages. */
 const page: SitemapEntity = {
@@ -92,11 +93,15 @@ describe('the x-default of a channel whose default language carries a prefix', (
   });
 
   it('is asked in the default language, in the same batch as the versions', async () => {
-    const redirectFilter = vi.fn(async (_channel: string, candidates: readonly { address: unknown }[]) => [...candidates]);
+    const asked: SitemapCandidate[][] = [];
+    const redirectFilter: SitemapRedirectFilter = async (_channel, candidates) => {
+      asked.push(candidates.map((candidate) => candidate.address));
+      return [...candidates];
+    };
     const pipeline = new SitemapPipeline({ redirectFilter, indexability: everyPageIndexable, log: { warn: vi.fn() } });
     const channel = { id: 'c', code: 'c', defaultLanguage: 'pl-PL', languages: [] };
     await pipeline.filter({ channel, origin: 'https://shop.test', type: 'widgets', listed: new ListedAddresses() }, [prefixed]);
-    expect(redirectFilter).toHaveBeenCalledTimes(1);
-    expect(redirectFilter.mock.calls[0]![1].map((c) => c.address)).toContainEqual({ languageCode: 'pl-PL', logicalPath: '/w/a', rawPath: '/w/a' });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContainEqual({ languageCode: 'pl-PL', logicalPath: '/w/a', rawPath: '/w/a' });
   });
 });
