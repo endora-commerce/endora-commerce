@@ -358,6 +358,12 @@ każdym języku, bo wcześniej slug działał wszędzie.
   stroną, a rozpoznawanie kategorii działa jako drugie. Reguła, którą Przekierowania URL utworzyły z
   tego samego starego adresu, prowadzi do tej samej kategorii.
 - Dawny zapis nigdy nie pojawia się w mapie witryny, linku kanonicznym ani w wersjach językowych.
+- **Bloki Page Buildera zachowują kategorię.** Strony i e-maile zapisane przed aktualizacją wskazują
+  kategorię jej starym zapisem i nie są przepisywane. Drzewo kategorii podaje dawne zapisy kategorii w
+  polu `formerSlugs`, a bloki kategorii, `filter[category]` i pola wyboru kategorii w edytorach
+  przyjmują je, pisane dokładnie tak samo. Przycisk **Wyłącz** opisany niżej tego nie zmienia:
+  wyłącza stary adres, a nie wybór redaktora. Inaczej jest z kategorią, której klucz globalny
+  zmienisz samodzielnie: blok, który wskazuje ją wcześniejszym kluczem, traci ją.
 
 Edytor wymienia je w sekcji **Dawne zapisy adresu (aktualizacja)**, każdy z adresem, na który
 prowadzi w każdym kanale. Z uprawnieniem `catalog:write` przycisk **Wyłącz** wyłącza go od razu, bez

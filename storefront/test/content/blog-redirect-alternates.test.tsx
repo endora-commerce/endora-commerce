@@ -14,7 +14,13 @@ const permanentRedirect = vi.fn((path: string) => {
 
 vi.doMock('next/navigation', () => ({ permanentRedirect, notFound: vi.fn(), redirect: vi.fn() }));
 vi.doMock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ ctx: { locale: 'en-US' }, locale: 'en-US', modules: undefined }),
+  getServerContext: async () => ({
+    ctx: { locale: 'en-US' },
+    locale: 'en-US',
+    modules: undefined,
+    // No URL languages: the head's alternates are read as the backend gave them (issue #3041).
+    urlState: { languages: [], aliases: [], current: 'en-US' },
+  }),
 }));
 vi.doMock('../../lib/i18n/navigation', () => ({ localizedAlternates: async (path: string) => ({ canonical: path }) }));
 

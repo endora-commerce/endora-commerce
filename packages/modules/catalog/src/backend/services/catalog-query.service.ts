@@ -103,6 +103,7 @@ import {
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { categoriesShownInChannel } from './category-channel-scope.js';
+import { currentCategorySlug, formerCategorySlugs } from './category-former-slugs.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
@@ -2819,6 +2820,11 @@ export class CatalogQueryService {
   // Categories
   // ------------------------------------------------------------------
 
+  /** Issue #3087 — {@link currentCategorySlug}, for a reader that does not go through this service. */
+  async currentCategorySlug(slug: string): Promise<string> {
+    return currentCategorySlug(this.emFactory(), slug);
+  }
+
   async getCategoryTree(ctx: CatalogQueryContext): Promise<CategoryNode[]> {
     const em = this.emFactory();
     const channel = ctx.resolvedChannel;
@@ -2872,6 +2878,9 @@ export class CatalogQueryService {
       'channel',
     );
 
+    // Issue #3087 — what a Page Builder document stored before the 0.117.0 upgrade.
+    const formerSlugs = await formerCategorySlugs(em);
+
     const build = (parentId: string | null): CategoryNode[] => {
       const children = byParent.get(parentId) ?? [];
       return children.map((c) => ({
@@ -2879,6 +2888,7 @@ export class CatalogQueryService {
         name: this.pickLang(c.name, ctx.preferredLanguage, channel),
         slug: c.slug,
         urlKey: urlKeys.get(c.id) ?? c.slug,
+        ...(formerSlugs.has(c.id) ? { formerSlugs: formerSlugs.get(c.id) } : {}),
         sortOrder: c.sortOrder,
         productCount: subtreeCounts.get(c.id) ?? 0,
         children: build(c.id),
@@ -3586,7 +3596,7 @@ export class CatalogQueryService {
     // Feature 068 — an inactive category narrows to nothing, and an inactive
     // branch contributes no products to an active ancestor.
     const root = await em.findOne(Category, {
-      slug: categorySlug,
+      slug: await currentCategorySlug(em, categorySlug),
       deletedAt: null,
       isActive: true,
     });
