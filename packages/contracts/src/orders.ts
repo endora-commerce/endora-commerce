@@ -1472,6 +1472,17 @@ export interface OrderItemRecord {
 }
 
 /**
+ * Container name: `orderEmailLanguagePort`. Owner: `orders`.
+ *
+ * The language (a BCP-47 tag) of the buyer's e-mails about an order. The order
+ * confirmation asks the same rule, so an e-mail another module sends about the
+ * order — a payment, a shipment — comes in the language of its confirmation.
+ */
+export interface OrderEmailLanguagePort {
+  languageOf(order: OrderRecord): Promise<string>;
+}
+
+/**
  * Container name: `orderReadPort`. Owner: `orders`.
  *
  * Thirty-three of the 42 inbound sites are `em.findOne(Order, { id })` — four

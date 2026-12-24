@@ -15,7 +15,7 @@ import { buildServer, type ModulePlugin } from '@endora-commerce/platform/compos
 import type { ApiInterceptorRegistry } from '@endora-commerce/platform/composition';
 import type { CommandHookRegistry, RecordMergeRuntime } from '@endora-commerce/platform/composition';
 import { publishStateChanged, registryCache } from '@endora-commerce/platform/composition';
-import { effectiveState, getResolvedChannel } from '@endora-commerce/platform/kernel';
+import { effectiveState } from '@endora-commerce/platform/kernel';
 import { type TenantContext } from '@endora-commerce/platform/tenancy';
 // Feature 072 — the generated module list, composed in one pass exactly as
 // `src/composition.ts` composes it (D-45). Issue #52 — and contributed into
@@ -1889,19 +1889,6 @@ export async function setupBackendServer(
       });
       promotionsCradle = container.cradle as unknown as PromotionsCradle;
 
-      // Feature 047 — late-bound transactional-email sender (mirrors composition).
-      // Feature 072 (T120) — `transactional_emails` owns the binding now and
-      // publishes both services as accessor ports; this root reads them like any
-      // other consumer instead of holding the variables its callbacks filled in.
-      const emailCradle = (): {
-        transactionalEmailSenderAccessor: () =>
-          | import('@endora-commerce/contracts').TransactionalEmailSender
-          | undefined;
-        emailBrandingAccessor: () =>
-          | { resolve(salesChannelId: string): Promise<unknown> }
-          | undefined;
-      } => container.cradle as never;
-
       // Feature 062 — read-only inventory accessors backing the external catalog
       // namespace's availability indication (mirrors composition.ts).
 
@@ -2454,11 +2441,12 @@ export async function setupBackendServer(
         // exercised this file's copy rather than the module's.
       });
 
-      // Feature 072 (T138) — the two `organizations` contributions this harness
+      // Feature 072 (T138) — the `organizations` contributions this harness
       // makes, registered after `composeModules` so they overwrite the module's
-      // defaults rather than being overwritten by them. Both are read lazily — the
-      // clients when the tax-ID service is first constructed, the hook at login — so
-      // this placement is safe.
+      // defaults rather than being overwritten by them. The clients are read
+      // when the tax-ID service is first constructed, so this placement is safe.
+      // What a sign-in does is not one of them: `carts` and `comparisons`
+      // register their own steps, here as in production (issue #3096).
       composedModules.contribute({
         // No test may open a socket to VIES or Ministerstwo Finansow. The fake
         // returns `validated` for any taxId ending in `00000` and `failed` /
@@ -2472,44 +2460,6 @@ export async function setupBackendServer(
         // their calls (`fake-registry-clients.ts`). Read per lookup by the
         // module, so a test reaches the instance through the container.
         organizationsRegistryClients: new FakeRegistryClients(),
-        organizationsLoginHook: async (loginCtx: {
-          customerAccountId: string;
-          organizationId: string | null;
-          anonymousCartToken?: string;
-          anonymousCompareToken?: string;
-          salesChannelId?: string;
-        }) => {
-          let result: Record<string, unknown> = {};
-          if (loginCtx.anonymousCartToken && loginCtx.organizationId) {
-            const cartMerge = await (
-              container.cradle as unknown as CartsCradle
-            ).cartService.mergeAnonymousIntoCustomer(loginCtx.anonymousCartToken, {
-              customerAccountId: loginCtx.customerAccountId,
-              organizationId: loginCtx.organizationId,
-              // Mirrors composition.ts: the sign-in request's channel, or the
-              // one a federated callback names (issue #1188).
-              salesChannelId: loginCtx.salesChannelId ?? getResolvedChannel().id,
-            });
-            result = { cartMerge };
-          }
-          // Feature 007 — adopt an anonymous comparison carried by the
-          // compare_token cookie. Mirrors composition.ts, D-70 included: the
-          // presence question is decided here, and the port is resolved **per
-          // login** rather than bound once at composition time. The old shape
-          // captured `adoptAnonymousComparison` off the cradle while every module
-          // was still on, so the gate this harness composed answered `yes` for the
-          // rest of the process — the one thing an off-state test of this seam has
-          // to be able to see.
-          if (loginCtx.anonymousCompareToken && effectiveState.isPresent('comparisons')) {
-            await (
-              container.cradle as unknown as ComparisonsCradle
-            ).comparisonService.adoptAnonymousComparison(
-              loginCtx.customerAccountId,
-              loginCtx.anonymousCompareToken,
-            );
-          }
-          return result;
-        },
       });
 
       // Feature 040 — Customers module (mirrors composition.ts wiring).
@@ -2623,20 +2573,6 @@ export async function setupBackendServer(
       // name was read by nobody.
 
       // Feature 047 — Transactional Emails.
-      // Feature 072 (T126) — `payments` owns the payment-status notifier now and
-      // subscribes through `ctx.subscribe`, so it stops when the module does. The
-      // sender stays a contribution: `transactional_emails` announces it through a
-      // callback this root holds, later than the module composes.
-      composedModules.contribute({
-        paymentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-      });
-      // Feature 072 (T124) — `shipments` owns the shipment-created notifier now and
-      // subscribes through `ctx.subscribe`, so it stops when the module does. The
-      // sender stays a contribution: `transactional_emails` announces it through a
-      // callback this root holds, later than the module composes.
-      composedModules.contribute({
-        shipmentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-      });
 
       // Feature 072 (T114) — `newsletter` owns its services and routes now,
       // and `newsletterBridge` is gone since `specs/117-instance-bring-up/`

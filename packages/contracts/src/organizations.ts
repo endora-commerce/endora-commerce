@@ -438,7 +438,8 @@ export type CustomerLoginResponse = z.infer<typeof customerLoginResponseSchema>;
 /**
  * Issue #368 — what a completed customer sign-in does beyond issuing the
  * session: the anonymous basket (`b2b_cart_anon`) is merged into the
- * customer's and the anonymous comparison (`compare_token`) is adopted.
+ * customer's and the anonymous comparison (`compare_token`) is adopted. Each is
+ * a {@link CustomerSignInStep} its own module registers.
  *
  * `organizations` owns the step and runs it from its password sign-in; a route
  * that establishes the session itself — `mfa`'s second-step verify, its
@@ -469,7 +470,19 @@ export interface CustomerSignInCompletionInput {
 }
 
 export interface CustomerSignInCompletion {
-  /** The merge as the storefront reads it; `null` when no basket was carried or the merge failed. */
+  /**
+   * The merge as the storefront reads it; `null` when no basket was carried or the merge failed. A route
+   * answers it as `basketMerge`.
+   */
+  basketMerge: CartMergeOutcomePublic | null;
+  /**
+   * Always `null` since issue #3096. A storefront of 0.116.0 or older that
+   * is told `adopted` or `merged` here deletes a cookie while it renders, and answers errors until that
+   * cookie expires. Such a storefront does not know `basketMerge`, so its buyer gets the merged basket
+   * without the message, whichever side is upgraded first.
+   *
+   * @deprecated since 0.117.0; use `basketMerge` instead.
+   */
   cartMerge: CartMergeOutcomePublic | null;
   /**
    * Whether the response should clear `b2b_cart_anon`: the basket it pointed at
@@ -485,10 +498,49 @@ export interface CustomerSignInCompletion {
  * and never captured into a singleton (issue #368). `complete` does not throw
  * for a failed merge: it logs the failure and answers "nothing merged".
  * Consumers: `mfa`'s second-step verify and enforced-enrolment completion
- * (#368) and its federated sign-in exchange (#1188, #1279).
+ * (#368) and its federated sign-in exchange (#1188, #1279), and `customers`' private
+ * registration, which signs the new customer in (#3096).
  */
 export interface CustomerSignInCompletionPort {
   complete(input: CustomerSignInCompletionInput): Promise<CustomerSignInCompletion>;
+}
+
+/** What a {@link CustomerSignInStep} is told about the sign-in that has just completed. */
+export interface CustomerSignInStepInput {
+  readonly customerAccountId: string;
+  /** `null` for an account without an organization. */
+  readonly organizationId: string | null;
+  /** The sign-in request's cookies: a step reads the one its own module set. */
+  readonly cookies: Readonly<Record<string, string | undefined>>;
+  /** The channel the sign-in belongs to, when its request does not say; `null`: the request's own. */
+  readonly salesChannelId: string | null;
+}
+
+export interface CustomerSignInStepResult {
+  /** The guest basket's merge. Only the module that owns baskets answers it. */
+  readonly cartMerge?: CartMergeOutcome;
+}
+
+/**
+ * One thing a module does when a customer has signed in (issue #3096): `carts` merges the guest basket,
+ * `comparisons` takes the guest comparison over.
+ */
+export interface CustomerSignInStep {
+  /** `<contributorModuleId>.<snake_case>`, unique. */
+  readonly code: string;
+  readonly contributorModuleId: string;
+  run(input: CustomerSignInStepInput): Promise<CustomerSignInStepResult | void>;
+}
+
+/**
+ * Container name: `customerSignInStepRegistry`. Owner: `organizations`.
+ *
+ * Register each step from a contribution `ctx.onBoot` hook, without a presence probe: whether the
+ * contributor is present is asked at every sign-in. Steps run one after another, by code. A step is
+ * best-effort: one that throws is logged and stops neither the sign-in nor the other steps.
+ */
+export interface CustomerSignInStepRegistryPort {
+  register(step: CustomerSignInStep): void;
 }
 
 export const changePasswordRequestSchema = z.object({
@@ -666,7 +718,7 @@ export type CustomerMeResponse = z.infer<typeof customerMeResponseSchema>;
 /**
  * `POST /api/v1/auth/customer/login` — the first sign-in step (issue #599).
  * Only `authenticated` sets the session cookie and names the account;
- * `cartMerge` is present when the request carried a guest basket the merge
+ * `basketMerge` is present when the request carried a guest basket the merge
  * acted on. The other two arms hand the client the opaque ticket its second
  * step takes.
  */
@@ -675,6 +727,8 @@ export const customerSignInResponseSchema = z.object({
     z.object({
       status: z.literal('authenticated'),
       customerAccount: customerAccountSchema,
+      basketMerge: cartMergeOutcomePublicSchema.optional(),
+      /** No longer answered (issue #3096). @deprecated since 0.117.0; use `basketMerge` instead. */
       cartMerge: cartMergeOutcomePublicSchema.optional(),
     }),
     z.object({ status: z.literal('mfaRequired'), challengeId: z.string().min(1) }),

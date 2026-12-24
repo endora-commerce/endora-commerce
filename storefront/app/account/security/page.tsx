@@ -12,13 +12,14 @@ import {
 import { getFederatedSignInProviders } from '../../../lib/api/federated-sign-in';
 import { FEDERATED_SIGN_IN_START_PATH } from '../../../lib/auth/federated-sign-in-start-path';
 import { SocialLinksPanel } from '../../../components/account/SocialLinksPanel';
+import { ForgetFlash } from '../../../components/ForgetFlash';
 import { LinkProviderPanel, providerLabel } from '../../../components/account/LinkProviderPanel';
 import { getServerContext } from '../../../lib/server-context';
 import {
   clearMfaSetupCookie,
   getMfaSetupCookie,
   getSessionCookie,
-  readAndClearMfaRecoveryFlash,
+  readMfaRecoveryFlash,
   setMfaRecoveryFlash,
   setMfaSetupCookie,
 } from '../../../lib/session';
@@ -64,7 +65,7 @@ export default async function SecurityPage({
   const params = await searchParams;
 
   const status = await getMfaStatus(session);
-  const recoveryFlash = await readAndClearMfaRecoveryFlash();
+  const recoveryFlash = await readMfaRecoveryFlash();
   const availableProviders = await getFederatedSignInProviders(ctx);
   // `?linked=` is a provider name the page knows, or nothing.
   const linked = params.linked === 'google' || params.linked === 'microsoft' ? params.linked : null;
@@ -216,6 +217,7 @@ function RecoveryCodes({ codes, t }: { codes: string[]; t: Translate }): ReactNo
           </li>
         ))}
       </ul>
+      <ForgetFlash name="recovery-codes" />
     </section>
   );
 }

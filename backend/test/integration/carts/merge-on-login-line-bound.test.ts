@@ -68,7 +68,7 @@ describe('cart merge on login keeps a summed line at the bound (integration)', (
       cookies: { b2b_cart_anon: anonToken },
     });
     expect(login.statusCode, login.body).toBe(200);
-    expect((login.json() as { data: { cartMerge?: { outcome: string } } }).data.cartMerge?.outcome).toBe('merged');
+    expect((login.json() as { data: { basketMerge?: { outcome: string } } }).data.basketMerge?.outcome).toBe('merged');
 
     em.clear();
     const items = await em.find(CartItem, { cartId: custCart.id });
