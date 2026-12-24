@@ -8,6 +8,8 @@ import { NewsletterSubscriber, type NewsletterPendingSignup } from '../entities/
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 import { mergeCustomFields, mergeTags, recordConsents } from './subscribe-subscriber.command.js';
 import { subscriberHookData, subscriberOutboxData } from './subscriber-hook-data.js';
+import { ownerColumns, type ResolvedSubscriberOwner } from '../services/subscriber-fields.js';
+import { keptClaim } from './signup-claim.js';
 import { subscriberPlanConflict } from './subscriber-plan.js';
 
 export interface ConfirmSubscriberResult {
@@ -41,6 +43,8 @@ export function makeConfirmSubscriberCommand(input: {
   subscriberId: string;
   /** The sign-up the link belongs to; none for a first one. */
   signupId?: string | null;
+  /** The owner to link, resolved by the caller from the account the link was sent for. */
+  owner?: ResolvedSubscriberOwner;
 }): Command<ConfirmSubscriberResult> {
   const ref = NEWSLETTER_HOOKABLE_ACTIONS.confirm;
   return {
@@ -69,8 +73,17 @@ export function makeConfirmSubscriberCommand(input: {
           skipAudit: true,
         };
       }
+      // The link shows that the address is the account's own. A subscriber of another account is never moved.
+      if (
+        input.owner?.kind === 'customer' &&
+        waiting?.account?.byLink &&
+        waiting.account.id === input.owner.customerAccountId &&
+        !subscriber.customerAccountId
+      ) {
+        em.assign(subscriber, ownerColumns(input.owner));
+      }
       if (subscriber.status === 'active' && proposal) {
-        subscriber.pendingSignup = null;
+        subscriber.pendingSignup = keptClaim(subscriber);
         const consentCodes = await applyProposal(em, subscriber, proposal);
         return {
           result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
@@ -79,7 +92,7 @@ export function makeConfirmSubscriberCommand(input: {
       }
       subscriber.status = 'active';
       subscriber.confirmedAt = new Date();
-      subscriber.pendingSignup = null;
+      subscriber.pendingSignup = keptClaim(subscriber);
       // The confirmed sign-up lifts the suppression an unsubscribe left; a bounce
       // or complaint one stays.
       const suppressed = await em.findOne(NewsletterSuppression, { email: subscriber.email });

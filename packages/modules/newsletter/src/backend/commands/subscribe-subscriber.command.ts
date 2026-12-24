@@ -22,6 +22,7 @@ import {
 } from '../services/subscriber-fields.js';
 import type { ConsentGrant } from '../services/consent-catalog.service.js';
 import { subscriberHookData, subscriberOutboxData } from './subscriber-hook-data.js';
+import { claimOf, keptClaim, withClaim, type Claimant } from './signup-claim.js';
 import { subscriberPlanConflict } from './subscriber-plan.js';
 
 /**
@@ -38,7 +39,10 @@ export const CONFIRMATION_SEND_WINDOW_MS = 24 * 60 * 60_000;
  * - `public` — a form anybody may fill in. Only the link in the e-mail changes a
  *   subscription: an active one is left as it is until then.
  * - `account` — the signed-in customer, in their own account. An active
- *   subscription takes the tags and consents at once.
+ *   subscription takes the tags and consents at once, provided the account has
+ *   shown that the address is its own ({@link SubscribeSubscriberPlan.addressProven})
+ *   or the subscriber is linked to it already. Otherwise it is held to the
+ *   `public` rule, and the subscriber is not linked before its link is followed.
  * - `operator` — the admin API. An address confirmed once needs no second
  *   confirmation, also after an unsubscribe.
  */
@@ -59,6 +63,8 @@ export interface SubscribeSubscriberPlan {
   readonly mode: 'single' | 'double';
   readonly entry: SubscribeEntry;
   readonly owner: ResolvedSubscriberOwner;
+  /** Whether the owner's e-mail address is verified. */
+  readonly addressProven: boolean;
   readonly source: string | null;
   readonly tags?: readonly string[] | undefined;
   readonly customFields?: Readonly<Record<string, CustomFieldValue>> | undefined;
@@ -156,12 +162,25 @@ export function makeSubscribeSubscriberCommand(
       // no form or account makes it active again.
       const undeliverable = suppressed !== null && suppressed.reason !== 'unsubscribe';
       const mayConfirm = plan.mode === 'double' && !undeliverable;
+      // Somebody subscribed the address before, and the account has not shown that it is its own.
+      // A subscriber still waiting for its first confirmation is nobody's yet.
+      const firstWait = subscriber.status === 'pending' && !subscriber.pendingSignup && !undeliverable;
+      const claimant =
+        plan.entry === 'account' &&
+        plan.owner.kind === 'customer' &&
+        !plan.addressProven &&
+        previousStatus !== null &&
+        subscriber.customerAccountId !== plan.owner.customerAccountId &&
+        !(firstWait && !subscriber.customerAccountId)
+          ? { id: plan.owner.customerAccountId, answered: plan.mode === 'single' ? ('active' as const) : ('pending' as const) }
+          : null;
       if (
         undeliverable &&
         plan.entry !== 'operator' &&
         previousStatus !== null &&
         previousStatus !== 'active'
       ) {
+        if (claimant) return noteClaim(em, subscriber, plan, claimant);
         return {
           result: {
             subscriber: await subscriberHookData(em, subscriber, previousStatus),
@@ -173,7 +192,11 @@ export function makeSubscribeSubscriberCommand(
       }
       const grants = plan.consents.grants;
       const consentCodes = grants.map((grant) => grant.code).sort();
-      if (plan.entry === 'public' && plan.mode === 'double' && subscriber.status === 'active') {
+      if (claimant && plan.mode === 'single' && subscriber.status === 'active') {
+        // No link is sent, so nothing can show whose the address is: the subscription stays as it is.
+        return noteClaim(em, subscriber, plan, claimant);
+      }
+      if ((plan.entry === 'public' || claimant) && plan.mode === 'double' && subscriber.status === 'active') {
         // The subscription, its tags and its consents stay as they are until the
         // link is followed (`confirm-subscriber.command.ts`).
         // Where no e-mail may go out, the sign-up its last link belongs to stays.
@@ -182,6 +205,7 @@ export function makeSubscribeSubscriberCommand(
         if (sends) {
           subscriber.pendingSignup = {
             id: signupId,
+            ...(claimant ? { account: { ...claimant, byLink: true } } : claimOf(subscriber)),
             proposal: {
               source: plan.consents.source,
               grantedAt: plan.consents.grantedAt.toISOString(),
@@ -191,6 +215,7 @@ export function makeSubscribeSubscriberCommand(
             },
           };
         }
+        if (!sends && claimant) return noteClaim(em, subscriber, plan, claimant);
         const confirmation = sends ? { signupId } : null;
         await em.flush();
         return {
@@ -208,7 +233,7 @@ export function makeSubscribeSubscriberCommand(
           },
         };
       }
-      if (plan.owner.kind === 'customer' && !subscriber.customerAccountId) {
+      if (plan.owner.kind === 'customer' && !subscriber.customerAccountId && !claimant) {
         // The adoption: a subscriber who signed up anonymously and has now
         // signed in. D-187 — the account and the organisation move together.
         em.assign(subscriber, ownerColumns(plan.owner));
@@ -221,20 +246,25 @@ export function makeSubscribeSubscriberCommand(
       const wasActive = subscriber.status === 'active';
       if (plan.mode === 'single' || (plan.entry === 'operator' && subscriber.confirmedAt)) {
         subscriber.status = 'active';
-        subscriber.pendingSignup = null;
+        subscriber.pendingSignup = keptClaim(subscriber, claimant);
         if (plan.mode === 'single') subscriber.confirmedAt ??= new Date();
       } else if (!wasActive) {
         // A first sign-up needs no id of its own, and one still waiting keeps the
         // id its links carry.
-        if (subscriber.status !== 'pending') subscriber.pendingSignup = { id: randomUUID() };
+        if (subscriber.status !== 'pending') subscriber.pendingSignup = { id: randomUUID(), ...claimOf(subscriber) };
         subscriber.status = 'pending';
       }
-      const confirmation =
+      const sends =
         subscriber.status === 'pending' &&
         mayConfirm &&
-        (plan.entry === 'operator' || takeConfirmationSend(subscriber, plan.consents.grantedAt))
-          ? { signupId: subscriber.pendingSignup?.id ?? null }
-          : null;
+        (plan.entry === 'operator' || takeConfirmationSend(subscriber, plan.consents.grantedAt));
+      if (claimant && subscriber.status === 'pending') {
+        // A new id with a new link: one sent for somebody else's sign-up links no account.
+        subscriber.pendingSignup = sends
+          ? { id: randomUUID(), account: { ...claimant, byLink: true } }
+          : (subscriber.pendingSignup && withClaim(subscriber, claimant));
+      }
+      const confirmation = sends ? { signupId: subscriber.pendingSignup?.id ?? null } : null;
       // FR-012 — the grant time of the latest submission that recorded a
       // consent; a submission that records none leaves it as it was. Double
       // opt-in writes it here, while pending, and confirming leaves it (FR-013).
@@ -265,6 +295,25 @@ export function makeSubscribeSubscriberCommand(
         },
       };
     },
+  };
+}
+
+/** Notes the account on the subscriber and changes nothing else: no status, consent, tag or e-mail. */
+async function noteClaim(
+  em: EntityManager,
+  subscriber: NewsletterSubscriber,
+  plan: SubscribeSubscriberPlan,
+  claimant: Claimant,
+): Promise<{ result: SubscribeSubscriberResult; after: Record<string, unknown> }> {
+  subscriber.pendingSignup = withClaim(subscriber, claimant);
+  await em.flush();
+  return {
+    result: {
+      subscriber: await subscriberHookData(em, subscriber, subscriber.status),
+      applied: false,
+      confirmation: null,
+    },
+    after: { status: subscriber.status, source: plan.source, addressUnproven: true },
   };
 }
 

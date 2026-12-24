@@ -163,6 +163,46 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
     expect(JSON.stringify(audit)).not.toContain(doomed.email);
   });
 
+  it('a sign-up made while registering belongs to the account: the delete question finds it, the anonymisation erases it', async () => {
+    const email = `registered-${RUN}@newsletter-erasure.test`;
+    emails.push(email);
+    const allowRegistration = (allowed: boolean) =>
+      h.settings.adminService.setValueForAllChannels('customers.allow_registration_without_organization', allowed, null, {
+        actorAdminUserId: null,
+      });
+    await allowRegistration(true);
+    const registered = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/customers/register',
+      payload: { email, password: 'a-long-Password-1', firstName: 'News', lastName: 'Letter', acceptedTermsVersion: 'v1' },
+    });
+    await allowRegistration(false);
+    expect(registered.statusCode, registered.body).toBe(201);
+    const accountId = (registered.json() as { data: { customerAccount: { id: string } } }).data.customerAccount.id;
+    accounts.push(accountId);
+    const signedUp = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/me/newsletter/subscribe',
+      cookies: Object.fromEntries(registered.cookies.map((cookie) => [cookie.name, cookie.value])),
+      payload: { consents: ['newsletter_marketing'], source: 'registration' },
+    });
+    expect(signedUp.statusCode, signedUp.body).toBe(200);
+
+    const question = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/newsletter/subscribers?customerAccountId=${accountId}`,
+      cookies: { b2b_session: 'stub-admin-session' },
+    });
+    const { items } = (question.json() as { data: { items: Array<{ id: string; email: string }> } }).data;
+    expect(items).toEqual([expect.objectContaining({ email })]);
+
+    await softDelete(accountId);
+    expect(await sweep()).toBeGreaterThanOrEqual(1);
+    expect(await exists(items[0]!.id)).toBe(false);
+    expect(await recordCount(items[0]!.id)).toBe(0);
+    expect(await suppressed(email)).toBe(true);
+  });
+
   it('keeps the subscriber of an account that is only soft-deleted (restorable)', async () => {
     const pending = await account('pending', false);
     await sql(`update "customer_accounts" set "deleted_at" = now() where "id" = ?`, [pending.id]);

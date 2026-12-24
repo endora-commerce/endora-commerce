@@ -97,7 +97,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).endsWith('/api/v1/newsletter/subscribe')) {
+      if (String(url).endsWith('/api/v1/me/newsletter/subscribe')) {
         const body = JSON.parse(String(init?.body)) as { consents: string[] };
         posted.push({ url: String(url), body });
         const missing = [MARKETING.code, PRIVACY.code].filter((code) => !body.consents.includes(code));

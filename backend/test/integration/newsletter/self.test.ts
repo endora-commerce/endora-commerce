@@ -97,7 +97,7 @@ describe('newsletter self-service (US9)', () => {
   it('reports not-subscribed, then subscribes, shows status + tags, then unsubscribes', async () => {
     const email = 'me@x.test';
 
-    expect(await self.getStatus(email)).toMatchObject({ subscribed: false, status: null, tags: [] });
+    expect(await self.getStatus(email, accountId)).toMatchObject({ subscribed: false, status: null, tags: [] });
 
     const sub = await self.subscribe(email, accountId, {
       tags: ['promo'],
@@ -113,12 +113,12 @@ describe('newsletter self-service (US9)', () => {
     // account's own row and never from an ambient context.
     expect(record.organizationId).toBe(organizationId);
 
-    const status = await self.getStatus(email);
+    const status = await self.getStatus(email, accountId);
     expect(status.subscribed).toBe(true);
     expect(status.status).toBe('active');
 
-    await self.unsubscribe(email, 'no longer interested');
-    const after = await self.getStatus(email);
+    await self.unsubscribe(email, accountId, 'no longer interested');
+    const after = await self.getStatus(email, accountId);
     expect(after.subscribed).toBe(false);
     expect(after.status).toBe('unsubscribed');
   });

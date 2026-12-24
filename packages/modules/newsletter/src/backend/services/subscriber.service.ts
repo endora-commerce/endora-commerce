@@ -1,13 +1,18 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  channelUrlLanguages,
   isUuidShape,
+  type ChannelUrlFacts,
   type CustomerAccountReadPort,
+  type CustomerAccountRecord,
   type EmailMailerPort,
   type NewsletterConsentSource,
   type NewsletterSubscriberHookData,
+  type TemplateEmailPort,
 } from '@endora-commerce/contracts';
 import { randomUUID } from 'node:crypto';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
@@ -17,6 +22,7 @@ import {
   makeSuppressSubscriberCommand,
   type SuppressionTarget,
 } from '../commands/suppress-subscriber.command.js';
+import { makeWithdrawSignupCommand } from '../commands/withdraw-signup.command.js';
 import { makeUnsubscribeSubscriberCommand } from '../commands/unsubscribe-subscriber.command.js';
 import type { SubscriberEnrolmentTransition } from './automation.service.js';
 import { assertConsentsGiven, type ConsentGrant, type NewsletterConsentCatalog } from './consent-catalog.service.js';
@@ -71,6 +77,8 @@ interface ResolvedSubmission {
   readonly grants: readonly ConsentGrant[];
   /** The channel the opt-in mode and the link's lifetime are read for. */
   readonly settingsChannelId: string | null;
+  /** The channel and the language of the page: what the confirmation e-mail is written for. */
+  readonly page: { readonly channelId: string; readonly language: string | null };
   readonly mode: 'single' | 'double';
 }
 
@@ -110,6 +118,10 @@ export interface SubscriberServiceDeps {
   customerAccounts: CustomerAccountReadPort;
   /** `emailMailer`, owned by `email`, as its published contract (feature 075). */
   mailer?: EmailMailerPort;
+  /** `templateEmailPort`; absent, or without a definition, the plain mailer sends the English text. */
+  templateEmail?: TemplateEmailPort;
+  /** A channel's languages, which the page language is held to. */
+  channelById?: (salesChannelId: string) => Promise<ChannelUrlFacts | null>;
   /**
    * Every subscriber write runs a Command on it (issue #1381, Principle XIII),
    * so the write and its one audit entry commit together. Required: a consent
@@ -161,7 +173,7 @@ export class NewsletterSubscriberService {
    * export, which is the surface R-6 is about. So the write stops here, where
    * the message can name the account, instead of at the constraint.
    */
-  async #organizationOf(customerAccountId: string): Promise<string> {
+  async #accountOf(customerAccountId: string): Promise<CustomerAccountRecord> {
     const account = await this.deps.customerAccounts.findById(customerAccountId);
     if (!account) {
       throw new Error(
@@ -169,35 +181,66 @@ export class NewsletterSubscriberService {
           'so the subscriber it would own has no organisation to carry.',
       );
     }
-    return account.organizationId;
+    return account;
   }
 
-  /** The caller's owner input, with the organisation a customer owner implies. */
+  /** The caller's owner input, with the organisation a customer owner implies, and whether the account has shown the address to be its own. */
   async #resolveOwner(
     customerAccountId: string | null | undefined,
-  ): Promise<ResolvedSubscriberOwner> {
-    if (customerAccountId === null || customerAccountId === undefined) return { kind: 'anonymous' };
+    email: string,
+  ): Promise<{ owner: ResolvedSubscriberOwner; addressProven: boolean }> {
+    if (customerAccountId === null || customerAccountId === undefined) {
+      return { owner: { kind: 'anonymous' }, addressProven: false };
+    }
+    const { organizationId, emailVerifiedAt, email: own } = await this.#accountOf(customerAccountId);
     return {
-      kind: 'customer',
-      customerAccountId,
-      organizationId: await this.#organizationOf(customerAccountId),
+      owner: { kind: 'customer', customerAccountId, organizationId },
+      addressProven: Boolean(emailVerifiedAt) && own.toLowerCase() === email,
     };
   }
 
   /**
-   * A public form's sign-up. The answer depends on the opt-in mode alone, and
-   * under double opt-in it always says that a confirmation was sent: the address
-   * is confirmed, or its new consents are recorded, when the link is followed.
+   * The subscriber of a customer account's address, and whether it is the
+   * account's: linked to it, or of an address the account has shown to be its own.
+   * Any other subscriber is not to be told to the account.
+   */
+  async forAccount(
+    email: string,
+    customerAccountId: string,
+  ): Promise<{ subscriber: NewsletterSubscriber | null; own: boolean }> {
+    const address = email.trim().toLowerCase();
+    const { addressProven } = await this.#resolveOwner(customerAccountId, address);
+    const subscriber = await this.deps.emFactory().findOne(NewsletterSubscriber, { email: address });
+    return { subscriber, own: addressProven || subscriber?.customerAccountId === customerAccountId };
+  }
+
+  /**
+   * The account a followed link links the subscriber to: the one the link was
+   * sent for, while it exists and still has the address.
+   */
+  async #claimedOwner({ email, pendingSignup }: NewsletterSubscriber): Promise<ResolvedSubscriberOwner | undefined> {
+    if (!pendingSignup?.account?.byLink) return undefined;
+    const account = await this.deps.customerAccounts.findById(pendingSignup.account.id);
+    if (!account || account.anonymizedAt || account.deletedAt || account.email.toLowerCase() !== email) return undefined;
+    return { kind: 'customer', customerAccountId: account.id, organizationId: account.organizationId };
+  }
+
+  /**
+   * A sign-up whose answer says nothing about the address: a public form's, and
+   * a customer account's that has not shown the address to be its own. It depends
+   * on the opt-in mode alone, and under double opt-in it always says that a
+   * confirmation was sent: the address is confirmed, or its new consents are
+   * recorded, when the link is followed.
    * The e-mail goes out after the answer, so a failure to send it is logged.
    */
-  async signUp(input: Omit<SubscribeInput, 'entry' | 'customerAccountId'>): Promise<{ status: 'pending' | 'active' }> {
+  async signUp(input: SubscribeInput): Promise<{ status: 'pending' | 'active' }> {
     const answerable = new Promise<void>((resolve) => setTimeout(resolve, PUBLIC_ANSWER_MS));
     const email = input.email.trim().toLowerCase();
     const submission = await this.#resolveSubmission(input);
     try {
-      const { confirmation } = await this.#write({ ...input, entry: 'public' }, email, submission);
+      const { confirmation } = await this.#write(input, email, submission);
       if (confirmation) {
-        void this.sendConfirmation(confirmation, email, submission.settingsChannelId).catch((err: unknown) => {
+        void this.sendConfirmation(confirmation, email, submission).catch((err: unknown) => {
           console.warn('[newsletter] the confirmation e-mail was not sent', {
             subscriberId: confirmation.subscriberId,
             err: err instanceof Error ? err.message : String(err),
@@ -230,7 +273,7 @@ export class NewsletterSubscriberService {
     const email = input.email.trim().toLowerCase();
     const submission = await this.#resolveSubmission(input);
     const { status, confirmation } = await this.#write(input, email, submission);
-    if (confirmation) await this.sendConfirmation(confirmation, email, submission.settingsChannelId);
+    if (confirmation) await this.sendConfirmation(confirmation, email, submission);
     return { status: status === 'active' ? 'active' : 'pending' };
   }
 
@@ -258,7 +301,8 @@ export class NewsletterSubscriberService {
 
     const settingsChannelId = channelId ?? (await systemDefault());
     const mode = await this.deps.optIn.resolveMode(settingsChannelId);
-    return { grantedAt, grants, settingsChannelId, mode };
+    const page = { channelId: consentChannelId, language: input.consents.language ?? null };
+    return { grantedAt, grants, settingsChannelId, page, mode };
   }
 
   /** The Command, then the enrolment and the event that follow its commit. */
@@ -272,7 +316,7 @@ export class NewsletterSubscriberService {
   }> {
     // D-187 — resolved **before** the write, so a refusal leaves no owned,
     // unattributed subscriber behind.
-    const owner = await this.#resolveOwner(input.customerAccountId);
+    const { owner, addressProven } = await this.#resolveOwner(input.customerAccountId, email);
 
     const em = this.deps.emFactory();
     const existing = await em.findOne(NewsletterSubscriber, { email });
@@ -290,6 +334,7 @@ export class NewsletterSubscriberService {
         mode,
         entry: input.entry ?? 'public',
         owner,
+        addressProven,
         source: input.source ?? null,
         tags: input.tags,
         customFields: input.customFields,
@@ -334,8 +379,9 @@ export class NewsletterSubscriberService {
       subscriber.status === 'active'
         ? (await em.find(NewsletterSubscriberTag, { subscriberId })).map((link) => link.tagId)
         : null;
+    const owner = await this.#claimedOwner(subscriber);
     const { subscriber: confirmed, applied } = await this.deps.commandBus.run(
-      makeConfirmSubscriberCommand({ subscriberId, signupId }),
+      makeConfirmSubscriberCommand({ subscriberId, signupId, ...(owner ? { owner } : {}) }),
     );
     if (!applied) return { ok: confirmed.status === 'active' };
     await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds });
@@ -389,6 +435,12 @@ export class NewsletterSubscriberService {
     return { ok: outcome.ok };
   }
 
+  /** Takes back a sign-up an account made with an address that is not shown to be its own. */
+  async withdrawSignup(subscriberId: string, customerAccountId: string): Promise<{ ok: true }> {
+    await this.deps.commandBus.run(makeWithdrawSignupCommand({ subscriberId, customerAccountId }));
+    return { ok: true };
+  }
+
   /**
    * Suppress an address on provider feedback (hard bounce / complaint — FR-035).
    * Writes a suppression row (idempotent) so the address is excluded from all
@@ -417,11 +469,22 @@ export class NewsletterSubscriberService {
   private async sendConfirmation(
     { subscriberId, signupId }: { subscriberId: string; signupId: string | null },
     email: string,
-    salesChannelId: string | null,
+    { settingsChannelId, page }: Pick<ResolvedSubmission, 'settingsChannelId' | 'page'>,
   ): Promise<void> {
     if (!this.deps.mailer) return;
-    const token = await this.deps.optIn.mintConfirmToken(subscriberId, salesChannelId, signupId);
+    const channel = (await this.deps.channelById?.(page.channelId)) ?? null;
+    const language = channel && channelLanguage(channel, page.language);
+    const token = await this.deps.optIn.mintConfirmToken(subscriberId, settingsChannelId, signupId, language);
     const url = this.deps.links.confirm(token);
+    const handled = await this.deps.templateEmail?.trySend({
+      code: NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+      to: email,
+      messageId: `newsletter-confirm-${token}`,
+      variables: { confirmUrl: url },
+      salesChannelId: page.channelId,
+      language,
+    });
+    if (handled) return;
     const outcome = await this.deps.mailer.send({
       messageId: `newsletter-confirm-${token}`,
       to: email,
@@ -443,4 +506,13 @@ export class NewsletterSubscriberService {
       });
     }
   }
+}
+
+/** The channel language a page language names, by its whole tag or its first part; `null`: the channel's default. */
+function channelLanguage(channel: ChannelUrlFacts, requested: string | null): string | null {
+  const wanted = requested?.toLowerCase();
+  if (wanted === undefined) return null;
+  const codes = channelUrlLanguages(channel).map((language) => language.languageCode);
+  const primary = (code: string): string => code.toLowerCase().split('-')[0]!;
+  return codes.find((code) => code.toLowerCase() === wanted) ?? codes.find((code) => primary(code) === primary(wanted)) ?? null;
 }

@@ -4,6 +4,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
+import { keptClaim } from './signup-claim.js';
 
 export interface UnsubscribeSubscriberResult {
   readonly ok: boolean;
@@ -48,7 +49,7 @@ export function makeUnsubscribeSubscriberCommand(input: {
       subscriber.unsubscribedAt = unsubscribedAt;
       subscriber.unsubscribeReason = input.reason ?? null;
       // A sign-up that still waits for its link ends with the subscription.
-      subscriber.pendingSignup = null;
+      subscriber.pendingSignup = keptClaim(subscriber);
       const existing = await em.findOne(NewsletterSuppression, { email: subscriber.email });
       if (!existing) {
         em.create(NewsletterSuppression, {

@@ -33,7 +33,7 @@ export async function registerNewsletterSelfRoutes(
   };
 
   app.get('/api/v1/me/newsletter', guard, async (req, reply) =>
-    reply.send({ data: await deps.self.getStatus(await emailOf(req)) }),
+    reply.send({ data: await deps.self.getStatus(await emailOf(req), deps.resolveCustomerAccountId(req)) }),
   );
 
   app.post('/api/v1/me/newsletter/subscribe', guard, async (req, reply) => {
@@ -49,12 +49,14 @@ export async function registerNewsletterSelfRoutes(
       consents: body.consents ?? [],
       language: body.language,
       channelId: getResolvedChannel(req).id,
+      source: body.source,
     });
     return reply.send({ data: result });
   });
 
   app.post('/api/v1/me/newsletter/unsubscribe', guard, async (req, reply) => {
     const body = selfUnsubscribeRequestSchema.parse(req.body ?? {});
-    return reply.send({ data: await deps.self.unsubscribe(await emailOf(req), body.reason) });
+    const accountId = deps.resolveCustomerAccountId(req);
+    return reply.send({ data: await deps.self.unsubscribe(await emailOf(req), accountId, body.reason) });
   });
 }

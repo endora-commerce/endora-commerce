@@ -551,6 +551,8 @@ export const selfSubscribeRequestSchema = z.object({
   consents: newsletterConsentCodesInputSchema.optional(),
   /** Feature 196 — the language of the page the consents were shown in. */
   language: newsletterConsentLanguageSchema.optional(),
+  /** Where the customer signed up: on the account's page (the default), or while registering. */
+  source: z.enum(['account', 'registration']).optional(),
 });
 export type SelfSubscribeRequest = z.infer<typeof selfSubscribeRequestSchema>;
 
