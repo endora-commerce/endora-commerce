@@ -109,6 +109,19 @@ export class ReviewScope {
     return [channelId, ...sharing.filter((id): id is string => id !== null)];
   }
 
+  /**
+   * Whether the channel asks customers who agreed to review their orders by e-mail (FR-060). A channel
+   * that collects no reviews asks for none, whatever the switch says.
+   */
+  async requestsOffered(channelId: string): Promise<boolean> {
+    assertChannel(channelId);
+    const [collected, requests] = await Promise.all([
+      this.deps.settings.get(CODES.CHANNEL_ENABLED, channelId, z.boolean()),
+      this.deps.settings.get(CODES.REQUESTS_ENABLED, channelId, z.boolean()),
+    ]);
+    return collected && requests;
+  }
+
   /** Each channel's submission policy, for the statement of a pool (FR-090). */
   async submissionPolicies(channelIds: readonly string[]): Promise<ProductReviewSubmissionPolicy[]> {
     for (const id of channelIds) assertChannel(id);

@@ -125,6 +125,13 @@ const SANCTIONED_AUDIENCE_SOURCES: ReadonlyMap<string, string> = new Map([
     '`visibleAddress` — answers for the signed-in storefront visitor whose account and ' +
       'organisation the lazy resolve route took off the session (`StorefrontVisitorContext`)',
   ],
+  [
+    // `specs/215-product-reviews/` (FR-061): the review-request sweep. A background
+    // job has no request; the audience is the customer the e-mail goes to.
+    'packages/modules/product_reviews/src/backend/services/review-request.service.ts',
+    '`#productsToReview` — the job builds the audience from the Organization of the order and the ' +
+      'account of the e-mail\'s recipient; it has no request to read them from',
+  ],
 ]);
 
 interface AudienceConstruction {
