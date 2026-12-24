@@ -96,7 +96,9 @@ export default async function AccountNewsletterPage({
         </>
       ) : (
         <>
-          <p className="text-sm">{t('account.newsletter.notSubscribed')}</p>
+          <p className="text-sm">
+            {t(status.status === 'pending' ? 'account.newsletter.pending' : 'account.newsletter.notSubscribed')}
+          </p>
           <form action={subscribe} className="flex flex-col gap-3 sm:max-w-md">
             <NewsletterConsentList
               consents={consents}

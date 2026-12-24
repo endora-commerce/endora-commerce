@@ -162,7 +162,41 @@ nowe rekordy i zachowuje wcześniejsze. *Ostatnia zgoda* subskrybenta (`consentA
 ostatniego zapisu, który zapisał zgodę; zapis bez zgody pozostawia ją bez zmian, a u subskrybenta,
 który nigdy nie wyraził zgody, jest pusta. Przy podwójnym potwierdzeniu rekordy powstają w chwili
 zapisu, gdy subskrybent czeka na potwierdzenie; potwierdzenie nie zmienia ani ich, ani *Ostatniej
-zgody*.
+zgody*. Wyjątkiem jest zapis adresu, który już subskrybuje: zobacz niżej.
+
+### Podwójne potwierdzenie dla znanego adresu {#double-opt-in-known-address}
+
+Przy podwójnym potwierdzeniu publiczny formularz (w sklepie, w bloku Page Buildera, na stronie
+rejestracji) zawsze odpowiada, że wysłano potwierdzenie, a e-mail wychodzi po odpowiedzi. To, co
+zrobi link, zależy od adresu:
+
+| Adres | Do otwarcia linku | Po otwarciu linku |
+| --- | --- | --- |
+| jest nowy albo jeszcze niepotwierdzony | ma status `pending` i nie dostaje kampanii | staje się `active` |
+| wcześniej się wypisał | ma status `pending` i nie dostaje kampanii | staje się `active` i znika z listy wykluczeń |
+| subskrybuje | nic się nie zmienia: zachowuje status, tagi i zgody | dochodzą tagi i pola niestandardowe z zapisu oraz rekord każdej zgody, której treść różni się od ostatnio wyrażonej |
+
+Wypisanie kończy wcześniejsze potwierdzenie, dlatego adres jest pytany ponownie. Rekordy zgód
+poprzedniej subskrypcji zostają, oznaczone jako wycofane, a nowy zapis tworzy własne. Pole
+*Potwierdzono* na stronie subskrybenta zachowuje wcześniejszy czas, dopóki nowy link nie zostanie
+otwarty; każde potwierdzenie jest też wpisem w dzienniku audytu. Link należy do jednego zapisu: link
+wysłany przed wypisaniem odpowiada, że nie jest już ważny.
+
+Na jeden adres wychodzi najwyżej pięć e-maili z potwierdzeniem w ciągu 24 godzin. Zapis ponad ten
+limit dostaje tę samą odpowiedź i niczego nie wysyła; link wysłany jako ostatni nadal działa. Adres
+dodany przez operatora nie jest liczony ani ograniczany. Na adres, z którego wiadomość wróciła albo
+który zgłosił skargę, potwierdzenie nie wychodzi, także gdy doda go operator, a zapis nie zmienia jego
+statusu; formularz odpowiada tak samo.
+
+Przy pojedynczym potwierdzeniu zapis od razu uaktywnia adres, także po wypisaniu i po dezaktywacji
+przez operatora, chyba że wiadomość z niego wróciła albo zgłosił skargę.
+
+E-mail wychodzi raz. Kupujący, do którego nie dotarł, zapisuje się ponownie i dostaje nowy.
+
+Na koncie klienta strona pokazuje stan faktyczny: klient, który się wypisał i zapisuje się tam
+ponownie, widzi prośbę o potwierdzenie e-mailem, a klient, który subskrybuje, zmienia swoje tagi od
+razu. Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
+drugiego potwierdzenia, jeśli raz go potwierdzono.
 
 Subskrybent dodany przez operatora (na ekranie administracyjnym albo przez
 `POST /api/v1/admin/newsletter/subscribers`) nie musi mieć wymaganych zgód: operator poświadcza zgodę
@@ -463,7 +497,9 @@ nie zawiera adresu e-mail ani wolnego tekstu: status, źródło, kod powodu blok
 wypisaniu podano powód (`hasReason`). O zgodach zawiera tylko kody i liczby: zapis i ponowny zapis
 dodają źródło zgody i kody wyrażonych zgód (`consentSource`, `consentCodes`), wypisanie — liczbę
 wycofanych rekordów (`withdrawnConsentCount`), usunięcie — liczbę rekordów usuniętych z subskrybentem
-(`consentRecordCount`); nigdy treść ani język zgody. Usunięcie subskrybentów zanonimizowanego konta
+(`consentRecordCount`); nigdy treść ani język zgody. Zapis adresu, który już subskrybuje, przy
+podwójnym potwierdzeniu ma znacznik `awaitingConfirmation`, a jego potwierdzenie podaje zapisane
+kody zgód. Usunięcie subskrybentów zanonimizowanego konta
 klienta to jeden wpis, `newsletter_subscriber.erase_for_account`, zapisany przy koncie, z liczbą
 usuniętych subskrybentów i rekordów. Adres jest przy subskrybencie, powód przy subskrybencie i
 jego blokadzie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały zapisane.
@@ -532,7 +568,7 @@ uruchamiane, porządkowane i odrzucane, opisuje strona architektury *Command Bus
 | --- | --- | --- |
 | `newsletter_subscriber.subscribe` | `NEWSLETTER_HOOKABLE_ACTIONS.subscribe` | Zapisuje się adres, który nie ma subskrybenta: `POST /api/v1/newsletter/subscribe` (także blok Page Buildera), strona newslettera na koncie klienta albo operator dodający subskrybenta |
 | `newsletter_subscriber.resubscribe` | `NEWSLETTER_HOOKABLE_ACTIONS.resubscribe` | Ponownie zapisuje się adres, który ma już subskrybenta, tymi samymi drogami |
-| `newsletter_subscriber.confirm` | `NEWSLETTER_HOOKABLE_ACTIONS.confirm` | Subskrybent `pending` otwiera link potwierdzający (double opt-in) i staje się `active` |
+| `newsletter_subscriber.confirm` | `NEWSLETTER_HOOKABLE_ACTIONS.confirm` | Otwarto link potwierdzający (double opt-in): subskrybent `pending` staje się `active` albo stosowany jest nowszy zapis subskrybenta `active` |
 
 Wszystkie trzy oferują obie fazy. Hook i wiersz outboxu dostają te same dane, a
 zawierają one wyłącznie identyfikatory i kody: `subscriberId`, `status` (po
@@ -548,9 +584,11 @@ niestandardowego. Hook, który potrzebuje więcej, odczytuje subskrybenta przez
   aktywnego subskrybenta, działaj, gdy `status` jest `active`, a
   `previousStatus` nie;
 - ponowne wysłanie formularza przez subskrybenta, który jest już aktywny,
-  uruchamia `resubscribe` z `previousStatus` równym `status`;
-- ponowne otwarcie linku potwierdzającego albo link dla subskrybenta, który nie
-  jest już w stanie `pending`, nie uruchamia żadnego hooka.
+  uruchamia `resubscribe` z `previousStatus` równym `status`. Przy podwójnym potwierdzeniu publiczny
+  zapis niczego jeszcze nie zmienia, więc `tagIds` są takie jak przed nim; po otwarciu linku
+  uruchamia się `confirm` z oboma statusami `active`;
+- ponowne otwarcie linku potwierdzającego albo link zapisu, który już nie czeka, nie uruchamia
+  żadnego hooka.
 
 Żaden wywołujący nie przekazuje jeszcze do tych zapisów danych rozszerzeń
 (`extensions`). Wypisanie, blokada po odbiciu lub skardze, dezaktywacja i

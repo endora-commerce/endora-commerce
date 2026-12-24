@@ -46,8 +46,16 @@ export class NewsletterOptInService {
     }
   }
 
-  async mintConfirmToken(subscriberId: string, salesChannelId: string | null): Promise<string> {
-    return this.tokens.mint('confirm', { id: subscriberId }, await this.confirmTtlSeconds(salesChannelId));
+  async mintConfirmToken(
+    subscriberId: string,
+    salesChannelId: string | null,
+    signupId: string | null = null,
+  ): Promise<string> {
+    return this.tokens.mint(
+      'confirm',
+      { id: subscriberId, ...(signupId === null ? {} : { signupId }) },
+      await this.confirmTtlSeconds(salesChannelId),
+    );
   }
 
   /** Unsubscribe tokens are long-lived (1 year) so links in old mail keep working. */

@@ -54,6 +54,8 @@ function subscriber(overrides: Partial<NewsletterSubscriber> = {}): Row {
     customerAccountId: null,
     organizationId: null,
     customFields: {},
+    pendingSignup: null,
+    confirmationSends: [],
     consentAt: new Date('2026-01-01T00:00:00Z'),
     confirmedAt: new Date('2026-01-01T00:00:00Z'),
     unsubscribedAt: null,
@@ -108,6 +110,8 @@ function harness(
       const row = {
         id: (data['id'] as string | undefined) ?? NEW_ID,
         customFields: {},
+        pendingSignup: null,
+        confirmationSends: [],
         version: 1,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -175,6 +179,7 @@ function plan(overrides: Partial<SubscribeSubscriberPlan> = {}): SubscribeSubscr
     email: EMAIL,
     salesChannelId: null,
     mode: 'double',
+    entry: 'public',
     owner: { kind: 'anonymous' },
     source: 'storefront',
     consents: { source: 'storefront', grantedAt: GRANTED_AT, grants: [] },
@@ -187,7 +192,8 @@ describe('newsletter_subscriber.subscribe / .resubscribe (issue #1381, #1843)', 
     const h = harness();
     const result = await asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(plan())));
 
-    expect(result).toMatchObject({ subscriberId: NEW_ID, status: 'pending', previousStatus: null });
+    expect(result.subscriber).toMatchObject({ subscriberId: NEW_ID, status: 'pending', previousStatus: null });
+    expect(result.confirmation).toEqual({ signupId: null });
     expect(h.subscribers()).toHaveLength(1);
     expect(h.audits).toHaveLength(1);
     expect(h.audits[0]).toMatchObject({
@@ -240,7 +246,7 @@ describe('newsletter_subscriber.confirm (issue #1381, #1843)', () => {
     const h = harness({ subscribers: [subscriber({ status: 'pending', confirmedAt: null })] });
     const result = await asSystem(() => h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB })));
 
-    expect(result).toMatchObject({ subscriberId: SUB, status: 'active', previousStatus: 'pending' });
+    expect(result.subscriber).toMatchObject({ subscriberId: SUB, status: 'active', previousStatus: 'pending' });
     expect(h.subscribers()[0]!['status']).toBe('active');
     expect(h.audits).toHaveLength(1);
     expect(h.audits[0]).toMatchObject({
@@ -254,8 +260,8 @@ describe('newsletter_subscriber.confirm (issue #1381, #1843)', () => {
   it('writes and records nothing for a subscriber that is no longer pending', async () => {
     const h = harness({ subscribers: [subscriber()] });
     expect(await asSystem(() => h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB })))).toMatchObject({
-      status: 'active',
-      previousStatus: 'active',
+      subscriber: { status: 'active', previousStatus: 'active' },
+      applied: false,
     });
     expect(h.flushes()).toBe(0);
     expect(h.audits).toHaveLength(0);
@@ -269,6 +275,167 @@ describe('newsletter_subscriber.confirm (issue #1381, #1843)', () => {
       });
     }
     expect(h.audits).toHaveLength(0);
+  });
+});
+
+describe('double opt-in for an address that has a subscriber already', () => {
+  const OLD_TEXT = [{ type: 'text', text: 'Old text' }] as never;
+  const NEW_TEXT = [{ type: 'text', text: 'New text' }] as never;
+  const grant = (text: never) => ({ code: 'marketing', type: 'marketing' as never, text, language: 'en-US' });
+  const record = (text: never) =>
+    ({ id: 'rec-1', email: '', subscriberId: SUB, withdrawnAt: null, grantedAt: new Date('2026-01-01T00:00:00Z'), ...grant(text) }) as unknown as Row;
+  const again = (overrides: Partial<SubscribeSubscriberPlan> = {}) =>
+    plan({ subscriberId: SUB, isNew: false, ...overrides });
+  const granting = (text: never, grantedAt = GRANTED_AT) => ({
+    consents: { source: 'storefront' as const, grantedAt, grants: [grant(text)] },
+  });
+
+  it.each(['public', 'account'] as const)('asks an unsubscribed address again (%s), and the new link alone confirms it', async (entry) => {
+    const earlier = new Date('2026-01-01T00:00:00Z');
+    const h = harness({
+      subscribers: [subscriber({ status: 'unsubscribed', confirmedAt: earlier })],
+      suppressions: [{ id: SUPPRESSION_ID, email: EMAIL, reason: 'unsubscribe', detail: null }],
+    });
+    const { subscriber: written, confirmation } = await asSystem(() =>
+      h.bus.run(makeSubscribeSubscriberCommand(again({ entry }))),
+    );
+    expect(written).toMatchObject({ status: 'pending', previousStatus: 'unsubscribed' });
+    expect(confirmation?.signupId).toEqual(expect.any(String));
+    expect(h.subscribers()[0]!['confirmedAt']).toEqual(earlier);
+    expect(h.suppressions()).toHaveLength(1);
+
+    // The link of the sign-up the unsubscribe ended.
+    await asSystem(() => h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB })));
+    expect(h.subscribers()[0]!['status']).toBe('pending');
+
+    await asSystem(() =>
+      h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB, signupId: confirmation!.signupId })),
+    );
+    expect(h.subscribers()[0]).toMatchObject({ status: 'active', pendingSignup: null });
+    expect((h.subscribers()[0]!['confirmedAt'] as Date).getTime()).toBeGreaterThan(earlier.getTime());
+    expect(h.suppressions()).toHaveLength(0);
+  });
+
+  it('keeps a bounce suppression through the confirmation', async () => {
+    const h = harness({
+      subscribers: [subscriber({ status: 'pending', confirmedAt: null })],
+      suppressions: [{ id: SUPPRESSION_ID, email: EMAIL, reason: 'bounce', detail: null }],
+    });
+    await asSystem(() => h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB })));
+    expect(h.suppressions()).toHaveLength(1);
+  });
+
+  it.each([
+    ['public', 'double'],
+    ['account', 'double'],
+    ['public', 'single'],
+    ['account', 'single'],
+  ] as const)('sends nothing to an address that bounced or complained and keeps its status (%s, %s opt-in)', async (entry, mode) => {
+    for (const reason of ['bounce', 'complaint'])
+      for (const status of ['deactivated', 'unsubscribed', 'pending'] as const) {
+        const h = harness({
+          subscribers: [subscriber({ status })],
+          suppressions: [{ id: SUPPRESSION_ID, email: EMAIL, reason, detail: null }],
+        });
+        const { applied, confirmation } = await asSystem(() =>
+          h.bus.run(makeSubscribeSubscriberCommand(again({ entry, mode, ...granting(NEW_TEXT) }))),
+        );
+        expect({ applied, confirmation }).toEqual({ applied: false, confirmation: null });
+        expect(h.subscribers()[0]!['status']).toBe(status);
+        expect(h.consents()).toHaveLength(0);
+        expect(h.audits).toHaveLength(0);
+      }
+  });
+
+  it.each(['public', 'operator'] as const)('sends nothing to a new address that bounced before (%s)', async (entry) => {
+    const h = harness({ suppressions: [{ id: SUPPRESSION_ID, email: EMAIL, reason: 'bounce', detail: null }] });
+    const { subscriber: written, confirmation } = await asSystem(() =>
+      h.bus.run(makeSubscribeSubscriberCommand(plan({ entry }))),
+    );
+    expect(written.status).toBe('pending');
+    expect(confirmation).toBeNull();
+  });
+
+  it('asks an address an operator deactivated to confirm', async () => {
+    const h = harness({ subscribers: [subscriber({ status: 'deactivated' })] });
+    const { subscriber: written, confirmation } = await asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again())));
+    expect(written.status).toBe('pending');
+    expect(confirmation).not.toBeNull();
+  });
+
+  it("neither limits nor counts an operator's entries", async () => {
+    const h = harness({ subscribers: [subscriber({ status: 'pending', confirmedAt: null })] });
+    const enter = async (entry: 'public' | 'operator') =>
+      (await asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again({ entry }))))).confirmation;
+    for (let n = 0; n < 5; n += 1) expect(await enter('operator')).not.toBeNull();
+    for (let n = 0; n < 5; n += 1) expect(await enter('public')).not.toBeNull();
+    expect(await enter('public')).toBeNull();
+    expect(await enter('operator')).not.toBeNull();
+  });
+
+  it('activates it at once when an operator enters it', async () => {
+    const h = harness({ subscribers: [subscriber({ status: 'unsubscribed' })] });
+    const { subscriber: written, confirmation } = await asSystem(() =>
+      h.bus.run(makeSubscribeSubscriberCommand(again({ entry: 'operator' }))),
+    );
+    expect(written.status).toBe('active');
+    expect(confirmation).toBeNull();
+  });
+
+  it('leaves an active address and its consents as they are until the link is followed, then records the changed text', async () => {
+    const before = record(OLD_TEXT);
+    const h = harness({ subscribers: [subscriber()], consents: [before] });
+    const { subscriber: written, confirmation } = await asSystem(() =>
+      h.bus.run(makeSubscribeSubscriberCommand(again(granting(NEW_TEXT)))),
+    );
+    expect(written).toMatchObject({ status: 'active', previousStatus: 'active' });
+    expect(confirmation?.signupId).toEqual(expect.any(String));
+    expect(h.subscribers()[0]!['consentAt']).toEqual(new Date('2026-01-01T00:00:00Z'));
+    expect(h.consents()).toEqual([before]);
+    expect(h.audits.at(-1)).toMatchObject({ stateAfter: { status: 'active', awaitingConfirmation: true } });
+
+    const confirm = () =>
+      asSystem(() => h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB, signupId: confirmation!.signupId })));
+    await confirm();
+    expect(h.consents()).toHaveLength(2);
+    expect(h.consents()[1]).toMatchObject({ code: 'marketing', text: NEW_TEXT, grantedAt: GRANTED_AT });
+    expect(h.subscribers()[0]).toMatchObject({ status: 'active', consentAt: GRANTED_AT, pendingSignup: null });
+    expect(h.audits.at(-1)).toMatchObject({ stateAfter: { status: 'active', consentCodes: ['marketing'] } });
+
+    await confirm();
+    expect(h.consents()).toHaveLength(2);
+    expectNoValues(h.audits);
+  });
+
+  it('records no consent whose text the address already gave', async () => {
+    const h = harness({ subscribers: [subscriber()], consents: [record(OLD_TEXT)] });
+    const { confirmation } = await asSystem(() =>
+      h.bus.run(makeSubscribeSubscriberCommand(again(granting(OLD_TEXT)))),
+    );
+    await asSystem(() =>
+      h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB, signupId: confirmation!.signupId })),
+    );
+    expect(h.consents()).toHaveLength(1);
+  });
+
+  it('ends a waiting sign-up with the subscription', async () => {
+    const h = harness({ subscribers: [subscriber()] });
+    await asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again(granting(NEW_TEXT)))));
+    await asSystem(() => h.bus.run(makeUnsubscribeSubscriberCommand({ subscriberId: SUB })));
+    expect(h.subscribers()[0]).toMatchObject({ status: 'unsubscribed', pendingSignup: null });
+  });
+
+  it.each(['active', 'pending', 'unsubscribed'] as const)('sends a %s address at most five confirmations a day', async (status) => {
+    const h = harness({ subscribers: [subscriber({ status })] });
+    const signUpAt = (at: Date) =>
+      asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again(granting(NEW_TEXT, at)))));
+    const minute = (n: number) => new Date(GRANTED_AT.getTime() + n * 60_000);
+    let last: string | null = null;
+    for (let n = 0; n < 5; n += 1) last = (await signUpAt(minute(n))).confirmation!.signupId;
+    expect((await signUpAt(minute(5))).confirmation).toBeNull();
+    // The link that went out last still belongs to the sign-up that waits.
+    expect((h.subscribers()[0]!['pendingSignup'] as { id: string } | null)?.id ?? null).toBe(last);
+    expect((await signUpAt(minute(24 * 60))).confirmation).not.toBeNull();
   });
 });
 
