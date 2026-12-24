@@ -3184,6 +3184,8 @@
   "translations.import.file.columnsMissing": "W pliku brakuje kolumn {columns}. Oddziel kolumny przecinkiem albo średnikiem i zacznij od pliku wyeksportowanego z tego ekranu.",
   "appShell.languageIndicator.completeness": "przetłumaczono {percent}",
   "translations.import.finding.surfaceUnknown": "Powierzchnia musi mieć wartość platform albo storefront, tak jak w wyeksportowanym pliku.",
+  "emailComponents.defaultFooter.reason": "Otrzymujesz tę wiadomość w związku z aktywnością na Twoim koncie.",
+  "emailComponents.defaultFooter.unsubscribe": "Wypisz się",
   "emailComponents.orderSummary.column.sku": "SKU",
   "emailComponents.orderSummary.column.item": "Produkt",
   "emailComponents.orderSummary.column.qty": "Ilość",

@@ -1,5 +1,11 @@
 // Pure plain-text email renderer (feature 047 + email builder expansion).
 
+import {
+  DEFAULT_LOGO_ALT,
+  footerTextFor,
+  logoAlt,
+  type EmailLayoutTexts,
+} from '../defaults/layout-texts.js';
 import type { PuckDataTree } from '../schema/envelope.js';
 import type { EmailSocialProps } from '../schema/component-types.js';
 import { EMAIL_ORDER_LABELED_FIELDS } from '../schema/component-types.js';
@@ -25,6 +31,8 @@ export interface RenderEmailTextOptions extends EmailBlockRenderingOptions {
   accentColor?: string;
   /** Handed to the HTML a contributed block's slots are drawn with (issue #2457). */
   orderLabels?: EmailOrderLabelOverrides;
+  /** The shared layout's texts the caller resolved (issue #3076). */
+  layoutTexts?: EmailLayoutTexts;
 }
 
 interface PuckNode {
@@ -40,6 +48,7 @@ interface Ctx {
   language: string;
   accent: string;
   orderLabels: EmailOrderLabelOverrides;
+  layoutTexts: EmailLayoutTexts;
   contributed: EmailBlockRenderingOptions;
 }
 
@@ -79,15 +88,20 @@ function renderNode(node: PuckNode, ctx: Ctx): string {
     case 'transactional_emails.EmailCallout':
       return `${str(p, 'text')}\n`;
     case 'transactional_emails.EmailFooterLegal':
-      return `${footerLegalPlainText(str(p, 'text'))}\n`;
+      return `${footerLegalPlainText(footerTextFor(str(p, 'text'), ctx.language, ctx.layoutTexts))}\n`;
     case 'transactional_emails.EmailRichText':
       return `${emailHtmlToPlainText(str(p, 'html'))}\n`;
     case 'transactional_emails.EmailButton': {
       const href = str(p, 'href');
       return guardLoneVariableHref(href, `${str(p, 'label', 'Button')}${href ? `: ${href}` : ''}\n`);
     }
-    case 'transactional_emails.EmailImage':
     case 'transactional_emails.EmailLogo': {
+      const alt = str(p, 'alt');
+      if (alt !== DEFAULT_LOGO_ALT) return alt ? `[${alt}]\n` : '';
+      const name = logoAlt(alt, ctx.layoutTexts);
+      return name ? `${name}\n` : '';
+    }
+    case 'transactional_emails.EmailImage': {
       const alt = str(p, 'alt');
       return alt ? `[${alt}]\n` : '';
     }
@@ -216,6 +230,7 @@ function renderNode(node: PuckNode, ctx: Ctx): string {
                 language: ctx.language,
                 accentColor: ctx.accent,
                 orderLabels: ctx.orderLabels,
+                layoutTexts: ctx.layoutTexts,
                 ...ctx.contributed,
               },
             ),
@@ -248,6 +263,7 @@ export function renderEmailText(
     language: opts.language ?? 'en-US',
     accent: opts.accentColor ?? '#1f2937',
     orderLabels: opts.orderLabels ?? {},
+    layoutTexts: opts.layoutTexts ?? {},
     contributed: {
       ...(opts.blockRenderers ? { blockRenderers: opts.blockRenderers } : {}),
       ...(opts.onBlockError ? { onBlockError: opts.onBlockError } : {}),

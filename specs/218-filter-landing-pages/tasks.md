@@ -44,7 +44,7 @@ lists them.
 | **PR-6** automatic redirects | 8 | address source incl. `changedIds`, redirect-shadow warning | core merged; spec 213 PR-2 + PR-7 and the #2682 amendment | master |
 | **PR-7** import/export | 9 | ports, adapter, dry run | core merged | master |
 
-- [ ] T000 Create `integration/218-filter-landing-pages` from `origin/master`; PR-1 – PR-4, PR-8 and
+- [x] T000 Create `integration/218-filter-landing-pages` from `origin/master`; PR-1 – PR-4, PR-8 and
   PR-9 target it; it is rebased on `master` between PRs; the backend suite (`backend-suite.yml`,
   `workflow_dispatch`) runs on it before the single merge request into `master` (D-198). PR-9 rides
   this branch because ruling OQ-2 ships the breaking robots change with this release's upgrade note;
@@ -79,13 +79,13 @@ lists them.
   values, ≤ 4 attributes, code grammar, title/description/heading lengths), admin page, storefront
   index and resolution unions, `filterLandingPagesChangedEventSchema`; `CON/storefront-cache-tags.test.ts`
   for `FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS`.
-- [ ] T006 Implement the schemas, event, `FilterLandingPageReadPort` / `FilterLandingPageCommandPort`
+- [x] T006 Implement the schemas, event, `FilterLandingPageReadPort` / `FilterLandingPageCommandPort`
   interfaces, CSV row and report types, error code list, cache tags, and the admin zone
   `filter_landing_page.content.editor` + `FilterLandingPageContentEditorZoneProps` in
   `CON/admin-contributions.ts`; export from `CON/index.ts`; T005 green.
-  *Partly done in PR-1:* schemas, event, error codes and cache tags are in. The two port interfaces
-  and the CSV types wait for PR-7 (T081), and the zone waits for PR-3: `check:port-shape` refuses a
-  port with no registered container name, and `check:admin-zones` refuses a zone nothing renders.
+  *Done in three steps:* schemas, event, error codes and cache tags in PR-1, the zone in PR-3, the two
+  port interfaces and the CSV types in PR-7 (T081): `check:port-shape` refuses a port with no
+  registered container name, and `check:admin-zones` refuses a zone nothing renders.
 - [x] T007 [P] Failing `CAT/src/backend/services/category-storefront-paths.test.ts` (or the read-port
   test beside it): `reachableStorefrontPaths` answers effective paths per channel language for reachable
   categories only, omits inactive / under-inactive-parent / deleted ids. *Changed in PR-5:* it always follows the
@@ -127,7 +127,7 @@ lists them.
   `{ bytes, sha256 }` (`specs/conventions/audit-state.md`), `changedFields` naming them;
   `expectedVersion` conflict.
 - [x] T014 Implement the Commands (`FLP/src/backend/commands/filter-landing-page.commands.ts`); T013 green.
-- [ ] T015 [P] [US5] Failing `BT/contract/filter_landing_pages/admin-api.test.ts`: every route of
+- [x] T015 [P] [US5] Failing `BT/contract/filter_landing_pages/admin-api.test.ts`: every route of
   `contracts/admin-api.md` §2 with its gate (`401`/`403` before validation), list filters and states,
   `409`/`422` codes with holder details, `428 …_REDIRECT_CONFIRMATION_REQUIRED` shape (no rules while
   URL redirects is absent), `validate` (paths per language, refusals, `matchingProducts` per language through
@@ -244,7 +244,7 @@ lists them.
   views (T032 note); category as a primary list filter (review O5); linking the holder's code in the
   `SLUG_TAKEN` and `DUPLICATE_FILTERS` messages (O7); a read-only canvas through the zone contract,
   which the category content page lacks too.
-- [ ] T039 PR-3 verification incl. `pnpm --filter admin run test` and the `cms` package tests.
+- [x] T039 PR-3 verification incl. `pnpm --filter admin run test` and the `cms` package tests.
 
 ## Phase 5: Reference storefront (PR-4) — US1, US2, US3, US8
 
@@ -434,7 +434,7 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
 
 - [ ] T090 Open the integration merge request into `master` after PR-8 and PR-9; run `backend-suite.yml`
   on the integration branch first and attach the run.
-- [ ] T091 Update this file's FR → test map with the final test paths.
+- [x] T091 Update this file's FR → test map with the final test paths.
 
 ## Phase 11: Listing robots policy (PR-9) — US3 `[OQ-2]` `[R-A]` `[R-B]` `[R-C]`
 
@@ -545,29 +545,36 @@ index (US1, US2, US3, US5, US8). Sitemap (US4), automatic redirects
 
 | FR | Tests |
 | --- | --- |
-| FR-001 – FR-005 | T011, T013, T015 |
-| FR-010 – FR-013 | T020, T021, T041 |
-| FR-014 – FR-016 | T042 |
-| FR-017 | T042, T106 |
-| FR-018 | T041a |
-| FR-019 | T041 |
-| FR-020 – FR-022 | T024, T060, T060a, T063 |
-| FR-023 | T020, T041, T060, T063 |
-| FR-030 – FR-031 | T070, T072, T074 |
-| FR-032 | T070, T074 |
-| FR-040 – FR-042 | T009, T013, T015, T030, T031, T035, T037 |
-| FR-043 | T080, T082 |
+| FR-001 – FR-005 | `FLP/src/backend/services/landing-page-writer.test.ts`, `FLP/src/backend/commands/filter-landing-page.commands.test.ts`, `BT/contract/filter_landing_pages/admin-api.test.ts`, `CON/filter-landing-pages.test.ts` |
+| FR-010 – FR-013 | `FLP/src/backend/services/landing-page-index.test.ts`, `BT/contract/filter_landing_pages/storefront-api.test.ts`, `SF/test/filter-landing-pages/landing-route.test.tsx`, `SF/test/filter-landing-pages/landing-pages-numbered.test.tsx` |
+| FR-014 – FR-016 | `SF/test/filter-landing-pages/category-route.test.tsx`, `BT/contract/filter_landing_pages/storefront-api.test.ts` |
+| FR-017 | `SF/test/filter-landing-pages/category-route.test.tsx`, `SF/test/seo/listing-robots.test.ts` |
+| FR-018, FR-019 | `SF/test/filter-landing-pages/landing-route.test.tsx` |
+| FR-020, FR-021 | `FLP/src/backend/services/sitemap-source.test.ts`, `BT/integration/filter_landing_pages/sitemap.test.ts` |
+| FR-022 | `FLP/src/backend/subscribers.test.ts`, `BT/integration/filter_landing_pages/subscribers.test.ts`, `BT/integration/filter_landing_pages/channel-categories.test.ts`, `BT/integration/filter_landing_pages/sitemap.test.ts` |
+| FR-023 | `FLP/src/backend/services/landing-page-index.test.ts`, `SF/test/filter-landing-pages/landing-route.test.tsx`, `BT/integration/filter_landing_pages/sitemap.test.ts` |
+| FR-030, FR-032 | `FLP/src/backend/services/address-source.test.ts`, `BT/integration/filter_landing_pages/redirects.test.ts` |
+| FR-031 | `FLP/src/backend/services/landing-redirect-shadows.test.ts`, `FLP/src/backend/services/landing-page-admin.service.test.ts`, `BT/contract/filter_landing_pages/redirect-confirmation.test.ts`, `BT/contract/filter_landing_pages/import-redirect-shadows.test.ts` |
+| FR-040 | `FLP/src/backend/manifest.test.ts`, `BT/contract/filter_landing_pages/admin-api.test.ts`, `BT/contract/filter_landing_pages/palette-actions.test.ts`, `admin/test/modules/filter_landing_pages/FilterLandingPagesList.test.tsx` |
+| FR-041 | `admin/test/modules/filter_landing_pages/FilterLandingPageEditor.test.tsx`, `admin/test/modules/filter_landing_pages/FilterLandingPagesList.test.tsx` |
+| FR-042 | `FLP/src/backend/commands/filter-landing-page.commands.test.ts`, `BT/contract/filter_landing_pages/admin-api.test.ts`, `BT/contract/import_export/filter-landing-pages.test.ts` |
+| FR-043 | `FLP/src/backend/services/landing-page-import-plan.test.ts`, `IE/src/backend/services/adapters/filter-landing-pages.adapter.test.ts`, `BT/contract/import_export/filter-landing-pages.test.ts`, `admin/test/modules/import_export/filter-landing-pages-import.test.tsx` |
 | FR-044 | retired (ruling OQ-2 (b)) — see FR-073 |
-| FR-050 | T017, T037, T048, T063 |
-| FR-051 | T021, T041 |
-| FR-052, FR-053 | T009a, T048 |
-| FR-060 | T051 – T054, T110, T111 |
-| FR-070, FR-071 | T102, T106 |
-| FR-072 | T104, T106 |
-| FR-073 | T100, T101, T108 |
-| FR-074 | T102, T106 |
-| FR-075 | T102, T106 |
-| SC-003, SC-004, SC-006, SC-008 | T049, T048, T084, T106 |
+| FR-050 | `BT/contract/filter_landing_pages/off-state.test.ts`, `admin/test/modules/filter_landing_pages/off-state.test.tsx`, `SF/test/filter-landing-pages/off-state.test.tsx`, `BT/integration/filter_landing_pages/sitemap.test.ts` |
+| FR-051 | `FLP/src/backend/routes.storefront.test.ts`, `BT/contract/filter_landing_pages/storefront-api.test.ts` |
+| FR-052, FR-053 | `FLP/src/backend/manifest.test.ts`, `SF/test/filter-landing-pages/off-state.test.tsx` |
+| FR-060 | no test of its own: `check:module-docs` and `check:docs-translations` |
+| FR-070, FR-071, FR-074, FR-075 | `CON/seo.test.ts`, `SF/test/seo/listing-robots.test.ts`, `SF/test/seo/listing-metadata.test.ts` |
+| FR-072 | `BT/contract/seo/robots-policy.contract.test.ts`, `BT/integration/seo/robots-policy-channel-scope.test.ts` |
+| FR-073 | `SEO/src/backend/services/robots-policy.test.ts`, `BT/integration/seo/robots-policy-channel-scope.test.ts` |
+| SC-003 | `BT/perf/filter_landing_pages/category-render.bench.ts` |
+| SC-004 | `SF/test/filter-landing-pages/off-state.test.tsx` |
+| SC-005 | `BT/integration/filter_landing_pages/redirects.test.ts` |
+| SC-006 | `BT/perf/filter_landing_pages/import-dry-run.bench.ts` |
+| SC-008 | `SF/test/seo/listing-robots.test.ts` |
+
+SC-001 and SC-002 are covered by the tests of FR-010 – FR-016. SC-007 (an operator needs under three
+minutes) has no automated test.
 
 ## Owner-ruling index (ruled 2026-12-17; tags kept for traceability)
 
