@@ -22,6 +22,7 @@ const entities = [
   { name: 'stock', exportHeader: ['product_sku'], importHeader: ['product_sku'], canExport: true, canImport: true },
   { name: 'products', exportHeader: ['id'], importHeader: ['sku'], canExport: true, canImport: true },
   { name: 'url-redirects', exportHeader: ['source'], importHeader: ['source'], canExport: true, canImport: true },
+  { name: 'product-reviews', exportHeader: ['sku'], importHeader: ['sku'], canExport: true, canImport: true },
 ];
 const profile = {
   id: '00000000-0000-4000-8000-0000000000a1',
@@ -107,10 +108,10 @@ async function card(language: 'en' | 'pl', entity: string): Promise<ReturnType<t
 
 function render(language: 'en' | 'pl'): void {
   renderWithSession(<ImportExportPage />, {
-    session: adminSession({ permissions: ['catalog:write', 'catalog:read', 'inventory:write', 'inventory:read', 'url_redirects:write', 'url_redirects:read'] }),
+    session: adminSession({ permissions: ['catalog:write', 'catalog:read', 'inventory:write', 'inventory:read', 'url_redirects:write', 'url_redirects:read', 'product_reviews:import', 'product_reviews:read'] }),
     bundle: bundles(language),
     // The screen reads module presence since PR-4a (the products export's SEO column choice).
-    presence: modulePresence({ present: ['import_export', 'catalog', 'inventory', 'url_redirects', 'seo'] }),
+    presence: modulePresence({ present: ['import_export', 'catalog', 'inventory', 'url_redirects', 'seo', 'product_reviews'] }),
   });
 }
 
@@ -123,7 +124,7 @@ async function upload(language: 'en' | 'pl', entity: string, file: File): Promis
     await c.findByRole('option', { name: profile.name });
     fireEvent.change(c.getByLabelText(t['products.profile']!), { target: { value: profile.id } });
     fireEvent.change(c.getByLabelText(t['products.checkFile']!), { target: { files: [file] } });
-  } else if (entity === 'url-redirects') {
+  } else if (entity === 'url-redirects' || entity === 'product-reviews') {
     fireEvent.change(c.getByLabelText(t['urlRedirects.checkFile']!), { target: { files: [file] } });
   } else {
     fireEvent.change(c.getByLabelText(t['importCsv']!), { target: { files: [file] } });
@@ -131,7 +132,7 @@ async function upload(language: 'en' | 'pl', entity: string, file: File): Promis
   return c;
 }
 
-const screens = ['categories', 'stock', 'products', 'url-redirects'];
+const screens = ['categories', 'stock', 'products', 'url-redirects', 'product-reviews'];
 
 describe('every import screen sends the file as its bytes and words the not-UTF-8 refusal (216)', () => {
   for (const language of ['pl', 'en'] as const) {
