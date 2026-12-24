@@ -144,15 +144,41 @@ export async function getCmsHookByCode(
   });
 }
 
+/** How long this process keeps a closed channel's answer: the Data Cache's own window. */
+const CLOSED_CHANNEL_TTL_MS = 60_000;
+const closedChannelPages = new Map<string, { until: number; pages: readonly CmsPageIndexEntry[] }>();
+
 /**
- * The published pages of the request's sales channel, each with its address in every language it
- * is served in. One shared entry per channel; the backend drops `pageIndex` whenever a page is
- * saved, published, withdrawn or moved.
+ * The published pages of the request's sales channel that have one of `slugs`, on the channel or in
+ * one of their languages, each with its address in every language it is served in. The answer is the
+ * same for everyone the channel admits and names every language, so it is kept once per channel.
+ *
+ * - **An open channel** (`anonymousAccess`): one Data Cache entry; the backend drops `pageIndex`
+ *   whenever a page is saved, published, withdrawn or moved.
+ * - **A closed channel** refuses the anonymous read, and a refusal is not cached. It is read as the
+ *   buyer, and this process keeps the answer for a minute, so a change shows within that time. Without
+ *   a session nothing is read and nothing kept is shown.
  */
-export async function getCmsPageIndex(ctx: RequestContext): Promise<readonly CmsPageIndexEntry[]> {
-  const index = await readCmsRow<{ pages: CmsPageIndexEntry[] }>('/api/v1/cms/pages/by-channel', ctx, {
-    revalidate: 60,
-    tags: [CMS_STOREFRONT_CACHE_TAGS.pageIndex],
-  });
-  return index?.pages ?? [];
+export async function getCmsPagesBySlugs(
+  slugs: readonly string[],
+  ctx: RequestContext,
+  anonymousAccess: boolean,
+): Promise<readonly CmsPageIndexEntry[]> {
+  const path = `/api/v1/cms/pages/by-channel?${new URLSearchParams({ slugs: slugs.join(',') }).toString()}`;
+  const read = async (options: FetchOptions) =>
+    (await apiGetForViewer<{ data: { pages: CmsPageIndexEntry[] } }>(
+      path,
+      { salesChannelCode: ctx.salesChannelCode, ...(anonymousAccess ? {} : { viewerSession: ctx.viewerSession }) },
+      options,
+    )).data.pages;
+  if (anonymousAccess) return await read({ revalidate: 60, tags: [CMS_STOREFRONT_CACHE_TAGS.pageIndex] });
+  if (!ctx.viewerSession) return [];
+
+  // Only an answer is kept, never a refusal, so the keys are the shop's own channels.
+  const key = `${ctx.salesChannelCode ?? ''} ${path}`;
+  const kept = closedChannelPages.get(key);
+  if (kept && Date.now() < kept.until) return kept.pages;
+  const pages = await read({});
+  if (ctx.salesChannelCode) closedChannelPages.set(key, { until: Date.now() + CLOSED_CHANNEL_TTL_MS, pages });
+  return pages;
 }

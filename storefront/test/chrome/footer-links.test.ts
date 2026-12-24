@@ -7,9 +7,9 @@ import { StorefrontApiError } from '../../lib/api/client';
  * the seven looked-for CMS pages that are published in the page's language, at the backend's address.
  */
 
-const reads = vi.hoisted(() => ({ getCategoryTree: vi.fn(), getCmsPageIndex: vi.fn() }));
+const reads = vi.hoisted(() => ({ getCategoryTree: vi.fn(), getCmsPagesBySlugs: vi.fn() }));
 vi.mock('../../lib/api/catalog', () => ({ getCategoryTree: reads.getCategoryTree }));
-vi.mock('../../lib/api/cms', () => ({ getCmsPageIndex: reads.getCmsPageIndex }));
+vi.mock('../../lib/api/cms', () => ({ getCmsPagesBySlugs: reads.getCmsPagesBySlugs }));
 
 const { getFooterLinks } = await import('../../lib/footer-links');
 
@@ -26,11 +26,12 @@ const PAGES = [
   page('dostawa', { 'pl-PL': '/pl/pomoc/dostawa' }),
   page('promocja', { 'pl-PL': '/pl/promocja', 'en-US': '/en/promo' }),
 ];
-const links = (locale: string, open = true) => getFooterLinks({ salesChannelCode: 'web', locale }, locale, open);
+const links = (locale: string, open = true, cms = true) =>
+  getFooterLinks({ salesChannelCode: 'web', locale }, locale, open, { isPresent: () => cms });
 
 beforeEach(() => {
   reads.getCategoryTree.mockReset().mockResolvedValue(['a', 'b', 'c', 'd', 'e'].map(category));
-  reads.getCmsPageIndex.mockReset().mockResolvedValue(PAGES);
+  reads.getCmsPagesBySlugs.mockReset().mockResolvedValue(PAGES);
 });
 
 describe('getFooterLinks', () => {
@@ -57,7 +58,7 @@ describe('getFooterLinks', () => {
   });
 
   it('finds a page by the slug one of its languages has', async () => {
-    reads.getCmsPageIndex.mockResolvedValue([page('terms', { 'pl-PL': '/pl/regulamin', 'en-US': '/en/terms' })]);
+    reads.getCmsPagesBySlugs.mockResolvedValue([page('terms', { 'pl-PL': '/pl/regulamin', 'en-US': '/en/terms' })]);
     expect((await links('en-US')).pages).toEqual({ regulamin: '/en/terms' });
   });
 
@@ -66,9 +67,9 @@ describe('getFooterLinks', () => {
     ['the module switched off', new StorefrontApiError(503, 'MODULE_DISABLED', 'off')],
   ])('leaves a group out on %s, and keeps the other', async (_name, err) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    reads.getCmsPageIndex.mockRejectedValue(err);
+    reads.getCmsPagesBySlugs.mockRejectedValue(err);
     expect(await links('pl-PL')).toMatchObject({ pages: {}, categories: { length: 4 } });
-    reads.getCmsPageIndex.mockResolvedValue(PAGES);
+    reads.getCmsPagesBySlugs.mockResolvedValue(PAGES);
     reads.getCategoryTree.mockRejectedValue(err);
     expect(await links('pl-PL')).toMatchObject({ pages: { regulamin: '/pl/regulamin' }, categories: [] });
     warn.mockRestore();
@@ -77,5 +78,13 @@ describe('getFooterLinks', () => {
   it('does not ask a closed channel for a tree it would refuse on every view', async () => {
     expect((await links('pl-PL', false)).categories).toEqual([]);
     expect(reads.getCategoryTree).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pages on a closed channel, and reads none while the CMS is off', async () => {
+    expect((await links('pl-PL', false)).pages).toMatchObject({ regulamin: '/pl/regulamin' });
+    expect(reads.getCmsPagesBySlugs).toHaveBeenCalledWith(expect.arrayContaining(['regulamin', 'cookies']), expect.anything(), false);
+    reads.getCmsPagesBySlugs.mockClear();
+    expect((await links('pl-PL', true, false)).pages).toEqual({});
+    expect(reads.getCmsPagesBySlugs).not.toHaveBeenCalled();
   });
 });

@@ -1,8 +1,9 @@
 import { categoryLogicalPath, type CmsPageIndexEntry } from '@endora-commerce/contracts';
 import { getCategoryTree } from './api/catalog';
 import type { RequestContext } from './api/client';
-import { getCmsPageIndex } from './api/cms';
+import { getCmsPagesBySlugs } from './api/cms';
 import { isModuleDisabled } from './api/module-absence';
+import type { ModulePresenceSet } from './api/module-presence';
 
 /**
  * What the footer links to that the shop's data decides. The footer is on every page, so an address
@@ -56,7 +57,7 @@ export function footerPagesIn(index: readonly CmsPageIndexEntry[], locale: strin
 }
 
 /**
- * Both reads are shared entries of the Data Cache, dropped by the writes that change them. A read
+ * Neither read reaches the backend on every page view, on a closed channel included. A read
  * that fails leaves its links out: the footer guesses no address and never fails the page.
  */
 export async function getFooterLinks(
@@ -64,10 +65,13 @@ export async function getFooterLinks(
   locale: string,
   /** The channel answers anonymous visitors. The tree is only read as one, so a closed channel is not asked. */
   anonymousAccess: boolean,
+  modules: Pick<ModulePresenceSet, 'isPresent'>,
 ): Promise<FooterLinks> {
   const [tree, index] = await Promise.all([
     anonymousAccess ? getCategoryTree(ctx).catch((err: unknown) => leftOut('categories', err)) : [],
-    getCmsPageIndex(ctx).catch((err: unknown) => leftOut('pages', err)),
+    modules.isPresent('cms')
+      ? getCmsPagesBySlugs(FOOTER_PAGE_SLUGS, ctx, anonymousAccess).catch((err: unknown) => leftOut('pages', err))
+      : [],
   ]);
   // One root over the whole catalogue is not a choice of departments: "Catalog" stands above it already.
   const departments = tree.length === 1 && tree[0]!.children.length > 0 ? tree[0]!.children : tree;

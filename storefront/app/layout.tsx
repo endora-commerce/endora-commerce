@@ -283,8 +283,8 @@ export default async function RootLayout({
     // `getServerContext()` already loaded for the server components: the same cached read,
     // handed to the client components below through `TranslationOverridesProvider`.
     loadTranslationOverrides(locale, ctx.salesChannelCode),
-    // The footer's categories and information pages: two shared cached reads, never a failed render.
-    getFooterLinks(ctx, locale, anonymousAccess),
+    // The footer's categories and information pages: two cached reads, never a failed render.
+    getFooterLinks(ctx, locale, anonymousAccess, modules),
   ]);
   const me = viewer.me;
   // Read beside the identity, counted only for a buyer the identity read confirmed.
