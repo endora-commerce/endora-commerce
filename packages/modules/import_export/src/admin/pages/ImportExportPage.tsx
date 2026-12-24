@@ -27,10 +27,10 @@ import { SeoMetaImport } from '../components/SeoMetaImport.js';
 
 /**
  * Entities whose import is a step flow of its own — a dry run first, then "Apply" — rather than
- * the one-step upload: products (feature 174), URL redirects (spec 213), the SEO metadata sheet
- * (spec 216) and filter landing pages (spec 218).
+ * the one-step upload: products (feature 174), URL redirects (spec 213), product reviews (spec 215),
+ * filter landing pages (spec 218) and the SEO metadata sheet (spec 216).
  */
-const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'seo-meta', 'filter-landing-pages']);
+const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'product-reviews', 'filter-landing-pages', 'seo-meta']);
 
 /**
  * The import/export centre — the first admin screen that lives in the module
@@ -332,6 +332,9 @@ function EntityCard({
 
         {/* Spec 213 — URL redirects: checked first; a refused row does not stop the run. */}
         {entity.name === 'url-redirects' && entity.importHeader && entity.canImport ? <UrlRedirectsImport /> : null}
+        {entity.name === 'product-reviews' && entity.importHeader && entity.canImport ? (
+          <RowReportImport entity={entity.name} messages="productReviews" counts={['created', 'unchanged', 'refused']} hint={t('productReviews.hint')} />
+        ) : null}
         {entity.name === 'filter-landing-pages' && entity.importHeader && entity.canImport ? (
           <RowReportImport entity={entity.name} messages="filterLandingPages" counts={['created', 'updated', 'unchanged', 'refused']} hint={t('filterLandingPages.hint')} />
         ) : null}

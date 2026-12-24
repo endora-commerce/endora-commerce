@@ -6,6 +6,7 @@ import type { ProductListSort } from '@endora-commerce/contracts';
 import { format } from '../lib/i18n/format';
 import { formatCount } from '../lib/orderMinimum';
 import { useTranslator } from '../lib/i18n/translation-overrides';
+import { startNavigation } from './NavigationFeedback';
 
 /**
  * Optional mobile-only Filters trigger (the `MobileFilterSheet` element)
@@ -80,8 +81,12 @@ export function CatalogToolbar(props: {
       else params.delete(k);
     }
     const qs = params.toString();
+    const target = qs ? `${pathname}?${qs}` : pathname;
+    // Issue #2876 — the progress bar. Outside the transition, which would hold the bar back until
+    // the new listing is there; and not for the address already shown, which never commits.
+    if (new URL(target, window.location.href).href !== window.location.href) startNavigation();
     startTransition(() => {
-      router.push(qs ? `${pathname}?${qs}` : pathname);
+      router.push(target);
     });
   };
 

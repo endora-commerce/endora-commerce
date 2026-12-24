@@ -1516,6 +1516,27 @@ renders every active attached Block in `position` order. Empty
 attachments + failed fetches both render nothing — Hooks must not break a
 page render.
 
+## Pages the footer links to {#footer-pages}
+
+The reference storefront's footer links the information pages of a shop when they exist. It looks for
+seven slugs among the published pages of the sales channel:
+
+| Slug | Link in the footer |
+| --- | --- |
+| `reklamacje` | Returns and complaints |
+| `dostawa` | Delivery and payment |
+| `certyfikaty` | Certificates and compliance |
+| `pomoc` | Help center |
+| `regulamin` | Terms and conditions |
+| `polityka-prywatnosci` | Privacy policy |
+| `cookies` | Cookies |
+
+To add a link, publish a page with that slug on the channel. The slug may be the page's own or the one
+it has in any of its languages, and the page may stand under another page. The link leads to the page's address in the language the visitor
+reads, so a page with the slug `terms` in English is linked as `/en/terms` there. A page that has no
+version in a language has no link in that language, and a slug with no published page has no link at
+all. Anything else goes into the footer through the `footer.*` hooks above.
+
 ## HTTP surface
 
 ### Admin (`/api/v1/admin/cms`)
@@ -1548,6 +1569,7 @@ page render.
 | Method | Path                              | Returns                                                        |
 | ------ | --------------------------------- | -------------------------------------------------------------- |
 | GET    | `/pages/by-slug?slug=…&language=…`| Resolved Page with `embeds.blocks`, `embeds.templates`, assets. `slug` takes the page's whole public path in any of its languages; a nested page's own slug also resolves.|
+| GET    | `/pages/by-channel?slugs=…`       | The channel's published pages, each with its address in every language. `slugs` (optional, comma-separated, at most 20) keeps the pages that have one of them on the channel or in one of their languages. |
 | GET    | `/blocks/by-code?code=…&language=…`| Resolved Block (single, channel-filtered, active-only), with the assets its tree embeds. |
 | GET    | `/hooks/by-code?code=…&language=…`| Ordered active Block list for the named Hook, with the assets its blocks embed. |
 

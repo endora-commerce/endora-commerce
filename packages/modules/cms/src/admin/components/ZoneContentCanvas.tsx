@@ -16,11 +16,6 @@ export interface ZoneContentCanvasProps {
   /** The document's language: the canvas offers Translate for it (feature 151). */
   readonly language: string;
   readonly resource: { type: string; id: string | null };
-  /**
-   * What the canvas completes in the document while it loads is not the operator's edit. `true` keeps
-   * it from the host; otherwise the host hears it as an edit.
-   */
-  readonly keepLoadNormalization?: boolean;
 }
 
 function toDocument(data: unknown): Data {
@@ -28,7 +23,7 @@ function toDocument(data: unknown): Data {
   return { root: { props: {} }, content: [] };
 }
 
-export function ZoneContentCanvas({ data, onChange, contentKey, language, resource, keepLoadNormalization = false }: ZoneContentCanvasProps): ReactNode {
+export function ZoneContentCanvas({ data, onChange, contentKey, language, resource }: ZoneContentCanvasProps): ReactNode {
   const [document, setDocument] = useState<Data>(() => toDocument(data));
   // Stable for as long as the host's callback is: the canvas keys its own change handler on it.
   const handleChange = useCallback(
@@ -42,7 +37,8 @@ export function ZoneContentCanvas({ data, onChange, contentKey, language, resour
     <PageBuilderEditor
       data={document}
       onChange={handleChange}
-      {...(keepLoadNormalization ? { onLoadNormalized: setDocument } : {})}
+      // Issue #2961 — what the canvas completes while it loads is not an edit: the host is not told.
+      onLoadNormalized={setDocument}
       contentKey={contentKey}
       activeLanguage={language}
       resource={resource}

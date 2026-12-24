@@ -29,7 +29,6 @@ export function FilterLandingPageContentEditor({ landingPageId, slot, language, 
       contentKey={`filter_landing_page:${landingPageId ?? 'new'}:${slot}:${language}`}
       language={language}
       resource={{ type: 'filter_landing_page', id: landingPageId }}
-      keepLoadNormalization
     />
   );
 }

@@ -4,8 +4,9 @@ import { Breadcrumbs } from './Breadcrumbs';
 import { CatalogToolbar } from './CatalogToolbar';
 import { FilterPanel, type FilterPanelProps } from './FilterPanel';
 import { Hook } from './Hook';
+import { ListingHeading } from './ListingHeading';
 import { NumberedListingPagination } from './NumberedListingPagination';
-import { Pagination } from './Pagination';
+import { listingPageHref, Pagination } from './Pagination';
 import { ProductGrid } from './ProductGrid';
 import { MobileFilterSheet } from './mobile/MobileFilterSheet';
 import type { listProducts } from '../lib/api/catalog';
@@ -14,6 +15,7 @@ import type { ListingChrome } from '../lib/catalog/listing-query';
 import { priceControlsActive, type parseCatalogPriceQuery } from '../lib/catalog-price-query';
 import { tForLocale } from '../lib/i18n/messages';
 import { moduleActionPresence } from '../lib/module-action-presence';
+import type { ProductRatings } from '../lib/reviews/product-reviews-read';
 import { JsonLd } from '../lib/seo/JsonLd';
 import { absoluteUrl } from '../lib/seo/site-url';
 
@@ -28,6 +30,8 @@ export interface CategoryListingProps {
   /** The breadcrumb trail after "Home" and "Catalogue". */
   trail: { href: string; label: string }[];
   products: Awaited<ReturnType<typeof listProducts>>;
+  /** The products' average ratings, from `readProductRatings`. */
+  ratings: ProductRatings;
   filters: FilterDefinition[];
   /** The filter values the listing is narrowed by, shown as selected in the panel. */
   selected: Record<string, string[]>;
@@ -125,7 +129,9 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
         <div>
           <div className={`industria-catalog__title${props.productCount === null ? ' mb-4' : ''}`}>
             <div>
-              <h1>{props.heading}</h1>
+              <ListingHeading listing={listingPageHref(basePath, chrome.baseQuery, 1)} page={pageInfo?.page}>
+                {props.heading}
+              </ListingHeading>
               {props.productCount === null ? null : <p>{t.plural('commerce.listing.productCount', props.productCount)}</p>}
             </div>
           </div>
@@ -178,6 +184,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
             salesChannelCode={props.salesChannelCode}
             more={products.pagination.hasMore}
             presence={moduleActionPresence(props.modules)}
+            ratings={props.ratings}
           />
           {pageInfo && props.count ? (
             <NumberedListingPagination

@@ -44,5 +44,11 @@
   "actions.openCustomerGroups.keywords": "klient, grupa, segment",
   "module.name": "Konta klientów",
   "module.description": "Konta klientów (B2B), w tym przynależność do organizacji i rola.",
-  "module.nonDeactivatableReason": "Tożsamość, pod którą loguje się kupujący; bez niej nie istnieje żadna ścieżka po stronie klienta — rejestracja, logowanie, koszyk, zamówienie ani konto."
+  "module.nonDeactivatableReason": "Tożsamość, pod którą loguje się kupujący; bez niej nie istnieje żadna ścieżka po stronie klienta — rejestracja, logowanie, koszyk, zamówienie ani konto.",
+  "communicationConsents.notice": "Zgodę można wycofać w każdej chwili: linkiem w każdym e-mailu albo na swoim koncie. Nie wpływa to na wiadomości wysłane wcześniej. Administratorem danych osobowych jest {company}.",
+  "settingGroups.customer_accounts.name": "Zgody na e-maile",
+  "settingLabels.customer_accounts.consent_sender_name.name": "Pełna nazwa nadawcy",
+  "settingLabels.customer_accounts.consent_sender_name.description": "Klient widzi ją jako nadawcę i administratora swoich danych. Bez niej nic nie wyjdzie; zmiana wstrzyma zgody.",
+  "settingLabels.customer_accounts.consent_privacy_policy_url.name": "Adres polityki prywatności",
+  "settingLabels.customer_accounts.consent_privacy_policy_url.description": "Pełny adres internetowy, widoczny pod każdą zgodą. Dopóki jest pusty, sklep nie pyta o zgodę i nic nie wysyła."
 }

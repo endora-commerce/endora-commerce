@@ -1,8 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { productReviewAdminDetailSchema, productReviewOwnSchema, productReviewsPageSchema } from '@endora-commerce/contracts';
+import {
+  PRODUCT_REVIEWS_SETTING_CODES,
+  PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE,
+  productReviewAdminDetailSchema,
+  productReviewOwnSchema,
+  productReviewsPageSchema,
+  type CommunicationConsentPort,
+} from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
+import { clearConsentSender, setConsentSender } from '../../helpers/consent-sender.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
 import {
@@ -12,8 +21,11 @@ import {
   clearProductReviews,
   deletePurchases,
   insertPurchase,
+  insertRequest,
   insertReview,
   readRows,
+  resetReviewSettings,
+  setReviewSetting,
 } from '../../helpers/seed-product-reviews.js';
 import { OTHER_TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId } from '../returns/helpers.js';
@@ -37,10 +49,11 @@ const MARKUP = {
 describe('product_reviews — purchase marks from real orders and returns, and plain text', () => {
   let h: BackendServerHandle;
   let channelA: string;
+  const mailer = new InMemoryMailer();
   const orders: string[] = [];
 
   beforeAll(async () => {
-    h = await setupBackendServer();
+    h = await setupBackendServer({ organizationsMailer: mailer });
     channelA = await channelIdOf(h, PR_CHANNEL_A);
     await seedOtherTestCustomer(h.em().fork());
   }, 120_000);
@@ -82,13 +95,13 @@ describe('product_reviews — purchase marks from real orders and returns, and p
 
   /** A return of `quantity` of the order's line, filed by the customer and settled for money. */
   /** `refund` is what the units cost: a smaller amount is a deduction, which has rules of its own (#2787). */
-  async function settleReturn(orderId: string, quantity: number, refund: number): Promise<void> {
+  async function settleReturn(orderId: string, quantity: number, refund: number, kind: 'return' | 'complaint' = 'return'): Promise<void> {
     const [item] = await readRows<{ id: string }>(h, `select "id" from "order_items" where "order_id" = ?`, [orderId]);
     const filed = await h.app.inject({
       method: 'POST',
       url: '/api/v1/returns',
       cookies: CUSTOMER_COOKIE,
-      payload: { orderId, kind: 'return', lines: [{ orderItemId: item!.id, quantity, reasonId: await anyReasonId(h.em()) }] },
+      payload: { orderId, kind, lines: [{ orderItemId: item!.id, quantity, reasonId: await anyReasonId(h.em()) }] },
     });
     expect(filed.statusCode, filed.body).toBe(201);
     const detail = (filed.json() as { data: { id: string; items: Array<{ id: string }> } }).data;
@@ -124,6 +137,54 @@ describe('product_reviews — purchase marks from real orders and returns, and p
     const partial = await purchase({ quantity: 2 });
     await settleReturn(partial, 1, 5);
     expect((await submit()).verification).toBe('order');
+  });
+
+  it('a review request asks only about a purchase that would count as verified, and is closed when none does', async () => {
+    const author = { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID };
+    const consents = () => h.container.resolve<CommunicationConsentPort>('communicationConsentPort');
+    const inSystem = <T>(work: () => Promise<T>): Promise<T> => withSystemScope('product_reviews test: a request after a return', work);
+    await setReviewSetting(h, PRODUCT_REVIEWS_SETTING_CODES.REQUESTS_ENABLED, true, [PR_CHANNEL_A]);
+    await setReviewSetting(h, 'sales_channels.storefront_url', 'https://shop.returns.test', [PR_CHANNEL_A]);
+    await setConsentSender(h, [PR_CHANNEL_A]);
+    try {
+      await inSystem(async () => {
+        const { wording } = await consents().state(TEST_CUSTOMER_ID, PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, { language: 'pl-PL', salesChannelId: channelA });
+        await consents().grant({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, source: 'account', language: 'pl-PL', salesChannelId: channelA, textHash: wording!.textHash });
+      });
+      const full = await purchase({ quantity: 1 });
+      await settleReturn(full, 1, 10);
+      const partial = await purchase({ quantity: 2 });
+      await settleReturn(partial, 1, 5);
+      const closed = await insertRequest(h, { ...author, orderId: full, salesChannelId: channelA });
+      const sent = await insertRequest(h, { ...author, orderId: partial, salesChannelId: channelA });
+      const payment = (orderId: string, status: string) => readRows(h, `update "orders" set "payment_status" = ? where "id" = ?`, [status, orderId]);
+      // Refunded as a whole: only a complaint says that the customer kept the product.
+      const refunded = await purchase();
+      await payment(refunded, 'refunded');
+      const complained = await purchase({ quantity: 1 });
+      await settleReturn(complained, 1, 10, 'complaint');
+      await payment(complained, 'refunded');
+      const unpaid = await purchase();
+      await payment(unpaid, 'pending');
+      const [closedRefunded, sentComplained, closedUnpaid] = [
+        await insertRequest(h, { ...author, orderId: refunded, salesChannelId: channelA }),
+        await insertRequest(h, { ...author, orderId: complained, salesChannelId: channelA }),
+        await insertRequest(h, { ...author, orderId: unpaid, salesChannelId: channelA }),
+      ];
+      mailer.sent.length = 0;
+      const requests = h.container.resolve<{ sweep(now: Date): Promise<unknown> }>('productReviewsRequestService');
+      await inSystem(() => requests.sweep(new Date()));
+      const rows = await readRows(h, `select "id", "status", "skip_reason" from "product_review_requests"`);
+      const ended = (id: string) => rows.find((row) => row['id'] === id);
+      for (const id of [closed, closedRefunded, closedUnpaid]) expect(ended(id), id).toMatchObject({ status: 'skipped', skip_reason: 'nothing_to_review' });
+      for (const id of [sent, sentComplained]) expect(ended(id), id).toMatchObject({ status: 'sent' });
+      expect(mailer.sent.map((email) => email.messageId).sort()).toEqual([sent, sentComplained].sort());
+    } finally {
+      await inSystem(() => consents().withdraw({ customerAccountId: TEST_CUSTOMER_ID, purposeCode: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, salesChannelId: channelA }, 'account'));
+      await clearConsentSender(h, [PR_CHANNEL_A]);
+      await resetReviewSettings(h);
+      await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/settings/sales_channels.storefront_url/values?salesChannelCodes=${PR_CHANNEL_A}`, cookies: PR_ADMIN });
+    }
   });
 
   it('an order of another organisation gives no mark, even one the author placed', async () => {

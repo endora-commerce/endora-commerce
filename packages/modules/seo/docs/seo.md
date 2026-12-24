@@ -493,6 +493,8 @@ by the storefront's host. The generated part lists only pages that are public an
 `robots.txt` closes to crawlers (the cart, the checkout, the account, the sign-in pages) or the
 search page, which is never indexed. A listed page that is not there at the moment is left out:
 the blog link is not written while the `blog` module is switched off or the channel has no blog.
+The blog link names the address the blog is served at in the channel's default language, with its
+language prefix and blog prefix, so it answers without a redirect.
 The page links use the storefront's one public origin: a storefront that serves several sales
 channels names that origin in every channel's file, with each channel's own shop name. The
 sitemap link is the channel's sitemap as the backend advertises it, on the channel's own
@@ -898,9 +900,10 @@ A category's or CMS page's override sits at a language (`locale`) and applies in
 channel; a request naming no language is the `en-US` override. A `channelId` on a category or a
 CMS page is refused with `422 VALIDATION_FAILED`. Each field is resolved from the language's
 override, then from the page itself: a category's name, or a CMS page's own meta title and
-description. A category has no description of its own: without an override the screen shows
-none, and the storefront's category page has none. An override never
-answers for another language.
+description in that language (without a meta title, the page's name in that language; never
+another language's text). A category has no description of its own: without an override the
+screen shows none, and the storefront's category page has none. The screen shows an empty value
+as "—". An override never answers for another language.
 
 **In the admin.** The SEO screen's meta-tag editor loads a category's or a page's language as soon
 as it is chosen (**Load** reads it again). Leaving a language with unsaved changes asks first, and

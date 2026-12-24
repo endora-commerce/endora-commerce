@@ -78,7 +78,7 @@ export async function readProductRatings(productIds: readonly string[], { ctx, m
 }
 
 /** The read's answer, or `otherwise` when it fails or is not there in time. */
-async function settledWithin<T>(ms: number, read: Promise<T>, otherwise: T): Promise<T> {
+export async function settledWithin<T>(ms: number, read: Promise<T>, otherwise: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<T>((resolve) => {
     timer = setTimeout(() => resolve(otherwise), ms);

@@ -16,6 +16,7 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  ProductReviewImportPort,
   SeoMetaImportOutcomes,
   SeoMetaOverrideCommandPort,
   SeoMetaOverrideReadPort,
@@ -58,13 +59,15 @@ export interface ImportExportPorts {
   readonly urlRedirectRules: UrlRedirectRuleReadPort;
   /** Spec 213 — the URL redirects import: one `url_redirect.import` Command per apply. */
   readonly urlRedirectRuleCommands: UrlRedirectRuleCommandPort;
+  /** Spec 215 — the product reviews file, exported and imported by its owner. */
+  readonly productReviews: ProductReviewImportPort;
+  /** Spec 218 — the filter landing pages file, exported and imported by its owner. */
+  readonly filterLandingPages: FilterLandingPageReadPort;
+  readonly filterLandingPageCommands: FilterLandingPageCommandPort;
   /** Spec 216 — the SEO metadata sheet's export. */
   readonly seoMetaOverrides: Pick<SeoMetaOverrideReadPort, 'exportSheetRows'>;
   /** Spec 216 — the SEO metadata sheet's import: one `seo_meta_override.import` Command per apply. */
   readonly seoMetaOverrideCommands: SeoMetaOverrideCommandPort;
-  /** Spec 218 — the filter landing pages file, exported and imported by its owner. */
-  readonly filterLandingPages: FilterLandingPageReadPort;
-  readonly filterLandingPageCommands: FilterLandingPageCommandPort;
 }
 
 /**

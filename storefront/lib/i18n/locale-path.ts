@@ -238,14 +238,29 @@ export function stripLocalePrefix(pathname: string, state: Pick<UrlLanguageState
 /**
  * Canonical, `hreflang` alternates and `x-default` for a page whose logical path is
  * the same in every language (url-shape §8): home, catalogue, category, search, CMS,
- * blog, contact. `x-default` is the unprefixed URL in both setting states.
+ * contact. `x-default` is the unprefixed URL in both setting states.
  */
 export function pageAlternates(
   logicalPath: string,
   state: UrlLanguageState,
 ): { canonical: string; languages: Record<string, string> } {
+  return { canonical: localizePath(logicalPath, state), languages: languageAlternates(() => logicalPath, state) };
+}
+
+/**
+ * The `hreflang` alternates of a page whose logical path differs per language (the blog's
+ * index and tags, under the operator's prefix for each): every language under its own
+ * path, and `x-default` → the channel default's path, unprefixed.
+ */
+export function languageAlternates(
+  logicalPathIn: (languageCode: string) => string,
+  state: UrlLanguageState,
+): Record<string, string> {
   const languages: Record<string, string> = {};
-  for (const language of state.languages) languages[language.languageCode] = urlIn(language, logicalPath);
-  languages['x-default'] = logicalPath;
-  return { canonical: localizePath(logicalPath, state), languages };
+  for (const language of state.languages) {
+    languages[language.languageCode] = urlIn(language, logicalPathIn(language.languageCode));
+  }
+  const defaultLanguage = state.languages.find((l) => l.isDefault) ?? state.languages[0];
+  languages['x-default'] = logicalPathIn(defaultLanguage?.languageCode ?? state.current);
+  return languages;
 }

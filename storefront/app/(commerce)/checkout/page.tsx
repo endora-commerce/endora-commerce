@@ -20,6 +20,8 @@ import {
   type PayerTotalsResult,
 } from '../../../components/checkout/CheckoutPayer';
 import { CheckoutForm } from '../../../components/checkout/CheckoutForm';
+import { ReviewRequestConsentField } from '../../../components/reviews/ReviewRequestConsentField';
+import { readCheckoutConsent, recordCheckoutConsent } from '../../../lib/reviews/checkout-consent';
 import { listCountries } from '../../../lib/api/dictionary';
 import { placeOrder, previewOrderTotal, type QuoteCommitmentRefusal } from '../../../lib/api/orders';
 import { BelowMinimumSummary } from '../../../components/checkout/BelowMinimumSummary';
@@ -110,6 +112,7 @@ export default async function CheckoutPage(_props: {
     Awaited<ReturnType<typeof getMe>> | null,
     Awaited<ReturnType<typeof getResolvedQuickOrderDefaults>> | null,
     Awaited<ReturnType<typeof listCountries>>,
+    Awaited<ReturnType<typeof readCheckoutConsent>>,
   ];
   try {
     loaded = await Promise.all([
@@ -127,6 +130,8 @@ export default async function CheckoutPage(_props: {
       getResolvedQuickOrderDefaults(session).catch(() => null),
       // Feature 049 — active countries for the address country picker.
       listCountries({ locale }).catch(() => []),
+      // `specs/215-product-reviews/` — never rejects, and holds the page for half a second at most.
+      readCheckoutConsent({ session, ctx, modules }),
     ]);
   } catch (err) {
     // A stale/expired `b2b_session` cookie is still truthy, so it slips past
@@ -147,6 +152,7 @@ export default async function CheckoutPage(_props: {
     me,
     defaults,
     countries,
+    offeredConsent,
   ] = loaded;
   // `carts` is not present (issue #132). There is nothing to check out, and the
   // cart page owns the copy that says so — sending the buyer there is one
@@ -256,6 +262,9 @@ export default async function CheckoutPage(_props: {
     deliveryMethodId: preselectedId(deliveryMethods, defaults?.deliveryMethodId ?? null),
     paymentMethodId: preselectedId(paymentMethods, defaults?.paymentMethodId ?? null),
   });
+  // `specs/215-product-reviews/` FR-064 — a consent is the customer's own to give, so an administrator
+  // acting for them is not asked.
+  const reviewConsent = me && me.impersonation === null ? offeredConsent : null;
   const belowMinimumRows = checkoutBelowMinimumRows(belowMinimumLines, cart.items, locale);
   const placeOrderBlockReason = placeOrderBlock({
     canTransact,
@@ -339,6 +348,8 @@ export default async function CheckoutPage(_props: {
             <label htmlFor="note">{tr('commerce.checkout.note')}</label>
             <textarea id="note" name="customerNote" rows={3} maxLength={4000} placeholder=" " />
           </div>
+
+          {reviewConsent ? <ReviewRequestConsentField wording={reviewConsent} t={tr} /> : null}
 
           {creditLimit ? (
             <div className="mt-[16px]">
@@ -592,7 +603,7 @@ async function submitAction(formData: FormData): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/checkout');
 
-  const { ctx } = await getServerContext();
+  const { ctx, modules } = await getServerContext();
   let order;
   try {
     // The action's own request carries the channel the buyer is shopping, and
@@ -612,6 +623,7 @@ async function submitAction(formData: FormData): Promise<void> {
       `/checkout/failure?reason=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
     );
   }
+  await recordCheckoutConsent(formData, order.id, { session, ctx, modules });
   // Feature 036 — a gateway method returns a redirect next-action; send the
   // buyer to the gateway. Otherwise land on the Success Page, which shows the
   // customer-facing business Order ID.

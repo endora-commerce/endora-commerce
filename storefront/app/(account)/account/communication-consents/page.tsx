@@ -26,11 +26,11 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export default async function CommunicationConsentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; purpose?: string }>;
+  searchParams: Promise<{ status?: string; consent?: string }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect(CONSENTS_SIGN_IN_PATH);
-  const [{ status, purpose }, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
+  const [{ status, consent: answeredFor }, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
   const t = tForLocale(locale);
   const list = await getOwnConsents(session, ctx.salesChannelCode, ctx.locale).catch(() => null);
   const withdrawn = status === 'withdrawn';
@@ -44,11 +44,11 @@ export default async function CommunicationConsentsPage({
       <FocusOnFragment targetId={CONSENTS_HEADING_ID} />
       <div role="status" className="text-fg-soft [&:not(:empty)]:mt-3">
         {/* Keyed by what was withdrawn, so the next withdrawal in a row is announced and focused too. */}
-        {withdrawn ? <span key={String(purpose)}>{t('communicationConsents.list.withdrawn')}</span> : ''}
+        {withdrawn ? <span key={String(answeredFor)}>{t('communicationConsents.list.withdrawn')}</span> : ''}
       </div>
-      {withdrawn ? <FocusOnMount key={String(purpose)} targetId={CONSENTS_HEADING_ID} /> : null}
+      {withdrawn ? <FocusOnMount key={String(answeredFor)} targetId={CONSENTS_HEADING_ID} /> : null}
       {status === 'error' ? (
-        <p key={String(purpose)} role="alert" className="mt-3 rounded-sm border border-line bg-surface-alt px-[12px] py-[8px]">
+        <p key={String(answeredFor)} role="alert" className="mt-3 rounded-sm border border-line bg-surface-alt px-[12px] py-[8px]">
           {t('communicationConsents.withdraw.unavailable')}
         </p>
       ) : null}
@@ -68,7 +68,7 @@ export default async function CommunicationConsentsPage({
           <p className="mt-2 text-fg-soft">{t('communicationConsents.list.intro')}</p>
           <ul className="mt-4 grid list-none gap-3 p-0">
             {list.consents.map((consent) => (
-              <ConsentRow key={consent.purposeCode} consent={consent} locale={locale} t={t} />
+              <ConsentRow key={consent.id} consent={consent} locale={locale} t={t} />
             ))}
           </ul>
         </>
@@ -86,27 +86,35 @@ function ConsentRow({
   locale: string;
   t: ReturnType<typeof tForLocale>;
 }): ReactNode {
-  const textId = `consent-${consent.purposeCode}`;
+  const textId = `consent-${consent.id}`;
   const date = new Date(consent.grantedAt).toLocaleDateString(locale);
   return (
     <li className="grid justify-items-start gap-2 rounded-sm border border-line px-[14px] py-[12px]">
       {consent.label ? <h3 className="m-0 text-[15px] font-semibold">{consent.label}</h3> : null}
+      {consent.shopName ? <p className="m-0 text-[13px] text-fg-soft">{format(t('communicationConsents.list.shop'), { shop: consent.shopName })}</p> : null}
       <p id={textId} className="m-0 whitespace-pre-line break-words">
         {consent.text}
       </p>
       <p className="m-0 text-[13px] text-fg-soft">{format(t(GRANTED[consent.source] ?? 'communicationConsents.list.granted'), { date })}</p>
       <form action={withdrawOwnConsentAction}>
-        <input type="hidden" name="purposeCode" value={consent.purposeCode} />
+        <input type="hidden" name="consentId" value={consent.id} />
         <CartSubmitButton
           className="btn btn--outline btn--sm min-h-[44px]"
           describedBy={textId}
           label={t('communicationConsents.list.withdraw')}
-          {...(consent.label ? { accessibleLabel: format(t('communicationConsents.list.withdrawNamed'), { label: consent.label }) } : {})}
+          {...(consent.label ? { accessibleLabel: withdrawNameOf(consent.label, consent.shopName, t) } : {})}
           pendingLabel={t('communicationConsents.withdraw.pending')}
         />
       </form>
     </li>
   );
+}
+
+/** Names the button after its consent, and after the shop, since one consent can be given in each. */
+function withdrawNameOf(label: string, shop: string | null, t: ReturnType<typeof tForLocale>): string {
+  return shop === null
+    ? format(t('communicationConsents.list.withdrawNamed'), { label })
+    : format(t('communicationConsents.list.withdrawNamedShop'), { label, shop });
 }
 
 /** Where the consent was given. A source this storefront does not know is not named. */

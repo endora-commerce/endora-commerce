@@ -217,6 +217,16 @@
   "urlRedirects.outcome.skipped_read_only": "Pominięte: przekierowanie platformy, tylko do odczytu",
   "urlRedirects.columnRefused": "Wartość w kolumnie „{column}” nie jest dozwolona w tym formacie pliku.",
   "urlRedirects.truncated": "Wymienione wiersze: {shown}; pozostałe niewymienione: {count}.",
+  "entity.product-reviews": "Opinie o produktach",
+  "productReviews.hint": "Jeden wiersz na opinię, najwyżej 20 000. Wcześniej zaimportowane zostają bez zmian.",
+  "productReviews.checked": "Sprawdzono: opinie, które zostaną dodane: {count}; odrzucone wiersze: {refused}.",
+  "productReviews.review.scope": "Jeszcze nic się nie zmieniło. Zastosowanie doda nowe opinie; odrzucone wiersze zostaną pominięte, a opinie zaimportowane wcześniej pozostaną bez zmian. Importu nie można cofnąć w całości.",
+  "productReviews.applied": "Zastosowano: dodane opinie: {count}; odrzucone wiersze: {refused}.",
+  "entity.filter-landing-pages": "Strony filtrów",
+  "filterLandingPages.hint": "Jeden wiersz na stronę i język. Import niczego nie usuwa.",
+  "filterLandingPages.checked": "Sprawdzono: wiersze, które utworzą lub zmienią stronę filtrów: {count}; odrzucone: {refused}.",
+  "filterLandingPages.review.scope": "Jeszcze nic się nie zmieniło. Zastosowanie zapisze poniższe wiersze; odrzucone zostaną pominięte. Importu nie można cofnąć w całości: jeśli obecne strony mogą być potrzebne, najpierw je wyeksportuj.",
+  "filterLandingPages.applied": "Zastosowano: wiersze, które utworzyły lub zmieniły stronę filtrów: {count}; odrzucone: {refused}.",
   "seoMeta.checkFile": "Sprawdź CSV",
   "seoMeta.checking": "Sprawdzanie…",
   "seoMeta.checked": "Sprawdzono, jeszcze niczego nie zapisano. Nadpisania do zmiany: {count}. Odrzucone wiersze: {refused}.",
@@ -261,10 +271,5 @@
   "seoMeta.countApplied.unchanged": "Bez zmian",
   "seoMeta.countApplied.refused": "Odrzucone",
   "seoMeta.result.title": "Wynik importu",
-  "entity.seo-meta": "Metadane SEO",
-  "entity.filter-landing-pages": "Strony filtrów",
-  "filterLandingPages.hint": "Jeden wiersz na stronę i język. Import niczego nie usuwa.",
-  "filterLandingPages.checked": "Sprawdzono: wiersze, które utworzą lub zmienią stronę filtrów: {count}; odrzucone: {refused}.",
-  "filterLandingPages.review.scope": "Jeszcze nic się nie zmieniło. Zastosowanie zapisze poniższe wiersze; odrzucone zostaną pominięte. Importu nie można cofnąć w całości: jeśli obecne strony mogą być potrzebne, najpierw je wyeksportuj.",
-  "filterLandingPages.applied": "Zastosowano: wiersze, które utworzyły lub zmieniły stronę filtrów: {count}; odrzucone: {refused}."
+  "entity.seo-meta": "Metadane SEO"
 }

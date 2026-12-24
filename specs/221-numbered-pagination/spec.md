@@ -5,7 +5,8 @@
 pages (`/c/<key>/<slug>`) — each unfiltered, under the default order.
 **Created**: 2026-12-22 · **Revised**: 2026-12-22 (new measurements after issue #2845; coordinator and
 owner rulings)
-**Status**: Ready for planning — every open question is ruled (see *Rulings*). Target release 0.117.0.
+**Status**: Implemented; re-read against the merged code on 2026-12-24 (T060). Every open question is
+ruled (see *Rulings*). Target release 0.117.0.
 **Input**: GitHub issue #2698 ("Stable numbered pagination with self-canonical pages for category and
 landing listings"). Related: #2845 (listing availability plan, fixed first in PR #2848 at
 `f8311955ab`, whose joined form also serves the filter counts), #2668 →
@@ -253,8 +254,9 @@ product count.
   be served to another audience.
 - **FR-014**: Introduction content (a category's; a landing page's introduction and footer) MUST be
   shown on page 1 only.
-- **FR-015**: `ItemList` MUST give each product its position in the whole listing, and the result line
-  MUST show the page's range of positions.
+- **FR-015**: Where the listing publishes an `ItemList` (categories and landing pages; `/catalog` has
+  none), it MUST give each product its position in the whole listing, and the result line MUST
+  show the page's range of positions.
 
 **Page head**
 
@@ -271,8 +273,7 @@ product count.
   entry, a filter landing page. The shop's own pages keep the sentence, `/catalog` with its suffix. *(Coordinator ruling of
   2026-12-23, issue #2955; page N used to carry the general sentence with the suffix.)*
 - **FR-024**: Page N's robots, canonical and alternates MUST be spec 220's `resolvePageHead` with page
-  N's own head (FR-020 – FR-022) as S and the other inputs from their owners; until spec 220 is
-  delivered, page N's own head with the inputs that exist (spec 218's E; the channel's default robots).
+  N's own head (FR-020 – FR-022) as S and the other inputs from their owners.
 - **FR-025**: A category's `noindex` or active canonical override MUST decide every page number
   (spec 220 FR-015). Landing pages and `/catalog` have no page-level directives (spec 220 §3c).
 - **FR-026**: For page N ≥ 2 of a canonical state this feature supersedes the rule that every
@@ -291,7 +292,8 @@ product count.
 - **FR-032**: Links that change a filter, the ordering or the page size MUST drop `page`; a view change
   MUST keep it.
 - **FR-033**: The products of a page MUST NOT wait for the count: when the count is unknown, the page
-  MUST render its products with previous and next links only.
+  MUST render its products with previous and next links only. A count that stays unknown adds "Page N"
+  between them; one that is still being read does not (issue #2876).
 
 **API (`@endora-commerce/contracts`, catalog module)**
 
@@ -375,7 +377,7 @@ product count.
   `master` in: it is what makes `OFFSET` pages and the joined count cheap.
 - Category and `/catalog` pages need spec 214, not spec 218; landing pages ship with spec 218 and do
   not hold the rest.
-- Spec 220 reaches `master` after this feature and wires page N's head as S.
+- Spec 220 is delivered beside this feature: the category route passes page N's head to it as S.
 - Products stay in the sitemap (spec 217); numbered pages add a second path.
 
 ## Out of scope

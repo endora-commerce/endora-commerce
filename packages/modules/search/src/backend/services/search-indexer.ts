@@ -773,17 +773,12 @@ export class SearchIndexer {
   }
 
   /**
-   * Issue #2680 — {@link categorySubtreeProductIds} over a set of categories: one read where the
-   * catalogue offers it (`listProductIdsInSubtrees`), one per category where it does not.
+   * Issue #2680 — {@link categorySubtreeProductIds} over a set of categories, in one read
+   * (`listProductIdsInSubtrees`).
    */
   async categoriesSubtreeProductIds(categoryIds: readonly string[]): Promise<string[]> {
     if (categoryIds.length === 0) return [];
-    if (this.categories.listProductIdsInSubtrees !== undefined) {
-      return [...new Set(await this.categories.listProductIdsInSubtrees(categoryIds))];
-    }
-    const ids = new Set<string>();
-    for (const categoryId of categoryIds) for (const id of await this.categories.listProductIdsInSubtree(categoryId)) ids.add(id);
-    return [...ids];
+    return [...new Set(await this.categories.listProductIdsInSubtrees(categoryIds))];
   }
 
   /**

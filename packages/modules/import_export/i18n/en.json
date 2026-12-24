@@ -213,6 +213,16 @@
   "urlRedirects.outcome.skipped_read_only": "Skipped: a platform redirect, read-only",
   "urlRedirects.columnRefused": "The value in the \"{column}\" column is not one this file format accepts.",
   "urlRedirects.truncated": "{shown} rows are listed; {count} more are not.",
+  "entity.product-reviews": "Product reviews",
+  "productReviews.hint": "One row per review, at most 20,000. Reviews already imported stay as they are.",
+  "productReviews.checked": "Checked: {count} reviews would be added; {refused} rows refused.",
+  "productReviews.review.scope": "Nothing has changed yet. Apply adds the new reviews; refused rows are left out, and reviews already imported stay as they are. An import cannot be undone as a whole.",
+  "productReviews.applied": "Applied: {count} reviews added; {refused} rows refused.",
+  "entity.filter-landing-pages": "Filter landing pages",
+  "filterLandingPages.hint": "One row per page and language. An import deletes nothing.",
+  "filterLandingPages.checked": "Checked: {count} rows would create or change a landing page; {refused} rows refused.",
+  "filterLandingPages.review.scope": "Nothing has changed yet. Apply writes the rows below; refused rows are left out. An import cannot be undone as a whole: export the current pages first if you may need them back.",
+  "filterLandingPages.applied": "Applied: {count} rows created or changed a landing page; {refused} rows refused.",
   "seoMeta.checkFile": "Check CSV",
   "seoMeta.checking": "Checking…",
   "seoMeta.checked": "Checked, nothing saved yet. Overrides to change: {count}. Rows refused: {refused}.",
@@ -255,10 +265,5 @@
   "seoMeta.countApplied.unchanged": "Unchanged",
   "seoMeta.countApplied.refused": "Refused",
   "seoMeta.result.title": "Import result",
-  "entity.seo-meta": "SEO metadata",
-  "entity.filter-landing-pages": "Filter landing pages",
-  "filterLandingPages.hint": "One row per page and language. An import deletes nothing.",
-  "filterLandingPages.checked": "Checked: {count} rows would create or change a landing page; {refused} rows refused.",
-  "filterLandingPages.review.scope": "Nothing has changed yet. Apply writes the rows below; refused rows are left out. An import cannot be undone as a whole: export the current pages first if you may need them back.",
-  "filterLandingPages.applied": "Applied: {count} rows created or changed a landing page; {refused} rows refused."
+  "entity.seo-meta": "SEO metadata"
 }

@@ -1990,6 +1990,10 @@ export const ERROR_CODES = {
   PRODUCT_REVIEW_INVALID_TRANSITION: 'PRODUCT_REVIEW_INVALID_TRANSITION',
   /** 422 — a rejection for the reason `other` names no internal note (FR-021). */
   PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED',
+  /** 422 — a consent to review requests on a sales channel that sends none. */
+  PRODUCT_REVIEW_REQUESTS_NOT_OFFERED: 'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED',
+  /** 403 — an administrator limited to some organisations imported reviews, which belong to none. */
+  PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY: 'PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

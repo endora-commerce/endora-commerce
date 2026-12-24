@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   myCommunicationConsentsResponseSchema,
   type CommunicationConsentPort,
@@ -8,8 +8,9 @@ import {
 import { createCursorSeal, resolveTenantContext } from '@endora-commerce/platform/composition';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { symbols as pinoSymbols } from 'pino';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
+import { CONSENT_SENDER_SETTINGS, TEST_CONSENT_SENDER, clearConsentSender, setConsentSender } from '../../helpers/consent-sender.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { OTHER_TEST_CUSTOMER_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
@@ -22,8 +23,9 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  */
 const PURPOSE = 'newsletter.contract_probe';
 const CONTRIBUTOR = 'newsletter';
-const TEXT = 'SENTINEL consent wording';
-const TEXT_HASH = createHash('sha256').update(TEXT, 'utf8').digest('hex');
+const wordingOf = (senderName: string) => `SENTINEL consent wording of ${senderName}`;
+const TEXT = wordingOf(TEST_CONSENT_SENDER.name);
+const ADMIN = { b2b_session: 'stub-admin-session' };
 const LINK_PURPOSE = 'customer_accounts.consent-withdrawal.v1';
 const LIST = '/api/v1/me/communication-consents';
 const WITHDRAW = '/api/v1/communication-consents/withdraw';
@@ -43,7 +45,10 @@ describe('the communication-consent register over HTTP', () => {
   let h: BackendServerHandle;
   let port: CommunicationConsentPort;
   let channelId: string;
-  const resolveText = vi.fn(async () => TEXT);
+  let otherChannelId: string;
+  let channelCode: string;
+  let otherChannelCode: string;
+  const resolveText = vi.fn(async ({ senderName }: { senderName: string }) => wordingOf(senderName));
 
   const sql = async <T extends Record<string, unknown>>(query: string, params: unknown[] = []): Promise<T[]> =>
     withSystemScope('consent contract test: read rows', async () => (await h.em().getConnection().execute(query, params)) as T[]);
@@ -52,18 +57,27 @@ describe('the communication-consent register over HTTP', () => {
   const auditCount = async () =>
     (await sql(`select 1 from audit_log_entries where action like 'communication_consent.%'`)).length;
   const inScope = <T>(work: () => Promise<T>) => withSystemScope('consent contract test', work);
-  const grant = (customerAccountId = TEST_CUSTOMER_ID) =>
-    inScope(() =>
-      port.grant({ customerAccountId, purposeCode: PURPOSE, source: 'account', language: 'en-US', salesChannelId: channelId, textHash: TEXT_HASH }),
+  const keyOf = (customerAccountId = TEST_CUSTOMER_ID, salesChannelId = channelId) => ({ customerAccountId, purposeCode: PURPOSE, salesChannelId });
+  const shownHash = async (customerAccountId: string, salesChannelId: string) =>
+    (await port.state(customerAccountId, PURPOSE, { language: 'en-US', salesChannelId })).wording!.textHash;
+  const grant = (customerAccountId = TEST_CUSTOMER_ID, salesChannelId = channelId) =>
+    inScope(async () =>
+      port.grant({
+        ...keyOf(customerAccountId, salesChannelId),
+        source: 'account',
+        language: 'en-US',
+        textHash: await shownHash(customerAccountId, salesChannelId),
+      }),
     );
-  const tokenOf = async (customerAccountId = TEST_CUSTOMER_ID): Promise<string> => {
-    const link = await inScope(() => port.withdrawalToken(customerAccountId, PURPOSE));
+  const tokenOf = async (customerAccountId = TEST_CUSTOMER_ID, salesChannelId = channelId): Promise<string> => {
+    const link = await inScope(() => port.withdrawalToken(keyOf(customerAccountId, salesChannelId)));
     if (!link) throw new Error('no active consent');
     return link.token;
   };
   const list = (cookies: Record<string, string> = CUSTOMER) => h.app.inject({ method: 'GET', url: LIST, cookies });
-  const remove = (code = PURPOSE, cookies: Record<string, string> = CUSTOMER) =>
-    h.app.inject({ method: 'DELETE', url: `${LIST}/${code}`, cookies });
+  const remove = (consentId: string, cookies: Record<string, string> = CUSTOMER) =>
+    h.app.inject({ method: 'DELETE', url: `${LIST}/${consentId}`, cookies });
+  const removeActive = async () => remove((await rowsOf()).find((row) => row.withdrawn_at === null)!.id);
   const post = (url: string, payload: unknown, cookies: Record<string, string> = {}) =>
     h.app.inject({ method: 'POST', url, payload: payload as object, cookies });
   const consentsOf = (res: { json(): unknown }) => myCommunicationConsentsResponseSchema.parse(res.json()).data;
@@ -85,10 +99,17 @@ describe('the communication-consent register over HTTP', () => {
       resolveText,
       labelMessage: { scope: CONTRIBUTOR, key: 'module.name' },
     });
-    channelId = (await sql<{ id: string }>(`select id from sales_channels limit 1`))[0]?.id ?? randomUUID();
+    const [first, second] = await sql<{ id: string; code: string }>(`select id, code from sales_channels order by code limit 2`);
+    [channelId, channelCode] = [first!.id, first!.code];
+    [otherChannelId, otherChannelCode] = [second!.id, second!.code];
   }, 120_000);
 
+  beforeEach(async () => {
+    await setConsentSender(h, [channelCode, otherChannelCode]);
+  });
+
   afterEach(async () => {
+    await clearConsentSender(h, [channelCode, otherChannelCode]);
     await sql(`delete from customer_communication_consents`);
     await sql(`delete from audit_log_entries where action like 'communication_consent.%'`);
     resolveText.mockClear();
@@ -101,7 +122,7 @@ describe('the communication-consent register over HTTP', () => {
   describe('the signed-in customer', () => {
     it('is asked for: both routes answer 401 without a session', async () => {
       expect((await list({})).statusCode).toBe(401);
-      expect((await remove(PURPOSE, {})).statusCode).toBe(401);
+      expect((await remove(randomUUID(), {})).statusCode).toBe(401);
     });
 
     it('sees only their own active consents, with the stored text', async () => {
@@ -112,22 +133,160 @@ describe('the communication-consent register over HTTP', () => {
       const mine = consentsOf(res);
       expect(mine.offered).toBe(true);
       expect(mine.consents).toEqual([
-        { purposeCode: PURPOSE, label: 'Newsletter', grantedAt: expect.any(String) as string, source: 'account', text: TEXT },
+        { id: (await rowsOf())[0]!.id, shopName: expect.any(String) as string, purposeCode: PURPOSE, label: 'Newsletter', grantedAt: expect.any(String) as string, source: 'account', text: TEXT },
       ]);
       expect(consentsOf(await list(OTHER)).consents).toEqual([]);
     });
 
-    it('withdraws their own, once; a code with nothing active answers the same', async () => {
+    it('withdraws their own, once; another customer’s id is not found, and neither is an unknown one', async () => {
       await grant();
       await grant(OTHER_TEST_CUSTOMER_ID);
-      expect((await remove()).statusCode).toBe(204);
+      const [mine] = await rowsOf();
+      const [theirs] = await rowsOf(OTHER_TEST_CUSTOMER_ID);
+      expect((await remove(mine!.id)).statusCode).toBe(204);
       expect(await rowsOf()).toMatchObject([{ withdrawal_source: 'account' }]);
+      expect(await auditCount()).toBe(3);
+      expect((await remove(mine!.id)).statusCode).toBe(204);
+      const refusals = new Set<string>();
+      for (const id of [theirs!.id, randomUUID(), 'no-such-consent']) {
+        const res = await remove(id);
+        expect(res.statusCode, id).toBe(404);
+        const { error } = res.json() as { error: Record<string, unknown> };
+        delete error['requestId'];
+        refusals.add(JSON.stringify(error));
+      }
+      expect(refusals.size).toBe(1);
       expect((await rowsOf(OTHER_TEST_CUSTOMER_ID))[0]?.withdrawn_at).toBeNull();
       expect(await auditCount()).toBe(3);
-      expect((await remove()).statusCode).toBe(204);
-      expect((await remove('no-such-purpose')).statusCode).toBe(204);
-      expect(await auditCount()).toBe(3);
       expect(consentsOf(await list()).consents).toEqual([]);
+    });
+  });
+
+  describe('one consent per sales channel, given to a named sender', () => {
+    const activeOn = async (salesChannelId: string) =>
+      (await inScope(() => port.activeAmong([TEST_CUSTOMER_ID], PURPOSE, salesChannelId))).size;
+
+    it('holds on its own channel, and its link ends that one alone', async () => {
+      await grant();
+      expect(await activeOn(channelId)).toBe(1);
+      expect(await activeOn(otherChannelId)).toBe(0);
+      await grant(TEST_CUSTOMER_ID, otherChannelId);
+      const mine = consentsOf(await list()).consents;
+      expect(new Set(mine.map(({ id }) => id)).size).toBe(2);
+      expect(new Set(mine.map(({ shopName }) => shopName)).size).toBe(2);
+      expect((await post(WITHDRAW, { token: await tokenOf() })).statusCode).toBe(204);
+      expect(await activeOn(channelId)).toBe(0);
+      expect(await activeOn(otherChannelId)).toBe(1);
+    });
+
+    it('stores everything that was shown: the text, the notice, the sender and the privacy policy', async () => {
+      await grant();
+      expect(await rowsOf()).toMatchObject([
+        {
+          text: TEXT,
+          sender_name: TEST_CONSENT_SENDER.name,
+          notice: expect.stringContaining(TEST_CONSENT_SENDER.name) as string,
+          privacy_policy_url: TEST_CONSENT_SENDER.privacyPolicyUrl,
+          last_email_at: null,
+        },
+      ]);
+    });
+
+    it('dates the last e-mail on the consent it went out under, though that one has ended since', async () => {
+      await grant();
+      const { consentId } = (await inScope(() => port.withdrawalToken(keyOf())))!;
+      // While the mail is on its way the customer withdraws, and agrees again.
+      expect((await remove(consentId)).statusCode).toBe(204);
+      await grant();
+      await inScope(() => port.emailSent(consentId));
+      const rows = await rowsOf();
+      expect(rows.find(({ id }) => id === consentId)!['last_email_at']).not.toBeNull();
+      expect(rows.find(({ id }) => id !== consentId)!['last_email_at']).toBeNull();
+    });
+
+    it('a grant that meets a withdrawal leaves the withdrawal as it was made', async () => {
+      await grant();
+      const [former] = await rowsOf();
+      await setConsentSender(h, [channelCode], { name: 'Renamed Ltd.' });
+      const textHash = await inScope(() => shownHash(TEST_CUSTOMER_ID, channelId));
+      let granting: Promise<unknown> | undefined;
+      await inScope(() =>
+        h.em().fork().transactional(async (em) => {
+          await em.execute(`update customer_communication_consents set withdrawn_at = now(), withdrawal_source = 'email_link' where id = ?`, [former!.id]);
+          granting = inScope(() => port.grant({ ...keyOf(), source: 'account', language: 'en-US', textHash }));
+          granting.catch(() => undefined);
+          // Until the grant waits for this row.
+          await vi.waitFor(
+            async () => {
+              const waiting = await sql(`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+              expect(waiting).not.toHaveLength(0);
+            },
+            { timeout: 10_000, interval: 50 },
+          );
+        }),
+      );
+      await granting;
+      expect(await rowsOf()).toMatchObject([
+        { id: former!.id, withdrawal_source: 'email_link' },
+        { withdrawn_at: null, sender_name: 'Renamed Ltd.' },
+      ]);
+    });
+
+    it('a consent from before senders were named never counts, and is still withdrawn', async () => {
+      await grant();
+      const [old] = await rowsOf();
+      await sql(`update customer_communication_consents set sender_name = '', notice = '', privacy_policy_url = '' where id = ?`, [old!.id]);
+      const counts = async () => [
+        await activeOn(channelId),
+        await inScope(() => port.withdrawalToken(keyOf())),
+        (await inScope(() => port.state(TEST_CUSTOMER_ID, PURPOSE, { language: 'en-US', salesChannelId: channelId }))).active,
+      ];
+      expect(await counts()).toEqual([0, null, false]);
+      await setConsentSender(h, [channelCode], { name: '' });
+      expect(await counts()).toEqual([0, null, false]);
+      expect(consentsOf(await list()).consents.map(({ id }) => id)).toEqual([old!.id]);
+      expect((await remove(old!.id)).statusCode).toBe(204);
+    });
+
+    it.each(['name', 'privacyPolicyUrl'] as const)('is not offered on a channel whose %s is empty', async (missing) => {
+      await grant();
+      await setConsentSender(h, [channelCode], { [missing]: '' });
+      expect(await inScope(() => port.offeredOn(channelId))).toBe(false);
+      expect(await inScope(() => port.offeredOn(otherChannelId))).toBe(true);
+      expect(await activeOn(channelId)).toBe(0);
+      expect((await inScope(() => port.state(TEST_CUSTOMER_ID, PURPOSE, { language: 'en-US', salesChannelId: channelId }))).wording).toBeNull();
+      expect(consentsOf(await list()).consents).toHaveLength(1);
+    });
+
+    it('a changed legal name writes nothing and stops the consent; the name put back brings it back', async () => {
+      await grant();
+      const before = await rowsOf();
+      await setConsentSender(h, [channelCode], { name: 'Renamed Ltd.' });
+      expect(await activeOn(channelId)).toBe(0);
+      expect(await rowsOf()).toEqual(before);
+      await setConsentSender(h, [channelCode]);
+      expect(await activeOn(channelId)).toBe(1);
+      await setConsentSender(h, [channelCode], { name: 'Renamed Ltd.' });
+      await grant();
+      expect(await rowsOf()).toMatchObject([
+        { id: before[0]!.id, withdrawal_source: 'sender_changed', text: TEXT },
+        { withdrawal_source: null, sender_name: 'Renamed Ltd.' },
+      ]);
+    });
+
+    it.each([
+      [CONSENT_SENDER_SETTINGS.privacyPolicyUrl, 'example.test/privacy'],
+      [CONSENT_SENDER_SETTINGS.privacyPolicyUrl, 'javascript:alert(1)'],
+      [CONSENT_SENDER_SETTINGS.name, 'a'.repeat(201)],
+      [CONSENT_SENDER_SETTINGS.name, 'Two\nlines'],
+    ])('refuses %s = %j', async (code, value) => {
+      const res = await h.app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/settings/${code}/value`,
+        cookies: ADMIN,
+        payload: { scope: 'subset', salesChannelCodes: [channelCode], value },
+      });
+      expect([400, 422], res.body).toContain(res.statusCode);
     });
   });
 
@@ -155,7 +314,7 @@ describe('the communication-consent register over HTTP', () => {
       source: 'account' as const,
       language: 'en-US',
       salesChannelId: channelId,
-      textHash: TEXT_HASH,
+      textHash: await inScope(() => shownHash(TEST_CUSTOMER_ID, channelId)),
     };
     await expect(onBehalf(() => port.grant(input))).rejects.toMatchObject({
       statusCode: 403,
@@ -163,7 +322,7 @@ describe('the communication-consent register over HTTP', () => {
     });
     expect(await rowsOf()).toEqual([]);
     await grant();
-    await onBehalf(() => port.withdraw(TEST_CUSTOMER_ID, PURPOSE, 'account'));
+    await onBehalf(() => port.withdraw(keyOf(), 'account'));
     expect((await rowsOf())[0]?.withdrawal_source).toBe('account');
   });
 
@@ -176,8 +335,11 @@ describe('the communication-consent register over HTTP', () => {
       await withModuleOff(CONTRIBUTOR, 'deactivated', async () => {
         const mine = consentsOf(await list());
         expect(mine.consents).toMatchObject([{ purposeCode: PURPOSE, label: null, text: TEXT }]);
-        expect(mine.offered).toBe(false);
-        expect((await remove()).statusCode).toBe(204);
+        // Another installed module asks for a consent of its own, so the page is offered until that one is off too.
+        await withModuleOff('product_reviews', 'deactivated', async () => {
+          expect(consentsOf(await list()).offered).toBe(false);
+        });
+        expect((await removeActive()).statusCode).toBe(204);
         expect((await post(WITHDRAW, { token })).statusCode).toBe(204);
       });
       expect((await rowsOf())[0]?.withdrawal_source).toBe('account');
@@ -212,7 +374,7 @@ describe('the communication-consent register over HTTP', () => {
     it('never touches a consent given later, and does not confirm while that one is active', async () => {
       await grant();
       const old = await tokenOf();
-      await remove();
+      await removeActive();
       await grant();
       const entries = await auditCount();
       for (const url of [CHECK, WITHDRAW]) {
@@ -259,7 +421,7 @@ describe('the communication-consent register over HTTP', () => {
       await grant();
       const superseded = await tokenOf();
       const [row] = await rowsOf();
-      await remove();
+      await removeActive();
       await grant();
       const seal = h.container.resolve<{ seal(purpose: string, payload: string): string }>('cursorSeal');
       const consentId = row?.id as string;

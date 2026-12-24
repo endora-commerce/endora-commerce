@@ -166,6 +166,14 @@ already deleted that organization. Placed orders keep their address snapshots.
 The anonymization audit entries record that the data was erased, not the data
 itself.
 
+:::warning
+
+Anonymization also deletes the customer's consents to e-mails, and with them the proof that they were given. If
+you need that proof for longer, set a longer retention window before you delete accounts. All other data of a
+deleted account is then kept longer as well.
+
+:::
+
 Reasons that operators wrote about the customer are erased too: the account's
 block reason and, for an individual, the block and rejection reasons on their
 personal organization. A company organization keeps its reasons. The block or

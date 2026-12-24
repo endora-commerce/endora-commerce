@@ -33,6 +33,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `audit_logs` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `mfa` | no | degrades-without `mfaEnrolmentStatePort` — Reads "no second factor" for every customer — admin customer detail, both organisation member panels, and the buyer's own account page. True while MFA is off; not a claim that nobody is enrolled. |
 | `mfa` | no | degrades-without `mfaLoginPort` — Customer sign-in stops asking for a second factor and offers no Google/Microsoft button. An account created by social sign-in has no known password: its route in is "forgot password". |
 
@@ -51,7 +52,10 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 ## Settings
 
-_None._
+| Code | Name | Type |
+| --- | --- | --- |
+| `customer_accounts.consent_privacy_policy_url` | Privacy policy address | `string` |
+| `customer_accounts.consent_sender_name` | Legal name of the sender | `string` |
 
 ## Translations
 
