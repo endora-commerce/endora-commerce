@@ -6,6 +6,7 @@ import { z } from 'zod';
 import {
   ERROR_CODES,
   productReviewCreateInputSchema,
+  productReviewReportInputSchema,
   productReviewUpdateInputSchema,
   requestScopeLanguage,
 } from '@endora-commerce/contracts';
@@ -40,8 +41,9 @@ function isOnBehalf(request: FastifyRequest): boolean {
 
 /**
  * A review is its author's own opinion, so nobody writes, edits or deletes one from a session opened
- * on the customer's behalf (FR-010a). Refused before anything is validated, written or counted; staff
- * act on a review through moderation, under their own name.
+ * on the customer's behalf (FR-010a). Nor reports one: a report is the shopper's word too. Refused
+ * before anything is validated, written or counted; staff act on a review through moderation, under
+ * their own name.
  */
 async function refuseOnBehalf(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   if (!isOnBehalf(request)) return;
@@ -49,7 +51,7 @@ async function refuseOnBehalf(request: FastifyRequest, reply: FastifyReply): Pro
   throw new HttpError(
     403,
     ERROR_CODES.PRODUCT_REVIEW_ON_BEHALF_REFUSED,
-    'Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf.',
+    'Only the customer can write, edit, delete or report reviews. It cannot be done from a session opened on their behalf.',
   );
 }
 
@@ -71,6 +73,21 @@ export const AUTHOR_WRITE_ATTEMPTS_RATE_LIMIT = {
   keyGenerator: (request: FastifyRequest): string => {
     const actor = request.actor;
     return `product-reviews-author-writes:${actor?.kind === 'customer' ? actor.customerAccountId : request.ip}`;
+  },
+};
+
+/**
+ * The bound on reports: 60 requests an hour per customer account, whatever each one answers. Its own
+ * bucket, so reporting never spends an author's writes, nor the reverse.
+ */
+export const REPORT_ATTEMPTS_RATE_LIMIT = {
+  max: 60,
+  timeWindow: '1 hour',
+  hook: 'preHandler' as const,
+  groupId: 'product-reviews-reports',
+  keyGenerator: (request: FastifyRequest): string => {
+    const actor = request.actor;
+    return `product-reviews-reports:${actor?.kind === 'customer' ? actor.customerAccountId : request.ip}`;
   },
 };
 
@@ -136,4 +153,16 @@ export async function registerCustomerReviewRoutes(app: FastifyInstance, deps: C
     await deps.service().delete(authorRequestOf(request), reviewIdOf(request.params.id));
     return privately(reply).code(204).send();
   });
+
+  // A shopper's report (User Story 5).
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/product-reviews/:id/reports',
+    { preHandler: [deps.requireCustomer, refuseOnBehalf], config: { rateLimit: REPORT_ATTEMPTS_RATE_LIMIT } },
+    async (request, reply) => {
+      const id = reviewIdOf(request.params.id);
+      const input = productReviewReportInputSchema.parse(request.body ?? {});
+      await deps.service().report(authorRequestOf(request), id, input);
+      return privately(reply).code(204).send();
+    },
+  );
 }

@@ -19,7 +19,7 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
  * statements, whatever the number of paths asked.
  */
 
-const untouched = new Proxy({}, { get: () => () => { throw new Error('entitiesAtPaths reads neither availability, audience nor membership'); } });
+const untouched = new Proxy({}, { get: () => () => { throw new Error('entitiesAtPaths of products reads neither availability, audience nor membership'); } });
 
 /** The transaction's entity manager, counting the statements read through it. */
 function counted(em: EntityManager): { em: EntityManager; statements: () => number } {
@@ -223,8 +223,14 @@ describe('220 T027 — catalog sitemap sources answer which entity holds a path'
          values (?, ?, ?, ?, ?, now(), now())`,
         [randomUUID(), categoryId, channelId, languageCode, value],
       );
+    const assigned = {
+      entityIdsInChannelSubquery: (channelId: string) => ({
+        sql: 'select category_id from sales_channel_categories where sales_channel_id = ?',
+        params: [channelId],
+      }),
+    };
     const sitemap = (counter: { em: EntityManager }): SitemapSource =>
-      createCategoriesSitemapSource({ emFactory: () => counter.em, membership: untouched as never });
+      createCategoriesSitemapSource({ emFactory: () => counter.em, membership: assigned });
 
     it('answers live with the category for its current address in its language, nothing else; keeps no former key', async () => {
       const tools = await category(k('tools'));
@@ -246,7 +252,21 @@ describe('220 T027 — catalog sitemap sources answer which entity holds a path'
       );
     });
 
-    it('ignores the channel\'s category membership (ruling OQ-2 of spec 214), and holds nothing for an unreachable category', async () => {
+    it('holds nothing for a category the channel does not show (issue #2680): its address there answers 404', async () => {
+      const root = await category(k('shown'));
+      const hidden = await category(k('hidden'));
+      const child = await category(k('child'));
+      await sql(`update categories set parent_category_id = ? where id = ?`, [hidden, child]);
+      for (const id of [root, child]) await sql(`insert into sales_channel_categories (sales_channel_id, category_id) values (?, ?)`, [one.id, id]);
+      const items = ['shown', 'hidden', 'child'].map((slug) => ({ languageCode: 'pl-PL', logicalPath: `/c/${k(slug)}` }));
+      const holders = async (channel: SitemapSourceChannel) =>
+        [...(await sitemap(counted(em)).entitiesAtPaths!(channel, items)).values()].map((held) => held.entityId);
+      expect(await holders(one)).toEqual([root]);
+      // A channel with no assignment shows every category.
+      expect(await holders(two)).toEqual([root, hidden, child]);
+    });
+
+    it('holds nothing for an unreachable category', async () => {
       const free = await category(k('free'));
       await category(k('off'), { active: false });
       const answer = await sitemap(counted(em)).entitiesAtPaths!(two, [

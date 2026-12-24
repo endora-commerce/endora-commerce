@@ -51,6 +51,7 @@ const apiGet = vi.fn(async (path: string, _ctx: unknown, _options: unknown): Pro
   };
 });
 
+vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock('../../lib/api/client', async (importActual) => ({
   ...(await importActual<typeof import('../../lib/api/client')>()),
   apiGet: (path: string, ctx: unknown, options: unknown) => apiGet(path, ctx, options),

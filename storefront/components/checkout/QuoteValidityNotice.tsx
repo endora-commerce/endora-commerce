@@ -9,11 +9,11 @@ const LINK_CLASS =
 /**
  * Issue #167 — the basket is priced at a quote that no longer binds (the checkout preview's
  * `quoteCommitmentRefusal`), so placement will refuse it with `410 QUOTE_VALIDITY_ENDED`. Says
- * which of the three it is and what to do, above the Place Order button it describes while
- * blocked.
+ * which refusal it is and what to do, above the Place Order button it describes while blocked.
  *
- * Server component, static, rendered like `BelowMinimumSummary` beside it. A lapsed or withdrawn
- * quote leads to the buyer's quote requests, where a new one is asked for; while quote prices
+ * Server component, static, rendered like `BelowMinimumSummary` beside it. A lapsed, withdrawn or
+ * superseded (`specs/219-quote-base-document/`, FR-054) quote leads to the buyer's quote requests,
+ * where a new one is asked for or the newer one is; while quote prices
  * cannot be confirmed at all (the quote desk is switched off) that page is not there to lead to,
  * so only the basket is offered. Renders nothing without a refusal.
  *
@@ -62,7 +62,8 @@ export function QuoteValidityNotice({
         </svg>
         {t(`checkout.quoteEnded.heading.${refusal}`)}
       </h3>
-      <p className="m-0 mb-3 text-[13px]">{t(`checkout.quoteEnded.body.${refusal}`)}</p>
+      {/* The warning ink, named: inside checkout's `.b2b-auth` the paragraph rule would make it muted (4.3:1). */}
+      <p className="m-0 mb-3 text-[13px] text-warn">{t(`checkout.quoteEnded.body.${refusal}`)}</p>
       <div className="flex flex-wrap gap-2">
         {refusal !== 'unavailable' && quoteRequestsPresent ? (
           <LocalizedLink href="/quote-requests" className={LINK_CLASS}>

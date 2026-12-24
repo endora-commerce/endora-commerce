@@ -109,6 +109,19 @@ export const SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS = {
 export const NEWSLETTER_STOREFRONT_CACHE_TAGS = { consents: 'newsletter:consents' } as const;
 
 /**
+ * Feature 218 — the storefront's filter landing page reads (`specs/218-filter-landing-pages/`
+ * `contracts/storefront-api.md` §4). The reference storefront tags both reads with `all`,
+ * `category(id)` and `catalog:categories`; `filter_landing_pages` drops `all` and `category(id)`
+ * after every landing Command and on every category event it handles.
+ */
+export const FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS = {
+  /** Every landing read. */
+  all: 'filter-landing-pages',
+  /** One category's landing index and its pages' resolves. */
+  category: (categoryId: string): string => `filter-landing-pages:category:${categoryId}`,
+} as const;
+
+/**
  * Feature 215 — the storefront's public reads of product reviews. `product_reviews` drops them after
  * every committed write that changes a public answer, best-effort; each read's own revalidation
  * window bounds staleness when a drop is lost.

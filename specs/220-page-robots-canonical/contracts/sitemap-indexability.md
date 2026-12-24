@@ -44,7 +44,7 @@ which owner can answer for a path, are read from the registered sources (FR-081 
 - **`entitiesAtPaths`** is added by this feature (its PR-1p). The built-in implementations answer from
   the same lookups the owners already run for spec 213's `UrlAddressSource.classifyPaths`
   (`packages/contracts/src/url-redirects.ts`) — products: effective keys and kept former keys;
-  categories: spec 214's key resolution; CMS pages: the localized page path — extended to return the
+  categories: spec 214's key resolution, only the categories the channel shows (issue #2680); CMS pages: the localized page path — extended to return the
   entity id. `classifyPaths` itself is not reused by `seo`: it answers only `live` / `former` with no
   entity, and it is registered with `url_redirects`, a module `seo` only degrades without. Alternatives
   in `research.md` R-3a.

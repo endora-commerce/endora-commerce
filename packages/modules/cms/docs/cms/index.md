@@ -454,6 +454,9 @@ On the storefront:
   `hreflang` alternate, and the sitemap lists every language's address with
   the others as alternates. The reserved-segment rule checks every language's
   slug.
+- While the CMS module is switched off, the SEO module stays on and the sitemap
+  is still served, without CMS pages. Their files are kept and are served
+  again when CMS is switched back on.
 
 The description is the page's internal note and is not shown on the storefront.
 The page list's search finds a page by its name or slug in any language.

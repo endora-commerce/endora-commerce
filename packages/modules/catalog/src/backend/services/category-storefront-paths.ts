@@ -8,7 +8,8 @@ import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
  * seam shared with spec 213's category `UrlAddressSource`: the effective logical path per channel
  * language of every **reachable** category (live, active, every ancestor the same — the tree's
  * rule), and which (language, logical path) pairs are a live category address (resolve steps 1–2).
- * Every sales channel is considered; there is no membership filter (ruling OQ-2).
+ * These functions ask no channel rule of their own: a caller passes the one of issue #2680
+ * (`categoriesShownInChannel`) as `scope`.
  */
 
 export interface CategoryPathsChannel {
@@ -120,10 +121,19 @@ export type ReachableCategory = Readonly<ReachableRow>;
  * so a caller that reads several channels walks once and passes the answer to
  * {@link storefrontPathsOfReachable} per channel.
  */
-export async function reachableCategories(em: EntityManager, categoryIds: readonly string[]): Promise<ReachableCategory[]> {
+export async function reachableCategories(
+  em: EntityManager,
+  categoryIds: readonly string[],
+  /** Only the categories it admits, e.g. the ones a channel shows. */
+  scope?: ListingCondition,
+): Promise<ReachableCategory[]> {
   const ids = [...new Set(categoryIds)];
   if (ids.length === 0) return [];
-  return em.execute<ReachableRow[]>(`${REACHABLE} select "id"::text as "id", "slug" from "reach" where "id" = any(array[?]::uuid[])`, [ids]);
+  return em.execute<ReachableRow[]>(
+    `${REACHABLE} select r."id"::text as "id", r."slug" from "reach" r
+      where r."id" = any(array[?]::uuid[])${scope === undefined ? '' : ` and ${scope.sql('r')}`}`,
+    [ids, ...(scope?.params ?? [])],
+  );
 }
 
 /** Effective logical path per channel language of each category given, already known reachable: one read of the channel's key rows. */
@@ -144,8 +154,10 @@ export async function categoryStorefrontPaths(
   em: EntityManager,
   categoryIds: readonly string[],
   channel: CategoryPathsChannel,
+  /** `scope`: only the categories it admits. */
+  options: { readonly scope?: ListingCondition } = {},
 ): Promise<Map<string, Map<string, string>>> {
-  return storefrontPathsOfReachable(em, await reachableCategories(em, categoryIds), channel);
+  return storefrontPathsOfReachable(em, await reachableCategories(em, categoryIds, options.scope), channel);
 }
 
 /** How deep the upward walk of {@link listCategoryStorefrontPaths} goes before it calls a chain a cycle. */
@@ -223,31 +235,38 @@ export async function classifyCategoryPaths(
   em: EntityManager,
   channel: { id: string; languages: readonly string[] },
   items: readonly { languageCode: string; logicalPath: string }[],
+  /** `scope`: only the categories it admits hold a key (issue #2680's `categoriesShownInChannel`). */
+  options: { readonly scope?: ListingCondition } = {},
 ): Promise<Set<number>> {
-  return new Set((await categoriesAtPaths(em, channel, items)).keys());
+  return new Set((await categoriesAtPaths(em, channel, items, options)).keys());
 }
 
 /**
  * The lookup behind {@link classifyCategoryPaths}, with the holder: item index → the reachable
  * category whose live address at (C, L) the item is. Feature 220's `entitiesAtPaths` of the
  * `categories` sitemap source answers from it. Two statements whatever the number of items, none
- * when no item is a category path. Categories keep no former key.
+ * when no item is a category path. Categories keep no former key. `scope` as above.
  */
 export async function categoriesAtPaths(
   em: EntityManager,
   channel: { id: string; languages: readonly string[] },
   items: readonly { languageCode: string; logicalPath: string }[],
+  options: { readonly scope?: ListingCondition } = {},
 ): Promise<Map<number, string>> {
   const live = new Map<number, string>();
   const keys = [...new Set(items.map((item) => categoryKeyOfLogicalPath(item.logicalPath)).filter((key): key is string => key !== null))];
   if (keys.length === 0) return live;
+  const scope = options.scope;
   // The reachable holders of any of the keys: by their Global key or by a key row on the channel.
   const holders = await em.execute<ReachableRow[]>(
     `${REACHABLE} select r."id"::text as "id", r."slug" from "reach" r
-      where r."slug" = any(array[?]::text[])
+      where (r."slug" = any(array[?]::text[])
          or exists (select 1 from "category_url_keys" k
-                     where k."category_id" = r."id" and k."sales_channel_id" = ? and k."key" = any(array[?]::text[]))`,
-    [keys, channel.id, keys],
+                     where k."category_id" = r."id" and k."sales_channel_id" = ? and k."key" = any(array[?]::text[])))${
+           scope === undefined ? '' : `
+        and ${scope.sql('r')}`
+         }`,
+    [keys, channel.id, keys, ...(scope?.params ?? [])],
   );
   const rows = await keyRows(em, channel.id, holders.map((row) => row.id));
   items.forEach((item, index) => {

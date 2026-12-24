@@ -69,7 +69,10 @@ const UNDO_BADGE: Record<SeoImportUndoState, NonNullable<BadgeProps['variant']>>
   notRevertible: 'secondary',
 };
 
-/** What the list says of an import: an undo that restored nothing leaves `none` and `revertible`. */
+/**
+ * What the list says of an import: an undo that restored nothing and met an override changed since
+ * leaves `none` and `revertible`; one that met only deleted pages is final (`partially_reverted`).
+ */
 function undoStateOf(entry: SeoMetaImport): SeoImportUndoState {
   if (entry.undoStatus === 'reverted') return 'reverted';
   if (entry.undoStatus === 'partially_reverted') return 'partiallyReverted';
@@ -87,7 +90,8 @@ const STALE_ROW_STATUSES: ReadonlySet<number> = new Set([404, 409]);
  * The undo asks through the kit dialog, stating what it is about to undo, and runs one
  * `seo_meta_override.import.revert` Command. Overrides changed since the import are left as they
  * are and listed afterwards, each opening the SEO editor on its page. An undo that restored nothing
- * keeps the import undoable (FR-031), so its button stays. A refusal — `409
+ * because of an override changed since keeps the import undoable (FR-031), so its button stays; one
+ * that met only deleted pages is final, as a deleted page never comes back. A refusal — `409
  * SEO_META_IMPORT_NOT_REVERTIBLE` once the import was undone elsewhere or fell out of the 20, or a
  * `404` once it is gone — is the backend's own translated sentence: the dialog closes, the sentence is said in the section's
  * status line and the list is read again.

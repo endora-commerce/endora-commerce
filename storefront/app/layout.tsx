@@ -53,6 +53,7 @@ import { CookieConsentMessage } from '../components/analytics/CookieConsentMessa
 import { getAnonCartCookie, getSessionCookie } from '../lib/session';
 import { headers } from 'next/headers';
 import { isSecretBearingPath } from '../lib/analytics/secret-paths';
+import { isConsentLinkPath } from '../lib/consent/withdraw-landing';
 import { DEFAULT_STOREFRONT_THEME_CODE } from '../lib/theme/instance-themes';
 import { UNAVAILABLE_HEADER } from '../lib/service-unavailable';
 import {
@@ -284,14 +285,17 @@ export default async function RootLayout({
   const me = viewer.me;
   // Read beside the identity, counted only for a buyer the identity read confirmed.
   const unreadNotificationCount = me ? sessionUnread : 0;
-  if (viewer.refusal === 'sign_in_required') {
+  // Spec 215 — withdrawing a consent by an e-mail's link needs no access to this store, so a visitor's
+  // own session must not stand in the way of it either.
+  const pathname = (await headers()).get('x-pathname');
+  const refusal = isConsentLinkPath(pathname) ? null : viewer.refusal;
+  if (refusal === 'sign_in_required') {
     // Feature 167 — `x-pathname` is the logical path; the visitor comes back to it
     // under the current prefix, through the prefixed session-expired page.
-    const pathname = (await headers()).get('x-pathname') ?? '/';
-    redirect(localizePath(`/session-expired?next=${encodeURIComponent(localizePath(pathname, urlState))}`, urlState));
+    redirect(localizePath(`/session-expired?next=${encodeURIComponent(localizePath(pathname ?? '/', urlState))}`, urlState));
   }
   // Asked only on a refusal: it is the viewer's own answer and is never cached.
-  const access = viewer.refusal === 'not_permitted' ? await getSalesChannelAccess(ctx) : null;
+  const access = refusal === 'not_permitted' ? await getSalesChannelAccess(ctx) : null;
   return (
     // <html lang> + <html data-theme>. Both are server-stamped: the locale for
     // crawlers, the theme because the channel's token set has to be in the
@@ -376,7 +380,7 @@ export default async function RootLayout({
             <InstallPrompt locale={locale} />
             <PushOptIn locale={locale} />
             <Hook code="page.top" />
-            {viewer.refusal === 'not_permitted' ? (
+            {refusal === 'not_permitted' ? (
               <ChannelAccessDenied locale={locale} access={access} signOut={signOutAction} />
             ) : (
               <RouteTransition>{children}</RouteTransition>

@@ -203,6 +203,16 @@ describe('AppShell palette — records (spec 150)', () => {
     expect(screen.queryByText(/See all results/)).toBeNull();
   });
 
+  it('searches a "#" number shorter than the minimum, as typed', async () => {
+    renderShell();
+    await openPalette();
+    await waitFor(() => expect(capabilitySpy).toHaveBeenCalled());
+    typeQuery('#1');
+    await waitFor(() => expect(searchSpy.mock.calls[0]?.[0]).toMatchObject({ q: '#1' }));
+    fireEvent.click(await screen.findByText('See all results for “#1”'));
+    await waitFor(() => expect(locationSeen).toBe('/global-search?q=%231'));
+  });
+
   it('sends one request per pause, with the per-type limit', async () => {
     renderShell();
     await openPalette();

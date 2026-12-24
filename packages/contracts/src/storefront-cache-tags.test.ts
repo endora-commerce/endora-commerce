@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS,
   NEWSLETTER_STOREFRONT_CACHE_TAGS,
   PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS,
   SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS,
@@ -49,5 +50,14 @@ describe('SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS (specs/220-page-robots-canonical/
     expect(SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('product', id)).toBe(`seo:directives:product:${id}`);
     expect(SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('category', id)).toBe(`seo:directives:category:${id}`);
     expect(SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('cms_page', id)).toBe(`seo:directives:cms_page:${id}`);
+  });
+});
+
+describe('FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS (specs/218-filter-landing-pages/ T005)', () => {
+  it('names every landing read and one category\'s', () => {
+    expect(FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all).toBe('filter-landing-pages');
+    expect(FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.category('22222222-2222-4222-8222-222222222222')).toBe(
+      'filter-landing-pages:category:22222222-2222-4222-8222-222222222222',
+    );
   });
 });

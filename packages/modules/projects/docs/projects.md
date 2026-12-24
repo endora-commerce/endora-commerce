@@ -162,6 +162,12 @@ its number, a link to it, its title, its state and its current stage with the
 stage's deadline. A record in no project, or in a project you may not see,
 shows no panel at all.
 
+**On the create screen of a quote request opened from a project** (*New quote
+request* on the project's **Linked records** tab) a line above the form names
+the project by its number and title, and says the request is linked to it when
+its branch is one of the project's organizations (*When the link is made*
+below). The line is not shown when the project cannot be read.
+
 **On an Organization's screen** a **Projects** section on the **Sales** tab lists the projects of that
 Organization you may see, newest first — the ten newest, saying how many there
 are and linking *All projects* to the projects list, filtered to that Organization, when there are more — each with
@@ -520,7 +526,7 @@ opens the Quote Requests module's create screen with:
   with several, you pick the branch on the form;
 - the way back to this project's **Linked records** tab.
 
-The create screen itself is unchanged. Once the quote request is saved you are
+Above the form the create screen names this project. Once the quote request is saved you are
 back on the project, and the group says it is being linked, then that the quote
 request — by its number — was created and linked to this project; or that it was
 created but is not linked to this project, perhaps because it belongs to an
@@ -564,6 +570,15 @@ with the project, quote request, Organization and administrator ids and a
 `link-refused` with the refusal's code, status and details in full. An
 unexpected failure is logged as an error instead, and the quote request still
 stands.
+
+**A quote request based on another one.** A quote request created based on
+another (see the Quote Requests module's page) that names no origin of its own
+joins the project its base quote is in. The rule is the one above: checked once
+the quote request exists, as the administrator who created it, linked by the
+same action and recorded the same way, and the warning of a refusal also names
+`baseQuoteRequestId`. An origin the create names wins over the base quote's
+project, and a base quote in no project links nothing. While Projects is
+switched off nothing is linked, and nothing is linked when it is back on.
 
 ## Notes, messages and references
 

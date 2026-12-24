@@ -7,7 +7,7 @@ import {
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
 
 /**
- * Feature 075 / D-74 — `import_export` off, and each of its six owners off (the sixth, `url_redirects`, from spec 213).
+ * Feature 075 / D-74 — `import_export` off, and each of its owners off (`url_redirects` from spec 213, `filter_landing_pages` from spec 218).
  *
  * Two obligations meet here. The first is Constitution XVII checklist item 6,
  * which this module never had a test for. The second is what D-74 adds: the
@@ -79,7 +79,7 @@ describe('import_export — off state [integration]', () => {
     });
   });
 
-  it('offers every entity while all their owners are present', async () => {
+  it('offers every entity while every owner is present', async () => {
     expect(await offeredEntities()).toEqual([
       'products',
       'categories',
@@ -88,12 +88,13 @@ describe('import_export — off state [integration]', () => {
       'orders',
       'url-redirects',
       'seo-meta',
+      'filter-landing-pages',
     ]);
   });
 
   it('drops the Stock entity while `inventory` is deactivated, and nothing else', async () => {
     await withModuleOff('inventory', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects', 'seo-meta']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects', 'seo-meta', 'filter-landing-pages']);
 
       // The entity this deployment does not have — the same 404 an unknown
       // slug gets, not a 503 an operator has to interpret.
@@ -152,7 +153,7 @@ describe('import_export — off state [integration]', () => {
   it('drops the URL redirects entity while `url_redirects` is deactivated, and nothing else', async () => {
     // `specs/213-url-redirects/` — the rules' CSV is `url_redirects`' entity.
     await withModuleOff('url_redirects', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'seo-meta']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'seo-meta', 'filter-landing-pages']);
       expect(await exportStatus('url-redirects')).toBe(404);
       expect(await exportStatus('products')).toBe(200);
     });
@@ -161,11 +162,25 @@ describe('import_export — off state [integration]', () => {
     expect(await exportStatus('url-redirects')).toBe(200);
   });
 
+  it('drops the Filter landing pages entity while `filter_landing_pages` is deactivated, and nothing else', async () => {
+    // `specs/218-filter-landing-pages/` — the pages' CSV is `filter_landing_pages`' entity.
+    await withModuleOff('filter_landing_pages', 'deactivated', async () => {
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'url-redirects', 'seo-meta']);
+      expect(await exportStatus('filter-landing-pages')).toBe(404);
+      expect(await exportStatus('products')).toBe(200);
+    });
+
+    expect(await offeredEntities()).toContain('filter-landing-pages');
+    expect(await exportStatus('filter-landing-pages')).toBe(200);
+  });
+
   it('drops the catalogue entities while `catalog` is platform-unavailable', async () => {
     await withModuleOff('catalog', 'platform-unavailable', async () => {
       // Stock goes with them: its sheet is keyed by SKU, which is `catalog`'s. So does the SEO
       // metadata sheet, whose rows name categories.
-      expect(await offeredEntities()).toEqual(['customers', 'orders', 'url-redirects']);
+      // The landing pages entity stays: its owner is present in this flip. A deployment cannot reach
+      // that state, because `catalog` is a binding dependency of `filter_landing_pages`.
+      expect(await offeredEntities()).toEqual(['customers', 'orders', 'url-redirects', 'filter-landing-pages']);
       expect(await exportStatus('products')).toBe(404);
       expect(await exportStatus('categories')).toBe(404);
       expect(await exportStatus('stock')).toBe(404);
@@ -180,6 +195,7 @@ describe('import_export — off state [integration]', () => {
       'orders',
       'url-redirects',
       'seo-meta',
+      'filter-landing-pages',
     ]);
   });
 });

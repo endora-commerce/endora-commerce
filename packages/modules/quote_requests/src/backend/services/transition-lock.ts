@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
+import { supersededError } from './superseded-guard.js';
 
 /**
  * Take one Quote Request's row inside the caller's transaction, having checked
@@ -50,12 +51,42 @@ import type { QuoteRequest } from '../entities/quote-request.entity.js';
  * notifies nobody, and `RfqService.patchDraft` still appends its revision and
  * history entry after the Command commits.)
  */
-export async function lockUnchangedRow(em: EntityManager, rfq: Pick<QuoteRequest, 'id' | 'version'>): Promise<void> {
-  const rows = await em.execute<Array<{ version: number | string }>>(
-    `select "version" from "quote_requests" where "id" = ? for update`,
-    [rfq.id],
-  );
-  if (rows.length !== 1 || Number(rows[0]!.version) !== rfq.version) {
+export async function lockUnchangedRow(
+  em: EntityManager,
+  rfq: Pick<QuoteRequest, 'id' | 'version'>,
+  options: {
+    /**
+     * `specs/219-quote-base-document/` (FR-054, research R-07) — a path that a *Superseded* quote
+     * refuses asks the locked row's status before its version: a quote superseded between the
+     * caller's read and this lock answers `RFQ_SUPERSEDED`, the reason, not `VERSION_CONFLICT`.
+     */
+    refuseSuperseded?: boolean;
+  } = {},
+): Promise<void> {
+  const row = await readRowUnderLock(em, rfq.id, 'update');
+  if (options.refuseSuperseded && row?.status === 'Superseded') throw supersededError();
+  if (!row || row.version !== rfq.version) {
     throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
   }
+}
+
+/**
+ * `specs/219-quote-base-document/` — the one read of a quote's status and version under a row lock,
+ * on the caller's transaction: `update` for a transition ({@link lockUnchangedRow}), `share` for a
+ * path that only relies on the status, such as the basket seed, so a share closing the quote (which
+ * holds the row `for update`) and that path take turns. `undefined` for a row that is gone.
+ *
+ * Never hold it across a call to something outside the database: the lock lasts until the
+ * transaction ends (the PDF send reads its status without one for that reason).
+ */
+export async function readRowUnderLock(
+  em: EntityManager,
+  quoteRequestId: string,
+  mode: 'update' | 'share',
+): Promise<{ readonly version: number; readonly status: QuoteRequest['status'] } | undefined> {
+  const [row] = await em.execute<Array<{ version: number | string; status: QuoteRequest['status'] }>>(
+    `select "version", "status" from "quote_requests" where "id" = ? for ${mode === 'update' ? 'update' : 'share'}`,
+    [quoteRequestId],
+  );
+  return row ? { version: Number(row.version), status: row.status } : undefined;
 }

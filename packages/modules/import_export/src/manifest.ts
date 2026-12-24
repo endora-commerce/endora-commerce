@@ -181,6 +181,24 @@ export const manifest = defineModuleManifest({
       reason:
         'Spec 216 — an SEO metadata import is `seo`\'s Command and audit entry (`seo_meta_override.import`), with its undo among that module\'s recent imports. With the module off the entity is not offered, so the operator never reaches the gate.',
     },
+    {
+      moduleId: 'filter_landing_pages',
+      name: 'filterLandingPageReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the filter landing pages entity; every other entity is unaffected.',
+      reason:
+        'Spec 218 — the landing pages export pages through `filter_landing_pages`\' published read port. With the module off the entity is withdrawn from the offered list, and its slug answers the 404 of an unknown one.',
+    },
+    {
+      moduleId: 'filter_landing_pages',
+      name: 'filterLandingPageCommandPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the filter landing pages entity; every other entity is unaffected.',
+      reason:
+        'Spec 218 — a landing pages import is `filter_landing_pages`\' Command and audit entry (`filter_landing_page.import`). With the module off the entity is not offered, so the operator never reaches the gate.',
+    },
   ],
   settings: {
     moduleCode: 'import_export',

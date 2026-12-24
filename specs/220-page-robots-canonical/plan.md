@@ -214,7 +214,7 @@ excluded version stays in the sitemap; the upgrade note states what the release 
    `target_redirected` through the page-address lookup (PR-1p), whether or not URL redirects is on.
 5. **Spec 216** — not edited until it merges; PR-6 adds the columns its ruling OQ-3 deferred.
 6. **#2680 decision** — category reachability for targets is whatever `reachableStorefrontPaths`
-   answers with `memberOnly`, so the channel-assignment rule reaches canonical targets with no change
+   answers, and a typed path is a category's page only where the channel shows it, so the channel-assignment rule reaches canonical targets with no change
    here.
 
 ## Risks

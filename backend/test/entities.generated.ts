@@ -66,48 +66,49 @@ import { entities as entities27 } from '@endora-commerce/mod-dictionaries/backen
 import { entities as entities28 } from '@endora-commerce/mod-document-templates/backend';
 import { entities as entities29 } from '@endora-commerce/mod-email/backend';
 import { entities as entities30 } from '@endora-commerce/mod-erp-connector/backend';
-import { entities as entities31 } from '@endora-commerce/mod-forms/backend';
-import { entities as entities32 } from '@endora-commerce/mod-google-analytics/backend';
-import { entities as entities33 } from '@endora-commerce/mod-google-tag-manager/backend';
-import { entities as entities34 } from '@endora-commerce/mod-import-export/backend';
-import { entities as entities35 } from '@endora-commerce/mod-inventory/backend';
-import { entities as entities36 } from '@endora-commerce/mod-invoice-ledger/backend';
-import { entities as entities37 } from '@endora-commerce/mod-invoices/backend';
-import { entities as entities38 } from '@endora-commerce/mod-languages/backend';
-import { entities as entities39 } from '@endora-commerce/mod-linkedin-ads/backend';
-import { entities as entities40 } from '@endora-commerce/mod-megamenu/backend';
-import { entities as entities41 } from '@endora-commerce/mod-meta-ads/backend';
-import { entities as entities42 } from '@endora-commerce/mod-mfa/backend';
-import { entities as entities43 } from '@endora-commerce/mod-newsletter/backend';
-import { entities as entities44 } from '@endora-commerce/mod-orders/backend';
-import { entities as entities45 } from '@endora-commerce/mod-organizations/backend';
-import { entities as entities46 } from '@endora-commerce/mod-payment-methods/backend';
-import { entities as entities47 } from '@endora-commerce/mod-payments/backend';
-import { entities as entities48 } from '@endora-commerce/mod-pim-connector/backend';
-import { entities as entities49 } from '@endora-commerce/mod-price-lists/backend';
-import { entities as entities50 } from '@endora-commerce/mod-product-feeds/backend';
-import { entities as entities51 } from '@endora-commerce/mod-product-reviews/backend';
-import { entities as entities52 } from '@endora-commerce/mod-product-visibility-rules/backend';
-import { entities as entities53 } from '@endora-commerce/mod-projects/backend';
-import { entities as entities54 } from '@endora-commerce/mod-promotions/backend';
-import { entities as entities55 } from '@endora-commerce/mod-prompt-actions/backend';
-import { entities as entities56 } from '@endora-commerce/mod-pwa/backend';
-import { entities as entities57 } from '@endora-commerce/mod-quick-order/backend';
-import { entities as entities58 } from '@endora-commerce/mod-quote-requests/backend';
-import { entities as entities59 } from '@endora-commerce/mod-related-payers/backend';
-import { entities as entities60 } from '@endora-commerce/mod-returns/backend';
-import { entities as entities61 } from '@endora-commerce/mod-sales-channels/backend';
-import { entities as entities62 } from '@endora-commerce/mod-search/backend';
-import { entities as entities63 } from '@endora-commerce/mod-seo/backend';
-import { entities as entities64 } from '@endora-commerce/mod-settings/backend';
-import { entities as entities65 } from '@endora-commerce/mod-shipments/backend';
-import { entities as entities66 } from '@endora-commerce/mod-shopping-lists/backend';
-import { entities as entities67 } from '@endora-commerce/mod-staff-announcements/backend';
-import { entities as entities68 } from '@endora-commerce/mod-tasks/backend';
-import { entities as entities69 } from '@endora-commerce/mod-taxes/backend';
-import { entities as entities70 } from '@endora-commerce/mod-transactional-emails/backend';
-import { entities as entities71 } from '@endora-commerce/mod-url-redirects/backend';
-import { entities as entities72 } from '@endora-commerce/mod-webhooks/backend';
+import { entities as entities31 } from '@endora-commerce/mod-filter-landing-pages/backend';
+import { entities as entities32 } from '@endora-commerce/mod-forms/backend';
+import { entities as entities33 } from '@endora-commerce/mod-google-analytics/backend';
+import { entities as entities34 } from '@endora-commerce/mod-google-tag-manager/backend';
+import { entities as entities35 } from '@endora-commerce/mod-import-export/backend';
+import { entities as entities36 } from '@endora-commerce/mod-inventory/backend';
+import { entities as entities37 } from '@endora-commerce/mod-invoice-ledger/backend';
+import { entities as entities38 } from '@endora-commerce/mod-invoices/backend';
+import { entities as entities39 } from '@endora-commerce/mod-languages/backend';
+import { entities as entities40 } from '@endora-commerce/mod-linkedin-ads/backend';
+import { entities as entities41 } from '@endora-commerce/mod-megamenu/backend';
+import { entities as entities42 } from '@endora-commerce/mod-meta-ads/backend';
+import { entities as entities43 } from '@endora-commerce/mod-mfa/backend';
+import { entities as entities44 } from '@endora-commerce/mod-newsletter/backend';
+import { entities as entities45 } from '@endora-commerce/mod-orders/backend';
+import { entities as entities46 } from '@endora-commerce/mod-organizations/backend';
+import { entities as entities47 } from '@endora-commerce/mod-payment-methods/backend';
+import { entities as entities48 } from '@endora-commerce/mod-payments/backend';
+import { entities as entities49 } from '@endora-commerce/mod-pim-connector/backend';
+import { entities as entities50 } from '@endora-commerce/mod-price-lists/backend';
+import { entities as entities51 } from '@endora-commerce/mod-product-feeds/backend';
+import { entities as entities52 } from '@endora-commerce/mod-product-reviews/backend';
+import { entities as entities53 } from '@endora-commerce/mod-product-visibility-rules/backend';
+import { entities as entities54 } from '@endora-commerce/mod-projects/backend';
+import { entities as entities55 } from '@endora-commerce/mod-promotions/backend';
+import { entities as entities56 } from '@endora-commerce/mod-prompt-actions/backend';
+import { entities as entities57 } from '@endora-commerce/mod-pwa/backend';
+import { entities as entities58 } from '@endora-commerce/mod-quick-order/backend';
+import { entities as entities59 } from '@endora-commerce/mod-quote-requests/backend';
+import { entities as entities60 } from '@endora-commerce/mod-related-payers/backend';
+import { entities as entities61 } from '@endora-commerce/mod-returns/backend';
+import { entities as entities62 } from '@endora-commerce/mod-sales-channels/backend';
+import { entities as entities63 } from '@endora-commerce/mod-search/backend';
+import { entities as entities64 } from '@endora-commerce/mod-seo/backend';
+import { entities as entities65 } from '@endora-commerce/mod-settings/backend';
+import { entities as entities66 } from '@endora-commerce/mod-shipments/backend';
+import { entities as entities67 } from '@endora-commerce/mod-shopping-lists/backend';
+import { entities as entities68 } from '@endora-commerce/mod-staff-announcements/backend';
+import { entities as entities69 } from '@endora-commerce/mod-tasks/backend';
+import { entities as entities70 } from '@endora-commerce/mod-taxes/backend';
+import { entities as entities71 } from '@endora-commerce/mod-transactional-emails/backend';
+import { entities as entities72 } from '@endora-commerce/mod-url-redirects/backend';
+import { entities as entities73 } from '@endora-commerce/mod-webhooks/backend';
 
 /**
  * What a module package publishes in its `entities` array.
@@ -168,46 +169,47 @@ export const installedModuleEntities: Readonly<
   document_templates: entities28,
   email: entities29,
   erp_connector: entities30,
-  forms: entities31,
-  google_analytics: entities32,
-  google_tag_manager: entities33,
-  import_export: entities34,
-  inventory: entities35,
-  invoice_ledger: entities36,
-  invoices: entities37,
-  languages: entities38,
-  linkedin_ads: entities39,
-  megamenu: entities40,
-  meta_ads: entities41,
-  mfa: entities42,
-  newsletter: entities43,
-  orders: entities44,
-  organizations: entities45,
-  payment_methods: entities46,
-  payments: entities47,
-  pim_connector: entities48,
-  price_lists: entities49,
-  product_feeds: entities50,
-  product_reviews: entities51,
-  product_visibility_rules: entities52,
-  projects: entities53,
-  promotions: entities54,
-  prompt_actions: entities55,
-  pwa: entities56,
-  quick_order: entities57,
-  quote_requests: entities58,
-  related_payers: entities59,
-  returns: entities60,
-  sales_channels: entities61,
-  search: entities62,
-  seo: entities63,
-  settings: entities64,
-  shipments: entities65,
-  shopping_lists: entities66,
-  staff_announcements: entities67,
-  tasks: entities68,
-  taxes: entities69,
-  transactional_emails: entities70,
-  url_redirects: entities71,
-  webhooks: entities72,
+  filter_landing_pages: entities31,
+  forms: entities32,
+  google_analytics: entities33,
+  google_tag_manager: entities34,
+  import_export: entities35,
+  inventory: entities36,
+  invoice_ledger: entities37,
+  invoices: entities38,
+  languages: entities39,
+  linkedin_ads: entities40,
+  megamenu: entities41,
+  meta_ads: entities42,
+  mfa: entities43,
+  newsletter: entities44,
+  orders: entities45,
+  organizations: entities46,
+  payment_methods: entities47,
+  payments: entities48,
+  pim_connector: entities49,
+  price_lists: entities50,
+  product_feeds: entities51,
+  product_reviews: entities52,
+  product_visibility_rules: entities53,
+  projects: entities54,
+  promotions: entities55,
+  prompt_actions: entities56,
+  pwa: entities57,
+  quick_order: entities58,
+  quote_requests: entities59,
+  related_payers: entities60,
+  returns: entities61,
+  sales_channels: entities62,
+  search: entities63,
+  seo: entities64,
+  settings: entities65,
+  shipments: entities66,
+  shopping_lists: entities67,
+  staff_announcements: entities68,
+  tasks: entities69,
+  taxes: entities70,
+  transactional_emails: entities71,
+  url_redirects: entities72,
+  webhooks: entities73,
 };

@@ -61,8 +61,8 @@ Dla kanału, którego ustawienie coś ogranicza, sklep dodaje dyrektywę do odpo
 dla tego kanału, w dwóch postaciach:
 
 - nagłówek odpowiedzi `X-Robots-Tag` — na każdej stronie, także na stronach „nie znaleziono"
-  (`404`) i na stronie offline, w `/sitemap.xml`, na zoptymalizowanych obrazach (`/_next/image`)
-  i na plikach z katalogu `public/`;
+  (`404`) i na stronie offline, w `/sitemap.xml` i plikach mapy witryny, na zoptymalizowanych
+  obrazach (`/_next/image`) i na plikach z katalogu `public/`;
 - jeden dodatkowy element `<meta name="robots">` w sekcji `<head>` stron, które sklep renderuje
   dla żądania.
 
@@ -112,8 +112,15 @@ wartość, pozycje w palecie poleceń znikają, a `GET /api/v1/storefront/seo/ro
 odpowiada `503` `MODULE_DISABLED`. Ponowne włączenie modułu przywraca działanie zapisanej
 wartości.
 
+**Wyłączenie `seo` wycofuje też mapę witryny każdego kanału.** `/sitemap.xml` i każdy plik, który
+wskazywała, odpowiadają „nie znaleziono”, a `robots.txt` nie wskazuje żadnej mapy, więc
+wyszukiwarki tracą możliwość odkrywania stron sklepu dzięki mapie witryny. Gdy moduł jest
+wyłączony, nic nie jest budowane i nic, co zbudowano, nie jest usuwane. Po ponownym włączeniu
+serwowana jest ostatnio zbudowana mapa, a mapa każdego kanału jest odświeżana o to, co zmieniło się
+w międzyczasie — zobacz [Mapa witryny](#mapa-witryny).
+
 Własne instrukcje `robots.txt` są wycofywane razem z nim, na tych samych zasadach: plik
-`robots.txt` wraca do reguł generowanych przez sklep i pozostaje dostępny, ustawienie
+`robots.txt` wraca do reguł generowanych przez sklep, bez wiersza `Sitemap:`, i pozostaje dostępny, ustawienie
 przechodzi w tryb tylko do odczytu i zachowuje tekst, a po ponownym włączeniu modułu tekst jest
 znów serwowany.
 
@@ -121,6 +128,8 @@ Plik `llms.txt` znika razem z modułem, i to w całości: gdy moduł jest wyłą
 na `/llms.txt` „nie znaleziono”, ponieważ cały ten plik należy do tej funkcji. Dodatkowa treść
 pozostaje zapisana, jej ustawienie przechodzi w tryb tylko do odczytu, a po ponownym włączeniu
 modułu plik jest znów serwowany.
+
+Wycofywana jest też dyrektywa na [filtrowanych listach](#filtered-listings).
 
 ### Dwa ograniczenia
 
@@ -170,6 +179,53 @@ polityki nie udało się odczytać: należy zachować ostatnio odczytaną. Punkt
 `500`, a nie „brak ograniczeń", gdy zapisana wartość nie jest jedną z czterech opcji — do czego
 trzeba wiersza zapisanego z pominięciem API ustawień.
 
+## Filtrowane listy {#filtered-listings}
+
+Strona kategorii i `/catalog` mają osobny adres dla każdej kombinacji filtrów, a każda z nich
+pokazuje część tych samych produktów. **Ustawienia → SEO → Nie indeksuj filtrowanych list** usuwa te
+kombinacje z wyników wyszukiwania:
+
+| Wybór | Lista kategorii lub katalogu z co najmniej dwoma filtrami |
+| --- | --- |
+| *Co najmniej dwa filtry* (domyślnie) | prosi wyszukiwarki, aby jej nie indeksowały, ale podążały za jej linkami (`noindex, follow`), i nie ma linku kanonicznego ani wersji językowych |
+| *Nigdy* | wskazuje jako kanoniczną listę bez filtrów, razem z wersjami językowymi, tak jak lista z jednym filtrem |
+
+**Co liczy się jako filtr:** każda wybrana wartość atrybutu oraz zakres cen, zawsze jako jeden filtr,
+z jedną granicą czy z dwiema. Kolejność, liczba produktów na stronie, widok i numer strony się nie
+liczą. Lista z jednym filtrem zachowuje link kanoniczny do listy bez filtrów.
+
+**Dlaczego bez linku kanonicznego.** `noindex` mówi „nie pokazuj tej strony w wynikach”, a link
+kanoniczny mówi „pokaż w zamian tamtą, są takie same”. Wyszukiwarka, która dostaje obie informacje,
+musi wybrać i może przenieść `noindex` na samą listę. Wersje językowe dotyczą stron indeksowanych,
+więc też znikają.
+
+**Strony filtrów są zawsze indeksowalne**, niezależnie od liczby wartości filtrów, które
+reprezentują: operator utworzył taką stronę po to, żeby można ją było znaleźć. To ustawienie ich nie
+zmienia.
+
+**Katalog z szukaną frazą** (`/catalog?q=…`) ma zawsze `noindex, follow`, bez linku kanonicznego i
+bez wersji językowych. Pokazuje wyniki wyszukiwania, więc mówi o tym sama strona sklepu: nie ma tu
+ustawienia, a wyłączenie modułu niczego w tym nie zmienia.
+
+Ustawienie ma wartość dla wszystkich kanałów sprzedaży i wartości dla poszczególnych kanałów, a
+zmiana działa w sklepie w ciągu minuty lub dwóch. **Wyłączenie modułu `seo` je wycofuje**: listy z co
+najmniej dwoma filtrami znów mają link kanoniczny i wersje językowe. Tak samo zachowuje się świeżo
+uruchomiony sklep, dopóki pierwszy raz nie odczyta polityki.
+
+**Dla własnego sklepu** regułą jest opcjonalne pole `listings` w odpowiedzi
+`GET /api/v1/storefront/seo/robots-policy`:
+
+```json
+{ "data": { "index": true, "follow": true, "listings": { "noindexFromFilterCount": 2 } } }
+```
+
+`null` oznacza „nigdy”, a odpowiedź bez tego pola pochodzi ze starszego backendu i oznacza brak reguły.
+Gdy backend nie potrafi odczytać zapisanej wartości, odpowiada `null` i zapisuje to w logu. Funkcja
+`listingIsNoindex` z `@endora-commerce/contracts` rozstrzyga na podstawie polityki o jednym stanie
+listy, a `@endora-commerce/contracts/seo-listing-robots.vectors` zawiera przypadki do testów.
+Middleware referencyjnego sklepu przekazuje tę liczbę stronie w nagłówku żądania, który zapisuje albo
+usuwa przy każdym żądaniu, więc odwiedzający nie może go ustawić.
+
 ## Własne instrukcje `robots.txt`
 
 **Ustawienia → SEO → Własne instrukcje robots.txt** to tekst, który sklep dopisuje do pliku
@@ -179,7 +235,8 @@ trzeba wiersza zapisanego z pominięciem API ustawień.
 ### Co zawiera plik i w jakiej kolejności
 
 1. **Reguły generowane przez sklep.** Zamykają rodziny adresów, które nigdy nie są indeksowane —
-   koszyk, kasę, konto, strony logowania, `/api/` — i wskazują mapę witryny. Odzwierciedlają
+   koszyk, kasę, konto, strony logowania, `/api/` — a gdy kanał udostępnia mapę witryny, wskazują
+   ją w wierszu `Sitemap:` (zobacz [robots.txt i llms.txt](#sitemap-robots-and-llms)). Odzwierciedlają
    trasy samego sklepu; nie są ustawieniem i na ekranie Ustawień nie da się ich edytować ani
    usunąć.
 2. **Pusty wiersz.**
@@ -346,7 +403,8 @@ Na pierwszy odczyt kanału po uruchomieniu sklep czeka do dwóch sekund — a ż
 a potem jego tekstu. Gdy backend przyjmuje połączenia, ale nie odpowiada, pierwsze żądanie może
 więc trwać od czterech do pięciu sekund. Następnie sklep przez pięć sekund nie pyta ponownie
 i odpowiada od razu. Gdy moduł `seo` jest wyłączony oraz gdy backend nie ma tej funkcji, sklep
-serwuje same reguły generowane z kodem `200` — to są odpowiedzi, a nie błędy.
+serwuje same reguły generowane z kodem `200` — to są odpowiedzi, a nie błędy. Gdy `seo` jest
+wyłączony, nie ma w nich wiersza `Sitemap:`.
 
 ### Odczyt tekstu we własnym sklepie
 
@@ -361,7 +419,8 @@ serwuje same reguły generowane z kodem `200` — to są odpowiedzi, a nie błę
     "robotsTxtCustom": "User-agent: GPTBot\nDisallow: /\n",
     "llmsTxtAdditional": "## About\n\nWe sell bolts.\n",
     "shop": { "name": "Endora Demo" },
-    "anonymousAccess": true
+    "anonymousAccess": true,
+    "sitemapUrl": "https://shop.example.com/sitemap.xml"
   }
 }
 ```
@@ -373,6 +432,10 @@ powtarzają politykę kanału, a `shop.name` to skonfigurowana nazwa sklepu albo
 [w sklepie zamkniętym dla anonimowych odwiedzających](#w-sklepie-zamkniętym-dla-anonimowych-odwiedzających);
 backend sprzed tego ustawienia go nie wysyła, a jego brak oznacza `true`. W odróżnieniu od
 wszystkich innych anonimowych odczytów takiego sklepu na ten odczyt jest udzielana odpowiedź.
+`sitemapUrl` to adres indeksu map witryny kanału, który wskazuje wiersz `Sitemap:` w `robots.txt`
+i link do mapy w `llms.txt`; ma wartość `null`, gdy kanał nie udostępnia mapy witryny (zobacz
+[kanały bez mapy witryny](#kanały-bez-mapy-witryny)), a backend sprzed indeksu map witryny go nie
+wysyła.
 Schemat to `storefrontCrawlerFilesResponseSchema` w `@endora-commerce/contracts`; pakiet
 eksportuje też `composeCrawlerFile(base, extra)` — funkcję, którą referencyjny sklep łączy to, co
 generuje, z tekstem — oraz `CRAWLER_TEXT_MAX_BYTES`.
@@ -418,8 +481,8 @@ dodaje. Ustawienie jest domyślnie puste, a plik składa się wtedy z samej czę
 ### Co zawiera plik i w jakiej kolejności
 
 1. **Część generowana przez sklep**: nazwa sklepu jako nagłówek, linki do jego głównych
-   publicznych stron — strony głównej, katalogu, wyszukiwarki, bloga, strony kontaktowej — oraz
-   link do mapy witryny, każdy z pełnym adresem.
+   publicznych stron — strony głównej, katalogu, strony kontaktowej, bloga — oraz link do mapy
+   witryny kanału, każdy z pełnym adresem.
 2. **Pusty wiersz.**
 3. **Twój tekst**, dokładnie tak, jak został wpisany — opis sklepu, linki do stron, które
    asystent powinien przeczytać w pierwszej kolejności, wszystko, na co pozwala konwencja.
@@ -433,9 +496,8 @@ Na przykład z krótkim opisem zapisanym dla kanału:
 
 - [Home](https://shop.example.com/)
 - [Catalog](https://shop.example.com/catalog)
-- [Search](https://shop.example.com/search)
-- [Blog](https://shop.example.com/blog)
 - [Contact](https://shop.example.com/kontakt)
+- [Blog](https://shop.example.com/blog)
 
 ## Sitemap
 
@@ -447,13 +509,15 @@ We sell industrial fasteners to businesses across Poland.
 ```
 
 Nazwa sklepu to ustawienie **Shop name** kanału sprzedaży; kanał bez nazwy jest nazywany adresem
-hosta sklepu. Część generowana wymienia wyłącznie strony publiczne, które wolno indeksować — tę
-samą listę, od której zaczyna się mapa witryny — i nigdy adresu, który `robots.txt` zamyka przed
-robotami (koszyk, zamówienie, konto, strony logowania). Strona z listy, której w danej chwili
-nie ma, jest pomijana: link do bloga nie jest wpisywany, gdy moduł `blog` jest wyłączony albo
-kanał nie ma bloga. Adresy używają jednego publicznego adresu sklepu, tak jak mapa witryny:
-sklep obsługujący kilka kanałów sprzedaży podaje ten sam adres w pliku każdego kanału, z nazwą
-sklepu właściwą dla kanału. Część generowana jest po angielsku i nie można jej edytować na ekranie
+hosta sklepu. Część generowana wymienia wyłącznie strony publiczne, które wolno indeksować — stałe
+strony z pliku `sitemap-pages.xml` mapy witryny, a po nich blog — i nigdy adresu, który `robots.txt`
+zamyka przed robotami (koszyk, zamówienie, konto, strony logowania), ani strony wyszukiwania, która
+nigdy nie jest indeksowana. Strona z listy, której w danej chwili nie ma, jest pomijana: link do
+bloga nie jest wpisywany, gdy moduł `blog` jest wyłączony albo kanał nie ma bloga. Linki do stron
+używają jednego publicznego adresu sklepu: sklep obsługujący kilka kanałów sprzedaży podaje ten sam
+adres w pliku każdego kanału, z nazwą sklepu właściwą dla kanału. Link do mapy witryny to mapa
+kanału w postaci, w jakiej udostępnia ją backend, pod adresem sklepu tego kanału, a sekcji
+*Sitemap* nie ma, gdy kanał nie udostępnia żadnej mapy. Część generowana jest po angielsku i nie można jej edytować na ekranie
 Ustawień.
 
 Twój tekst jest serwowany **tak, jak został wpisany**, na tych samych zasadach co instrukcje
@@ -993,15 +1057,57 @@ Obie wymagają uprawnienia `catalog:write`.
 
 ## Mapa witryny
 
-Każdy kanał sprzedaży ma własną mapę witryny: **indeks**, który wymienia pliki kanału. Plik zawiera
-strony jednego rodzaju i najwyżej 10 000 adresów, a wszystkie wersje językowe strony są w tym samym
-pliku. Rodzaje to produkty, kategorie i strony CMS; inne moduły mogą dodać własne
-([punkty rozszerzenia](#punkty-rozszerzenia)). Stałe strony sklepu, takie jak strona główna, mają
-osobny plik.
+Każdy kanał sprzedaży ma własną mapę witryny: **indeks** pod adresem `/sitemap.xml` w sklepie
+kanału, który wymienia pliki kanału. Plik zawiera strony jednego rodzaju, a wszystkie wersje
+językowe strony są w tym samym pliku. Rodzaje to produkty, kategorie, strony CMS oraz — z modułem
+`blog` — blog; inne moduły mogą dodać własne ([punkty rozszerzenia](#punkty-rozszerzenia)). Stałe
+strony sklepu, takie jak strona główna, mają osobny plik, `sitemap-pages.xml`.
 
-Każdy adres jest zapisany w całości, z adresem sklepu kanału, obowiązującym kluczem URL strony
-i prefiksem ścieżki języka, wraz z odnośnikami do pozostałych wersji językowych. Data modyfikacji to
-ta, którą zapisuje moduł będący właścicielem strony; strona bez takiej daty jest wymieniona bez niej.
+Wszystkie pliki buduje i zapisuje backend. Sklep serwuje indeks i przekazuje każdy plik z backendu;
+sam nie wylicza żadnych produktów, kategorii ani stron.
+
+### Indeks i jego pliki {#sitemap-index-and-files}
+
+- **Nazwy.** Plik nazywa się `sitemap-<rodzaj>-<n>.xml`, z numeracją od 1 —
+  `sitemap-products-1.xml`, `sitemap-products-2.xml`, `sitemap-blog-1.xml` — albo
+  `sitemap-pages.xml`. Kod rodzaju to mała litera, po której następuje od 1 do 23 małych liter lub
+  cyfr. Regułę zawiera `SITEMAP_FILE_NAME_RE` w `@endora-commerce/contracts`. Każdy plik leży
+  w katalogu głównym hosta sklepu kanału, tam, gdzie wskazuje go indeks.
+- **Indeks** wymienia najpierw `sitemap-pages.xml`, a potem pozostałe pliki według kodu rodzaju
+  i numeru. Każdy plik poza `sitemap-pages.xml` ma `<lastmod>`: czas ostatniej zmiany jego treści.
+  Rodzaj, który nie ma nic do wymienienia, nie ma pliku, a plik bez adresów nigdy nie trafia do
+  indeksu.
+- **Rozmiar.** Podczas budowania rodzaj jest dzielony na pliki po około 10 000 adresów. Wersje
+  językowe jednej strony nigdy nie są rozdzielane między dwa pliki. Plik, który między dwoma pełnymi
+  budowaniami urośnie do dwukrotności tej wielkości, sprawia, że następne budowanie dzieli rodzaj od
+  nowa, więc żaden plik nie zbliża się do limitów protokołu: 50 000 adresów i 50 MB.
+- **Adresy.** Każdy `<loc>` to pełny adres strony: adres sklepu kanału, prefiks ścieżki języka
+  i obowiązujący klucz URL strony, zakodowane procentowo. Adres z parametrami zapytania albo
+  fragmentem nigdy nie trafia do mapy, więc lista taka jak katalog jest wymieniana tylko pod gołym
+  adresem, nigdy z wyszukiwaniem, filtrem, sortowaniem ani numerem strony. Nie trafia do niej też
+  adres dłuższy niż 2048 znaków, ani jako wpis, ani jako alternatywa. Każdy taki adres jest pomijany
+  i zapisywany w dzienniku: *an address was left out of the sitemap*, z przyczyną.
+- **Alternatywy.** Strona wymieniona w co najmniej dwóch językach wskazuje każdą wymienioną wersję
+  jako alternatywę `xhtml:link`, a także `x-default` pod adresem języka domyślnego bez prefiksu. Gdy
+  wersja w języku domyślnym nie jest wymieniona, `x-default` nie ma.
+- **Obrazy.** Obraz mają tylko produkty: w każdym języku ten, który pokazuje podgląd udostępniania
+  strony produktu, jako wpis `image:image`, i tylko wtedy, gdy jest publicznym plikiem z pełnym
+  adresem `http` lub `https`. Pozostałe zdjęcia z galerii nie są wymieniane.
+- **Bez `<changefreq>` i bez `<priority>`.**
+
+`<lastmod>` to rzeczywisty czas modyfikacji strony, w postaci zapisanej przez moduł, do którego
+strona należy. Nigdy nie jest to czas budowania ani żądania, a strona bez znanego czasu nie ma go
+wcale:
+
+| Rodzaj | `<lastmod>` w danym języku to najpóźniejszy z czasów |
+| --- | --- |
+| Produkty | ostatnia zmiana produktu, jego wartości dla kanału sprzedaży, jego wartości dla tego kanału i języka oraz jego obowiązujący klucz URL w tym miejscu |
+| Kategorie | ostatnia zmiana kategorii i jej obowiązujący klucz URL w tym języku |
+| Strony CMS | ostatnia zmiana strony i jej publikacja, gdy już nastąpiła; taki sam w każdym języku |
+| Wpisy na blogu | ostatnia zmiana wpisu i jego publikacja |
+| Kategorie bloga | ostatnia zmiana kategorii |
+| Strona główna bloga | najnowszy wpis, który wymienia w tym języku; brak, dopóki nie wymienia żadnego |
+| Stałe strony (`sitemap-pages.xml`) | brak: nie mają czasu modyfikacji |
 
 ### Kanały bez mapy witryny
 
@@ -1010,10 +1116,13 @@ Kanał nie udostępnia mapy witryny, a jej trasy odpowiadają `404`, gdy:
 | Powód (`reason`) | Kiedy |
 | --- | --- |
 | `closed` | Kanał jest nieaktywny albo zamknięty dla anonimowych odwiedzających |
-| `noindex` | Ustawienie *Domyślna dyrektywa dla robotów* zaczyna się od `NOINDEX` |
+| `noindex` | Ustawienie *Domyślna dyrektywa dla robotów* zaczyna się od `NOINDEX` albo jego zapisanej wartości nie da się odczytać (zdarzenie `seo.sitemap.robots_unreadable` w dzienniku) |
 | `origin_unconfigured` | Kanał nie ma adresu sklepu: ani w ustawieniach, ani w `STOREFRONT_BASE_URL` |
 
-Decyzja zapada przy każdym żądaniu, więc zmiana nie czeka na budowanie.
+Decyzja zapada przy każdym żądaniu, więc zmiana nie czeka na budowanie. `robots.txt` takiego kanału
+nie wskazuje żadnej mapy. Lokalny adres deweloperski, którego backend używa w ostateczności
+(`sitemapOptions.baseUrl`), nigdy nie jest udostępniany. Gdy moduł `seo` jest wyłączony, żaden kanał
+nie ma mapy witryny.
 
 ### Co trafia do mapy
 
@@ -1024,15 +1133,37 @@ Tylko to, co może otworzyć anonimowy odwiedzający:
   globalnym). Produkt wyłączony globalnie, ale włączony w kanale, trafia do mapy; produkt wyłączony
   w kanale — nie.
 - **Kategorie** — aktywne, z aktywnymi wszystkimi kategoriami nadrzędnymi i przypisane do kanału.
-  Kanał bez żadnych przypisań kategorii ma je wszystkie.
-- **Strony CMS** — opublikowane, aktywne i przypisane do kanału, w każdym języku, w którym są
-  udostępniane.
+  Kanał bez żadnych przypisań kategorii ma je wszystkie. Dawna pisownia klucza nigdy nie trafia do
+  mapy.
+- **Strony CMS** — opublikowane, aktywne i przypisane do kanału, w każdym języku, w którym mają
+  treść. Strona wybrana jako główna jest wymieniana tylko jako `/`, wśród stałych stron.
+- **Blog** — w kanale z włączonym blogiem (`blog.enabled`): strona główna bloga, każda włączona
+  kategoria i każdy opublikowany, aktywny wpis przypisany do kanału, w każdym języku, w którym jest,
+  pod prefiksem bloga tego języka. Strony tagów i kolejne strony list (`?page=2`) nie trafiają do
+  mapy.
+- **Stałe strony** — ścieżki, które przesyła sklep, w każdym języku kanału. Sklep referencyjny
+  przesyła `/`, `/catalog` i `/kontakt`. Gdy wszystkie zostaną pominięte, `sitemap-pages.xml`
+  odpowiada `404`, a indeks go nie wymienia.
+
+**Strony wyszukiwania nigdy nie trafiają do mapy**, z zapytaniem ani bez niego. Strona wyszukiwania
+sklepu referencyjnego deklaruje `noindex, follow` i nie ma adresu kanonicznego, więc mapa i strona
+mówią to samo. To cecha strony, a nie ustawienie.
 
 Adres, który publiczna reguła przekierowania obowiązująca w kanale by przekierowała, jest w tym
 języku pomijany. Gdy *Przekierowania URL* są wyłączone, żaden adres nie jest pomijany z tego powodu.
-Gdy są włączone, a ich reguł nie da się odczytać, nic nie jest generowane: ostatnia mapa witryny
-pozostaje, a próba powtarza się sama. Adres wspólny dla dwóch stron pojawia się raz. Gdy pominięta jest wersja w języku domyślnym,
-pozostałe nie wskazują `x-default`.
+Adres wspólny dla dwóch stron pojawia się raz (zdarzenie `seo.sitemap.duplicate_address`
+w dzienniku). Gdy pominięta jest wersja w języku domyślnym, pozostałe nie wskazują `x-default`. Te
+kroki należą do `seo`: dotyczą każdego rodzaju jednakowo, także rodzaju dodanego przez inny moduł,
+i żaden rodzaj nie stosuje ich sam.
+
+**Gdy reguł przekierowań nie da się odczytać**, a *Przekierowania URL* są włączone, budowanie kończy
+się błędem z kodem `redirects_unreadable`, bo mapa mogłaby zawierać adresy, które przekierowują.
+Nadal serwowana jest mapa zbudowana wcześniej, a budowanie powtarza się samo po pięciu minutach.
+Kanał, który nigdy nie miał mapy, nadal odpowiada „jeszcze nie zbudowano” (`503`). Indeks pozostaje
+dostępny: odpowiedzi nie da się udzielić tylko dla `sitemap-pages.xml`, który powstaje przy każdym
+żądaniu — `GET /api/v1/storefront/seo/sitemap/pages` w backendzie kończy się błędem serwera, a sklep
+referencyjny odpowiada dla tego pliku `503`. Gdy *Przekierowania URL* są wyłączone, nie ma reguł do
+odczytania i budowanie się udaje.
 
 Przekierowania, które produkty, kategorie i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
 przełącznika tego modułu; reguły *Przekierowań URL* nie. Wyłączenie `seo` nie
@@ -1079,6 +1210,9 @@ ona. Strony, które ją wskazują, nadążają przy następnym pełnym budowaniu
 dyrektywy dla robotów lub strony kanonicznej. W samym sklepie strona, która wskazuje ją wpisaną
 ścieżką, nadąża w ciągu pięciu minut.
 
+Dopóki pierwsze budowanie mapy kanału się nie zakończy, mapa odpowiada `503` z `Retry-After: 120`,
+a żądanie zleca to budowanie. Powtarzane żądania zlecają jedno budowanie.
+
 Bez kolejki, jak w jednoprocesowym środowisku deweloperskim, mapę buduje żądanie, które zastanie jej
 brak albo mapę starszą niż `sitemapOptions.staleAfterMs` (domyślnie 6 godzin).
 
@@ -1087,14 +1221,125 @@ Worker, który buduje mapę bardzo dużego katalogu, uruchamiaj z limitem sterty
 wtedy, gdy potrzebuje miejsca: przy domyślnym limicie sterty proces workera urósł w trakcie tego
 budowania o 1,7 GB, a z `NODE_OPTIONS=--max-old-space-size=1024` o 385 MB, w tym samym czasie.
 
+### Jak mapa jest serwowana {#sitemap-serving}
+
+| Odpowiedź | Nagłówki |
+| --- | --- |
+| `/sitemap.xml` sklepu i każde `404` | `Cache-Control: public, max-age=300` |
+| Plik | `Cache-Control: public, no-cache`, silny `ETag` oraz `Last-Modified` poza `sitemap-pages.xml`; `304` na pasujący `If-None-Match` |
+| Mapa jeszcze niezbudowana | `503`, `Retry-After: 120`, `Cache-Control: no-store` |
+| Backend jest nieosiągalny albo host się nie zgadza | `503`, `Retry-After: 300`, `Cache-Control: no-store` |
+
+Odpowiedzi, które pamięć podręczna może przechowywać, mają `Vary: X-Sales-Channel`, bo kanały
+sprzedaży mogą mieć wspólny adres.
+
+Pamięć podręczna przed sklepem może przechowywać plik, ale przy każdym użyciu pyta o niego
+ponownie, więc nigdy nie połączy indeksu z plikiem, którego ten indeks nie wskazał. Plik wskazany
+przez indeks odpowiada jeszcze przez pięć minut po tym, jak nowe budowanie go zastąpiło. Sklep
+referencyjny trzyma przekazane pliki we własnej pamięci — łącznie najwyżej 32 MiB i 8 MiB na plik —
+i przy każdym żądaniu pyta backend o nie ponownie, z `If-None-Match`.
+
+### Host sklepu {#sitemap-host-check}
+
+Każdy adres w mapie witryny kanału leży pod skonfigurowanym adresem sklepu tego kanału. Na mapę
+pobieraną pod innym hostem odpowiedź nie zawiera adresów tego hosta: brzmi `503`
+z `Retry-After: 300`.
+
+Aby to sprawdzić, sklep przesyła backendowi host, pod który przyszło żądanie, w nagłówku
+`x-sitemap-request-host`: pierwszą wartość `X-Forwarded-Host`, a gdy jej nie ma — `Host`. Backend
+porównuje go ze skonfigurowanym hostem kanału, pomijając porty 80 i 443. Przy innym hoście sklep
+odpowiada `503`; backend zapisuje to w dzienniku jako `seo.sitemap.host_mismatch`, a ekran SEO
+pokazuje *Nagłówek Host się nie zgadza*. Nagłówek służy wyłącznie do porównania: nigdy nie wybiera
+kanału i nigdy nie trafia do adresu w mapie.
+
+**Dlatego serwer proxy przed sklepem musi przekazywać oryginalny host**: ustawić
+`X-Forwarded-Host` na host, o który pytał odwiedzający, albo przekazać nagłówek `Host` bez zmian.
+Na przykład w nginx:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-Host $host;
+```
+
+Sklep, który nie wysyła `x-sitemap-request-host`, nie jest sprawdzany: jego mapa jest serwowana
+normalnie, a ekran SEO pokazuje *Host nie został sprawdzony*. Dwa kanały na tym samym hoście sklepu
+dostają ostrzeżenie, że na tym hoście można udostępnić tylko jedną mapę witryny.
+
+### robots.txt i llms.txt {#sitemap-robots-and-llms}
+
+Wiersz `Sitemap:` w `robots.txt` kanału wskazuje indeks map witryny kanału,
+`<adres sklepu>/sitemap.xml`, w postaci, w jakiej udostępnia go backend (`sitemapUrl` z
+`GET /api/v1/storefront/seo/crawler-files`). Nie wskazuje żadnej mapy w kanale, który jej nie
+udostępnia, ani gdy moduł `seo` jest wyłączony. `llms.txt` linkuje ten sam adres. Podgląd
+`robots.txt` na ekranie Ustawień pokazuje ten sam wiersz. Sklep referencyjny działający z backendem
+sprzed indeksu map witryny wskazuje własny `/sitemap.xml`.
+
+### We własnym sklepie {#sitemap-custom-storefront}
+
+Backend ma trzy publiczne trasy dla mapy witryny sklepu. Każda ustala kanał sprzedaży tak jak każda
+trasa sklepu i odpowiada także w sklepie zamkniętym dla anonimowych odwiedzających:
+
+- `GET /api/v1/storefront/seo/sitemap` — manifest: `state` (`ready`, `pending` albo `none`),
+  `reason` przy `none`, `hostCheck`, `origin`, `indexUrl`, `pagesUrlCount` i `files`, każdy z `name`,
+  `type`, `part`, `url`, `lastModified` i `urlCount`. Stałe strony, które mają trafić do mapy, przesyłaj
+  jako `path` (można powtarzać), a host, pod który przyszło żądanie, jako `x-sitemap-request-host`.
+  Odpowiedź ma `Cache-Control: no-store`.
+- `GET /api/v1/storefront/seo/sitemap/files/:name` — jeden zapisany plik.
+- `GET /api/v1/storefront/seo/sitemap/pages?path=/&path=/catalog` — plik stałych stron. `path` to
+  `/` albo `/`, po którym następują małe litery, cyfry, `-` i `/`; najwyżej 32 ścieżki.
+
+Serwuj je tak jak sklep referencyjny (`storefront/lib/seo/sitemap-proxy.ts`):
+
+| Manifest | Twój `/sitemap.xml` | Twoje pliki |
+| --- | --- | --- |
+| `ready` | indeks: `sitemap-pages.xml`, chyba że `pagesUrlCount` wynosi `0`, a potem `url` każdego pliku | plik z backendu |
+| `none`, nieznany stan, `404` albo `503 MODULE_DISABLED` | `404` | `404` |
+| `pending` | `503`, `Retry-After: 120` | `503`, `Retry-After: 120` |
+| `hostCheck` to `mismatch` albo nieznana wartość | `503`, `Retry-After: 300` | tak samo |
+| brak odpowiedzi albo odpowiedź, która nie jest manifestem | `503`, `Retry-After: 300` | tak samo |
+
+Pliki muszą odpowiadać w katalogu głównym Twojego hosta, tam, gdzie wskazuje je indeks. W Next.js
+przepisz te nazwy na jeden route handler, przed trasami z systemu plików:
+
+```js
+// next.config.js
+async rewrites() {
+  return {
+    beforeFiles: [
+      { source: '/:file(sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\\.xml)', destination: '/seo-sitemaps/:file' },
+    ],
+  };
+},
+```
+
+`GET /api/v1/catalog/sitemap.xml` nadal odpowiada indeksem kanału, tylko z plikami backendu — bez
+`sitemap-pages.xml` — z `Cache-Control: public, max-age=300`. Ta trasa jest przestarzała: sklep,
+który przekazuje ją jako swój `/sitemap.xml`, musi też serwować pliki, które wskazuje.
+
+Sklep utworzony przed wydaniem 0.117.0 serwuje własną mapę witryny, z pliku `app/sitemap.ts`, dopóki
+nie przejmie tych tras. Ta mapa zawiera najwyżej 5000 produktów, nie pomija adresów, które
+przekierowują, i jest serwowana także przy wyłączonym `seo`. Uwagi do aktualizacji do wydania 0.117.0
+wymieniają pliki do usunięcia, skopiowania i zmiany.
+
 ### Gdy moduł jest wyłączony
 
 Pliki wyłączonego modułu od razu znikają z indeksu i odpowiadają `404`; pozostają zapisane i wracają,
-gdy tylko moduł zostanie włączony. Przy wyłączonym `cms` metadane stron CMS także odpowiadają `404`.
-Przy wyłączonym `seo` nie ma mapy witryny i nic nie jest budowane. Po ponownym włączeniu dyrektywy
-dla robotów i strony kanoniczne zapisane w tym czasie znów działają w mapie jak wcześniej.
+gdy tylko moduł zostanie włączony, a od nowa budowane są wtedy tylko pliki tego modułu. Przy
+wyłączonym `cms` moduł `seo` pozostaje włączony, a mapa witryny jest nadal serwowana, bez stron CMS;
+metadane stron CMS także odpowiadają `404`.
+
+Przy wyłączonym `seo` nie ma mapy witryny: `/sitemap.xml` i jej pliki odpowiadają `404`,
+`robots.txt` nie wskazuje żadnej mapy i nic nie jest budowane. Zapisane pliki pozostają. Po
+ponownym włączeniu `seo` są znów serwowane, a mapa każdego kanału jest odświeżana.
+
+Dyrektywy dla robotów i strony kanoniczne zapisane, gdy `seo` był wyłączony, działają w mapie
+witryny po jego ponownym włączeniu.
 
 ### Na ekranie SEO
+
+Karta *Mapa witryny*, jej pliki, ich podgląd i pobieranie oraz *Wygeneruj ponownie* wymagają
+uprawnienia `catalog:write`, które egzekwuje każda trasa mapy witryny pod
+`/api/v1/admin/seo/sitemap`. Obecnie z tym samym uprawnieniem otwiera się też sam ekran SEO.
 
 Karta *Mapa witryny* ma wiersz dla każdego aktywnego kanału sprzedaży: adres indeksu i źródło adresu
 sklepu, informację, czy `robots.txt` wskazuje mapę, stan jej generowania (nie wygenerowano,
@@ -1117,7 +1362,7 @@ Problem jest widoczny w samym wierszu, jako plakietka i komunikat, który mówi,
 | Komunikat | Co zrobić |
 | --- | --- |
 | *Nie ustawiono adresu sklepu* | Wpisz *adres sklepu* kanału w *Ustawienia → Kanały sprzedaży* albo poproś o ustawienie domyślnego adresu sklepu dla wdrożenia (`STOREFRONT_BASE_URL`) |
-| *Nagłówek Host się nie zgadza* | Żądanie mapy witryny zgłosiło inny host niż host kanału. Jeśli to adres Twojego sklepu, serwer proxy przed nim musi przekazywać oryginalny nagłówek `Host`. Host jest podawany przez nadawcę żądania i nie jest weryfikowany; komunikat znika 24 godziny po ostatnim takim żądaniu |
+| *Nagłówek Host się nie zgadza* | Żądanie mapy witryny zgłosiło inny host niż host kanału. Jeśli to adres Twojego sklepu, serwer proxy przed nim musi przekazywać oryginalny host — zobacz [host sklepu](#sitemap-host-check). Host jest podawany przez nadawcę żądania i nie jest weryfikowany; komunikat znika 24 godziny po ostatnim takim żądaniu |
 | *Nie udało się odczytać reguł przekierowań* | Mapa witryny nie została wygenerowana ponownie, bo mogłaby zawierać adresy, które przekierowują. Próba powtarza się sama w ciągu kilku minut; jeśli komunikat nie zniknie, poszukaj zdarzenia `seo.sitemap.build_failed` w dzienniku serwera |
 | *Nie udało się wygenerować mapy witryny* lub *Generowanie mapy witryny zostało przerwane* | Komunikat podaje przyczynę — treści modułu bez źródła mapy witryny, zatrzymany proces roboczy, błąd — oraz wiek mapy, która jest nadal udostępniana |
 
@@ -1128,6 +1373,16 @@ i sprawdź ponownie. Sklep podaje ten adres, wysyłając nagłówek `x-sitemap-r
 mapy witryny; sklep, który go nie wysyła, nigdy nie jest sprawdzany i informacja nie znika. Dwa
 kanały na tym samym hoście sklepu dostają ostrzeżenie, że na tym hoście można udostępnić tylko jedną
 mapę witryny.
+
+Te same problemy odnotowuje dziennik serwera:
+
+| Zdarzenie | Poziom | Kiedy jest zapisywane |
+| --- | --- | --- |
+| `seo.sitemap.origin_unconfigured` | warn | Kanał nie ma adresu sklepu, więc nie udostępnia mapy witryny; najwyżej raz na godzinę na kanał i proces |
+| `seo.sitemap.host_mismatch` | warn | Żądanie mapy witryny zgłosiło inny host; z `seenHost` i `configuredHost`, najwyżej raz na minutę na kanał i proces |
+| `seo.sitemap.build_failed` | error | Budowanie lub odświeżanie się nie udało, z `code` — `source_missing` (z `type` i `contributorModuleId`), `interrupted`, `redirects_unreadable`, `render_error` albo `error` — oraz `reason`. Nadal serwowana jest mapa zbudowana wcześniej |
+| `seo.sitemap.redirects_unreadable` | warn | Indeks wymienił `sitemap-pages.xml` bez policzenia adresów, bo nie dało się odczytać reguł przekierowań |
+| `seo.sitemap.robots_unreadable` | warn | Zapisanej wartości *Domyślna dyrektywa dla robotów* kanału nie da się odczytać; kanał nie udostępnia mapy witryny |
 
 ## Encje
 
@@ -1152,7 +1407,9 @@ otwierany pod adresem skonfigurowanym dla kanału.
 ## Punkty rozszerzenia
 
 **Nowy rodzaj stron w mapie witryny.** Zaimplementuj `SitemapSource` z `@endora-commerce/contracts`
-i zarejestruj go przy starcie w rejestrze udostępnianym przez `seo`:
+i zarejestruj go przy starcie w rejestrze zadeklarowanym przez `seo`, `seoSitemapSourceRegistry`.
+Zbuduj źródło wokół `createSitemapChangeRelay()`, który daje mu `connect` oraz `notify` dla Twoich
+własnych subskrybentów:
 
 ```ts
 ctx.onBoot(() => {
@@ -1160,12 +1417,30 @@ ctx.onBoot(() => {
 });
 ```
 
-`list(channel, range, limit)` zwraca encje, które anonimowy odwiedzający może otworzyć w kanale,
-uporządkowane według `key`, między `range.after` a `range.before`. `type` staje się częścią nazwy
-pliku (`articles` daje `sitemap-articles-1.xml`). Przekierowaniami, kanałami bez mapy witryny,
-powtórzeniami i renderowaniem zajmuje się `seo`, tak samo dla każdego źródła. Ustaw `seoEntityType`,
-gdy twoje encje są jednego z typów, które obejmuje *Wyznaczanie meta tagów*. Zmiany zgłaszaj przez
-`createSitemapChangeRelay`.
+`list(channel, range, limit)` zwraca encje, które anonimowy odwiedzający może teraz otworzyć
+w kanale, uporządkowane według `key`, między `range.after` a `range.before`, najwyżej `limit` z nich,
+każdą z każdą wersją językową, która może trafić do mapy: jej ścieżką z prefiksem języka i bez niego
+oraz rzeczywistym czasem modyfikacji albo `null`. `type` staje się częścią nazwy pliku (`articles`
+daje `sitemap-articles-1.xml`); nie może to być `pages`. Powtórzony albo niepoprawny rodzaj jest
+odrzucany, a błąd trafia do dziennika. Jeśli pliki tego rodzaju zbudowano już wcześniej, każde
+budowanie kończy się wtedy błędem `source_missing`, dopóki Twój moduł jest włączony, a wcześniej
+zbudowane pliki są nadal serwowane. `contributorModuleId` jest zapisywany przy każdym pliku rodzaju,
+więc pliki są wstrzymywane, gdy Twój moduł jest wyłączony, i zachowywane przez każde budowanie.
+
+Przekierowaniami, kanałami bez mapy witryny, powtórzeniami, regułami 2048 znaków i parametrów
+zapytania oraz renderowaniem zajmuje się `seo`, tak samo dla każdego źródła: Twoje źródło dostaje je
+bez żadnej pracy i nie może ich pominąć. Ustaw `seoEntityType`, gdy Twoje encje są jednego z typów,
+które obejmuje *Wyznaczanie meta tagów*.
+
+Zmianę zgłaszaj, wywołując `notify({ salesChannelIds, entityIds })` z przekaźnika we własnych
+subskrybentach zdarzeń modułu, po zatwierdzeniu zapisu: `null` w identyfikatorach kanałów oznacza
+każdy kanał, `null` w identyfikatorach encji — cały rodzaj. Zgłoszenie do nikogo nie trafia, gdy
+`seo` jest wyłączony albo nieobecny, i nigdy nie rzuca wyjątku w Twoim subskrybencie. Twoje strony
+trafiają wtedy do mapy witryny najpóźniej po 2 minutach.
+
+`SitemapSource`, `SitemapEntity`, `SitemapEntry`, `SitemapChange` i `SitemapSourceChannel` zmieniają
+się tylko przez dodawanie: późniejsze wydanie może dodać opcjonalne pole. `createSitemapChangeRelay`
+jest stabilny. Karta na ekranie SEO pokazuje dodany rodzaj pod jego kodem.
 
 **Ścieżki prowadzące do twoich stron.** Obok `seoEntityType` zaimplementuj opcjonalne
 `entitiesAtPaths(channel, items)`, aby strona kanoniczna wpisana jako ścieżka do twoich adresów była

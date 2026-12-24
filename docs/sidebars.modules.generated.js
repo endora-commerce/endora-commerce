@@ -261,6 +261,14 @@ const modules = [
   },
   {
     type: 'category',
+    label: 'Filter landing pages', key: 'filter_landing_pages',
+    link: { type: 'doc', id: 'modules/filter-landing-pages' },
+    items: [
+      'module-reference/filter-landing-pages',
+    ],
+  },
+  {
+    type: 'category',
     label: 'Forms', key: 'forms',
     link: { type: 'doc', id: 'modules/forms' },
     items: [

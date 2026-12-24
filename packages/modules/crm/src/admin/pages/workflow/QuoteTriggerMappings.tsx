@@ -25,7 +25,7 @@ import { errorMessage, workflowStatusLabel } from '../../lib/labels.js';
 
 /**
  * `specs/209-quote-led-crm/` T071, FR-040 — *Quote triggers*: which stage a quote's progress
- * moves its Opportunity to. One row per trigger — the seven built in and any another module
+ * moves its Opportunity to. One row per trigger — the built-in ones and any another module
  * registered — each with the stage it moves to, or none (FR-040: unmapped moves nothing). The
  * `OrderStatusMappings` pattern: a draft, one *Save* for the whole set (`PUT` replaces it), the
  * unsaved-changes guard.

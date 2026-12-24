@@ -101,6 +101,7 @@
   "detail.rfqs.status.approved": "Zatwierdzone",
   "detail.rfqs.status.completed": "Zakończone",
   "detail.rfqs.status.expired": "Wygasłe",
+  "detail.rfqs.status.superseded": "Zastąpione",
   "detail.carts.title": "Koszyki",
   "detail.carts.items": "pozycji",
   "detail.carts.noCurrent": "Brak aktywnego koszyka.",

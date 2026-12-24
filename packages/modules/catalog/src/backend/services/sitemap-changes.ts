@@ -14,10 +14,12 @@ const EVERYTHING: SitemapChange = { salesChannelIds: null, entityIds: null };
 export interface CatalogSitemapChanges {
   /** `product.{created,updated,archived,deleted}.v1`. */
   productChanged(payload: unknown): void;
-  /** `category.{created,deleted}.v1`: no other category's address can depend on it. */
-  categoryListed(payload: unknown): void;
+  /** `category.created.v1`: no other category's address can depend on it. */
+  categoryCreated(payload: unknown): void;
   /** `category.updated.v1`, `category.url_keys.updated.v1`: descendants may move, and neither says so. */
   categoryMoved(): void;
+  /** `category.deleted.v1`: its channel assignments go with it, which can change what else a channel shows. */
+  categoryDeleted(): void;
   /** `sales_channels.membership_changed`. */
   membershipChanged(payload: unknown): void;
   /** A bulk import committed; it announces no event for the rows it wrote. */
@@ -30,11 +32,14 @@ export function createCatalogSitemapChanges(sources: () => { readonly products: 
       const { productId } = payload as { productId?: unknown };
       if (typeof productId === 'string') sources().products.notify({ salesChannelIds: null, entityIds: [productId] });
     },
-    categoryListed(payload) {
+    categoryCreated(payload) {
       const { categoryId } = payload as { categoryId?: unknown };
       if (typeof categoryId === 'string') sources().categories.notify({ salesChannelIds: null, entityIds: [categoryId] });
     },
     categoryMoved() {
+      sources().categories.notify(EVERYTHING);
+    },
+    categoryDeleted() {
       sources().categories.notify(EVERYTHING);
     },
     membershipChanged(payload) {

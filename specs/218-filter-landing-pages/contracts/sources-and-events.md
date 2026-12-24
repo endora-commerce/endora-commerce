@@ -23,15 +23,23 @@ Emitted after commit by every landing Command, and by the module's own subscribe
 `category.deleted.v1`, which look up the landing pages affected and emit with `cause: 'category'`
 (nothing when there are none, at most 1 000 ids per event). Affected (research R-9, review S2):
 `category.updated.v1` — every landing page of the category **and of its descendants** (one
-`catalogCategoryReadPort.listAll()` read, parent links), since the payload cannot say whether
+`catalogCategoryReadPort.listAll()` read, made only when a landing page exists, parent links), since the payload cannot say whether
 activation or the parent changed; `category.url_keys.updated.v1` — the category's own pages;
-`category.deleted.v1` — its own pages plus those of every category the same read shows with an
-ancestor missing or inactive. Internal: not offered to webhooks; added to the internal
+`category.deleted.v1` — its own pages only: `category.delete` refuses a category with live children
+(`409 CATEGORY_HAS_CHILDREN`), so no descendant is left to announce. Internal: not offered to webhooks; added to the internal
 list in `webhook-offered-events.test.ts`.
+
+The category events are **collected**, not answered one by one (follow-up of PR-2). Each subscriber
+adds the category to a batch and emits the module's private signal
+`filter_landing_pages.category_changes_collected.v1`; the bus queues that signal behind the remaining
+events of the same commit, so the first one announces the whole commit — one tree read, one
+landing-page read, one `changed` event (more only past 1 000 ids) — and the rest find nothing. Events
+emitted outside a commit are collected per tick, and while a pass runs. The signal is not a contract:
+nothing outside this module subscribes to it, and webhooks never offer it.
 
 Subscribers: this module only — in-process index drop, `b2b:filter_landing_pages:changed` publish,
 storefront revalidation, and the sitemap relay's `notify` (§3). `url_redirects` names it in the address
-source's `changeEvents` and reads its ids through `entityIdsFrom` (§4). `seo` subscribes to nothing of
+source's `changeEvents` and reads its ids through `changedIds` (§4). `seo` subscribes to nothing of
 this module's.
 
 ## 2. Ports published by `filter_landing_pages` (`ctx.di.providePort`, gated on presence)
@@ -52,7 +60,7 @@ export interface FilterLandingPageReadPort {
  *  `MODULE_DISABLED` (the centre withdraws the entity first). */
 export interface FilterLandingPageCommandPort {
   importRows(rows: readonly FilterLandingPageCsvRow[], options: AggregateCommandOptions & {
-    dryRun: boolean; fileName: string;
+    dryRun: boolean; fileName: string; language?: TranslationLanguage;
   }): Promise<FilterLandingPageImportReport>;
 }
 ```
@@ -91,7 +99,7 @@ release of a source answering nothing before the registration is dropped.
 | --- | --- |
 | `contributorModuleId` | `'filter_landing_pages'` — while it is not effectively present the registry withholds the type |
 | `type` | `'landing'` |
-| `list(channel, { after, before }, limit)` | keyset over page ids of `channel.id` (key = id text, `after < key < before`), active, filters valid; per page the entries of every servable version whose language is in `channel.languages` and whose category `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers there and whose emptiness record (research R-20) says it lists a product; `path` (prefixed), `logicalPath` (unprefixed), `lastModified: contentChangedAt`, no `images`; `xDefaultPath` = the `channel.defaultLanguage` entry's path or `null`; `next` = the last key when more remain. No crawler policy (217 §2a applies it) |
+| `list(channel, { after, before }, limit)` | keyset over page ids of `channel.id` (key = id text, `after < key < before`), active, filters valid; per page the entries of every servable version whose language is in `channel.languages` and whose category `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id)` answers there and whose emptiness record (research R-20) says it lists a product; `path` (prefixed), `logicalPath` (unprefixed), `lastModified: contentChangedAt`, no `images`; `xDefaultPath` = the `channel.defaultLanguage` entry's path or `null`; `next` = the last key when more remain. No crawler policy (217 §2a applies it) |
 | `connect(notify)` | the relay's `connect` |
 
 Change reporting (this module's `ctx.subscribe`, after commit, presence-gated):
@@ -99,7 +107,14 @@ Change reporting (this module's `ctx.subscribe`, after commit, presence-gated):
 | Event | `notify(...)` |
 | --- | --- |
 | `filter_landing_pages.changed.v1` | `{ salesChannelIds, entityIds: landingPageIds }` |
-| `sales_channels.membership_changed`, `entityType: 'category'` | `{ salesChannelIds: [channelId], entityIds: <landing ids of (channelId, entityId)> }`; nothing when none |
+| `sales_channels.membership_changed`, `entityType: 'category'` | `{ salesChannelIds: [channelId], entityIds: null }` |
+| `category.deleted.v1` | `{ salesChannelIds: null, entityIds: null }` |
+
+The last two are channel-wide because issue #2680's rule is: the first category assigned to a channel,
+or the last one removed or deleted, changes every other category there. The channels are collected and
+handled once per commit, on the module's own collected signal (§1). The same handler drops the
+landing index of those channels and revalidates the storefront's `filter-landing-pages` tag, as the
+addresses themselves appear and disappear. Emptiness records stay: no product changed.
 
 Not reported, by design: channel languages / URL / robots and this module's activation (`seo`'s own
 channel-wide triggers; the activation set is derived from the registry), attribute-definition changes
@@ -117,18 +132,21 @@ needs-attention or category-unreachable page's address is not `live`, so 213 kee
 source it is (review S3, spec FR-032).
 `resolveKeys` accepts `<channel code>/<page code>` (case-insensitive channel code) and a bare id; a
 redirect rule file may therefore target a landing page as `target_type` `filter_landing_page`, `target` `<channel>/<code>` in
-213's target grammar.
+213's target grammar. `resolveKeys`, `visibleToAdmin` and `labels` answer only for an administrator
+who holds `filter_landing_pages:read`, or the system; for anyone else nothing is resolved, visible or
+named (research R-9).
 
-`changeEvents: ['filter_landing_pages.changed.v1']`, and the member agreed in issue #2682's amendment
-to spec 213:
+`changeEvents: ['filter_landing_pages.changed.v1', 'sales_channels.membership_changed']`, and the contract's optional `changedIds`
+(spec 213 T089a; it replaced the `entityIdsFrom` proposed in issue #2682's amendment):
 
 ```ts
-entityIdsFrom(eventName: string, payload: unknown): string[] | null
+changedIds?(event: string, payload: unknown): readonly string[] | '*'
 // 'filter_landing_pages.changed.v1' ⇒ filterLandingPagesChangedEventSchema.safeParse(payload)
-//   success ⇒ data.landingPageIds; failure or another name ⇒ null (213's 15-minute reconcile is the bound)
+//   success ⇒ data.landingPageIds; failure ⇒ '*' (every landing page)
+// 'sales_channels.membership_changed' ⇒ [] when payload.entityType names anything but 'category', else '*'
+//   (a channel's category assignments decide which categories it shows, issue #2680)
+// another name ⇒ []
 ```
-
-The exact signature is 213's (#2682); this source follows it if the amendment words it differently.
 
 ## 5. Manifest edges
 
@@ -136,9 +154,9 @@ The exact signature is 213's (#2682); this source follows it if the amendment wo
 
 | Edge | Kind | `whenAbsent` / reason |
 | --- | --- | --- |
-| `auth`, `catalog`, `settings` | `dependencies` | `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the activation setting |
+| `assets_library`, `auth`, `catalog`, `settings` | `dependencies` | `assets_library` (non-deactivatable) answers which files a document may embed (`assetReadPort`) and takes this module's reference descriptor (`assetReferenceRegistry`), so a file in use is not deleted; `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the activation setting |
 | `seo` → `seoSitemapSourceRegistry` | `contributes-to` | "Lists filter landing pages in each channel's sitemap." |
-| `url_redirects` → `urlAddressSourceRegistry` | `contributes-to` | "Gives filter landing pages automatic redirects when their address changes." |
+| `url_redirects` → `urlAddressSourceRegistry` | `contributes-to` | (a `reason`, no `whenAbsent`: `defineModuleManifest` refuses one on a `contributes-to` edge) gives filter landing pages automatic redirects when their address changes |
 | `url_redirects` → `urlRedirectRuleReadPort` | `degrades-without` | "No warning is given when a landing page address is a URL redirect rule source." |
 
 Ports resolved from `catalog` (no edge cost — non-deactivatable): `catalogCategoryReadPort`
@@ -158,15 +176,15 @@ Added to other modules:
 ```ts
 /**
  * Feature 218 — for each **reachable** category among the ids (live, active, every ancestor active),
- * its effective logical path (`/c/<key>`) per language of the channel; with `memberOnly`, only
- * categories that are members of the channel (spec 217 ruling OQ-6). Unreachable ids are absent.
+ * that the channel shows (issue #2680: on a channel with category assignments, the category and every
+ * ancestor are assigned; with none, every category), its effective logical path (`/c/<key>`) per
+ * language of the channel. Other ids are absent. There is no option to ask regardless of the channel.
  * A thin wrapper over spec 214's `categoryStorefrontPaths`
  * (`packages/modules/catalog/src/backend/services/category-storefront-paths.ts`).
  */
 reachableStorefrontPaths(
   categoryIds: readonly string[],
   channelId: string,
-  options?: { memberOnly?: boolean },
 ): Promise<Map<string, Map<string, string>>>;
 ```
 

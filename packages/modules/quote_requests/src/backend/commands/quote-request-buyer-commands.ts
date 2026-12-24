@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { EntityManager } from '@mikro-orm/postgresql';
+import { LockMode, type EntityManager } from '@mikro-orm/postgresql';
 import {
   QUOTE_REQUEST_HOOKABLE_ACTIONS,
   type HookableActionRef,
@@ -105,6 +105,11 @@ export interface QuoteRequestBuyerCreateInput {
    * carries it (data-model I-1).
    */
   readonly currency: string;
+  /**
+   * `specs/222-quote-request-visibility/` FR-013 — the administrator raising it the customer's way
+   * (an order cloned to a quote, a quick order), whom the visibility rule would otherwise hide it from.
+   */
+  readonly createdByAdminUserId?: string | null;
   readonly headerNote: string | null;
   /** In the request's order: `position` is the index. */
   readonly lines: readonly QuoteRequestBuyerLine[];
@@ -192,6 +197,8 @@ export function makeBuyerResubmitQuoteRequestCommand(
     ref: RESUBMIT,
     ids: (rfq, itemCount) => ({ ...createdIds(rfq, itemCount), sourceQuoteRequestId: source }),
     createdPayload: { type: 'created', sourceRfqId: source },
+    // `specs/219-quote-base-document/` T019 (FR-024) — the base-document link to the source.
+    baseQuoteRequestId: source,
     submitted: (rfq) => ({
       eventType: 're-submitted',
       payload: { type: 're-submitted', sourceRfqId: source, newRfqId: rfq.id },
@@ -223,6 +230,8 @@ interface BuyerSubmission<TData, TOutbox extends QuoteRequestCreateOutbox> {
   ) => { eventType: QuoteRequestEventType; payload: QuoteRequestEventPayload };
   readonly change: 'submitted' | 'resubmitted';
   readonly event: ((rfq: QuoteRequest) => CommandEvent) | null;
+  /** `specs/219-quote-base-document/` — *Submit again*'s source, linked when still of this Organization. */
+  readonly baseQuoteRequestId?: string;
 }
 
 /**
@@ -273,9 +282,19 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
       const payer = parties === null ? { payerOrganizationId: null } : createPayer(undefined, parties, { allowEmpty: true });
       // No payer is named and an empty one is allowed, so this cannot refuse; were it to, it fails loudly.
       if ('refusal' in payer) throw payer.refusal;
+      // `specs/219-quote-base-document/` T019 (FR-024, research R-08) — *Submit again* links the new
+      // request to its source: read here, under `for share`, so a branch change of the source waits
+      // for this write and sees the link. Linked only while the source is of the new request's
+      // Organization; otherwise the request is created as before, without a link (DR-12).
+      let baseQuoteRequestId: string | null = null;
+      if (submission.baseQuoteRequestId !== undefined) {
+        const source = await em.findOne(QuoteRequest, { id: submission.baseQuoteRequestId }, { lockMode: LockMode.PESSIMISTIC_READ });
+        if (source?.organizationId === customer.organizationId) baseQuoteRequestId = source.id;
+      }
       const businessId = await deps.generateBusinessId(em);
       const rfq = em.create(QuoteRequest, {
         id: quoteRequestId,
+        ...(baseQuoteRequestId !== null ? { baseQuoteRequestId } : {}),
         ...(businessId ? { businessId } : {}),
         organizationId: customer.organizationId,
         customerAccountId: customer.customerAccountId,
@@ -284,6 +303,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
         payerOrganizationId: payer.payerOrganizationId,
         status: 'Pending' satisfies QuoteRequestStatus,
         headerNote: input.headerNote,
+        createdByAdminUserId: input.createdByAdminUserId ?? null,
         submittedAt: new Date(),
         currentRevisionNumber: 1,
         lastCustomerSeenRevisionNumber: 1,
@@ -336,7 +356,13 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
       return {
         result: rfq,
         before: null,
-        after: { status: rfq.status, itemCount, salesChannelId: rfq.salesChannelId ?? null },
+        after: {
+          status: rfq.status,
+          itemCount,
+          salesChannelId: rfq.salesChannelId ?? null,
+          // `specs/219-quote-base-document/` (FR-040) — the linked source, by id.
+          ...(baseQuoteRequestId !== null ? { baseQuoteRequestId } : {}),
+        },
       };
     },
   };
@@ -446,7 +472,7 @@ export function makeBuyerPatchDraftCommand(
     objectType: 'quote_request',
     objectId: quoteRequestId,
     run: async ({ em }) => {
-      await lockUnchangedRow(em, input.quoteRequest);
+      await lockUnchangedRow(em, input.quoteRequest, { refuseSuperseded: true });
       const rfq = await em.findOneOrFail(QuoteRequest, { id: quoteRequestId });
       const [current] = await em.execute<Array<{ awaiting: boolean }>>(
         `select "awaiting_customer_revision_acceptance" as "awaiting" from "quote_requests" where "id" = ?`,
@@ -518,7 +544,7 @@ export function makeBuyerRespondToRevisionCommand(
     objectType: 'quote_request',
     objectId: input.quoteRequest.id,
     run: async ({ em }) => {
-      await lockUnchangedRow(em, input.quoteRequest);
+      await lockUnchangedRow(em, input.quoteRequest, { refuseSuperseded: true });
       const rfq = await em.findOneOrFail(QuoteRequest, { id: input.quoteRequest.id });
       if (decision === 'accept') {
         rfq.status = 'Approved';

@@ -727,6 +727,34 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'throttle counts in does not answer. The attempt is refused unchecked rather than left ' +
       'waiting or let through uncounted, and the one raise site is `customer_accounts`\' throttle.',
   },
+  COMMUNICATION_CONSENT_TEXT_CHANGED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`), which is ' +
+      '`customer_accounts`\' own: the refusal of a grant whose text is no longer the one the customer ' +
+      'was shown. The one raise site is the register\'s port, called by the module that asks for the consent.',
+  },
+  COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): no present module ' +
+      'declares the purpose, so its text cannot be read and nobody can agree to it. Raised by the ' +
+      'register\'s port.',
+  },
+  COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): an administrator ' +
+      'signed in as the customer cannot agree for them. Raised by the register\'s port, called by the ' +
+      'module that asks for the consent.',
+  },
+  COMMUNICATION_CONSENT_LINK_INVALID: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): the one answer ' +
+      'for a withdrawal link that cannot be used, whatever is wrong with it. Raised by the register\'s ' +
+      'two anonymous routes.',
+  },
   CRM_OPPORTUNITY_NOT_FOUND: {
     to: 'crm',
     reason:
@@ -2620,6 +2648,42 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'whose sales channel has no storefront to check out on. The noun is the quote request\'s ' +
       'channel, and the one raise site is its conversion.',
   },
+  RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-009) for a quote request created on a base quote ' +
+      'of another Organization. The noun is the base-document link, `quote_requests`\' own column, and ' +
+      'the one raise site is its create Command.',
+  },
+  RFQ_BASE_QUOTE_ORGANIZATION_FIXED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-009, Q-B) for a change of the buyer Organization ' +
+      'of a quote request with a base quote or with derived quotes. The noun is the base-document link, ' +
+      '`quote_requests`\' own column, and the one raise site is its change-parties Command.',
+  },
+  RFQ_SUPERSEDED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-054) for an action on a quote request that a newer ' +
+      'quote replaced: accept, reject, edit, modify, share, approve, cancel, a party change, the PDF send ' +
+      'and both baskets. The noun is the quote request\'s own `Superseded` status; every raise site is ' +
+      '`quote_requests`\' one guard.',
+  },
+  RFQ_BASE_QUOTE_ACCEPTED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-055) for the share of a derived quote that would ' +
+      'close a base quote the customer accepted after the share confirmation was shown. The noun is the ' +
+      'base-document link, `quote_requests`\' own column, and the one raise site is its share Command.',
+  },
+  RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-053) for a change of a derived draft\'s choice for ' +
+      'its base quote when there is nothing to choose: no base, or a closed one. The noun is the ' +
+      'base-document link, `quote_requests`\' own column, and the one raise site is its choice Command.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:
@@ -2914,6 +2978,72 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 193 WP-L1 (D-300.43) for an undo of an operator form layout operation already ' +
       'reverted — refused 409 by `custom_fields.form_layout.undo`, which records nothing, as the bulk ' +
       'edit\'s BULK_OPERATION_ALREADY_REVERTED does.',
+  },
+  FILTER_LANDING_PAGE_NOT_FOUND: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a read, update or delete of a landing page that does not exist.',
+  },
+  FILTER_LANDING_PAGE_DUPLICATE_FILTERS: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the channel already has the same category and filter set.',
+  },
+  FILTER_LANDING_PAGE_SLUG_TAKEN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the category already uses the slug in that language.',
+  },
+  FILTER_LANDING_PAGE_CODE_TAKEN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the channel already has the code.',
+  },
+  FILTER_LANDING_PAGE_SLUG_INVALID: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a slug outside the grammar.',
+  },
+  FILTER_LANDING_PAGE_FILTER_INVALID: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a filter whose attribute or value cannot be used on a landing page.',
+  },
+  FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a version in a language the sales channel does not offer.',
+  },
+  FILTER_LANDING_PAGE_CATEGORY_UNKNOWN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a landing page created for a category that does not exist.',
+  },
+  FILTER_LANDING_PAGE_LIMIT_REACHED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a create over the per-channel count of landing pages.',
+  },
+  FILTER_LANDING_PAGE_VERSION_CONFLICT: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: an update whose `expectedVersion` is no longer the stored one.',
+  },
+  FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/` T072), which did ' +
+      'not exist when the prefix chain was deleted: a landing page save at an address where a URL redirects rule starts, not accepted in `acceptedRedirectWarnings`.',
   },
   URL_REDIRECT_RULE_NOT_FOUND: {
     to: 'url_redirects',
@@ -3400,8 +3530,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'catalog',
     reason:
       'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
-      'held by a categories file with parent categories or by another move. The noun is the category ' +
-      'tree, a `catalog` lock; the one raise site is `category.update`.',
+      'held by a categories file with parent categories or by another move; issue #2949 widens it to ' +
+      'any category write that waited its 30 s for a row another transaction holds. The noun is the ' +
+      'category tree, a `catalog` aggregate; the raise site is the one refusal in ' +
+      '`services/category-write-wait.ts`, which every category Command goes through.',
   },
   CATEGORY_URL_KEY_WRITE_CONTENDED: {
     to: 'catalog',
@@ -3501,6 +3633,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
       '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
+  },
+  PRODUCT_REVIEW_OWN_REVIEW: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§2, PR C), which did not exist when the prefix chain was deleted: the author of a review reporting it as abusive (User Story 5).',
   },
   PRODUCT_REVIEW_INVALID_TRANSITION: {
     to: 'product_reviews',

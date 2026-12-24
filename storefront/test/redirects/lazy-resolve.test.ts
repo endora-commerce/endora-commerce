@@ -354,6 +354,7 @@ describe('the routes that call it', () => {
   const APP = fileURLToPath(new URL('../../app/', import.meta.url));
   const LAZY_ROUTES = [
     '(catalog)/c/[slug]/page.tsx',
+    '(catalog)/c/[slug]/[landing]/page.tsx',
     '(catalog)/p/[slug]/page.tsx',
     // Spec 221 — a page number past the end, or malformed; and with no `loading.tsx` above it.
     '(catalog)/catalog/page.tsx',
@@ -372,6 +373,7 @@ describe('the routes that call it', () => {
     '(account)/paid-orders/[id]/page.tsx': 'account page, module gate',
     '(account)/paid-orders/page.tsx': 'account page, module gate',
     '(account)/account/notifications/page.tsx': 'account page, module gate',
+    '(account)/account/reviews/page.tsx': 'account page, module gate',
     'gone/page.tsx': 'the gone page itself, behind its internal header',
   };
 

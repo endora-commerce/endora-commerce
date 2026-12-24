@@ -11,6 +11,7 @@ import { Category, Product } from '../../helpers/package-entities.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
 import { attributeFilterMatches } from '../../../../packages/modules/catalog/src/backend/services/attribute-filter-match.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 
 /**
  * Issue #151 — the storefront product list narrowed a page **after** cutting it.
@@ -329,6 +330,8 @@ describe('GET /api/v1/catalog/products — a page is cut from the rows that matc
       await em.persist(category).flush();
       categoryIdBySlug.set(slug, category.id);
     }
+    // Issue #2680 — seeded directly, so not bound to the harness's channels by the create path.
+    await assignCategoriesToRestrictedChannels(em, [...categoryIdBySlug.values()]);
 
     const products = fixtures.map((f) =>
       em.create(Product, {

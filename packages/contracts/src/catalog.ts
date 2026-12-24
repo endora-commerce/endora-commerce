@@ -3173,6 +3173,22 @@ export interface CatalogCategoryReadPort {
     categoryId: string,
     options?: EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogCategoryRecord>[]>;
+  /**
+   * Which of `categoryIds` the sales channel shows (issue #2680): each one that is reachable —
+   * live, active, every ancestor live and active — and, on a channel with category assignments,
+   * assigned together with every ancestor. A channel with no assignments shows every reachable
+   * category. `channelId` is a resolved channel; ids not shown are simply absent from the set.
+   */
+  servedOnChannel(categoryIds: readonly string[], channelId: string): Promise<Set<string>>;
+
+  /**
+   * Whether the sales channel has any assignment of a live category, that is whether it shows only
+   * its assigned categories (`true`) or every category (`false`) under the rule of
+   * {@link servedOnChannel}. An assignment of a deleted category does not count (ruling on
+   * PR #2921), so a channel whose only assigned categories are deleted answers `false`. A channel id
+   * that names no channel has no assignments and answers `false`.
+   */
+  channelRestrictsCategories(channelId: string): Promise<boolean>;
 
   /**
    * The category assignments of the given products (feature 075 / D-87).
@@ -3202,6 +3218,13 @@ export interface CatalogCategoryReadPort {
    * A caller that wants the live set narrows the rows it gets back.
    */
   listProductIdsInSubtree(categoryId: string): Promise<string[]>;
+
+  /**
+   * {@link listProductIdsInSubtree} over a set: the distinct ids of the products assigned to any of
+   * `categoryIds` or to any category below one of them, in one read (issue #2680). Structural in
+   * the same way. Optional: a caller without it asks {@link listProductIdsInSubtree} per id.
+   */
+  listProductIdsInSubtrees?(categoryIds: readonly string[]): Promise<string[]>;
 
   /**
    * Ids of the products assigned to `categoryId` itself — not to anything below
@@ -3262,8 +3285,8 @@ export interface CatalogCategoryReadPort {
   /**
    * Feature 214 — the effective URL key per channel language of each live category: its
    * Channel × language key, else its Channel key, else its Global key (`slug`). Every live category
-   * is answered for every language of the channel (categories are served on every channel; ruling
-   * OQ-2 — the visibility vs `sales_channel_categories` alignment is issue #2680, not 214).
+   * is answered for every language of the channel, also one the channel does not show (a key is
+   * stored whether or not it is shown; {@link servedOnChannel} answers that, issue #2680).
    * **Applies no reachability**: an inactive category, or one under an inactive ancestor, still has
    * keys here; a caller that links filters `isActive` and the ancestors itself. An unknown channel
    * answers an empty map. One statement per id chunk.
@@ -3274,19 +3297,14 @@ export interface CatalogCategoryReadPort {
   /**
    * Feature 218 (`specs/218-filter-landing-pages/contracts/sources-and-events.md` §6) — for each
    * **reachable** category among the ids (live, active, every ancestor the same — the tree's rule),
-   * its effective logical path (`/c/<key>`) per language of the channel; with `memberOnly`, only
-   * the categories the channel shows — every category on a channel with no category assignment, else
-   * the assigned ones (the rule of #2680, which spec 220 `page-head-resolution.md` §4 names). Unreachable ids, and
-   * every id on an unknown channel, are absent. Spec 214's `categoryStorefrontPaths`, wrapped: the
+   * its effective logical path (`/c/<key>`) per language of the channel. Only
+   * the categories the channel shows are answered, by the rule of {@link servedOnChannel} (#2680).
+   * Every other id, and every id on an unknown channel, is absent. Spec 214's `categoryStorefrontPaths`, wrapped: the
    * paths are exactly the ones the category route and its address source answer.
    *
    * categoryId → languageCode (the channel's spelling) → logical path.
    */
-  reachableStorefrontPaths(
-    categoryIds: readonly string[],
-    channelId: string,
-    options?: { memberOnly?: boolean },
-  ): Promise<Map<string, Map<string, string>>>;
+  reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
 }
 
 /** One category's live product count — see `countLiveProductsByCategory`. */

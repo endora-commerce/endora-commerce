@@ -612,7 +612,7 @@ export class PageDirectiveResolver {
     if (entityType === 'category') {
       const [records, paths] = await Promise.all([
         this.deps.categories.findByIds(list, { liveOnly: true }),
-        this.deps.categories.reachableStorefrontPaths(list, channel.id, { memberOnly: true }),
+        this.deps.categories.reachableStorefrontPaths(list, channel.id),
       ]);
       const live = new Set(records.map((category) => category.id));
       for (const [entityId, languages] of ids) {

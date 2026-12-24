@@ -48,6 +48,8 @@ const OPEN_PREFIXES: readonly string[] = [
   '/verify',
   '/invitations',
   '/auth',
+  // The link of an e-mail sent on a consent: withdrawing is the recipient's right, as above.
+  '/consent/withdraw',
   '/pwa',
   '/_next',
   // Route handlers, not pages: the backend's cache-revalidation call has no

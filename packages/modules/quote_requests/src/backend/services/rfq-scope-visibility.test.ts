@@ -31,6 +31,7 @@ function rig() {
     emFactory: () => ({ find, findOne }),
     customerAccounts: { findInOrganization },
     orgWideViewerRoleIds,
+    quoteVisibility: { current: async () => null },
   } as never);
   const resolver = createRecipientResolver({
     orgWideViewerRoleIds,
@@ -42,6 +43,7 @@ function rig() {
     salesRepAssignment: { listForOrganization: async () => [] },
     adminUsers: { findByIds: async () => [], listAll: async () => [] },
     permissions: { listPermissions: async () => [] },
+    quoteVisibility: { seenBy: async () => true },
   } as never);
   return { service, resolver, orgWideViewerRoleIds, find, findInOrganization };
 }

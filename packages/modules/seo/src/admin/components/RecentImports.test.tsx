@@ -406,6 +406,43 @@ describe('RecentImports — undo (FR-031)', () => {
     expect(links[1]!.textContent).toBe(`${tr('entityType.cms_page')} ${PAGE}`);
   });
 
+  it('takes the button away once an undo met only deleted pages, and says so', async () => {
+    // Spec 216 FR-031: a deleted page never comes back, so such an undo is final — `partially_reverted`
+    // with nothing restored, never `none`.
+    const result: SeoMetaImportRevertResult = {
+      reverted: 0,
+      conflictCount: 1,
+      conflicts: [{ entityType: 'category', entityId: CATEGORY, key: null, language: 'pl-PL', reason: 'missing' }],
+      undoStatus: 'partially_reverted',
+    };
+    state.revert = () => Promise.resolve({ data: result });
+    renderSection();
+    fireEvent.click(undoButtonIn(await rowOf('wrong-tab.csv')));
+    state.list = () =>
+      Promise.resolve({
+        data: [
+          { ...IMPORTS[0]!, revertible: false, undoStatus: 'partially_reverted', revertedAt: '2026-12-23T10:00:00.000Z' },
+          ...IMPORTS.slice(1),
+        ],
+      });
+    fireEvent.click(
+      within(dialog()).getByRole('button', { name: tr('recentImports.confirm.action') }),
+    );
+    expect(
+      await screen.findByText(tr('recentImports.result.partiallyReverted', { count: 0, conflicts: 1 })),
+    ).toBeTruthy();
+    expect(tr('recentImports.result.partiallyReverted', { count: 0, conflicts: 1 })).toMatch(/deleted/);
+    await waitFor(() =>
+      expect(state.calls.filter((c) => c.method === 'GET' && c.url === LIST)).toHaveLength(2),
+    );
+    const row = await rowOf('wrong-tab.csv');
+    await waitFor(() =>
+      expect(within(row).getByText(tr('recentImports.status.partiallyReverted'))).toBeTruthy(),
+    );
+    expect(within(row).queryByRole('button', { name: new RegExp(tr('recentImports.undo')) })).toBeNull();
+    expect(screen.getByText(tr('recentImports.conflicts.reason.missing'))).toBeTruthy();
+  });
+
   it('keeps the button for an import whose undo restored nothing, and says so', async () => {
     const result: SeoMetaImportRevertResult = {
       reverted: 0,
