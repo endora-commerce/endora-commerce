@@ -84,6 +84,7 @@ export class NewsletterTokenHelper {
       exp: nowSeconds + ttlSeconds,
       id: claims.id,
       ...(claims.signupId !== undefined ? { signupId: claims.signupId } : {}),
+      ...(claims.language !== undefined ? { language: claims.language } : {}),
       ...(claims.linkId !== undefined ? { linkId: claims.linkId } : {}),
       ...(claims.urlHash !== undefined ? { urlHash: claims.urlHash } : {}),
     };
@@ -132,6 +133,7 @@ export class NewsletterTokenHelper {
     return {
       id: payload.id,
       ...(typeof payload.signupId === 'string' ? { signupId: payload.signupId } : {}),
+      ...(typeof payload.language === 'string' ? { language: payload.language } : {}),
       ...(payload.linkId !== undefined ? { linkId: payload.linkId } : {}),
       ...(typeof payload.urlHash === 'string' ? { urlHash: payload.urlHash } : {}),
     };
