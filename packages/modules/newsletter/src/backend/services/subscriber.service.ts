@@ -1,13 +1,17 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  channelUrlLanguages,
   isUuidShape,
+  type ChannelUrlFacts,
   type CustomerAccountReadPort,
   type EmailMailerPort,
   type NewsletterConsentSource,
   type NewsletterSubscriberHookData,
+  type TemplateEmailPort,
 } from '@endora-commerce/contracts';
 import { randomUUID } from 'node:crypto';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
@@ -71,6 +75,8 @@ interface ResolvedSubmission {
   readonly grants: readonly ConsentGrant[];
   /** The channel the opt-in mode and the link's lifetime are read for. */
   readonly settingsChannelId: string | null;
+  /** The channel and the language of the page: what the confirmation e-mail is written for. */
+  readonly page: { readonly channelId: string; readonly language: string | null };
   readonly mode: 'single' | 'double';
 }
 
@@ -110,6 +116,10 @@ export interface SubscriberServiceDeps {
   customerAccounts: CustomerAccountReadPort;
   /** `emailMailer`, owned by `email`, as its published contract (feature 075). */
   mailer?: EmailMailerPort;
+  /** `templateEmailPort`; absent, or without a definition, the plain mailer sends the English text. */
+  templateEmail?: TemplateEmailPort;
+  /** A channel's languages, which the page language is held to. */
+  channelById?: (salesChannelId: string) => Promise<ChannelUrlFacts | null>;
   /**
    * Every subscriber write runs a Command on it (issue #1381, Principle XIII),
    * so the write and its one audit entry commit together. Required: a consent
@@ -197,7 +207,7 @@ export class NewsletterSubscriberService {
     try {
       const { confirmation } = await this.#write({ ...input, entry: 'public' }, email, submission);
       if (confirmation) {
-        void this.sendConfirmation(confirmation, email, submission.settingsChannelId).catch((err: unknown) => {
+        void this.sendConfirmation(confirmation, email, submission).catch((err: unknown) => {
           console.warn('[newsletter] the confirmation e-mail was not sent', {
             subscriberId: confirmation.subscriberId,
             err: err instanceof Error ? err.message : String(err),
@@ -230,7 +240,7 @@ export class NewsletterSubscriberService {
     const email = input.email.trim().toLowerCase();
     const submission = await this.#resolveSubmission(input);
     const { status, confirmation } = await this.#write(input, email, submission);
-    if (confirmation) await this.sendConfirmation(confirmation, email, submission.settingsChannelId);
+    if (confirmation) await this.sendConfirmation(confirmation, email, submission);
     return { status: status === 'active' ? 'active' : 'pending' };
   }
 
@@ -258,7 +268,8 @@ export class NewsletterSubscriberService {
 
     const settingsChannelId = channelId ?? (await systemDefault());
     const mode = await this.deps.optIn.resolveMode(settingsChannelId);
-    return { grantedAt, grants, settingsChannelId, mode };
+    const page = { channelId: consentChannelId, language: input.consents.language ?? null };
+    return { grantedAt, grants, settingsChannelId, page, mode };
   }
 
   /** The Command, then the enrolment and the event that follow its commit. */
@@ -409,11 +420,22 @@ export class NewsletterSubscriberService {
   private async sendConfirmation(
     { subscriberId, signupId }: { subscriberId: string; signupId: string | null },
     email: string,
-    salesChannelId: string | null,
+    { settingsChannelId, page }: Pick<ResolvedSubmission, 'settingsChannelId' | 'page'>,
   ): Promise<void> {
     if (!this.deps.mailer) return;
-    const token = await this.deps.optIn.mintConfirmToken(subscriberId, salesChannelId, signupId);
+    const channel = (await this.deps.channelById?.(page.channelId)) ?? null;
+    const language = channel && channelLanguage(channel, page.language);
+    const token = await this.deps.optIn.mintConfirmToken(subscriberId, settingsChannelId, signupId, language);
     const url = this.deps.links.confirm(token);
+    const handled = await this.deps.templateEmail?.trySend({
+      code: NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+      to: email,
+      messageId: `newsletter-confirm-${token}`,
+      variables: { confirmUrl: url },
+      salesChannelId: page.channelId,
+      language,
+    });
+    if (handled) return;
     const outcome = await this.deps.mailer.send({
       messageId: `newsletter-confirm-${token}`,
       to: email,
@@ -435,4 +457,13 @@ export class NewsletterSubscriberService {
       });
     }
   }
+}
+
+/** The channel language a page language names, by its whole tag or its first part; `null`: the channel's default. */
+function channelLanguage(channel: ChannelUrlFacts, requested: string | null): string | null {
+  const wanted = requested?.toLowerCase();
+  if (wanted === undefined) return null;
+  const codes = channelUrlLanguages(channel).map((language) => language.languageCode);
+  const primary = (code: string): string => code.toLowerCase().split('-')[0]!;
+  return codes.find((code) => code.toLowerCase() === wanted) ?? codes.find((code) => primary(code) === primary(wanted)) ?? null;
 }

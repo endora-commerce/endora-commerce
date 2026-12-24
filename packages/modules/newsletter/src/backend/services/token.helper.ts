@@ -15,6 +15,8 @@ export interface NewsletterTokenClaims {
   id: string;
   /** The sign-up a confirmation link belongs to, where the subscriber names one. */
   signupId?: string;
+  /** The language of the page the sign-up came from, which the confirmation link opens a page in. */
+  language?: string;
   /** Optional link id for click tracking. */
   linkId?: string;
   /**

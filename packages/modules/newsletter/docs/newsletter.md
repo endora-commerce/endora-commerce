@@ -222,6 +222,16 @@ Making a consent required applies to new signups only: subscribers who never
 gave it stay subscribed and keep receiving campaigns. To find them, filter the
 subscriber list by **Missing consent**.
 
+### The confirmation e-mail {#confirmation-email}
+
+The e-mail is written in the language of the page the visitor signed up on, when
+the page's sales channel has that language, otherwise in the channel's default
+language. The page its link opens is in the same language. It is the
+transactional e-mail *Newsletter sign-up confirmation*
+(`newsletter_confirmation`): reword it per sales channel and language under
+*Transactional emails*. It cannot be switched off, because a signup under double
+opt-in could not be completed without it.
+
 ### Evidence: the subscriber detail and the export {#consent-evidence}
 
 Each subscriber in *Newsletter → Subscribers* opens a detail page with every

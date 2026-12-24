@@ -199,6 +199,14 @@ Oznaczenie zgody jako wymaganej dotyczy tylko nowych zapisów: subskrybenci, kt�
 pozostają zapisani i nadal dostają kampanie. Aby ich znaleźć, przefiltruj listę subskrybentów po
 **Brak zgody**.
 
+### E-mail z potwierdzeniem {#confirmation-email}
+
+E-mail jest w języku strony, na której odwiedzający się zapisał, jeśli kanał sprzedaży tej strony ma
+ten język, a w przeciwnym razie w domyślnym języku kanału. Strona otwierana z linku jest w tym samym
+języku. To e-mail transakcyjny *Potwierdzenie zapisu do newslettera* (`newsletter_confirmation`):
+jego treść zmienisz dla kanału sprzedaży i języka w *Maile transakcyjne*. Nie można go wyłączyć,
+bo bez niego nie dałoby się dokończyć zapisu z podwójnym potwierdzeniem.
+
 ### Dowód: szczegóły subskrybenta i eksport {#consent-evidence}
 
 Każdy subskrybent w *Newsletter → Subskrybenci* otwiera stronę szczegółów ze wszystkimi swoimi

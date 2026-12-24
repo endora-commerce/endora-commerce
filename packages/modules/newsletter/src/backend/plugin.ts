@@ -9,6 +9,7 @@ import {
   NEWSLETTER_SETTING_CODES,
   type CustomerAccountReadPort,
   type EmailMailerPort,
+  type TemplateEmailPort,
   type LanguageReadPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -118,6 +119,8 @@ export interface NewsletterModuleOptions {
    * the compile-time coupling Principle I forbids even when nothing is called.
    */
   mailer?: EmailMailerPort;
+  /** `templateEmailPort`, owned by `transactional_emails`: the confirmation e-mail an operator can reword. */
+  templateEmail?: TemplateEmailPort;
   /**
    * The platform's Command Bus. Every subscriber write — subscribe, confirm,
    * unsubscribe, suppress, deactivate, delete — runs a Command on it (issue
@@ -267,6 +270,8 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     links,
     customerAccounts: options.customerAccounts,
     ...(options.mailer ? { mailer: options.mailer } : {}),
+    ...(options.templateEmail ? { templateEmail: options.templateEmail } : {}),
+    ...(options.resolveChannelUrlFacts ? { channelById: options.resolveChannelUrlFacts } : {}),
     commandBus: options.commandBus,
     ...(options.emitEvent ? { emitEvent: options.emitEvent } : {}),
     // Issue #1833 — a committed subscribe or confirmation enrols the
@@ -375,12 +380,12 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         resolveDefaultChannelId: options.resolveDefaultChannelId,
         storefrontBaseUrl: options.storefrontBaseUrl,
         // Feature 167 (FR-034) — under the subscriber's channel language prefix.
-        subscriberPagePath: async (subscriberId, path) => {
+        subscriberPagePath: async (subscriberId, path, language) => {
           if (subscriberId === null || !options.resolveChannelUrlFacts) return path;
           const subscriber = await options.emFactory().findOne(NewsletterSubscriber, { id: subscriberId });
           const channelId = subscriber?.salesChannelId ?? (await options.resolveDefaultChannelId());
           const channel = channelId ? await options.resolveChannelUrlFacts(channelId) : null;
-          return storefrontPagePathFor({ path, channel });
+          return storefrontPagePathFor({ path, channel, requestedLanguage: language });
         },
       });
       await registerNewsletterAdminRoutes(scoped, {
