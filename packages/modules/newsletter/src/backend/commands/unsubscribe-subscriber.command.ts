@@ -41,6 +41,8 @@ export function makeUnsubscribeSubscriberCommand(input: {
       subscriber.status = 'unsubscribed';
       subscriber.unsubscribedAt = unsubscribedAt;
       subscriber.unsubscribeReason = input.reason ?? null;
+      // A sign-up that still waits for its link ends with the subscription.
+      subscriber.pendingSignup = null;
       const existing = await em.findOne(NewsletterSuppression, { email: subscriber.email });
       if (!existing) {
         em.create(NewsletterSuppression, {
