@@ -877,6 +877,11 @@ layoutu — a znacznik strony emituj tylko wtedy, gdy `head.robots` nie jest `nu
 stosuje najbardziej restrykcyjny z nich. Wspólne wektory testowe to `PAGE_HEAD_VECTORS` w
 `@endora-commerce/contracts/seo-page-head.vectors`.
 
+Zanim przekażesz alternatywy jako `own`, przepuść je przez mapę publicznych reguł przekierowań kanału:
+pomiń każdy język, którego adres obejmuje publiczna reguła, a `x-default` razem z językiem domyślnym,
+tak jak sklep referencyjny w `lib/seo/hreflang-redirects.ts`. Mapa witryny też pomija te języki;
+zasadę opisuje strona modułu *Przekierowania URL*, *Mapy witryny*.
+
 ## Wyznaczanie meta tagów
 
 ### Produkty: zakres globalny, kanału, kanału × języka
@@ -1171,8 +1176,9 @@ dostępny: odpowiedzi nie da się udzielić tylko dla `sitemap-pages.xml`, któr
 referencyjny odpowiada dla tego pliku `503`. Gdy *Przekierowania URL* są wyłączone, nie ma reguł do
 odczytania i budowanie się udaje.
 
-Przekierowania, które produkty, kategorie i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
-przełącznika tego modułu; reguły *Przekierowań URL* nie. Wyłączenie `seo` nie
+Przekierowania, które produkty i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
+przełącznika tego modułu; reguły *Przekierowań URL* nie. Dawne pisownie kategorii działają niezależnie
+od tego przełącznika: należą do kategorii, nie do `seo`. Wyłączenie `seo` nie
 zatrzymuje tych reguł, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań z dawnych kluczy:
 oba przełączniki są niezależne.
 
