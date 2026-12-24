@@ -43,7 +43,7 @@ through products is not shown the introduction again above every page.
 
 Between the heading and the content, the first page also links the categories directly under this
 one that the channel shows, in the order they have in the category tree. Two rows are visible, with
-**Show all** for the rest. A listing narrowed by a filter or a price has no such links, and neither
+**Show all** for the rest; on a phone they are one row that scrolls sideways. A listing narrowed by a filter or a price has no such links, and neither
 has a category without subcategories.
 
 The document is resolved to one language in this order: the visitor's language

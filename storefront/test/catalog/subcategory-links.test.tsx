@@ -83,7 +83,7 @@ async function html(search: Record<string, string> = {}): Promise<string> {
 
 /** The links of the subcategory navigation as `[address, name]`, or `null` where there is none. */
 function subcategories(document: string, label = 'Podkategorie'): string[][] | null {
-  const nav = new RegExp(`<nav[^>]*aria-label="${label}"[^>]*>(.*?)</nav>`, 's').exec(document);
+  const nav = new RegExp(`<nav[^>]*aria-labelledby="subcategories"[^>]*>(<h2[^>]*>${label}</h2>.*?)</nav>`, 's').exec(document);
   if (!nav) return null;
   return [...nav[1]!.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gs)].map((m) => [m[1]!, m[2]!]);
 }
@@ -124,7 +124,7 @@ describe('the subcategories of a category page', () => {
     server.locale = 'en-US';
     const document = await html();
     expect(subcategories(document, 'Subcategories')).toHaveLength(2);
-    expect(document.indexOf('aria-label="Subcategories"')).toBeGreaterThan(document.indexOf('</h1>'));
+    expect(document.indexOf('id="subcategories"')).toBeGreaterThan(document.indexOf('</h1>'));
   });
 
   it('renders nothing on a category without children', async () => {
@@ -139,8 +139,8 @@ describe('the subcategories of a category page', () => {
     const document = await html();
     expect(subcategories(document)).toHaveLength(24);
     expect(document).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Pokaż wszystkie \(24\)<\/button>/);
-    catalog.getCategoryTree.mockResolvedValue([TOOLS]);
-    expect(await html()).not.toContain('Pokaż wszystkie');
+    // The cut and the button apply only where a script can undo them.
+    expect(document.match(/[^ "]*max-h-\[[^ "]*/)?.[0]).toMatch(/^md:\[@media\(scripting:enabled\)\]:/);
   });
 
   it('stays in every order, page size and view of the first page', async () => {

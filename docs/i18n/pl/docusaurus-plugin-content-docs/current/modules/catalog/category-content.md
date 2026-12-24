@@ -41,7 +41,7 @@ wprowadzenia ponownie nad każdą z nich.
 
 Między nagłówkiem a treścią pierwsza strona prowadzi też do kategorii bezpośrednio podrzędnych,
 które kanał pokazuje, w kolejności z drzewa kategorii. Widoczne są dwa rzędy, a resztę odsłania
-**Pokaż wszystkie**. Lista zawężona filtrem albo ceną nie ma tych linków, podobnie jak kategoria bez
+**Pokaż wszystkie**; na telefonie jest to jeden rząd przewijany w bok. Lista zawężona filtrem albo ceną nie ma tych linków, podobnie jak kategoria bez
 podkategorii.
 
 Dokument jest dobierany do jednego języka w tej kolejności: język klienta w postaci oferowanej przez kanał

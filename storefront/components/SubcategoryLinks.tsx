@@ -14,15 +14,21 @@ export function SubcategoryLinks({ categories, locale }: { categories: readonly 
   if (categories.length === 0) return null;
   const t = tForLocale(locale);
   return (
-    <nav aria-label={t('commerce.listing.subcategories')} className="mt-4 mb-6">
+    <nav aria-labelledby="subcategories" className="mt-4 mb-6">
+      <h2 id="subcategories" className="mb-[10px] text-base">
+        {t('commerce.listing.subcategories')}
+      </h2>
       <TwoRowList
-        count={categories.length}
+        labelledBy="subcategories"
         showAll={t('commerce.listing.subcategoriesShowAll').replace('{count}', String(categories.length))}
         showFewer={t('commerce.listing.subcategoriesShowFewer')}
       >
         {categories.map((category) => (
-          <li key={category.id}>
-            <LocalizedLink href={categoryLogicalPath(category.urlKey)} className="btn btn--outline btn--sm max-md:min-h-touch">
+          <li key={category.id} className="max-w-full max-md:shrink-0">
+            <LocalizedLink
+              href={categoryLogicalPath(category.urlKey)}
+              className="btn btn--outline btn--sm max-w-full whitespace-normal [overflow-wrap:anywhere] max-md:min-h-touch max-md:max-w-[240px]"
+            >
               {category.name}
             </LocalizedLink>
           </li>
