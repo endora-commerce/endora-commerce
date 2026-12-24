@@ -246,8 +246,8 @@ each other. Run the queries once per store view (MySQL 8), with its `store_id` a
 SELECT 'category' AS entity_type,
        k.value AS `key`,
        'pl-PL' AS language,
-       COALESCE(t.value, '') AS title,
-       COALESCE(d.value, '') AS description
+       COALESCE(t.value, t0.value, '') AS title,
+       COALESCE(d.value, d0.value, '') AS description
 FROM catalog_category_entity e
 JOIN catalog_category_entity_varchar k ON k.entity_id = e.entity_id AND k.store_id = 0
   AND k.attribute_id = (
@@ -261,19 +261,35 @@ LEFT JOIN catalog_category_entity_text d ON d.entity_id = e.entity_id AND d.stor
   AND d.attribute_id = (
     SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
     WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_description')
-WHERE COALESCE(t.value, d.value) IS NOT NULL;
+LEFT JOIN catalog_category_entity_varchar t0 ON t0.entity_id = e.entity_id AND t0.store_id = 0
+  AND t0.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_category_entity_text d0 ON d0.entity_id = e.entity_id AND d0.store_id = 0
+  AND d0.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_description')
+WHERE COALESCE(t.value, t0.value, d.value, d0.value) IS NOT NULL;
 ```
 
 ```sql
-SELECT DISTINCT 'cms_page' AS entity_type,
+SELECT 'cms_page' AS entity_type,
        p.identifier AS `key`,
        'pl-PL' AS language,
        COALESCE(p.meta_title, '') AS title,
        COALESCE(p.meta_description, '') AS description
-FROM cms_page p
-JOIN cms_page_store s ON s.page_id = p.page_id AND s.store_id IN (0, :store_id)
-WHERE COALESCE(p.meta_title, p.meta_description) IS NOT NULL;
+FROM (
+  SELECT c.*, ROW_NUMBER() OVER (
+    PARTITION BY c.identifier ORDER BY c.is_active DESC, s.store_id DESC, c.page_id) AS place
+  FROM cms_page c
+  JOIN cms_page_store s ON s.page_id = c.page_id AND s.store_id IN (0, :store_id)
+) p
+WHERE p.place = 1 AND COALESCE(p.meta_title, p.meta_description) IS NOT NULL;
 ```
+
+A category with no value of its own in the store view gets the default one (`store_id = 0`), as Magento
+shows it. When a page of the store and one for all store views share an identifier, the query takes the
+store's.
 
 What [the products query](#seo-products-from-magento) needs applies here too: `COALESCE`, UTF-8 and,
 on Adobe Commerce, `row_id`.

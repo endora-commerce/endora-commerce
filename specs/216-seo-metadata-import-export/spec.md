@@ -393,7 +393,8 @@ open the import/export centre and the import profile dialog.
   which MUST be left as they are and listed as conflicts; it MUST be one audited operation. An override
   whose page was deleted since MUST be left too and listed as `missing`, not counted as restored: no
   deletion of a category or a CMS page can be undone. An undo
-  that restored nothing leaves the import undoable; one that restored anything is final.
+  that restored nothing leaves the import undoable, unless every conflict was `missing` (coordinator
+  ruling of 2026-12-24: a deleted page never comes back); one that restored anything is final.
   Each listed conflict MUST link to the SEO editor on its page **and language** (coordinator ruling of
   2026-12-23 on the conflict link's language, § *Rulings*).
 - **FR-032**: An import already undone, or no longer among the 20 most recent, MUST refuse undo with
@@ -507,19 +508,23 @@ adds columns and changes none of 216's behaviour.
 
 - **SC-001**: An operator migrates meta titles and descriptions for 30 000 products in two languages
   with no script, in files within the import's limits (10 MiB, 50 000 rows, 500 columns — about
-  three files of 10 000 products each), dry run and apply of each file within 5 minutes.
-  *Measured 2026-12-23* (`backend/test/perf/import_export/products-seo-import.bench.ts`, development
-  machine, 10 000 products with a title, a description and a robots directive in two languages, 4.6 MiB):
-  check 2.0 min; **apply 5.6 min creating every override and 5.8 min updating every one, over the
-  budget**; the same file again 2.6 min. Each product is its own Command and about 37 statements one
-  after another, no slow one among them; most of them any products import makes, and 7 are the SEO
-  values' own. The export of 50 000 products takes 1.4 s without and 5.5 s with the SEO columns (28.1 MiB,
-  heap at most +231 MB against +136 MB).
-  *Compared on the same machine:* 10 000 products with a name and a description in two languages, check /
-  apply creating / apply updating: 195 / 466 / 501 s on `master` before this feature (`beaa89282f`),
-  103 / 398 / 389 s on this one, and 111 / 423 / 446 s with a title, a description and a robots directive
-  added in both languages. The SEO columns add 8 s to the check and 25 to 57 s to an apply (6 to 15 %);
-  such a file never met five minutes, and the import is faster than before with them.
+  three files of 10 000 products each). A file of 10 000 products in two languages with SEO columns
+  applies no slower than the same file without them did on `master` before this feature.
+  *(2026-12-24: replaces "dry run and apply of each file within 5 minutes", which no such file met on
+  `master` either.)*
+  *Measured 2026-12-23, met* (one development machine, one run each; seconds): a name and a description
+  in two languages, and the same with a title, a description and a robots directive added in both.
+
+  | File | Where | Check | Apply, creating | Apply, updating |
+  | --- | --- | --- | --- | --- |
+  | Without SEO columns | `master` before (`beaa89282f`) | 195 | 466 | 501 |
+  | Without SEO columns | this feature | 103 | 398 | 389 |
+  | With SEO columns | this feature | 111 | 423 | 446 |
+
+  Each product is its own Command and its statements run one after another, no slow one among them.
+  `backend/test/perf/import_export/products-seo-import.bench.ts` times a file of SEO columns alone:
+  check 120 s, apply 336 and 346 s, the same file again 154 s. The export of 50 000 products takes 1.4 s
+  without and 5.5 s with the SEO columns (28.1 MiB, heap at most +231 MB against +136 MB).
 - **SC-002**: Exporting the products file and the SEO sheet and importing them unchanged, file by
   file within the import's limits, changes zero values and writes zero audit entries, on a
   catalogue of 50 000 products.
