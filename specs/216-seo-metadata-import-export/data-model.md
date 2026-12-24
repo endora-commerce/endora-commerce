@@ -31,7 +31,7 @@ Migration (one, holding both tables of §2 and §3):
 | `file_name` | varchar(255) null | as the upload named it; shown in Recent imports (not in the audit entry) |
 | `actor_admin_user_id` | uuid null | who imported (FR-030); `null` for a system or API-key actor. *(2026-12-23, PR-3)* |
 | `counts` | jsonb not null | `{ created, updated, removed, unchanged, refused }` |
-| `revertible` | boolean not null default true | false after an undo that restored anything, or after purge |
+| `revertible` | boolean not null default true | false after an undo that restored anything or met only `missing` conflicts, or after purge |
 | `undo_status` | varchar(24) not null default `'none'` | `none` \| `reverted` \| `partially_reverted` (`UndoStatus`) |
 | `reverted_at` | timestamptz null | |
 
@@ -89,6 +89,10 @@ platform's `applyUndo` (feature 213's pattern):
 - `applyUndo` checks `matchesBefore` first: an override the import created that somebody has since
   deleted reads `{ exists: false }` = `before` and counts as **reverted** (already in its prior
   state), not as a conflict. Otherwise `current ≠ after` ⇒ conflict.
+  An override whose page was deleted since is a conflict `missing`, whatever it holds *(2026-12-23, first
+  run on a server)*. Deleting a CMS page removes its row and deleting a category marks it; neither has a
+  restore, and neither touches the page's overrides, which stay stored and unused. A blog post has no
+  override. While CMS is off its pages count as existing.
   An override that would have to be inserted beside one of the same page whose language differs in
   case only (`pl-PL` / `pl-pl`) is a conflict too, whatever that one holds: every later file would
   refuse the page as `ambiguous_language`. An undo that wrote nothing and stays open writes no audit

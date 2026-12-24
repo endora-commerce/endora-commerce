@@ -289,7 +289,7 @@
   "recentImports.confirm.action": "Cofnij import",
   "recentImports.confirm.cancel": "Anuluj",
   "recentImports.result.reverted": "Import cofnięty. Przywrócone nadpisania: {count}.",
-  "recentImports.result.partiallyReverted": "Import cofnięty częściowo. Przywrócone nadpisania: {count}. Pozostawione bez zmian, bo zmieniły się po imporcie: {conflicts}.",
+  "recentImports.result.partiallyReverted": "Import cofnięty częściowo. Przywrócone nadpisania: {count}. Pozostawione bez zmian, bo po imporcie zmieniło się nadpisanie lub jego strona: {conflicts}.",
   "recentImports.result.nothingRestored": "Niczego nie przywrócono: każde nadpisanie zmienione przez ten import zmieniło się od tego czasu. Import nadal można cofnąć.",
   "recentImports.conflicts.label": "Nadpisania pozostawione bez zmian",
   "recentImports.conflicts.reason.changed_since_operation": "Zmienione po imporcie",

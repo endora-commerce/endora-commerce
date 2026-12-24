@@ -321,7 +321,7 @@ the goal state.
   Excel opens and re-saves them as UTF-8.
 - **Performance**: keys resolve in bulk (one category list, one `listBySlugs` per batch, `findByIds`
   for ids). Writes are batched inside the one Command. Targets: sheet dry run and apply of 50 000
-  rows ≤ 60 s each (SC-003); a 10 000-product products file ≤ 5 min (SC-001). If apply exceeds the
+  rows ≤ 60 s each (SC-003); a 10 000-product products file no slower than without SEO columns on `master` before (SC-001). If apply exceeds the
   bound, the fallback is a BullMQ job behind the same port (Principle X), decided on the
   measurement — 213's rule.
 

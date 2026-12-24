@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Product } from '../entities/product.entity.js';
 import { loadScopedState } from './scoped-values-state.js';
+import { GalleryItem } from '../entities/gallery-item.entity.js';
+import { GalleryItemLabel } from '../entities/gallery-item-label.entity.js';
+import { GalleryItemScopeOverride } from '../entities/gallery-item-scope-override.entity.js';
+import { GalleryRoleScopeOverride } from '../entities/gallery-role-scope-override.entity.js';
+import { ProductAttachment } from '../entities/product-attachment.entity.js';
+import { ProductAttachmentScopeOverride } from '../entities/product-attachment-scope-override.entity.js';
+import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
+import { ProductPackagingUnitScopeOverride } from '../entities/product-packaging-unit-scope-override.entity.js';
 import { loadScopeRows } from './product-scopes.service.js';
 import { ScopeCompletenessGate } from './scope-completeness.js';
 
@@ -62,6 +70,22 @@ describe('the transactional reads of a scoped write run one at a time (#1634)', 
     expect(state.product.id).toBe(PRODUCT_ID);
     expect(probe.calls()).toBeGreaterThan(15);
     expect(probe.maxInFlight()).toBe(1);
+  });
+
+  it('loadScopedState without subjects reads no gallery, attachment or packaging table', async () => {
+    const read: unknown[] = [];
+    const { em } = serialProbe({ id: PRODUCT_ID, attributeSetId: '00000000-0000-4000-8000-00000000a0a1' });
+    const spied = Object.assign(em, { find: async (entity: unknown) => (read.push(entity), []) });
+    const deps = { membership: { listChannelsForEntity: async () => [] }, listAttributes: async () => [] };
+    const state = await loadScopedState(spied as never, PRODUCT_ID, deps, { subjects: false });
+    const without = [...read];
+    read.length = 0;
+    const { product: _product, ...rest } = await loadScopedState(spied as never, PRODUCT_ID, deps);
+    expect(state).toMatchObject(rest);
+    expect(read.filter((entity) => !without.includes(entity))).toEqual([
+      GalleryItem, GalleryItemLabel, GalleryItemScopeOverride, GalleryRoleScopeOverride,
+      ProductAttachment, ProductAttachmentScopeOverride, ProductPackagingUnit, ProductPackagingUnitScopeOverride,
+    ]);
   });
 
   it('loadScopeRows', async () => {

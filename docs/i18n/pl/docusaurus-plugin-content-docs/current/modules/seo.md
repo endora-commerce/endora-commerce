@@ -32,7 +32,7 @@ kanału sprzedaży.
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania), łącznie z `robots` i `canonical`; odrzucona strona kanoniczna daje odpowiedź `422 SEO_CANONICAL_INVALID`, a produkt — `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Usunięcie nadpisania kategorii lub strony CMS w danym języku (`?locale=`); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
 | `GET /api/v1/admin/seo/meta-imports` | administrator (`catalog:write`) | 20 ostatnich importów arkusza metadanych SEO, od najnowszego: kiedy, nazwa pliku, kto, liczby i czy import można jeszcze cofnąć |
-| `POST /api/v1/admin/seo/meta-imports/:id/revert` | administrator (`catalog:write`) | Cofnięcie jednego z nich: każde nadpisanie kategorii lub strony CMS wraca do stanu sprzed importu, z wyjątkiem zmienionych później, które zostają i trafiają na listę konfliktów. Dla importu już cofniętego albo spoza 20 ostatnich odpowiedź to `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
+| `POST /api/v1/admin/seo/meta-imports/:id/revert` | administrator (`catalog:write`) | Cofnięcie jednego z nich: każde nadpisanie kategorii lub strony CMS wraca do stanu sprzed importu, z wyjątkiem zmienionych później i tych, których stronę usunięto; te zostają i trafiają na listę konfliktów. Dla importu już cofniętego albo spoza 20 ostatnich odpowiedź to `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
 ## Roboty wyszukiwarek
 
@@ -916,7 +916,7 @@ zaimportował, ile nadpisań utworzył, zmienił i usunął, oraz jego status.
 | --- | --- |
 | *Można cofnąć* | Dostępny jest przycisk **Cofnij import**. |
 | *Cofnięty* | Każde nadpisanie, którego dotknął import, wróciło do stanu sprzed importu. |
-| *Cofnięty częściowo* | Cofnięcie przywróciło, co mogło, a nadpisania zmienione po imporcie pozostawiło bez zmian. |
+| *Cofnięty częściowo* | Cofnięcie przywróciło, co mogło, a resztę pozostawiło bez zmian: nadpisania zmienione po imporcie i nadpisania usuniętych stron. |
 | *Nie można już cofnąć* | Importu nie można już cofnąć. |
 
 Import starszy niż 20 ostatnich nie jest już wymieniany i nie można go cofnąć. Przeglądanie listy i
@@ -950,6 +950,10 @@ edytora), język i powód (*Zmienione po imporcie*, *Usunięte po imporcie*). Li
 obejmuje najwyżej 1 000 konfliktów; pozostałe są liczone. Reszta importu zostaje cofnięta. Edytor
 otwiera się w języku konfliktu, a ponowne kliknięcie odnośnika znów przenosi do edytora.
 
+Nadpisanie, którego kategorię lub stronę CMS później usunięto, również pozostaje bez zmian i trafia na
+listę jako *Usunięte po imporcie*: usuniętej strony nie można przywrócić, więc nic już z tego
+nadpisania nie korzysta.
+
 Cofnięcie to jeden wpis w dzienniku audytu, `seo_meta_override.import.revert`, wskazujący import i
 liczby, a każde nadpisanie, które zmienia, dociera do sklepu tak samo jak zapis w edytorze SEO.
 
@@ -959,7 +963,9 @@ Cofnięcie, które cokolwiek przywróciło, jest ostateczne: import ma status *C
 częściowo* i nie oferuje drugiego cofnięcia. Cofnięcie, które **niczego** nie przywróciło — każde
 nadpisanie, którego dotknął import, zmieniło się od tego czasu — pozostawia import bez zmian: wciąż
 ma status *Można cofnąć* (jego status cofnięcia pozostaje `none`), więc można go cofnąć później, na
-przykład po przywróceniu nadpisań, które były w konflikcie.
+przykład po przywróceniu nadpisań, które były w konflikcie. Gdy pozostały tylko nadpisania usuniętych
+stron, cofnięcie także jest ostateczne: import ma status *Cofnięty częściowo*, bo usunięta strona nie
+może wrócić.
 
 Import już cofnięty albo spoza 20 ostatnich jest odrzucany komunikatem *„Ten import został już
 cofnięty albo nie należy już do 20 ostatnich.”* (`409 SEO_META_IMPORT_NOT_REVERTIBLE`): okno dialogowe

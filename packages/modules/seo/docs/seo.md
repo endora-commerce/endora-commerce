@@ -31,7 +31,7 @@ sitemap, and what search engines are told about a sales channel's storefront as 
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Remove a category's or CMS page's override at a language (`?locale=`); a product answers `422 VALIDATION_FAILED` |
 | `GET /api/v1/admin/seo/meta-imports` | admin (`catalog:write`) | The 20 most recent imports of the SEO metadata sheet, newest first: when, the file's name, who, the counts and whether each can still be undone |
-| `POST /api/v1/admin/seo/meta-imports/:id/revert` | admin (`catalog:write`) | Undo one of them: every category's or CMS page's override goes back to its state before the import, except one changed since, which stays and is listed as a conflict. An import already undone, or no longer among the 20 most recent, answers `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
+| `POST /api/v1/admin/seo/meta-imports/:id/revert` | admin (`catalog:write`) | Undo one of them: every category's or CMS page's override goes back to its state before the import, except one changed since, or one whose page was deleted, which stay and are listed as conflicts. An import already undone, or no longer among the 20 most recent, answers `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
 ## Search engine robots
 
@@ -889,7 +889,7 @@ who imported it, how many overrides it created, updated and removed, and its sta
 | --- | --- |
 | *Can be undone* | **Undo import** is offered. |
 | *Undone* | Every override the import touched is back as it was before the import. |
-| *Partly undone* | The undo restored what it could and left the overrides changed since the import as they were. |
+| *Partly undone* | The undo restored what it could and left the rest as they were: overrides changed since the import, and those of deleted pages. |
 | *Can no longer be undone* | The import cannot be undone any more. |
 
 An import older than the 20 most recent is no longer listed and can no longer be undone. Seeing
@@ -920,6 +920,9 @@ while the page exists and by its type and id once it is deleted, opens the SEO e
 are listed; the rest are counted. The rest of the import is undone. The editor opens in the
 conflict's language, and a second click on a link moves to the editor again.
 
+An override whose category or CMS page was deleted since is left too, and listed as *Deleted since the
+import*: a deleted page cannot be restored, so nothing uses the override any more.
+
 The undo is one entry in the audit log, `seo_meta_override.import.revert`, naming the import and
 the counts, and every override it changes reaches the storefront as a save in the SEO editor does.
 
@@ -928,7 +931,9 @@ the counts, and every override it changes reaches the storefront as a save in th
 An undo that restored anything is final: the import becomes *Undone* or *Partly undone* and offers
 no second undo. An undo that restored **nothing** — every override the import touched has changed
 since — leaves the import as it was: it stays *Can be undone* (its undo status stays `none`), so it
-can be undone later, for instance once the conflicting overrides have been put back.
+can be undone later, for instance once the conflicting overrides have been put back. When the only
+overrides left were those of deleted pages, the undo is final as well: the import becomes *Partly
+undone*, because a deleted page cannot come back.
 
 An import already undone, or no longer among the 20 most recent, is refused with *"This import was
 already undone, or it is no longer among the 20 most recent."* (`409

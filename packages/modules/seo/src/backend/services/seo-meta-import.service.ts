@@ -24,6 +24,7 @@ import { seoMetaOverrideAuditState, type SeoMetaOverrideState } from '../command
 import {
   makeImportSeoMetaOverridesCommand,
   makeRevertSeoMetaImportCommand,
+  seoMetaPageKey,
   planSeoMetaWrite,
   seoMetaSheetAddressKey,
   type SeoMetaRowChangeAnnouncer,
@@ -49,6 +50,7 @@ const LANGUAGE_LENGTH = { min: 2, max: 10 };
 
 type SheetEntityType = 'category' | 'cms_page';
 type OverrideReader = (entityType: SheetEntityType, entityIds: readonly string[]) => Promise<ReadonlyArray<StoredOverride>>;
+type ImportedPagesReader = (importId: string) => Promise<ReadonlyArray<{ entityType: SheetEntityType; entityId: string }>>;
 
 /** One stored override of a category or CMS page. */
 export interface StoredOverride {
@@ -72,6 +74,7 @@ export interface SeoMetaImportServiceDeps {
   readonly columns?: readonly SeoFileColumn[];
   readonly bindings?: ReadonlyMap<string, SeoColumnBinding>;
   readonly readOverrides?: OverrideReader;
+  readonly readImportedPages?: ImportedPagesReader;
 }
 
 interface Page {
@@ -109,12 +112,17 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
   readonly #columns: ReadonlyMap<string, SeoFileColumn>;
   readonly #bindings: ReadonlyMap<string, SeoColumnBinding>;
   readonly #readOverrides: OverrideReader;
+  readonly #importedPages: ImportedPagesReader;
 
   constructor(deps: SeoMetaImportServiceDeps) {
     this.#deps = deps;
     this.#columns = new Map((deps.columns ?? SEO_META_SHEET_VALUE_COLUMNS).map((column) => [column.field, column]));
     this.#bindings = deps.bindings ?? SEO_COLUMN_BINDINGS;
     this.#readOverrides = deps.readOverrides ?? ((entityType, ids) => this.#storedOverrides(entityType, ids));
+    this.#importedPages =
+      deps.readImportedPages ??
+      ((importId) =>
+        deps.emFactory().execute(`select distinct entity_type as "entityType", entity_id::text as "entityId" from seo_meta_import_items where import_id = ?`, [importId]));
   }
 
   async importOverrides(
@@ -166,9 +174,23 @@ export class SeoMetaImportService implements SeoMetaOverrideCommandPort {
   }
 
   async revertImport(importId: string): Promise<SeoMetaImportRevertResult> {
-    const result = await this.#deps.commandBus.run(makeRevertSeoMetaImportCommand({ importId, announcers: this.#deps.announcers }));
+    const deletedPages = await this.#deletedPages(importId);
+    const result = await this.#deps.commandBus.run(makeRevertSeoMetaImportCommand({ importId, announcers: this.#deps.announcers, deletedPages }));
     const keys = await this.#keysOf(result.conflicts);
     return { ...result, conflicts: result.conflicts.map((conflict) => ({ ...conflict, key: keys.get(conflict.entityId) ?? null })) };
+  }
+
+  /** Asked before the Command, which holds its transaction's connection. While CMS is off its pages count as existing. */
+  async #deletedPages(importId: string): Promise<Set<string>> {
+    const pages = await this.#importedPages(importId);
+    const deleted = new Set<string>();
+    for (const entityType of ['category', 'cms_page'] as const) {
+      const ids = pages.flatMap((page) => (page.entityType === entityType ? [page.entityId] : []));
+      if (ids.length === 0 || (entityType === 'cms_page' && !this.#deps.cmsPresent())) continue;
+      const existing = await this.#deps.lookup(entityType, ids);
+      for (const entityId of ids) if (!existing.has(entityId)) deleted.add(seoMetaPageKey({ entityType, entityId }));
+    }
+    return deleted;
   }
 
   /** The export's key of each page that still exists; a CMS page has none while CMS is off. */

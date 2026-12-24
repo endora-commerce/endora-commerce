@@ -283,7 +283,7 @@
   "recentImports.confirm.action": "Undo import",
   "recentImports.confirm.cancel": "Cancel",
   "recentImports.result.reverted": "Import undone. Overrides restored: {count}.",
-  "recentImports.result.partiallyReverted": "Import partly undone. Overrides restored: {count}. Left as they are because they changed since the import: {conflicts}.",
+  "recentImports.result.partiallyReverted": "Import partly undone. Overrides restored: {count}. Left as they are because they or their page changed since the import: {conflicts}.",
   "recentImports.result.nothingRestored": "Nothing was restored: every override this import touched has changed since. The import can still be undone.",
   "recentImports.conflicts.label": "Overrides left as they are",
   "recentImports.conflicts.reason.changed_since_operation": "Changed since the import",
