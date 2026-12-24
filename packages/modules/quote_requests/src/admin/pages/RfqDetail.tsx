@@ -225,6 +225,11 @@ interface RfqOrganization {
   isPersonal?: boolean;
   vatStatus: string;
 }
+/** A private person is charged VAT but is no VAT payer, so their status has a label of its own. */
+function rfqVatStatusKey(organization: RfqOrganization): string {
+  const personal = organization.isPersonal && organization.vatStatus === 'vat_payer';
+  return `rfq.detail.vatStatus.${organization.vatStatus}${personal ? '_personal' : ''}`;
+}
 interface RfqCustomer {
   id: string;
   firstName: string | null;
@@ -1129,7 +1134,7 @@ export function RfqDetail(): ReactNode {
                       isPersonal: rfq.organization?.isPersonal ?? false,
                       vatLine: rfq.organization ? (
                         <p className="text-muted-foreground">
-                          {t('rfq.detail.org.vat')}: {t(`rfq.detail.vatStatus.${rfq.organization.vatStatus}`)}
+                          {t('rfq.detail.org.vat')}: {t(rfqVatStatusKey(rfq.organization))}
                         </p>
                       ) : null,
                     }}
@@ -1158,7 +1163,7 @@ export function RfqDetail(): ReactNode {
                           ) : null}
                           <p className="text-muted-foreground">
                             {t('rfq.detail.org.vat')}:{' '}
-                            {t(`rfq.detail.vatStatus.${rfq.organization.vatStatus}`)}
+                            {t(rfqVatStatusKey(rfq.organization))}
                           </p>
                         </div>
                       ) : (

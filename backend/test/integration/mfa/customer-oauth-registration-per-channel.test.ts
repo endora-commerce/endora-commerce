@@ -92,7 +92,16 @@ describe('federated sign-up follows the B2C registration setting per channel (is
     expect(res.headers['location'] ?? '').not.toContain('error=');
     // Issue #1279 — signed in: handed off to the storefront, which sets the session.
     expect(handoffCodeOf(res)).toBeTruthy();
-    expect(await h.em().findOne(CustomerAccount, { email })).not.toBeNull();
+    const account = await h.em().findOne(CustomerAccount, { email });
+    expect(account).not.toBeNull();
+    // Its personal organization is charged VAT, as one from the registration form is.
+    const [organization] = await h
+      .em()
+      .execute<Array<{ is_personal: boolean; vat_status: string }>>(
+        `select "is_personal", "vat_status" from "organizations" where "id" = ?`,
+        [account!.organizationId],
+      );
+    expect(organization).toEqual({ is_personal: true, vat_status: 'vat_payer' });
   });
 
   it('answers registration_disabled_in_channel on the channel that does not, creating no account', async () => {

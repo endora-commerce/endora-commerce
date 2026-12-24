@@ -386,6 +386,7 @@ import { Migration20261125T082019OrganizationsMergePointer } from '@endora-comme
 import { Migration20261130T221738OrganizationsModerationEvaluations } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T090839OrganizationsJoinRequests } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261224T141309OrganizationsPersonalVatStatus } from '@endora-commerce/mod-organizations/migrations';
 
 // ── payment_methods ─────────────────────────────────────────────────────────
 import { Migration20260611T140353PaymentMethodsAdapter } from '@endora-commerce/mod-payment-methods/migrations';
@@ -916,6 +917,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('organizations', Migration20261130T221738OrganizationsModerationEvaluations),
   migration('organizations', Migration20261201T090839OrganizationsJoinRequests),
   migration('organizations', Migration20261201T154728OrganizationsJoinRequestDeciderKindLength),
+  migration('organizations', Migration20261224T141309OrganizationsPersonalVatStatus),
 
   // ── payment_methods ─────────────────────────────────────────────────────────
   migration('payment_methods', Migration20260611T140353PaymentMethodsAdapter),

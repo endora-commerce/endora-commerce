@@ -84,7 +84,8 @@ describe('PersonalOrganizationService', () => {
     expect(org.isPersonal).toBe(true);
     expect(org.status).toBe('active');
     expect(org.name).toBe('Jan Kowalski');
-    expect(org.vatStatus).toBe('vat_exempt');
+    // A private person is charged VAT like any other buyer.
+    expect(org.vatStatus).toBe('vat_payer');
     // No tax ID since `specs/177-tax-id-scope/`; the account link replaces it.
     expect(org.taxId ?? null).toBeNull();
     expect(org.personalAccountId).toBe(account.id);
