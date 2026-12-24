@@ -91,6 +91,19 @@ oznaczenie, podobnie jak reklamacja rozliczona pieniędzmi, w części albo w ca
 produkt i go używał. Nie ma znaczenia, czy pieniądze wróciły przelewem, czy przez bramkę płatniczą.
 Zamówienie zrefundowane w całości bez reklamacji się nie liczy.
 
+:::note
+
+**Płatność przy odbiorze:** takie zamówienie pozostaje nieopłacone, dopóki nie oznaczysz go jako opłacone
+(*Status płatności* na stronie zamówienia). Do tego czasu opinia nie ma oznaczenia zweryfikowanego zakupu, a kupujący
+nie dostanie [prośby o opinię](#when-requests-are-sent). Opinia napisana wcześniej dostaje oznaczenie po opłaceniu
+zamówienia. Jeśli w terminie prośby zamówienie nadal jest nieopłacone, prośba zostaje zamknięta na stałe, nawet
+jeśli później oznaczysz je jako opłacone.
+
+Termin mija 7 dni po tym, jak zamówienie osiągnie wybrany status. Jeśli kurier rozlicza się z Tobą później, ustaw
+**Dni do wysłania prośby** w **Ustawieniach** na dłuższy czas, do 90 dni. Dotyczy to wszystkich kanałów sprzedaży.
+
+:::
+
 Sklep sprawdza 20 najnowszych zamówień produktu, więc starsze, które by się kwalifikowało, nie zostanie
 znalezione, jeśli 20 nowszych się nie kwalifikuje.
 
@@ -357,6 +370,8 @@ Odpowiedź z opiniami o produkcie zawiera tę informację w języku strony:
   informację dla *każdego zalogowanego klienta*, dopóki pokazuje starsze niezweryfikowane opinie.
 
 Za treść własnej informacji odpowiada sklep. Wpisz tylko to, co sklep naprawdę robi.
+Jeśli kanał pokazuje także opinie z innych kanałów (*Z każdego udostępniającego kanału*), ten tekst stoi również przy
+nich i musi być dla nich prawdziwy, na przykład gdy inny kanał przyjmuje opinie od każdego zalogowanego klienta.
 
 Wbudowana informacja składa się z reguł, według których działa moduł: które zamówienia potwierdzają
 zakup, jak są publikowane opinie w kanale i z jakich powodów można odrzucić opinię. Zmiana sposobu
@@ -439,6 +454,8 @@ Sprawdzenie odbywa się co 15 minut i tuż przed wysłaniem ocenia wszystko jesz
 - zamówienie zostało anulowane;
 - każdy produkt z zamówienia klient już ocenił, zwrócił albo nie widzi go już w kanale;
 - konto klienta jest zablokowane lub usunięte;
+- zamówienie nie jest opłacone albo zwrócono za nie całą kwotę bez reklamacji; gdy moduł Zwroty jest wyłączony, każde
+  zamówienie, za które zwrócono całą kwotę;
 - prośba jest spóźniona o ponad 14 dni, na przykład dlatego, że moduł był wyłączony.
 
 Zamówienie dostaje jeden e-mail. Tylko gdy proces serwera zatrzyma się dokładnie między wysłaniem go

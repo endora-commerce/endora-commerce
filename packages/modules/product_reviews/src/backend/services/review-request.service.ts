@@ -22,7 +22,7 @@ import {
   type ReviewRequestDecision,
 } from '../commands/review-request-close.command.js';
 import { REVIEW_REQUEST_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
-import { returnedUnits, type PurchaseVerificationDeps } from './purchase-verification.service.js';
+import { keptLines, paymentCounts, type PurchaseVerificationDeps } from './purchase-verification.service.js';
 import { ProductReview } from '../entities/product-review.entity.js';
 import type { ProductReviewRequest } from '../entities/product-review-request.entity.js';
 
@@ -57,7 +57,7 @@ export interface ReviewRequestServiceDeps {
   readonly urlKeys: () => Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   readonly returnsPresent: PurchaseVerificationDeps['returnsPresent'];
   /** `returnRefundReadPort`, resolved per call and only while `returns` is present. */
-  readonly returns: () => Pick<ReturnType<PurchaseVerificationDeps['returns']>, 'listReturnedQuantities'>;
+  readonly returns: () => ReturnType<PurchaseVerificationDeps['returns']>;
   /**
    * The sender itself and not `templateEmailPort`, whose `true` also covers an e-mail nobody was sent.
    * `undefined` while the composition has none.
@@ -241,13 +241,15 @@ export class ReviewRequestService {
     customerAccountId: string,
     now: Date,
   ): Promise<Array<{ name: string; path: string }>> {
-    const items = await this.deps.orders().listItems(order.id);
-    const returnsPresent = this.deps.returnsPresent();
-    // Without `returns` nothing says what a customer who got all the money back kept.
-    if (!returnsPresent && order.paymentStatus === 'refunded') return [];
-    const returned = returnsPresent ? await returnedUnits(this.deps.returns(), order.id) : new Map<string, number>();
-    const kept = items.filter((item) => item.quantity > (returned.get(item.id) ?? 0));
-    const bought = [...new Set(kept.map((item) => item.productId))];
+    // Asked only about a purchase whose review would be verified.
+    if (!paymentCounts(order.paymentStatus)) return [];
+    const lines = (await this.deps.orders().listItems(order.id)).map(({ id, quantity, productId }) => ({ orderItemId: id, quantity, productId }));
+    const kept = await keptLines(this.deps.returnsPresent() ? this.deps.returns() : null, {
+      orderId: order.id,
+      refunded: order.paymentStatus === 'refunded',
+      lines,
+    });
+    const bought = [...new Set((kept ?? []).map((line) => line.productId))];
     if (bought.length === 0) return [];
     const scope = { channelId: channel.id, languageCode };
     const [available, reviews] = await Promise.all([
