@@ -511,7 +511,9 @@ hosta sklepu. Część generowana wymienia wyłącznie strony publiczne, które 
 strony z pliku `sitemap-pages.xml` mapy witryny, a po nich blog — i nigdy adresu, który `robots.txt`
 zamyka przed robotami (koszyk, zamówienie, konto, strony logowania), ani strony wyszukiwania, która
 nigdy nie jest indeksowana. Strona z listy, której w danej chwili nie ma, jest pomijana: link do
-bloga nie jest wpisywany, gdy moduł `blog` jest wyłączony albo kanał nie ma bloga. Linki do stron
+bloga nie jest wpisywany, gdy moduł `blog` jest wyłączony albo kanał nie ma bloga. Link do bloga
+podaje adres, pod którym blog jest dostępny w domyślnym języku kanału, z prefiksem języka i
+prefiksem bloga, więc otwiera się bez przekierowania. Linki do stron
 używają jednego publicznego adresu sklepu: sklep obsługujący kilka kanałów sprzedaży podaje ten sam
 adres w pliku każdego kanału, z nazwą sklepu właściwą dla kanału. Link do mapy witryny to mapa
 kanału w postaci, w jakiej udostępnia ją backend, pod adresem sklepu tego kanału, a sekcji
