@@ -88,10 +88,8 @@ The route builds spec 220's `PageHeadInput`
 
 Results (220 §2; the channel's default robots added by the middleware as today): a `noindex` (P, R, E
 or F) → no canonical, no alternates; else an active C → the target's bare address, no alternates; else
-S's canonical and alternates minus excluded versions; P's `nofollow` on every page. Until spec 220 is
-on the route's base, P and C are absent and the route applies what remains itself; spec 220 wires
-them. Page N ≥ 2's title and description: `"{title} – page {page}"` / `"{title} – strona {page}"`
-after SEO overrides (`commerce.listing.pageSuffix`); Open Graph equal. A category without a
+S's canonical and alternates minus excluded versions; P's `nofollow` on every page. Page N ≥ 2's title and
+description: `"{title} – page {page}"` / `"{title} – strona {page}"` after SEO overrides (`commerce.listing.pageSuffix`); Open Graph equal. A category without a
 description override has no description on any page number (FR-023). The canonical is exactly
 `A?page=N`.
 
@@ -144,4 +142,4 @@ export function Pagination(props:
 ## 6. Sitemap
 
 No sitemap source lists an address with `page` (FR-027): spec 217's entries are bare paths (its
-FR-018). An assertion in the storefront's sitemap tests, not a code change.
+FR-018). An assertion in the `seo` module's `sitemap-renderer.test.ts`, not a code change.

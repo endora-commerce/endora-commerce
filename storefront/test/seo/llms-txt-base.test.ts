@@ -279,4 +279,18 @@ describe('llms.txt learns where the blog lives from the blog index (feature 171)
     expect(blogServedAt({ data: {} })).toBe('/blog');
     expect(blogServedAt(null)).toBeNull();
   });
+
+  // Issue #3042 — the index's own `url` is the address the blog is served at, language prefix
+  // included, so the file names it and a reader reaches the blog without a redirect.
+  it('prefers the index’s own address, language prefix included', () => {
+    expect(blogServedAt({ data: { urlPrefix: 'aktualnosci', url: '/pl/aktualnosci' } })).toBe('/pl/aktualnosci');
+    expect(blogServedAt({ data: { urlPrefix: 'news', url: '/news' } })).toBe('/news');
+    expect(blogServedAt({ data: { urlPrefix: 'news', url: '/en-gb/news' } })).toBe('/en-gb/news');
+  });
+
+  it('falls back to the prefix when the index’s address is not a storefront path', () => {
+    for (const url of ['//elsewhere.example/blog', 'https://elsewhere.example/blog', 'news', '/a b', '/news?x=1', '/../news', 42]) {
+      expect(blogServedAt({ data: { urlPrefix: 'aktualnosci', url } })).toBe('/aktualnosci');
+    }
+  });
 });

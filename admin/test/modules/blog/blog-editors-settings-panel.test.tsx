@@ -35,6 +35,7 @@ const canvasEdit = { root: { props: {} }, content: [{ type: 'Heading', props: { 
 vi.mock('@endora-commerce/mod-cms/admin-ui', () => ({
   PageBuilderEditor: ({
     onChange,
+    onLoadNormalized = onChange,
     contentKey,
     languages,
     activeLanguage,
@@ -43,6 +44,7 @@ vi.mock('@endora-commerce/mod-cms/admin-ui', () => ({
     onResolveLanguageContent,
   }: {
     onChange: (data: unknown) => void;
+    onLoadNormalized?: (data: unknown) => void;
     contentKey?: string;
     languages?: string[];
     activeLanguage?: string | null;
@@ -61,6 +63,9 @@ vi.mock('@endora-commerce/mod-cms/admin-ui', () => ({
     >
       <button type="button" onClick={() => onChange(canvasEdit)}>
         edit canvas
+      </button>
+      <button type="button" onClick={() => onLoadNormalized(canvasEdit)}>
+        complete on load
       </button>
     </div>
   ),
@@ -364,6 +369,15 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
     const [, putBody] = put.mock.calls[0] as [string, { content?: { languages: Record<string, unknown> }; description?: { languages: Record<string, unknown> } }];
     const languages = (putBody.content ?? putBody.description)!.languages;
     expect(Object.keys(languages).sort()).toEqual(['en-US', 'pl-PL']);
+  });
+
+  it('what the canvas completes while it loads is not unsaved, and an edit after it is (#2961)', async () => {
+    renderEditor(screenUnderTest, 'entity-1');
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'complete on load' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'edit canvas' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).not.toBe('');
   });
 
   it('saves the fields and an edited canvas with one action, in the two requests there always were', async () => {

@@ -11,6 +11,8 @@ vi.mock('../../lib/server-context', async () => ({ getServerContext: async () =>
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => undefined }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
+const { directives } = vi.hoisted(() => ({ directives: vi.fn() }));
+vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: directives }));
 vi.mock('../../lib/redirects/lazy-resolve', () => ({
   notFoundOrRedirect: async () => {
     throw new Error('404');
@@ -63,6 +65,7 @@ function holds(total: number): void {
 
 beforeEach(() => {
   resetShop();
+  directives.mockReset().mockResolvedValue(null);
   holds(60);
 });
 
@@ -135,6 +138,14 @@ describe('the head of page N', () => {
     });
   });
 
+  it('takes no directive of its category (FR-025)', async () => {
+    directives.mockResolvedValue({ robots: 'noindex', canonical: null });
+    const { robots, alternates } = await head({ page: '2' });
+    expect(robots).toEqual({ index: true, follow: true });
+    expect(alternates).toEqual({ canonical: '/c/wiertarki/bosch?page=2' });
+    expect(directives).not.toHaveBeenCalled();
+  });
+
   it('names the bare address at another page size (FR-021)', async () => {
     expect((await head({ page: '2', limit: '48' })).alternates).toEqual({ canonical: '/c/wiertarki/bosch' });
   });
@@ -167,6 +178,17 @@ describe('one redirect (FR-004)', () => {
     [{ page: '007', [VOLTAGE]: '18v' }, 'wiertarki', '307 /c/wiertarki?filter%5Battr.brand%5D=bosch&filter%5Battr.voltage%5D=18v'],
   ])('%j at the key %s: %s', async (search, key, answer) => {
     expect(await status(open(search, key))).toBe(answer);
+    expect(shop.listProducts).not.toHaveBeenCalled();
+  });
+
+  // The page's own slug respelt (spec 218 FR-013), or another language's: its redirect carries the page.
+  it.each([
+    [{ page: '3' }, true, '308 /c/wiertarki/bosch?page=3'],
+    [{ page: '007' }, true, '308 /c/wiertarki/bosch?page=7'],
+    [{ page: '01' }, false, '307 /c/wiertarki/bosch'],
+  ])('%j at a slug that redirects, permanently: %s: %s', async (search, permanent, answer) => {
+    shop.resolveLandingPage.mockResolvedValue({ kind: 'redirect', path: '/c/wiertarki/bosch', permanent });
+    expect(await status(open(search))).toBe(answer);
     expect(shop.listProducts).not.toHaveBeenCalled();
   });
 
