@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { permanentRedirect } from 'next/navigation';
 import type { BlogAlternates } from '@endora-commerce/contracts';
@@ -79,13 +80,12 @@ async function entryAlternates(
     return localizedAlternates(await logicalPathOf(url, slug, page));
   }
   if (page !== undefined && page > 1) return { canonical: `${url}?page=${page}` };
-  return {
-    canonical: url,
-    languages: {
-      ...alternates.languages,
-      ...(alternates.xDefault !== null ? { 'x-default': alternates.xDefault } : {}),
-    },
-  };
+  // Issue #3041 — no language at an address a public URL redirect rule covers.
+  const languages = await withoutRedirectedAlternates({
+    ...alternates.languages,
+    ...(alternates.xDefault !== null ? { 'x-default': alternates.xDefault } : {}),
+  });
+  return { canonical: url, ...(languages ? { languages } : {}) };
 }
 
 /**
@@ -100,7 +100,9 @@ async function viewAlternates(
 ): Promise<{ canonical: string; languages?: Record<string, string> }> {
   const { canonical, languages } = await localizedAlternates(await logicalPathOf(url, slug, page));
   if (page !== undefined && page > 1) return { canonical };
-  const byLanguage = (await blogViewAlternates(slug ? `/${slug.map(encodeURIComponent).join('/')}` : '')) ?? languages;
+  const own = await blogViewAlternates(slug ? `/${slug.map(encodeURIComponent).join('/')}` : '');
+  // Issue #3041 — `localizedAlternates` already filtered its own; the blog's per-language view is filtered here.
+  const byLanguage = own !== undefined && own !== null ? await withoutRedirectedAlternates(own) : languages;
   return { canonical, ...(byLanguage ? { languages: byLanguage } : {}) };
 }
 
