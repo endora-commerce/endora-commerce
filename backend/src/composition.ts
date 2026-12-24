@@ -897,16 +897,9 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // could not address a `setting_values` row at all. "No channel" is now `null`
   // and the read decides what that means.
 
-  // Feature 047 — late-bound transactional-email sender. `orders` (and
-  // other owning modules) read it via a getter; the transactional_emails module
-  // sets it through exposeSender once built.
-  // Feature 072 (T120) — `transactional_emails` owns the binding now and
-  // publishes both services as accessor ports; this root reads them like any
-  // other consumer instead of holding the variables its callbacks filled in.
+  // Feature 072 (T120) — `transactional_emails` publishes its branding service
+  // as an accessor port; this root reads it like any other consumer.
   const emailCradle = (): {
-    transactionalEmailSenderAccessor: () =>
-      | import('@endora-commerce/contracts').TransactionalEmailSender
-      | undefined;
     emailBrandingAccessor: () =>
       | {
           resolve(salesChannelId: string | null): Promise<{ logoUrl: string; accentColor: string }>;
@@ -1339,21 +1332,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // Feature 047 — Transactional Emails. Owning modules register their default
   // subject + content here; the module reconciles all manifest-declared emails
   // at boot and exposes the sender port for future send-site cutover.
-  // Feature 047 — net-new email subscribers (payment status + shipment created).
-  // Feature 072 (T126) — `payments` owns the payment-status notifier now and
-  // subscribes through `ctx.subscribe`, so it stops when the module does. The
-  // sender stays a contribution: `transactional_emails` announces it through a
-  // callback this root holds, later than the module composes.
-  composedModules.contribute({
-    paymentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-  });
-  // Feature 072 (T124) — `shipments` owns the shipment-created notifier now and
-  // subscribes through `ctx.subscribe`, so it stops when the module does. The
-  // sender stays a contribution: `transactional_emails` announces it through a
-  // callback this root holds, later than the module composes.
-  composedModules.contribute({
-    shipmentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-  });
   // Feature 049 — Stripe payment gateway. Registers the Stripe PaymentAdapter
   // + gateway refund handler into the shared singletons, seeds one
   // payment_methods row per Stripe method, and mounts the webhook / storefront /

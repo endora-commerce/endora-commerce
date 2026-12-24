@@ -30,7 +30,9 @@ import type {
   OrderListPort,
   OrderPlacementPort,
   OrderQuoteSourcePort,
+  OrderEmailLanguagePort,
   OrderReadPort,
+  OrderRecord,
   OrderStatusAnnouncePort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -99,6 +101,7 @@ import { OrderCustomFieldCarryReceiver } from './services/order-custom-field-car
 import { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import { emitOrderStatusAfter } from './events/order-status-events.js';
 import { OrderPaymentStatusApplyService } from './services/order-payment-status-apply-port.js';
+import { orderEmailLanguage } from './services/order-email-language.js';
 import { OrderReadService } from './services/order-read-port.js';
 import { PaidOrderReadService } from './services/paid-order-read-port.js';
 import { OrderReturnContextProvider } from './services/order-return-context.js';
@@ -949,6 +952,15 @@ export function registerModule(ctx: ModuleContext): void {
               effectiveState.isPresent('invoices') ? lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') : null,
           }),
       )
+      .singleton(),
+  );
+
+  ctx.di.providePort<OrderEmailLanguagePort>(
+    'orderEmailLanguagePort',
+    ctx
+      .asFunction(({ emFactory }: OrdersCradle) => ({
+        languageOf: (order: OrderRecord) => orderEmailLanguage(emFactory(), order),
+      }))
       .singleton(),
   );
 

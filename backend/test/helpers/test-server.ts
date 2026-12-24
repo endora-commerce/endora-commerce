@@ -1917,19 +1917,6 @@ export async function setupBackendServer(
       });
       promotionsCradle = container.cradle as unknown as PromotionsCradle;
 
-      // Feature 047 — late-bound transactional-email sender (mirrors composition).
-      // Feature 072 (T120) — `transactional_emails` owns the binding now and
-      // publishes both services as accessor ports; this root reads them like any
-      // other consumer instead of holding the variables its callbacks filled in.
-      const emailCradle = (): {
-        transactionalEmailSenderAccessor: () =>
-          | import('@endora-commerce/contracts').TransactionalEmailSender
-          | undefined;
-        emailBrandingAccessor: () =>
-          | { resolve(salesChannelId: string): Promise<unknown> }
-          | undefined;
-      } => container.cradle as never;
-
       // Feature 062 — read-only inventory accessors backing the external catalog
       // namespace's availability indication (mirrors composition.ts).
 
@@ -2637,20 +2624,6 @@ export async function setupBackendServer(
       // name was read by nobody.
 
       // Feature 047 — Transactional Emails.
-      // Feature 072 (T126) — `payments` owns the payment-status notifier now and
-      // subscribes through `ctx.subscribe`, so it stops when the module does. The
-      // sender stays a contribution: `transactional_emails` announces it through a
-      // callback this root holds, later than the module composes.
-      composedModules.contribute({
-        paymentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-      });
-      // Feature 072 (T124) — `shipments` owns the shipment-created notifier now and
-      // subscribes through `ctx.subscribe`, so it stops when the module does. The
-      // sender stays a contribution: `transactional_emails` announces it through a
-      // callback this root holds, later than the module composes.
-      composedModules.contribute({
-        shipmentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-      });
 
       // Feature 072 (T114) — `newsletter` owns its services and routes now,
       // and `newsletterBridge` is gone since `specs/117-instance-bring-up/`

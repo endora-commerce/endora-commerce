@@ -389,7 +389,10 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     //
     // **45 -> 44, issue #3096.** `organizationsLoginHook` left the reference deployment: `carts` and
     // `comparisons` register what a sign-in does, so an instance that contributes nothing does it too.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(44);
+    //
+    // **44 -> 42, issue #3109.** `paymentEmailSender` and `shipmentEmailSender` left the reference
+    // deployment: `payments` and `shipments` read `transactional_emails`' sender themselves.
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(42);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {
