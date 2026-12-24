@@ -22,6 +22,7 @@ import { actionsOf, form, redirectOf } from './actions';
 let locale = 'en-US';
 let failure: Error | null = null;
 let methodsAvailable = false;
+let displayMode = 'net_only';
 let cart: CartSummary;
 let deliveryMethods: DeliveryMethodSummary[];
 let paymentMethods: PaymentMethodSummary[];
@@ -37,7 +38,7 @@ vi.mock('../../lib/session', () => ({
   setAnonCartCookie: async () => undefined,
 }));
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale, ctx: { locale, salesChannelCode: 'pl-shop', viewerSession: 'sess' }, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
+  getServerContext: async () => ({ locale, ctx: { locale, salesChannelCode: 'pl-shop', viewerSession: 'sess' }, modules: { isPresent: (id: string) => id !== 'product_reviews', presentIds: [], absentIds: [] } }),
 }));
 vi.mock('../../lib/i18n/navigation', () => ({
   localeRedirect: async (to: string) => {
@@ -60,6 +61,7 @@ vi.mock('../../lib/api/methods', () => ({
   listDeliveryMethods: async () => methodsAvailable ? deliveryMethods : [],
   listPaymentMethods: async () => methodsAvailable ? paymentMethods : [],
 }));
+vi.mock('../../lib/api/pricing', () => ({ PRICING_UNAVAILABLE: 'pricing_unavailable', getProductDisplayMode: async () => ({ displayMode }) }));
 vi.mock('../../lib/api/dictionary', () => ({ listCountries: async () => [] }));
 vi.mock('../../lib/api/orders', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../lib/api/orders')>(),
@@ -154,6 +156,7 @@ beforeEach(() => {
   locale = 'en-US';
   failure = null;
   methodsAvailable = false;
+  displayMode = 'net_only';
   cart = basket();
   deliveryMethods = [delivery('delivery-1', 'PLN')];
   paymentMethods = [{ id: 'payment-1', code: 'transfer', name: { 'en-US': 'Transfer' }, kind: 'bank_transfer', status: 'active', adapter: 'bank_transfer', additionalPrice: 0, rendererKey: null }];
@@ -398,6 +401,17 @@ it.each([undefined, ...malformedMismatchDetails])('hides totals and keeps generi
   expect(out).not.toContain('Subtotal');
   expect(out).not.toContain('Net total');
   expect(placeButton(host, 'Place order')?.disabled).toBe(true);
+});
+
+it('labels the review’s line amounts net on a gross-only channel, and only there', async () => {
+  methodsAvailable = true;
+  const amount = formatMoney(cart.items[0]!.unitPrice.amount * cart.items[0]!.quantity, 'PLN', 'en-US').replace(/\s+/g, ' ');
+  for (const [mode, labelled] of [['gross_only', true], ['net_only', false], ['both', false], ['none', false]] as const) {
+    displayMode = mode;
+    const text = (await checkoutText({})).replace(/\s+/g, ' ');
+    expect(text, mode).toContain(amount);
+    expect(text.includes(`${amount} net`), mode).toBe(labelled);
+  }
 });
 
 it('keeps a newer delivery preview when an older selection finishes last', async () => {

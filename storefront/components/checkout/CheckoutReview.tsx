@@ -79,7 +79,7 @@ function cartMinimums(cart: ReviewCart): CheckoutBelowMinimumLine[] {
 /** One preview for the review, payer totals and placement gate, read from the existing checkout form. */
 export function CheckoutReview({
   action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
-  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [],
+  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], labelLinesNet = false,
 }: {
   action: CheckoutPreviewAction;
   initial: InitialCheckoutPreview;
@@ -92,6 +92,8 @@ export function CheckoutReview({
   creditLimit: Pick<CreditLimitView, 'availableAmount' | 'currency'> | null;
   creditSummary?: ReactNode;
   buyerCreditMethodIds?: readonly string[];
+  /** Prices are shown gross only in this shop, so the review's net line amounts say that they are net. */
+  labelLinesNet?: boolean;
 }): ReactNode {
   const t = useTranslator(locale);
   const anchor = useRef<HTMLDivElement>(null);
@@ -190,8 +192,9 @@ export function CheckoutReview({
     canTransact, deliveryMethodCount, paymentMethodCount: selection.paymentMethodId ? 1 : 0,
     belowMinimum: !canPlaceOrder({ belowMinimumLines: lines }), quoteEnded: quote !== null,
   });
+  // A preview that could not be read stops nobody, a named payer included: placement checks the amounts.
   const previewBlocksPlacement = checking || result.kind === 'currency-mismatch' || result.kind === 'product-refusal' ||
-    (result.kind === 'unavailable' ? isPayer : !totals || Boolean(creditRefusal));
+    (result.kind !== 'unavailable' && (!totals || Boolean(creditRefusal)));
   const blocked = block ?? (previewBlocksPlacement ? 'preview' : null);
   useCheckoutSubmitGuard((data) => blocked === null && sameSelection(selection, readSelection(data)));
   const blockedBy = block === 'below-minimum' ? 'checkout-below-minimum'
@@ -213,6 +216,10 @@ export function CheckoutReview({
   const net = totals ? Number(decimalDifference(totals.subtotal, totals.discountTotal)) : snapshot?.grandTotal?.amount;
   const creditTotal = totals?.total ?? snapshot?.subtotal.amount;
   const money = (amount: number, code: string) => formatMoney(amount, code, locale);
+  const lineMoney = (item: ReviewItem) => {
+    const amount = money(Number(lineAmountHalfUp(item.unitPrice.amount, item.quantity)), item.unitPrice.currency);
+    return labelLinesNet ? format(t('commerce.checkout.lineAmountNet'), { amount }) : amount;
+  };
 
   return (
     <div ref={anchor}>
@@ -241,7 +248,7 @@ export function CheckoutReview({
                 {item.productSku ? <div className="font-mono text-[11px] uppercase text-muted">{item.productSku}</div> : null}
               </td>
               <td className="text-right">{format(t('commerce.checkout.quantity'), { count: formatCount(item.quantity, locale) })}</td>
-              {previewLineAmountsMatch || (snapshot && !checking) ? <td className="text-right">{money(Number(lineAmountHalfUp(item.unitPrice.amount, item.quantity)), item.unitPrice.currency)}</td> : null}
+              {previewLineAmountsMatch || (snapshot && !checking) ? <td className="text-right">{lineMoney(item)}</td> : null}
             </tr>
           ))}
         </tbody>

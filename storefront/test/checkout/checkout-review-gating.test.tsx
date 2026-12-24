@@ -65,6 +65,7 @@ async function renderCheckout(input: {
   cartSubtotal?: number;
   canTransact?: boolean;
   couponAction?: CouponAction;
+  labelLinesNet?: boolean;
 }) {
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -88,6 +89,7 @@ async function renderCheckout(input: {
           moderationMessage={null}
           quoteRequestsPresent
           creditLimit={null}
+          {...(input.labelLinesNet === undefined ? {} : { labelLinesNet: input.labelLinesNet })}
         />
       </CheckoutForm>
     );
@@ -108,6 +110,15 @@ describe('checkout review preview lines and submit gate', () => {
     expect(rows[0]?.cells[2]?.textContent).toContain('20.00');
     expect(rows[1]?.textContent).toContain('Widget Beta');
     expect(rows[1]?.textContent).toContain('5.00');
+  });
+
+  it('labels the line amounts net where the shop shows gross prices only, and nowhere else', async () => {
+    const { view } = await renderCheckout({ preview: vi.fn<CheckoutPreviewAction>(), labelLinesNet: true });
+    expect(view.querySelector<HTMLTableRowElement>('.b2b-account__table tbody tr')?.cells[2]?.textContent).toMatch(/20\.00.* net$/);
+    act(() => root?.unmount());
+    host?.remove();
+    const plain = await renderCheckout({ preview: vi.fn<CheckoutPreviewAction>() });
+    expect(plain.view.querySelector<HTMLTableRowElement>('.b2b-account__table tbody tr')?.cells[2]?.textContent).not.toContain('net');
   });
 
   it('keeps line amounts and the delivery, VAT and gross estimate visible with a discounted preview', async () => {
@@ -159,7 +170,7 @@ describe('checkout review preview lines and submit gate', () => {
       await Promise.resolve();
     });
 
-    expect(view.textContent).toContain('couldn’t check your order totals');
+    expect(view.textContent).toContain('You can still place the order');
     expect(button.disabled).toBe(false);
     const form = view.querySelector('form')!;
     await act(async () => {

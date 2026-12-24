@@ -21,6 +21,7 @@ import { ReviewRequestConsentField } from '../../../components/reviews/ReviewReq
 import { readCheckoutConsent, recordCheckoutConsent } from '../../../lib/reviews/checkout-consent';
 import { listCountries } from '../../../lib/api/dictionary';
 import { placeOrder, previewOrderTotal } from '../../../lib/api/orders';
+import { getProductDisplayMode, PRICING_UNAVAILABLE } from '../../../lib/api/pricing';
 import { classifyCurrencyMismatch, currencyMismatchFailureHref } from '../../../lib/checkout/currency-mismatch';
 import { getMyCreditLimit } from '../../../lib/api/credit-limit';
 import { CreditLimitWidget } from '../../../components/CreditLimitWidget';
@@ -245,7 +246,13 @@ export default async function CheckoutPage(_props: {
       : defaults?.billingAddressId ? preselectedId(billingAddrs, defaults.billingAddressId)
         : preselectedId(deliveryAddrs, defaults?.shippingAddressId ?? null),
   };
-  const preview = await readCheckoutPreview(session, ctx, selection);
+  const [preview, priceDisplay] = await Promise.all([
+    readCheckoutPreview(session, ctx, selection),
+    // One display mode for the basket, resolved from its first line as the cart page resolves it.
+    getProductDisplayMode(cart.items[0]!.productId, ctx),
+  ]);
+  const labelLinesNet =
+    priceDisplay !== null && priceDisplay !== PRICING_UNAVAILABLE && priceDisplay.displayMode === 'gross_only';
 
   return (
     <div className="b2b-auth max-w-[720px]">
@@ -334,6 +341,7 @@ export default async function CheckoutPage(_props: {
             quoteRequestsPresent={modules.isPresent('quote_requests')}
             creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}
             creditSummary={creditLimit ? <CreditLimitWidget limit={creditLimit} locale={locale} /> : null}
+            labelLinesNet={labelLinesNet}
             buyerCreditMethodIds={paymentMethods.filter((method) => method.kind === 'credit_limit').map((method) => method.id)}
           />
         </CheckoutForm>

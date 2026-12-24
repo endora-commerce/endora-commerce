@@ -111,7 +111,7 @@ describe('checkout payer totals (RP-16 b)', () => {
     expect(totals?.textContent).toContain('39.98');
   });
 
-  it('a refused preview says the totals could not be computed, never shows stale figures', async () => {
+  it('a preview that cannot be read says so, shows no stale figures and leaves the order open', async () => {
     const action = vi.fn<CheckoutPreviewAction>(async () => ({ kind: 'unavailable' }));
     const view = await render(action);
     const select = view.querySelector('select[name="payerOrganizationId"]') as HTMLSelectElement;
@@ -120,7 +120,8 @@ describe('checkout payer totals (RP-16 b)', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(view.querySelector('[data-testid="payer-totals"]')?.textContent).toContain('could not be computed');
+    expect(view.querySelector('[data-testid="payer-totals"]')?.textContent).toContain('You can still place the order');
     expect(view.textContent).not.toContain('30.00');
-    expect(view.querySelector('button[type="submit"]')).toHaveProperty('disabled', true);
+    expect(view.querySelector('button[type="submit"]')).toHaveProperty('disabled', false);
   });
 });
