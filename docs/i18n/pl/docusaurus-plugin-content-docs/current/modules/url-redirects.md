@@ -148,10 +148,13 @@ nim i dostaje własną regułę.
 
 Gdy kategoria dostaje nowy adres — zmienia się jej klucz globalny, klucz kanału sprzedaży albo klucz
 języka — moduł zostawia regułę z poprzedniego adresu, w każdym kanale sprzedaży i języku, w którym
-ten adres należał do kategorii. Kategoria ma adres w każdym kanale sprzedaży, więc jej reguły też są
-w każdym kanale. Tam, gdzie poprzedni klucz nadal jest jednym z kluczy kategorii w tym kanale i
-języku, reguła nie działa: tym adresem zajmuje się sam moduł `catalog`, wyświetlając kategorię albo
-przekierowując.
+ten adres należał do kategorii. Kategoria ma adres w każdym kanale sprzedaży, który ją pokazuje: w
+kanale bez przypisanych kategorii — każda kategoria; w kanale z przypisanymi kategoriami — kategoria
+przypisana do niego razem ze wszystkimi kategoriami nadrzędnymi. Tam, gdzie poprzedni klucz nadal
+jest jednym z kluczy kategorii w tym kanale i języku, reguła nie działa: tym adresem zajmuje się sam
+moduł `catalog`, wyświetlając kategorię albo przekierowując. Kategoria, którą kanał przestaje
+pokazywać albo znowu pokazuje, nie zmienia adresu: nie zostawia w nim reguły, a reguła dodana ręcznie
+dla jej adresu w tym kanale działa, dopóki kanał jej nie pokazuje.
 
 Reguła automatyczna to reguła dokładna `308` stosowana `if_not_found`, a jej celem jest sama strona
 CMS lub kategoria. Lista pokazuje ją z pochodzeniem *Automatyczne (strona przeniesiona)*, także

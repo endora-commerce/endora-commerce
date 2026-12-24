@@ -183,4 +183,47 @@ describe('storefront CMS page index contract (feature 105, FR-021)', () => {
       expect([advertised, res.statusCode]).toEqual([advertised, 200]);
     }
   });
+
+  describe('narrowed to a list of slugs', () => {
+    const read = (query: string) =>
+      h.app.inject({
+        method: 'GET',
+        url: `/api/v1/cms/pages/by-channel?${query}`,
+        headers: { 'x-sales-channel': defaultChannel.code },
+      });
+
+    it('names the pages that have one of them on the channel or in a language, and the same entry as the whole index', async () => {
+      const at = Date.now();
+      await seedPage({ slug: `pick-a-${at}`, channelId: defaultChannel.id });
+      await seedPage({ slug: `pick-other-${at}`, channelId: defaultChannel.id });
+      await seedPage({ slug: `pick-draft-${at}`, channelId: defaultChannel.id, status: 'draft' });
+      await seedPage({ slug: `pick-foreign-${at}`, channelId: otherChannel.id });
+      const translated = await seedPage({ slug: `pick-own-${at}`, channelId: defaultChannel.id });
+      await h.em().getConnection().execute('update cms_pages set translations = ?::jsonb where id = ?', [
+        JSON.stringify({ 'en-US': { slug: `pick-terms-${at}` } }),
+        translated,
+      ]);
+
+      const res = await read(`slugs=pick-a-${at},pick-terms-${at},pick-draft-${at},pick-foreign-${at},pick-none-${at}`);
+      expect(res.statusCode).toBe(200);
+      const { pages } = cmsPageIndexResponseSchema.parse(res.json().data);
+      expect(pages.map((page) => page.slug)).toEqual([`pick-a-${at}`, `pick-own-${at}`]);
+      const whole = cmsPageIndexResponseSchema.parse((await index()).json().data).pages;
+      expect(whole).toEqual(expect.arrayContaining(pages));
+    });
+
+    it('answers no page for slugs nothing has', async () => {
+      expect((await read(`slugs=pick-nothing-${Date.now()}`)).json().data).toEqual({ pages: [] });
+    });
+
+    it.each([
+      ['more than twenty', Array.from({ length: 21 }, (_, i) => `s${i}`).join(',')],
+      ['an empty one', ''],
+      ['something that is no slug', 'regulamin,%27--'],
+    ])('refuses %s', async (_name, slugs) => {
+      const res = await read(`slugs=${slugs}`);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe('VALIDATION_FAILED');
+    });
+  });
 });

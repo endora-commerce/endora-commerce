@@ -236,12 +236,17 @@ describe('catalog category address source (213 T035, T041b)', () => {
     }
   });
 
-  it('declares itself: it tracks moves, the four category change events, the category each event names', () => {
+  it('declares itself: it tracks moves, the category change events and category memberships, the category each event names', () => {
     expect(source.tracksMoves).toBe(true);
-    expect([...source.changeEvents].sort()).toEqual([...CATEGORY_EVENTS].sort());
+    expect([...source.changeEvents].sort()).toEqual([...CATEGORY_EVENTS, 'sales_channels.membership_changed'].sort());
     expect(source.changedIds).toBeTypeOf('function');
     const changedIds = source.changedIds!.bind(source);
-    for (const event of CATEGORY_EVENTS) expect(changedIds(event, { eventId: randomUUID(), categoryId: ids.root })).toEqual([ids.root]);
+    for (const event of CATEGORY_EVENTS.filter((name) => name !== 'category.deleted.v1')) {
+      expect(changedIds(event, { eventId: randomUUID(), categoryId: ids.root })).toEqual([ids.root]);
+    }
+    // A deletion can remove a channel's last assigned category, which changes what the channel shows
+    // (issue #2680, T041c): every category.
+    expect(changedIds('category.deleted.v1', { eventId: randomUUID(), categoryId: ids.root })).toBe('*');
     // A payload that names no category: every category.
     expect(changedIds('category.updated.v1', { eventId: randomUUID() })).toBe('*');
     expect(changedIds('category.updated.v1', null)).toBe('*');

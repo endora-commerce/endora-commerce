@@ -26,6 +26,7 @@ import type {
   MfaEnrolmentStatePort,
   MfaLoginPort,
   OrganizationRoleReadPort,
+  SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type {
   AttemptCounterStore,
@@ -45,7 +46,7 @@ import {
 import { registerCustomerAccountAuditReferences } from './services/audit-references.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory, RequireCustomerGuard } from '@endora-commerce/platform/kernel';
-import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from './entities/customer-account.entity.js';
 import { CustomerCommunicationConsent } from './entities/customer-communication-consent.entity.js';
@@ -78,6 +79,7 @@ import { CustomerGroupService } from './services/customer-group-service.js';
 import { CustomerRollupScopeService } from './services/customer-rollup-scope.js';
 import { PasswordResetService } from './services/password-reset-service.js';
 import { CommunicationConsentPurposeRegistry } from './services/communication-consent-purpose-registry.js';
+import { CommunicationConsentSenders, createConsentSenderSettingValidator } from './services/communication-consent-sender.js';
 import { CommunicationConsentService } from './services/communication-consent-service.js';
 import {
   createConsentWithdrawalLinks,
@@ -201,6 +203,7 @@ export interface CustomerAccountsCradle {
   readonly cursorSeal: ConsentLinkSeal;
   readonly consentWithdrawalLinks: ConsentWithdrawalLinks;
   readonly communicationConsentPurposeRegistry: CommunicationConsentPurposeRegistry;
+  readonly communicationConsentSenders: CommunicationConsentSenders;
   readonly communicationConsentPort: CommunicationConsentService;
 }
 
@@ -915,16 +918,32 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ cursorSeal }: CustomerAccountsCradle) => createConsentWithdrawalLinks(cursorSeal))
       .singleton(),
   });
+  ctx.di.register({
+    communicationConsentSenders: ctx
+      .asFunction(
+        () =>
+          new CommunicationConsentSenders({
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+            channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          }),
+      )
+      .singleton(),
+  });
+  // A contribution, so no presence probe: the registry asks for the contributor's presence at each write.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createConsentSenderSettingValidator());
+  });
   const messages = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
   ctx.di.providePort(
     'communicationConsentPort',
     ctx
       .asFunction(
-        ({ emFactory, consentWithdrawalLinks }: CustomerAccountsCradle) =>
+        ({ emFactory, consentWithdrawalLinks, communicationConsentSenders }: CustomerAccountsCradle) =>
           new CommunicationConsentService({
             emFactory,
             commandBus: () => ctx.cradle<CustomerAccountsCradle>().commandBus,
             purposes: lazyPort<CommunicationConsentPurposeRegistry>(ctx, 'communicationConsentPurposeRegistry'),
+            senders: communicationConsentSenders,
             links: consentWithdrawalLinks,
             translate: (moduleId, key, language) => messages.translate(moduleId, key, language),
           }),

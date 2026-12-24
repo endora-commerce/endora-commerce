@@ -29,8 +29,10 @@ import { localizedAlternates } from '../../../lib/i18n/navigation';
  * pages.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  const alternates = await localizedAlternates(seo.route);
+  const [alternates, { locale }] = await Promise.all([localizedAlternates(seo.route), getServerContext()]);
   return {
+    // Its own, or the page carries the layout's title, which is the home page's.
+    title: tForLocale(locale)('catalog.heading'),
     // Feature 167 — canonical under the language prefix, with hreflang alternates.
     alternates: { ...alternates, canonical: alternates.canonical },
   };

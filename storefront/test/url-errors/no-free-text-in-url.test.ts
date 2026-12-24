@@ -67,9 +67,9 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   // copied from a validated address only when uuid-shaped (`lib/quote-requests/checkout-url.ts`).
   cartId: { kind: 'id', why: 'the basket id the checkout looks up, uuid-shaped or refused' },
   fromRfq: { kind: 'id', why: 'the quote id the checkout looks up, uuid-shaped or refused' },
-  purpose: {
+  consent: {
     kind: 'id',
-    why: 'a consent’s purpose code, written only when it passes `communicationConsentPurposeCodeSchema`; the list keys its answer on it and never prints it (`specs/215-product-reviews/`)',
+    why: 'a consent’s id, written only when it has the shape of a UUID; the list keys its answer on it and never prints it (`specs/215-product-reviews/`)',
   },
   listAdded: { kind: 'id', why: 'a shopping-list id; the page reads the name of the buyer’s own list (issue #790)' },
   qtyError: { kind: 'id', why: 'the shopping-list line id the refusal sits beside' },

@@ -155,6 +155,28 @@ describe('product_reviews — import of historical reviews', () => {
     expect(await summaries()).toMatchObject([{ product_id: SEED_PRODUCT_102_ID, review_count: 1 }]);
   });
 
+  it('takes a date without a time up to today’s date anywhere, and an offset in each form ISO 8601 allows', async () => {
+    // 00:30 on 10 July in the time zone furthest ahead (UTC+14), still 9 July in UTC.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-09T10:30:00Z') });
+    try {
+      const report = await importRows([
+        row({ external_id: 'today', created_at: '2026-07-10', reply: 'Hm', reply_at: '2026-07-10' }),
+        row({ external_id: 'tomorrow', created_at: '2026-07-11' }),
+        row({ external_id: 'later-today', created_at: '2026-07-09T12:31:00+02:00' }),
+        row({ external_id: 'hours', created_at: '2018-01-03 00:00:00+02' }),
+        row({ external_id: 'no-colon', created_at: '2018-01-03T00:00:00+0200' }),
+      ]);
+      expect(report.errors.map(({ index, code }) => [index, code])).toEqual([[1, 'invalid_created_at'], [2, 'invalid_created_at']]);
+    } finally {
+      vi.useRealTimers();
+    }
+    const written = new Map((await stored()).map((review) => [review['external_id'], review]));
+    const at = (id: string, column = 'created_at') => new Date(written.get(id)![column] as string).toISOString();
+    // Never later than the import itself.
+    expect([at('today'), at('today', 'replied_at')]).toEqual(['2026-07-09T10:30:00.000Z', '2026-07-09T10:30:00.000Z']);
+    expect([at('hours'), at('no-colon')]).toEqual(['2018-01-02T22:00:00.000Z', '2018-01-02T22:00:00.000Z']);
+  });
+
   it('refuses each bad row by its place and reason, imports the others, and a dry run says the same and writes nothing', async () => {
     const from = new Date();
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
@@ -163,6 +185,8 @@ describe('product_reviews — import of historical reviews', () => {
     const bad: ReadonlyArray<readonly [Partial<ProductReviewImportRow>, string]> = [
       [{ sku: 'no-such-sku' }, 'unknown_sku'],
       [{ sku: deletedSku }, 'unknown_sku'],
+      // A SKU is compared as it is written: two that differ in case are two products.
+      [{ sku: sku101.toLowerCase() === sku101 ? sku101.toUpperCase() : sku101.toLowerCase() }, 'unknown_sku'],
       [{ sku: '' }, 'unknown_sku'],
       [{ rating: '5.5' }, 'invalid_rating'],
       [{ rating: '0.4' }, 'invalid_rating'],

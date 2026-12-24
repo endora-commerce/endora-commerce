@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from 'next';
 import { Header } from '../components/Header';
 import { PageLocaleSwitcher } from '../components/PageLocaleSwitcher';
 import { Footer } from '../components/Footer';
+import { getFooterLinks } from '../lib/footer-links';
 import { MobileTabBar } from '../components/mobile/MobileTabBar';
 import { tForLocale } from '../lib/i18n/messages';
 import { Hook } from '../components/Hook';
@@ -219,7 +220,7 @@ export default async function RootLayout({
     );
   }
 
-  const { config, locale, currency, ctx, theme, modules, brandTokens, urlState } = await getServerContext();
+  const { config, locale, currency, ctx, theme, modules, brandTokens, urlState, anonymousAccess } = await getServerContext();
   const t = tForLocale(locale);
   // `specs/181-guest-complaints/` design review F-2 — the guest's tracking and verification
   // pages carry a bearer token in their address: no third-party tag is loaded on them.
@@ -247,6 +248,7 @@ export default async function RootLayout({
     gtmConfig,
     sessionUnread,
     translationOverrides,
+    footerLinks,
   ] = await Promise.all([
     getActiveMegamenu(ctx),
     fetchDictionary({ ctx }),
@@ -281,6 +283,8 @@ export default async function RootLayout({
     // `getServerContext()` already loaded for the server components: the same cached read,
     // handed to the client components below through `TranslationOverridesProvider`.
     loadTranslationOverrides(locale, ctx.salesChannelCode),
+    // The footer's categories and information pages: two cached reads, never a failed render.
+    getFooterLinks(ctx, locale, anonymousAccess, modules),
   ]);
   const me = viewer.me;
   // Read beside the identity, counted only for a buyer the identity read confirmed.
@@ -392,6 +396,7 @@ export default async function RootLayout({
           <Hook code="footer.before" />
           <Footer
             locale={locale}
+            links={footerLinks}
             modules={modules}
             top={<Hook code="footer.top" />}
             bottom={<Hook code="footer.bottom" />}

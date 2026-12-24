@@ -24,12 +24,12 @@ without a required one.
 
 | Column | Required | What it holds |
 | --- | --- | --- |
-| `sku` | yes | The SKU of a product, or of a variant; the review then belongs to the variant's product. |
+| `sku` | yes | The SKU of a product, or of a variant; the review then belongs to the variant's product. Upper and lower case matter. |
 | `rating` | yes | 1 to 5. A decimal is rounded, a half upwards: 3.5 becomes 4. |
 | `title` | no | Up to 120 characters. |
 | `body` | no | Up to 5,000 characters of plain text. |
 | `author_name` | no | The public name, up to 60 characters and without `@`. Empty: the review is shown as *Anonymous customer*. |
-| `created_at` | yes | When the review was written, as `2024-05-31` or `2024-05-31T14:30:00Z`. A time without an offset is read as UTC. Not in the future. |
+| `created_at` | yes | When the review was written, as `2024-05-31` or `2024-05-31T14:30:00Z`. A time without an offset is read as UTC. Not in the future; a date alone may be today's in any time zone. |
 | `language` | yes | A language of the sales channel, for example `pl-PL`. `pl` is enough. |
 | `channel` | yes | The **code** of the sales channel. |
 | `status` | no | `approved` (also when empty), `pending` or `rejected`. |
@@ -43,6 +43,10 @@ An imported review keeps its date and has no customer account. It is shown with 
 purchase (previous shop)* or *Imported, not verified*, and is never compared with the orders of this
 shop. A pending one waits for a decision like any other, without a notification. A rejected one gets
 the reason *Other* and an internal note that says it was rejected in the source system.
+
+An `approved` review is shown in the shop as soon as the file is applied. The check for links and
+*Words that hold a review* that a customer's review goes through is **not** run on it. If nobody has read the reviews of your
+file, set their `status` to `pending` and decide about them on the **Reviews** screen.
 
 ### Verified by the previous shop {#verified-at-source}
 

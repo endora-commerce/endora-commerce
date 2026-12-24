@@ -42,10 +42,11 @@ function fakeSettings(perChannel: Record<string, Record<string, unknown>> = {}, 
 }
 
 const channels = (...ids: string[]) => ({ listAll: vi.fn(async () => ids.map((id) => ({ id }))) });
+const consentSenderStated = vi.fn(async (_channelId: string) => true);
 
 describe('ReviewScope', () => {
   it('reads a channel’s set-up, defaults included', async () => {
-    const scope = new ReviewScope({ settings: fakeSettings(), channels: channels(A) });
+    const scope = new ReviewScope({ consentSenderStated, settings: fakeSettings(), channels: channels(A) });
     expect(await scope.channelSettings(A)).toEqual({
       offered: true,
       submissionPolicy: 'signed_in',
@@ -61,6 +62,7 @@ describe('ReviewScope', () => {
   it('reads the operator’s statement per channel, and a stored invalid one as none (FR-090, research R-27)', async () => {
     const warn = vi.fn();
     const scope = new ReviewScope({
+      consentSenderStated,
       settings: fakeSettings({
         [A]: { [CODES.VERIFICATION_STATEMENT]: { 'pl-PL': 'Sprawdzamy.' } },
         [B]: { [CODES.VERIFICATION_STATEMENT]: { 'pl-PL': 7 } },
@@ -75,6 +77,7 @@ describe('ReviewScope', () => {
 
   it('answers a channel that offers no reviews as not offered (FR-003)', async () => {
     const scope = new ReviewScope({
+      consentSenderStated,
       settings: fakeSettings({ [A]: { [CODES.CHANNEL_ENABLED]: false } }),
       channels: channels(A),
     });
@@ -91,13 +94,13 @@ describe('ReviewScope', () => {
     [10_000, 50],
     [7.6, 7],
   ])('clamps a page size of %s to %s', async (stored, expected) => {
-    const scope = new ReviewScope({ settings: fakeSettings({ [A]: { [CODES.PAGE_SIZE]: stored } }), channels: channels(A) });
+    const scope = new ReviewScope({ consentSenderStated, settings: fakeSettings({ [A]: { [CODES.PAGE_SIZE]: stored } }), channels: channels(A) });
     expect((await scope.channelSettings(A)).pageSize).toBe(expected);
   });
 
   it('an own pool is the request channel alone (FR-031)', async () => {
     const settings = fakeSettings({ [B]: { [CODES.CHANNEL_POOL]: 'shared' }, [C]: { [CODES.CHANNEL_POOL]: 'shared' } });
-    const scope = new ReviewScope({ settings, channels: channels(A, B, C, D) });
+    const scope = new ReviewScope({ consentSenderStated, settings, channels: channels(A, B, C, D) });
     expect(await scope.poolOf(A)).toEqual([A]);
   });
 
@@ -107,7 +110,7 @@ describe('ReviewScope', () => {
       [B]: { [CODES.CHANNEL_POOL]: 'shared' },
       [D]: { [CODES.CHANNEL_POOL]: 'shared' },
     });
-    const scope = new ReviewScope({ settings, channels: channels(A, B, C, D) });
+    const scope = new ReviewScope({ consentSenderStated, settings, channels: channels(A, B, C, D) });
     expect((await scope.poolOf(A)).sort()).toEqual([A, B, D].sort());
     expect((await scope.poolOf(B)).sort()).toEqual([A, B, D].sort());
     // An own channel never sees a shared channel's reviews, nor a shared one an own one's.
@@ -116,12 +119,13 @@ describe('ReviewScope', () => {
 
   it('a shared request channel is in its pool even when the channel list does not name it', async () => {
     const settings = fakeSettings({ [A]: { [CODES.CHANNEL_POOL]: 'shared' } });
-    const scope = new ReviewScope({ settings, channels: channels(B) });
+    const scope = new ReviewScope({ consentSenderStated, settings, channels: channels(B) });
     expect(await scope.poolOf(A)).toEqual([A]);
   });
 
   it('the shared default is every channel when the operator shares every channel', async () => {
     const scope = new ReviewScope({
+      consentSenderStated,
       settings: fakeSettings({}, { [CODES.CHANNEL_POOL]: 'shared' }),
       channels: channels(A, B),
     });
@@ -131,7 +135,7 @@ describe('ReviewScope', () => {
   it.each([null, undefined, ''])('refuses a channel of %s before any query (Principle XII)', async (channelId) => {
     const settings = fakeSettings();
     const list = channels(A);
-    const scope = new ReviewScope({ settings, channels: list });
+    const scope = new ReviewScope({ consentSenderStated, settings, channels: list });
     await expect(scope.channelSettings(channelId as never)).rejects.toThrow(/channel/);
     await expect(scope.poolOf(channelId as never)).rejects.toThrow(/channel/);
     expect(settings.get).not.toHaveBeenCalled();
@@ -144,12 +148,20 @@ describe('ReviewScope', () => {
     [false, true, false],
   ])('reviews collected: %s, requests on: %s — asks for reviews: %s (FR-060)', async (collected, requests, offered) => {
     const settings = fakeSettings({ [A]: { [CODES.CHANNEL_ENABLED]: collected, [CODES.REQUESTS_ENABLED]: requests } });
-    expect(await new ReviewScope({ settings, channels: channels(A) }).requestsOffered(A)).toBe(offered);
+    expect(await new ReviewScope({ consentSenderStated, settings, channels: channels(A) }).requestsOffered(A)).toBe(offered);
+  });
+
+  it('asks for no reviews from a channel whose sender is not stated, and says that apart from the switch', async () => {
+    const settings = fakeSettings({ [A]: { [CODES.REQUESTS_ENABLED]: true }, [B]: { [CODES.REQUESTS_ENABLED]: true } });
+    const scope = new ReviewScope({ settings, channels: channels(A, B), consentSenderStated: async (id) => id === B });
+    expect(await scope.requestsOffered(A)).toBe(false);
+    expect(await scope.requestsSwitchedOn(A)).toBe(true);
+    expect(await scope.requestsOffered(B)).toBe(true);
   });
 
   it('reads the blocked terms platform-wide', async () => {
     const settings = fakeSettings({}, { [CODES.BLOCKED_TERMS]: ['scam', 'Głupi'] });
-    const scope = new ReviewScope({ settings, channels: channels(A) });
+    const scope = new ReviewScope({ consentSenderStated, settings, channels: channels(A) });
     expect(await scope.blockedTerms()).toEqual(['scam', 'Głupi']);
     expect(settings.get).toHaveBeenCalledWith(CODES.BLOCKED_TERMS, null, expect.anything());
   });

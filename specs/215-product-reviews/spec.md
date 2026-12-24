@@ -624,8 +624,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   with its organisation (company or personal, Principle XI). There MUST be no submission path
   without a resolved customer and organisation.
 - **FR-010a** *(coordinator ruling of 2026-12-22, for the owner; to be confirmed)*: A session an
-  administrator opened on a customer's behalf MUST NOT write, edit or delete a review: each of the
-  three is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is validated, written
+  administrator opened on a customer's behalf MUST NOT write, edit or delete a review, nor report one: each of
+  the four is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is validated, written
   or counted.
   The storefront shows the form as unavailable with a short reason, and no purchase marker is given or
   offered in that state. Staff act on reviews only through moderation, under their own name.
@@ -760,7 +760,7 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   page language, beside the reviews, also when the product has no reviews yet.
 - **FR-037**: Listing tiles (category, search, catalogue listings rendered by the reference
   storefront) MUST show average stars and count for products with visible reviews when the channel's
-  listing-stars setting is on, using one batched read per listing page; the stars link to the
+  listing-stars setting is on, using one batched read for each 60 products of a listing page; the stars link to the
   product page's reviews section (`#reviews`), where the verification statement is shown.
 - **FR-038**: The product's `Product` structured data MUST carry `aggregateRating` (`ratingValue`
   rounded to one decimal, `ratingCount`, `reviewCount`, `bestRating` 5, `worstRating` 1) and a
@@ -795,8 +795,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   defaults to `approved`; `verified_at_source` defaults to `false`; an empty `author_name` imports an
   anonymous review. A row imported as `rejected` gets reason `other` with the system note *Rejected
   in the source system; imported.*
-- **FR-052**: A dry run MUST validate every row and write nothing; the report lists every refused
-  row with its spreadsheet row number and reason.
+- **FR-052**: A dry run MUST validate every row and write nothing; the report lists the
+  refused rows with their spreadsheet row numbers and reasons, the first 5,000 of them, and counts the
+  rest (coordinator, 2026-12-23).
 - **FR-053**: A row whose `source` + `external_id` was already imported MUST be skipped (idempotent
   re-import, unconditional because both columns are required); a row with `source = endora` whose
   `external_id` is the id of an existing review of this instance is a duplicate too.
@@ -815,7 +816,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-061**: A due request MUST be sent once, through an operator-editable e-mail template in
   English and Polish, in the customer's preferred language on the order's channel, only if the
   customer's consent is still active; it lists only products available on that channel and not yet
-  reviewed by the customer, of which at least one unit was not returned; with none, nothing is sent.
+  reviewed by the customer, whose purchase would count as verified (FR-012 (d)–(f)); with none, nothing
+  is sent.
   While the operator has the e-mail switched off, no mail server is configured or the channel has no
   storefront address, a due request waits, holds back no other channel's, and is not recorded as sent.
   A process that dies between the mail server's acceptance and the commit sends that e-mail again.
@@ -831,12 +833,17 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   at checkout (shown to a signed-in customer only while requests are on for the channel and the
   customer holds no active consent) or an **unticked** toggle in the account area. It is never
   pre-ticked, never bundled with accepting terms or a newsletter consent, and never inferred from a
-  purchase (owner ruling OQ-3).
+  purchase (owner ruling OQ-3). It holds on the sales channel it was given on and allows no e-mail from
+  another; the link of an e-mail withdraws the consent of its own channel. It names the sender: while the
+  shop has not stated the sender's legal name and the privacy policy's address for a channel, the consent
+  is not offered there and nothing is sent, and it stops counting while that name is another one
+  (coordinator, 2026-12-23).
 - **FR-065**: Each consent MUST be stored in the communication-consent register under the purpose
   `product_reviews.review_requests`, which this module declares by registration, and read and written
   only through the register's port; it MUST be stored with the time it was given, its source (`checkout` |
   `account`), the sales channel, the language, the exact text shown — the text as resolved with the
-  deployment's translation overrides (spec 206) — and its SHA-256 hash; the client sends the hash of
+  deployment's translation overrides (spec 206) — the sender's legal name, the text and the privacy policy
+  address shown under it, and the SHA-256 hash of what was shown; the client sends the hash of
   the text it displayed, and a grant whose hash does not match the current text is refused and
   nothing stored (at checkout: logged per FR-066). A withdrawal is stored with its time and source
   (`email_link` | `account`). Records are kept as a history: a renewed consent is a new record.
@@ -868,7 +875,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   asks the customer to open the link in the e-mail again, and never says that it no longer works.
 - **FR-069**: The page MUST be shown in the customer's language, chosen from the link (its URL language
   prefix, set by the sender to the e-mail's language) and, failing that, from the request, by the
-  storefront's existing URL-language rule. It MUST offer exactly one primary action: for a signed-out
+  storefront's existing URL-language rule. It MUST offer exactly one primary action (none to a signed-in
+  account without access to the channel, `contracts/communication-consents.md`): for a signed-out
   visitor *Sign in to manage e-mail consents*, which goes through sign-in (and its second step or
   forced set-up, where the account has one) and returns to the account's *E-mail consents* list with
   focus on its heading; for a signed-in customer *Manage e-mail consents*, which goes straight

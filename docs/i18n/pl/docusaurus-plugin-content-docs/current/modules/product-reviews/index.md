@@ -91,6 +91,19 @@ oznaczenie, podobnie jak reklamacja rozliczona pieniędzmi, w części albo w ca
 produkt i go używał. Nie ma znaczenia, czy pieniądze wróciły przelewem, czy przez bramkę płatniczą.
 Zamówienie zrefundowane w całości bez reklamacji się nie liczy.
 
+:::note
+
+**Płatność przy odbiorze:** takie zamówienie pozostaje nieopłacone, dopóki nie oznaczysz go jako opłacone
+(*Status płatności* na stronie zamówienia). Do tego czasu opinia nie ma oznaczenia zweryfikowanego zakupu, a kupujący
+nie dostanie [prośby o opinię](#when-requests-are-sent). Opinia napisana wcześniej dostaje oznaczenie po opłaceniu
+zamówienia. Jeśli w terminie prośby zamówienie nadal jest nieopłacone, prośba zostaje zamknięta na stałe, nawet
+jeśli później oznaczysz je jako opłacone.
+
+Termin mija 7 dni po tym, jak zamówienie osiągnie wybrany status. Jeśli kurier rozlicza się z Tobą później, ustaw
+**Dni do wysłania prośby** w **Ustawieniach** na dłuższy czas, do 90 dni. Dotyczy to wszystkich kanałów sprzedaży.
+
+:::
+
 Sklep sprawdza 20 najnowszych zamówień produktu, więc starsze, które by się kwalifikowało, nie zostanie
 znalezione, jeśli 20 nowszych się nie kwalifikuje.
 
@@ -357,6 +370,8 @@ Odpowiedź z opiniami o produkcie zawiera tę informację w języku strony:
   informację dla *każdego zalogowanego klienta*, dopóki pokazuje starsze niezweryfikowane opinie.
 
 Za treść własnej informacji odpowiada sklep. Wpisz tylko to, co sklep naprawdę robi.
+Jeśli kanał pokazuje także opinie z innych kanałów (*Z każdego udostępniającego kanału*), ten tekst stoi również przy
+nich i musi być dla nich prawdziwy, na przykład gdy inny kanał przyjmuje opinie od każdego zalogowanego klienta.
 
 Wbudowana informacja składa się z reguł, według których działa moduł: które zamówienia potwierdzają
 zakup, jak są publikowane opinie w kanale i z jakich powodów można odrzucić opinię. Zmiana sposobu
@@ -393,6 +408,12 @@ który **wcześniej się na to zgodził**. E-mail z prośbą o opinię jest uzna
 komunikacji elektronicznej (art. 398) pozwala go wysłać tylko za uprzednią zgodą odbiorcy. Żadne
 ustawienie nie wysyła go bez zgody.
 
+Zanim włączysz to w kanale, podaj, kto wysyła e-maile: **pełną nazwę nadawcy** i **adres polityki prywatności** w
+**Ustawieniach → Zgody na e-maile**. Klient widzi tę firmę jako nadawcę i jako administratora swoich danych
+osobowych. Dopóki czegoś brakuje, sklep nie pyta klientów kanału o zgodę i nic nie
+wysyła, a ekran ustawień mówi o tym przy przełączniku. Oba pola i skutki zmiany nazwy opisuje dokumentacja modułu
+Konta klientów, *Zgody na e-maile*.
+
 ### Jak klient wyraża i wycofuje zgodę {#request-consent}
 
 - **Przy składaniu zamówienia** zalogowany klient, który jeszcze się nie zgodził, widzi pole *E-maile
@@ -402,6 +423,15 @@ ustawienie nie wysyła go bez zgody.
 - **W Moich opiniach** (`/account/reviews`) klient w każdej chwili wyraża albo wycofuje zgodę.
 - **Każdy e-mail ma link**, który wycofuje zgodę bez logowania, a strona **Zgody na e-maile** na koncie
   klienta ją pokazuje. Jedno i drugie działa także przy wyłączonym module.
+
+Treść przy polu wymienia nadawcę i sklep. Zmienisz ją w **Ustawieniach → Tłumaczenia** (`requestConsent.text`);
+zostaw w niej `{company}`, bo bez nazwy nadawcy sklep nie pyta o zgodę w danym
+języku, a ekran ustawień mówi o tym przy przełączniku. Zgody udzielone wcześniej pozostają ważne. `{shop}`, czyli nazwa kanału sprzedaży,
+nie jest konieczne. Pod polem jest informacja, jak wycofać zgodę i kto jest administratorem danych, oraz link do
+polityki prywatności.
+
+**Zgoda dotyczy jednego kanału sprzedaży.** Klient, który zgodził się w jednym sklepie, nie dostaje e-maili z
+innego, a link w e-mailu wycofuje zgodę dla sklepu, z którego ten e-mail przyszedł.
 
 Zgoda jest przechowywana jako dowód (kiedy, gdzie, w którym kanale, w jakim języku i w jakim dokładnie brzmieniu)
 w rejestrze opisanym w dokumentacji modułu Konta klientów, *Zgody na e-maile*. Wyłączenie tego modułu nie
@@ -418,10 +448,14 @@ Gdy zamówienie osiąga wybrany status (domyślnie *completed*), planowana jest 
 klient, który je złożył, wyraził zgodę. Jest wysyłana po wybranej liczbie dni (domyślnie 7).
 Sprawdzenie odbywa się co 15 minut i tuż przed wysłaniem ocenia wszystko jeszcze raz. Nic nie jest wysyłane, gdy:
 
-- w kanale wyłączono prośby albo opinie, lub klient wycofał zgodę;
+- w kanale wyłączono prośby albo opinie, lub klient wycofał w nim zgodę;
+- w kanale brakuje pełnej nazwy nadawcy albo adresu polityki prywatności, lub nazwa jest inna niż ta, na którą
+  klient się zgodził;
 - zamówienie zostało anulowane;
 - każdy produkt z zamówienia klient już ocenił, zwrócił albo nie widzi go już w kanale;
 - konto klienta jest zablokowane lub usunięte;
+- zamówienie nie jest opłacone albo zwrócono za nie całą kwotę bez reklamacji; gdy moduł Zwroty jest wyłączony, każde
+  zamówienie, za które zwrócono całą kwotę;
 - prośba jest spóźniona o ponad 14 dni, na przykład dlatego, że moduł był wyłączony.
 
 Zamówienie dostaje jeden e-mail. Tylko gdy proces serwera zatrzyma się dokładnie między wysłaniem go
@@ -473,7 +507,7 @@ zamówienia i liczbą dni dla próśb o opinię, które obowiązują wszędzie.
 | `PATCH /api/v1/me/product-reviews/:id` | zalogowany klient | Zmienia opinię klienta; wymaga odczytanej wersji |
 | `DELETE /api/v1/me/product-reviews/:id` | zalogowany klient | Usuwa opinię klienta |
 | `POST /api/v1/product-reviews/:id/reports` | zalogowany klient | Zgłasza opinię z podaniem powodu ([Zgłoszenia nadużyć](#abuse-reports)) |
-| `GET /api/v1/me/product-reviews/request-consent` | zalogowany klient | Czy kanał wysyła prośby o opinię, czy klient się zgodził, oraz treść zgody z jej skrótem |
+| `GET /api/v1/me/product-reviews/request-consent` | zalogowany klient | Czy kanał wysyła prośby o opinię, czy klient się w nim zgodził, oraz `wording`: treść zgody, tekst i link pod nią i ich skrót |
 | `POST /api/v1/me/product-reviews/request-consent` | zalogowany klient | Wyraża zgodę, ze skrótem pokazanej treści, a przy składaniu zamówienia także z zamówieniem. Treść zmieniona w międzyczasie jest odrzucana z `409` |
 | `DELETE /api/v1/me/product-reviews/request-consent` | zalogowany klient | Wycofuje zgodę |
 

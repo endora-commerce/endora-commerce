@@ -16,7 +16,7 @@ describe('the closed sets of the communication-consent register', () => {
 
   it.each([
     ['CommunicationConsentSource', ['checkout', 'account']],
-    ['CommunicationConsentWithdrawalSource', ['email_link', 'account']],
+    ['CommunicationConsentWithdrawalSource', ['email_link', 'account', 'sender_changed']],
   ])('%s states how a consumer treats a value it does not know', (alias, members) => {
     const set = setNamed(alias);
     expect(set?.members).toEqual(members);

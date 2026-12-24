@@ -18,8 +18,6 @@ const EXCEPTIONS: Record<string, string> = {
   'packages/cms-components/src/components/button-link.ts': 'stored link: Global key',
   // An e-mail is read outside any channel and language: the Global key is the one that answers.
   'packages/page-builder-admin/src/email/EmailEditorPane.tsx': 'e-mail link: Global key',
-  // The reference theme's literal demo links name Global keys of the demo catalogue.
-  'storefront/components/Footer.tsx': 'demo links: Global keys',
 };
 
 // The roots span the storefront and two packages, so the guard lives in the backend's unit

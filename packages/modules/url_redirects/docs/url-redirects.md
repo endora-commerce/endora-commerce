@@ -141,9 +141,13 @@ served in. A child page whose address includes its parent's moves with it and ge
 
 When a category gets a new address — its Global key, a sales channel's key or a language's key
 changes — the module leaves a rule from the former address, in every sales channel and language
-where that address was the category's. A category has an address on every sales channel, so its
-rules are on every channel too. Where the former key is still one of the category's keys at that
-channel and language, the rule does not apply: catalog serves or redirects that address itself.
+where that address was the category's. A category has an address on every sales channel that shows
+it: on a channel with no category assigned, every category; on one with categories assigned, a
+category assigned there with all its parent categories. Where the former key is still one of the
+category's keys at that channel and language, the rule does not apply: catalog serves or redirects
+that address itself. A category that a channel stops showing, or shows again, has not moved: it
+leaves no rule there, and a rule you add for its address on that channel applies while the channel
+does not show it.
 
 An automatic rule is an exact `308` rule that applies `if_not_found`, and its target is the CMS page
 or category itself. The list shows it with the origin *Automatic (page moved)*, a category's rule
