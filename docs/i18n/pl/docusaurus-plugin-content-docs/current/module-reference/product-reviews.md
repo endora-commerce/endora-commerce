@@ -46,6 +46,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `product_reviews:import` | Import product reviews | `product_reviews:read` |
 | `product_reviews:moderate` | Moderate product reviews | `product_reviews:read` |
 | `product_reviews:read` | View product reviews | — |
 

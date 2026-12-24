@@ -43,6 +43,11 @@ export const PRODUCT_REVIEW_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'internalNotes',
   'authorWrites',
   'requests',
+  // The counts of an imported batch.
+  'imported',
+  'duplicates',
+  'verifiedAtSource',
+  'notVerified',
   // Why a review request was closed without an e-mail: a code.
   'skipReason',
 ]);

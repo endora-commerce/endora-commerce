@@ -142,7 +142,8 @@ describe('product_reviews off-state (Constitution XVII)', () => {
     const res = await h.app.inject({ method: 'GET', url: '/api/v1/_openapi.json', cookies: { b2b_admin_session: 'stub-admin-session' } });
     const { paths } = res.json() as { paths: Record<string, Record<string, unknown>> };
     const registered = Object.entries(paths)
-      .filter(([path]) => path.includes('/product-reviews'))
+      // The import/export centre's own route for the reviews file answers `404` (`import-centre.contract.test.ts`).
+      .filter(([path]) => path.includes('/product-reviews') && !path.startsWith('/api/v1/admin/import/'))
       .flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path.replace(/\{[^}]+\}/g, ':id')}`));
     const probed = PROBES.map(({ method, url }) => `${method} ${url.replace(/\?.*$/, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id')}`);
     expect(probed.sort()).toEqual(registered.sort());
