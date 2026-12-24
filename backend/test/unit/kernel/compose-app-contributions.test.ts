@@ -386,7 +386,10 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     // **46 -> 45, measured on this tree by issue #2474.** `inventoryAdminAuditContext`
     // left the platform and went nowhere: every inventory admin write is a
     // Command, and the Command Bus names the actor, so nothing read it.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(45);
+    //
+    // **45 -> 43, issue #3111.** `cartShoppingListBridge` and `shoppingListServiceSink` left the reference
+    // deployment: `shopping_lists` registers itself in `carts`' `cartShoppingListRegistry`.
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(43);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {

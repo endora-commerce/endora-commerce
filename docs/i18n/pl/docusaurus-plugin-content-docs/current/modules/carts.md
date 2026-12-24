@@ -465,8 +465,11 @@ bierze tylko koszyki, które nadal na to czekają.
   powodu — nieaktywna w nim, poza oknem publikacji, ograniczona do innej organizacji — jest jak
   dotąd niedostępna. Opisana wyżej kopia z ponowną wyceną
   (`POST /api/v1/cart/from-quote-request/:id`) nadal pomija taką pozycję jako `not_purchasable`.
-- **Lista zakupów → koszyk**: przekazywane do istniejącego `ShoppingListService.convertToCart`; moduł
-  koszyków udostępnia port, który kompozycja do niego podłącza.
+- **Lista zakupów → koszyk** oraz *Zapisz na liście* przy pozycji koszyka: pracę wykonuje moduł
+  `shopping_lists`. Przy starcie sam rejestruje się w `cartShoppingListRegistry`, porcie należącym do
+  modułu koszyków, więc każda instalacja ma obie funkcje bez żadnego podłączania. Gdy `shopping_lists`
+  jest wyłączony albo go nie zainstalowano, obie są odrzucane. Kompozycja, która dostarcza własny
+  `cartShoppingListBridge`, zachowuje go.
 
 ## Minimalne ilości zamówienia
 

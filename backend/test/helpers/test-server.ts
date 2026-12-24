@@ -1,6 +1,5 @@
 import type { AssetsLibraryCradle } from '../../../packages/modules/assets_library/src/backend/index.js';
 import type {
-  CartShoppingListBridge,
   CartsCradle,
 } from '../../../packages/modules/carts/src/backend/index.js';
 import type { ConfigurationTypeRegistry } from '../../../packages/modules/credentials/src/backend/services/configuration-type-registry.js';
@@ -117,10 +116,8 @@ import type {
 // proved nothing: every mail-sending suite runs against this root.
 import type { EmailCradle } from '../../../packages/modules/email/src/backend/index.js';
 import type { AdminUsersCradle } from '@endora-commerce/mod-admin-users/backend';
-import type { ShoppingListService } from '../../../packages/modules/shopping_lists/src/backend/services/shopping-list-service.js';
 // Feature 155 — the shopping-list bridge's skipped → droppedLines mapping, the
 // same function `composition.ts` calls.
-import { toCartDroppedLines } from '@endora-commerce/contracts';
 // `dist`, not `src`, and it is the type that matches the object (feature 080,
 // T040b, batch four). The container holds the **composed** cradle, which the
 // platform built out of `@endora-commerce/mod-invoices/backend` — i.e. out of
@@ -1701,9 +1698,6 @@ export async function setupBackendServer(
 
       // CartService is exposed by the commerce module so the login handler in
       // organizations can merge anonymous baskets after sign-in.
-      let shoppingListServiceRef:
-        | import('../../../packages/modules/shopping_lists/src/backend/services/shopping-list-service.js').ShoppingListService
-        | null = null;
       // Feature 039 — late-bound OrderService for the quick_order one-click flow.
       let orderServiceForOneClick:
         | import('../../../packages/modules/orders/src/backend/services/order-service.js').OrderService
@@ -2347,46 +2341,6 @@ export async function setupBackendServer(
           if (anon) return { anonymousToken: anon };
           return {};
         },
-        cartShoppingListBridge: {
-          pushLineToShoppingList: async (input) => {
-            if (!shoppingListServiceRef) {
-              throw new Error('shopping_lists module not initialized');
-            }
-            await shoppingListServiceRef.addItem(
-              {
-                customerAccountId: input.customerAccountId,
-                organizationId: input.organizationId ?? '',
-              },
-              input.shoppingListId,
-              {
-                productId: input.productId,
-                ...(input.variantId ? { variantId: input.variantId } : {}),
-                quantity: input.quantity,
-              },
-            );
-          },
-          appendShoppingListToCart: async (input) => {
-            if (!shoppingListServiceRef) {
-              throw new Error('shopping_lists module not initialized');
-            }
-            const res = await shoppingListServiceRef.convertToCart(
-              {
-                customerAccountId: input.customerAccountId,
-                organizationId: input.organizationId ?? '',
-              },
-              input.shoppingListId,
-              undefined,
-              input.salesChannelId,
-              input.languageTag !== undefined ? { languageTag: input.languageTag } : {},
-            );
-            return {
-              cartId: '',
-              appendedLineCount: res.added,
-              // Feature 155 — the shared mapping, as `composition.ts`.
-              droppedLines: toCartDroppedLines(res.skipped),
-            };
-          },
-        } satisfies CartShoppingListBridge,
       });
 
       // Feature 043 / 072 — the assistant's contribution points, mirroring
@@ -2718,9 +2672,6 @@ export async function setupBackendServer(
       // manifest default in every test while production read it per channel.
       composedModules.contribute({
         oneClickOrderServiceGetter: () => orderServiceForOneClick,
-        shoppingListServiceSink: (svc: ShoppingListService) => {
-          shoppingListServiceRef = svc;
-        },
       });
 
       if (options.extraModules) harnessScopedPlugins.push(...options.extraModules);

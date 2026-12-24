@@ -1,8 +1,6 @@
 import type { AssetsLibraryCradle } from '@endora-commerce/mod-assets-library/backend';
-import type { CartShoppingListBridge } from '@endora-commerce/mod-carts/backend';
 // Feature 155 — the pure skipped → droppedLines mapping of the shopping-list
 // bridge below, shared so both roots answer an append alike.
-import { toCartDroppedLines } from '@endora-commerce/contracts';
 // Feature 080 (T052) — the contract types for the seven ports that replaced
 // this root's five entity-class reads. Types only: what a root resolves is a
 // container name, and the shape it resolves it against is published in
@@ -236,32 +234,6 @@ interface ContainerReads {
   };
   /** Owner: `taxes`. The rate a quote is priced at. */
   readonly taxService: TaxServicePort;
-}
-
-/**
- * The `shopping_lists` service, as the two `carts` bridge members call it.
- *
- * Named rather than inlined because it is the type of a `let` the sink below
- * fills in, and a sink's parameter and its variable have to agree.
- */
-interface ShoppingListBridgeService {
-  addItem(
-    ctx: { customerAccountId: string; organizationId: string },
-    listId: string,
-    input: { productId: string; variantId?: string; quantity: number },
-  ): Promise<unknown>;
-  convertToCart(
-    ctx: { customerAccountId: string; organizationId: string },
-    listId: string,
-    itemIds: string[] | undefined,
-    salesChannelId: string,
-    /** Issue #1293 — the request's scope language the lines are judged in. */
-    options?: { languageTag?: string },
-  ): Promise<{
-    added: number;
-    /** Feature 155 — `reason` and, on `below_minimum`, the `minimum` the line missed. */
-    skipped: Array<{ productId: string; reason: string; minimum?: number }>;
-  }>;
 }
 
 /** Pick a display label from a possibly-multilingual (jsonb) name value. */
@@ -888,7 +860,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // `sales_channels.storefront_url` setting that the sitemap generator
   // stamps into URLs. Plugin is pushed onto `modules` further below.
   // Feature 072 (T117) — `seo` owns its services and routes now.
-  let shoppingListService: ShoppingListBridgeService | null = null;
 
   // `platformMailer` — the `email` module's registration, read here so this
   // root could hand it to `newsletter`. `specs/117-instance-bring-up/` Phase 6
@@ -1119,51 +1090,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // `resolveAdminOrdersScope` survived above for the tenant-context mapping's
   // admin arm until that mapping became the platform's default; the role
   // decision is `organizations`' `adminTenantScopePort` now.
-
-  composedModules.contribute({
-    cartShoppingListBridge: {
-      pushLineToShoppingList: async (input) => {
-        if (!shoppingListService) {
-          throw new Error('shopping_lists module not initialized');
-        }
-        await shoppingListService.addItem(
-          {
-            customerAccountId: input.customerAccountId,
-            organizationId: input.organizationId ?? '',
-          },
-          input.shoppingListId,
-          {
-            productId: input.productId,
-            ...(input.variantId ? { variantId: input.variantId } : {}),
-            quantity: input.quantity,
-          },
-        );
-      },
-      appendShoppingListToCart: async (input) => {
-        if (!shoppingListService) {
-          throw new Error('shopping_lists module not initialized');
-        }
-        const res = await shoppingListService.convertToCart(
-          {
-            customerAccountId: input.customerAccountId,
-            organizationId: input.organizationId ?? '',
-          },
-          input.shoppingListId,
-          undefined,
-          input.salesChannelId,
-          input.languageTag !== undefined ? { languageTag: input.languageTag } : {},
-        );
-        // Map ShoppingListService.convertToCart's shape onto the carts
-        // module's uniform return shape across the three conversions — the
-        // module's own mapping, which the harness calls too.
-        return {
-          cartId: '',
-          appendedLineCount: res.added,
-          droppedLines: toCartDroppedLines(res.skipped),
-        };
-      },
-    } satisfies CartShoppingListBridge,
-  });
 
   // Feature 017 — Dictionary module. Boot reconciler populates the
   // ISO 3166-1 country catalogue, the major-currency seed metadata,
@@ -1475,18 +1401,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // Feature 066 — Google Tag Manager. Settings-only module: per-channel
   // container injection plus the optional server-side tagging relay. It owns
   // no table and no admin page, so no EntityManager and no requireAdmin here.
-
-  // Shopping lists / quick order — depends on the RFQ service built above
-  // so the "convert to RFQ" flow goes through the new createForCustomer API.
-  // Feature 072 (T133) — `shopping_lists` owns its services and routes now, and
-  // reads the quick-order settings itself. Three names stay a composition's:
-  // two cross-module services it must not reach for directly, and the sink that
-  // hands its own service back to `carts` until that module converts.
-  composedModules.contribute({
-    shoppingListServiceSink: (svc: ShoppingListBridgeService) => {
-      shoppingListService = svc;
-    },
-  });
 
   // Feature 018 — Module Lifecycle. Builds the static manifest registry
   // from every module's `manifest` export, exposes the orchestrator handle,
