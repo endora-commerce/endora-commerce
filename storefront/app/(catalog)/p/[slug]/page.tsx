@@ -247,6 +247,9 @@ export default async function ProductPage({
     }
   }
 
+  // A linked product or a set line carries its net price alone: beside a gross price it says so.
+  const netLabel = resolved?.displayMode === 'gross_only' ? t('commerce.common.net') : undefined;
+
   // The "Add to compare" toggle rides in the ProductBuyActions second row when
   // that row renders; otherwise it's shown on its own below the action zone.
   const buyShowCart = !!price && !stock?.showNotifyButton && abilities.editCart;
@@ -540,6 +543,8 @@ export default async function ProductPage({
             <VariantPicker
               productSlug={product.slug}
               locale={locale}
+              displayMode={resolved?.displayMode}
+              vatRate={vatRate}
               variants={product.variants.map((v) => ({
                 ...v,
                 price: v.id === selectedVariantId ? selectedVariantPrice : null,
@@ -561,6 +566,7 @@ export default async function ProductPage({
               addToCartLabel={t('product.grouped.addBundleToCart')}
               addToCartAction={addGroupedToCartAction}
               locale={locale}
+              netLabel={netLabel}
             />
           ) : null}
 
@@ -594,6 +600,7 @@ export default async function ProductPage({
             seeAll: t('product.links.seeAll'),
           }}
           locale={locale}
+          netLabel={netLabel}
         />
       ) : null}
       <Hook code="product.bottom" />

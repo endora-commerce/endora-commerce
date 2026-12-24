@@ -67,6 +67,7 @@ export async function catalogListing(
   const pageInfo = numbered ? products.pageInfo : undefined;
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
+  const netPrice = products.capabilities?.priceDisplayMode === 'gross_only';
   const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   const heading = query.list.q
@@ -101,6 +102,7 @@ export async function catalogListing(
             basePath="/catalog"
             locale={locale}
             priceRange={priceOrdering}
+            netPrice={netPrice}
             selectedPriceRange={{ min: priceQuery.minPrice, max: priceQuery.maxPrice }}
           />
         </div>
@@ -138,6 +140,7 @@ export async function catalogListing(
                   basePath="/catalog"
                   locale={locale}
                   priceRange={priceOrdering}
+                  netPrice={netPrice}
                   selectedPriceRange={{ min: priceQuery.minPrice, max: priceQuery.maxPrice }}
                   variant="sheet"
                 />
