@@ -48,7 +48,8 @@ export class Migration20261223T211958CustomerAccountsConsentsPerChannel extends 
 
   /**
    * The former index allows one consent per account and purpose, so of several the newest stays and the
-   * others end, as the former code would have had it.
+   * others end. They are written as withdrawn in the account although no customer did that: the former
+   * columns have no other way to say it. The same goes for a consent that ended with a changed name.
    */
   override async down(): Promise<void> {
     this.addSql(`

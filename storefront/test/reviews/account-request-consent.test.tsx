@@ -143,6 +143,15 @@ describe('Review requests on /account/reviews', () => {
     expect(section(await page())).toBeNull();
   });
 
+  it('leads to the e-mail consents where an active one has no text to show any more', async () => {
+    consent = { ...ACTIVE, offered: false, wording: null };
+    const doc = await page();
+    expect(box(doc)).toBeNull();
+    expect([...section(doc)!.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
+      expect.stringContaining('/account/communication-consents'),
+    ]);
+  });
+
   it.each(['en-US', 'pl-PL'])('says so when the state cannot be read, and where the consent can still be withdrawn (%s)', async (language) => {
     locale = language;
     consent = new Error('fetch failed');

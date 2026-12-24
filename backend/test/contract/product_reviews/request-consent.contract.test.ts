@@ -30,6 +30,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 
 const ROUTE = '/api/v1/me/product-reviews/request-consent';
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
+const ADMIN = { b2b_session: 'stub-admin-session' };
 const NOTHING = '00000000-0000-4000-8000-0000000215f0';
 
 describe('product_reviews — the consent to review requests', () => {
@@ -114,6 +115,31 @@ describe('product_reviews — the consent to review requests', () => {
     expect(res.statusCode).toBe(422);
     expect(codeOf(res)).toBe('PRODUCT_REVIEW_REQUESTS_NOT_OFFERED');
     expect(await stored()).toEqual([]);
+  });
+
+  it('is not offered while the shop’s own wording does not name the sender; withdrawing still answers, and the shop is told', async () => {
+    await switchOn();
+    expect((await call('POST', { payload: { source: 'account', textHash: await shownHash() } })).statusCode).toBe(200);
+    const override = { surface: 'platform', namespace: 'product_reviews', key: 'requestConsent.text', language: 'pl', salesChannelId: null };
+    const editor = (method: 'PUT' | 'DELETE', payload: object) =>
+      h.app.inject({ method, url: '/api/v1/admin/i18n/translations/override', cookies: ADMIN, payload });
+    const saved = await editor('PUT', { ...override, forms: { other: 'Zgadzam się na e-maile.' } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    try {
+      // The consent given before holds; nobody new is asked.
+      expect(stateOf(await call('GET'))).toMatchObject({ offered: false, active: true, wording: null });
+      const settings = await h.app.inject({ method: 'GET', url: '/api/v1/admin/settings', cookies: ADMIN });
+      expect(settings.body).toContain('consent_text_unnamed');
+      const withdrawn = await call('DELETE');
+      expect(withdrawn.statusCode, withdrawn.body).toBe(200);
+      expect(stateOf(withdrawn)).toMatchObject({ offered: false, active: false, wording: null });
+      expect((await stored())[0]).toMatchObject({ withdrawal_source: 'account' });
+      const refused = await call('POST', { payload: { source: 'account', textHash: 'a'.repeat(64) } });
+      expect([refused.statusCode, codeOf(refused)]).toEqual([422, 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE']);
+    } finally {
+      await editor('DELETE', { ...override, revision: 1 });
+    }
+    expect(stateOf(await call('GET'))).toMatchObject({ offered: true });
   });
 
   it('given in one shop it is not given in another, and withdrawing it there leaves it here', async () => {

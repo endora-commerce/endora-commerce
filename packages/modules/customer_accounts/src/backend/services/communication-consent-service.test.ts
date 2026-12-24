@@ -288,11 +288,18 @@ describe('the communication-consent register', () => {
       expect(h.rows[0]!.privacyPolicyUrl).toBe(PRIVACY);
     });
 
-    it('a text that names no sender is not offered', async () => {
+    it('a text that names no sender is not offered, and leaves the consents given before', async () => {
+      await h.grant();
+      expect(await h.inScope(() => h.service.canBeAgreedTo(CODE, SHOWN))).toBe(true);
       h.setText('Somebody may ask me');
-      await expect(h.inScope(() => h.service.state(ACCOUNT, CODE, SHOWN))).rejects.toMatchObject({
+      expect(await h.inScope(() => h.service.canBeAgreedTo(CODE, SHOWN))).toBe(false);
+      expect(await h.inScope(() => h.service.state(ACCOUNT, CODE, SHOWN))).toMatchObject({ active: true, wording: null });
+      await expect(h.grant({ salesChannelId: OTHER_CHANNEL, textHash: hashOf('Somebody may ask me') })).rejects.toMatchObject({
+        statusCode: 422,
         code: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
       });
+      await h.inScope(() => h.service.withdraw(consentOf(), 'account'));
+      expect(await h.inScope(() => h.service.state(ACCOUNT, CODE, SHOWN))).toMatchObject({ active: false, wording: null });
     });
   });
 
@@ -300,7 +307,7 @@ describe('the communication-consent register', () => {
     await h.grant();
     await h.grant({ salesChannelId: OTHER_CHANNEL });
     const entries = h.audited.length;
-    await h.inScope(() => h.service.emailSent(consentOf()));
+    await h.inScope(() => h.service.emailSent(h.rows[0]!.id));
     expect(h.rows[0]!.lastEmailAt).toBeInstanceOf(Date);
     expect(h.rows[1]!.lastEmailAt ?? null).toBeNull();
     expect(h.audited).toHaveLength(entries);

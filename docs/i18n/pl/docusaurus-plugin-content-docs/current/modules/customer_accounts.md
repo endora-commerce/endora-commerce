@@ -389,8 +389,9 @@ treścią.
 :::warning
 
 Przy anonimizacji konta jego zgody są usuwane razem z nim, a z nimi dowód, że zostały udzielone. Jeśli
-potrzebujesz tego dowodu dłużej, ustaw dłuższy *Okno przywracania usuniętego klienta (dni)*
-(`customers.deletion_retention_days`), zanim zaczniesz usuwać konta.
+potrzebujesz tego dowodu dłużej, ustaw dłuższe *Okno przywracania usuniętego klienta (dni)*
+(`customers.deletion_retention_days`), zanim zaczniesz usuwać konta. Dłużej przechowywane są wtedy także wszystkie
+inne dane usuniętego konta, nie tylko zgody.
 
 :::
 
@@ -405,7 +406,7 @@ drugie dla każdego kanału sprzedaży w **Ustawieniach → Zgody na e-maile**. 
 
 | Ustawienie | Kod | Co zawiera |
 | --- | --- | --- |
-| Pełna nazwa nadawcy | `customer_accounts.consent_sender_name` | Pełna nazwa firmy, do 200 znaków. Jest w treści, na którą klient się zgadza, i w tekście pod nią |
+| Pełna nazwa nadawcy | `customer_accounts.consent_sender_name` | Pełna nazwa firmy, do 200 znaków. Klient widzi ją jako nadawcę, w treści, na którą się zgadza, i jako administratora swoich danych osobowych, w tekście pod nią |
 | Adres polityki prywatności | `customer_accounts.consent_privacy_policy_url` | Pełny adres internetowy, zaczynający się od `https://` lub `http://`. Link do niego jest pod treścią |
 
 - **Dopóki któreś pole jest puste**, w kanale nie można wyrazić zgody i nic nie jest wysyłane na podstawie zgód
@@ -417,8 +418,8 @@ drugie dla każdego kanału sprzedaży w **Ustawieniach → Zgody na e-maile**. 
 
 Pod treścią, poza polem, klient czyta, że zgodę można wycofać w każdej chwili, że nie wpływa to na wcześniej
 wysłane wiadomości i kto jest administratorem danych, z linkiem do polityki prywatności. Brzmienie można zmienić w
-**Ustawieniach → Tłumaczenia** (`communicationConsents.notice`). Zostaw w nim `{company}`: bez tego sklep nie
-pyta o zgodę.
+**Ustawieniach → Tłumaczenia** (`communicationConsents.notice`). Zostaw w nim `{company}`, tak samo jak
+w treści zgody: bez tego sklep nie pyta o zgodę w danym języku. Zgody udzielone wcześniej pozostają ważne.
 
 **Jak klient wycofuje zgodę.**
 
@@ -478,7 +479,8 @@ ctx.onBoot(() => {
 ```
 
 Kod to identyfikator modułu, kropka i nazwa w `snake_case`. Treść może mieć do 2 000 znaków i musi zawierać
-`senderName`, czyli pełną nazwę z ustawień; bez niej sklep nie pyta o zgodę. `resolveText` dostaje też
+`senderName`, czyli pełną nazwę z ustawień; bez niej sklep nie pyta o zgodę, a zgody udzielone
+wcześniej się nie zmieniają. `resolveText` dostaje też
 `shopName` i `salesChannelId`. Następnie użyj
 `communicationConsentPort` (`CommunicationConsentPort` w `@endora-commerce/contracts`):
 
@@ -487,17 +489,20 @@ Kod to identyfikator modułu, kropka i nazwa w `snake_case`. Treść może mieć
 - `state(accountId, code, { language, salesChannelId })` zwraca informację, czy zgoda jest aktywna w kanale, oraz
   `wording`: treść przy polu, tekst i link do polityki prywatności pod nią i skrót wszystkich trzech. Pokaż je
   wszystkie i odeślij skrót razem z decyzją klienta, dla tego samego języka i kanału. `wording` ma wartość `null`,
-  dopóki nie podano nadawcy;
+  gdy nie można wyrazić zgody: nie pokazuj wtedy pola, nawet jeśli `active` ma wartość `true`;
+- `canBeAgreedTo(code, { language, salesChannelId })` zwraca `false`, gdy `wording` ma wartość `null`. Użyj tego, żeby
+  powiedzieć sklepowi, że nikt nie jest pytany o zgodę;
 - `grant(…)` zapisuje zgodę. Skrót czegokolwiek innego niż aktualna treść jest odrzucany kodem `409 COMMUNICATION_CONSENT_TEXT_CHANGED`, więc
   zapisana treść to zawsze ta, którą pokazano. Sesja otwarta przez administratora w imieniu klienta jest odrzucana kodem
   `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; o tym, kto poza tym może udzielić zgody, decyduje trasa twojego modułu. `state` i `grant` odpowiadają `422 COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` dla celu, którego
-  moduł jest wyłączony, a `grant` także tam, gdzie nie podano nadawcy;
+  moduł jest wyłączony, a `grant` także tam, gdzie `wording` ma wartość `null`;
 - `activeAmong(accountIds, code, salesChannelId)` zwraca konta, które zgodziły się w tym kanale na e-maile od jego
   obecnego nadawcy, bez usuniętych. Pytaj o to tuż przed wysłaniem, dla kanału, z którego wychodzi e-mail;
-- `withdrawalToken({ customerAccountId, purposeCode, salesChannelId })` zwraca token do linku w e-mailu albo `null`, gdy żadna zgoda nie jest aktywna.
+- `withdrawalToken({ customerAccountId, purposeCode, salesChannelId })` zwraca `token` do linku w e-mailu
+  i `consentId` albo `null`, gdy żadna zgoda nie jest aktywna.
   Link to `/consent/withdraw/link?token=…` w sklepie danego kanału, z prefiksem URL języka e-maila;
-- `emailSent({ customerAccountId, purposeCode, salesChannelId })` zapisuje przy zgodzie, kiedy wysłano na jej
-  podstawie e-mail. Wywołaj to po każdym.
+- `emailSent(consentId)` zapisuje przy zgodzie, kiedy wysłano na jej podstawie e-mail. Wywołaj to po każdym,
+  z `consentId` otrzymanym razem z tokenem.
 
 ## Encje
 

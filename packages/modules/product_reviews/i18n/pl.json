@@ -258,6 +258,7 @@
   "requestConsent.text": "Zgadzam się na otrzymywanie od {company} (sklep {shop}) wiadomości e-mail z prośbą o opinię o zamówionych przeze mnie produktach.",
   "consentPurpose.reviewRequests.label": "Prośby o opinię o zamówionych produktach",
   "settingLabels.product_reviews.requests_enabled.notice.consent_sender_missing": "Co najmniej jeden kanał nic nie wysyła: w Ustawieniach → Zgody na e-maile brakuje pełnej nazwy nadawcy albo adresu polityki prywatności.",
+  "settingLabels.product_reviews.requests_enabled.notice.consent_text_unnamed": "W co najmniej jednym języku sklep nie pyta klientów o zgodę: w jej treści lub w informacji pod nią brakuje {company} albo tekst jest za długi. Popraw go w Ustawieniach → Tłumaczenia.",
   "errors.PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY": "Twoja rola obejmuje tylko wybrane organizacje, więc nie może importować opinii: zaimportowana opinia nie należy do żadnej.",
   "import.refusals.unknown_channel": "Nie ma kanału sprzedaży o kodzie „{value}”.",
   "import.refusals.language_not_offered": "Kanał sprzedaży nie oferuje języka „{value}”.",

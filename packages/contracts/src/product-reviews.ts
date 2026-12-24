@@ -631,8 +631,8 @@ export const productReviewRequestConsentStateSchema = z
     grantedAt: isoDateTimeSchema.nullable(),
     source: communicationConsentSourceSchema.nullable(),
     /**
-     * What to show, in the request's language. `null` while the channel states no sender or no privacy
-     * policy; `offered` and `active` are then `false`.
+     * What to show, in the request's language. `null` while nothing can be agreed to; `offered` is then
+     * `false`. `active` can be `true`: a consent given before the shop's own text stopped naming the sender.
      */
     wording: communicationConsentWordingSchema.nullable(),
   })

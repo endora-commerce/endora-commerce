@@ -73,6 +73,8 @@ Two settings of `customer_accounts`, per sales channel, empty by default, group 
 - While either is empty, `offeredOn` is `false`: `state` answers `wording: null` and no active consent, `grant`
   is refused, `activeAmong` answers nobody and `withdrawalToken` `null`. Withdrawing and the customer's list
   are not affected.
+- A text the deployment reworded so that it does not contain the name (or is over 2 000 characters) is not
+  offered: `state` answers `wording: null` and leaves an active consent active, `grant` is refused.
 - A consent stores the name it was given to and counts only while the channel's name is that one. Nothing is
   written when the setting changes, so the former name put back brings its consents back. A grant to a new
   name ends the former row with the source `sender_changed` and stores a new one, in one write.
@@ -80,7 +82,8 @@ Two settings of `customer_accounts`, per sales channel, empty by default, group 
 - The customer is shown the text of the box and, outside its label, the register's notice
   (`communicationConsents.notice`: how to withdraw, and who controls the data) with a link to the policy.
 - `product_reviews` treats a channel without a sender as one that sends no requests, and says so with the
-  setting notice `consent_sender_missing` on `product_reviews.requests_enabled`.
+  setting notice `consent_sender_missing` on `product_reviews.requests_enabled`; `consent_text_unnamed` says
+  that in a language of the channel the text cannot be offered.
 
 ## 2. The port — `communicationConsentPort` (owner `customer_accounts`)
 
@@ -104,7 +107,7 @@ export interface CommunicationConsentState {
   active: boolean;
   grantedAt: Date | null;
   source: CommunicationConsentSource | null;
-  /** What a client renders, all of it, and the hash it sends back; null while the channel has no sender. */
+  /** What a client renders, all of it, and the hash it sends back; null while nothing can be agreed to (§1a). */
   wording: { text: string; notice: string; privacyPolicyUrl: string; textHash: string } | null;
 }
 
@@ -114,6 +117,8 @@ export interface CommunicationConsentKey { customerAccountId: string; purposeCod
 export interface CommunicationConsentPort {
   /** Whether the channel's sender is stated (§1a). */
   offeredOn(salesChannelId: string): Promise<boolean>;
+  /** Whether `state` would answer a wording; for an operator's notice. */
+  canBeAgreedTo(purposeCode: string, shown: { language: string; salesChannelId: string }): Promise<boolean>;
   /** The caller's state for one purpose. Refuses an unregistered purpose or an absent contributor
    *  (`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`) without calling its `resolveText`. */
   state(customerAccountId: string, purposeCode: string, shown: { language: string; salesChannelId: string }): Promise<CommunicationConsentState>;
@@ -136,8 +141,8 @@ export interface CommunicationConsentPort {
   /** For senders: the subset of the given accounts holding an active consent for the purpose on the
    *  channel, given to its present sender. A soft-deleted account is left out until it is restored. */
   activeAmong(customerAccountIds: readonly string[], purposeCode: string, salesChannelId: string): Promise<ReadonlySet<string>>;
-  /** Dates the last e-mail sent under the active consent; no audit entry. */
-  emailSent(consent: CommunicationConsentKey): Promise<void>;
+  /** Dates the last e-mail sent under the consent `withdrawalToken` named, ended since or not; no audit entry. */
+  emailSent(consentId: string): Promise<void>;
   /**
    * The withdrawal token of the account's **active** consent for the purpose, or null when none is
    * active. Derived, not stored (re-review N-d1, N-d2, K1): `cursorSeal.seal(
@@ -147,7 +152,7 @@ export interface CommunicationConsentPort {
    * accumulates, and a token withdraws only the consent it was issued for: once that consent is
    * withdrawn, an old (or forwarded) link no longer touches a later re-grant, which has a new id.
    */
-  withdrawalToken(consent: CommunicationConsentKey): Promise<{ token: string } | null>;
+  withdrawalToken(consent: CommunicationConsentKey): Promise<{ token: string; consentId: string } | null>;
 }
 ```
 

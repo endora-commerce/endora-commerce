@@ -44,7 +44,7 @@ const settings = defineModuleSettingsManifest({
       code: CUSTOMER_ACCOUNTS_SETTING_CODES.CONSENT_SENDER_NAME,
       name: 'Legal name of the sender',
       description:
-        'Full legal name. Empty: no consent is asked for, nothing is sent. A change stops e-mails agreed to under the old name.',
+        'Shown to customers as sender and controller of their data. Empty: nothing is sent. Changed: earlier consents stop.',
       groupCode: 'customer_accounts',
       valueType: 'string',
       defaultValue: '',

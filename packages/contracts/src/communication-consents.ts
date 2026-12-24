@@ -165,8 +165,9 @@ export interface CommunicationConsentState {
   readonly grantedAt: Date | null;
   readonly source: CommunicationConsentSource | null;
   /**
-   * The current wording for the language and the channel asked for. `null` while the channel states no
-   * sender or no privacy policy: nothing can be agreed to there, and no consent is active.
+   * The current wording for the language and the channel asked for. `null` while nothing can be agreed to:
+   * the channel states no sender or no privacy policy, and then no consent is active either, or the
+   * deployment's own text does not name the sender, which leaves the consents given before as they are.
    */
   readonly wording: CommunicationConsentWording | null;
 }
@@ -205,6 +206,12 @@ export interface CommunicationConsentPort {
   /** Whether the channel states who sends and where its privacy policy is, without which nothing is offered or sent. */
   offeredOn(salesChannelId: string): Promise<boolean>;
   /**
+   * Whether the purpose has a wording a customer could agree to in the language on the channel. `false` where
+   * {@link CommunicationConsentState.wording} is `null`, and for a purpose no present module declares. For
+   * telling an operator why nobody is asked; it says nothing about the consents given before.
+   */
+  canBeAgreedTo(purposeCode: string, shown: CommunicationConsentScope): Promise<boolean>;
+  /**
    * The account's state for one purpose on the channel. `COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` (422)
    * for a purpose nobody declares or whose module is off.
    */
@@ -213,7 +220,7 @@ export interface CommunicationConsentPort {
    * Records a grant (Command `communication_consent.grant`) and answers the state after it. The wording is
    * resolved again: a `textHash` that does not match refuses `COMMUNICATION_CONSENT_TEXT_CHANGED` (409)
    * and stores nothing. A grant while one is active writes nothing; one given to the sender's former legal
-   * name is ended in its place. A channel that states no sender or no privacy policy refuses
+   * name is ended in its place. Where {@link canBeAgreedTo} is `false` it refuses
    * `COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` (422). An account that does not exist or is
    * deleted refuses `CUSTOMER_NOT_FOUND` (404). A session an administrator opened on the customer's
    * behalf refuses `COMMUNICATION_CONSENT_ON_BEHALF_REFUSED` (403): only the customer can agree.
@@ -233,12 +240,13 @@ export interface CommunicationConsentPort {
   /**
    * The token of the withdrawal link for the active consent, or `null` when none is active.
    * Derived and never stored: every e-mail about one consent carries the same token, and it withdraws
-   * only that consent, not one given later or on another channel.
+   * only that consent, not one given later or on another channel. `consentId` is for {@link emailSent}.
    */
-  withdrawalToken(consent: CommunicationConsentKey): Promise<{ readonly token: string } | null>;
+  withdrawalToken(consent: CommunicationConsentKey): Promise<{ readonly token: string; readonly consentId: string } | null>;
   /**
-   * For senders: an e-mail went out under the active consent. The register keeps the time of the last one
-   * with the proof; it cannot be found out later. Writes nothing when no consent is active.
+   * For senders: an e-mail went out under the consent {@link withdrawalToken} named. The register keeps the
+   * time of the last one with the proof, also when the consent has ended meanwhile; it cannot be found out
+   * later. Writes nothing when the consent went with its account.
    */
-  emailSent(consent: CommunicationConsentKey): Promise<void>;
+  emailSent(consentId: string): Promise<void>;
 }

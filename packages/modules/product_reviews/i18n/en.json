@@ -258,6 +258,7 @@
   "requestConsent.text": "I agree to receive e-mails from {company} (the shop {shop}) asking me to review the products I order.",
   "consentPurpose.reviewRequests.label": "Requests to review ordered products",
   "settingLabels.product_reviews.requests_enabled.notice.consent_sender_missing": "Nothing is sent on at least one channel: Settings → E-mail consents lacks the sender's legal name or the privacy policy address.",
+  "settingLabels.product_reviews.requests_enabled.notice.consent_text_unnamed": "Customers are not asked in at least one language: the consent text or the notice under it lacks {company} or is too long. Correct it in Settings → Translations.",
   "errors.PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY": "Your role reaches only some organizations, so it cannot import reviews: an imported review belongs to none.",
   "import.refusals.unknown_channel": "There is no sales channel with the code “{value}”.",
   "import.refusals.language_not_offered": "The sales channel does not offer the language “{value}”.",

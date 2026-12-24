@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   PRODUCT_REVIEW_EVENTS,
+  PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE,
   PRODUCT_REVIEWS_SETTING_CODES,
   PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS,
   createDegradingAdminProductVisibility,
@@ -435,6 +436,10 @@ export function registerModule(ctx: ModuleContext): void {
         listChannels: () => ctx.cradle<ProductReviewsCradle>().productReviewsPorts.salesChannels.listAll(),
         requestsSwitchedOn: (channelId) => ctx.cradle<ProductReviewsCradle>().productReviewsScope.requestsSwitchedOn(channelId),
         consentSenderStated: (channelId) => ctx.cradle<ProductReviewsCradle>().productReviewsPorts.communicationConsents.offeredOn(channelId),
+        canBeAgreedTo: (salesChannelId, language) =>
+          ctx
+            .cradle<ProductReviewsCradle>()
+            .productReviewsPorts.communicationConsents.canBeAgreedTo(PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, { salesChannelId, language }),
       }),
     );
   });

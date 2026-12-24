@@ -6,7 +6,6 @@ import {
   storefrontPagePathFor,
   type CatalogProductAvailabilityPort,
   type CatalogProductUrlKeyReadPort,
-  type CommunicationConsentKey,
   type CommunicationConsentPort,
   type CustomerAccountReadPort,
   type OrderReadPort,
@@ -198,7 +197,7 @@ export class ReviewRequestService {
     });
     switch (status) {
       case 'sent':
-        await this.#recordOnConsent(consent, request.id);
+        await this.#recordOnConsent(link.consentId, request.id);
         return { status: 'sent' };
       // The console driver: the message is in the process log and will never reach the customer.
       case 'logged':
@@ -212,9 +211,9 @@ export class ReviewRequestService {
   }
 
   /** The e-mail is out: a time that cannot be recorded must not have it sent again. */
-  async #recordOnConsent(consent: CommunicationConsentKey, requestId: string): Promise<void> {
+  async #recordOnConsent(consentId: string, requestId: string): Promise<void> {
     try {
-      await this.deps.consents().emailSent(consent);
+      await this.deps.consents().emailSent(consentId);
     } catch (error) {
       rethrowIfModuleDisabled(error);
       this.deps.log.warn({ err: error, requestId }, 'product_reviews: the time of a sent review request was not recorded with its consent');

@@ -224,8 +224,8 @@ e-mail link and the account consent list are the register's own routes.
     source: z.enum(['checkout', 'account']).nullable(),
     wording: communicationConsentWordingSchema.nullable(), // { text, notice, privacyPolicyUrl, textHash }: all
                                      // the client renders, in the request language and override-resolved
-                                     // (spec 206), and the hash it sends back (research R-28); null while the
-                                     // channel's sender is not stated (communication-consents.md §1a).
+                                     // (spec 206), and the hash it sends back (research R-28); null while nothing
+                                     // can be agreed to (communication-consents.md §1a); `offered` is then false.
                                      // All but `offered` are the register's `state(...)`
   }).strict();
   ```

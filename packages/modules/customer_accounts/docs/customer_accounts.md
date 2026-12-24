@@ -399,7 +399,8 @@ new one. The audit log records each grant and withdrawal with codes and ids only
 
 When the account is anonymised, its consents are deleted with it, and with them the proof that they were
 given. If you need that proof for longer, set a longer *Customer deletion retention window (days)*
-(`customers.deletion_retention_days`) before you delete accounts.
+(`customers.deletion_retention_days`) before you delete accounts. All other data of a deleted account is then
+kept longer as well, not the consents alone.
 
 :::
 
@@ -414,7 +415,7 @@ sales channel in **Settings → E-mail consents**. Both are empty by default.
 
 | Setting | Code | What it holds |
 | --- | --- | --- |
-| Legal name of the sender | `customer_accounts.consent_sender_name` | The full legal name, up to 200 characters. It stands in the text the customer agrees to and in the text under it |
+| Legal name of the sender | `customer_accounts.consent_sender_name` | The full legal name, up to 200 characters. Customers see it as the sender, in the text they agree to, and as the controller of their personal data, in the text under it |
 | Privacy policy address | `customer_accounts.consent_privacy_policy_url` | A full web address, starting with `https://` or `http://`. It is linked under the text |
 
 - **While either is empty**, no consent is offered on the channel and nothing is sent under one given there
@@ -427,8 +428,8 @@ sales channel in **Settings → E-mail consents**. Both are empty by default.
 
 Under the text, outside the box, the customer reads that the consent can be withdrawn at any time, that this
 does not affect e-mails sent before, and who controls the data, with a link to the privacy policy. The words
-can be changed under **Settings → Translations** (`communicationConsents.notice`). Keep `{company}` in them:
-without it no consent is offered.
+can be changed under **Settings → Translations** (`communicationConsents.notice`). Keep `{company}` in them, as
+in the text of the consent: without it no consent is offered in that language. Consents given before stay valid.
 
 **How a customer withdraws.**
 
@@ -489,7 +490,8 @@ ctx.onBoot(() => {
 ```
 
 The code is the module's id, a dot and a name in `snake_case`. The text may have up to 2 000 characters
-and has to contain `senderName`, the legal name from the settings; a text without it is not offered.
+and has to contain `senderName`, the legal name from the settings; a text without it is not offered, and leaves the
+consents given before as they are.
 `resolveText` also gets `shopName` and `salesChannelId`.
 Then use `communicationConsentPort` (`CommunicationConsentPort` in `@endora-commerce/contracts`):
 
@@ -498,20 +500,22 @@ Then use `communicationConsentPort` (`CommunicationConsentPort` in `@endora-comm
 - `state(accountId, code, { language, salesChannelId })` answers whether a consent is active on the channel, and
   `wording`: the text of the box, the notice and the link to the privacy policy under it, and the hash of all
   three. Show them all and send the hash back with the customer's decision, for the same language and channel.
-  `wording` is `null` while the sender is not stated;
+  `wording` is `null` while nothing can be agreed to: show no box then, even if `active` is `true`;
+- `canBeAgreedTo(code, { language, salesChannelId })` answers `false` where `wording` is `null`. Use it to tell the
+  shop that nobody is asked;
 - `grant(…)` records the consent. The hash of anything else than what is current is refused with `409
   COMMUNICATION_CONSENT_TEXT_CHANGED`, so what is stored is always what was shown. A session an administrator opened
   on the customer's behalf is refused with `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; whom else your
   route lets grant is its own decision. `state` and `grant` answer `422
   COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` for a purpose whose module is off, and `grant` also where
-  the sender is not stated;
+  `wording` is `null`;
 - `activeAmong(accountIds, code, salesChannelId)` answers which accounts agreed on that channel to its present
   sender, without deleted ones. Ask it right before sending, for the channel the e-mail is sent from;
-- `withdrawalToken({ customerAccountId, purposeCode, salesChannelId })` answers the token for the e-mail's link, or `null` when no consent is
-  active. The link is `/consent/withdraw/link?token=…` on the channel's storefront, with the e-mail
+- `withdrawalToken({ customerAccountId, purposeCode, salesChannelId })` answers the `token` for the e-mail's link and
+  the `consentId`, or `null` when no consent is active. The link is `/consent/withdraw/link?token=…` on the channel's storefront, with the e-mail
   language's URL prefix;
-- `emailSent({ customerAccountId, purposeCode, salesChannelId })` notes on the consent when an e-mail was sent
-  under it. Call it after each.
+- `emailSent(consentId)` notes on the consent when an e-mail was sent under it. Call it after each, with the
+  `consentId` that came with the token.
 
 ## Entities
 

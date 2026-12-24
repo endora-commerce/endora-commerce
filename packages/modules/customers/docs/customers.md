@@ -169,7 +169,8 @@ itself.
 :::warning
 
 Anonymization also deletes the customer's consents to e-mails, and with them the proof that they were given. If
-you need that proof for longer, set a longer retention window before you delete accounts.
+you need that proof for longer, set a longer retention window before you delete accounts. All other data of a
+deleted account is then kept longer as well.
 
 :::
 

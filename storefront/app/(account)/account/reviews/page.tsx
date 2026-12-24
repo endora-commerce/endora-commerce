@@ -200,6 +200,11 @@ function ReviewRequests({
             pendingLabel={t('reviews.requests.saving')}
           />
         </form>
+      ) : consent?.active ? (
+        // Given before the shop's text stopped naming it; that page can still end the consent.
+        <LocalizedLink href="/account/communication-consents" className="btn btn--outline btn--sm mt-2 min-h-touch">
+          {t('communicationConsents.list.heading')}
+        </LocalizedLink>
       ) : null}
     </section>
   );

@@ -154,7 +154,8 @@ anonimizacji odnotowują, że dane usunięto, ale nie przechowują samych danych
 :::warning
 
 Anonimizacja usuwa też zgody klienta na e-maile, a z nimi dowód, że zostały udzielone. Jeśli potrzebujesz tego
-dowodu dłużej, ustaw dłuższy okres przywracania, zanim zaczniesz usuwać konta.
+dowodu dłużej, ustaw dłuższy okres przywracania, zanim zaczniesz usuwać konta. Dłużej przechowywane są wtedy także
+wszystkie inne dane usuniętego konta.
 
 :::
 

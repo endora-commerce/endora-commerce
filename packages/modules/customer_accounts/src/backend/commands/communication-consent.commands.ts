@@ -23,6 +23,9 @@ const OBJECT_TYPE = 'customer_communication_consent';
  * `communication_consent.grant` — stores one consent, with the text as proof. The caller has compared
  * the text with the one the customer saw.
  *
+ * The consent it finds is locked and read again, as a withdrawal does: one that is being withdrawn at the
+ * same moment keeps how that was done, because it is the proof.
+ *
  * The account's row is locked first, so two grants at once make one consent, and a grant and the
  * account's anonymisation exclude each other: nothing is granted on an account that is being erased. A
  * grant while one is active writes nothing and answers the active one. One that was given to the sender's
@@ -43,12 +46,16 @@ export function makeGrantCommunicationConsentCommand(
         { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
       );
       if (!account) throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
-      const active = await em.findOne(CustomerCommunicationConsent, {
-        customerAccountId: input.customerAccountId,
-        purposeCode: input.purposeCode,
-        salesChannelId: input.salesChannelId,
-        withdrawnAt: null,
-      });
+      const active = await em.findOne(
+        CustomerCommunicationConsent,
+        {
+          customerAccountId: input.customerAccountId,
+          purposeCode: input.purposeCode,
+          salesChannelId: input.salesChannelId,
+          withdrawnAt: null,
+        },
+        { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
+      );
       if (active?.senderName === input.senderName) return { result: active, skipAudit: true };
 
       const now = new Date();
@@ -120,7 +127,8 @@ export function makeWithdrawCommunicationConsentCommand(
 }
 
 /**
- * `communication_consent.email_sent` — the time of the last e-mail sent under one consent. No audit entry:
+ * `communication_consent.email_sent` — the time of the last e-mail sent under one consent, one that has ended
+ * since included. No audit entry:
  * the column is the record, and the module that sends keeps its own of each e-mail.
  */
 export function makeRecordConsentEmailCommand(consentId: string): Command<void> {

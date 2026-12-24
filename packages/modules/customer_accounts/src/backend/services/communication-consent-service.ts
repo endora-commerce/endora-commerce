@@ -77,6 +77,12 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     return (await this.deps.senders.of(salesChannelId)) !== null;
   }
 
+  async canBeAgreedTo(purposeCode: string, shown: CommunicationConsentScope): Promise<boolean> {
+    const purpose = this.deps.purposes.available(purposeCode);
+    const sender = await this.deps.senders.of(shown.salesChannelId);
+    return purpose !== null && sender !== null && (await this.wordingOf(purpose, sender, shown)) !== null;
+  }
+
   async state(customerAccountId: string, purposeCode: string, shown: CommunicationConsentScope): Promise<CommunicationConsentState> {
     const purpose = this.purposeOf(purposeCode);
     const sender = await this.deps.senders.of(shown.salesChannelId);
@@ -100,6 +106,7 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     const sender = await this.deps.senders.of(input.salesChannelId);
     if (sender === null) throw unavailable();
     const offered = await this.wordingOf(purpose, sender, input);
+    if (offered === null) throw unavailable();
     if (offered.textHash !== input.textHash) {
       throw new HttpError(
         409,
@@ -158,14 +165,13 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     return new Set(accounts.map((account) => account.id));
   }
 
-  async withdrawalToken(consent: CommunicationConsentKey): Promise<{ readonly token: string } | null> {
+  async withdrawalToken(consent: CommunicationConsentKey): Promise<{ readonly token: string; readonly consentId: string } | null> {
     const active = await this.activeOf(consent);
-    return active ? { token: this.deps.links.token(active.id) } : null;
+    return active ? { token: this.deps.links.token(active.id), consentId: active.id } : null;
   }
 
-  async emailSent(consent: CommunicationConsentKey): Promise<void> {
-    const active = await this.activeOf(consent);
-    if (active) await this.deps.commandBus().run(makeRecordConsentEmailCommand(active.id));
+  async emailSent(consentId: string): Promise<void> {
+    await this.deps.commandBus().run(makeRecordConsentEmailCommand(consentId));
   }
 
   /**
@@ -265,12 +271,12 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     return purpose;
   }
 
-  /** What a customer can agree to now. A text a deployment reworded so that it names no sender is not offered. */
+  /** What a customer can agree to now, or `null`: a text a deployment reworded so that it names no sender is not offered. */
   private async wordingOf(
     purpose: CommunicationConsentPurpose,
     sender: CommunicationConsentSender,
     { language, salesChannelId }: CommunicationConsentScope,
-  ): Promise<OfferedWording> {
+  ): Promise<OfferedWording | null> {
     const { senderName, privacyPolicyUrl } = sender;
     const [text, noticeTemplate] = await Promise.all([
       purpose.resolveText({ language, salesChannelId, senderName, shopName: sender.shopName(language) }),
@@ -278,7 +284,7 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     ]);
     const notice = noticeTemplate.replaceAll('{company}', () => senderName);
     for (const part of [text, notice]) {
-      if (!part.includes(senderName) || part.length > COMMUNICATION_CONSENT_TEXT_MAX_LENGTH) throw unavailable();
+      if (!part.includes(senderName) || part.length > COMMUNICATION_CONSENT_TEXT_MAX_LENGTH) return null;
     }
     return { senderName, text, notice, privacyPolicyUrl, textHash: consentWordingHash({ text, notice, privacyPolicyUrl }) };
   }

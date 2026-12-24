@@ -41,9 +41,9 @@ function callerOf(request: FastifyRequest) {
   };
 }
 
-function answer(reply: FastifyReply, offered: boolean, state: CommunicationConsentState): FastifyReply {
+function answer(reply: FastifyReply, requestsOffered: boolean, state: CommunicationConsentState): FastifyReply {
   const data: ProductReviewRequestConsentState = {
-    offered,
+    offered: requestsOffered && state.wording !== null,
     active: state.active,
     grantedAt: state.grantedAt?.toISOString() ?? null,
     source: state.source,

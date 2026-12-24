@@ -48,7 +48,7 @@
   "communicationConsents.notice": "You can withdraw this consent at any time, with the link in each e-mail or in your account. This does not affect e-mails sent before. The controller of your personal data is {company}.",
   "settingGroups.customer_accounts.name": "E-mail consents",
   "settingLabels.customer_accounts.consent_sender_name.name": "Legal name of the sender",
-  "settingLabels.customer_accounts.consent_sender_name.description": "Full legal name. Empty: no consent is asked for, nothing is sent. A change stops e-mails agreed to under the old name.",
+  "settingLabels.customer_accounts.consent_sender_name.description": "Shown to customers as sender and controller of their data. Empty: nothing is sent. Changed: earlier consents stop.",
   "settingLabels.customer_accounts.consent_privacy_policy_url.name": "Privacy policy address",
   "settingLabels.customer_accounts.consent_privacy_policy_url.description": "Full web address, shown under each consent. While it is empty, no consent is asked for and nothing is sent."
 }

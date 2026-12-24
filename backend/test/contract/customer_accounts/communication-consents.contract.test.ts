@@ -190,8 +190,62 @@ describe('the communication-consent register over HTTP', () => {
           last_email_at: null,
         },
       ]);
-      await inScope(() => port.emailSent(keyOf()));
-      expect((await rowsOf())[0]!['last_email_at']).not.toBeNull();
+    });
+
+    it('dates the last e-mail on the consent it went out under, though that one has ended since', async () => {
+      await grant();
+      const { consentId } = (await inScope(() => port.withdrawalToken(keyOf())))!;
+      // While the mail is on its way the customer withdraws, and agrees again.
+      expect((await remove(consentId)).statusCode).toBe(204);
+      await grant();
+      await inScope(() => port.emailSent(consentId));
+      const rows = await rowsOf();
+      expect(rows.find(({ id }) => id === consentId)!['last_email_at']).not.toBeNull();
+      expect(rows.find(({ id }) => id !== consentId)!['last_email_at']).toBeNull();
+    });
+
+    it('a grant that meets a withdrawal leaves the withdrawal as it was made', async () => {
+      await grant();
+      const [former] = await rowsOf();
+      await setConsentSender(h, [channelCode], { name: 'Renamed Ltd.' });
+      const textHash = await inScope(() => shownHash(TEST_CUSTOMER_ID, channelId));
+      let granting: Promise<unknown> | undefined;
+      await inScope(() =>
+        h.em().fork().transactional(async (em) => {
+          await em.execute(`update customer_communication_consents set withdrawn_at = now(), withdrawal_source = 'email_link' where id = ?`, [former!.id]);
+          granting = inScope(() => port.grant({ ...keyOf(), source: 'account', language: 'en-US', textHash }));
+          granting.catch(() => undefined);
+          // Until the grant waits for this row.
+          await vi.waitFor(
+            async () => {
+              const waiting = await sql(`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+              expect(waiting).not.toHaveLength(0);
+            },
+            { timeout: 10_000, interval: 50 },
+          );
+        }),
+      );
+      await granting;
+      expect(await rowsOf()).toMatchObject([
+        { id: former!.id, withdrawal_source: 'email_link' },
+        { withdrawn_at: null, sender_name: 'Renamed Ltd.' },
+      ]);
+    });
+
+    it('a consent from before senders were named never counts, and is still withdrawn', async () => {
+      await grant();
+      const [old] = await rowsOf();
+      await sql(`update customer_communication_consents set sender_name = '', notice = '', privacy_policy_url = '' where id = ?`, [old!.id]);
+      const counts = async () => [
+        await activeOn(channelId),
+        await inScope(() => port.withdrawalToken(keyOf())),
+        (await inScope(() => port.state(TEST_CUSTOMER_ID, PURPOSE, { language: 'en-US', salesChannelId: channelId }))).active,
+      ];
+      expect(await counts()).toEqual([0, null, false]);
+      await setConsentSender(h, [channelCode], { name: '' });
+      expect(await counts()).toEqual([0, null, false]);
+      expect(consentsOf(await list()).consents.map(({ id }) => id)).toEqual([old!.id]);
+      expect((await remove(old!.id)).statusCode).toBe(204);
     });
 
     it.each(['name', 'privacyPolicyUrl'] as const)('is not offered on a channel whose %s is empty', async (missing) => {

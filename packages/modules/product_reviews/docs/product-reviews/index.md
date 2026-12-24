@@ -389,7 +389,8 @@ Communications Law (*Prawo komunikacji elektronicznej*, art. 398) allows it only
 prior consent. No setting sends it without one.
 
 Before you switch it on for a channel, state who sends the e-mails: the **legal name of the sender** and the
-**privacy policy address** in **Settings → E-mail consents**. While either is missing, customers of the channel
+**privacy policy address** in **Settings → E-mail consents**. Customers see that company as the sender and as the
+controller of their personal data. While either is missing, customers of the channel
 are not asked, nothing is sent, and the settings screen says so beside the switch. *Consents to e-mails* in the
 Customer accounts documentation describes both, and what happens when the name changes.
 
@@ -403,7 +404,8 @@ Customer accounts documentation describes both, and what happens when the name c
   **E-mail consents** page lists it. Both keep working while this module is off.
 
 The text beside the box names the sender and the shop. Change it under **Settings → Translations**
-(`requestConsent.text`) and keep `{company}` in it: without the sender's name no consent is asked for.
+(`requestConsent.text`) and keep `{company}` in it: without the sender's name no consent is asked for in
+that language, and the settings screen says so beside the switch. Consents given before stay valid.
 `{shop}`, the name of the sales channel, is optional. How to withdraw, who controls the data and the link to
 the privacy policy stand under the box.
 

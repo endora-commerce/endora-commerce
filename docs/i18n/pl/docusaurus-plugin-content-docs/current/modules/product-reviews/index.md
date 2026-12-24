@@ -394,7 +394,8 @@ komunikacji elektronicznej (art. 398) pozwala go wysłać tylko za uprzednią zg
 ustawienie nie wysyła go bez zgody.
 
 Zanim włączysz to w kanale, podaj, kto wysyła e-maile: **pełną nazwę nadawcy** i **adres polityki prywatności** w
-**Ustawieniach → Zgody na e-maile**. Dopóki czegoś brakuje, sklep nie pyta klientów kanału o zgodę i nic nie
+**Ustawieniach → Zgody na e-maile**. Klient widzi tę firmę jako nadawcę i jako administratora swoich danych
+osobowych. Dopóki czegoś brakuje, sklep nie pyta klientów kanału o zgodę i nic nie
 wysyła, a ekran ustawień mówi o tym przy przełączniku. Oba pola i skutki zmiany nazwy opisuje dokumentacja modułu
 Konta klientów, *Zgody na e-maile*.
 
@@ -409,7 +410,8 @@ Konta klientów, *Zgody na e-maile*.
   klienta ją pokazuje. Jedno i drugie działa także przy wyłączonym module.
 
 Treść przy polu wymienia nadawcę i sklep. Zmienisz ją w **Ustawieniach → Tłumaczenia** (`requestConsent.text`);
-zostaw w niej `{company}`, bo bez nazwy nadawcy sklep nie pyta o zgodę. `{shop}`, czyli nazwa kanału sprzedaży,
+zostaw w niej `{company}`, bo bez nazwy nadawcy sklep nie pyta o zgodę w danym
+języku, a ekran ustawień mówi o tym przy przełączniku. Zgody udzielone wcześniej pozostają ważne. `{shop}`, czyli nazwa kanału sprzedaży,
 nie jest konieczne. Pod polem jest informacja, jak wycofać zgodę i kto jest administratorem danych, oraz link do
 polityki prywatności.
 
