@@ -32,7 +32,7 @@ event loop and can always kill a child.
    Only a refused connection, a reset, or no response within the timeout counts as a failure.
 4. After the configured number of **consecutive** failures, sends `SIGTERM` to the server, then
    `SIGKILL` if it is still running after the kill grace, and exits with code `1`. The restart
-   policy then starts a fresh container.
+   policy then starts the same container again, [with the files it had](#what-a-restart-keeps).
 5. Forwards `SIGTERM`, `SIGINT` and `SIGHUP` to the server and exits with the server's own exit
    code, so `docker stop` behaves as before. A server that does not stop within the kill grace is
    killed. No probe runs during a shutdown.
@@ -81,6 +81,36 @@ container.
 With the defaults, a server that stops answering is ended within about
 `FAILURES × (INTERVAL + TIMEOUT) + KILL_GRACE` = 3 × (10 + 5) + 5 = **50 seconds**, plus the time
 the container takes to start again.
+
+## What a restart keeps {#what-a-restart-keeps}
+
+The storefront keeps the backend's answers in `.next/cache/fetch-cache`. When you change a product, a
+price or a page, the backend tells the storefront which answers are out of date, and the storefront
+remembers that in memory only. A storefront that restarts over the same folder therefore forgets it,
+and a page nobody has opened since the change may show the state from before it.
+
+This lasts until the stored answer's own lifetime ends: at most 5 minutes for almost everything and
+10 minutes for the list of languages. The first visit after that can still get the old state; the
+next one gets the new. Prices and other content for a signed-in buyer are not kept, so they are not
+affected.
+
+Restarts that keep the folder are a restart by the supervisor, `docker restart`, a reboot of the host,
+and `pnpm run start` on a server without containers, also after `pnpm run build`. To start without old
+answers:
+
+- **With Docker Compose**, create the container again instead of restarting it. A new image does this
+  by itself.
+
+  ```bash
+  docker compose --env-file .env -f compose.prod.yml up -d --no-deps --force-recreate storefront
+  ```
+
+- **Without containers**, stop the storefront and empty the folder before you start it, in the
+  storefront's own directory:
+
+  ```bash
+  rm -rf .next/cache/fetch-cache
+  ```
 
 ## When the backend is slow or fails
 

@@ -35,7 +35,7 @@ proces nadrzędny ma własną pętlę zdarzeń i zawsze może zabić proces poto
    brak odpowiedzi w limicie czasu.
 4. Po ustawionej liczbie **kolejnych** niepowodzeń wysyła do serwera `SIGTERM`, a jeśli serwer
    nadal działa po okresie na zatrzymanie — `SIGKILL`, i kończy działanie z kodem `1`. Polityka
-   restartu uruchamia wtedy nowy kontener.
+   restartu uruchamia wtedy ponownie ten sam kontener, [z plikami, które miał](#what-a-restart-keeps).
 5. Przekazuje serwerowi sygnały `SIGTERM`, `SIGINT` i `SIGHUP` i kończy działanie z kodem wyjścia
    serwera, więc `docker stop` działa jak dotąd. Serwer, który nie zatrzyma się w okresie na
    zatrzymanie, jest zabijany. W trakcie zamykania sonda nie działa.
@@ -85,6 +85,34 @@ kontenera.
 Przy wartościach domyślnych serwer, który przestał odpowiadać, zostaje zakończony w ciągu około
 `FAILURES × (INTERVAL + TIMEOUT) + KILL_GRACE` = 3 × (10 + 5) + 5 = **50 sekund**, do czego
 dochodzi czas ponownego startu kontenera.
+
+## Co zostaje po restarcie {#what-a-restart-keeps}
+
+Storefront przechowuje odpowiedzi backendu w `.next/cache/fetch-cache`. Gdy zmieniasz produkt, cenę
+albo stronę, backend informuje storefront, które odpowiedzi są nieaktualne, a storefront zapamiętuje
+to tylko w pamięci. Storefront uruchomiony ponownie na tym samym katalogu już tego nie wie, więc
+strona, której od czasu zmiany nikt nie otworzył, może pokazać stan sprzed zmiany.
+
+Trwa to do końca czasu życia zapisanej odpowiedzi: najwyżej 5 minut dla prawie wszystkiego i 10 minut
+dla listy języków. Pierwsze wejście po tym czasie może jeszcze dostać stary stan, następne dostaje już
+nowy. Ceny i inne treści dla zalogowanego kupującego nie są przechowywane, więc ich to nie dotyczy.
+
+Katalog zostaje po restarcie wykonanym przez nadzorcę, po `docker restart`, po ponownym uruchomieniu
+hosta oraz po `pnpm run start` na serwerze bez kontenerów, także po `pnpm run build`. Aby uruchomić
+storefront bez starych odpowiedzi:
+
+- **Z Docker Compose** utwórz kontener od nowa, zamiast go restartować. Nowy obraz robi to sam.
+
+  ```bash
+  docker compose --env-file .env -f compose.prod.yml up -d --no-deps --force-recreate storefront
+  ```
+
+- **Bez kontenerów** zatrzymaj storefront i przed uruchomieniem opróżnij katalog, w katalogu
+  storefrontu:
+
+  ```bash
+  rm -rf .next/cache/fetch-cache
+  ```
 
 ## Gdy backend działa wolno albo zawodzi
 
