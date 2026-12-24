@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PRODUCT_REVIEWS_SETTING_CODES as CODES,
   PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE as PURPOSE,
@@ -15,6 +15,7 @@ import {
 } from '../../../../packages/modules/product_reviews/src/backend/workers/product-reviews-requests.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
+import { clearConsentSender, setConsentSender } from '../../helpers/consent-sender.js';
 import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
@@ -65,7 +66,12 @@ describe('product_reviews — review requests', () => {
     await setReviewSetting(h, 'sales_channels.storefront_url', `${SHOP}/`, [PR_CHANNEL_A]);
   }, 120_000);
 
+  beforeEach(async () => {
+    await setConsentSender(h, [PR_CHANNEL_A]);
+  });
+
   afterEach(async () => {
+    await clearConsentSender(h, [PR_CHANNEL_A, PR_CHANNEL_B]);
     await clearProductReviews(h);
     await deletePurchases(h, orders.splice(0));
     await resetReviewSettings(h);
@@ -104,19 +110,18 @@ describe('product_reviews — review requests', () => {
     return { customerAccountId: row.id, organizationId };
   }
 
-  const agree = (who: ReviewAuthor) =>
+  const consentOf = (who: ReviewAuthor, salesChannelId = channelId) => ({ customerAccountId: who.customerAccountId, purposeCode: PURPOSE, salesChannelId });
+  const agree = (who: ReviewAuthor, salesChannelId = channelId) =>
     inSystem(async () => {
-      const { textHash } = await consents().state(who.customerAccountId, PURPOSE, { language: 'pl-PL', salesChannelId: channelId });
+      const { wording } = await consents().state(who.customerAccountId, PURPOSE, { language: 'pl-PL', salesChannelId });
       await consents().grant({
-        customerAccountId: who.customerAccountId,
-        purposeCode: PURPOSE,
+        ...consentOf(who, salesChannelId),
         source: 'account',
         language: 'pl-PL',
-        salesChannelId: channelId,
-        textHash,
+        textHash: wording!.textHash,
       });
     });
-  const withdraw = (who: ReviewAuthor) => inSystem(() => consents().withdraw(who.customerAccountId, PURPOSE, 'account'));
+  const withdraw = (who: ReviewAuthor) => inSystem(() => consents().withdraw(consentOf(who), 'account'));
 
   async function purchase(by: ReviewAuthor, productId = SEED_PRODUCT_101_ID): Promise<string> {
     const id = await insertPurchase(h, { ...by, salesChannelId: channelId, productId });
@@ -177,7 +182,7 @@ describe('product_reviews — review requests', () => {
     const [email] = mailer.sent;
     const [account] = await readRows(h, `select "email" from "customer_accounts" where "id" = ?`, [who.customerAccountId]);
     const [order] = await readRows(h, `select "business_id" from "orders" where "id" = ?`, [orderId]);
-    const { token } = (await inSystem(() => consents().withdrawalToken(who.customerAccountId, PURPOSE)))!;
+    const { token } = (await inSystem(() => consents().withdrawalToken(consentOf(who))))!;
     expect(email).toMatchObject({ to: account!['email'], messageId: request!['id'], kind: 'product_review_request', salesChannelId: channelId });
     expect(email!.subject).toContain('zamówienia');
     expect(email!.subject).toContain(order!['business_id']);
@@ -203,6 +208,48 @@ describe('product_reviews — review requests', () => {
     await sweep();
     expect(mailer.sent[0]!.subject).toContain('order');
     expect(mailer.sent[0]!.html).toContain(`${SHOP}/en/consent/withdraw/link?token=`);
+  });
+
+  it('a consent given in one shop sends nothing from another', async () => {
+    const other = await channelIdOf(h, PR_CHANNEL_B);
+    await setConsentSender(h, [PR_CHANNEL_B]);
+    await setReviewSetting(h, CODES.REQUESTS_ENABLED, true, [PR_CHANNEL_A, PR_CHANNEL_B]);
+    const who = await customer();
+    await agree(who, other);
+    const id = await due(who, await purchase(who));
+    const orderId = await purchase(who);
+    await announce(orderId);
+    expect(await requestsOf(orderId)).toEqual([]);
+    await sweep();
+    expect(await outcome(id)).toEqual(['skipped', 'no_consent']);
+    expect(mailer.sent).toEqual([]);
+  });
+
+  it('keeps on the consent when the last e-mail was sent under it', async () => {
+    await switchOn();
+    const [who, waiting] = [await customer(), await customer()];
+    await agree(who);
+    await agree(waiting);
+    await due(who, await purchase(who));
+    await sweep();
+    const last = async (of: ReviewAuthor) =>
+      (await readRows(h, `select "last_email_at" from "customer_communication_consents" where "customer_account_id" = ?`, [of.customerAccountId]))[0]!['last_email_at'];
+    expect(await last(who)).not.toBeNull();
+    expect(await last(waiting)).toBeNull();
+  });
+
+  it.each([{ name: '' }, { privacyPolicyUrl: '' }, { name: 'Renamed Ltd.' }])('with the sender changed to %j after the consent, nothing is sent', async (sender) => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    const id = await due(who, await purchase(who));
+    await setConsentSender(h, [PR_CHANNEL_A], sender);
+    const orderId = await purchase(who);
+    await announce(orderId);
+    expect(await requestsOf(orderId)).toEqual([]);
+    await sweep();
+    expect((await outcome(id))[0]).toBe('skipped');
+    expect(mailer.sent).toEqual([]);
   });
 
   it('an order whose consent was never recorded schedules and sends nothing', async () => {
@@ -374,9 +421,11 @@ describe('product_reviews — review requests', () => {
 
   it('requests that wait on one channel do not hold back those of another', async () => {
     const other = await channelIdOf(h, PR_CHANNEL_B);
+    await setConsentSender(h, [PR_CHANNEL_B]);
     await setReviewSetting(h, CODES.REQUESTS_ENABLED, true, [PR_CHANNEL_A, PR_CHANNEL_B]);
     const who = await customer();
     await agree(who);
+    await agree(who, other);
     // More than one sweep's worth, all older, on a channel without a storefront address.
     for (let n = 0; n < 201; n += 1) {
       await due(who, await purchase(who), { sales_channel_id: other, due_at: new Date(Date.now() - 2 * DAY) });

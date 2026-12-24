@@ -5,6 +5,7 @@ import { getBlogBySlug } from '../api/blog';
 import { getProductBySlug, resolveCategoryKey, resolveProductKey } from '../api/catalog';
 import { getCmsPageBySlug, normalizeCmsUrlPath } from '../api/cms';
 import { getServerContext } from '../server-context';
+import { blogViewAlternates } from '../blog/blog-alternates';
 import { blogRouteDecision, readBlogRouting } from '../blog/blog-routing';
 
 /** A page's own path per language code, as the backend built them: language prefix included. */
@@ -15,7 +16,8 @@ export type PageLanguagePaths = Readonly<Record<string, string>>;
  * (issue #2880).
  *
  * Only a page whose address has a key of its own per language is asked for: product, category,
- * blog post or category, content page. On every other page the answer is empty and the switcher
+ * blog post or category, content page; and the blog's index and tags, whose prefix differs per
+ * language. On every other page the answer is empty and the switcher
  * swaps the language prefix, which is the whole difference there.
  *
  * The header renders before the page and cannot be handed what the page read, so this asks the
@@ -54,7 +56,9 @@ export const pageLanguagePaths = cache(async (): Promise<PageLanguagePaths> => {
     const blog = blogRouteDecision(logicalPath, await readBlogRouting(ctx.salesChannelCode), urlState.current);
     const [blogRoot, entryKey, ...deeper] = blog?.kind === 'rewrite' ? segmentsOf(blog.path) : segments;
     if (blogRoot === 'blog') {
-      if (entryKey === undefined || deeper.length > 0) return {};
+      if (entryKey === undefined) return (await blogViewAlternates('')) ?? {};
+      if (entryKey === 'tag' && deeper.length === 1) return (await blogViewAlternates(`/tag/${encodeURIComponent(deeper[0]!)}`)) ?? {};
+      if (deeper.length > 0) return {};
       const page = Number.parseInt(new URLSearchParams(requestHeaders.get('x-search') ?? '').get('page') ?? '', 10);
       const entry = await getBlogBySlug(entryKey, ctx, page > 0 ? page : undefined);
       if (!entry || entry.kind === 'redirect') return {};

@@ -78,7 +78,7 @@ const CONSENT = '/api/v1/me/product-reviews/request-consent';
 const ORDER = '00000000-0000-4000-8000-0000000000e1';
 const HASH = 'a'.repeat(64);
 const TEXT = 'SENTINEL I agree to e-mails asking for a review.';
-const STATE: ProductReviewRequestConsentState = { offered: true, active: false, grantedAt: null, source: null, text: TEXT, textHash: HASH };
+const STATE: ProductReviewRequestConsentState = { offered: true, active: false, grantedAt: null, source: null, wording: { text: TEXT, notice: 'The controller of your data is Acme Ltd.', privacyPolicyUrl: 'https://acme.test/privacy', textHash: HASH } };
 let state: ProductReviewRequestConsentState | Error | 'never';
 let refusal: Error | 'never' | null;
 const calls: Array<{ method: string; path: string; body?: unknown }> = [];
@@ -135,6 +135,11 @@ describe('the review-request consent at the checkout', () => {
     expect(input?.required).toBe(false);
     expect(input?.closest('label')?.textContent).toContain(TEXT);
     const group = input?.closest('fieldset');
+    const notice = group?.querySelector(`#${input!.getAttribute('aria-describedby')!}`);
+    expect(notice?.textContent).toContain('The controller of your data is Acme Ltd.');
+    expect(notice?.closest('label')).toBeNull();
+    // In a tab of its own, so that what is filled in at the checkout stays.
+    expect(notice?.querySelector('a[target="_blank"]')?.getAttribute('href')).toBe('https://acme.test/privacy');
     expect(group?.querySelector('legend')?.textContent).toBe(MESSAGES[language]!['reviews.requests.checkoutLegend']);
     expect(group?.querySelectorAll('input:not([type="hidden"])')).toHaveLength(1);
     expect(group?.querySelector<HTMLInputElement>('input[type="hidden"]')?.value).toBe(HASH);
@@ -142,6 +147,7 @@ describe('the review-request consent at the checkout', () => {
 
   it.each([
     ['no requests are sent', () => (state = { ...STATE, offered: false })],
+    ['the shop has not said who sends', () => (state = { ...STATE, offered: false, wording: null })],
     ['the customer agreed already', () => (state = { ...STATE, active: true })],
     ['the state cannot be read', () => (state = new Error('fetch failed'))],
     ['an administrator acts for the customer', () => (impersonating = true)],

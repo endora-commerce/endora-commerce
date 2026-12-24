@@ -139,12 +139,12 @@ function harness() {
 const asSystem = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('url_redirects unit test: import revert', fn);
 
 /** Runs the import the revert undoes: two rules created, one updated, one deleted. */
-async function imported(h: ReturnType<typeof harness>) {
+async function imported(h: ReturnType<typeof harness>, fileName = 'map.csv') {
   await asSystem(() =>
     h.bus.run(
       makeImportRulesCommand({
         importId: IMPORT_ID,
-        fileName: 'map.csv',
+        fileName,
         creates: [
           { id: NEW_1, rule: normalized('/new-1', '/target-1') },
           { id: NEW_2, rule: normalized('/new-2', '/target-2') },
@@ -170,6 +170,15 @@ describe('url_redirect.import (213 T076, the state a revert reads)', () => {
     expect(h.byId(UPDATED)).toMatchObject({ origin: 'manual', importId: IMPORT_ID, targetPath: '/kept-new', version: 2 });
     expect(h.byId(DELETED)).toBeUndefined();
     expect(h.imports[0]).toMatchObject({ id: IMPORT_ID, createdCount: 2, updatedCount: 1, deletedCount: 1, unchangedCount: 3 });
+  });
+
+  it.each([
+    ['only wide characters', '😀'.repeat(255), '😀'.repeat(255)],
+    ['a wide character at the limit', 'a'.repeat(254) + '😀b', 'a'.repeat(254) + '😀'],
+  ])('keeps 255 characters of the file name, as the request counts them, and never half of one: %s', async (_case, given, kept) => {
+    const h = harness();
+    await imported(h, given);
+    expect(h.imports[0]?.fileName).toBe(kept);
   });
 });
 
