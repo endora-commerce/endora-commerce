@@ -122,6 +122,11 @@ export const ERROR_CODES = {
    * (`details.entity`). Raised as `VALIDATION_FAILED` until issue #644 (#86).
    */
   IMPORT_NOT_SUPPORTED: 'IMPORT_NOT_SUPPORTED',
+  /**
+   * 422 — spec 216: the products export would exceed 500 columns because of its SEO columns
+   * (`details: { columns, limit }`); `?columns=catalog` and `?columns=seo` are the partial exports.
+   */
+  IMPORT_EXPORT_TOO_MANY_COLUMNS: 'IMPORT_EXPORT_TOO_MANY_COLUMNS',
 
   // Catalog 002 — Product Links (US4)
   SELF_LINK_NOT_ALLOWED: 'SELF_LINK_NOT_ALLOWED',
@@ -1789,6 +1794,8 @@ export const ERROR_CODES = {
   SITEMAP_NOT_BUILT: 'SITEMAP_NOT_BUILT',
   /** The sales channel lists no sitemap (`details.advertised` says why), so a rebuild would build nothing (spec 217). */
   SITEMAP_NOT_ADVERTISED: 'SITEMAP_NOT_ADVERTISED',
+  /** 409 — the SEO sheet import was already undone, or is no longer among the 20 most recent (spec 216, FR-032). */
+  SEO_META_IMPORT_NOT_REVERTIBLE: 'SEO_META_IMPORT_NOT_REVERTIBLE',
 
   // Document templates (`specs/152-compare-pdf-template/`,
   // `contracts/document-templates-api.md` § Errors). Declared by the

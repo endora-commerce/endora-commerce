@@ -43,10 +43,16 @@ const state: {
   locale: string;
   me: () => Promise<unknown>;
   access: Access | null;
+  anonymousAccess: boolean;
+  absent: string[];
+  consents: () => Promise<unknown>;
 } = {
   locale: 'en-US',
   me: async () => ({ customerAccount: { id: 'c1' }, organization: null, impersonation: null }),
   access: TWO_STORES,
+  anonymousAccess: false,
+  absent: [],
+  consents: async () => ({ data: { items: [] } }),
 };
 
 const requestHeaders = new Map<string, string>([['x-pathname', '/catalog']]);
@@ -64,8 +70,8 @@ vi.mock('../../lib/server-context', () => ({
     currency: undefined,
     ctx: { salesChannelCode: 'trade', locale: state.locale, viewerSession: 'session' },
     theme: { code: 'industria', unknownRequest: null },
-    modules: { isPresent: () => true, absentIds: [] },
-    anonymousAccess: false,
+    modules: { isPresent: (id: string) => !state.absent.includes(id), absentIds: state.absent },
+    anonymousAccess: state.anonymousAccess,
   }),
 }));
 vi.mock('../../lib/session', () => ({
@@ -74,6 +80,10 @@ vi.mock('../../lib/session', () => ({
   clearSessionCookie: vi.fn(),
 }));
 vi.mock('../../lib/api/account', () => ({ getMe: () => state.me() }));
+vi.mock('../../lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/api/client')>()),
+  apiGet: (path: string) => (path.startsWith('/api/v1/newsletter/consents') ? state.consents() : Promise.reject(new Error(path))),
+}));
 const accessRead = vi.fn(async () => state.access);
 vi.mock('../../lib/api/sales-channel', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api/sales-channel')>()),
@@ -101,7 +111,8 @@ for (const path of [
 const nothing = (): null => null;
 const through = ({ children }: { children?: ReactNode }): ReactNode => children;
 vi.mock('../../components/Header', () => ({ Header: nothing }));
-vi.mock('../../components/Footer', () => ({ Footer: nothing }));
+const footer = vi.fn((_props: { newsletter?: ReactNode }): ReactNode => null);
+vi.mock('../../components/Footer', () => ({ Footer: (props: { newsletter?: ReactNode }) => footer(props) }));
 vi.mock('../../components/mobile/MobileTabBar', () => ({ MobileTabBar: nothing }));
 vi.mock('../../components/Hook', () => ({ Hook: nothing }));
 vi.mock('../../components/PwaRegister', () => ({ PwaRegister: nothing }));
@@ -136,6 +147,10 @@ async function renderLayout(): Promise<string> {
 beforeEach(() => {
   state.locale = 'en-US';
   state.access = TWO_STORES;
+  state.anonymousAccess = false;
+  state.absent = [];
+  state.consents = async () => ({ data: { items: [] } });
+  footer.mockClear();
   state.me = async () => ({ customerAccount: { id: 'c1' }, organization: null, impersonation: null });
   accessRead.mockClear();
   requestHeaders.set('x-pathname', '/catalog');
@@ -241,6 +256,36 @@ describe('the root layout', () => {
     };
     await expect(renderLayout()).rejects.toMatchObject({
       digest: expect.stringContaining('/session-expired?next=%2Fcatalog'),
+    });
+  });
+
+  describe('hands the footer its newsletter form', () => {
+    const form = async (): Promise<ReactNode> => {
+      await renderLayout();
+      return footer.mock.calls.at(-1)![0].newsletter ?? null;
+    };
+
+    it('on an open store, also when the channel asks for no consent', async () => {
+      state.anonymousAccess = true;
+      expect(await form()).not.toBeNull();
+    });
+
+    it('not on a store closed to anonymous visitors, whoever looks', async () => {
+      expect(await form()).toBeNull();
+    });
+
+    it('not while the newsletter is off', async () => {
+      state.anonymousAccess = true;
+      state.absent = ['newsletter'];
+      expect(await form()).toBeNull();
+    });
+
+    it('not when the consents cannot be read', async () => {
+      state.anonymousAccess = true;
+      state.consents = async () => {
+        throw new StorefrontApiError(503, 'UNAVAILABLE', 'down');
+      };
+      expect(await form()).toBeNull();
     });
   });
 });

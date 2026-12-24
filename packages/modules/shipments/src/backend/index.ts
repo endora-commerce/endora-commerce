@@ -1,9 +1,11 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type {
+  TransactionalEmailSender,
   CustomerAccountReadPort,
   DeliveryMethodReadPort,
   EmailDefaultsRegistryPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrderCommandPort,
   ReceiveShipmentPort,
@@ -54,11 +56,9 @@ import { Shipment } from './entities/shipment.entity.js';
  * bus rather than through `subscribeForModule` — a shipment-created e-mail went
  * out whether or not this module was on. `ctx.subscribe` gates it.
  *
- * The transactional-email *sender* stays contributed: it is announced by
- * `transactional_emails` through a callback a root holds, so a port would point
- * the dependency at a module that does not yet have the value. Absent, the
- * notifier is silent — which is exactly what it already did when the sender had
- * not been exposed.
+ * The transactional-email *sender* is `transactional_emails`' own accessor, read
+ * at every e-mail. It used to be contributed by the root, so an installation
+ * whose root contributes nothing sent no shipment e-mail (issue #3109).
  */
 
 /** What `shipments` resolves from the container, and the names it owns. */
@@ -71,7 +71,9 @@ export interface ShipmentsCradle {
   readonly shippingAdapterRegistry: ShippingAdapterRegistryPort;
   readonly shipmentService: ShipmentService;
   readonly receiveShipmentHandler: ReceiveShipmentHandler;
-  /** Contribution point: absent means a shipment-created e-mail is not sent. */
+  /** Owned by `transactional_emails`: the platform's e-mail sender. */
+  readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
+  /** The sender of this module's e-mail; a composition may contribute its own. */
   readonly shipmentEmailSender: ShipmentEmailNotifierDeps['getTransactionalEmailSender'];
   readonly shipmentEmailNotifier: ShipmentEmailNotifier;
   readonly autoShipmentOnPaid: AutoShipmentOnPaidNotifier;
@@ -79,24 +81,25 @@ export interface ShipmentsCradle {
 
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
-    // Contribution point, defaulted to no sender: a deployment without a
-    // transactional-email surface sends nothing rather than failing to ship.
+    // `transactional_emails`' sender, read at every e-mail: that module exposes it after this one composes,
+    // and may be off. A composition that contributes its own sender replaces this one, so an e-mail goes out
+    // once either way (issue #3109).
     shipmentEmailSender: ctx
-      .asFunction((): ShipmentsCradle['shipmentEmailSender'] => () => undefined)
+      .asFunction(
+        (): ShipmentsCradle['shipmentEmailSender'] => () => ctx.cradle<ShipmentsCradle>().transactionalEmailSenderAccessor(),
+      )
       .singleton(),
 
     shipmentEmailNotifier: ctx
       .asFunction(
-        ({ emFactory }: ShipmentsCradle) =>
+        () =>
           new ShipmentEmailNotifier({
-            emFactory,
             orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            emailLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
             customerAccountRead: lazyPort<CustomerAccountReadPort>(
               ctx,
               'customerAccountReadPort',
             ),
-            // Read per call: a root contributes the sender after
-            // `transactional_emails` announces it, which is later than this.
             getTransactionalEmailSender: () =>
               ctx.cradle<ShipmentsCradle>().shipmentEmailSender(),
           }),

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ANONYMOUS_PRODUCT_AUDIENCE,
@@ -40,6 +40,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
 import { discardWorkingBasketOn } from './working-basket.js';
@@ -303,26 +304,76 @@ export class CartService {
   }
 
   async #getOrCreateForCustomerOn(em: EntityManager, ctx: CustomerContext): Promise<Cart> {
-    let cart = await em.findOne(Cart, {
-      customerAccountId: ctx.customerAccountId,
-      salesChannelId: ctx.salesChannelId,
-      status: 'active',
-    });
-    if (!cart) {
-      cart = em.create(Cart, {
+    const { cart, opened } = await this.#findOrOpen(
+      em,
+      () =>
+        em.findOne(Cart, {
+          customerAccountId: ctx.customerAccountId,
+          salesChannelId: ctx.salesChannelId,
+          status: 'active',
+        }),
+      {
         customerAccountId: ctx.customerAccountId,
         organizationId: ctx.organizationId,
-        status: 'active',
         salesChannelId: ctx.salesChannelId,
-      });
-      await em.persist(cart).flush();
-      // Issue #755 — only a basket opened here, never one that exists (#169).
-      // The restore writes the basket through its own manager, so the row this
-      // one holds is re-read: a later flush of a stale version would fail its
-      // optimistic lock.
-      if (await this.#restoreRejectedLinesInto(em, cart, ctx)) await em.refresh(cart);
-    }
+      },
+    );
+    // Issue #755 — only a basket opened here, never one that exists (#169), so
+    // of several first reads at once only the one that opened it restores.
+    // The restore writes the basket through its own manager, so the row this
+    // one holds is re-read: a later flush of a stale version would fail its
+    // optimistic lock.
+    if (opened && (await this.#restoreRejectedLinesInto(em, cart, ctx))) await em.refresh(cart);
     return cart;
+  }
+
+  /**
+   * The basket `find` answers, or a new active one for `owner` when it answers
+   * none (issue #3097). Several first reads of one page run at once, and each
+   * finds no basket: the insert yields to a row another of them wrote, and that
+   * row is read instead of failing on the unique index. `on conflict do nothing`
+   * rather than a caught violation, because a violation would abort a
+   * transaction the caller may be in. `opened` is true for the one call whose
+   * row was written.
+   */
+  async #findOrOpen(
+    em: EntityManager,
+    find: () => Promise<Cart | null>,
+    owner: {
+      customerAccountId?: string | null;
+      organizationId?: string | null;
+      anonymousCartToken?: string | null;
+      salesChannelId: string;
+    },
+  ): Promise<{ cart: Cart; opened: boolean }> {
+    // The row that won can be closed before it is read; the next turn opens one.
+    for (let turn = 0; turn < 3; turn += 1) {
+      const held = await find();
+      if (held) return { cart: held, opened: false };
+      // The Organization is written in SQL: a merge's freeze is asked first (FR-047).
+      assertMergeWritable('organization', owner.organizationId);
+      const now = new Date();
+      const written = await em.execute<Array<{ id: string }>>(
+        `insert into "carts"
+           ("id", "customer_account_id", "organization_id", "anonymous_cart_token", "sales_channel_id",
+            "status", "approval_status", "last_activity_at", "version", "created_at", "updated_at")
+         values (?, ?, ?, ?, ?, 'active', 'not_required', ?, 1, ?, ?)
+         on conflict do nothing
+         returning "id"`,
+        [
+          randomUUID(),
+          owner.customerAccountId ?? null,
+          owner.organizationId ?? null,
+          owner.anonymousCartToken ?? null,
+          owner.salesChannelId,
+          now,
+          now,
+          now,
+        ],
+      );
+      if (written[0]) return { cart: await em.findOneOrFail(Cart, { id: written[0].id }), opened: true };
+    }
+    throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The basket is changing. Try again.');
   }
 
   /**
@@ -426,17 +477,11 @@ export class CartService {
     token: string,
     salesChannelId: string,
   ): Promise<Cart | null> {
-    const held = await em.findOne(Cart, { anonymousCartToken: token });
-    if (held) {
-      return held.status === 'active' && held.salesChannelId === salesChannelId ? held : null;
-    }
-    const cart = em.create(Cart, {
+    const { cart } = await this.#findOrOpen(em, () => em.findOne(Cart, { anonymousCartToken: token }), {
       anonymousCartToken: token,
-      status: 'active',
       salesChannelId,
     });
-    await em.persist(cart).flush();
-    return cart;
+    return cart.status === 'active' && cart.salesChannelId === salesChannelId ? cart : null;
   }
 
   /**

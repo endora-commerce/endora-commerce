@@ -137,11 +137,19 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
     const owned = await subscriberOf(doomed.id, doomed.email);
     const anonymous = await subscriberOf(null, `anon-${doomed.email}`);
     const othersSubscriber = await subscriberOf(other.id, other.email);
+    // A sign-up that waits for its link holds consent texts and custom fields.
+    const waiting = `waiting-${RUN}`;
+    await sql(`update newsletter_subscribers set pending_signup = ?::jsonb where id = ?`, [
+      JSON.stringify({ id: owned, proposal: { source: 'storefront', grantedAt: new Date().toISOString(), grants: [], tags: [], customFields: { city: waiting } } }),
+      owned,
+    ]);
 
     expect(await sweep()).toBeGreaterThanOrEqual(1);
 
     expect(await exists(owned)).toBe(false);
     expect(await recordCount(owned)).toBe(0);
+    const kept = await sql<unknown[]>(`select 1 from newsletter_subscribers where pending_signup::text like ?`, [`%${waiting}%`]);
+    expect(kept).toHaveLength(0);
     expect(await suppressed(doomed.email)).toBe(true);
     expect(await exists(anonymous)).toBe(true);
     expect(await exists(othersSubscriber)).toBe(true);

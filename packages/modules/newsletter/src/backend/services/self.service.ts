@@ -47,6 +47,7 @@ export class NewsletterSelfService {
       email,
       salesChannelId: null,
       source: 'account',
+      entry: 'account',
       customerAccountId,
       ...(input.tags ? { tags: input.tags } : {}),
       ...(input.customFields ? { customFields: input.customFields } : {}),

@@ -39,7 +39,7 @@
  * **This entry exports data and nothing else** (R2); every component is a
  * dynamic-import factory (R6).
  */
-import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
+import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 
 /** The module's landing route: the subscriber list its palette action opens. */
 const SUBSCRIBERS_ROUTE = '/newsletter/subscribers';
@@ -225,5 +225,13 @@ export const contributions: AdminContributions = {
       // provider configuration, not a read-only screen.
       requiredPermission: WRITE_PERMISSION,
     },
+  ],
+  zones: [
+    // The question in the dialog that deletes a customer. The code is the one the unsubscribe
+    // route enforces: an operator who may not unsubscribe is not asked.
+    zoneComponent('customer.delete.choices', () => import('./zones/CustomerDeleteUnsubscribe.js'), {
+      weight: 100,
+      requiredPermission: WRITE_PERMISSION,
+    }),
   ],
 };

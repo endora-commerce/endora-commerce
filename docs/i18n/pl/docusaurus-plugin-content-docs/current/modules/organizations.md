@@ -1273,6 +1273,10 @@ edycji.
   z kluczem obcym do `organizations` (kaskadowo przy twardym usunięciu) i indeksem, przez który
   kolejka moderacji czyta ostatnią ocenę. Żadne dane nie są migrowane: organizacja zarejestrowana
   wcześniej nie ma oceny.
+- `20261224T141309_organizations_personal_vat_status.ts` — każda istniejąca organizacja osobista z
+  `vat_status = vat_exempt` staje się `vat_payer`, tak jak nowo tworzona. Organizacja, której status VAT
+  ustawił operator albo integracja (według dziennika audytu), zachowuje go. Wiersz logu migracji podaje,
+  ile organizacji zmieniono, a ile pozostawiono. Złożone zamówienia się nie zmieniają.
 
 ### Organizacje osobiste (B2C)
 
@@ -1289,7 +1293,9 @@ przy samodzielnej rejestracji i przy logowaniu przez zewnętrznego dostawcę to�
 - **Izolacja wynika ze struktury.** Zabezpieczenie izolacji tenantów traktuje każdą organizację
   osobistą jako osobnego tenanta — dwóch klientów B2C nigdy nie widzi swoich danych, bez żadnego
   szczególnego przypadku dla braku organizacji.
-- **Wartości domyślne dla osób fizycznych.** `status = active`, `vat_status = vat_exempt`, `name` z
+- **Wartości domyślne dla osób fizycznych.** `status = active`, `vat_status = vat_payer`
+  (przed 0.117.0: `vat_exempt`), więc osobie prywatnej nalicza się VAT tak jak każdemu innemu
+  kupującemu. Panel administracyjny opisuje ten status jako *Naliczany VAT*. Do tego `name` z
   imienia i nazwiska klienta (albo z części adresu e-mail przed `@`) i **brak NIP** (`tax_id` ma
   wartość `NULL`, a każde API odpowiada `taxId: null`). Konto, dla którego organizację utworzono,
   jest zapisane w `personal_account_id` — dzięki temu tworzenie jest idempotentne i zawsze
@@ -1766,7 +1772,7 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   organizacji na podstawie `organization.isPersonal`, nigdy roli.
 - **Logowanie i koszyk gościa.** Gdy loguje się członek, którego rola nie ma
   uprawnienia *Tworzenie i edycja koszyków*, jego koszyk gościa nie jest łączony:
-  logowanie odpowiada `cartMerge.outcome = 'noop'` i zachowuje ciasteczko
+  logowanie odpowiada `basketMerge.outcome = 'noop'` i zachowuje ciasteczko
   `b2b_cart_anon`, więc koszyk gościa wciąż istnieje.
 
 Przypisanie roli, usunięcie członka i awaryjne nadanie roli Administrator
@@ -1775,6 +1781,46 @@ uruchamiają polecenia `customer_account.change_role` /
 i unieważnienie zaproszenia — `organization_invitation.create` /
 `organization_invitation.revoke`. Każde jest audytowane względem organizacji,
 z członkiem lub operatorem, który działał.
+
+### Co logowanie robi dla innych modułów {#sign-in-steps}
+
+Po utworzeniu sesji klienta `organizations` wykonuje kroki zarejestrowane przez
+inne moduły: `carts` łączy koszyk gościa, a `comparisons` przejmuje porównanie
+gościa. Te same kroki są wykonywane po logowaniu hasłem, po drugim kroku
+logowania, po logowaniu przez Google lub Microsoft oraz po rejestracji klienta
+prywatnego, która od razu go loguje. Moduł, który sam tworzy sesję klienta, musi
+wywołać `customerSignInCompletionPort`.
+
+Moduł dodaje własny krok w porcie `customerSignInStepRegistry`:
+
+```ts
+ctx.onBoot(() =>
+  lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register({
+    code: 'my_module.greet', // <identyfikator modułu>.<snake_case>, niepowtarzalny
+    contributorModuleId: 'my_module',
+    run: async ({ customerAccountId, organizationId, cookies, salesChannelId }) => {
+      /* … */
+    },
+  }),
+);
+```
+
+- Kroki są wykonywane jeden po drugim, w kolejności kodów, przed odpowiedzią na
+  logowanie. Nie ma limitu czasu, więc wolny krok opóźnia logowanie.
+- Krok wyłączonego modułu jest pomijany; sprawdza się to przy każdym logowaniu.
+- Krok zakończony błędem trafia do dziennika jako `customer_sign_in_step_failed`
+  razem ze swoim kodem. Logowanie i pozostałe kroki są kontynuowane.
+- `salesChannelId` jest ustawione, gdy logowanie wskazuje swój kanał (Google i
+  Microsoft); w pozostałych przypadkach ma wartość `null` i obowiązuje kanał
+  żądania.
+
+Odpowiedź na logowanie podaje wynik łączenia koszyka w polu `basketMerge`
+(`outcome` i `destinationCartId`). Do wersji 0.116.0 pole nazywało się
+`cartMerge`; nie jest już wypełniane.
+
+Hook `organizationsLoginHook` dostarczany przez kompozycję jest przestarzały.
+Nadal jest wykonywany, przed krokami, a połączony przez niego koszyk nie jest
+łączony ponownie.
 
 ## Ekran organizacji
 
@@ -1862,7 +1908,7 @@ blokada, odblokowanie), walidacja VAT, kanały sprzedaży, role i opiekunowie ha
   daty i powód oraz powiadamiają klienta. Są dostępne tylko z `customers:manage`; bez niego sekcja
   pokazuje jedynie status i powód.
 - **Status VAT** (czynny podatnik VAT, zwolniony z VAT, odwrotne obciążenie) jest pokazywany w nagłówku
-  strony, po numerze podatkowym. Aby go zmienić, użyj **Zmień status VAT…** na zakładce **Podatki**, obok
+  strony, po numerze podatkowym. U osoby prywatnej zamiast *Czynny podatnik VAT* widać *Naliczany VAT*. Aby go zmienić, użyj **Zmień status VAT…** na zakładce **Podatki**, obok
   **Zmień numer podatkowy**. Wymaga `customers:manage`, działa od razu i jest zapisywany w dzienniku
   audytu. Status VAT decyduje o podatku w każdym zamówieniu, które organizacja złoży od tej chwili;
   wystawione już zamówienia, faktury i dokumenty ofert zachowują swój. Weryfikacja numeru

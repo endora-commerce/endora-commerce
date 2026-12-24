@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SEO_PRODUCT_FILE_COLUMNS,
   decodeCsvScopedCell,
+  type BulkImportReport,
   type BulkImportWarning,
   type CatalogProductRecord,
   type ImportProfile,
   type ProductImportRow,
   type ScopedValuesExport,
+  type SeoFileColumn,
 } from '@endora-commerce/contracts';
 import { SCOPED_WRITE_CASES } from '../../../../../../contracts/src/scoped-write-encoding.cases.js';
 import type { ImportExportPorts } from '../adapter.js';
-import { productsAdapter } from './products.adapter.js';
+import { productsAdapter, type ProductsAdapterOptions } from './products.adapter.js';
 import {
   ProductsFileError,
   parseProductsHeader,
@@ -47,6 +50,7 @@ const PROFILE: ImportProfile = {
   entity: 'products',
   sourceLanguageForGlobal: 'en_US',
   localeMapping: [{ sourceLocale: 'pl_PL', sourceChannel: null, targets: [{ channelId: VIP, languageCode: 'pl-PL' }] }],
+  allowSeoColumns: false,
   createdAt: '2026-11-03T00:00:00.000Z',
   updatedAt: '2026-11-03T00:00:00.000Z',
 };
@@ -59,12 +63,23 @@ interface Rig {
   dryCalls: ProductImportRow[][];
   /** The `column` each written cell echoed, in call order. */
   columns: Array<string | undefined>;
+  /** Spec 216 — the options of every `importProducts` call, dry runs included, in call order. */
+  options: Array<{ dryRun?: boolean; writeSeo?: boolean } | undefined>;
 }
 
-function rig(options: { products?: CatalogProductRecord[]; members?: Record<string, string[]> } = {}): Rig {
+function rig(
+  options: {
+    products?: CatalogProductRecord[];
+    members?: Record<string, string[]>;
+    /** Spec 216 — what catalog answers for one call; default: every row imported, nothing refused. */
+    answer?: (rows: readonly ProductImportRow[]) => BulkImportReport;
+  } = {},
+): Rig {
   const calls: ProductImportRow[][] = [];
   const dryCalls: ProductImportRow[][] = [];
   const columns: Array<string | undefined> = [];
+  const optionsSeen: Rig['options'] = [];
+  const answer = options.answer ?? ((rows: readonly ProductImportRow[]): BulkImportReport => ({ imported: rows.length, errors: [] }));
   const products = options.products ?? [product('p1', 'A'), product('p2', 'B')];
   const members = options.members ?? { [VIP]: ['p1', 'p2'], [RETAIL]: ['p1'] };
   const scoped: ScopedValuesExport = {
@@ -100,27 +115,28 @@ function rig(options: { products?: CatalogProductRecord[]; members?: Record<stri
     },
     catalogBulkImport: {
       exportScopedValues: async () => scoped,
-      importProducts: async (rows: readonly ProductImportRow[], options?: { dryRun?: boolean }) => {
+      importProducts: async (rows: readonly ProductImportRow[], options?: { dryRun?: boolean; writeSeo?: boolean }) => {
+        optionsSeen.push(options === undefined ? undefined : { ...options });
         const stripped = rows.map((row) => {
           if (row.cells === undefined) return row;
           if (options?.dryRun !== true) for (const cell of row.cells) columns.push(cell.column);
           return { ...row, cells: row.cells.map(({ column: _column, ...cell }) => cell) };
         });
         (options?.dryRun === true ? dryCalls : calls).push(stripped);
-        return { imported: rows.length, errors: [] };
+        return answer(rows);
       },
     },
   } as unknown as ImportExportPorts;
-  return { ports, calls, dryCalls, columns };
+  return { ports, calls, dryCalls, columns, options: optionsSeen };
 }
 
 async function run(
   r: Rig,
   records: Array<Record<string, string>>,
-  options: { dryRun?: boolean; profile?: ImportProfile; header?: string[] } = {},
+  options: { dryRun?: boolean; profile?: ImportProfile; header?: string[]; adapter?: ProductsAdapterOptions } = {},
 ) {
   const header = options.header ?? [...new Set(records.flatMap((record) => Object.keys(record)))];
-  return productsAdapter(r.ports).importRows!(records, {
+  return productsAdapter(r.ports, options.adapter ?? { isPresent: () => true }).importRows!(records, {
     profile: options.profile ?? PROFILE,
     dryRun: options.dryRun ?? false,
     header,
@@ -370,8 +386,10 @@ describe('products file — the profile mapping (FR-040…FR-042, FR-047)', () =
     ]);
     expect(report.fieldErrors).toEqual([{ index: 1, column: 'name[pl_PL]', code: 'not_a_member' }]);
     expect(r.calls).toEqual([
-      [{ sku: 'A', cells: [{ scope: cl(VIP, 'pl-PL'), field: 'name', op: { op: 'set', value: 'Wiertarka' } }] }],
-      [{ sku: 'B', cells: [{ scope: { level: 'channel', channelId: RETAIL }, field: 'description', op: { op: 'set', value: 'Kept' } }] }],
+      [
+        { sku: 'A', cells: [{ scope: cl(VIP, 'pl-PL'), field: 'name', op: { op: 'set', value: 'Wiertarka' } }] },
+        { sku: 'B', cells: [{ scope: { level: 'channel', channelId: RETAIL }, field: 'description', op: { op: 'set', value: 'Kept' } }] },
+      ],
     ]);
   });
 
@@ -384,19 +402,20 @@ describe('products file — the profile mapping (FR-040…FR-042, FR-047)', () =
     expect(report.errors).toHaveLength(1);
     expect(report.errors[0]).toMatchObject({ index: 0 });
     expect(report.errors[0]!.reason).toContain('IMPORT_CELL_CONFLICT');
-    expect(r.calls.map((call) => call[0]!.sku)).toEqual(['B']);
+    expect(r.calls.flat().map((row) => row.sku)).toEqual(['B']);
   });
 });
 
 describe('products file — the run (§2)', () => {
-  it('calls the port once per product, so each product is its own transaction', async () => {
+  it('hands the rows to the port in one call per batch of at most 1 000 (spec 216); catalog runs each product in its own transaction', async () => {
     const r = rig();
     const report = await run(r, [
       { sku: 'A', 'name@pl_b2b_vip': 'One' },
       { sku: 'B', 'name@pl_b2b_vip': 'Two' },
       { sku: 'B2' },
     ]);
-    expect(r.calls).toHaveLength(2);
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]!.map((row) => row.sku)).toEqual(['A', 'B']);
     expect(report.imported).toBe(2);
   });
 
@@ -601,10 +620,10 @@ describe('products file — content attribute columns (172 FR-041)', () => {
     ]);
     expect(report.errors).toEqual([]);
     expect(report.fieldErrors).toEqual([{ index: 0, column: 'attribute:buying_guide', code: 'content_attribute' }]);
-    // One call per product (`import-profiles-and-csv.md` §2).
+    // One call per batch (spec 216); catalog still runs each product in its own transaction.
     expect(r.calls).toEqual([
-      [{ sku: 'A', cells: [{ scope: { level: 'channel', channelId: VIP }, field: 'name', op: { op: 'set', value: 'Kept' } }] }],
       [
+        { sku: 'A', cells: [{ scope: { level: 'channel', channelId: VIP }, field: 'name', op: { op: 'set', value: 'Kept' } }] },
         {
           sku: 'B',
           cells: [{ scope: { level: 'channel', channelId: VIP }, field: 'name', op: { op: 'set', value: 'Also kept' } }],
@@ -631,5 +650,422 @@ describe('products file — content attribute columns (172 FR-041)', () => {
     await expect(run(r, [{ sku: 'A', 'attribute:buying_guide@pl_b2b_vip': 'x' }])).rejects.toBeInstanceOf(
       ProductsFileError,
     );
+  });
+});
+
+
+// --- Spec 216: the SEO columns (T026 – T028, T115) -------------------------------------------------
+
+const SEO_ON = { isPresent: (id: string) => id === 'seo' || id === 'catalog' };
+const SEO_OFF = { isPresent: (id: string) => id !== 'seo' };
+const OPTED_IN: ImportProfile = { ...PROFILE, allowSeoColumns: true };
+/** A table with one test-only row, as spec 220's PR-6 will add: every SEO decision must follow it. */
+const WITH_TEST_ONLY: readonly SeoFileColumn[] = [
+  ...SEO_PRODUCT_FILE_COLUMNS,
+  { field: 'testOnly', column: 'seo:testOnly', position: 6, nullCell: 'not_emptyable', displayLength: 10 },
+];
+
+/**
+ * Spec 216 (FR-007, FR-011, FR-067; ruling OQ-2; `contracts/products-csv-seo.md` §3; T026) — a profile
+ * without **Allow SEO metadata columns** never hands an SEO cell to catalog: the columns are validated,
+ * then dropped, and one warning names them, counts their non-empty cells and names the setting.
+ */
+describe('216 — the profile opt-in (T026)', () => {
+  it('drops SEO cells without the opt-in: none reaches the port, one warning, the rest applies', async () => {
+    const r = rig();
+    const report = await run(
+      r,
+      [
+        { sku: 'A', 'name@pl_b2b_vip': 'Kept', 'seo:title': 'Changed', 'seo:description@pl_retail/pl-PL': 'NULL' },
+        { sku: 'B', 'name@pl_b2b_vip': 'Also', 'seo:title': '', 'seo:description@pl_retail/pl-PL': 'INHERIT' },
+      ],
+      { adapter: SEO_ON },
+    );
+    expect(r.calls.flat().flatMap((row) => row.cells ?? []).map((cell) => cell.field)).toEqual(['name', 'name']);
+    expect(r.options).toEqual([undefined]);
+    expect(report.warnings).toEqual([
+      { kind: 'seo_columns_ignored', columns: ['seo:title', 'seo:description@pl_retail/pl-PL'], cells: 3, profileSetting: 'allowSeoColumns' },
+    ]);
+    // Nothing of an ignored column is counted.
+    expect(report.cellCounts).toEqual([]);
+    expect(report.imported).toBe(2);
+  });
+
+  it('still validates ignored SEO headers: an unknown channel refuses the file', async () => {
+    const r = rig();
+    await expect(run(r, [{ sku: 'A', 'seo:title@nowhere': 'x' }], { adapter: SEO_ON })).rejects.toBeInstanceOf(ProductsFileError);
+    expect(r.calls).toEqual([]);
+  });
+
+  it('hands SEO cells on with writeSeo through an opted-in profile, counted like every column', async () => {
+    const r = rig();
+    const report = await run(
+      r,
+      [{ sku: 'A', 'seo:title': 'Tytuł', 'seo:description@pl_retail/pl-PL': 'NULL', 'seo:ogImageUrl@pl_retail': 'INHERIT' }],
+      { profile: OPTED_IN, adapter: SEO_ON },
+    );
+    expect(r.options).toEqual([{ writeSeo: true }]);
+    expect(r.calls[0]![0]!.cells).toEqual([
+      { scope: { level: 'global' }, field: 'seo:title', op: { op: 'set', value: 'Tytuł' } },
+      { scope: cl(RETAIL, 'pl-PL'), field: 'seo:description', op: { op: 'empty' } },
+      { scope: { level: 'channel', channelId: RETAIL }, field: 'seo:ogImageUrl', op: { op: 'inherit' } },
+    ]);
+    expect(r.columns).toEqual(['seo:title', 'seo:description@pl_retail/pl-PL', 'seo:ogImageUrl@pl_retail']);
+    expect(report.cellCounts).toEqual([
+      { column: 'seo:description@pl_retail/pl-PL', null: 1, inherit: 0 },
+      { column: 'seo:ogImageUrl@pl_retail', null: 0, inherit: 1 },
+    ]);
+    expect(report.warnings).toEqual([]);
+  });
+
+  it('maps a source-locale SEO column through the profile, as name[pl_PL]', async () => {
+    const r = rig();
+    await run(r, [{ sku: 'A', 'seo:title[pl_PL]': 'Wiertarka' }], { profile: OPTED_IN, adapter: SEO_ON });
+    expect(r.calls[0]![0]!.cells).toEqual([{ scope: cl(VIP, 'pl-PL'), field: 'seo:title', op: { op: 'set', value: 'Wiertarka' } }]);
+  });
+
+  it('refuses INHERIT in a Global SEO column before catalog, as for any field', async () => {
+    const r = rig();
+    const report = await run(r, [{ sku: 'A', 'seo:title': 'INHERIT', 'name@pl_b2b_vip': 'Kept' }], { profile: OPTED_IN, adapter: SEO_ON });
+    expect(report.fieldErrors).toEqual([{ index: 0, column: 'seo:title', code: 'inherit_at_global' }]);
+    expect(r.calls[0]![0]!.cells?.map((cell) => cell.field)).toEqual(['name']);
+  });
+
+  it('drops and counts exactly the table families: an injected test-only column is ignored with the others', async () => {
+    const r = rig();
+    const report = await run(r, [{ sku: 'A', 'seo:testOnly@pl_retail': 'x', 'seo:title': 'y', 'name@pl_b2b_vip': 'Kept' }], {
+      adapter: { ...SEO_ON, seoColumns: WITH_TEST_ONLY },
+    });
+    expect(r.calls[0]![0]!.cells?.map((cell) => cell.field)).toEqual(['name']);
+    expect(report.warnings).toEqual([
+      { kind: 'seo_columns_ignored', columns: ['seo:testOnly@pl_retail', 'seo:title'], cells: 2, profileSetting: 'allowSeoColumns' },
+    ]);
+  });
+});
+
+/**
+ * Spec 216 (FR-004; `contracts/products-csv-seo.md` §4; T027) — a title over 60 characters and a
+ * description over 160 are warned per column, never refused; only cells handed on are measured.
+ * Positions are 0-based here (`firstIndexes`, at most 20); the service makes them spreadsheet rows.
+ */
+describe('216 — displayed-length warnings (T027)', () => {
+  const long = (n: number) => 'x'.repeat(n);
+
+  it('warns per column with the row count and the first 20 rows, on the dry run as on the import', async () => {
+    for (const dryRun of [false, true]) {
+      const r = rig({ products: Array.from({ length: 25 }, (_, i) => product(`p${i}`, `S${i}`)) });
+      const records = Array.from({ length: 25 }, (_, i) => ({
+        sku: `S${i}`,
+        'seo:title': i % 2 === 0 ? long(61) : long(60),
+        'seo:description@pl_retail': long(161),
+        'seo:ogTitle': long(100),
+      }));
+      const report = await run(r, records, { profile: OPTED_IN, adapter: SEO_ON, dryRun });
+      expect(report.warnings).toEqual([
+        { kind: 'seo_display_length', column: 'seo:title', limit: 60, rows: 13, firstIndexes: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24] },
+        { kind: 'seo_display_length', column: 'seo:description@pl_retail', limit: 160, rows: 25, firstIndexes: Array.from({ length: 20 }, (_, i) => i) },
+      ]);
+      expect(report.fieldErrors ?? []).toEqual([]);
+    }
+  });
+
+  it('does not measure an ignored column', async () => {
+    const r = rig();
+    const report = await run(r, [{ sku: 'A', 'seo:title': long(200) }], { adapter: SEO_ON });
+    expect(report.warnings).toEqual([{ kind: 'seo_columns_ignored', columns: ['seo:title'], cells: 1, profileSetting: 'allowSeoColumns' }]);
+  });
+});
+
+/**
+ * Spec 216 (FR-040; `contracts/products-csv-seo.md` §3; T028) — with `seo` off, a profile without the
+ * opt-in ignores the SEO columns as with `seo` on (a nightly sync keeps working); an opted-in profile
+ * refuses the file, naming each SEO column; a file without SEO columns imports as before either way.
+ */
+describe('216 — seo switched off (T028)', () => {
+  it('ignores SEO columns through a profile without the opt-in, with the same warning', async () => {
+    const r = rig();
+    const report = await run(r, [{ sku: 'A', 'seo:title': 'x', 'name@pl_b2b_vip': 'Kept' }], { adapter: SEO_OFF });
+    expect(report.warnings).toEqual([{ kind: 'seo_columns_ignored', columns: ['seo:title'], cells: 1, profileSetting: 'allowSeoColumns' }]);
+    expect(r.calls[0]![0]!.cells?.map((cell) => cell.field)).toEqual(['name']);
+  });
+
+  it('refuses the file through an opted-in profile, naming each SEO column', async () => {
+    const r = rig();
+    const refused = await run(r, [{ sku: 'A', 'seo:title': 'x', 'seo:description@pl_retail': 'y', 'name@pl_b2b_vip': 'Kept' }], {
+      profile: OPTED_IN,
+      adapter: SEO_OFF,
+    }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ProductsFileError);
+    expect((refused as ProductsFileError).fileErrors).toEqual([
+      'seo:title: SEO is switched off; remove the column or use a profile that does not allow SEO columns',
+      'seo:description@pl_retail: SEO is switched off; remove the column or use a profile that does not allow SEO columns',
+    ]);
+    // Coordinator ruling (2026-12-23) — each issue names its code and column, so a screen words it.
+    expect((refused as ProductsFileError).issueDetails).toEqual([
+      { code: 'seo_switched_off', column: 'seo:title' },
+      { code: 'seo_switched_off', column: 'seo:description@pl_retail' },
+    ]);
+    expect(r.calls).toEqual([]);
+    expect(r.dryCalls).toEqual([]);
+  });
+
+  it('imports a file without SEO columns as before, whatever the profile', async () => {
+    for (const profile of [PROFILE, OPTED_IN]) {
+      const r = rig();
+      const report = await run(r, [{ sku: 'A', 'name@pl_b2b_vip': 'Kept' }], { profile, adapter: SEO_OFF });
+      expect(report.imported).toBe(1);
+      expect(report.warnings).toEqual([]);
+      expect(r.options).toEqual([undefined]);
+    }
+  });
+});
+
+/**
+ * Spec 216 (FR-060, FR-062, FR-067; research R-15; T115) — the adapter hands rows to catalog in calls
+ * of at most 1 000 rows, so catalog checks a batch's SEO cells with one lookup per page type; each row
+ * keeps its own transaction in catalog, so a failing row is reported on its own and the others are
+ * written. Every SEO decision follows the table: an injected test-only row is validated, guarded,
+ * counted, warned, dropped, refused while off and handed on with no other change.
+ */
+describe('216 — batches of at most 1 000 rows and the table-driven SEO columns (T115)', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => product(`p${i}`, `S${i}`));
+
+  it('makes 3 calls for 2 500 rows, on the import and on the dry run alike', async () => {
+    for (const dryRun of [false, true]) {
+      const r = rig({ products: many(2_500) });
+      const records = Array.from({ length: 2_500 }, (_, i) => ({ sku: `S${i}`, 'name@pl_b2b_vip': `N${i}` }));
+      const report = await run(r, records, { dryRun });
+      const made = dryRun ? r.dryCalls : r.calls;
+      expect(made.map((call) => call.length)).toEqual([1_000, 1_000, 500]);
+      expect(made.flat().map((row) => row.sku)).toEqual(records.map((record) => record.sku));
+      expect(report.imported).toBe(2_500);
+    }
+  });
+
+  it('reports a failing row on its own file row while the other rows of its batch are written', async () => {
+    const r = rig({
+      products: many(1_500),
+      // catalog refuses one row of the second batch, by its index in that call, and a cell of another.
+      answer: (rows) => {
+        const failing = rows.findIndex((row) => row.sku === 'S1200');
+        const refusedCell = rows.findIndex((row) => row.sku === 'S1300');
+        return {
+          imported: rows.length - (failing === -1 ? 0 : 1),
+          errors: failing === -1 ? [] : [{ index: failing, reason: 'SCOPED_VALUE_INVALID: refused' }],
+          ...(refusedCell === -1 ? {} : { fieldErrors: [{ index: refusedCell, column: 'name@pl_b2b_vip', code: 'too_long' }] }),
+        };
+      },
+    });
+    const records = Array.from({ length: 1_500 }, (_, i) => ({ sku: `S${i}`, 'name@pl_b2b_vip': `N${i}` }));
+    const report = await run(r, records);
+    expect(r.calls.map((call) => call.length)).toEqual([1_000, 500]);
+    expect(report.imported).toBe(1_499);
+    expect(report.errors).toEqual([{ index: 1_200, reason: 'SCOPED_VALUE_INVALID: refused' }]);
+    expect(report.fieldErrors).toEqual([{ index: 1_300, column: 'name@pl_b2b_vip', code: 'too_long' }]);
+  });
+
+  it('keeps each refusal on its own row when rows without cells sit between batch rows', async () => {
+    const r = rig({
+      products: many(3),
+      answer: (rows) => ({ imported: rows.length - 1, errors: [{ index: rows.length - 1, reason: 'unknown sku: S2' }] }),
+    });
+    const report = await run(r, [{ sku: 'S0', 'name@pl_b2b_vip': 'a' }, { sku: 'S1' }, { sku: 'S2', 'name@pl_b2b_vip': 'c' }]);
+    expect(report.errors).toEqual([{ index: 2, reason: 'unknown sku: S2' }]);
+  });
+
+  it('takes every SEO decision from the table: a test-only row is guarded, counted, warned and handed on', async () => {
+    const r = rig();
+    const report = await run(
+      r,
+      [
+        { sku: 'A', 'seo:testOnly@pl_retail': "'=formula", 'seo:testOnly': 'INHERIT' },
+        { sku: 'B', 'seo:testOnly@pl_retail': 'longer than ten', 'seo:testOnly': 'NULL' },
+      ],
+      { profile: OPTED_IN, adapter: { ...SEO_ON, seoColumns: WITH_TEST_ONLY } },
+    );
+    expect(r.options).toEqual([{ writeSeo: true }]);
+    expect(r.calls[0]!.map((row) => row.cells)).toEqual([
+      [{ scope: { level: 'channel', channelId: RETAIL }, field: 'seo:testOnly', op: { op: 'set', value: '=formula' } }],
+      [{ scope: { level: 'channel', channelId: RETAIL }, field: 'seo:testOnly', op: { op: 'set', value: 'longer than ten' } }],
+    ]);
+    // INHERIT at Global and NULL in a not_emptyable column are the grammar's refusals, as for any field.
+    expect(report.fieldErrors).toEqual([
+      { index: 0, column: 'seo:testOnly', code: 'inherit_at_global' },
+      { index: 1, column: 'seo:testOnly', code: 'not_emptyable' },
+    ]);
+    expect(report.cellCounts).toEqual([{ column: 'seo:testOnly', null: 1, inherit: 1 }]);
+    expect(report.warnings).toEqual([{ kind: 'seo_display_length', column: 'seo:testOnly@pl_retail', limit: 10, rows: 1, firstIndexes: [1] }]);
+  });
+
+  it('refuses a test-only column while seo is off through an opted-in profile, and validates its header', async () => {
+    const r = rig();
+    const refused = await run(r, [{ sku: 'A', 'seo:testOnly': 'x' }], { profile: OPTED_IN, adapter: { ...SEO_OFF, seoColumns: WITH_TEST_ONLY } }).catch(
+      (error: unknown) => error,
+    );
+    expect((refused as ProductsFileError).fileErrors).toEqual([
+      'seo:testOnly: SEO is switched off; remove the column or use a profile that does not allow SEO columns',
+    ]);
+    await expect(
+      run(r, [{ sku: 'A', 'seo:testOnly@nowhere': 'x' }], { adapter: { ...SEO_ON, seoColumns: WITH_TEST_ONLY } }),
+    ).rejects.toBeInstanceOf(ProductsFileError);
+  });
+});
+
+/**
+ * Spec 216 (FR-015 – FR-018, FR-045; `contracts/products-csv-seo.md` §6; T044) — the products export's
+ * SEO columns: the fixed columns, the Global SEO columns, `catalog`'s scoped columns, then the scoped
+ * SEO columns. An empty cell in a Global SEO column where the product holds none (Global has nothing
+ * to inherit), `INHERIT` in a scoped one, `NULL` for an empty override, the formula guard on text.
+ * `?columns=catalog|seo|all`; the 500-column refusal only where the SEO columns cause it; a byte order
+ * mark on the file (declared, written by the centre).
+ */
+describe('products file — the SEO columns of the export (216 T044)', () => {
+  type Scoped = Record<string, unknown>;
+  const calls: Array<unknown> = [];
+  function seoRig(scoped: (options: { columns?: string } | undefined) => Scoped) {
+    const r = rig({ products: [product('p1', 'A'), product('p2', 'B')] });
+    calls.length = 0;
+    (r.ports.catalogBulkImport as unknown as Record<string, unknown>).exportScopedValues = async (options?: { columns?: string }) => {
+      calls.push(options);
+      return scoped(options);
+    };
+    return r;
+  }
+  const full = (options: { columns?: string } | undefined): Scoped => {
+    const want = options?.columns ?? 'all';
+    return {
+      columns: want === 'seo' ? [] : [{ field: 'name', channelId: VIP, channelCode: 'pl_b2b_vip', languageCode: null }],
+      ...(want === 'catalog' ? {} : {
+        globalColumns: [{ field: 'seo:title' }, { field: 'seo:description' }],
+        seoScopedColumns: [{ field: 'seo:title', channelId: VIP, channelCode: 'pl_b2b_vip', languageCode: 'pl-PL' }],
+      }),
+      values: {
+        p1: {
+          ...(want === 'seo' ? {} : { 'name@pl_b2b_vip': { kind: 'text', text: 'Wiertarka' } }),
+          ...(want === 'catalog' ? {} : {
+            'seo:title': { kind: 'text', text: '=Drill' },
+            'seo:description': { kind: 'empty' },
+            'seo:title@pl_b2b_vip/pl-PL': { kind: 'text', text: '-PL' },
+          }),
+        },
+      },
+    };
+  };
+
+  it('writes fixed, Global SEO, catalog scoped, then scoped SEO columns, with the cell rules and the guard', async () => {
+    const r = seoRig(full);
+    const table = await productsAdapter(r.ports, { isPresent: () => true }).exportTable!({ columns: 'all' });
+    expect(calls).toEqual([{ columns: 'all' }]);
+    expect(table.byteOrderMark).toBe(true);
+    expect(table.header.slice(10)).toEqual(['seo:title', 'seo:description', 'name@pl_b2b_vip', 'seo:title@pl_b2b_vip/pl-PL']);
+    expect(table.rows[0]!.slice(10)).toEqual(["'=Drill", 'NULL', 'Wiertarka', "'-PL"]);
+    // No Global value: an empty cell, never INHERIT; no scoped value: INHERIT.
+    expect(table.rows[1]!.slice(10)).toEqual(['', '', 'INHERIT', 'INHERIT']);
+  });
+
+  it('asks for nothing new by default: catalog columns only and no byte order mark, seo on or off (ruling 2026-12-23)', async () => {
+    for (const present of [true, false]) {
+      const r = seoRig(full);
+      const adapter = productsAdapter(r.ports, { isPresent: () => present });
+      const byDefault = await adapter.exportTable!({});
+      const catalog = await adapter.exportTable!({ columns: 'catalog' });
+      expect(calls).toEqual([{ columns: 'catalog' }, { columns: 'catalog' }]);
+      expect(byDefault).toEqual(catalog);
+      expect(byDefault.header.slice(10)).toEqual(['name@pl_b2b_vip']);
+      expect(byDefault.byteOrderMark).toBeUndefined();
+    }
+  });
+
+  it('columns=catalog is today\'s file; columns=seo is sku and the SEO columns only', async () => {
+    const r = seoRig(full);
+    const adapter = productsAdapter(r.ports, { isPresent: () => true });
+    const catalog = await adapter.exportTable!({ columns: 'catalog' });
+    expect(catalog.header.slice(10)).toEqual(['name@pl_b2b_vip']);
+    const seo = await adapter.exportTable!({ columns: 'seo' });
+    expect(seo.header).toEqual(['sku', 'seo:title', 'seo:description', 'seo:title@pl_b2b_vip/pl-PL']);
+    expect(seo.byteOrderMark).toBe(true);
+    expect(catalog.byteOrderMark).toBeUndefined();
+    expect(seo.rows).toEqual([
+      ['A', "'=Drill", 'NULL', "'-PL"],
+      ['B', '', '', 'INHERIT'],
+    ]);
+    expect(calls).toEqual([{ columns: 'catalog' }, { columns: 'seo' }]);
+  });
+
+  it('refuses an unknown columns value, and columns=seo while seo is off, 400', async () => {
+    const r = seoRig(full);
+    await expect(productsAdapter(r.ports, { isPresent: () => true }).exportTable!({ columns: 'everything' })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+    });
+    await expect(productsAdapter(r.ports, { isPresent: () => false }).exportTable!({ columns: 'seo' })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+    });
+    expect(calls).toEqual([]);
+  });
+
+  /** `catalogCount` catalog scoped columns and `seoCount` scoped SEO columns. */
+  const wide = (catalogCount: number, seoCount: number) => (options: { columns?: string } | undefined): Scoped => {
+    const want = options?.columns ?? 'all';
+    const channel = (i: number) => ({ channelId: VIP, channelCode: `c${i}`, languageCode: null });
+    return {
+      columns: want === 'seo' ? [] : Array.from({ length: catalogCount }, (_, i) => ({ field: 'name', ...channel(i) })),
+      ...(want === 'catalog' ? {} : { globalColumns: [], seoScopedColumns: Array.from({ length: seoCount }, (_, i) => ({ field: 'seo:title', ...channel(i) })) }),
+      values: {},
+    };
+  };
+
+  it('refuses all only when the SEO columns take it past 500, seo above 500, and never catalog', async () => {
+    const adapterOf = (catalogCount: number, seoCount: number) => productsAdapter(seoRig(wide(catalogCount, seoCount)).ports, { isPresent: () => true });
+    // 10 fixed + 480 catalog = 490; 11 SEO columns make 501.
+    await expect(adapterOf(480, 11).exportTable!({ columns: 'all' })).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'IMPORT_EXPORT_TOO_MANY_COLUMNS',
+      details: { columns: 501, limit: 500 },
+    });
+    expect((await adapterOf(480, 10).exportTable!({ columns: 'all' })).header).toHaveLength(500);
+    expect((await adapterOf(480, 11).exportTable!({ columns: 'catalog' })).header).toHaveLength(490);
+    // More than 500 catalog columns: today's behaviour, on catalog and on all.
+    expect((await adapterOf(600, 0).exportTable!({ columns: 'catalog' })).header).toHaveLength(610);
+    expect((await adapterOf(600, 5).exportTable!({ columns: 'all' })).header).toHaveLength(615);
+    expect((await adapterOf(480, 11).exportTable!({})).header).toHaveLength(490);
+    // seo: sku + 500 SEO columns = 501.
+    await expect(adapterOf(0, 500).exportTable!({ columns: 'seo' })).rejects.toMatchObject({ statusCode: 422, details: { columns: 501, limit: 500 } });
+    expect((await adapterOf(0, 499).exportTable!({ columns: 'seo' })).header).toHaveLength(500);
+  });
+
+  it('declares no adapter-wide byte order mark: only an export with SEO columns asks for one', async () => {
+    const r = seoRig(full);
+    expect(productsAdapter(r.ports, { isPresent: () => true }).exportByteOrderMark).toBeUndefined();
+  });
+});
+
+/**
+ * Spec 216 (FR-060; coordinator ruling for spec 220) — the export's SEO columns follow the column
+ * table end to end: a column `catalog` answers from an injected table row is written in its place,
+ * guarded, with the empty-Global and `INHERIT` rules, and re-read by the header grammar of the same
+ * table with no other change.
+ */
+describe('products file — an injected SEO column table row on export (216, FR-060)', () => {
+  it('writes a test-only column catalog answers, and its header parses against the same table', async () => {
+    const r = rig({ products: [product('p1', 'A'), product('p2', 'B')] });
+    (r.ports.catalogBulkImport as unknown as Record<string, unknown>).exportScopedValues = async () => ({
+      columns: [],
+      globalColumns: [{ field: 'seo:title' }, { field: 'seo:testOnly' }],
+      seoScopedColumns: [{ field: 'seo:testOnly', channelId: VIP, channelCode: 'pl_b2b_vip', languageCode: null }],
+      values: { p1: { 'seo:testOnly': { kind: 'text', text: '=x' }, 'seo:testOnly@pl_b2b_vip': { kind: 'text', text: 'y' } } },
+    });
+    const table = await productsAdapter(r.ports, { isPresent: () => true, seoColumns: WITH_TEST_ONLY }).exportTable!({ columns: 'all' });
+    expect(table.header.slice(10)).toEqual(['seo:title', 'seo:testOnly', 'seo:testOnly@pl_b2b_vip']);
+    expect(table.rows[0]!.slice(10)).toEqual(['', "'=x", 'y']);
+    expect(table.rows[1]!.slice(10)).toEqual(['', '', 'INHERIT']);
+    // The exported header is a header of the products file read with the same table.
+    const back = await run(r, [{ sku: 'A', 'seo:testOnly': 'z', 'seo:testOnly@pl_b2b_vip': 'INHERIT' }], {
+      profile: OPTED_IN,
+      adapter: { isPresent: () => true, seoColumns: WITH_TEST_ONLY },
+    });
+    expect(back.errors).toEqual([]);
+    expect(back.fieldErrors ?? []).toEqual([]);
   });
 });

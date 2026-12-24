@@ -38,7 +38,9 @@ While you edit, the page is checked: the editor shows each version's address and
 products match. It warns when no product matches, when every product of the category matches, so the
 page would repeat the category, and when a URL redirect rule already uses the address. The first two do
 not stop you from saving; for the third the editor asks you to confirm first (see
-[Automatic redirects](#redirects)). **Open in shop** opens a version the shop serves now. It uses the sales
+[Automatic redirects](#redirects)). The line above
+the versions also names every required field that is still empty, with its language, because the page
+cannot be saved without it. **Open in shop** opens a version the shop serves now. It uses the sales
 channel's storefront address (`sales_channels.storefront_url`), or else the instance's
 `STOREFRONT_BASE_URL`; with neither set there is no link.
 
@@ -128,7 +130,9 @@ and `target` `<sales channel code>/<landing page code>`.
   sort order and campaign tags.
 - A filter that removes one value links straight to the landing page when the remaining filters are
   its own.
-- The category page lists up to 24 of its landing pages under *Popular selections*.
+- The category page lists up to 24 of its landing pages under *Popular selections*. A page that lists
+  no product is left out, so it takes no place of another. After a product change the list follows
+  within about 20 minutes.
 
 A price range beside the filters never leads to a landing page.
 

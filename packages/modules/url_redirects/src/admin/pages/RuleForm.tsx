@@ -166,6 +166,19 @@ function checkable(draft: Draft): boolean {
   return draft.entityId !== null && draft.entityId !== '';
 }
 
+/** The required fields the draft leaves empty: a save would be refused without saying which. */
+function missingFields(draft: Draft): IssueField[] {
+  const missing: IssueField[] = [];
+  if (draft.source.trim() === '') missing.push('source');
+  if (draft.statusCode === '410') return missing;
+  if (draft.targetKind === 'entity') {
+    if (draft.entityId === null || draft.entityId === '') missing.push('entity');
+  } else if ((draft.targetKind === 'url' ? draft.targetUrl : draft.targetPath).trim() === '') {
+    missing.push('target');
+  }
+  return missing;
+}
+
 /** What the draft fields a confirmation was given for: changing one of them withdraws it (S7). */
 const CONFIRMED_FIELDS: ReadonlySet<keyof Draft> = new Set<keyof Draft>([
   'salesChannelId',
@@ -232,6 +245,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const [checkStatus, setCheckStatus] = useState<CheckStatus>('idle');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ issue: UrlRedirectIssue | null; message: string } | null>(null);
+  /** Whether a save was asked for while a required field was empty; those fields then say so until filled. */
+  const [requiredShown, setRequiredShown] = useState(false);
   const [focusField, setFocusField] = useState<IssueField | null>(null);
   const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
   /** `null` while being read; `'failed'` when it could not be. */
@@ -369,7 +384,9 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   }
   const saveField = saveError?.issue ? placeOf(saveError.issue) : null;
   if (saveError?.issue && saveField !== null) addFieldError(saveField, saveError.issue);
-  const errorOf = (field: IssueField): string | undefined => fieldErrors.get(field)?.messages.join(' ');
+  const missing = requiredShown ? missingFields(draft) : [];
+  const errorOf = (field: IssueField): string | undefined =>
+    missing.includes(field) ? tc('common.validation.required') : fieldErrors.get(field)?.messages.join(' ');
 
   const shadowRefused = refusals.some((issue) => issue.code === 'URL_REDIRECT_SHADOWS_LIVE_PAGE');
   // A chain no flattening removes (a former key, a keep-the-rest prefix) offers nothing to confirm.
@@ -428,6 +445,12 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const save = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (!canWrite || saving) return;
+    const empty = missingFields(draft);
+    if (empty.length > 0) {
+      setRequiredShown(true);
+      setFocusField(empty[0] ?? null);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     const options = {

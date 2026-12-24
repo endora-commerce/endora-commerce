@@ -4,6 +4,7 @@ import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { ImmediateBadge } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Button, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { vatStatusLabelKey } from '../lib/vat-status-label.js';
 
 /**
  * Issue #1468 (SALES-01, owner ruling OQ-1 = B) — an existing Organization's VAT status
@@ -26,6 +27,8 @@ const VAT_STATUSES: readonly VatStatus[] = ['vat_payer', 'vat_exempt', 'reverse_
 export interface ChangeVatStatusFormProps {
   organizationId: string;
   currentVatStatus: VatStatus;
+  /** A private person's organization, whose `vat_payer` has a label of its own. */
+  isPersonal?: boolean | undefined;
   /** The stored `updatedAt`, the PATCH's optimistic check. */
   expectedUpdatedAt?: string | undefined;
   /** `changed` is `false` when the chosen value was the stored one: nothing was sent. */
@@ -91,7 +94,7 @@ export function ChangeVatStatusForm(props: ChangeVatStatusFormProps): ReactNode 
         >
           {VAT_STATUSES.map((status) => (
             <option key={status} value={status}>
-              {t(`vatStatus.${status}`)}
+              {t(vatStatusLabelKey(status, props.isPersonal))}
             </option>
           ))}
         </Select>

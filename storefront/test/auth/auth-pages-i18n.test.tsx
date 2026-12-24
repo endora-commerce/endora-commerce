@@ -46,7 +46,7 @@ vi.mock('../../lib/session', () => ({
     otpauthUri: 'otpauth://totp/Shop:buyer',
   })),
   getMfaSetupCookie: vi.fn(async () => mfa.setup),
-  readAndClearMfaRecoveryFlash: vi.fn(async () => mfa.recoveryFlash),
+  readMfaRecoveryFlash: vi.fn(async () => mfa.recoveryFlash),
   setSessionCookie: vi.fn(),
 }));
 // Issue #756 — individual registration offered, so the form renders.

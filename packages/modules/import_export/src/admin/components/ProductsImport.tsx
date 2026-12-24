@@ -163,17 +163,19 @@ export function ProductsImport({
     if (profileId !== '' && !profiles.some((profile) => profile.id === profileId)) setProfileId('');
   }, [profiles, profileId]);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ csv: string; report: ProductsImportReport } | null>(null);
+  // The operator's file itself, sent as its bytes (spec 216): the server's strict UTF-8 decode sees what
+  // the file holds, so a Windows-1250 file is refused with its row rather than read here lossily.
+  const [pending, setPending] = useState<{ file: File; report: ProductsImportReport } | null>(null);
   const [applied, setApplied] = useState<ProductsImportReport | null>(null);
   // An error belongs to the step that produced it: a failed check under the file control, a
   // failed apply beside Apply, where the checked file is still waiting.
   const [requestError, setRequestError] = useState<{ step: 'check' | 'apply'; message: string } | null>(null);
   const status = useInlineStatus();
 
-  const post = (csv: string, dryRun: boolean): Promise<{ data: ProductsImportReport }> => {
+  const post = (file: File, dryRun: boolean): Promise<{ data: ProductsImportReport }> => {
     const qs = new URLSearchParams({ profileId });
     if (dryRun) qs.set('dryRun', 'true');
-    return apiClient.post<{ data: ProductsImportReport }>(`/api/v1/admin/import/products?${qs.toString()}`, csv, {
+    return apiClient.post<{ data: ProductsImportReport }>(`/api/v1/admin/import/products?${qs.toString()}`, file, {
       headers: { 'Content-Type': 'text/csv' },
     });
   };
@@ -191,9 +193,8 @@ export function ProductsImport({
     setRequestError(null);
     status.clear();
     try {
-      const csv = await file.text();
-      const res = await post(csv, true);
-      setPending({ csv, report: res.data });
+      const res = await post(file, true);
+      setPending({ file, report: res.data });
       status.show(
         t('products.dryRunSummary', { count: res.data.imported, refused: res.data.errors.length }),
         partial(res.data) ? 'warning' : 'info',
@@ -210,7 +211,7 @@ export function ProductsImport({
     setBusy(true);
     setRequestError(null);
     try {
-      const res = await post(pending.csv, false);
+      const res = await post(pending.file, false);
       setPending(null);
       setApplied(res.data);
       status.show(
@@ -500,7 +501,12 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         </Table>
       ) : null}
 
-      <RefusedCellsTable fieldErrors={fieldErrors} as="h4" />
+      {/* A check saves nothing, so its refused cells are titled in the future tense. */}
+      <RefusedCellsTable
+        fieldErrors={fieldErrors}
+        as="h4"
+        title={t(report.dryRun ? 'products.fieldErrors.title.check' : 'products.fieldErrors.title.applied')}
+      />
     </div>
   );
 }

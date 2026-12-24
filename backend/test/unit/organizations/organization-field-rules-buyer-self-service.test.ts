@@ -42,7 +42,7 @@ const CHANNEL = '00000000-0000-4000-8000-000000193f02';
 const ACCOUNT_ID = '00000000-0000-4000-8000-000000193f03';
 
 /**
- * The deployment refuses reverse-charge customers. It keeps `vat_exempt`: a
+ * The deployment refuses reverse-charge customers. It keeps `vat_payer`: a
  * personal organisation is provisioned with it, and composition refuses a rule
  * that excludes a system value (D-300.31).
  */
@@ -314,9 +314,9 @@ describe('a tightened name rule and the personal → company conversion (D-300.2
 });
 
 describe('a rule against the value provisioning writes (D-300.31)', () => {
-  it('refuses at composition a narrowing of vatStatus that leaves out vat_exempt', () => {
+  it('refuses at composition a narrowing of vatStatus that leaves out vat_payer', () => {
     expect(() =>
-      harness({ overrides: [{ target: 'organization.vatStatus', validation: { options: ['vat_payer'] }, reason: 'VAT payers only.' }] }),
+      harness({ overrides: [{ target: 'organization.vatStatus', validation: { options: ['vat_exempt', 'reverse_charge'] }, reason: 'No VAT payers.' }] }),
     ).toThrow(/rule-excludes-system-value.*vatStatus|vatStatus.*rule-excludes-system-value/su);
   });
 });
@@ -382,7 +382,7 @@ describe('personal-organisation provisioning is held (D-300.31)', () => {
     expect(h.committed).toEqual(['customer_account.register_standalone']);
   });
 
-  it('never refuses the detach for a writePermission on the fixed vat_exempt the operator did not choose', async () => {
+  it('never refuses the detach for a writePermission on the fixed vat_payer the operator did not choose', async () => {
     const h = harness({
       overrides: [{ target: 'organization.vatStatus', writePermission: 'organizations:change-tax-id', reason: 'Only tax staff change VAT status.' }],
     });
@@ -397,7 +397,7 @@ describe('personal-organisation provisioning is held (D-300.31)', () => {
     expect(organization.id).toEqual(expect.any(String));
     expect(command.objectId).toBe(organization.id);
     expect(command.objectId).not.toBe(ACCOUNT_ID);
-    expect(h.rows.get(organization.id)).toMatchObject({ isPersonal: true, vatStatus: 'vat_exempt', personalAccountId: ACCOUNT_ID });
+    expect(h.rows.get(organization.id)).toMatchObject({ isPersonal: true, vatStatus: 'vat_payer', personalAccountId: ACCOUNT_ID });
     expect(h.committed).toEqual(['organization.personal.provision']);
   });
 

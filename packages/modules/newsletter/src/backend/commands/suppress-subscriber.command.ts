@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import type { Command } from '@endora-commerce/platform/commands';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
@@ -41,7 +42,11 @@ export function makeSuppressSubscriberCommand(input: {
     objectId: target.objectId,
     run: async ({ em }) => {
       const existing = await em.findOne(NewsletterSuppression, { email });
-      const subscriber = await em.findOne(NewsletterSubscriber, { email });
+      const subscriber = await em.findOne(
+        NewsletterSubscriber,
+        { email },
+        { lockMode: LockMode.PESSIMISTIC_WRITE },
+      );
       const planned =
         target.objectType === 'newsletter_subscriber'
           ? subscriber?.id === target.objectId

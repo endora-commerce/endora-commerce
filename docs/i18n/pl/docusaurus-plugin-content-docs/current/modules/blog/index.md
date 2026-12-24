@@ -310,7 +310,7 @@ kolejnych uruchomieniach i odświeża tylko kanoniczną listę uprawnień, gdy s
 | GET    | `/api/v1/blog/by-slug?slug=…`         | `BlogBySlugResponse` w postaci unii rozłącznej (kategoria / wpis)     |
 | GET    | `/api/v1/blog/tag-by-code?code=…`     | `BlogTagByCodeResponse` — stronicowane wpisy z danym tagiem       |
 | GET    | `/api/v1/blog/posts?page=…&perPage=…&categorySlug=…&tagCode=…&authorId=…` | `{ data: BlogPostCard[], pagination }` — opublikowane wpisy, od najnowszego, strona po stronie |
-| GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — prefiks kanału dla każdego języka i dawne prefiksy; `404 BLOG_DISABLED`, gdy blog jest w kanale wyłączony |
+| GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — prefiks kanału dla każdego języka i dawne prefiksy; `404 BLOG_DISABLED`, gdy blog jest w kanale wyłączony. Odpowiada też w kanale zamkniętym dla niezalogowanych |
 
 W panelu, dla adresów bloga: `GET /api/v1/admin/blog/addresses?salesChannelId=…` (`blog.read`)
 wyświetla bieżące i dawne prefiksy, a `DELETE /api/v1/admin/blog/addresses/:id` (`blog.write`)

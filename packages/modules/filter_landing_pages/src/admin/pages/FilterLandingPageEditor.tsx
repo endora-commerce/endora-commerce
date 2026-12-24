@@ -91,6 +91,15 @@ interface CheckState {
   readonly answer: CheckAnswer;
 }
 
+/** The name of each field of the page as a whole, as its own label has it. */
+const PAGE_FIELD_LABELS: Record<Extract<ClientProblem, { kind: 'page' }>['field'], string> = {
+  salesChannelId: 'form.field.channel',
+  categoryId: 'form.field.category',
+  code: 'form.field.code',
+  filters: 'form.section.filters',
+  position: 'form.field.position',
+};
+
 type CheckPhase = 'idle' | 'running' | 'done' | 'failed';
 
 export interface FilterLandingPageEditorProps {
@@ -278,6 +287,9 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     ]),
   ].filter((code) => code !== shownLanguage);
   const warnings = shownCheck?.answer.warnings ?? [];
+  // What the check does not judge and a save refuses: named beside its outcome, so "no problems" is never
+  // said of a page that cannot be saved (issue #3132).
+  const unfinished = useMemo(() => clientProblems(draft), [draft]);
   const languagesWithWarnings = [...new Set(warnings.map((w) => w.languageCode))].filter((code) => code !== shownLanguage && !languagesWithRefusals.includes(code));
 
   // The zone: one props object per language and area, read from the documents when it is mounted.
@@ -711,7 +723,13 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
 
         <EditorSection title={t('form.section.versions')}>
           <div className="space-y-4">
-            <CheckStatusLine phase={checkPhase} answer={current?.answer ?? null} />
+            <CheckStatusLine
+              phase={checkPhase}
+              answer={current?.answer ?? null}
+              unfinished={unfinished.map((problem) =>
+                problem.kind === 'version' ? `${languageName(problem.languageCode)} – ${t(`form.field.${problem.field}`)}` : t(PAGE_FIELD_LABELS[problem.field]),
+              )}
+            />
             {languagesUnread ? (
               <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="status">
                 <span>{t('version.languagesUnread')}</span>
@@ -864,11 +882,13 @@ function PageState({ page }: { page: AdminFilterLandingPage }) {
 /**
  * The check's progress and outcome, one polite live region mounted before it has text (skill §4):
  * what it waits for, that it runs, that it failed, or what it found — problems and warnings in
- * every language. The matching products are the version's own panel's to say.
+ * every language — and the fields a save would still refuse, which the check itself does not judge.
+ * The matching products are the version's own panel's to say.
  */
-function CheckStatusLine({ phase, answer }: { phase: CheckPhase; answer: CheckAnswer | null }) {
+function CheckStatusLine({ phase, answer, unfinished }: { phase: CheckPhase; answer: CheckAnswer | null; unfinished: readonly string[] }) {
   const t = useTranslation('filter_landing_pages');
-  const clean = answer !== null && answer.refusals.length === 0 && answer.warnings.length === 0;
+  const nothingFound = answer !== null && answer.refusals.length === 0 && answer.warnings.length === 0;
+  const clean = nothingFound && unfinished.length === 0;
   return (
     <p className="flex min-h-5 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground" role="status">
       {phase === 'idle' ? <span>{t('check.idle')}</span> : null}
@@ -882,7 +902,15 @@ function CheckStatusLine({ phase, answer }: { phase: CheckPhase; answer: CheckAn
       {phase === 'done' && answer !== null ? (
         <>
           {clean ? <CheckCircle2 size={14} aria-hidden="true" className="shrink-0 text-[var(--success-soft-fg)]" /> : <AlertTriangle size={14} aria-hidden="true" className="shrink-0 text-[var(--warn-soft-fg)]" />}
-          <span>{clean ? t('check.done.clean') : t('check.done.issues', { refusals: answer.refusals.length, warnings: answer.warnings.length })}</span>
+          <span>
+            {clean
+              ? t('check.done.clean')
+              : nothingFound
+                ? t('check.done.addressesClean')
+                : t('check.done.issues', { refusals: answer.refusals.length, warnings: answer.warnings.length })}
+          </span>
+          {unfinished.length === 0 ? null : ' '}
+          {unfinished.length === 0 ? null : <span>{t('check.unfinished', { fields: unfinished.join(', ') })}</span>}
         </>
       ) : null}
     </p>

@@ -84,7 +84,9 @@ export const manifest = defineModuleManifest({
   // one, and the guard is `organizationReadPort.assertCanTransact`. It is
   // already transitively before this module through `orders`, so the entry
   // changes no install or migration order — it states the edge.
+  // `_i18n` words the payment status in the buyer's e-mail (issue #3109).
   dependencies: [
+    '_i18n',
     'auth',
     'customer_accounts',
     'delivery_methods',

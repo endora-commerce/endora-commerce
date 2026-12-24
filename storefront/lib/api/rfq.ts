@@ -4,9 +4,7 @@ import {
   type RelatedQuote,
 } from '@endora-commerce/contracts';
 import { apiGetAuthed, apiMutate } from './mutations';
-import { backendBaseUrl } from '../env.mjs';
-import { activeChannelHeaders } from './channel-headers';
-import { withReadTimeout } from './read-timeout';
+import { apiGet, type RequestContext } from './client';
 
 /**
  * Storefront Quote Requests bindings — feature 008 workflow.
@@ -347,21 +345,16 @@ export async function getQuoteRequestNegotiation(sessionCookie: string | null): 
   }
 }
 
-export async function getStorefrontQuoteRequestSettings(): Promise<{
+export async function getStorefrontQuoteRequestSettings(ctx: RequestContext = {}): Promise<{
   showAddToQuoteOnCard: boolean;
   showAddToQuoteOnPdp: boolean;
 }> {
-  const baseUrl = backendBaseUrl();
   try {
-    const path = '/api/v1/storefront/settings/quote-requests';
-    return await withReadTimeout(path, async () => {
-      const res = await fetch(`${baseUrl}${path}`, { headers: await activeChannelHeaders(), cache: 'no-store' });
-      if (!res.ok) return { showAddToQuoteOnCard: true, showAddToQuoteOnPdp: true };
-      const body = (await res.json()) as {
-        data: { showAddToQuoteOnCard: boolean; showAddToQuoteOnPdp: boolean };
-      };
-      return body.data;
-    });
+    const body = await apiGet<{ data: { showAddToQuoteOnCard: boolean; showAddToQuoteOnPdp: boolean } }>(
+      '/api/v1/storefront/settings/quote-requests',
+      ctx,
+    );
+    return body.data;
   } catch {
     return { showAddToQuoteOnCard: true, showAddToQuoteOnPdp: true };
   }
