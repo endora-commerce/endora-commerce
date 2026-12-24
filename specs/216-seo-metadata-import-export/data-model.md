@@ -31,7 +31,7 @@ Migration (one, holding both tables of §2 and §3):
 | `file_name` | varchar(255) null | as the upload named it; shown in Recent imports (not in the audit entry) |
 | `actor_admin_user_id` | uuid null | who imported (FR-030); `null` for a system or API-key actor. *(2026-12-23, PR-3)* |
 | `counts` | jsonb not null | `{ created, updated, removed, unchanged, refused }` |
-| `revertible` | boolean not null default true | false after an undo that restored anything, or after purge |
+| `revertible` | boolean not null default true | false after an undo that restored anything or met only `missing` conflicts, or after purge |
 | `undo_status` | varchar(24) not null default `'none'` | `none` \| `reverted` \| `partially_reverted` (`UndoStatus`) |
 | `reverted_at` | timestamptz null | |
 

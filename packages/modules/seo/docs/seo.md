@@ -889,7 +889,7 @@ who imported it, how many overrides it created, updated and removed, and its sta
 | --- | --- |
 | *Can be undone* | **Undo import** is offered. |
 | *Undone* | Every override the import touched is back as it was before the import. |
-| *Partly undone* | The undo restored what it could and left the overrides changed since the import as they were. |
+| *Partly undone* | The undo restored what it could and left the rest as they were: overrides changed since the import, and those of deleted pages. |
 | *Can no longer be undone* | The import cannot be undone any more. |
 
 An import older than the 20 most recent is no longer listed and can no longer be undone. Seeing
@@ -931,7 +931,9 @@ the counts, and every override it changes reaches the storefront as a save in th
 An undo that restored anything is final: the import becomes *Undone* or *Partly undone* and offers
 no second undo. An undo that restored **nothing** — every override the import touched has changed
 since — leaves the import as it was: it stays *Can be undone* (its undo status stays `none`), so it
-can be undone later, for instance once the conflicting overrides have been put back.
+can be undone later, for instance once the conflicting overrides have been put back. When the only
+overrides left were those of deleted pages, the undo is final as well: the import becomes *Partly
+undone*, because a deleted page cannot come back.
 
 An import already undone, or no longer among the 20 most recent, is refused with *"This import was
 already undone, or it is no longer among the 20 most recent."* (`409

@@ -980,7 +980,7 @@ export const seoMetaImportSchema = z.object({
   /** That administrator's name; `null` while `admin_users` is off. */
   importedByName: z.string().nullable(),
   counts: seoMetaImportOutcomesSchema,
-  /** `false` once an undo restored anything, or beyond the {@link SEO_META_IMPORT_UNDO_DEPTH} most recent. */
+  /** `false` once an undo restored anything or met only deleted pages, or beyond the {@link SEO_META_IMPORT_UNDO_DEPTH} most recent. */
   revertible: z.boolean(),
   undoStatus: seoMetaImportUndoStatusSchema,
   revertedAt: isoDateTimeSchema.nullable(),

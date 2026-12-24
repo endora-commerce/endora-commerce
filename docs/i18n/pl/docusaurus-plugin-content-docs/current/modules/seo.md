@@ -916,7 +916,7 @@ zaimportował, ile nadpisań utworzył, zmienił i usunął, oraz jego status.
 | --- | --- |
 | *Można cofnąć* | Dostępny jest przycisk **Cofnij import**. |
 | *Cofnięty* | Każde nadpisanie, którego dotknął import, wróciło do stanu sprzed importu. |
-| *Cofnięty częściowo* | Cofnięcie przywróciło, co mogło, a nadpisania zmienione po imporcie pozostawiło bez zmian. |
+| *Cofnięty częściowo* | Cofnięcie przywróciło, co mogło, a resztę pozostawiło bez zmian: nadpisania zmienione po imporcie i nadpisania usuniętych stron. |
 | *Nie można już cofnąć* | Importu nie można już cofnąć. |
 
 Import starszy niż 20 ostatnich nie jest już wymieniany i nie można go cofnąć. Przeglądanie listy i
@@ -963,7 +963,9 @@ Cofnięcie, które cokolwiek przywróciło, jest ostateczne: import ma status *C
 częściowo* i nie oferuje drugiego cofnięcia. Cofnięcie, które **niczego** nie przywróciło — każde
 nadpisanie, którego dotknął import, zmieniło się od tego czasu — pozostawia import bez zmian: wciąż
 ma status *Można cofnąć* (jego status cofnięcia pozostaje `none`), więc można go cofnąć później, na
-przykład po przywróceniu nadpisań, które były w konflikcie.
+przykład po przywróceniu nadpisań, które były w konflikcie. Gdy pozostały tylko nadpisania usuniętych
+stron, cofnięcie także jest ostateczne: import ma status *Cofnięty częściowo*, bo usunięta strona nie
+może wrócić.
 
 Import już cofnięty albo spoza 20 ostatnich jest odrzucany komunikatem *„Ten import został już
 cofnięty albo nie należy już do 20 ostatnich.”* (`409 SEO_META_IMPORT_NOT_REVERTIBLE`): okno dialogowe

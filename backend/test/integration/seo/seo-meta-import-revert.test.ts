@@ -143,6 +143,26 @@ describe('seo_meta_override.import.revert', () => {
     expect(await f.overridesOf(kept)).toEqual([]);
   });
 
+  it('is final when only pages deleted since were in the way, though it restored nothing', async () => {
+    const [deleted, changed] = (await f.categories(2)) as [string, string];
+    const only = await f.import([f.row(deleted, { title: set('New') })]);
+    const mixed = await f.import([f.row(deleted, { title: set('Newer') }), f.row(changed, { title: set('New') })]);
+    await f.sql(`update categories set deleted_at = now() where id = ?`, [deleted]);
+    await f.sql(`update seo_meta_overrides set title = 'Later' where entity_id = ?`, [changed]);
+
+    expect(await revert(only.importId!)).toEqual({
+      reverted: 0,
+      conflictCount: 1,
+      conflicts: [{ entityType: 'category', entityId: deleted, key: null, language: 'pl-PL', reason: 'missing' }],
+      undoStatus: 'partially_reverted',
+    });
+    expect((await f.sql(`select id from seo_meta_imports where revertible`)).map((row) => row['id'])).toEqual([mixed.importId]);
+    await expectRefused(only.importId!);
+    expect(await f.audit('seo_meta_override.import.revert')).toMatchObject([{ object_id: only.importId, state_after: { reverted: 0, conflicts: 1 } }]);
+    // The changed one can still be put back, so that undo stays open.
+    expect(await revert(mixed.importId!)).toMatchObject({ reverted: 0, conflictCount: 2, undoStatus: 'none' });
+  });
+
   it('leaves an override changed since, whichever value changed, and restores the rest', async () => {
     const [changed, other] = (await f.categories(2)) as [string, string];
     await f.override(changed, { title: 'Old' });

@@ -310,8 +310,9 @@ function sameUndoState(a: Record<string, unknown>, b: Record<string, unknown>): 
  * spells the language in another case; one the import created and somebody removed is already back in
  * its prior state.
  *
- * An undo that wrote anything, or met no conflict, is final. One that met conflicts and wrote
- * nothing changed nothing, so the import can be undone again once the conflicts are resolved.
+ * An undo that wrote anything, or met no conflict that can be resolved, is final: a deleted page
+ * (`missing`) never comes back. One that wrote nothing and met an override changed since leaves the
+ * import open, so it can be undone again once that conflict is resolved.
  */
 export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput): Command<SeoMetaImportRevertOutcome> {
   const { importId } = input;
@@ -330,6 +331,7 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
 
       let reverted = 0;
       let conflictCount = 0;
+      let resolvable = false;
       const conflicts: SeoMetaImportRevertOutcome['conflicts'] = [];
       const changes: SeoMetaRowChange[] = [];
       for (let from = 0; ; from += BATCH) {
@@ -340,6 +342,7 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
         em.clear();
         reverted += page.reverted;
         conflictCount += page.conflicts.length;
+        resolvable ||= page.conflicts.some((conflict) => conflict.reason !== 'missing');
         changes.push(...page.changes);
         const byId = new Map(items.map((item) => [item.overrideId, item]));
         for (const conflict of page.conflicts.slice(0, SEO_META_IMPORT_LIST_MAX - conflicts.length)) {
@@ -349,7 +352,7 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
       }
 
       // `reverted` also counts overrides already in their state before the import, which wrote nothing.
-      const undoStatus: SeoMetaImportUndoStatus = conflictCount === 0 ? 'reverted' : changes.length === 0 ? 'none' : 'partially_reverted';
+      const undoStatus: SeoMetaImportUndoStatus = conflictCount === 0 ? 'reverted' : changes.length === 0 && resolvable ? 'none' : 'partially_reverted';
       if (undoStatus !== 'none') {
         await em.nativeUpdate(SeoMetaImport, { id: importId }, { undoStatus, revertible: false, revertedAt: await databaseTime(em) });
       }
