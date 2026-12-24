@@ -215,6 +215,13 @@
   "transactionalEmails.order_comment.name": "Powiadomienie o komentarzu do zamówienia",
   "transactionalEmails.reorder_created.name": "Utworzenie ponownego zamówienia",
   "transactionalEmails.admin_created_order.name": "Zamówienie utworzone przez administratora",
+  "settingsStatusInput.label": "Status zamówienia",
+  "settingsStatusInput.loading": "Wczytywanie statusów zamówień…",
+  "settingsStatusInput.loadFailed": "Nie udało się wczytać statusów zamówień. Zapisany wybór pozostaje bez zmian.",
+  "settingsStatusInput.retry": "Spróbuj ponownie",
+  "settingsStatusInput.none": "Nie wybrano",
+  "settingsStatusInput.unknown": "Nieznany status",
+  "settingsStatusInput.unknownHint": "Zapisanego statusu nie ma wśród statusów zamówień, więc żadne zamówienie go nie otrzyma. Wybierz inny.",
   "module.description": "Składanie zamówień, ich cykl życia i historia.",
   "module.nonDeactivatableReason": "Zamówienie to transakcja, której zapisywanie jest celem tej platformy."
 }

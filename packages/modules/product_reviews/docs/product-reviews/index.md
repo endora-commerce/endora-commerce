@@ -480,7 +480,7 @@ review requests, which apply everywhere.
 | Words that hold a review | none | See [Publishing](#publishing). |
 | Notify about reviews to moderate | on | Applies to the whole platform. Off: no notification about reviews to moderate. |
 | Ask for reviews by e-mail | off | See [Review requests](#review-requests). |
-| Order status that asks for a review | `completed` | The code of the status after which a request is scheduled. Applies to the whole platform. |
+| Order status that asks for a review | `completed` | The status after which a request is scheduled, chosen from the shop's order statuses. A saved status that no longer exists is shown as *Unknown status*, and no request is scheduled until another one is chosen. Applies to the whole platform; choosing needs `orders:read`. |
 | Days before the request | 7 | From 0 to 90. Applies to the whole platform and to orders that reach the status from then on. |
 
 ## Storefront API {#storefront-api}
