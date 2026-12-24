@@ -3112,6 +3112,13 @@ export interface CatalogCategoryReadPort {
   listProductIdsInSubtree(categoryId: string): Promise<string[]>;
 
   /**
+   * {@link listProductIdsInSubtree} over a set: the distinct ids of the products assigned to any of
+   * `categoryIds` or to any category below one of them, in one read (issue #2680). Structural in
+   * the same way. Optional: a caller without it asks {@link listProductIdsInSubtree} per id.
+   */
+  listProductIdsInSubtrees?(categoryIds: readonly string[]): Promise<string[]>;
+
+  /**
    * Ids of the products assigned to `categoryId` itself — not to anything below
    * it (feature 075 / D-87).
    *
