@@ -7,16 +7,24 @@ import {
   PRODUCT_REVIEWS_SETTING_CODES,
   PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS,
   createDegradingAdminProductVisibility,
+  pickStorefrontAddress,
+  type AdminI18nTranslatePort,
   type AdminNotificationRecordPort,
   type AdminProductVisibilityPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
   type CustomerAccountAnonymizedEventV1,
   type CatalogProductUrlKeyReadPort,
+  type CommunicationConsentPort,
+  type CommunicationConsentPurposeRegistryPort,
   type CustomerAccountReadPort,
+  type EmailDefaultsRegistryPort,
   type OrderReadPort,
+  type ProductReviewImportPort,
   type ReturnRefundReadPort,
   type SettingWriteValidatorRegistryPort,
+  type TransactionalEmailSender,
+  type TransactionalEmailStatePort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
@@ -30,14 +38,17 @@ import {
   type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { PRODUCT_REVIEW_ERASE_PERSONAL_DATA_ACTION } from './commands/review-erasure.command.js';
+import { REVIEW_REQUEST_EMAIL_CODE, REVIEW_REQUEST_EMAIL_DEFAULT } from './email-templates/transactional-defaults.js';
 import { ProductReview } from './entities/product-review.entity.js';
 import { ProductReviewAuthorWrite } from './entities/product-review-author-write.entity.js';
 import { ProductReviewRatingSummary } from './entities/product-review-rating-summary.entity.js';
 import { ProductReviewReport } from './entities/product-review-report.entity.js';
+import { ProductReviewRequest } from './entities/product-review-request.entity.js';
 import { ReviewOrganizationMergeParticipant, type ReviewMergeParticipantDeps } from './merge/organization-merge-participant.js';
 import { registerAdminReviewRoutes } from './routes.admin.js';
 import { registerCustomerReviewRoutes } from './routes.customer.js';
 import { registerPublicReviewRoutes } from './routes.public.js';
+import { registerRequestConsentRoutes } from './routes.request-consent.js';
 import { AdminReviewService, type AdminPermissionCheck } from './services/admin-review.service.js';
 import { AuthorReviewService } from './services/author-review.service.js';
 import { createPendingNotifier, type PendingNotifier } from './services/pending-notifier.js';
@@ -45,7 +56,16 @@ import { PublicReviewReadService } from './services/public-review-read.service.j
 import { PurchaseVerificationService } from './services/purchase-verification.service.js';
 import { RatingSummaryService } from './services/rating-summary.service.js';
 import { ReviewScope } from './services/review-scope.js';
+import { ReviewImportService } from './services/review-import.service.js';
 import { ReviewErasureService } from './services/review-erasure.service.js';
+import { createReviewRequestPurpose } from './services/review-request-purpose.js';
+import {
+  ORDER_STATUS_CHANGED_EVENT,
+  createReviewRequestScheduler,
+  type ReviewRequestScheduler,
+} from './services/review-request-scheduler.js';
+import { createRequestDelayValidator } from './services/request-delay.js';
+import { ReviewRequestService } from './services/review-request.service.js';
 import { createVerificationStatementValidator } from './services/verification-statement.js';
 import { ReviewRetentionService } from './services/review-retention.service.js';
 import { REVERIFY_EVENTS, ReverificationService, reverifyRequestOf } from './services/reverification.service.js';
@@ -61,6 +81,7 @@ import {
   type ProductReviewsMaintenanceJobDeps,
   type ReverifyProducer,
 } from './workers/product-reviews-maintenance.js';
+import { startProductReviewRequests, type ProductReviewRequestsJobDeps } from './workers/product-reviews-requests.js';
 
 /**
  * `product_reviews` — composed by the kernel container (`specs/215-product-reviews/` plan).
@@ -72,6 +93,7 @@ import {
 
 /** The foreign ports, resolved per call and never captured. Every owner is non-deactivatable. */
 interface ProductReviewsPorts {
+  readonly communicationConsents: CommunicationConsentPort;
   readonly customerAccounts: CustomerAccountReadPort;
   readonly permissions: AdminPermissionCheck;
   readonly products: CatalogProductReadPort;
@@ -80,6 +102,7 @@ interface ProductReviewsPorts {
   readonly productUrlKeys: CatalogProductUrlKeyReadPort;
   readonly settings: SettingsReadPort;
   readonly salesChannels: SalesChannelResolutionPort;
+  readonly emailState: TransactionalEmailStatePort;
   /** `degrades-without`: resolved only after `effectiveState.isPresent('returns')` answered yes. */
   readonly returns: ReturnRefundReadPort;
   /** `degrades-without`: resolved only after `effectiveState.isPresent('admin_notifications')` answered yes. */
@@ -88,6 +111,8 @@ interface ProductReviewsPorts {
 
 /** What this module reads from the container: the platform's services and its own. */
 interface ProductReviewsCradle {
+  /** An accessor, called and not read through `lazyPort`, which forwards methods only. */
+  readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly emFactory: () => EntityManager;
   readonly commandBus: CommandBus;
   readonly processRunsWorkers: boolean;
@@ -110,6 +135,10 @@ interface ProductReviewsCradle {
   readonly productReviewsPurchaseVerification: PurchaseVerificationService;
   readonly productReviewsAuthorService: AuthorReviewService;
   readonly productReviewsPublicReadService: PublicReviewReadService;
+  readonly productReviewsRequestScheduler: ReviewRequestScheduler;
+  readonly productReviewsRequestService: ReviewRequestService;
+  readonly productReviewsImportService: ReviewImportService;
+  readonly productReviewsRequestsDeps: ProductReviewRequestsJobDeps;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -131,6 +160,7 @@ export function registerModule(ctx: ModuleContext): void {
     productReviewsPorts: ctx
       .asFunction(
         (): ProductReviewsPorts => ({
+          communicationConsents: lazyPort<CommunicationConsentPort>(ctx, 'communicationConsentPort'),
           customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           permissions: lazyPort<AdminPermissionCheck>(ctx, 'permissionService'),
           products: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
@@ -139,6 +169,7 @@ export function registerModule(ctx: ModuleContext): void {
           productUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
           settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          emailState: lazyPort<TransactionalEmailStatePort>(ctx, 'transactionalEmailStatePort'),
           returns: lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort'),
           adminNotifications: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
         }),
@@ -194,7 +225,9 @@ export function registerModule(ctx: ModuleContext): void {
   // A contribution hook into `settings`' validator registry (the `blog` precedent): the registry skips
   // a contributor that is off, and `settings` refuses a write to an absent module's settings anyway.
   ctx.onBoot(() => {
-    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createVerificationStatementValidator());
+    const validators = lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry');
+    validators.register(createVerificationStatementValidator());
+    validators.register(createRequestDelayValidator());
   });
   // --- end of Settings validation ------------------------------------------------------------------
 
@@ -381,6 +414,120 @@ export function registerModule(ctx: ModuleContext): void {
   }
   // --- end of Re-check of purchases ----------------------------------------------------------------
 
+  // --- Review requests (FR-060 – FR-064, research R-14) --------------------------------------------
+  // Two contributions without a presence probe, because the registries filter by the contributor's
+  // presence at every read: the consent purpose, and the default e-mail.
+  const messages = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
+  ctx.onBoot(() => {
+    lazyPort<CommunicationConsentPurposeRegistryPort>(ctx, 'communicationConsentPurposeRegistry').register(
+      createReviewRequestPurpose((moduleId, key, language) => messages.translate(moduleId, key, language)),
+    );
+    lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort').register(
+      REVIEW_REQUEST_EMAIL_CODE,
+      REVIEW_REQUEST_EMAIL_DEFAULT,
+      'product_reviews',
+    );
+  });
+  ctx.di.register({
+    productReviewsRequestScheduler: ctx
+      .asFunction(({ commandBus, productReviewsPorts, productReviewsScope }: ProductReviewsCradle) =>
+        createReviewRequestScheduler({
+          triggerStatus: () => productReviewsPorts.settings.get(PRODUCT_REVIEWS_SETTING_CODES.REQUEST_TRIGGER_STATUS, null, z.string()),
+          delayDays: () => productReviewsPorts.settings.get(PRODUCT_REVIEWS_SETTING_CODES.REQUEST_DELAY_DAYS, null, z.number()),
+          requestsOffered: (channelId) => productReviewsScope.requestsOffered(channelId),
+          orders: () => productReviewsPorts.orders,
+          consents: () => productReviewsPorts.communicationConsents,
+          commandBus,
+        }),
+      )
+      .singleton(),
+    productReviewsRequestService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, productReviewsPorts, productReviewsScope }: ProductReviewsCradle) =>
+          new ReviewRequestService({
+            emFactory,
+            commandBus,
+            isPresent: () => effectiveState.isPresent('product_reviews'),
+            requestsOffered: (channelId) => productReviewsScope.requestsOffered(channelId),
+            channels: () => productReviewsPorts.salesChannels,
+            storefrontAddress: async (channelId) => {
+              const address = pickStorefrontAddress({
+                setting: await productReviewsPorts.settings.get('sales_channels.storefront_url', channelId, z.string()),
+                env: process.env['STOREFRONT_BASE_URL'],
+              });
+              // The last rung is a developer's own machine, which no customer can open.
+              return address.source === 'fallback' ? null : address.url;
+            },
+            consents: () => productReviewsPorts.communicationConsents,
+            orders: () => productReviewsPorts.orders,
+            customerAccounts: () => productReviewsPorts.customerAccounts,
+            availability: () => productReviewsPorts.productAvailability,
+            urlKeys: () => productReviewsPorts.productUrlKeys,
+            returnsPresent: () => effectiveState.isPresent('returns'),
+            returns: () => productReviewsPorts.returns,
+            emailSender: () => ctx.cradle<ProductReviewsCradle>().transactionalEmailSenderAccessor(),
+            emailState: () => productReviewsPorts.emailState,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+    productReviewsRequestsDeps: ctx
+      .asFunction(
+        ({ productReviewsRequestService }: ProductReviewsCradle): ProductReviewRequestsJobDeps => ({
+          isPresent: () => effectiveState.isPresent('product_reviews'),
+          hasWork: (now) => productReviewsRequestService.hasWork(now),
+          sweep: (now) => productReviewsRequestService.sweep(now),
+          log: ctx.log,
+        }),
+      )
+      .singleton(),
+  });
+  // A producer: it writes the row, and the worker below sends the e-mail.
+  ctx.subscribe(ORDER_STATUS_CHANGED_EVENT, async (payload) => {
+    await ctx.cradle<ProductReviewsCradle>().productReviewsRequestScheduler.onOrderStatusChanged(payload);
+  });
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<ProductReviewsCradle>();
+    await registerRequestConsentRoutes(app, {
+      consents: () => ctx.cradle<ProductReviewsCradle>().productReviewsPorts.communicationConsents,
+      orders: () => ctx.cradle<ProductReviewsCradle>().productReviewsPorts.orders,
+      requestsOffered: (channelId) => ctx.cradle<ProductReviewsCradle>().productReviewsScope.requestsOffered(channelId),
+      requireCustomer: (request) => ctx.cradle<ProductReviewsCradle>().requireCustomer(request),
+    });
+    await startProductReviewRequests({
+      deps: cradle.productReviewsRequestsDeps,
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => app.addHook('onClose', close),
+    });
+  });
+  // --- end of Review requests ----------------------------------------------------------------------
+
+  // --- Import and export (FR-050 – FR-055) ----------------------------------------------------------
+  // The import/export centre's screen, routes and permission gates call it; this module has none.
+  ctx.di.register({
+    productReviewsImportService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, productReviewsPorts, productReviewsRatingSummaryService, productReviewsRevalidation }: ProductReviewsCradle) =>
+          new ReviewImportService({
+            emFactory,
+            commandBus,
+            products: () => productReviewsPorts.products,
+            channels: () => productReviewsPorts.salesChannels,
+            summaries: productReviewsRatingSummaryService,
+            revalidation: productReviewsRevalidation,
+            translate: (key, language, params) => messages.translate('product_reviews', key, language, params),
+          }),
+      )
+      .singleton(),
+  });
+  ctx.di.providePort(
+    'productReviewImportPort',
+    ctx.asFunction(({ productReviewsImportService }: ProductReviewsCradle): ProductReviewImportPort => productReviewsImportService).singleton(),
+  );
+  // --- end of Import and export --------------------------------------------------------------------
+
   // --- Erasure (FR-070) ----------------------------------------------------------------------------
   // Erased within the step that anonymised the account. A failure is the bus's to log and never fails
   // that step; `ctx.subscribe` stops the subscriber with the module. The maintenance run catches both.
@@ -478,7 +625,13 @@ export function registerModule(ctx: ModuleContext): void {
  * The module's persisted entity classes, on the `./backend` subpath, as one array and no named class
  * export (D-168). The platform reads this array when the package is installed.
  *
- * The reviews, the reports and the author writes are `@CustomerScoped`; the rating summaries are
+ * The reviews, the reports, the review requests and the author writes are `@CustomerScoped`; the rating summaries are
  * `@GlobalEntity` counts (research R-3).
  */
-export const entities = [ProductReview, ProductReviewReport, ProductReviewRatingSummary, ProductReviewAuthorWrite];
+export const entities = [
+  ProductReview,
+  ProductReviewReport,
+  ProductReviewRequest,
+  ProductReviewRatingSummary,
+  ProductReviewAuthorWrite,
+];

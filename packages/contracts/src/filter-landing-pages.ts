@@ -399,6 +399,9 @@ export const FILTER_LANDING_PAGE_IMPORT_ROWS_MAX = 50_000;
 /** The rows a report lists before it counts the rest in `truncated`. */
 export const FILTER_LANDING_PAGE_IMPORT_REPORT_ROWS_MAX = 1_000;
 
+/** What a spreadsheet makes of `true` and `false`: capitals, and its own words when it is set to Polish. */
+const SPREADSHEET_BOOLEANS: Readonly<Record<string, string>> = { true: 'true', false: 'false', prawda: 'true', fałsz: 'false' };
+
 /**
  * One row of the file: one landing page in one language. The file's grammar checks the cells here;
  * what they mean — the channel, the language, the category, the filters, the slug — is the owner's
@@ -414,7 +417,7 @@ export const filterLandingPageCsvRowSchema = z
     category: z.string().max(2_000).optional(),
     /** `key=value|value;key2=value` — `parseLandingFilters`. */
     filters: z.string().max(10_000).optional(),
-    active: z.enum(['true', 'false']).optional(),
+    active: z.preprocess((cell) => (typeof cell === 'string' ? (SPREADSHEET_BOOLEANS[cell.toLowerCase()] ?? cell) : cell), z.enum(['true', 'false']).optional()),
     position: z
       .string()
       .regex(/^\d{1,6}$/)

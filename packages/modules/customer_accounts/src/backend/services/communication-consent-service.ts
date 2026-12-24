@@ -9,6 +9,7 @@ import {
   type CommunicationConsentPort,
   type CommunicationConsentPurpose,
   type CommunicationConsentState,
+  type CommunicationConsentTextScope,
   type CommunicationConsentWithdrawalSource,
   type MyCommunicationConsents,
 } from '@endora-commerce/contracts';
@@ -55,8 +56,8 @@ interface OfferedText {
 export class CommunicationConsentService implements CommunicationConsentPort {
   constructor(private readonly deps: CommunicationConsentServiceDeps) {}
 
-  async state(customerAccountId: string, purposeCode: string, language: string): Promise<CommunicationConsentState> {
-    const offered = await this.offeredText(purposeCode, language);
+  async state(customerAccountId: string, purposeCode: string, shown: CommunicationConsentTextScope): Promise<CommunicationConsentState> {
+    const offered = await this.offeredText(purposeCode, shown);
     return stateOf(purposeCode, offered, await this.activeOf(customerAccountId, purposeCode));
   }
 
@@ -71,7 +72,7 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     if (input.language.length > COMMUNICATION_CONSENT_LANGUAGE_MAX_LENGTH) {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The language of the consent is not a language tag.');
     }
-    const offered = await this.offeredText(input.purposeCode, input.language);
+    const offered = await this.offeredText(input.purposeCode, { language: input.language, salesChannelId: input.salesChannelId });
     if (offered.textHash !== input.textHash) {
       throw new HttpError(
         409,
@@ -193,8 +194,8 @@ export class CommunicationConsentService implements CommunicationConsentPort {
   }
 
   /** The text a customer can agree to now; refuses a purpose no present module declares. */
-  private async offeredText(purposeCode: string, language: string): Promise<OfferedText> {
-    const text = await this.deps.purposes.available(purposeCode)?.resolveText(language);
+  private async offeredText(purposeCode: string, shown: CommunicationConsentTextScope): Promise<OfferedText> {
+    const text = await this.deps.purposes.available(purposeCode)?.resolveText(shown);
     if (text === undefined || text.trim() === '' || text.length > COMMUNICATION_CONSENT_TEXT_MAX_LENGTH) {
       throw new HttpError(
         422,
