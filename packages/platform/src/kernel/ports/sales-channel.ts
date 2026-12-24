@@ -158,6 +158,10 @@ export interface SalesChannelMembershipPort {
   /**
    * Give the target every channel the source belongs to, one audited add per
    * membership (issue #185). `catalog`'s product duplication is the caller.
+   *
+   * A point-in-time copy of the source's committed memberships: it takes no
+   * lock, so it reads as if it ran before any concurrent write to the source
+   * (issue #2874).
    */
   copyMemberships(
     entityType: ChannelMemberEntityType,

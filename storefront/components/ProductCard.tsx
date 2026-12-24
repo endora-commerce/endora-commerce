@@ -13,6 +13,8 @@ import { toAbsoluteAssetUrl } from '../lib/asset-url';
 import { publicApiBaseUrl } from '../lib/env.mjs';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import type { ModuleActionPresence } from '../lib/module-action-presence';
+import type { ProductRatings } from '../lib/reviews/product-reviews-read';
+import { ProductRating } from './reviews/RatingSummary';
 
 // Handed to the client `<ProductCardActions>` (shopping-list heart + add to
 // cart), which fetches from the browser — so it must be the public,
@@ -68,6 +70,8 @@ export function ProductCard(props: {
    * does. Resolved by the server page from `getServerContext().modules`.
    */
   presence: ModuleActionPresence;
+  /** The product's average rating, as a link to its reviews; nothing is shown without one. */
+  rating?: ProductRatings[string] | undefined;
 }): ReactNode {
   const { product, locale, stock, resolved, presence } = props;
   // Issue #852 — the product's own rate for this buyer, as the catalogue read
@@ -129,6 +133,7 @@ export function ProductCard(props: {
             {product.name}
           </h3>
         </LocalizedLink>
+        {props.rating ? <ProductRating rating={props.rating} href={`/p/${product.slug}#reviews`} locale={locale} t={t} /> : null}
         <div className="mt-auto flex items-end justify-between gap-2 border-t border-line pt-[10px]">
           <div>{renderPriceSlot({ product, locale, resolved, t, vatRate, quoteRequests: presence.quoteRequests })}</div>
           {stockNode}

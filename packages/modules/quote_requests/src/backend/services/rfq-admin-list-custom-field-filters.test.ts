@@ -10,7 +10,7 @@ import { RfqAdminService } from './rfq-admin-service.js';
 describe('RfqAdminService.listAll without the custom-field list-filter port', () => {
   it('refuses a request that filters on custom fields, naming the keys, before any read', async () => {
     const find = vi.fn();
-    const service = new RfqAdminService({ emFactory: () => ({ find }) } as never);
+    const service = new RfqAdminService({ emFactory: () => ({ find }), quoteVisibility: { current: async () => null } } as never);
     const error = await service
       .listAll(
         { adminUserId: 'a', isPlatformAdmin: true, roleLabel: 'Platform administrator' },

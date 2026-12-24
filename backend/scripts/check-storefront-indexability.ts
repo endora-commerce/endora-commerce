@@ -44,9 +44,9 @@
  * An SEO gate's population *is* the pages the site tells crawlers about; that
  * is a sitemap's whole job. Deriving the population from the route files and
  * then checking the route files against it would be one author twice. So
- * `storefront/app/sitemap.ts` declares, by hand, `SITEMAP_STATIC_ROUTES` (URLs
- * it emits with no database read) and `SITEMAP_DYNAMIC_ROUTES` (the route
- * patterns whose URLs it enumerates from the backend), and the two sets are
+ * `storefront/lib/seo/sitemap-routes.ts` declares, by hand, `SITEMAP_STATIC_ROUTES`
+ * (the storefront's fixed pages) and `SITEMAP_DYNAMIC_ROUTES` (the route patterns
+ * whose URLs the backend's sitemap files list), and the two sets are
  * reconciled against the route files in both directions.
  *
  * The *URLs* of the dynamic half stay outside the reconciliation — a product
@@ -165,7 +165,8 @@ const PREFIX = '[storefront-indexability]';
 
 /** Repo-relative, and the one place any of these paths is spelled. */
 const APP_ROOT = 'storefront/app';
-const SITEMAP_FILE = 'storefront/app/sitemap.ts';
+/** Where the sitemap's route lists are declared (`specs/217-sitemap-index/` T051). */
+export const SITEMAP_ROUTES_FILE = 'storefront/lib/seo/sitemap-routes.ts';
 const RESERVED_SEGMENTS_FILE = 'storefront/app/reserved-segments.ts';
 
 export type StorefrontIndexabilityFindingKind =
@@ -220,7 +221,7 @@ export interface StorefrontIndexabilityInput {
    * slugged into one of those is shadowed exactly as it would be by a page.
    */
   readonly handlerPaths: readonly string[];
-  /** `storefront/app/sitemap.ts`'s source, or `null` when it is absent. */
+  /** `storefront/lib/seo/sitemap-routes.ts`'s source, or `null` when it is absent. */
   readonly sitemapText: string | null;
   /**
    * `storefront/app/reserved-segments.ts`'s source, or `null` when it is absent
@@ -835,7 +836,7 @@ export function checkStorefrontIndexability(
   const indexable: string[] = [];
   const nonIndexable: string[] = [];
 
-  if (input.sitemapText !== null) filesRead.push(SITEMAP_FILE);
+  if (input.sitemapText !== null) filesRead.push(SITEMAP_ROUTES_FILE);
   if (input.reservedSegmentsText !== null) filesRead.push(RESERVED_SEGMENTS_FILE);
 
   const pagesRead: string[] = [];
@@ -869,7 +870,7 @@ export function checkStorefrontIndexability(
       findings.push({
         kind: 'orphan-sitemap-entry',
         subject: entry,
-        path: SITEMAP_FILE,
+        path: SITEMAP_ROUTES_FILE,
         detail:
           'the sitemap advertises this URL and no route file serves it — a crawler is being ' +
           'sent to a 404',
@@ -932,7 +933,7 @@ export function checkStorefrontIndexability(
         findings.push({
           kind: 'sitemap-orphan-route',
           subject: pattern,
-          path: SITEMAP_FILE,
+          path: SITEMAP_ROUTES_FILE,
           detail:
             'the route declares itself indexable and the sitemap advertises nothing that ' +
             'reaches it, so a crawler is never told the page is there',
@@ -1101,7 +1102,7 @@ export function vacuousReason(result: StorefrontIndexabilityResult): VacuousReas
     return {
       kind: 'unreadable-sitemap',
       message:
-        `${SITEMAP_FILE} is absent, or its \`${STATIC_ARRAY}\` / \`${DYNAMIC_ARRAY}\` could not ` +
+        `${SITEMAP_ROUTES_FILE} is absent, or its \`${STATIC_ARRAY}\` / \`${DYNAMIC_ARRAY}\` could not ` +
         'be read as string arrays. It is the independent second author, and a check with one ' +
         'author is a check that agrees with itself',
     };
@@ -1193,7 +1194,7 @@ const REMEDIES: Readonly<Record<StorefrontIndexabilityFindingKind, string>> = {
     'A value assembled elsewhere is a classification only its author can see.',
   'missing-canonical':
     'Either give the route `alternates: { canonical: … }` (and a `seo.ts` beside it), or take ' +
-    'it out of `storefront/app/sitemap.ts`. The sitemap and the route are the two authors of ' +
+    'it out of `storefront/lib/seo/sitemap-routes.ts`. The sitemap and the route are the two authors of ' +
     'one fact and they are disagreeing.',
   'sitemap-orphan-route':
     'Add the route to `SITEMAP_STATIC_ROUTES` (a URL it serves with no database read) or to ' +
@@ -1229,7 +1230,7 @@ const REMEDIES: Readonly<Record<StorefrontIndexabilityFindingKind, string>> = {
     'may keep its `loading.tsx`.',
 };
 
-interface WalkedRoutes {
+export interface WalkedRoutes {
   readonly routes: readonly RouteFile[];
   /** `route.ts` / `route.tsx` paths — no text; see `handlerPaths` on the input. */
   readonly handlerPaths: readonly string[];
@@ -1241,7 +1242,7 @@ interface WalkedRoutes {
 /** Next's names for a route handler, which emits no document. */
 const HANDLER_FILE_NAMES: readonly string[] = ['route.ts', 'route.tsx'];
 
-function walkRoutes(repoRoot: string): WalkedRoutes {
+export function walkRoutes(repoRoot: string): WalkedRoutes {
   const appDirectory = join(repoRoot, APP_ROOT);
   const routes: RouteFile[] = [];
   // The same walk, one more file name. The boundary files sit in directories
@@ -1292,7 +1293,7 @@ function walkRoutes(repoRoot: string): WalkedRoutes {
   boundaries.sort();
   handlerPaths.sort();
 
-  const sitemapPath = join(repoRoot, SITEMAP_FILE);
+  const sitemapPath = join(repoRoot, SITEMAP_ROUTES_FILE);
   const reservedPath = join(repoRoot, RESERVED_SEGMENTS_FILE);
   return {
     routes,
@@ -1328,7 +1329,7 @@ function main(): void {
   // §5's refusals, all three of them over the record rather than over the walk,
   // so a red proof enters where a real run enters (issue #130). The first is
   // the moved tree: `no-page-file` comes before the sitemap question because a
-  // moved `storefront/app` takes `sitemap.ts` with it.
+  // moved `storefront` takes `sitemap-routes.ts` with it.
   const refusal = vacuousReason(result);
   if (refusal !== null) {
     console.error(`${PREFIX} ${refusal.message}; refusing to report a vacuous pass`);

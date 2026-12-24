@@ -524,6 +524,14 @@ function CategoriesTreeScreen({
     });
   };
 
+  /**
+   * Ruling Q1 — the URL-key tie warning's link, and a zone's (issue #2680): opens another
+   * category in the panel through the unsaved-changes guard, as a row's name.
+   */
+  const openFromZone = (id: string): void => {
+    if (categoryById.has(id)) requestEdit(id);
+  };
+
   /** "New root category" or a row's "+": the create form in the panel. */
   const startCreate = (parentId: string): void => {
     if (editing === null && createUnderId === parentId) {
@@ -847,10 +855,7 @@ function CategoriesTreeScreen({
                     canWrite={canWrite}
                     urlKeyErrors={urlKeyErrors}
                     urlKeysRevision={urlKeysRevision}
-                    onOpenCategory={(id): void => {
-                      // Ruling Q1 — the tie warning's link; through the unsaved-changes guard, as a row's name.
-                      if (categoryById.has(id)) requestEdit(id);
-                    }}
+                    onOpenCategory={openFromZone}
                     saveSession={session.handle}
                     changeCount={totalUnsaved}
                     saving={saving || session.saving}
@@ -873,6 +878,13 @@ function CategoriesTreeScreen({
                     mainImageAssetId={editingRecord.mainImageAssetId ?? null}
                     canWrite={canWrite}
                     onChange={(assetId): void => void handleMainImage(editingRecord.id, assetId)}
+                  />
+                  {/* Issue #2680, part 3b — the contributed sections that write at once, after
+                      the main image and outside what Save covers: `sales_channels`' channel
+                      membership. They join no save session, so the zone carries none. */}
+                  <AdminZone
+                    name="category.editor.immediate"
+                    props={{ categoryId: editingRecord.id, openCategory: openFromZone }}
                   />
                 </>
               ) : createUnderId !== null ? (
@@ -1072,7 +1084,10 @@ function EditForm({
   urlKeyErrors: Readonly<Record<string, string>>;
   /** Feature 214 — changes after each category write: the URL-key section reads again. */
   urlKeysRevision: number;
-  /** Feature 214 (ruling Q1) — opens another category in the panel: the URL-key tie warning's link. */
+  /**
+   * Feature 214 (ruling Q1) — opens another category in the panel: the URL-key tie warning's link,
+   * and the zones' `openCategory` (issue #2680).
+   */
   onOpenCategory: (categoryId: string) => void;
   /** The editor's save session, handed to `category.editor.after` (FR-050). */
   saveSession: EditorSaveSessionHandle;
@@ -1090,7 +1105,9 @@ function EditForm({
   const { language, tPlural } = useTranslationContext();
   const adminName = useAdminName();
   const fieldId = useId();
-  const contributions = useAdminZone('category.editor.after', { categoryId: category.id, saveSession });
+  // Issue #2680 — a contributor's link to another category opens it here, through the guard.
+  const zoneProps = { categoryId: category.id, saveSession, openCategory: onOpenCategory };
+  const contributions = useAdminZone('category.editor.after', zoneProps);
   const inert = changeCount === 0 || saving;
   const saveLabel = saving
     ? tc('saveSession.action.saving')
@@ -1188,7 +1205,7 @@ function EditForm({
           integrations card, applied to a rule instead of a panel. */}
       {contributions.length > 0 ? (
         <div className="space-y-2 pt-3 border-t mt-2">
-          <AdminZone name="category.editor.after" props={{ categoryId: category.id, saveSession }} />
+          <AdminZone name="category.editor.after" props={zoneProps} />
         </div>
       ) : null}
       {/* Without `catalog:write` Save covers only what a contributed panel staged: its write has

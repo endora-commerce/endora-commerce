@@ -3,6 +3,7 @@ import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
+import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
 
 /** The name a scrubbed account's first and last name are replaced with. */
 export const ANONYMIZED_CUSTOMER_NAME = 'Deleted customer';
@@ -48,7 +49,8 @@ export interface AnonymizeOutcome {
  * - The scrub clears the e-mail, both names, the credentials, every custom
  *   field value, the block reason and the preferred language (#802, #843,
  *   #652); the entry records which custom-field keys held a value and whether
- *   a reason was set — none of the erased data.
+ *   a reason was set — none of the erased data. The account's communication consents
+ *   are deleted with it, and the entry records how many.
  * - An account an earlier scrub left residue on is finished: the residue goes,
  *   `anonymizedAt` stays, one more entry is written (`stateBefore.anonymizedAt`
  *   the first scrub's time) and `transitioned` is `false`, so nothing is
@@ -114,9 +116,14 @@ export function makeAnonymizeCustomerAccountCommand(input: {
       row.preferredLanguage = null;
       row.anonymizedAt = new Date();
       await em.flush();
+      // `specs/215-product-reviews/contracts/communication-consents.md` §6 — nobody is left to write to, so
+      // nothing remains to prove. The account's row is locked, and a grant takes the same lock.
+      const communicationConsentCount = await em.nativeDelete(CustomerCommunicationConsent, {
+        customerAccountId: row.id,
+      });
       return {
         result: { account: row, transitioned: true },
-        before: { anonymizedAt: null, customFieldKeys, hadBlockReason },
+        before: { anonymizedAt: null, customFieldKeys, hadBlockReason, communicationConsentCount },
         after: { anonymizedAt: row.anonymizedAt.toISOString() },
       };
     },

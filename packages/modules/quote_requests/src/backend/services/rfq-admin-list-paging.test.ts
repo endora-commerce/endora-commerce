@@ -51,6 +51,7 @@ function rig(page: ReturnType<typeof request>[] = [request(1, ORG_A)], total = 1
   };
   const service = new RfqAdminService({
     emFactory: () => ({ findAndCount, find }),
+    quoteVisibility: { current: async () => null, sees: async () => true },
     salesRepAssignment,
     organizations,
     customerAccounts,
@@ -84,7 +85,7 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect([options.limit, options.offset]).toEqual([25, 0]);
   });
 
-  it('"mine" is one assignment read and an organization condition of the query', async () => {
+  it('"mine" is one assignment read and one condition: an assigned organization, or raised by or assigned to the administrator', async () => {
     const { service, findAndCount, salesRepAssignment } = rig();
     await service.listAll(REP, { scope: 'mine' });
     expect(salesRepAssignment.listAssignedOrganizationIds).toHaveBeenCalledTimes(1);
@@ -92,14 +93,23 @@ describe('RfqAdminService.listAll — one page, filtered in the query (issue #31
     expect(salesRepAssignment.canSeeOrganization).not.toHaveBeenCalled();
     expect(salesRepAssignment.listForOrganization).not.toHaveBeenCalled();
     const [, where] = listCall(findAndCount);
-    expect(where['$and']).toContainEqual({ organizationId: { $in: [ORG_A] } });
+    expect(where['$and']).toContainEqual({
+      $or: [
+        { createdByAdminUserId: REP.adminUserId },
+        { assignedAdminUserId: REP.adminUserId },
+        { organizationId: { $in: [ORG_A] } },
+      ],
+    });
   });
 
-  it('"mine" with nothing assigned reads nothing', async () => {
+  it('"mine" with no organization is only the quotes the administrator raised or is assigned to', async () => {
     const { service, findAndCount, salesRepAssignment } = rig();
     salesRepAssignment.listAssignedOrganizationIds.mockResolvedValueOnce([]);
-    expect(await service.listAll(REP, { scope: 'mine' })).toEqual({ rows: [], total: 0 });
-    expect(findAndCount).not.toHaveBeenCalled();
+    await service.listAll(REP, { scope: 'mine' });
+    const [, where] = listCall(findAndCount);
+    expect(where['$and']).toContainEqual({
+      $or: [{ createdByAdminUserId: REP.adminUserId }, { assignedAdminUserId: REP.adminUserId }],
+    });
   });
 
   it('"unassigned" is one read of the assigned organizations, excluded in the query', async () => {

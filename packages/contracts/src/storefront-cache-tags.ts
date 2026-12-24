@@ -22,7 +22,7 @@ export const CMS_STOREFRONT_CACHE_TAGS = {
   pages: 'cms:page',
   /** One page's reads, on every channel and language it is served under. */
   page: (slug: string): string => `cms:page:${slug}`,
-  /** The published-page index the sitemap is built from. */
+  /** The published-page index (`GET /api/v1/cms/pages/by-channel`), as a storefront's own sitemap reads it. */
   pageIndex: 'cms:page-index',
   /** Every block-by-code read. */
   blocks: 'cms:block',

@@ -5,23 +5,17 @@ import { listProducts } from '../../../lib/api/catalog';
 import { recordPhrase } from '../../../lib/api/search';
 import { getServerContext } from '../../../lib/server-context';
 import { Hook } from '../../../components/Hook';
-import { seo } from './seo';
 import { backendBaseUrl } from '../../../lib/env.mjs';
-import { localizedAlternates } from '../../../lib/i18n/navigation';
 
 /**
- * Indexable (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010/FR-012). The
- * canonical is `/search` itself and never `/search?q=…`: one canonical for
- * every phrase a buyer has ever typed is the whole point — an unbounded set of
- * near-identical result pages is what a search route otherwise contributes to
- * an index.
+ * Never indexed (`specs/217-sitemap-index/`, owner ruling OQ-13, FR-018): a search results page
+ * has nothing of its own to index, with or without a query, and the sitemap never lists one. So
+ * the page asks not to be indexed and declares no canonical and no language alternates — never a
+ * `noindex` beside a canonical. Links stay followed, so the products it lists are still found.
+ * A constant of the page, not a setting: search noindex is structural.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  const alternates = await localizedAlternates(seo.route);
-  return {
-    // Feature 167 — canonical under the language prefix, with hreflang alternates.
-    alternates: { ...alternates, canonical: alternates.canonical },
-  };
+  return { robots: { index: false, follow: true } };
 }
 
 interface PageProps {

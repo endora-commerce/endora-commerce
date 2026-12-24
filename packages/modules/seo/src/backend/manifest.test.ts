@@ -42,6 +42,22 @@ describe('seo manifest — default robots', () => {
   });
 });
 
+describe('seo manifest — CMS edge (spec 217, FR-075)', () => {
+  it('degrades without cms, and says what an operator loses', () => {
+    expect(manifest.dependencies).toEqual(['auth', 'catalog']);
+    expect(manifest.nonBindingDependencies).toContainEqual(
+      expect.objectContaining({
+        moduleId: 'cms',
+        name: 'cmsPageReadPort',
+        kind: 'degrades-without',
+        whenAbsent:
+          'Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap ' +
+          'while CMS is off; the sitemap stays served.',
+      }),
+    );
+  });
+});
+
 describe('seo manifest — custom robots.txt instructions', () => {
   const setting = manifest.settings?.settings.find((s) => s.code === 'seo.robots_txt_custom');
 
@@ -74,7 +90,13 @@ describe('seo manifest — custom robots.txt instructions', () => {
   });
 
   it('declares the refusal for a text over the limit', () => {
-    expect(manifest.errorCodes).toEqual([{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }]);
+    expect(manifest.errorCodes).toContainEqual({ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' });
+  });
+
+  it('declares the refusals of the sitemap admin routes (spec 217)', () => {
+    expect(manifest.errorCodes).toContainEqual({ code: 'SITEMAP_NOT_BUILT' });
+    // A rebuild of a channel that lists no sitemap would build nothing.
+    expect(manifest.errorCodes).toContainEqual({ code: 'SITEMAP_NOT_ADVERTISED' });
   });
 });
 
@@ -200,7 +222,7 @@ describe('seo bundles', () => {
     'settingLabels.seo.robots_txt_custom.description',
     'settingLabels.seo.llms_txt_additional.name',
     'settingLabels.seo.llms_txt_additional.description',
-    'errors.SEO_CRAWLER_TEXT_TOO_LARGE',
+    ...(manifest.errorCodes ?? []).map(({ code }) => `errors.${code}`),
     ...(manifest.actions ?? []).flatMap((a) => (a.descriptionKey === undefined ? [a.labelKey] : [a.labelKey, a.descriptionKey])),
   ];
 
@@ -293,5 +315,30 @@ describe('seo bundles', () => {
     expect(bundle('pl')['settingLabels.seo.default_robots.description']).not.toBe(
       bundle('en')['settingLabels.seo.default_robots.description'],
     );
+  });
+});
+
+/**
+ * `specs/217-sitemap-index/` T057a (FR-074, ruling OQ-3): the platform modules screen shows the
+ * description beside the switch, so it says that switching `seo` off now also withdraws every
+ * channel's sitemap and its `Sitemap:` line, beside the `NOINDEX` sentence.
+ */
+describe('seo manifest — what switching it off withdraws (217)', () => {
+  const read = (language: string): Record<string, string> =>
+    JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+
+  it('says the sitemap and the Sitemap: line are withdrawn, beside the NOINDEX sentence', () => {
+    expect(manifest.description).toMatch(/noindex becomes indexable again/);
+    expect(manifest.description).toMatch(/every channel's sitemap/);
+    expect(manifest.description).toMatch(/Sitemap: line in robots\.txt/);
+    expect(manifest.description).toMatch(/discoverability/);
+  });
+
+  it('carries the same English in the bundle, and a Polish sentence that names the sitemap', () => {
+    expect(read('en')['module.description']).toBe(manifest.description);
+    const polish = read('pl')['module.description'];
+    expect(polish).not.toBe(read('en')['module.description']);
+    expect(polish).toMatch(/mapę witryny|mapy witryny/);
+    expect(polish).toMatch(/Sitemap:/);
   });
 });

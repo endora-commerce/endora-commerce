@@ -196,7 +196,7 @@ export function submitReviewCommand(input: SubmitReviewInput): Command<ProductRe
 
 export interface ReviewChanges {
   readonly rating?: number | undefined;
-  /** An empty text clears it. */
+  /** An empty title, body or display name clears it. */
   readonly title?: string | undefined;
   readonly body?: string | undefined;
   readonly displayName?: string | undefined;
@@ -238,7 +238,7 @@ export function updateReviewCommand(input: UpdateReviewInput): Command<ProductRe
         // A null column may hydrate as `undefined`: both are "none" here.
         title: emptyToNull(input.changes.title, review.title ?? null),
         body: emptyToNull(input.changes.body, review.body ?? null),
-        displayName: input.changes.displayName ?? review.displayName ?? null,
+        displayName: emptyToNull(input.changes.displayName, review.displayName ?? null),
         replyBody: review.replyBody ?? null,
       };
       const changedFields = changedFieldsOf(

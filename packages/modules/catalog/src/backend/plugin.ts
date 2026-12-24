@@ -92,6 +92,7 @@ import {
 } from './services/catalog-org-price-decorator.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
+import { CategoryChannelVisibilityService } from './services/category-channel-visibility.service.js';
 
 /**
  * Composition root for the catalog module. Wires the ORM's per-request EM into
@@ -586,7 +587,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       resolutionService: new UrlKeyResolutionService(options.emFactory, queryService),
       readContext: readCatalogContext,
       // Feature 214 — which category a storefront key names at (C, L).
-      categoryResolutionService: new CategoryUrlKeyResolutionService(options.emFactory),
+      categoryResolutionService: new CategoryUrlKeyResolutionService(options.emFactory, options.salesChannelMembership),
     });
     const categoryAdminService = new CategoryAdminService(
       options.emFactory,
@@ -769,6 +770,14 @@ export function catalogModule(options: CatalogModuleOptions) {
       adminService,
       requestVisibility,
       categoryAdminService,
+      ...(options.salesChannelMembership
+        ? {
+            categoryChannelVisibilityService: new CategoryChannelVisibilityService(
+              options.emFactory,
+              options.salesChannelMembership,
+            ),
+          }
+        : {}),
       ...(productContentService ? { productContentService } : {}),
       attributeSetService,
       galleryService,

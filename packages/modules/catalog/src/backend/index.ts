@@ -14,7 +14,7 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
-import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
 import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
@@ -81,6 +81,8 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
+import { createCatalogSitemapChanges } from './services/sitemap-changes.js';
+import { createCategoriesSitemapSource, createProductsSitemapSource, type CatalogSitemapSource } from './services/sitemap-sources.js';
 import { createCategoryAddressSource, createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
 import { AttributeSetAttribute } from './entities/attribute-set-attribute.entity.js';
@@ -252,6 +254,8 @@ export interface CatalogCradle {
   readonly processRunsWorkers: boolean;
   /** Issue #409 — the `catalog.table-maintenance` producer; a recorder in a test that asks. */
   readonly catalogTableMaintenance: TableMaintenanceProducer;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly catalogSitemapSources: { readonly products: CatalogSitemapSource; readonly categories: CatalogSitemapSource };
   /**
    * The process connection, distinct from `moduleQueueRedis`: the assistant's
    * bulk tools delegate over the same queue in both compositions, which is a
@@ -1046,7 +1050,16 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogCategoryReadPort>(
     'catalogCategoryReadPort',
     ctx
-      .asFunction(({ emFactory }: CatalogCradle) => new CatalogCategoryReadService(emFactory, extensionReads()))
+      .asFunction(
+        // Issue #2680 — the membership port is a gate, read at the point of use rather than captured.
+        ({ emFactory }: CatalogCradle) =>
+          new CatalogCategoryReadService(
+            emFactory,
+            extensionReads(),
+            lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+            lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          ),
+      )
       .singleton(),
   );
 
@@ -1170,6 +1183,8 @@ export function registerModule(ctx: ModuleContext): void {
               requestTableMaintenance: () => catalogTableMaintenance.request(),
               // Feature 214 — a categories import posts `catalog:categories` once, however many keys it changed.
               categoryRevalidator: catalogCategoryRevalidator,
+              // Spec 217 — an import announces no product event, so it reports the pages itself.
+              onImported: () => sitemapChanges.imported(),
             },
             // Feature 172 (FR-041) — which keys are Page Builder content attributes.
             attributes,
@@ -1632,11 +1647,53 @@ export function registerModule(ctx: ModuleContext): void {
       createCategoryAddressSource({
         emFactory: () => cradle().emFactory(),
         channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        membership: lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
         permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
       }),
       'catalog',
     );
   });
+
+  ctx.di.register({
+    catalogSitemapSources: ctx
+      .asFunction(({ emFactory }: CatalogCradle) => {
+        const membership = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
+        return {
+          products: createProductsSitemapSource({
+            emFactory,
+            membership,
+            availability: lazyPort<ProductAvailabilityService>(ctx, 'catalogProductAvailabilityPort'),
+            assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+          }),
+          categories: createCategoriesSitemapSource({ emFactory, membership }),
+        };
+      })
+      .singleton(),
+  });
+
+  /**
+   * `specs/217-sitemap-index/` — the `products` and `categories` sources of every channel's
+   * sitemap. A **contribution** hook, like the one above: it pushes inert sources and carries no
+   * presence probe.
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry');
+    const sources = cradle().catalogSitemapSources;
+    registry.register(sources.products);
+    registry.register(sources.categories);
+  });
+
+  /** `specs/217-sitemap-index/` (research R-4) — what changes those pages, reported by their owner. */
+  const sitemapChanges = createCatalogSitemapChanges(() => cradle().catalogSitemapSources);
+  ctx.subscribe('product.created.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.updated.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.archived.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.deleted.v1', sitemapChanges.productChanged);
+  ctx.subscribe('category.created.v1', sitemapChanges.categoryCreated);
+  ctx.subscribe('category.deleted.v1', sitemapChanges.categoryDeleted);
+  ctx.subscribe('category.updated.v1', sitemapChanges.categoryMoved);
+  ctx.subscribe('category.url_keys.updated.v1', sitemapChanges.categoryMoved);
+  ctx.subscribe('sales_channels.membership_changed', sitemapChanges.membershipChanged);
 
   /**
    * Feature 068's cache flush (issue #107).
@@ -1744,6 +1801,12 @@ export function registerModule(ctx: ModuleContext): void {
   });
   ctx.subscribe('sales_channels.membership_changed', (payload) => {
     const change = payload as { entityType?: unknown; entityId?: unknown; channelId?: unknown };
+    // Issue #2680 — which categories a channel shows follows its category assignments, and the
+    // storefront reads the tree per channel under `catalog:categories`: flushed as for a write.
+    if (change.entityType === 'category') {
+      void revalidateCategories(cradle().catalogCategoryRevalidator);
+      return;
+    }
     if (change.entityType === 'product' && typeof change.entityId === 'string') {
       const revalidation = cradle().catalogProductPageRevalidation;
       if (typeof change.channelId === 'string') revalidation.membershipChanged(change.entityId, change.channelId);

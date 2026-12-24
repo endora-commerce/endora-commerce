@@ -7,11 +7,14 @@ import {
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID, SEED_PRODUCT_103_ID } from '../../helpers/seed-catalog.js';
 import {
+  PR_ADMIN,
   PR_CHANNEL_A,
+  PR_CHANNEL_B,
   channelIdOf,
   clearProductReviews,
   insertReview,
   insertUnlistedProduct,
+  readRows,
   recountSummaries,
   resetReviewSettings,
   setReviewSetting,
@@ -32,11 +35,13 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 describe('product_reviews — public routes (storefront-api.md §1)', () => {
   let h: BackendServerHandle;
   let channelA: string;
+  let channelB: string;
   let unlisted: string;
 
   beforeAll(async () => {
     h = await setupBackendServer();
     channelA = await channelIdOf(h, PR_CHANNEL_A);
+    channelB = await channelIdOf(h, PR_CHANNEL_B);
     unlisted = await insertUnlistedProduct(h);
   }, 120_000);
 
@@ -189,6 +194,106 @@ describe('product_reviews — public routes (storefront-api.md §1)', () => {
       summary: { reviewCount: 0, textReviewCount: 0, averageRating: null, distribution: [0, 0, 0, 0, 0], verifiedCount: 0 },
     });
     expect(productReviewSummariesResponseSchema.parse((await summaries([SEED_PRODUCT_101_ID])).json().data)).toEqual({ summaries: {} });
+  });
+
+  /**
+   * T066a — the verification statement, its effective policy and the markers (FR-090, FR-092; research
+   * R-27; review B1).
+   */
+  describe('the verification statement and the markers', () => {
+    const statementOf = async () => productReviewsPageSchema.parse((await read(SEED_PRODUCT_101_ID)).json().data);
+    const REDACTED = { redacted_at: ago(1), redacted_by_admin_user_id: '00000000-0000-4000-8000-0000000215f3', redaction_reason: 'personal_data' };
+
+    it('answers the operator’s text for the page language, by primary language', async () => {
+      // pl_retail's page language is pl-PL.
+      await setReviewSetting(h, CODES.VERIFICATION_STATEMENT, { 'pl-PL': 'Sprawdzamy zamówienia.', 'en-US': 'We check orders.' }, [PR_CHANNEL_A]);
+      expect((await statementOf()).verificationStatement).toBe('Sprawdzamy zamówienia.');
+      await setReviewSetting(h, CODES.VERIFICATION_STATEMENT, { pl: 'Każda polska strona.' }, [PR_CHANNEL_A]);
+      expect((await statementOf()).verificationStatement).toBe('Każda polska strona.');
+    });
+
+    it('answers null for a language without a text, and on a channel that offers no reviews', async () => {
+      await setReviewSetting(h, CODES.VERIFICATION_STATEMENT, { 'en-US': 'We check orders.' }, [PR_CHANNEL_A]);
+      expect((await statementOf()).verificationStatement).toBeNull();
+      await setReviewSetting(h, CODES.VERIFICATION_STATEMENT, { 'pl-PL': 'Sprawdzamy zamówienia.' }, [PR_CHANNEL_A]);
+      await setReviewSetting(h, CODES.CHANNEL_ENABLED, false, [PR_CHANNEL_A]);
+      expect(await statementOf()).toMatchObject({ offered: false, verificationStatement: null });
+    });
+
+    it('refuses to store a statement that is not texts by language code', async () => {
+      for (const value of ['We check.', { 'pl-PL': 7 }, { polish: 'Sprawdzamy.' }, { 'pl-PL': 'x'.repeat(1001) }]) {
+        const res = await h.app.inject({
+          method: 'PUT',
+          url: `/api/v1/admin/settings/${encodeURIComponent(CODES.VERIFICATION_STATEMENT)}/value`,
+          cookies: PR_ADMIN,
+          payload: { scope: 'subset', salesChannelCodes: [PR_CHANNEL_A], value },
+        });
+        expect(res.statusCode, `${JSON.stringify(value).slice(0, 40)}: ${res.body}`).toBe(400);
+      }
+      expect((await statementOf()).verificationStatement).toBeNull();
+    });
+
+    it('marks each of the four kinds of review, and a redacted one (FR-092)', async () => {
+      await review(SEED_PRODUCT_101_ID, { verified: true, verification_basis: 'order', created_at: ago(5) });
+      await review(SEED_PRODUCT_101_ID, { source: 'import', verified: true, verification_basis: 'source', created_at: ago(4) });
+      await review(SEED_PRODUCT_101_ID, { source: 'import', created_at: ago(3) });
+      await review(SEED_PRODUCT_101_ID, { created_at: ago(2) });
+      await review(SEED_PRODUCT_101_ID, { ...REDACTED, created_at: ago(1) });
+      await recountSummaries(h, [SEED_PRODUCT_101_ID]);
+      const page = await statementOf();
+      expect(page.reviews.map(({ verification, imported, editedByShop }) => ({ verification, imported, editedByShop }))).toEqual([
+        { verification: 'none', imported: false, editedByShop: true },
+        // A storefront review without a basis: *Not verified* (review B1).
+        { verification: 'none', imported: false, editedByShop: false },
+        { verification: 'none', imported: true, editedByShop: false },
+        { verification: 'source', imported: true, editedByShop: false },
+        { verification: 'order', imported: false, editedByShop: false },
+      ]);
+    });
+
+    it('an own verified-buyers pool showing only verified or imported reviews states verified buyers', async () => {
+      await setReviewSetting(h, CODES.SUBMISSION_POLICY, 'verified_buyers', [PR_CHANNEL_A]);
+      await review(SEED_PRODUCT_101_ID, { verified: true, verification_basis: 'order' });
+      await review(SEED_PRODUCT_101_ID, { source: 'import' });
+      await recountSummaries(h, [SEED_PRODUCT_101_ID]);
+      expect((await statementOf()).statementPolicy).toBe('verified_buyers');
+    });
+
+    it('a shared pool joining a signed-in channel states signed in, even when every visible review is verified', async () => {
+      await setReviewSetting(h, CODES.CHANNEL_POOL, 'shared', [PR_CHANNEL_A, PR_CHANNEL_B]);
+      await setReviewSetting(h, CODES.SUBMISSION_POLICY, 'verified_buyers', [PR_CHANNEL_A]);
+      await review(SEED_PRODUCT_101_ID, { verified: true, verification_basis: 'order' });
+      await insertReview(h, { productId: SEED_PRODUCT_101_ID, salesChannelId: channelB, author: null, overrides: { verified: true, verification_basis: 'order' } });
+      await recountSummaries(h, [SEED_PRODUCT_101_ID]);
+      const page = await statementOf();
+      expect(page.summary.verifiedCount).toBe(2);
+      expect(page.statementPolicy).toBe('signed_in');
+      // Both channels collecting from verified buyers only: the statement can say so.
+      await setReviewSetting(h, CODES.SUBMISSION_POLICY, 'verified_buyers', [PR_CHANNEL_B]);
+      expect((await statementOf()).statementPolicy).toBe('verified_buyers');
+    });
+
+    it('a channel switched to verified buyers states signed in while an unverified storefront review shows', async () => {
+      const unverified = await review(SEED_PRODUCT_101_ID);
+      await review(SEED_PRODUCT_101_ID, { verified: true, verification_basis: 'order' });
+      await recountSummaries(h, [SEED_PRODUCT_101_ID]);
+      expect((await statementOf()).statementPolicy).toBe('signed_in');
+      await setReviewSetting(h, CODES.SUBMISSION_POLICY, 'verified_buyers', [PR_CHANNEL_A]);
+      expect((await statementOf()).statementPolicy).toBe('signed_in');
+
+      // Verified since: no unverified storefront review is visible any more.
+      await readRows(h, `update "product_reviews" set "verified" = true, "verification_basis" = 'order' where "id" = ?`, [unverified]);
+      await recountSummaries(h, [SEED_PRODUCT_101_ID]);
+      expect((await statementOf()).statementPolicy).toBe('verified_buyers');
+
+      // Or deleted: an unverified one comes and goes.
+      const later = await review(SEED_PRODUCT_101_ID);
+      await recountSummaries(h, [SEED_PRODUCT_101_ID]);
+      expect((await statementOf()).statementPolicy).toBe('signed_in');
+      await readRows(h, `delete from "product_reviews" where "id" = ?`, [later]);
+      await recountSummaries(h, [SEED_PRODUCT_101_ID]);
+      expect((await statementOf()).statementPolicy).toBe('verified_buyers');
+    });
   });
 
   describe('GET /summaries', () => {

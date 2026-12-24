@@ -8,6 +8,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { Category, Product } from '../../helpers/package-entities.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 
 /**
  * `specs/221-numbered-pagination/` T022 — `GET /api/v1/catalog/product-count` (FR-046, FR-050,
@@ -37,6 +38,7 @@ describe('GET /api/v1/catalog/product-count', () => {
       em.create(Category, { name: `Spec 221 ${slug}`, slug }),
     );
     await em.persist(categories).flush();
+    await assignCategoriesToRestrictedChannels(em, categories.map((category) => category.id));
 
     const products = Array.from({ length: PRODUCTS }, (_, i) =>
       em.create(Product, {

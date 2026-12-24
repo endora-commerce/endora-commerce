@@ -76,6 +76,7 @@ export * from './api-keys.js';
 export * from './webhooks.js';
 export * from './analytics.js';
 export * from './seo.js';
+export * from './seo-sitemap.js';
 export * from './i18n.js';
 export * from './platform-language.js';
 export * from './accept-language.js';
@@ -306,6 +307,7 @@ export * from './product-url-keys.js';
 export * from './category-url-keys.js';
 // `specs/221-numbered-pagination/` — the numbered listing-page rules a storefront applies.
 export * from './listing-pages.js';
+export * from './category-channel-visibility.js';
 // Feature 174 — the three-level scope model, the one write encoding, the editor's scoped values
 // and the PIM locale mapping (`specs/174-product-editor-scope-switcher/`).
 export * from './product-scope-model.js';
@@ -416,3 +418,6 @@ export * from './url-redirect-tester.js';
 // Product reviews (`specs/215-product-reviews/`): the vocabularies, setting codes and events of the
 // module `product_reviews`.
 export * from './product-reviews.js';
+// The register of consents to e-mails that need one, owned by `customer_accounts`
+// (`specs/215-product-reviews/contracts/communication-consents.md`).
+export * from './communication-consents.js';

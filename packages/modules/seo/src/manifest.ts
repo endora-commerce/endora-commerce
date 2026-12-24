@@ -13,22 +13,37 @@ export const manifest = defineModuleManifest({
   name: 'SEO',
   // The platform modules screen renders this sentence verbatim beside the
   // switch, so what switching the module off withdraws is said here
-  // (`specs/144-seo-search-engine-robots/`, FR-033).
+  // (`specs/144-seo-search-engine-robots/`, FR-033), the sitemap and its
+  // `Sitemap:` line included (`specs/217-sitemap-index/`, FR-074).
   description:
-    'SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; custom robots.txt instructions and llms.txt are withdrawn with it.',
+    'SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; it also withdraws every channel\'s sitemap and the Sitemap: line in robots.txt, so search engines lose the shop\'s sitemap-based discoverability; custom robots.txt instructions and llms.txt are withdrawn with it.',
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port the admin routes are gated by. Feature
   // 072 made it a container resolution rather than a constructor argument.
   //
-  // `catalog` and `cms` arrived with feature 075 Phase C. Both edges were
-  // always real — the meta-tag resolver and the sitemap read their tables
-  // directly — and both are **binding**: a sitemap that silently drops every
-  // product or page URL still parses as a sitemap, and a crawler cannot tell
-  // it from a shop that genuinely sells nothing. Refusing is the honest
-  // answer. Meta tags likewise describe a page a customer can reach, which a
-  // switched-off `catalog` or `cms` no longer serves.
-  dependencies: ['auth', 'catalog', 'cms'],
+  // `catalog` arrived with feature 075 Phase C and is **binding**: the meta-tag
+  // resolver describes its pages, and a sitemap that silently drops every
+  // product URL still parses as a sitemap, and a crawler cannot tell it from a
+  // shop that genuinely sells nothing. Refusing is the honest answer.
+  //
+  // `cms` was binding for the sitemap's sake too, until its pages became a
+  // source `cms` contributes (spec 217): see its entry below.
+  dependencies: ['auth', 'catalog'],
   nonBindingDependencies: [
+    {
+      moduleId: 'cms',
+      name: 'cmsPageReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap ' +
+        'while CMS is off; the sitemap stays served.',
+      reason:
+        'Spec 217 (FR-075, ruling NF-3). SEO reads a CMS page only to describe it or to edit its ' +
+        'metadata, and with CMS absent there is no such page: presence is asked before the port, ' +
+        'and the answer is 404, as for a page that does not exist. The sitemap does not read this ' +
+        'port at all — its CMS pages come from the source `cms` contributes, which is not listed ' +
+        'while `cms` is off.',
+    },
     {
       moduleId: 'url_redirects',
       name: 'urlRedirectMapPort',
@@ -120,10 +135,10 @@ export const manifest = defineModuleManifest({
   // sidebar entry's `labelKey` is module-relative (R8) and resolves in this
   // module's own namespace. Its screen's copy stays in `_i18n`'s `core`
   // scope, which is batch 4's shape and not a new one.
-  // The one refusal this module raises: a crawler text over the size limit.
-  // Its sentence is `errors.SEO_CRAWLER_TEXT_TOO_LARGE` in `i18n/{en,pl}.json`
-  // and names the limit from the raise's own `details`.
-  errorCodes: [{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }],
+  // The refusals this module raises; each sentence is `errors.<code>` in
+  // `i18n/{en,pl}.json`. A crawler text over the size limit names the limit
+  // from the raise's own `details`.
+  errorCodes: [{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }, { code: 'SITEMAP_NOT_BUILT' }, { code: 'SITEMAP_NOT_ADVERTISED' }],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   activation: { settingCode: 'seo.enabled', default: true },
@@ -138,7 +153,7 @@ export const manifest = defineModuleManifest({
       targetRoute: '/seo',
       // The code the screen's own routes are gated by.
       requiredPermission: 'catalog:write',
-      keywords: ['seo', 'sitemap', 'meta', 'search engines'],
+      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },

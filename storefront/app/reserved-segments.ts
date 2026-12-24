@@ -44,12 +44,12 @@
  * `llms.txt` is here on the same terms, for `app/llms.txt/route.ts`
  * (`specs/144-seo-search-engine-robots/`, FR-028).
  *
- * `sitemap.xml` is still not here, for that reason: it is produced by
- * `app/sitemap.ts`, a file at the app root rather than a directory, so no
- * segment of the route tree names it. Nothing is lost by it — a CMS slug cannot
- * contain a `.` (`cmsSlugRe`), so that URL is reachable by no slug an operator
- * can save, and neither is `robots.txt` or `llms.txt`, whose entries are this
- * array being complete rather than a refusal anyone will meet.
+ * `sitemap.xml` is here on the same terms since `specs/217-sitemap-index/`, for
+ * `app/sitemap.xml/route.ts`, and so is `seo-sitemaps`, the route the sitemap's
+ * files are rewritten to. A CMS slug cannot contain a `.` (`cmsSlugRe`), so
+ * `robots.txt`, `llms.txt` and `sitemap.xml` are reachable by no slug an operator
+ * can save; their entries are this array being complete rather than a refusal
+ * anyone will meet.
  */
 export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'account',
@@ -62,6 +62,8 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'catalog',
   'checkout',
   'compare',
+  // Spec 215 — `app/consent/withdraw/`, the pages behind the withdrawal link of an e-mail.
+  'consent',
   // Feature 169 — `app/forms/contact/route.ts`, the contact form's handler; feature 170 —
   // `app/forms/submit/route.ts`, the `forms.Form` block's handler.
   'forms',
@@ -90,9 +92,11 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'returns',
   'robots.txt',
   'search',
+  'seo-sitemaps',
   'service-unavailable',
   'session-expired',
   'shopping-lists',
+  'sitemap.xml',
   'verify',
 ];
 
@@ -107,7 +111,8 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
  * - `offline` — the static offline page, precached at one address;
  * - `service-unavailable` — the outage rewrite target, never linked;
  * - `gone` — the rewrite target of a URL redirect rule answering 410 (spec 213), never linked;
- * - the files served at the root (`robots.txt`, `llms.txt`, `manifest.webmanifest`).
+ * - the files served at the root (`robots.txt`, `llms.txt`, `sitemap.xml`, `manifest.webmanifest`);
+ * - `seo-sitemaps` — the rewrite target of the sitemap's files (spec 217), never linked.
  *
  * Route handlers in the page namespace (`/newsletter/subscribe`, `/session-expired`)
  * are deliberately **not** here: they are reached from a page and keep its prefix.
@@ -120,5 +125,7 @@ export const LANGUAGE_NEUTRAL_SEGMENTS: readonly string[] = [
   'service-unavailable',
   'robots.txt',
   'llms.txt',
+  'sitemap.xml',
+  'seo-sitemaps',
   'manifest.webmanifest',
 ];

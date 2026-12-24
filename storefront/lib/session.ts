@@ -30,7 +30,7 @@ import { siteUrl } from './seo/site-url';
  * private network therefore still gets its cookies back, and a development
  * server behind a TLS proxy marks them `Secure`.
  */
-async function secureCookie(): Promise<boolean> {
+export async function secureCookie(): Promise<boolean> {
   if (siteUrl().protocol === 'https:') return true;
   const forwarded = (await headers()).get('x-forwarded-proto');
   return forwarded?.split(',')[0]?.trim().toLowerCase() === 'https';
