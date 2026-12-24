@@ -515,6 +515,11 @@ adds columns and changes none of 216's behaviour.
   after another, no slow one among them; most of them any products import makes, and 7 are the SEO
   values' own. The export of 50 000 products takes 1.4 s without and 5.5 s with the SEO columns (28.1 MiB,
   heap at most +231 MB against +136 MB).
+  *Compared on the same machine:* 10 000 products with a name and a description in two languages, check /
+  apply creating / apply updating: 195 / 466 / 501 s on `master` before this feature (`beaa89282f`),
+  103 / 398 / 389 s on this one, and 111 / 423 / 446 s with a title, a description and a robots directive
+  added in both languages. The SEO columns add 8 s to the check and 25 to 57 s to an apply (6 to 15 %);
+  such a file never met five minutes, and the import is faster than before with them.
 - **SC-002**: Exporting the products file and the SEO sheet and importing them unchanged, file by
   file within the import's limits, changes zero values and writes zero audit entries, on a
   catalogue of 50 000 products.
