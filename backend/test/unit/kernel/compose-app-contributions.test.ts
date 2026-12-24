@@ -392,7 +392,10 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     //
     // **44 -> 42, issue #3109.** `paymentEmailSender` and `shipmentEmailSender` left the reference
     // deployment: `payments` and `shipments` read `transactional_emails`' sender themselves.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(42);
+    //
+    // **42 -> 41, issue #3110.** `mfaSocialAccountResolvers` left the reference deployment: `mfa` asks
+    // `customer_accounts` and `admin_users` itself.
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(41);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {

@@ -1249,34 +1249,6 @@ export async function setupBackendServer(
   // availability port into `catalogExternalAvailability`. Both are gone since
   // `specs/117-instance-bring-up/` Phase 6: `catalog` resolves the port itself.
 
-  // T143a — `customer_accounts`' social-login port, read lazily (see the note
-  // on `mfaSocialAccountResolvers` below).
-  const customerSocialLogin = (): {
-    resolveByEmail(
-      email: string,
-    ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-    resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-    autoCreate(
-      email: string,
-      context: { salesChannelId: string | null; preferredLanguage?: string | null },
-    ): Promise<{ id: string; organizationId: string | null } | null>;
-  } =>
-    (
-      container.cradle as never as {
-        customerSocialLoginPort: {
-          resolveByEmail(
-            email: string,
-          ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-          resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-          autoCreate(
-            email: string,
-            context: { salesChannelId: string | null; preferredLanguage?: string | null },
-          ): Promise<{ id: string; organizationId: string | null } | null>;
-        };
-      }
-    ).customerSocialLoginPort;
-
-
   /**
    * Feature 026 US6 — admin orders/RFQ scope for the test harness. Mirrors
    * the composition.ts resolver but reads `request.testActor` (the test
@@ -1962,29 +1934,6 @@ export async function setupBackendServer(
         // the identity from the `code` query so tests control the resolved email;
         // `unverified@example.com` simulates an unverified provider email.
         mfaOauthProvider: fakeOAuthProvider,
-        // T143a — the two customer-side resolvers forward to `customer_accounts`'
-        // port, as production's do. What this harness wrote instead was the
-        // degraded copy of the pair: no system scope on the read, no
-        // `customers.allow_registration_without_organization` gate on the create
-        // (so federated sign-in auto-created an account here whatever the operator
-        // had configured), and one fixed password hash for every account it made.
-        mfaSocialAccountResolvers: {
-          resolveCustomerByEmail: (email: string) => customerSocialLogin().resolveByEmail(email),
-          resolveCustomerById: (id: string) => customerSocialLogin().resolveById(id),
-          autoCreateCustomer: (email: string, context: { salesChannelId: string; preferredLanguage?: string | null }) =>
-            customerSocialLogin().autoCreate(email, context),
-          resolveAdminByEmail: async (email: string) => {
-            // T052 — the same port production reads, rather than a second copy of
-            // the read. The comment that stood here argued for the copy on the
-            // grounds that a divergence would be invisible; the divergence it
-            // guarded against is what a shared owner removes, and the fold
-            // (issue #249) is `findByEmail`'s now.
-            const a = await identityPorts().adminUserReadPort.findByEmail(email, {
-              activeOnly: true,
-            });
-            return a !== null && a.status === 'active' ? { id: a.id } : null;
-          },
-        },
       });
       harnessScopedPlugins.push(salesChannels.plugin);
 
