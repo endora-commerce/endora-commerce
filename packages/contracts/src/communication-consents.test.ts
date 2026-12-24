@@ -14,6 +14,8 @@ import {
 /** `specs/215-product-reviews/contracts/communication-consents.md` §§1–3 (T110). */
 
 const CONSENT = {
+  id: '00000000-0000-4000-8000-0000000c0c01',
+  shopName: 'Shop A',
   purposeCode: 'product_reviews.review_requests',
   label: 'Review requests',
   grantedAt: '2026-12-23T10:00:00.000Z',
@@ -46,7 +48,7 @@ describe('a purpose code', () => {
 describe('the closed sets', () => {
   it('name where a consent was given and how it was withdrawn', () => {
     expect(COMMUNICATION_CONSENT_SOURCES).toEqual(['checkout', 'account']);
-    expect(COMMUNICATION_CONSENT_WITHDRAWAL_SOURCES).toEqual(['email_link', 'account']);
+    expect(COMMUNICATION_CONSENT_WITHDRAWAL_SOURCES).toEqual(['email_link', 'account', 'sender_changed']);
   });
 });
 

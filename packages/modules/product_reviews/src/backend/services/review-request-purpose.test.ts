@@ -29,7 +29,20 @@ describe('the review-request consent purpose', () => {
     ['x-private', 'en'],
   ])('its text for %s is the bundle’s, with the deployment’s wording, in %s', async (tag, language) => {
     const translate = vi.fn(async () => 'the wording');
-    expect(await createReviewRequestPurpose(translate).resolveText({ language: tag, salesChannelId: 'channel-1' })).toBe('the wording');
+    expect(await createReviewRequestPurpose(translate).resolveText({ language: tag, salesChannelId: 'channel-1', senderName: 'Acme Ltd.', shopName: 'Shop' })).toBe('the wording');
     expect(translate).toHaveBeenCalledWith('product_reviews', 'requestConsent.text', language);
+  });
+
+  it.each(['en', 'pl'])('its default text in %s names the sender and the shop, whatever their names hold', async (language) => {
+    const template = bundleOf(language)['requestConsent.text']!;
+    const text = await createReviewRequestPurpose(async () => template).resolveText({
+      language,
+      salesChannelId: 'channel-1',
+      senderName: 'A {shop} $& Ltd.',
+      shopName: 'Shop A',
+    });
+    expect(text).toBe(template.split('{company}').join('A {shop} $& Ltd.').replace('(the shop {shop})', '(the shop Shop A)').replace('(sklep {shop})', '(sklep Shop A)'));
+    expect(text).toContain('A {shop} $& Ltd.');
+    expect(text).toContain('Shop A');
   });
 });

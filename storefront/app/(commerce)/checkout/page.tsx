@@ -349,7 +349,7 @@ export default async function CheckoutPage(_props: {
             <textarea id="note" name="customerNote" rows={3} maxLength={4000} placeholder=" " />
           </div>
 
-          {reviewConsent ? <ReviewRequestConsentField consent={reviewConsent} t={tr} /> : null}
+          {reviewConsent ? <ReviewRequestConsentField wording={reviewConsent} t={tr} /> : null}
 
           {creditLimit ? (
             <div className="mt-[16px]">

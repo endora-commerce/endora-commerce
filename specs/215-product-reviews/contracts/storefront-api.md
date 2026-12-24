@@ -218,15 +218,15 @@ e-mail link and the account consent list are the register's own routes.
 
   ```ts
   export const productReviewRequestConsentStateSchema = z.object({
-    offered: z.boolean(),            // requests_enabled and channel_enabled on the request channel
+    offered: z.boolean(),            // requests_enabled and channel_enabled on the request channel, and its sender stated
     active: z.boolean(),             // an active consent exists
     grantedAt: z.string().datetime().nullable(),
     source: z.enum(['checkout', 'account']).nullable(),
-    text: z.string(),                // the consent text in the request language, override-resolved
-                                     // (spec 206) — exactly what the client renders
-    textHash: z.string().regex(/^[0-9a-f]{64}$/), // SHA-256 of `text` (UTF-8), research R-28;
-                                     // `active`, `grantedAt`, `source`, `text`, `textHash` are the
-                                     // register's `state(...)`
+    wording: communicationConsentWordingSchema.nullable(), // { text, notice, privacyPolicyUrl, textHash }: all
+                                     // the client renders, in the request language and override-resolved
+                                     // (spec 206), and the hash it sends back (research R-28); null while nothing
+                                     // can be agreed to (communication-consents.md §1a); `offered` is then false.
+                                     // All but `offered` are the register's `state(...)`
   }).strict();
   ```
 
