@@ -2101,6 +2101,7 @@ export async function runInstall(given: InstallOptions): Promise<InstallResult> 
   });
   let exitCode = 0;
   const done: InstallStep[] = [];
+  let demoFailed = false;
   if (!dryRun) {
     for (const step of steps) {
       say(`\n[${String(done.length + 1)}/${String(steps.length)}] ${step.command}`);
@@ -2109,6 +2110,7 @@ export async function runInstall(given: InstallOptions): Promise<InstallResult> 
       done.push(step);
       if (code === 0) continue;
       if (step.optional === true) {
+        if (step.id === 'demo') demoFailed = true;
         say(
           `      that failed (exit ${String(code)}) and the install is complete without it. ` +
             `Retry with \`${typeable(runner, step.command)}\`, and ` +
@@ -2150,6 +2152,7 @@ export async function runInstall(given: InstallOptions): Promise<InstallResult> 
       instance,
       dryRun,
       demo: options.demo === true,
+      demoFailed,
       recommended: provenance.recommended,
       services: wantsServices,
       chosenPorts: ports.chosen,
@@ -2442,6 +2445,8 @@ function closing(input: {
   readonly instance: NewInstanceResult | null;
   readonly dryRun: boolean;
   readonly demo: boolean;
+  /** The seeding was asked for and its step failed; the install is complete without it. */
+  readonly demoFailed: boolean;
   readonly admin: { readonly email?: string | undefined; readonly password?: string | undefined };
   readonly recommended: readonly QuestionId[];
   readonly services: boolean;
@@ -2610,13 +2615,16 @@ function closing(input: {
       '',
       `Sign in as ${input.admin.email ?? ''} with the password you ` +
         `${input.passwordFromFlag ? 'passed on the command line' : 'entered above'}.`,
-      input.demo
-        ? `Demo data ${input.dryRun ? 'would be' : 'was'} seeded. \`${pnpm} run cli demo reset\` withdraws it ` +
-          'and leaves your own rows alone. Once the demo holds a paid or refunded payment, an ' +
-          'invoice or anything sent to an accounting system, the reset refuses — changing ' +
-          'nothing — until it is run with `--force-delete-financial-records`.'
-        : `No demo data ${input.dryRun ? 'would be' : 'was'} seeded. \`${pnpm} run cli demo seed\` adds a ` +
-          "shop's worth of it, and `demo reset` withdraws it again.",
+      input.demoFailed
+        ? `Demo data was not seeded: that step failed, and its output above says why. ` +
+          `\`${pnpm} run cli demo seed\` runs it again.`
+        : input.demo
+          ? `Demo data ${input.dryRun ? 'would be' : 'was'} seeded. \`${pnpm} run cli demo reset\` withdraws it ` +
+            'and leaves your own rows alone. Once the demo holds a paid or refunded payment, an ' +
+            'invoice or anything sent to an accounting system, the reset refuses — changing ' +
+            'nothing — until it is run with `--force-delete-financial-records`.'
+          : `No demo data ${input.dryRun ? 'would be' : 'was'} seeded. \`${pnpm} run cli demo seed\` adds a ` +
+            "shop's worth of it, and `demo reset` withdraws it again.",
     );
   }
   // D-270 — the module set is not a question and not an input, so it is not in

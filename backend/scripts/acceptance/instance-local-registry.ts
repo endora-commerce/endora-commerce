@@ -108,7 +108,7 @@ import { nodeWorkspaceFs, workspaceMembers } from '@endora-commerce/cli/lib/work
 
 import { resolveDatabaseTarget } from './assertions.js';
 import { instanceEnvValues } from './instance-assertions.js';
-import { adminPasswordFlag } from './instance-public-assertions.js';
+import { adminPasswordFlag, firstProductLink } from './instance-public-assertions.js';
 import { startLocalRegistry, tarballFrom, type LocalRegistry, type PackedTarball } from './local-registry.js';
 import { armExitWatchdog, stopProcessGroup, trackProcessGroup } from './process-teardown.js';
 
@@ -765,8 +765,14 @@ async function main(): Promise<number> {
             ? `apps/${dirName}/modules/${OVERLAY_MODULE_ID} written`
             : `exit ${String(scaffold.code)}: ${scaffold.output.trim().split('\n').slice(-6).join(' | ')}`,
     });
-    const overlayInstalled =
+    // Built first, as the command's own next steps say: a `module:*` command
+    // refuses an overlay module that was never compiled (#1848).
+    const overlayBuilt =
       scaffold?.code === 0
+        ? await exec('pnpm', ['-C', 'backend', 'run', 'build'], { cwd: target, env: environment, timeoutMs: STEP_TIMEOUT_MS })
+        : null;
+    const overlayInstalled =
+      overlayBuilt?.code === 0
         ? await exec('pnpm', ['run', 'module:install', OVERLAY_MODULE_ID], {
             cwd: target,
             env: environment,
@@ -779,17 +785,17 @@ async function main(): Promise<number> {
         : null;
     verdicts.push({
       id: 'L8',
-      title: 'the instance installs it and `generate` is clean over it',
+      title: 'the instance builds it, installs it, and `generate` is clean over it',
       status:
-        overlayInstalled === null
+        overlayBuilt === null
           ? 'unmeasured'
-          : overlayInstalled.code === 0 && overlayGenerated?.code === 0
+          : overlayInstalled?.code === 0 && overlayGenerated?.code === 0
             ? 'pass'
             : 'fail',
       detail:
-        overlayInstalled === null
+        overlayBuilt === null
           ? 'no overlay module was written'
-          : `module:install exit ${String(overlayInstalled.code)}, generate exit ${String(overlayGenerated?.code ?? 'not run')}`,
+          : `build exit ${String(overlayBuilt.code)}, module:install exit ${String(overlayInstalled?.code ?? 'not run')}, generate exit ${String(overlayGenerated?.code ?? 'not run')}`,
     });
 
     // An overlay module may own a table (`specs/190-overlay-full-modules/` D-297,
@@ -1132,7 +1138,7 @@ async function main(): Promise<number> {
             };
           } else {
             const catalogue = await (await fetch(`${origin}/catalog`, { signal: AbortSignal.timeout(60_000) })).text();
-            const link = /href="(\/p\/[^"]+)"/.exec(catalogue)?.[1];
+            const link = firstProductLink(catalogue);
             if (link === undefined) {
               rendered = { ...rendered, status: 'fail', detail: '/catalog answered 200 and links no product' };
             } else {
