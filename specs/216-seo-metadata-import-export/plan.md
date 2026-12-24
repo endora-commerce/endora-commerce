@@ -51,7 +51,7 @@ announces its changes through the signal bug #2688 gives the SEO editor.
 `mod-catalog`, `mod-cms` (one read-port method), `mod-search` (skip SEO-only product events); `docs`
 (Polish copies).
 **Performance Goals**: SEO sheet dry run and apply of 50 000 rows ≤ 60 s each (SC-003); a products
-file of 10 000 products × 2 languages with SEO columns (within 10 MiB), dry run and apply ≤ 5 min
+file of 10 000 products × 2 languages with SEO columns (within 10 MiB), apply no slower than without them on `master` before (SC-001)
 each (SC-001); products export with SEO columns at 50 000 products within today's export memory (one
 paged read of `seo` rows, R-5).
 **Constraints**: a product row's SEO and catalog cells commit or roll back together; no SEO write

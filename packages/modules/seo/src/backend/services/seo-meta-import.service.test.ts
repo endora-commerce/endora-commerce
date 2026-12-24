@@ -64,6 +64,7 @@ function world(input: World = {}) {
     announcers: [],
     adminNames: async () => new Map(),
     cmsPresent: () => true,
+    readImportedPages: async () => [],
     readOverrides: async (_type, ids) => (input.overrides ?? []).filter((o) => ids.includes(o.entityId)),
     ...input.deps,
   });
@@ -87,6 +88,20 @@ describe('the conflicts of an undo', () => {
     });
     expect((await service.revertImport(uuid(99))).conflicts.map((c) => c.key)).toEqual([null]);
     expect(calls.findByIds).toEqual([]);
+  });
+
+  it('asks which of the import’s pages still exist, each once, and not about CMS pages while CMS is off', async () => {
+    const asked: Array<[string, readonly string[]]> = [];
+    const deps = (cms: boolean): Partial<SeoMetaImportServiceDeps> => ({
+      cmsPresent: () => cms,
+      readImportedPages: async () => [{ entityType: 'category', entityId: LODZ }, { entityType: 'cms_page', entityId: ABOUT }],
+      lookup: async (entityType, ids) => (asked.push([entityType, ids]), new Set(ids)),
+      commandBus: { run: async () => ({ reverted: 2, conflictCount: 0, conflicts: [], undoStatus: 'reverted' }) as never },
+    });
+    await world({ deps: deps(false) }).service.revertImport(uuid(99));
+    expect(asked.splice(0)).toEqual([['category', [LODZ]]]);
+    await world({ deps: deps(true) }).service.revertImport(uuid(99));
+    expect(asked).toEqual([['category', [LODZ]], ['cms_page', [ABOUT]]]);
   });
 
   it('name each page by the key the export writes, null where the page is gone', async () => {

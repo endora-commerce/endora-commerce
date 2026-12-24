@@ -55,8 +55,8 @@ const FILE_NAME_MAX = 255;
 
 /**
  * The name as `?fileName=` takes it: trimmed as the server trims it, then cut to at most 255 UTF-16
- * units — the server's schema counts code points and its Command cuts by `slice`, so a name within
- * 255 units passes both whole — never between the halves of a surrogate pair. `undefined` for a name
+ * units — the server's schema and its Command count code points, so a name within 255 units passes
+ * both whole — never between the halves of a surrogate pair. `undefined` for a name
  * that is empty once trimmed: the import is then sent without one, rather than refused.
  */
 function fileNameParam(name: string): string | undefined {

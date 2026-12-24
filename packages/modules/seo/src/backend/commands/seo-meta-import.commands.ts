@@ -103,6 +103,9 @@ export function seoPageDirectivesAnnouncer(emit: (eventName: string, payload: Se
   };
 }
 
+/** A page whatever the language. */
+export const seoMetaPageKey = ({ entityType, entityId }: Omit<SeoMetaSheetAddress, 'locale'>): string => `${entityType}\n${entityId}`;
+
 export function seoMetaSheetAddressKey(address: SeoMetaSheetAddress): string {
   return `${address.entityType}\n${address.entityId}\n${address.locale}`;
 }
@@ -227,7 +230,8 @@ export function makeImportSeoMetaOverridesCommand(input: ImportSeoMetaOverridesI
       em.persist(
         em.create(SeoMetaImport, {
           id: input.importId,
-          fileName: input.fileName === null ? null : input.fileName.slice(0, 255),
+          // By code point, as the column and the request schema count: a UTF-16 cut can split a pair.
+          fileName: input.fileName === null ? null : [...input.fileName].slice(0, 255).join(''),
           actorAdminUserId: actor.actorAdminUserId,
           counts: outcomes,
           createdAt: await databaseTime(em),
@@ -283,6 +287,8 @@ async function purgeOldImports(em: EntityManager): Promise<void> {
 export interface RevertSeoMetaImportInput {
   readonly importId: string;
   readonly announcers: readonly SeoMetaRowChangeAnnouncer[];
+  /** The import's pages that no longer exist, by {@link seoMetaPageKey}: their overrides stay, listed as `missing`. */
+  readonly deletedPages?: ReadonlySet<string>;
 }
 
 /** The undo as its Command answers it: a conflict's page by id only, its key being another module's. */
@@ -304,8 +310,9 @@ function sameUndoState(a: Record<string, unknown>, b: Record<string, unknown>): 
  * spells the language in another case; one the import created and somebody removed is already back in
  * its prior state.
  *
- * An undo that wrote anything, or met no conflict, is final. One that met conflicts and wrote
- * nothing changed nothing, so the import can be undone again once the conflicts are resolved.
+ * An undo that wrote anything, or met no conflict that can be resolved, is final: a deleted page
+ * (`missing`) never comes back. One that wrote nothing and met an override changed since leaves the
+ * import open, so it can be undone again once that conflict is resolved.
  */
 export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput): Command<SeoMetaImportRevertOutcome> {
   const { importId } = input;
@@ -324,16 +331,18 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
 
       let reverted = 0;
       let conflictCount = 0;
+      let resolvable = false;
       const conflicts: SeoMetaImportRevertOutcome['conflicts'] = [];
       const changes: SeoMetaRowChange[] = [];
       for (let from = 0; ; from += BATCH) {
         const items = await em.find(SeoMetaImportItem, { importId, ordinal: { $gte: from, $lt: from + BATCH } }, { orderBy: { ordinal: 'asc' } });
         if (items.length === 0) break;
-        const page = await undoItems(em, items);
+        const page = await undoItems(em, items, input.deletedPages ?? new Set());
         await flushOverrides(em);
         em.clear();
         reverted += page.reverted;
         conflictCount += page.conflicts.length;
+        resolvable ||= page.conflicts.some((conflict) => conflict.reason !== 'missing');
         changes.push(...page.changes);
         const byId = new Map(items.map((item) => [item.overrideId, item]));
         for (const conflict of page.conflicts.slice(0, SEO_META_IMPORT_LIST_MAX - conflicts.length)) {
@@ -343,7 +352,7 @@ export function makeRevertSeoMetaImportCommand(input: RevertSeoMetaImportInput):
       }
 
       // `reverted` also counts overrides already in their state before the import, which wrote nothing.
-      const undoStatus: SeoMetaImportUndoStatus = conflictCount === 0 ? 'reverted' : changes.length === 0 ? 'none' : 'partially_reverted';
+      const undoStatus: SeoMetaImportUndoStatus = conflictCount === 0 ? 'reverted' : changes.length === 0 && resolvable ? 'none' : 'partially_reverted';
       if (undoStatus !== 'none') {
         await em.nativeUpdate(SeoMetaImport, { id: importId }, { undoStatus, revertible: false, revertedAt: await databaseTime(em) });
       }
@@ -364,6 +373,7 @@ const addressOf = ({ entityType, entityId, locale }: SeoMetaSheetAddress): SeoMe
 async function undoItems(
   em: EntityManager,
   items: readonly SeoMetaImportItem[],
+  deletedPages: ReadonlySet<string>,
 ): Promise<{ reverted: number; conflicts: UndoResult['conflicts']; changes: SeoMetaRowChange[] }> {
   // The ORM reads an SQL null as `undefined` (`forceUndefined`).
   const itemOf = new Map(items.map((item) => [item.overrideId, { ...addressOf(item), before: item.before ?? null, after: item.after ?? null }]));
@@ -375,6 +385,8 @@ async function undoItems(
     readCurrent: async (_em, rec) => {
       const row = rowOf(rec);
       const item = itemOf.get(rec.recordId)!;
+      // No page can be restored once deleted, so its override serves nobody: nothing to undo there.
+      if (deletedPages.has(seoMetaPageKey(item))) return null;
       // Restoring it beside one that spells its language in another case would leave the page two
       // overrides of one language. Equal to neither state of the item, so a conflict.
       if (row === undefined && item.before !== null && spellings.has(seoMetaSheetAddressKey(item).toLowerCase())) return { exists: 'in another spelling' };

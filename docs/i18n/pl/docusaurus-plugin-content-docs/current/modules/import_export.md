@@ -157,7 +157,7 @@ nagłówku `X-Export-Omitted-Not-Visible`.
 
 `GET /api/v1/admin/export/seo-meta.csv` i `POST /api/v1/admin/import/seo-meta` przenoszą nadpisania SEO
 kategorii i stron CMS, po jednym wierszu na stronę i język. Produktów tu nie ma: ich metadane SEO są w
-pliku produktów ([Kolumny SEO](#kolumny-seo)). Centrum importu i eksportu sprawdza i stosuje ten plik w
+pliku produktów ([Kolumny SEO](#seo-columns)). Centrum importu i eksportu sprawdza i stosuje ten plik w
 dwóch krokach ([W panelu](#sheet-in-the-admin)); przez API wyślij go najpierw z `?dryRun=true`.
 
 | Kolumna | Import | Znaczenie |
@@ -232,10 +232,71 @@ Eksport zapisuje jeden wiersz na nadpisanie, według typu strony, klucza i języ
 znacznikiem kolejności bajtów UTF-8 (BOM) i nie zawiera nadpisań usuniętych stron. Import
 niezmienionego pliku z eksportu niczego nie zmienia.
 
-**Z Magento 2.** Jeden wiersz na kategorię i widok sklepu: `meta_title` to `title`, `meta_description`
-to `description`, a `language` to język widoku sklepu. Podaj `id` kategorii w tym systemie albo jako
-`key` jej `url_key` przy `store_id = 0`; własny `url_key` widoku sklepu nie identyfikuje kategorii.
-Wiersz `cms_page` przyjmuje jako `key` slug strony w tym systemie.
+#### Metadane SEO kategorii i stron CMS z Magento 2 {#seo-sheet-from-magento}
+
+| Magento 2 | Kolumna |
+| --- | --- |
+| `url_key` kategorii przy `store_id = 0` | `key`; bezpieczniejsze po imporcie kategorii jest `id` kategorii w tym systemie. Własny `url_key` widoku sklepu nie identyfikuje kategorii |
+| `cms_page.identifier` | `key`, jeśli strona ma tutaj ten sam slug |
+| język widoku sklepu, `general/locale/code` w `core_config_data` | `language`, z łącznikiem: `pl-PL`, nie `pl_PL` |
+| `meta_title` | `title` |
+| `meta_description` | `description` |
+
+Nadpisanie kategorii lub strony CMS należy do języka, a nie do kanału sprzedaży. Gdy dwa widoki sklepu
+mają ten sam język, weź wartości jednego z nich: dwa wiersze tej samej strony i tego samego języka
+zostaną odrzucone. Uruchom zapytania raz na widok sklepu (MySQL 8), z jego `store_id` i językiem:
+
+```sql
+SELECT 'category' AS entity_type,
+       k.value AS `key`,
+       'pl-PL' AS language,
+       COALESCE(t.value, t0.value, '') AS title,
+       COALESCE(d.value, d0.value, '') AS description
+FROM catalog_category_entity e
+JOIN catalog_category_entity_varchar k ON k.entity_id = e.entity_id AND k.store_id = 0
+  AND k.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'url_key')
+LEFT JOIN catalog_category_entity_varchar t ON t.entity_id = e.entity_id AND t.store_id = :store_id
+  AND t.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_category_entity_text d ON d.entity_id = e.entity_id AND d.store_id = :store_id
+  AND d.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_description')
+LEFT JOIN catalog_category_entity_varchar t0 ON t0.entity_id = e.entity_id AND t0.store_id = 0
+  AND t0.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_category_entity_text d0 ON d0.entity_id = e.entity_id AND d0.store_id = 0
+  AND d0.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_description')
+WHERE COALESCE(t.value, t0.value, d.value, d0.value) IS NOT NULL;
+```
+
+```sql
+SELECT 'cms_page' AS entity_type,
+       p.identifier AS `key`,
+       'pl-PL' AS language,
+       COALESCE(p.meta_title, '') AS title,
+       COALESCE(p.meta_description, '') AS description
+FROM (
+  SELECT c.*, ROW_NUMBER() OVER (
+    PARTITION BY c.identifier ORDER BY c.is_active DESC, s.store_id DESC, c.page_id) AS place
+  FROM cms_page c
+  JOIN cms_page_store s ON s.page_id = c.page_id AND s.store_id IN (0, :store_id)
+) p
+WHERE p.place = 1 AND COALESCE(p.meta_title, p.meta_description) IS NOT NULL;
+```
+
+Kategoria bez własnej wartości w widoku sklepu dostaje wartość domyślną (`store_id = 0`), tak jak pokazuje
+ją Magento. Gdy strona sklepu i strona dla wszystkich widoków mają ten sam identyfikator, zapytanie bierze
+stronę sklepu.
+
+Obowiązuje też to, czego wymaga [zapytanie o produkty](#seo-products-from-magento): `COALESCE`, UTF-8
+i, w Adobe Commerce, `row_id`.
 
 ### Komórki dyrektywy dla robotów i strony kanonicznej {#directive-cells}
 
@@ -304,7 +365,7 @@ Profil określa:
 - `localeMapping` — dla każdego języka źródłowego (i opcjonalnie kanału źródłowego) pary kanał
   sprzedaży i język, do których zapisuje;
 - `allowSeoColumns` — **Zezwalaj na kolumny metadanych SEO**: czy kolumny `seo:*` z pliku są
-  importowane (zobacz [Kolumny SEO](#kolumny-seo)). Domyślnie wyłączone, także w każdym profilu
+  importowane (zobacz [Kolumny SEO](#seo-columns)). Domyślnie wyłączone, także w każdym profilu
   utworzonym przed pojawieniem się tego ustawienia.
 
 Profil jest odczytywany raz na początku przebiegu, więc jego zmiana w trakcie przebiegu nie wpływa
@@ -406,7 +467,7 @@ teraz odrzucenie całego pliku. Zmień nazwę każdego z nich na zakres, który 
 staje się `name@<channel>/en-US` dla każdego kanału sprzedającego po angielsku albo `name[en_US]`
 z profilem, który mapuje `en_US`.
 
-### Kolumny SEO
+### Kolumny SEO {#seo-columns}
 
 Plik produktów może zawierać metadane SEO każdego produktu obok jego wartości katalogowych.
 Kolumny SEO korzystają z tej samej składni zakresów co pozostałe kolumny:
@@ -454,11 +515,53 @@ Tytuł dłuższy niż 60 znaków albo opis dłuższy niż 160 znaków jest impor
 `seo_display_length`: wyniki wyszukiwania zwykle skracają takie teksty. Ostrzeżenie podaje kolumnę,
 limit, liczbę dłuższych wartości i pierwsze wiersze (najwyżej 20).
 
-**Z Magento 2.** `meta_title` przy `store_id = 0` to `seo:title`; dla widoku sklepu to
-`seo:title@<channel>/<language>` z kanałem widoku sklepu i jego językiem (`general/locale/code`).
-`meta_description` mapuje się tak samo na `seo:description`. `meta_keyword` nie ma kolumny: nie jest
-przechowywane. Wartości można też wyeksportować dla każdego widoku sklepu jako kolumny języka
-źródłowego (`seo:title[pl_PL]`) i zmapować języki w profilu.
+#### Metadane SEO produktów z Magento 2 {#seo-products-from-magento}
+
+| Magento 2 | Kolumna |
+| --- | --- |
+| `meta_title` przy `store_id = 0` | `seo:title` |
+| `meta_title` widoku sklepu | `seo:title@<channel>/<language>`, z kanałem widoku sklepu i jego językiem (`general/locale/code` w `core_config_data`) |
+| `meta_description` | `seo:description`, tak samo |
+| `meta_keyword` | brak: nie jest przechowywane |
+
+Uruchom zapytanie raz na widok sklepu (MySQL 8), z jego `store_id` oraz z kodem swojego kanału
+i językiem w obu nazwach kolumn; dla `store_id = 0` nazwij je `seo:title` i `seo:description`:
+
+```sql
+SELECT e.sku,
+       COALESCE(t.value, '') AS `seo:title@pl_retail/pl-PL`,
+       COALESCE(d.value, '') AS `seo:description@pl_retail/pl-PL`
+FROM catalog_product_entity e
+LEFT JOIN catalog_product_entity_varchar t ON t.entity_id = e.entity_id AND t.store_id = :store_id
+  AND t.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_product' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_product_entity_varchar d ON d.entity_id = e.entity_id AND d.store_id = :store_id
+  AND d.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_product' AND a.attribute_code = 'meta_description')
+WHERE COALESCE(t.value, d.value) IS NOT NULL
+ORDER BY e.sku;
+```
+
+- **Zostaw `COALESCE`.** Wiele narzędzi zapisuje brak wartości jako tekst `NULL`, a ten import czyta go
+  jako *celowo puste*. Pusta komórka niczego nie zmienia.
+- **Zapisz wynik w UTF-8**, z przecinkami albo średnikami między kolumnami.
+- W Adobe Commerce łącz tabele po `row_id` zamiast `entity_id`.
+- Jeśli brakuje opisu, sprawdź `backend_type` atrybutu w `eav_attribute`: niektóre instalacje trzymają
+  go w tabeli `_text`.
+- Kolumny można też nazwać językiem źródłowym (`seo:title[pl_PL]`) i zmapować języki w profilu.
+
+**Zanim zastosujesz plik:** zaznacz w profilu *Zezwalaj na kolumny metadanych SEO*, sprawdź plik
+i wyeksportuj produkty z `?columns=seo`. Importu produktów nie można cofnąć, a ten plik zawiera
+wartości, które import zaraz zastąpi: jego import je przywraca. Wartość dodana tam, gdzie żadnej nie
+było, może zostać; usuń ją, wpisując w jej komórce `INHERIT`, a w kolumnie globalnej `NULL`.
+
+**Duży katalog** podziel na kilka plików, każdy do 10 MiB i 50 000 wierszy. Trzymaj się około 10 000
+produktów na plik: produkty są zapisywane jeden po drugim, więc sprawdzenie i zastosowanie takiego
+pliku trwa po kilka minut. Dodaj do zapytania `LIMIT 10000 OFFSET 0`, potem `OFFSET 10000` i tak dalej.
+Jeśli serwer pośredniczący przerwie żądanie przed odpowiedzią, zapisane do tej pory produkty pozostają
+zapisane; zaimportuj ten sam plik ponownie, a zmieni się tylko reszta.
 
 ### Wartości komórek
 

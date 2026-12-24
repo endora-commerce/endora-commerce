@@ -230,10 +230,71 @@ it can be undone: see *Undoing an import* on the SEO module's page.
 The export writes one row per override, by page type, key and language, starts with a UTF-8 byte order
 mark, and holds no override of a deleted page. An exported file imports back unchanged.
 
-**From Magento 2.** One row per category and store view: `meta_title` is `title`, `meta_description` is
-`description`, and `language` is the store view's locale. Use the category's `id` here, or as `key` its
-`url_key` at `store_id = 0`; a store view's own `url_key` does not identify the category. A
-`cms_page` row takes the page's slug here as `key`.
+#### SEO metadata of categories and CMS pages from Magento 2 {#seo-sheet-from-magento}
+
+| Magento 2 | Column |
+| --- | --- |
+| `url_key` of the category at `store_id = 0` | `key`, or use the category's `id` in this system, which is safer after the categories were imported. A store view's own `url_key` does not identify the category |
+| `cms_page.identifier` | `key`, when the page has the same slug here |
+| the store view's locale, `general/locale/code` in `core_config_data` | `language`, with a hyphen: `pl-PL`, not `pl_PL` |
+| `meta_title` | `title` |
+| `meta_description` | `description` |
+
+An override of a category or a CMS page belongs to a language, not to a sales channel. When two store
+views share a language, take the values of one of them: two rows for the same page and language refuse
+each other. Run the queries once per store view (MySQL 8), with its `store_id` and its language:
+
+```sql
+SELECT 'category' AS entity_type,
+       k.value AS `key`,
+       'pl-PL' AS language,
+       COALESCE(t.value, t0.value, '') AS title,
+       COALESCE(d.value, d0.value, '') AS description
+FROM catalog_category_entity e
+JOIN catalog_category_entity_varchar k ON k.entity_id = e.entity_id AND k.store_id = 0
+  AND k.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'url_key')
+LEFT JOIN catalog_category_entity_varchar t ON t.entity_id = e.entity_id AND t.store_id = :store_id
+  AND t.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_category_entity_text d ON d.entity_id = e.entity_id AND d.store_id = :store_id
+  AND d.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_description')
+LEFT JOIN catalog_category_entity_varchar t0 ON t0.entity_id = e.entity_id AND t0.store_id = 0
+  AND t0.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_category_entity_text d0 ON d0.entity_id = e.entity_id AND d0.store_id = 0
+  AND d0.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_description')
+WHERE COALESCE(t.value, t0.value, d.value, d0.value) IS NOT NULL;
+```
+
+```sql
+SELECT 'cms_page' AS entity_type,
+       p.identifier AS `key`,
+       'pl-PL' AS language,
+       COALESCE(p.meta_title, '') AS title,
+       COALESCE(p.meta_description, '') AS description
+FROM (
+  SELECT c.*, ROW_NUMBER() OVER (
+    PARTITION BY c.identifier ORDER BY c.is_active DESC, s.store_id DESC, c.page_id) AS place
+  FROM cms_page c
+  JOIN cms_page_store s ON s.page_id = c.page_id AND s.store_id IN (0, :store_id)
+) p
+WHERE p.place = 1 AND COALESCE(p.meta_title, p.meta_description) IS NOT NULL;
+```
+
+A category with no value of its own in the store view gets the default one (`store_id = 0`), as Magento
+shows it. When a page of the store and one for all store views share an identifier, the query takes the
+store's.
+
+What [the products query](#seo-products-from-magento) needs applies here too: `COALESCE`, UTF-8 and,
+on Adobe Commerce, `row_id`.
 
 ### Robots directive and canonical page cells {#directive-cells}
 
@@ -396,7 +457,7 @@ one column per language, such as `name_en` or `description_pl`. Those headers no
 whole file. Rename each to the scope it should write: `name_en` becomes `name@<channel>/en-US` for
 each channel that sells in English, or `name[en_US]` with a profile that maps `en_US`.
 
-### SEO columns
+### SEO columns {#seo-columns}
 
 A products file can carry each product's SEO metadata beside its catalog values. The SEO columns
 use the same scope grammar as the other columns:
@@ -443,11 +504,54 @@ A title longer than 60 characters, or a description longer than 160, is imported
 warns with `seo_display_length`: search results usually shorten such texts. The warning names the
 column, the limit, how many values are longer and the first rows (at most 20).
 
-**From Magento 2.** `meta_title` at `store_id = 0` is `seo:title`; at a store view it is
-`seo:title@<channel>/<language>`, with the store view's channel and its locale
-(`general/locale/code`). `meta_description` maps to `seo:description` the same way. `meta_keyword`
-has no column: it is not stored. You can also export the values per store view as source-locale
-columns (`seo:title[pl_PL]`) and map the locales in the profile.
+#### SEO metadata of products from Magento 2 {#seo-products-from-magento}
+
+| Magento 2 | Column |
+| --- | --- |
+| `meta_title` at `store_id = 0` | `seo:title` |
+| `meta_title` of a store view | `seo:title@<channel>/<language>`, with the store view's channel and its locale (`general/locale/code` in `core_config_data`) |
+| `meta_description` | `seo:description`, the same way |
+| `meta_keyword` | none: it is not stored |
+
+Run the query once per store view (MySQL 8), with its `store_id`, and with your channel's code and
+language in the two column names; for `store_id = 0` name them `seo:title` and `seo:description`:
+
+```sql
+SELECT e.sku,
+       COALESCE(t.value, '') AS `seo:title@pl_retail/pl-PL`,
+       COALESCE(d.value, '') AS `seo:description@pl_retail/pl-PL`
+FROM catalog_product_entity e
+LEFT JOIN catalog_product_entity_varchar t ON t.entity_id = e.entity_id AND t.store_id = :store_id
+  AND t.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_product' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_product_entity_varchar d ON d.entity_id = e.entity_id AND d.store_id = :store_id
+  AND d.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_product' AND a.attribute_code = 'meta_description')
+WHERE COALESCE(t.value, d.value) IS NOT NULL
+ORDER BY e.sku;
+```
+
+- **Keep the `COALESCE`.** Many tools write a missing value as the text `NULL`, which this import reads
+  as *deliberately empty*. An empty cell changes nothing.
+- **Save the result as UTF-8**, with commas or semicolons between the columns.
+- On Adobe Commerce, join on `row_id` instead of `entity_id`.
+- If a description is missing, look at the attribute's `backend_type` in `eav_attribute`: some
+  installations keep it in the `_text` table.
+- You can also name the columns by the source locale (`seo:title[pl_PL]`) and map the locales in the
+  profile.
+
+**Before you apply the file:** tick *Allow SEO metadata columns* in the profile, check the file, and
+export the products with `?columns=seo`. A products import has no undo, and that file holds the values
+the import is about to replace: importing it puts them back. A value added where there was none can
+stay behind; remove it with `INHERIT` in its cell, or `NULL` in a Global column.
+
+**Large catalogues** go in several files, of at most 10 MiB and 50 000 rows each. Keep to about 10 000
+products per file: products are written one by one, so such a file takes several minutes to check and to
+apply. Add `LIMIT 10000 OFFSET 0` to the query, then `OFFSET 10000`, and so on. If a proxy ends the
+request before the answer, the products written until then stay written; import the same file again,
+and only the rest changes.
 
 ### Cell values
 

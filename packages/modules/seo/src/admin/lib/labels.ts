@@ -26,7 +26,8 @@ export const seoImportConflictReasonLabels = defineEnumLabels<SeoMetaImportRever
 
 /**
  * What Recent imports says of an import, derived from its `revertible` and `undoStatus` (spec 216
- * FR-030): an import whose undo restored nothing keeps `none` and stays `revertible`.
+ * FR-030): an import whose undo restored nothing and met an override changed since keeps `none` and
+ * stays `revertible`; an undo that met only deleted pages is final.
  */
 export type SeoImportUndoState = 'revertible' | 'reverted' | 'partiallyReverted' | 'notRevertible';
 

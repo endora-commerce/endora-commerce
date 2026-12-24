@@ -75,7 +75,7 @@ describe('216 — the products file round-trips its SEO columns (T046)', () => {
     h = await setupBackendServer();
     fx = scopedValuesFixture(() => h);
     channel = await fx.channel(['pl-PL', 'en-US']);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const id = await fx.product({ channels: [channel] });
       products.push(id);
       skus.push((await fx.sql<{ sku: string }>(`select sku from products where id = ?`, [id]))[0]!.sku);
@@ -86,6 +86,7 @@ describe('216 — the products file round-trips its SEO columns (T046)', () => {
     await insert(products[2]!, null, null, { ogImageUrl: '/media/only-image.jpg' });
     await insert(products[3]!, null, null, { description: '' });
     await insert(products[3]!, channel, null, { ogDescription: 'Kanał', robots: 'NOINDEX, FOLLOW', canonicalKind: 'path', canonicalPath: '/pl/c/wiertarki' });
+    await insert(products[4]!, null, null, { robots: 'NOINDEX, FOLLOW' });
     opted = await createImportProfile(h, { allowSeoColumns: true });
     plain = await createImportProfile(h);
     h.eventBus.on('product.updated.v1' as never, (payload: unknown) => {
@@ -120,6 +121,7 @@ describe('216 — the products file round-trips its SEO columns (T046)', () => {
     expect(cell(3, `seo:robots@${code}`)).toBe('NOINDEX, FOLLOW');
     expect(cell(0, `seo:robots@${code}`)).toBe('INHERIT');
     expect(cell(3, `seo:canonical@${code}`)).toBe('/pl/c/wiertarki');
+    expect([cell(4, 'seo:robots'), cell(4, 'seo:title')]).toEqual(['NOINDEX, FOLLOW', '']);
   });
 
   it('re-imports unchanged through an opted-in profile and through one without the opt-in, writing nothing', async () => {
