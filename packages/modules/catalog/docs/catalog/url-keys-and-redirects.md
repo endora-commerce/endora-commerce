@@ -373,7 +373,8 @@ is usually there within a minute of the save, and at the latest on the next pass
 15 minutes. While URL redirects is off, nothing is recorded: the old address answers not found,
 unless it is still a current key of the category there, which redirects as described above.
 Switching URL redirects on again does not add rules for changes made while it was off; rules made
-before keep working.
+before keep working. A sales channel that stops showing the category, or shows it again (see
+*Categories on a sales channel* on the Catalog module page), changes no key and adds no rule.
 
 Such a rule is a rule at the old address like any other: giving that address to another category
 asks first, as the next section describes, and the new category is then served there.

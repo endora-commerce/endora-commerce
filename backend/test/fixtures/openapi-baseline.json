@@ -1357,6 +1357,15 @@
         }
       }
     },
+    "/api/v1/admin/catalog/categories/{id}/channel-visibility": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/catalog/categories/{id}/content": {
       "get": {
         "responses": {

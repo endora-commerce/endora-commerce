@@ -100,4 +100,24 @@ describe('214 T029 — category events drop the cached menus', () => {
     expect(res.statusCode, res.body).toBe(204);
     await expectDropped();
   });
+
+  // Issue #2680 — which categories a menu shows follows the catalogue's channel rule, so a category
+  // joining or leaving a channel drops the menus, as any other category event does.
+  it('a category joining or leaving a channel drops the menus', async () => {
+    const membership = (h.container.cradle as unknown as Record<string, unknown>)['salesChannelMembershipPort'] as {
+      addToChannel: (channelId: string, type: 'category', id: string) => Promise<unknown>;
+      removeFromChannel: (channelId: string, type: 'category', id: string) => Promise<unknown>;
+    };
+    const res = await h.app.inject({ method: 'POST', url: URL, ...ADMIN, payload: { name: { 'en-US': 'Joins' }, slug: k('joins') } });
+    expect(res.statusCode, res.body).toBe(201);
+    const categoryId = (res.json().data as { id: string }).id;
+    categories.push(categoryId);
+    await seedCache();
+    await membership.addToChannel(channelId, 'category', categoryId);
+    await expectDropped();
+    await seedCache();
+    await membership.removeFromChannel(channelId, 'category', categoryId);
+    await expectDropped();
+  });
 });
+

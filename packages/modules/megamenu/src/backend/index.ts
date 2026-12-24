@@ -285,7 +285,16 @@ export function registerModule(ctx: ModuleContext): void {
    * the upgrade announcement) and a Channel or Channel × language key change
    * (`category.url_keys.updated.v1`) each drop every menu: nothing records which menu shows which
    * category through a `category-tree`.
+   *
+   * Issue #2680 — and so does a category joining or leaving a channel: which categories a menu shows
+   * follows the catalogue's channel rule. The event names the channel by id while the cache is
+   * keyed by its code, and every channel's menus are one small entry per language, so all are
+   * dropped rather than looked up.
    */
+  ctx.subscribe('sales_channels.membership_changed', async (payload) => {
+    if ((payload as { entityType?: unknown }).entityType !== 'category') return;
+    await ctx.cradle<MegamenuCradle>().megamenuServices.invalidator.invalidateAll();
+  });
   for (const event of [
     'category.created.v1',
     'category.updated.v1',

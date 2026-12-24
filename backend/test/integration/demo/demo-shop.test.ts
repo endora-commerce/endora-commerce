@@ -310,6 +310,9 @@ const SEED_DELTA: Readonly<Record<string, number>> = {
   product_categories: 204,
   // 204 on the retail channel, plus *Drill X* on the VIP channel (step 2b).
   sales_channel_products: 205,
+  // Issue #2680: the demo tree (the `catalog` root, its sections and leaves) on the retail channel,
+  // which shows only the categories assigned to it once it has any.
+  sales_channel_categories: 13,
   // 2b — feature 174: *Drill X*'s Channel and Channel × language texts, three
   //      states over two channels (own value, deliberately empty, inherited =
   //      no row): retail × pl-PL name and description, VIP name, VIP × pl-PL

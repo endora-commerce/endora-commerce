@@ -28,6 +28,7 @@ import {
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { DEFAULT_INDEX_TASK_TIMEOUT_SECONDS, SEARCH_SETTING_CODES } from '../../manifest.js';
+import type { SearchIndexSync } from './search-index-sync.js';
 
 /**
  * SearchIndexer (T067 — initial offline path).
@@ -146,6 +147,13 @@ export interface SearchIndexerOptions {
    * what lets a test construct an indexer without composing the settings store.
    */
   resolveTaskTimeoutMs?: () => Promise<number>;
+  /**
+   * Issue #2680 — where a full reindex records the category scope each channel's documents were
+   * built under ({@link SearchIndexSync.categoryScope}), so the first category change after it
+   * re-projects only what it touches. Absent in a test that does not ask: nothing is recorded, and
+   * the next category change on a channel re-projects the whole channel, which is never wrong.
+   */
+  categoryScope?: Pick<SearchIndexSync, 'recordCategoryScope'>;
 }
 
 /**
@@ -448,6 +456,7 @@ export class SearchIndexer {
   private readonly channelMembership: SalesChannelMembershipPort;
   private readonly availability: Pick<CatalogProductAvailabilityPort, 'describeChannelAvailability'>;
   private readonly resolveTaskTimeoutMs: () => Promise<number>;
+  private readonly categoryScope: Pick<SearchIndexSync, 'recordCategoryScope'> | undefined;
 
   constructor(options: SearchIndexerOptions) {
     const host =
@@ -466,6 +475,7 @@ export class SearchIndexer {
     this.availability = options.availability;
     this.resolveTaskTimeoutMs =
       options.resolveTaskTimeoutMs ?? (async () => DEFAULT_INDEX_TASK_TIMEOUT_MS);
+    this.categoryScope = options.categoryScope;
   }
 
   /**
@@ -521,12 +531,8 @@ export class SearchIndexer {
     const categoryRows = await this.categories.listAssignmentsForProducts(productIds, {
       activeOnly: true,
     });
-    const categoriesByProduct = new Map<string, Array<{ id: string; slug: string }>>();
-    for (const row of categoryRows) {
-      const list = categoriesByProduct.get(row.productId) ?? [];
-      list.push({ id: row.categoryId, slug: row.slug });
-      categoriesByProduct.set(row.productId, list);
-    }
+    // Issue #2680 — and a category this channel does not show is no filter in its index either.
+    const categoriesByProduct = await this.categoriesShownOn(channel.id, categoryRows);
 
     // Feature 174 (`contracts/search-index.md` §2) — the texts of every channel language, from
     // one read of this batch's override rows and of the searchable attributes.
@@ -637,12 +643,6 @@ export class SearchIndexer {
     // Feature 068 — same activation filter as the full reindex.
     const categoryRows =
       foundIds.length > 0 ? await this.categories.listAssignmentsForProducts(foundIds, { activeOnly: true }) : [];
-    const categoriesByProduct = new Map<string, Array<{ id: string; slug: string }>>();
-    for (const row of categoryRows) {
-      const list = categoriesByProduct.get(row.productId) ?? [];
-      list.push({ id: row.categoryId, slug: row.slug });
-      categoriesByProduct.set(row.productId, list);
-    }
     // Feature 174 — the override rows and searchable attributes once; the texts per channel below.
     const allLanguages = [...new Set(channels.flatMap((channel) => indexLanguagesOf(channel)))];
     const textInputs = await this.textInputs(em, allLanguages, foundIds, run);
@@ -662,13 +662,15 @@ export class SearchIndexer {
           ? await this.availability.describeChannelAvailability(memberIds, channel.id)
           : new Map<string, ChannelAvailability>();
       const languages = indexLanguagesOf(channel);
+      // Issue #2680 — the categories this channel shows, per product.
+      const channelCategories = await this.categoriesShownOn(channel.id, categoryRows);
       const documents: IndexedDocument[] = [];
       for (const product of products) {
         const productAvailability = availability.get(product.id);
         if (!members.has(product.id) || !isPublishableIn(productAvailability)) continue;
         try {
           documents.push(
-            buildDocument(product, categoriesByProduct.get(product.id) ?? [], productAvailability!, {
+            buildDocument(product, channelCategories.get(product.id) ?? [], productAvailability!, {
               ...textInputs,
               channelId: channel.id,
               languages,
@@ -716,6 +718,50 @@ export class SearchIndexer {
   }
 
   /**
+   * Issue #2680 — each product's categories that `channelId` shows (the catalogue's channel rule,
+   * asked of its port once for the batch): a category the channel does not show is no filter in
+   * that channel's index, as an inactive one is in none.
+   */
+  private async categoriesShownOn(
+    channelId: string,
+    rows: ReadonlyArray<{ productId: string; categoryId: string; slug: string }>,
+  ): Promise<Map<string, Array<{ id: string; slug: string }>>> {
+    const out = new Map<string, Array<{ id: string; slug: string }>>();
+    if (rows.length === 0) return out;
+    const shown = await this.categories.servedOnChannel([...new Set(rows.map((row) => row.categoryId))], channelId);
+    for (const row of rows) {
+      if (!shown.has(row.categoryId)) continue;
+      const list = out.get(row.productId) ?? [];
+      list.push({ id: row.categoryId, slug: row.slug });
+      out.set(row.productId, list);
+    }
+    return out;
+  }
+
+  /**
+   * Issue #2680 — whether `channelId` has any assignment of a live category now: on a channel with
+   * none every category is shown, on one with any only the assigned ones. Asked of the catalogue
+   * (`channelRestrictsCategories`), which alone can tell that an assignment of a deleted category
+   * does not count. The subscriber compares it with the state recorded for the channel's documents.
+   */
+  async channelHasCategoryAssignments(channelId: string): Promise<boolean> {
+    return this.categories.channelRestrictsCategories(channelId);
+  }
+
+  /**
+   * Issue #2680 — the ids of the channels a category is assigned to. A deleted category keeps its
+   * channel rows, so on `category.deleted.v1` this names the channels whose scope may have changed.
+   */
+  async categoryChannelIds(categoryId: string): Promise<string[]> {
+    return (await this.channelMembership.listChannelsForEntity('category', categoryId)).map((channel) => channel.id);
+  }
+
+  /** Issue #2680 — every product the channel carries: what a change of its category scope re-projects. */
+  async channelProductIds(channelId: string): Promise<string[]> {
+    return this.channelMemberProductIds(channelId);
+  }
+
+  /**
    * Feature 068 — the products assigned to a category or any of its descendants: a renamed or
    * deactivated category changes the `categorySlugs` projection of each, and a stale projection
    * keeps a hidden category working as a PLP filter. `search` marks them for the index-sync drain
@@ -724,6 +770,15 @@ export class SearchIndexer {
    */
   async categorySubtreeProductIds(categoryId: string): Promise<string[]> {
     return [...new Set(await this.categories.listProductIdsInSubtree(categoryId))];
+  }
+
+  /**
+   * Issue #2680 — {@link categorySubtreeProductIds} over a set of categories, in one read
+   * (`listProductIdsInSubtrees`).
+   */
+  async categoriesSubtreeProductIds(categoryIds: readonly string[]): Promise<string[]> {
+    if (categoryIds.length === 0) return [];
+    return [...new Set(await this.categories.listProductIdsInSubtrees(categoryIds))];
   }
 
   /**
@@ -850,7 +905,11 @@ export class SearchIndexer {
     // One run for every channel: the option labels are read once, not per channel per language.
     const run = newIndexingRun();
     for (const channel of channels) {
+      // Issue #2680 — read before the rebuild and recorded after it: a category change in between
+      // finds the state it changed and re-projects the channel again, which is never wrong.
+      const restricted = this.categoryScope !== undefined ? await this.channelHasCategoryAssignments(channel.id) : false;
       const summary = await this.reindexChannel(em, channel, run, guard);
+      if (this.categoryScope !== undefined) await this.categoryScope.recordCategoryScope(channel.id, restricted);
       results.push({
         channelCode: channel.code,
         indexUid: summary.indexUid,
