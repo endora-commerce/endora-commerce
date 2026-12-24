@@ -138,6 +138,8 @@ export function Pagination(props:
 - Introductions are read only when N = 1 and no cursor is present.
 - `ItemList.itemListElement[i].position = (N − 1) × pageSize + i + 1`.
 - The toolbar's result line (today `1–{shown}`) shows `{from}–{to}`, `from = (N − 1) × pageSize + 1`.
+- `/catalog` and `/search` show no number of products under their heading: the page's own length is not
+  the listing's, and the listing's count arrives after the heading is sent.
 
 ## 6. Sitemap
 
