@@ -10,6 +10,7 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  ProductReviewImportPort,
   UrlRedirectRuleCommandPort,
   UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
@@ -91,6 +92,8 @@ export function registerModule(ctx: ModuleContext): void {
             // Spec 213 — the URL redirects file, read and written through `url_redirects`' ports.
             urlRedirectRules: lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort'),
             urlRedirectRuleCommands: lazyPort<UrlRedirectRuleCommandPort>(ctx, 'urlRedirectRuleCommandPort'),
+            // Spec 215 — the product reviews file.
+            productReviews: lazyPort<ProductReviewImportPort>(ctx, 'productReviewImportPort'),
           }),
       )
       .singleton(),

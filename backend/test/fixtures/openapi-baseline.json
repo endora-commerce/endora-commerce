@@ -4342,6 +4342,15 @@
         }
       }
     },
+    "/api/v1/admin/import/product-reviews": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/import/products": {
       "post": {
         "responses": {

@@ -326,6 +326,20 @@ describe('product_reviews — review requests', () => {
     await setReviewSetting(h, CODES.REQUEST_DELAY_DAYS, 90);
   });
 
+  it.each([
+    ['refunded', ['skipped', 'nothing_to_review']],
+    ['paid', ['sent', null]],
+  ] as const)('without the module returns, the request of an order that is %s ends as %j', async (paymentStatus, expected) => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    const orderId = await purchase(who);
+    await readRows(h, `update "orders" set "payment_status" = ? where "id" = ?`, [paymentStatus, orderId]);
+    const id = await due(who, orderId);
+    await withModuleOff('returns', 'deactivated', () => sweep());
+    expect(await outcome(id)).toEqual(expected);
+  });
+
   it('a blocked account gets no e-mail', async () => {
     await switchOn();
     const who = await customer();
@@ -380,10 +394,17 @@ describe('product_reviews — review requests', () => {
     const who = await customer();
     await agree(who);
     const ids = [await due(who, await purchase(who)), await due(who, await purchase(who))];
-    await answering(status, async (send) => {
-      await sweep();
-      expect(send).toHaveBeenCalledOnce();
-    });
+    const consentRead = vi.spyOn(consents(), 'activeAmong');
+    try {
+      await answering(status, async (send) => {
+        await sweep();
+        expect(send).toHaveBeenCalledOnce();
+      });
+      // The run ends there: the other request is not even looked at.
+      expect(consentRead).toHaveBeenCalledOnce();
+    } finally {
+      consentRead.mockRestore();
+    }
     for (const id of ids) expect(await outcome(id)).toEqual(['scheduled', null]);
     await sweep();
     for (const id of ids) expect(await outcome(id)).toEqual(['sent', null]);

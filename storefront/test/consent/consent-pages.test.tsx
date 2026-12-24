@@ -187,6 +187,9 @@ describe('the withdrawal page', () => {
     await act(async () => host.querySelector('button')!.click());
     expect(host.querySelector('h1')?.textContent).toBe('Please open the link again');
     expect(host.textContent).toContain('Open the link in your e-mail again');
+    // It may have been withdrawn in another tab, and a browser that blocks cookies comes back here each time.
+    expect(host.textContent).not.toContain('Nothing has changed');
+    expect(host.textContent).toContain('allow cookies for this store first');
     expect(host.textContent).not.toContain('no longer works');
     expect(host.querySelector('button')).toBeNull();
     expect(document.activeElement).toBe(host.querySelector('h1'));

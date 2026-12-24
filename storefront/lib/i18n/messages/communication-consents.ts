@@ -21,7 +21,7 @@ export const communicationConsents = defineMessages({
       "We couldn't withdraw your consent just now. Nothing has changed — please try again.",
     'communicationConsents.withdraw.expiredHeading': 'Please open the link again',
     'communicationConsents.withdraw.expiredBody':
-      'This page was open for too long, or your browser does not keep cookies. Nothing has changed yet. Open the link in your e-mail again and press the button.',
+      'Pressing the button did not withdraw your consent, because this page was open for too long or your browser blocks cookies. Open the link in your e-mail again and press the button. If you see this message again, allow cookies for this store first.',
     'communicationConsents.withdrawInvalid.title': 'This link no longer works',
     'communicationConsents.withdrawInvalid.heading': 'This link no longer works',
     'communicationConsents.withdrawInvalid.body':
@@ -60,7 +60,7 @@ export const communicationConsents = defineMessages({
     'communicationConsents.withdraw.unavailable': 'Nie udało się teraz wycofać zgody. Nic się nie zmieniło — spróbuj ponownie.',
     'communicationConsents.withdraw.expiredHeading': 'Otwórz link jeszcze raz',
     'communicationConsents.withdraw.expiredBody':
-      'Ta strona była otwarta zbyt długo albo przeglądarka nie zapisuje plików cookie. Nic się jeszcze nie zmieniło. Otwórz ponownie link z e-maila i naciśnij przycisk.',
+      'Naciśnięcie przycisku nie wycofało zgody, bo ta strona była otwarta zbyt długo albo przeglądarka blokuje pliki cookie. Otwórz link z e-maila jeszcze raz i naciśnij przycisk. Jeśli znów zobaczysz ten komunikat, najpierw zezwól na pliki cookie tego sklepu.',
     'communicationConsents.withdrawInvalid.title': 'Ten link już nie działa',
     'communicationConsents.withdrawInvalid.heading': 'Ten link już nie działa',
     'communicationConsents.withdrawInvalid.body':

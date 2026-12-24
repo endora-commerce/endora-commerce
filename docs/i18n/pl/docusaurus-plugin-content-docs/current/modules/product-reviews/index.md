@@ -7,7 +7,8 @@ description: Oceny i teksty, które zalogowani klienci piszą o produktach — j
 
 Moduł **Opinie o produktach** (`product_reviews`) przechowuje oceny i teksty, które klienci piszą
 o produktach. Opinia dotyczy produktu, nigdy jego wariantu, i ma zapisany kanał sprzedaży oraz
-język, w którym powstała.
+język, w którym powstała. Opinie z poprzedniego sklepu można wczytać z pliku: zobacz
+[Import i eksport opinii](./import.md).
 
 :::note
 
@@ -295,6 +296,7 @@ wyłącza powiadomienie dla całej platformy.
 | --- | --- |
 | Przeglądanie opinii o produktach (`product_reviews:read`) | Otwieranie ekranów **Opinie** i **Zgłoszone opinie** oraz zakładek **Opinie**, a także czytanie opinii, zgłoszeń i podsumowań przez API administracyjne |
 | Moderowanie opinii o produktach (`product_reviews:moderate`) | Wszystko powyżej oraz zatwierdzanie, odrzucanie, odpowiadanie, redagowanie, zamykanie zgłoszeń i usuwanie, na tych ekranach albo przez API. Obejmuje *Przeglądanie opinii o produktach*. Bez niego ekrany pokazują opinie i nie oferują żadnych działań |
+| Import opinii o produktach (`product_reviews:import`) | Import opinii z pliku oraz wszystko, na co pozwala *Przeglądanie opinii o produktach*. Administrator ograniczony do wybranych organizacji nie może importować |
 
 Administrator ograniczony do wybranych organizacji widzi i moderuje tylko opinie napisane przez
 klientów tych organizacji. Opinii o produkcie, którego administrator nie może zobaczyć, także nie
