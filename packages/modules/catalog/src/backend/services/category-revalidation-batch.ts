@@ -19,6 +19,12 @@ export interface CategoryRevalidator {
 
 export const CATALOG_CATEGORIES_TAG = 'catalog:categories';
 
+/**
+ * Issue #2680 — catalog's own signal, queued by the first category channel change of a commit: its
+ * subscriber posts {@link CATALOG_CATEGORIES_TAG} once for the whole commit. Internal to `catalog`.
+ */
+export const CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT = 'catalog.category_channels_changed.v1';
+
 const batch = new AsyncLocalStorage<Set<string>>();
 
 /** Flush the storefront's category reads — or, inside a batch, record the tag for the batch's one post. */
