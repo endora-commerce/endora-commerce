@@ -773,6 +773,15 @@ export class SearchIndexer {
   }
 
   /**
+   * Issue #2680 — {@link categorySubtreeProductIds} over a set of categories, in one read
+   * (`listProductIdsInSubtrees`).
+   */
+  async categoriesSubtreeProductIds(categoryIds: readonly string[]): Promise<string[]> {
+    if (categoryIds.length === 0) return [];
+    return [...new Set(await this.categories.listProductIdsInSubtrees(categoryIds))];
+  }
+
+  /**
    * Feature 068 — re-index every product of a category subtree at once, through
    * {@link syncProducts} in batches. Returns the number of products the subtree named.
    */

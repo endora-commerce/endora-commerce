@@ -198,13 +198,15 @@ describe('category — page N\'s own head (S)', () => {
 });
 
 describe('/catalog — page N\'s own head (S)', () => {
-  it('page 1 is exactly today\'s head', async () => {
+  it('page 1 carries the listing\'s own title and its alternates', async () => {
     const head = await catalogHead({});
     expect(head.alternates).toEqual({
       canonical: '/pl/catalog',
       languages: { 'pl-PL': '/pl/catalog', 'en-US': '/en/catalog', 'x-default': '/catalog' },
     });
-    expect(head).not.toHaveProperty('title');
+    // Not the layout's, which is the home page's.
+    expect(head.title).toBe('Katalog');
+    expect(head).not.toHaveProperty('description');
   });
 
   it.each([
@@ -215,7 +217,7 @@ describe('/catalog — page N\'s own head (S)', () => {
   ])('%j: canonical %s, no alternates, suffixed title and description', async (search, canonical) => {
     const head = await catalogHead(search);
     expect(head.alternates).toEqual({ canonical });
-    expect(head.title).toBe(`B2B Platform – strona ${String(search.page)}`);
+    expect(head.title).toBe(`Katalog – strona ${String(search.page)}`);
     expect(String(head.description)).toMatch(new RegExp(` – strona ${String(search.page)}$`));
     expect(head.robots).toBeUndefined();
   });

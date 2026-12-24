@@ -12,6 +12,8 @@ import {
   type ProductReviewOwn,
   type ProductReviewOwnPage,
   type ProductReviewReportInput,
+  type ProductReviewRequestConsentGrant,
+  type ProductReviewRequestConsentState,
   type ProductReviewsPage,
   type ProductReviewSummariesResponse,
   type ProductReviewUpdateInput,
@@ -21,6 +23,7 @@ import { apiGetAuthed, apiMutate } from './mutations';
 
 const REVIEWS = '/api/v1/product-reviews';
 const OWN_REVIEWS = '/api/v1/me/product-reviews';
+const REQUEST_CONSENT = `${OWN_REVIEWS}/request-consent`;
 
 /**
  * One page of a product's published reviews, with its summary and what the statement needs. An answer
@@ -108,4 +111,23 @@ export async function updateOwnReview(
 /** Deletes one of the author's reviews; throws on a refusal. */
 export async function deleteOwnReview(sessionCookie: string, ctx: RequestContext, id: string): Promise<void> {
   await apiMutate<null>({ method: 'DELETE', path: `${OWN_REVIEWS}/${encodeURIComponent(id)}`, sessionCookie, ctx });
+}
+
+/** The customer's consent to e-mails asking for a review, with the text to show and its hash. */
+export async function getRequestConsent(sessionCookie: string, ctx: RequestContext): Promise<ProductReviewRequestConsentState> {
+  return await apiGetAuthed<ProductReviewRequestConsentState>({ path: REQUEST_CONSENT, sessionCookie, ctx });
+}
+
+/** Records the consent to the text whose hash `input` carries; throws on a refusal. */
+export async function grantRequestConsent(
+  sessionCookie: string,
+  ctx: RequestContext,
+  input: ProductReviewRequestConsentGrant,
+): Promise<void> {
+  await apiMutate<ProductReviewRequestConsentState>({ method: 'POST', path: REQUEST_CONSENT, body: input, sessionCookie, ctx });
+}
+
+/** Withdraws the consent; the same answer when none is active. */
+export async function withdrawRequestConsent(sessionCookie: string, ctx: RequestContext): Promise<void> {
+  await apiMutate<ProductReviewRequestConsentState>({ method: 'DELETE', path: REQUEST_CONSENT, sessionCookie, ctx });
 }

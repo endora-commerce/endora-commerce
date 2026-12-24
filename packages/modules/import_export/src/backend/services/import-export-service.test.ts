@@ -105,6 +105,8 @@ describe('ImportExportService — per-entity permissions', () => {
       'inventory:read',
       'inventory:write',
       'orders:read',
+      'product_reviews:import',
+      'product_reviews:read',
       'url_redirects:read',
       'url_redirects:write',
     ]);
