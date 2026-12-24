@@ -2,7 +2,7 @@ import { useId, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { useTranslationContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { cn } from '@endora-commerce/admin-kit/lib';
+import { cn, confirmLeaveScreen } from '@endora-commerce/admin-kit/lib';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,7 +49,9 @@ export function NotificationBell(): ReactElement {
 
   const handleSelect = (entry: AdminNotificationItem): void => {
     void markRead(entry.id);
-    if (entry.linkPath) navigate(entry.linkPath);
+    const to = entry.linkPath;
+    // Issue #3152 — the same question about unsaved changes a link gets.
+    if (to) confirmLeaveScreen(() => navigate(to));
   };
 
   const badge = formatUnreadBadge(unreadCount);

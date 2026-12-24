@@ -38,6 +38,7 @@ import {
   type PermissionRequirement,
   resolveIcon,
   useAdminPreference,
+  confirmLeaveScreen,
 } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -1640,8 +1641,11 @@ export function AppShell(): ReactNode {
         open={paletteOpen}
         onClose={(): void => setPaletteOpen(false)}
         onNavigate={(to): void => {
-          navigate(to);
           setPaletteOpen(false);
+          // Issue #3152 — the same question about unsaved changes a sidebar link gets; a row
+          // that leads to the screen already open leaves nothing behind.
+          if (to === location.pathname + location.search) navigate(to);
+          else confirmLeaveScreen(() => navigate(to));
         }}
       />
     </div>
