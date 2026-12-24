@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { permanentRedirect } from 'next/navigation';
 import type { BlogAlternates } from '@endora-commerce/contracts';
@@ -16,6 +17,7 @@ import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { blogViewAlternates } from '../../../lib/blog/blog-alternates';
+import { listingPageHeadFields } from '../../../lib/catalog/listing-page';
 import { canonicalPath } from '../../../lib/seo/route-seo';
 import { seo } from './seo';
 import { localizedAlternates } from '../../../lib/i18n/navigation';
@@ -79,13 +81,12 @@ async function entryAlternates(
     return localizedAlternates(await logicalPathOf(url, slug, page));
   }
   if (page !== undefined && page > 1) return { canonical: `${url}?page=${page}` };
-  return {
-    canonical: url,
-    languages: {
-      ...alternates.languages,
-      ...(alternates.xDefault !== null ? { 'x-default': alternates.xDefault } : {}),
-    },
-  };
+  // Issue #3041 — no language at an address a public URL redirect rule covers.
+  const languages = await withoutRedirectedAlternates({
+    ...alternates.languages,
+    ...(alternates.xDefault !== null ? { 'x-default': alternates.xDefault } : {}),
+  });
+  return { canonical: url, ...(languages ? { languages } : {}) };
 }
 
 /**
@@ -100,13 +101,20 @@ async function viewAlternates(
 ): Promise<{ canonical: string; languages?: Record<string, string> }> {
   const { canonical, languages } = await localizedAlternates(await logicalPathOf(url, slug, page));
   if (page !== undefined && page > 1) return { canonical };
-  const byLanguage = (await blogViewAlternates(slug ? `/${slug.map(encodeURIComponent).join('/')}` : '')) ?? languages;
+  const own = await blogViewAlternates(slug ? `/${slug.map(encodeURIComponent).join('/')}` : '');
+  // Issue #3041 — `localizedAlternates` already filtered its own; the blog's per-language view is filtered here.
+  const byLanguage = own !== undefined && own !== null ? await withoutRedirectedAlternates(own) : languages;
   return { canonical, ...(byLanguage ? { languages: byLanguage } : {}) };
 }
 
-/** A list's title, with the number of its page from page 2 on, so no two pages share one. */
-function listTitle(title: string, page: number | undefined, t: ReturnType<typeof tForLocale>): string {
-  return page !== undefined && page > 1 ? format(t('content.blog.pagedTitle'), { title, page: String(page) }) : title;
+/**
+ * A list's title and description, with the number of its page from page 2 on, so no two pages share
+ * one (`specs/221-numbered-pagination/`, FR-023). A list that gives no description (`undefined`)
+ * shows the layout's, which page 2 on has to name to number it; `null` is a list with none.
+ */
+function listHead(title: string, description: string | null | undefined, page: number | undefined, t: ReturnType<typeof tForLocale>): Pick<Metadata, 'title' | 'description'> {
+  if (page === undefined || page < 2) return { title, ...(description === undefined ? {} : { description }) };
+  return listingPageHeadFields({ title, description: description === undefined ? t('chrome.layout.description') : description }, page, t);
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
@@ -123,7 +131,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     const payload = await getBlogIndex(ctx, readPage(sp));
     if (!payload) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
     const alternates = await viewAlternates(payload.url, undefined, readPage(sp));
-    return { title: listTitle(t('content.blog.title'), readPage(sp), t), alternates: { ...alternates, canonical: alternates.canonical } };
+    return { ...listHead(t('content.blog.title'), undefined, readPage(sp), t), alternates: { ...alternates, canonical: alternates.canonical } };
   }
 
   if (slug[0] === 'tag' && slug.length === 2) {
@@ -132,7 +140,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     const alternates = await viewAlternates(payload.tag.url, slug, readPage(sp));
 
     return {
-      title: listTitle(format(t('content.blog.tagTitle'), { tag: payload.tag.name }), readPage(sp), t),
+      ...listHead(format(t('content.blog.tagTitle'), { tag: payload.tag.name }), undefined, readPage(sp), t),
       alternates: { ...alternates, canonical: alternates.canonical },
     };
   }
@@ -146,12 +154,12 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       const alternates = await entryAlternates(payload.category.url, payload.category.alternates, slug, readPage(sp));
 
       return {
-        title: listTitle(
+        ...listHead(
           payload.category.metaTitle ?? format(t('content.blog.categoryTitle'), { category: payload.category.name }),
+          payload.category.metaDescription ?? null,
           readPage(sp),
           t,
         ),
-        description: payload.category.metaDescription ?? null,
         keywords: payload.category.metaKeywords ?? undefined,
         alternates: { ...alternates, canonical: alternates.canonical },
       };

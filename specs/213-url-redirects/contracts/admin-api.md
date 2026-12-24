@@ -301,7 +301,7 @@ show the author.
 | --- | --- | --- |
 | `URL_REDIRECT_RULE_NOT_FOUND` | 404 | unknown rule id, or an id that is not a UUID (`details.ruleId`) |
 | `URL_REDIRECT_SOURCE_INVALID` | 422 | empty, `/`, not a path, too long, `.`/`..` segments, invalid encoding |
-| `URL_REDIRECT_SOURCE_PROTECTED` | 422 | technical address or reserved storefront area (`details.segment`) |
+| `URL_REDIRECT_SOURCE_PROTECTED` | 422 | technical address, or a protected or reserved storefront area, behind a language prefix too (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | same natural key exists (`details.ruleId`) |
 | `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | another rule in force — stored, or saved or enabled in the same write — differs only in the case of its source, and a channel the rule covers is case-insensitive (owner ruling OD-2) (`details.ruleId`, `details.sourcePath` of that rule, `details.salesChannelIds` the case-insensitive channels) |
 | `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | a settings write would turn `url_redirects.case_sensitive` off on a channel whose rules in force differ only in case (owner ruling OD-2); answered by the settings route through the module's setting validator (`details.settingCode`, `details.salesChannelIds`, `details.groups`: `[{ salesChannelId, languageCode, matchType, sourcePathFolded, rules: [{ id, sourcePath }] }]`) |

@@ -192,15 +192,15 @@ describe('filter_landing_pages storefront API (218 T021)', () => {
   }
 
   describe('GET …/categories/:categoryId (§2)', () => {
-    it('lists the servable pages in L by position, on the effective key, with no robots member', async () => {
+    it('lists the servable pages in L by position, on the effective key, saying which list a product, with no robots member', async () => {
       expect(await index(channelA, drills, 'pl-PL')).toEqual({
         categoryId: drills,
         languageCode: 'pl-PL',
         landingPages: [
-          { id: ids['makita'], signature: `${brand}=makita`, path: `/c/${plKey}/${slug('wiertarki-makita')}`, heading: 'Wiertarki Makita', position: 0 },
-          { id: ids['bosch'], signature: `${brand}=bosch`, path: `/c/${plKey}/${slug('wiertarki-bosch')}`, heading: 'Wiertarki Bosch', position: 1 },
-          { id: ids['metal'], signature: `${uses}=metal`, path: `/c/${plKey}/${slug('do-metalu')}`, heading: 'Do metalu', position: 2 },
-          { id: ids['wood'], signature: `${uses}=wood`, path: `/c/${plKey}/${slug('do-drewna')}`, heading: 'Do drewna', position: 3 },
+          { id: ids['makita'], signature: `${brand}=makita`, path: `/c/${plKey}/${slug('wiertarki-makita')}`, heading: 'Wiertarki Makita', position: 0, hasProducts: false },
+          { id: ids['bosch'], signature: `${brand}=bosch`, path: `/c/${plKey}/${slug('wiertarki-bosch')}`, heading: 'Wiertarki Bosch', position: 1, hasProducts: true },
+          { id: ids['metal'], signature: `${uses}=metal`, path: `/c/${plKey}/${slug('do-metalu')}`, heading: 'Do metalu', position: 2, hasProducts: false },
+          { id: ids['wood'], signature: `${uses}=wood`, path: `/c/${plKey}/${slug('do-drewna')}`, heading: 'Do drewna', position: 3, hasProducts: true },
         ],
       });
     });

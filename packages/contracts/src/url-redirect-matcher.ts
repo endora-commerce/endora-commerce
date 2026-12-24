@@ -156,6 +156,36 @@ export const PROTECTED_PATHS: readonly string[] = [
 ];
 
 /**
+ * The storefront areas a buyer cannot do without, by their first path segment: no rule may start in
+ * one and the matcher never matches there, whatever `cms.reserved_slug_segments` holds. That setting
+ * adds the deployment's own areas; it is empty on a fresh installation.
+ *
+ * Deliberately not every segment the storefront serves: `catalog`, `search` or `orders` are addresses
+ * a shop moving from another platform has to redirect. A storefront test holds every entry to a route
+ * of the storefront.
+ */
+export const PROTECTED_STOREFRONT_SEGMENTS: readonly string[] = [
+  'account',
+  'api',
+  'auth',
+  'cart',
+  'checkout',
+  'consent',
+  'invitations',
+  'login',
+  'newsletter',
+  'organization',
+  'paid-orders',
+  'password-reset',
+  'quote-request',
+  'quote-requests',
+  'register',
+  'register-customer',
+  'session-expired',
+  'verify',
+];
+
+/**
  * Spec 217 — a sitemap file at the storefront's root (`/sitemap-products-3.xml`), protected like
  * `/sitemap.xml`. `SITEMAP_FILE_NAME_RE` of `seo-sitemap.ts`, spelled out because this file imports
  * nothing; a test holds the two equal.
@@ -495,8 +525,8 @@ export function normalizeSource(
     if ((segments[0] ?? '').includes('*')) return patternInvalid('no_leading_literal');
   }
   const path = joinSegments(segments);
-  if (isProtectedPath(segments)) {
-    return { ok: false, problem: { code: 'URL_REDIRECT_SOURCE_PROTECTED', segment: segments[0] ?? '' } };
+  if (isProtectedPath(segments) || isProtectedStorefrontArea(segments)) {
+    return { ok: false, problem: { code: 'URL_REDIRECT_SOURCE_PROTECTED', segment: (segments[0] ?? '').toLowerCase() } };
   }
   let query: QueryPair[] = [];
   if (options.queryHandling === 'match') {
@@ -535,6 +565,24 @@ export function isProtectedPath(segments: readonly string[]): boolean {
     if (all) return true;
   }
   return false;
+}
+
+/**
+ * Whether normalised segments, any language prefix removed first, are in one of
+ * {@link PROTECTED_STOREFRONT_SEGMENTS}. Kept apart from {@link isProtectedPath}, which also decides
+ * what a canonical address may name.
+ */
+export function isProtectedStorefrontArea(segments: readonly string[]): boolean {
+  return PROTECTED_STOREFRONT_SEGMENTS.includes((segments[0] ?? '').toLowerCase());
+}
+
+/**
+ * Whether no rule may answer a request: its raw path is a technical address, or the path or its
+ * logical form is in a protected storefront area. A prefix or pattern rule can cover such an area
+ * from above (`/pl/**`), so this is asked of every request and not only of a rule's source.
+ */
+function isProtectedRequest(raw: NormalizedPath, logical: NormalizedPath | null): boolean {
+  return isProtectedPath(raw.folded) || isProtectedStorefrontArea(raw.folded) || (logical !== null && isProtectedStorefrontArea(logical.folded));
 }
 
 // ---------------------------------------------------------------------------
@@ -917,7 +965,9 @@ export function matchRedirect(map: CompiledRedirectMap, request: RedirectRequest
   if (map.formatVersion !== 1 || map.rules.id.length === 0) return null;
   const caseSensitive = map.caseSensitive;
   const raw = normalizeRequestPath(request.rawPath, { caseSensitive });
-  if (raw === null || isProtectedPath(raw.folded)) return null;
+  if (raw === null) return null;
+  const logical = request.language === null ? null : normalizeRequestPath(request.language.logicalPath, { caseSensitive });
+  if (isProtectedRequest(raw, logical)) return null;
   const { pairs } = parseQuery(request.search);
 
   let best: Candidate | null = null;
@@ -926,10 +976,7 @@ export function matchRedirect(map: CompiledRedirectMap, request: RedirectRequest
   };
 
   consider(probe(map, null, raw, pairs));
-  if (request.language !== null) {
-    const logical = normalizeRequestPath(request.language.logicalPath, { caseSensitive });
-    if (logical !== null) consider(probe(map, request.language.code, logical, pairs));
-  }
+  if (request.language !== null && logical !== null) consider(probe(map, request.language.code, logical, pairs));
   const winner: Candidate | null = best;
   if (winner === null) return null;
   return decide(map, request, winner);
@@ -945,13 +992,12 @@ export function answeringRuleIds(map: CompiledRedirectMap, request: RedirectRequ
   if (map.formatVersion !== 1 || map.rules.id.length === 0) return [];
   const caseSensitive = map.caseSensitive;
   const raw = normalizeRequestPath(request.rawPath, { caseSensitive });
-  if (raw === null || isProtectedPath(raw.folded)) return [];
+  if (raw === null) return [];
+  const logical = request.language === null ? null : normalizeRequestPath(request.language.logicalPath, { caseSensitive });
+  if (isProtectedRequest(raw, logical)) return [];
   const { pairs } = parseQuery(request.search);
   const candidates = probeAll(map, null, raw, pairs);
-  if (request.language !== null) {
-    const logical = normalizeRequestPath(request.language.logicalPath, { caseSensitive });
-    if (logical !== null) candidates.push(...probeAll(map, request.language.code, logical, pairs));
-  }
+  if (request.language !== null && logical !== null) candidates.push(...probeAll(map, request.language.code, logical, pairs));
   // A rule may match both the raw and the logical path; alone, the earlier candidate is its answer.
   const first = new Map<number, Candidate>();
   for (const candidate of candidates) if (!first.has(candidate.index)) first.set(candidate.index, candidate);

@@ -154,6 +154,33 @@ describe('resolveBlockData — the catalogue kinds, as before', () => {
     expect(categories).toEqual([{ slug: 'hammers', name: 'Category hammers', productCount: 3, depth: 0 }]);
   });
 
+  describe('a category whose slug the 0.117.0 upgrade replaced (#3087)', () => {
+    const tree = [
+      { ...category('narzedzia', [{ ...category('wiertarki-html'), formerSlugs: ['wiertarki.html'] }]), formerSlugs: ['Narzedzia'] },
+      category('ogrod', [category('kosiarki')]),
+    ];
+    const shown = async (props: Record<string, unknown>): Promise<string[]> => {
+      const requests = collectBlockDataRequests([{ content: [{ type: 'catalog.CategoryGrid', props }] }]);
+      const data = await resolveBlockData(requests, sourceOf({ fetchCategoryTree: async () => tree }));
+      return (data[blockDataKey(requests[0]!)] as Array<{ slug: string }>).map((item) => item.slug);
+    };
+
+    it('stays in a hand-picked selection, next to the others, once', async () => {
+      const picked = ['ogrod', 'wiertarki.html', 'Narzedzia', 'kosiarki'];
+      expect(await shown({ selectionMode: 'manual', categorySlugs: picked })).toEqual(['narzedzia', 'wiertarki-html', 'ogrod', 'kosiarki']);
+      expect(await shown({ selectionMode: 'manual', categorySlugs: ['Narzedzia', 'narzedzia'] })).toEqual(['narzedzia']);
+    });
+
+    it('still lists its children', async () => {
+      expect(await shown({ selectionMode: 'childrenOf', parentSlug: 'Narzedzia' })).toEqual(['wiertarki-html']);
+    });
+
+    it('is matched exactly: another spelling chooses nothing', async () => {
+      expect(await shown({ selectionMode: 'manual', categorySlugs: ['NARZEDZIA', 'wiertarki'] })).toEqual([]);
+      expect(await shown({ selectionMode: 'childrenOf', parentSlug: 'NARZEDZIA' })).toEqual([]);
+    });
+  });
+
   it('asks for a product once however many blocks show it, and for the category tree once', async () => {
     const asked: string[] = [];
     let trees = 0;

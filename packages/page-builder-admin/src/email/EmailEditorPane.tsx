@@ -47,7 +47,7 @@ import {
   toPuckItemArray,
   withPuckLegacySideBar,
 } from '@endora-commerce/page-builder-core/editor';
-import { pickLocalized, type CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
+import { categoryHasSlug, pickLocalized, type CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { apiClient, cn, pickLocalizedEntry } from '@endora-commerce/admin-kit/lib';
 import {
@@ -355,11 +355,12 @@ async function resolveCategoryForGrid(slug: string, language: string): Promise<{
     data: Array<{
       id: string;
       slug: string;
+      formerSlugs?: string[];
       name: Record<string, string> | string;
       mainImageAssetId?: string | null;
     }>;
   }>('/api/v1/admin/catalog/categories');
-  const category = res.data.find((c) => c.slug === slug);
+  const category = res.data.find((c) => categoryHasSlug(c, slug));
   if (!category) {
     return {
       categoryId: '',

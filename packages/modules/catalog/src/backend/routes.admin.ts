@@ -1322,7 +1322,14 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:read') },
       async () => {
         const rows = await categoryService.listAll();
-        return { data: rows.map(serializeAdminCategory) };
+        // Issue #3087 — the page and e-mail builders match a stored slug against these too.
+        const formerSlugs = await categoryService.formerSlugs();
+        return {
+          data: rows.map((row) => ({
+            ...serializeAdminCategory(row),
+            ...(formerSlugs.has(row.id) ? { formerSlugs: formerSlugs.get(row.id) } : {}),
+          })),
+        };
       },
     );
 

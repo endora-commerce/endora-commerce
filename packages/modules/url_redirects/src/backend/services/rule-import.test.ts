@@ -684,6 +684,18 @@ describe('importRules — sentences in the request\'s language (213 T081a)', () 
     expect(new Set(asked)).toEqual(new Set(['pl']));
   });
 
+  it('refuses a row for the checkout by its line, in each language', async () => {
+    const rows = ['/kept', '/Checkout/step'].map((source) => csvRow({ source, target_type: 'path', target: '/new' }));
+    for (const language of ['en', 'pl'] as const) {
+      const report = await run(world(undefined, bundleTranslate([])), rows, { dryRun: true, language });
+      expect(report.created).toBe(1);
+      const sentence = (BUNDLES[language] as Record<string, string>)['errors.URL_REDIRECT_SOURCE_PROTECTED'] as string;
+      // The undo report shows this sentence with no details to fill a placeholder from.
+      expect(sentence).not.toContain('{');
+      expect(pick(report, 2)).toMatchObject({ code: 'URL_REDIRECT_SOURCE_PROTECTED', message: sentence });
+    }
+  });
+
   it('keeps the codes and the warnings as they are, whatever the language', async () => {
     const polish = await run(world(), fixtureRows(), { dryRun: true, language: 'pl' });
     const english = await run(world(), fixtureRows(), { dryRun: true });

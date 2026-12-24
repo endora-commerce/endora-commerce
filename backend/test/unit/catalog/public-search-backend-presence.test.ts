@@ -96,6 +96,7 @@ async function mountListing(backends: {
   await registerCatalogPublicRoutes(app, {
     queryService: {
       listProducts: backends.postgres,
+      currentCategorySlug: async (slug: string) => (slug === 'Narzedzia' ? 'narzedzia' : slug),
     } as unknown as CatalogQueryService,
     searchQueryService: {
       listProducts: backends.meilisearch,
@@ -135,6 +136,14 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
     // The cache is a process singleton and the suite shares one fork: leave it
     // the way every other file finds it.
     registryCache.__setEnabledForTesting(ALL_IDS);
+  });
+
+  it('asks the index for a category by its current slug when the request carries a replaced one (#3087)', async () => {
+    for (const [requested, asked] of [['Narzedzia', 'narzedzia'], ['ogrod', 'ogrod']]) {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/catalog/products?filter[category]=${requested}` });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(meilisearchListProducts.mock.lastCall![0]).toMatchObject({ categorySlug: asked });
+    }
   });
 
   it('serves the search backend while `search` is on', async () => {

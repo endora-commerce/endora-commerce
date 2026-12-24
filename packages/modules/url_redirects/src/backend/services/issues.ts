@@ -36,7 +36,8 @@ const REFUSAL_STATUS: Readonly<Record<string, number>> = {
 const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_RULE_NOT_FOUND: 'This redirect does not exist.',
   URL_REDIRECT_SOURCE_INVALID: 'The old address is not a valid storefront path.',
-  URL_REDIRECT_SOURCE_PROTECTED: 'The old address is a technical address or a reserved storefront area.',
+  URL_REDIRECT_SOURCE_PROTECTED:
+    'The storefront itself needs this address, as it does the cart, the checkout and the sign-in, so it cannot be redirected. Choose another old address.',
   URL_REDIRECT_SOURCE_TAKEN: 'Another redirect already uses this old address.',
   URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED:
     'Regular expressions are not supported. Use * for one segment and ** for the rest of the address, and percent-encode literal characters.',

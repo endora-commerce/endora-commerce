@@ -42,6 +42,10 @@ substitutes at send time.
   palette (legacy trees still render). The seeded system blocks
   `default_email_header` (renders branding via `EmailLogo` / `{{var branding.logoUrl}}`) and `default_email_footer`
   are auto-included in the default content.
+  The default footer is shown in the language of the e-mail, from the `core` texts
+  `emailComponents.defaultFooter.*`; a footer saved with other words is left as it is. In
+  plain text the shop's name (`shop.name`) stands for the logo of the default header, and
+  while no name is set there is nothing in its place.
   A system block or template cannot be deleted:
   `DELETE /api/v1/admin/transactional-emails/blocks/:id` answers
   `409 TRANSACTIONAL_EMAIL_SYSTEM_BLOCK` (`details`: `blockId`, `blockCode`) and
