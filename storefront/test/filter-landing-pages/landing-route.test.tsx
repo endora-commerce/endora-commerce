@@ -229,6 +229,10 @@ describe('what it renders', () => {
     expect(data.find((one) => one['@type'] === 'BreadcrumbList').itemListElement.map((item: { name: string }) => item.name).slice(-2)).toEqual(['Wiertarki', 'Wiertarki Bosch']);
   });
 
+  it('keeps the toolbar off the heading, which has no product count under it', async () => {
+    expect(html(await open())).toMatch(/<div class="industria-catalog__title mb-4"><div><h1>/);
+  });
+
   it('says the figures are unit prices while sorted by price, as the category does', async () => {
     const note = tForLocale('pl-PL')('catalog.price.unitNote');
     expect(html(await open({ sort: 'price' }))).toContain(note);

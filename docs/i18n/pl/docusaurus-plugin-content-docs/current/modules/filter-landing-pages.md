@@ -68,6 +68,9 @@ dziennika audytu, który zawiera rozmiar i skrót treści, a nie samą treść.
 W każdym stanie poza *Wyświetlana* adres odpowiada „nie znaleziono”. Nic nie jest usuwane, a strona wraca, gdy
 ustanie przyczyna. Strona nigdy nie jest pokazywana z mniejszą liczbą filtrów, niż wybrano.
 
+Produkty na stronie pochodzą z pamięci podręcznej list sklepu: produkt dodany do kategorii albo z niej
+usunięty oraz podkategoria ukryta w kanale sprzedaży mogą być widoczne na stronie dopiero po około minucie.
+
 ## Adres {#address}
 
 Strona filtrów jest pod adresem kategorii uzupełnionym o jej klucz URL: `/c/wiertarki/bosch`, a w
@@ -181,7 +184,7 @@ strona, którą tworzy, zaczyna bez nich.
 | `language` | tak | Język, który ma kanał, na przykład `pl-PL` |
 | `category` | dla nowej strony | Identyfikator kategorii (zapisuje go eksport), jej globalny klucz URL albo ścieżka kluczy URL od kategorii najwyższej, na przykład `elektronarzedzia/wiertarki` |
 | `filters` | dla nowej strony | Klucze atrybutów i wartości opcji: `brand=bosch\|makita;cordless=true`. Kolejność nie ma znaczenia. Wewnątrz klucza lub wartości zapisz `%25`, `%3B`, `%7C` i `%3D` zamiast `%`, `;`, `\|` i `=` |
-| `active` | nie | `true` albo `false`. Nowa strona bez tej wartości jest aktywna |
+| `active` | nie | `true` albo `false`; import czyta też `TRUE`, `FALSE` oraz `PRAWDA` i `FAŁSZ` z polskiego arkusza. Nowa strona bez tej wartości jest aktywna |
 | `position` | nie | Liczba całkowita od 0. Nowa strona bez tej wartości ma 0 |
 | `slug` | tak | Klucz URL w tym języku: małe litery, cyfry i pojedyncze łączniki, najwyżej 160 znaków |
 | `title` | tak | Najwyżej 160 znaków |
