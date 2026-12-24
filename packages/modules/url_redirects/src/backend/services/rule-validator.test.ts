@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AddressClass, CompiledEntityAddresses, UrlAddressSource, UrlRedirectRuleInput } from '@endora-commerce/contracts';
-import { addressClassKey } from '@endora-commerce/contracts';
+import { addressClassKey, PROTECTED_STOREFRONT_SEGMENTS } from '@endora-commerce/contracts';
 import { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { naturalKeyHash } from './natural-key.js';
 import { RuleValidator, type RuleValidatorChannel, type RuleValidatorDeps } from './rule-validator.js';
@@ -165,6 +165,40 @@ describe('RuleValidator — the source (213 T016)', () => {
       const result = await validator().validate(rule({ source }));
       expect(result.refusals).toEqual([{ code: 'URL_REDIRECT_SOURCE_PROTECTED', details: { segment } }]);
     }
+  });
+
+  it('refuses the checkout on a fresh installation, whose reserved-segments setting is empty', async () => {
+    const fresh = validator({ reserved: [] });
+    const cases: Array<[Partial<UrlRedirectRuleInput>, string]> = [
+      [{ source: '/checkout' }, 'checkout'],
+      [{ source: '/Checkout' }, 'checkout'],
+      [{ source: '/checkout/' }, 'checkout'],
+      [{ source: '/pl/checkout' }, 'checkout'],
+      [{ source: '/PL/Checkout/' }, 'checkout'],
+      [{ source: '/pl/checkout', salesChannelId: null }, 'checkout'],
+      [{ source: '/checkout', languageCode: 'pl-PL' }, 'checkout'],
+      [{ source: '/checkout', matchType: 'prefix' }, 'checkout'],
+      [{ source: '/checkout/*', matchType: 'pattern' }, 'checkout'],
+      [{ source: '/pl/cart/**', matchType: 'pattern' }, 'cart'],
+    ];
+    for (const [input, segment] of cases) {
+      const result = await fresh.validate(rule(input));
+      expect(result.refusals, JSON.stringify(input)).toEqual([{ code: 'URL_REDIRECT_SOURCE_PROTECTED', details: { segment } }]);
+    }
+  });
+
+  it('looks behind a language prefix only where the channel has that language', async () => {
+    const result = await validator({ reserved: [] }).validate(rule({ salesChannelId: CHANNEL_B, source: '/pl/checkout' }));
+    expect(result.refusals).toEqual([]);
+  });
+
+  it('refuses a source of the deployment\u2019s own reserved area behind a language prefix too', async () => {
+    const result = await validator({ reserved: ['members'] }).validate(rule({ source: '/pl/members/area' }));
+    expect(result.refusals).toEqual([{ code: 'URL_REDIRECT_SOURCE_PROTECTED', details: { segment: 'members' } }]);
+  });
+
+  it('keeps the built-in areas out of the not-found log whatever the setting holds', async () => {
+    expect(await validator({ reserved: [] }).reservedStorefrontSegments()).toEqual([...PROTECTED_STOREFRONT_SEGMENTS]);
   });
 
   it('lets a rule name the entity-addressed segments p and c and the blog prefixes', async () => {
