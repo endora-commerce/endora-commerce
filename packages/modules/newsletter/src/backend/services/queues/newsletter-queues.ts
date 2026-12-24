@@ -81,11 +81,14 @@ export function createSendWorker(
 export function createAutomationStepWorker(
   redis: Redis,
   processor: Processor<AutomationStepJobData>,
+  /** Per-second throughput cap, as the send worker's: *Activate* may queue many due steps at once. */
+  ratePerSecond: number,
   overrides?: Partial<WorkerOptions>,
 ): Worker<AutomationStepJobData> {
   return new Worker<AutomationStepJobData>(AUTOMATION_STEP_QUEUE, (job) => enterSystemScope('newsletter automation-step', () => processor(job)), {
     connection: redis,
     concurrency: 4,
+    limiter: { max: Math.max(1, ratePerSecond), duration: 1_000 },
     ...overrides,
   });
 }

@@ -60,6 +60,44 @@ describe('renderNewsletterEmail', () => {
     expect(out.text).toContain('https://shop.example/newsletter/unsubscribe');
   });
 
+  it.each([
+    ['en-US', 'Unsubscribe', 'this address is subscribed to our newsletter'],
+    ['pl-PL', 'Wypisz się', 'zapisano ten adres do naszego newslettera'],
+  ])('adds the unsubscribe link to an e-mail whose author left it out (%s)', (language, label, reason) => {
+    const url = 'https://shop.example/newsletter/unsubscribe?token=abc&x=1';
+    const out = renderNewsletterEmail({
+      subject: 'x',
+      content: textTree('Body {{if missing}}<a href="{{var unsubscribeUrl}}">x</a>{{/if}}'),
+      language,
+      context: { ...baseContext, unsubscribeUrl: url },
+    });
+    expect(out.html).toMatch(new RegExp(`Body[\\s\\S]*${reason}[\\s\\S]*href="${url.replace('?', '\\?').replace('&', '&amp;')}"[^>]*>${label}</a>`));
+    expect(out.text).toContain(reason);
+    expect(out.text).toContain(url);
+  });
+
+  it('adds it to an empty e-mail and leaves one that has it alone', () => {
+    const empty = renderNewsletterEmail({ subject: 'x', content: {}, context: baseContext });
+    expect(empty.html).toContain('>Unsubscribe</a>');
+    const own = renderNewsletterEmail({
+      subject: 'x',
+      content: {
+        root: { props: {} },
+        content: [
+          {
+            type: 'transactional_emails.EmailFooterLegal',
+            props: { id: 'f', text: 'Our shop. <a href="{{var unsubscribeUrl}}">Leave</a>' },
+          },
+        ],
+        zones: {},
+      },
+      context: baseContext,
+    });
+    expect(own.html).toContain('>Leave</a>');
+    expect(own.html).not.toContain('subscribed to our newsletter');
+    expect(own.text).not.toContain('subscribed to our newsletter');
+  });
+
   it('keeps the shared default footer\'s unsubscribe link, in HTML and in text (#520)', () => {
     // The transactional fix drops this link while `unsubscribeUrl` is empty;
     // newsletter always injects it, so its footer must keep the link.

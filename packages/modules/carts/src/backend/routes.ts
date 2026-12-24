@@ -973,8 +973,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
 
   /**
    * Shopping List → Cart. Delegates to ShoppingListService.convertToCart
-   * through the `appendShoppingListToCart` port. Composition wires that
-   * port at boot time.
+   * through `cartShoppingListBridge`.
    */
   app.post<{ Params: { shoppingListId: string } }>(
     '/api/v1/cart/from-shopping-list/:shoppingListId',
