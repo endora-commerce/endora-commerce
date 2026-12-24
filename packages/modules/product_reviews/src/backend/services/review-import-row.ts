@@ -34,11 +34,25 @@ const RATING = /^\d{1,3}(?:[.,]\d+)?$/;
 const SOURCE = /^[a-z0-9_-]{1,64}$/;
 const isoDate = z.union([z.string().date(), z.string().datetime({ offset: true, local: true })]);
 
-/** An ISO 8601 date or date-time that is not in the future; UTC where it names no offset. A space may stand for the `T`. */
+/** UTC+14, the time zone furthest ahead: a date later than its own is not today's anywhere. */
+const FURTHEST_AHEAD_MS = 14 * 60 * 60 * 1000;
+
+/**
+ * An ISO 8601 date or date-time that is not in the future; UTC where it names no offset. A space may stand
+ * for the `T`, and an offset may leave out its colon or its minutes. A date alone may be today's
+ * anywhere, because the platform does not know the shop's time zone; it is then never later than `now`.
+ */
 function readDate(value: string, now: Date): Date | null {
-  const text = value.replace(/^(\d{4}-\d{2}-\d{2}) /, '$1T');
+  const text = value
+    .replace(/^(\d{4}-\d{2}-\d{2}) /, '$1T')
+    .replace(/(T.*[+-]\d{2}):?(\d{2})?$/, (_, start: string, minutes = '00') => `${start}:${minutes}`);
   if (!isoDate.safeParse(text).success) return null;
-  const date = new Date(text.includes('T') && !/(?:Z|[+-]\d{2}:?\d{2})$/.test(text) ? `${text}Z` : text);
+  if (!text.includes('T')) {
+    if (text > new Date(now.getTime() + FURTHEST_AHEAD_MS).toISOString().slice(0, 10)) return null;
+    const day = new Date(text);
+    return day > now ? now : day;
+  }
+  const date = new Date(/(?:Z|[+-]\d{2}:\d{2})$/.test(text) ? text : `${text}Z`);
   return Number.isNaN(date.getTime()) || date > now ? null : date;
 }
 

@@ -20,7 +20,7 @@ the URL redirects report does.
 | `title` | no | ≤ 120 characters after trim. | `title too long` |
 | `body` | no | ≤ 5 000 characters after trim. | `body too long` |
 | `author_name` | no | ≤ 60; empty → *Anonymous customer*; a value containing `@` is refused. | `invalid author_name` |
-| `created_at` | yes | ISO 8601 date or date-time; not in the future. | `invalid created_at: …` |
+| `created_at` | yes | ISO 8601 date or date-time; not in the future. A date alone may be up to today's date in the time zone furthest ahead (UTC+14) and is stored as no later than the import. An offset may be `+01:00`, `+0100` or `+01`. | `invalid created_at: …` |
 | `language` | yes | A language the row's channel offers (an exact match first, then the primary language). | `language not offered by channel: …` |
 | `channel` | yes | A sales channel **code**. | `unknown channel: …` |
 | `status` | no | `approved` (default) \| `pending` \| `rejected`. Rejected rows get reason `other` and the system internal note *"Rejected in the source system; imported."* (FR-021, review N6). | `invalid status: …` |
