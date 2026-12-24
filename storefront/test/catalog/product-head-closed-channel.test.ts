@@ -6,6 +6,7 @@ const ctx: { locale: string; viewerSession?: string } = { locale: 'pl-PL' };
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     ctx: { ...ctx },
+    anonymousAccess: !closed,
     locale: 'pl-PL',
     modules: { isPresent: () => false, presentIds: [], absentIds: [] },
     urlState: { languages: [], aliases: [], current: 'pl-PL' },
@@ -49,7 +50,7 @@ describe('the product head', () => {
     closed = true;
     ctx.viewerSession = 'a';
     expect(await title()).toBe('Wiertarka');
-    expect(readers).toEqual([undefined, 'a']);
+    expect(readers).toEqual(['a']);
     delete ctx.viewerSession;
     expect(await title()).toBe('Nie znaleziono produktu');
   });

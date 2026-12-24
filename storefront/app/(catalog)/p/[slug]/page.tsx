@@ -66,7 +66,7 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { cartActionFailure } from '../../../../lib/cart-action-failure';
 import { CART_ERRORS } from '../../../../lib/commerce-errors';
 import { errorFiguresQuery } from '../../../../lib/url-error-figures';
-import { isSignInRequired, withoutViewer } from '../../../../lib/api/client';
+import { withoutViewer } from '../../../../lib/api/client';
 import { getPageDirectives } from '../../../../lib/api/seo-directives';
 import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
@@ -95,22 +95,18 @@ export async function generateMetadata({
   const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const variantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, anonymousAccess } = await getServerContext();
   // Deliberately the anonymous answer, even for a signed-in buyer (issue
   // #265): this output is the crawler's and the social card's, it carries no
   // price to personalise, and asking it as the buyer would cost the shared
   // Data Cache entry every visitor to this page reuses.
   // Only a channel closed to anonymous visitors is asked as the buyer: it has no crawler, and the
   // buyer's tab must name the product.
-  let reader = withoutViewer(ctx);
+  const reader = anonymousAccess === false ? ctx : withoutViewer(ctx);
   try {
     // Feature 163 — the key first (K1). A redirect key has no metadata of its
     // own: the page answers the permanent redirect, so nothing here is indexed.
-    const resolution = await resolveProductKey(slug, reader).catch((err: unknown) => {
-      if (!isSignInRequired(err) || !ctx.viewerSession) throw err;
-      reader = ctx;
-      return resolveProductKey(slug, reader);
-    });
+    const resolution = await resolveProductKey(slug, reader);
     if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
     // Spec 220 — the product's own robots directive and canonical override, read beside the
     // product (it never rejects; `null` leaves the head as it was).
