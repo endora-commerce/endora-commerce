@@ -29,7 +29,7 @@ import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { parseCatalogPriceQuery } from '../../../../lib/catalog-price-query';
 import { getCategoryLandingPages } from '../../../../lib/api/filter-landing-pages';
-import { categoryRouteKey } from '../../../../lib/catalog/category-route-key';
+import { routeSegment } from '../../../../lib/route-segment';
 import { categoryNodeById } from '../../../../lib/catalog/category-tree';
 import { landingHrefOf, landingRedirectFor } from '../../../../lib/catalog/landing-pages';
 import { collectAttributeFilters, parseChromeQuery } from '../../../../lib/catalog/listing-query';
@@ -93,7 +93,7 @@ interface PageProps {
  * backend, a failure) is the head as it was.
  */
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
-  const slug = categoryRouteKey((await params).slug);
+  const slug = routeSegment((await params).slug);
   const { ctx, locale, modules } = await getServerContext();
   const t = tForLocale(locale);
   const missing: Metadata = {
@@ -169,7 +169,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
  * Filtered, re-ordered and price-bounded listings keep "Next" by cursor.
  */
 export default async function CategoryPage({ params, searchParams }: PageProps): Promise<ReactNode> {
-  const slug = categoryRouteKey((await params).slug);
+  const slug = routeSegment((await params).slug);
   const { ctx, locale, modules, urlState } = await getServerContext();
   const sp = await searchParams;
 

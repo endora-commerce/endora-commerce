@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { routeSegment } from '../../../../lib/route-segment';
 import { withoutRedirectedAlternates } from '../../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { categoryLogicalPath } from '@endora-commerce/contracts';
@@ -91,7 +92,7 @@ export async function generateMetadata({
   params,
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const variantSku = typeof search.variant === 'string' ? search.variant : null;
   const { ctx, locale, modules } = await getServerContext();
@@ -161,7 +162,7 @@ export default async function ProductPage({
   params,
   searchParams,
 }: PageProps): Promise<ReactNode> {
-  const { slug } = await params;
+  const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const selectedVariantSku = typeof search.variant === 'string' ? search.variant : null;
   const { ctx, locale, modules } = await getServerContext();
