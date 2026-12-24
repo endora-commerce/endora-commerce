@@ -387,9 +387,18 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     // left the platform and went nowhere: every inventory admin write is a
     // Command, and the Command Bus names the actor, so nothing read it.
     //
-    // **45 -> 43, issue #3111.** `cartShoppingListBridge` and `shoppingListServiceSink` left the reference
+    // **45 -> 44, issue #3096.** `organizationsLoginHook` left the reference deployment: `carts` and
+    // `comparisons` register what a sign-in does, so an instance that contributes nothing does it too.
+    //
+    // **44 -> 42, issue #3109.** `paymentEmailSender` and `shipmentEmailSender` left the reference
+    // deployment: `payments` and `shipments` read `transactional_emails`' sender themselves.
+    //
+    // **42 -> 41, issue #3110.** `mfaSocialAccountResolvers` left the reference deployment: `mfa` asks
+    // `customer_accounts` and `admin_users` itself.
+    //
+    // **41 -> 39, issue #3111.** `cartShoppingListBridge` and `shoppingListServiceSink` left the reference
     // deployment: `shopping_lists` registers itself in `carts`' `cartShoppingListRegistry`.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(43);
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(39);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {

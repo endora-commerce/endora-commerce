@@ -399,8 +399,9 @@ Seeded by the module-lifecycle ManifestReconciler on backend boot (see
 
 ## Merge-on-login
 
-`cart-service.ts#mergeAnonymousIntoCustomer()` is invoked by the
-`organizations` module's `onLogin` hook. Conflicting line items combine
+`cart-service.ts#mergeAnonymousIntoCustomer()` is run by the step this module
+registers for a completed sign-in, `carts.merge_guest_basket`
+([sign-in steps](organizations.md#sign-in-steps)). Conflicting line items combine
 quantities, and merged and moved lines take the price the customer may order
 them at; the anonymous cart cookie is invalidated atomically. The source
 anonymous cart's `status` flips to `'completed'` (not `'abandoned'`) so the

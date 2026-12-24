@@ -10,6 +10,7 @@ import type {
   CatalogProductUrlKeyReadPort,
   CatalogProductReadPort,
   CustomerAccountReadPort,
+  CustomerSignInStepRegistryPort,
   ListingPricePort,
   OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
@@ -18,6 +19,7 @@ import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { ComparisonService } from './services/comparison-service.js';
+import { createGuestComparisonStep } from './services/guest-comparison-step.js';
 import { ComparisonAdminService } from './services/comparison-admin.service.js';
 import { ComparableAttributeProjection } from './services/comparable-attribute-projection.js';
 import { ShareTokenGenerator } from './services/share-token-generator.js';
@@ -216,6 +218,13 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   registerComparisonDocumentType(ctx);
+
+  // Issue #3096 — a sign-in takes the comparison built while signed out over (R-2 / FR-005), in every
+  // composition. A contribution hook, without a presence probe: the registry asks at every sign-in.
+  const guestComparisonStep = createGuestComparisonStep(lazyPort<ComparisonService>(ctx, 'comparisonService'));
+  ctx.onBoot(() => {
+    lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register(guestComparisonStep);
+  });
 }
 
 /**

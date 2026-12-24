@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { sameLanguage, type SeoEntityType, type SitemapEntity, type SitemapEntry, type SitemapSourceChannel } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
-import type { SitemapRedirectFilter } from './sitemap-redirect-filter.js';
+import type { SitemapRedirectFilter, SitemapRedirectFilterEntry } from './sitemap-redirect-filter.js';
 import { sitemapLoc } from './sitemap-renderer.js';
 
 /**
@@ -107,14 +107,26 @@ export class SitemapPipeline {
 
   /** The entities of one file with what may be listed left in them. One redirect question per call. */
   async filter(input: SitemapPipelineInput, entities: readonly SitemapEntity[]): Promise<SitemapEntity[]> {
-    const candidates = entities.flatMap((entity) =>
+    const versions = entities.flatMap((entity) =>
       entity.entries.map((entry) => ({
         entry,
         address: { languageCode: entry.languageCode, logicalPath: entry.logicalPath, rawPath: entry.path },
       })),
     );
-    const live = (await this.deps.redirectFilter(input.channel.id, candidates)).map(({ entry }) => entry);
-    const kept = new Set(live);
+    // Issue #3095 — an `x-default` that is an address of its own (the default language carries a
+    // prefix) is asked about in the same batch, in the default language, as the storefront asks it.
+    const ownXDefaults = entities.flatMap((entity) => {
+      const path = entity.xDefaultPath;
+      if (path === null || entity.entries.some((entry) => entry.path === path)) return [];
+      return [{ entity, address: { languageCode: input.channel.defaultLanguage, logicalPath: path, rawPath: path } }];
+    });
+    const answered = await this.deps.redirectFilter<SitemapRedirectFilterEntry & { entry?: SitemapEntry; entity?: SitemapEntity }>(
+      input.channel.id,
+      [...versions, ...ownXDefaults],
+    );
+    const kept = new Set(answered.flatMap(({ entry }) => (entry === undefined ? [] : [entry])));
+    const keptXDefault = new Set(answered.flatMap(({ entity }) => (entity === undefined ? [] : [entity])));
+    const redirectedXDefault = new Set(ownXDefaults.map(({ entity }) => entity).filter((entity) => !keptXDefault.has(entity)));
     const unlisted = await this.deps.indexability({
       channel: input.channel,
       seoEntityType: input.seoEntityType,
@@ -129,6 +141,7 @@ export class SitemapPipeline {
     return entities.flatMap((entity) => {
       const entries = entity.entries.filter((entry) => kept.has(entry));
       if (entries.length === 0) return [];
+      if (redirectedXDefault.has(entity)) return [{ ...entity, entries, xDefaultPath: null }];
       if (entries.length === entity.entries.length) return [entity];
       return [{ ...entity, entries, xDefaultPath: this.xDefault(input, entity, kept) }];
     });

@@ -206,7 +206,7 @@ describe('the action redirects with a code, never a sentence', () => {
       loginAnswer = {
         status: 'authenticated',
         sessionCookieValue: 'cookie',
-        cartMerge: { outcome, destinationCartId: 'cart-1' },
+        basketMerge: { outcome, destinationCartId: 'cart-1' },
       };
       expect(await submit(FIELDS)).toBe('/account');
       expect(sessionCalls).toEqual(['clearAnonCartCookie', `setCartMergeFlash:${outcome}`]);
@@ -217,7 +217,7 @@ describe('the action redirects with a code, never a sentence', () => {
     loginAnswer = {
       status: 'authenticated',
       sessionCookieValue: 'cookie',
-      cartMerge: { outcome: 'noop', destinationCartId: 'cart-1' },
+      basketMerge: { outcome: 'noop', destinationCartId: 'cart-1' },
     };
     expect(await submit(FIELDS)).toBe('/account');
     expect(sessionCalls).toEqual([]);

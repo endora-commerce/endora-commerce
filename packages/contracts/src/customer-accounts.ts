@@ -466,6 +466,32 @@ export interface CustomerAccountPreferencePort {
   captureIfUnset(customerAccountId: string, preferredLanguage: string): Promise<void>;
 }
 
+/** The account a Google or Microsoft sign-in ends in, as `customer_accounts` answers it to `mfa`. */
+export interface CustomerSocialLoginAccount {
+  readonly id: string;
+  /** `null` for an account without an organization. */
+  readonly organizationId: string | null;
+}
+
+/**
+ * Container name: `customerSocialLoginPort`. Owner: `customer_accounts`.
+ *
+ * What `mfa`'s federated sign-in asks about customer accounts (T143a). A blocked account is answered, not
+ * filtered: it is still the account the address belongs to, so the caller refuses the sign-in instead of
+ * creating a second one.
+ *
+ * `autoCreate` answers `null` when the channel does not allow registration without an organization
+ * (`customers.allow_registration_without_organization`), and when no channel is named.
+ */
+export interface CustomerSocialLoginPort {
+  resolveByEmail(email: string): Promise<(CustomerSocialLoginAccount & { readonly blocked: boolean }) | null>;
+  resolveById(id: string): Promise<(CustomerSocialLoginAccount & { readonly blocked: boolean }) | null>;
+  autoCreate(
+    email: string,
+    context: { salesChannelId: string | null; preferredLanguage?: string | null },
+  ): Promise<CustomerSocialLoginAccount | null>;
+}
+
 /**
  * Container name: `customerAccountMemberWritePort`. Owner: `customer_accounts`.
  *

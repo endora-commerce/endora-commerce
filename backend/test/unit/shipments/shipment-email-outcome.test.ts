@@ -17,7 +17,6 @@ import type {
 } from '@endora-commerce/contracts';
 import {
   ShipmentEmailNotifier,
-  type ShipmentEmailNotifierDeps,
 } from '../../../../packages/modules/shipments/src/backend/services/shipment-email-notifier.js';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 
@@ -37,35 +36,6 @@ class CapturingSender implements TransactionalEmailSender {
     this.sent.push(input);
     return this.outcome;
   }
-}
-
-/**
- * Feature 075 Phase C — the notifier's `EntityManager` refuses every entity but
- * `SalesChannel`.
- *
- * The order and the buyer used to come out of `em.findOne(Order, …)` and
- * `em.findOne(CustomerAccount, …)`: two of somebody else's tables, queried on
- * this module's connection, answering rows whatever state their owner was in.
- * They come from `orderReadPort` and `customerAccountReadPort` now, so the only
- * entity left is the kernel's `SalesChannel`.
- *
- * The refusal is the assertion. A stub that quietly returned `null` for a
- * foreign entity would let the read creep back and be read as "no such order";
- * this one names the module that was queried directly.
- */
-function fakeEmFactory(channel: unknown): ShipmentEmailNotifierDeps['emFactory'] {
-  return () =>
-    ({
-      async findOne(entity: { name: string }) {
-        if (entity.name !== 'SalesChannel') {
-          throw new Error(
-            `shipments queried '${entity.name}' directly — it belongs to another module, ` +
-              'and its owner publishes a port for it (feature 075, FR-012).',
-          );
-        }
-        return channel;
-      },
-    }) as unknown as ReturnType<ShipmentEmailNotifierDeps['emFactory']>;
 }
 
 function orderReadPort(order: OrderRecord | null): OrderReadPort {
@@ -96,7 +66,6 @@ function notifier(
   rows: {
     order?: OrderRecord | null;
     customer?: CustomerAccountRecord | null;
-    channel?: unknown;
   } = {},
 ): ShipmentEmailNotifier {
   const order = {
@@ -107,9 +76,7 @@ function notifier(
   } as unknown as OrderRecord;
   const customer = { id: 'customer-1', email: 'buyer@example.com' } as unknown as CustomerAccountRecord;
   return new ShipmentEmailNotifier({
-    emFactory: fakeEmFactory(
-      'channel' in rows ? rows.channel : { id: CHANNEL_ID, defaultLanguage: 'en-US' },
-    ),
+    emailLanguage: { languageOf: async () => 'en-US' },
     orderRead: orderReadPort('order' in rows ? (rows.order ?? null) : order),
     customerAccountRead: customerAccountReadPort(
       'customer' in rows ? (rows.customer ?? null) : customer,
@@ -227,7 +194,7 @@ describe('shipments — the shipment-created notifier reports what happened (#78
     };
 
     const subject = new ShipmentEmailNotifier({
-      emFactory: fakeEmFactory({ id: CHANNEL_ID, defaultLanguage: 'en-US' }),
+      emailLanguage: { languageOf: async () => 'en-US' },
       orderRead: refusing,
       customerAccountRead: customerAccountReadPort(null),
       getTransactionalEmailSender: () => new CapturingSender(),

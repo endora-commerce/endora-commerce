@@ -2,15 +2,14 @@
 // to shipment.created.v1 and sends the admin-editable template to the order's
 // customer. Best-effort; event-bus dispatch isolates handler errors.
 
-import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CustomerAccountReadPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   ShipmentStatus,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 /**
  * Why the shipment-created e-mail did — or did not — go out (issue #78).
@@ -57,7 +56,6 @@ export type ShipmentEmailResult =
 export type ShipmentEmailLog = (message: string, context: Record<string, unknown>) => void;
 
 export interface ShipmentEmailNotifierDeps {
-  emFactory: () => EntityManager;
   /**
    * Feature 075 Phase C — the order and its buyer come from the ports their
    * owners publish, not from `Order` and `CustomerAccount`. Both fail closed
@@ -67,6 +65,8 @@ export interface ShipmentEmailNotifierDeps {
    * refusal reaches the subscriber rather than being logged as `failed`.
    */
   orderRead: OrderReadPort;
+  /** The language of the order's confirmation (issue #3109). */
+  emailLanguage: OrderEmailLanguagePort;
   customerAccountRead: CustomerAccountReadPort;
   getTransactionalEmailSender: () => TransactionalEmailSender | undefined;
   log?: ShipmentEmailLog;
@@ -104,18 +104,16 @@ export class ShipmentEmailNotifier {
     const sender = this.deps.getTransactionalEmailSender();
     if (!sender) return this.notSent(orderId, shipmentId, 'no_sender');
     try {
-      const em = this.deps.emFactory();
       const order = await this.deps.orderRead.findById(orderId);
       if (!order) return this.notSent(orderId, shipmentId, 'order_not_found');
       const customer = await this.deps.customerAccountRead.findById(
         order.placedByCustomerAccountId,
       );
       if (!customer?.email) return this.notSent(orderId, shipmentId, 'no_recipient');
-      const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
       const outcome = await sender.send({
         code: 'shipment_created',
         salesChannelId: order.salesChannelId,
-        language: channel?.defaultLanguage ?? 'en-US',
+        language: await this.deps.emailLanguage.languageOf(order),
         to: customer.email,
         messageId: `shipment_created:${shipmentId}`,
         variables: { order: { businessId: order.businessId } },
