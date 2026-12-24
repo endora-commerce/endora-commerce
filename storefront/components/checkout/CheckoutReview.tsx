@@ -213,7 +213,8 @@ export function CheckoutReview({
   const currency = totals?.currency ?? snapshot?.subtotal.currency;
   const subtotal = !checking ? totals?.subtotal ?? snapshot?.subtotal.amount : undefined;
   const discount = totals?.discountTotal ?? snapshot?.discount?.amount ?? 0;
-  const net = totals ? Number(decimalDifference(totals.subtotal, totals.discountTotal)) : snapshot?.grandTotal?.amount;
+  // The discount is a gross amount, so it can exceed the net; the cart's net total stops at zero too.
+  const net = totals ? Math.max(0, Number(decimalDifference(totals.subtotal, totals.discountTotal))) : snapshot?.grandTotal?.amount;
   const creditTotal = totals?.total ?? snapshot?.subtotal.amount;
   const money = (amount: number, code: string) => formatMoney(amount, code, locale);
   const lineMoney = (item: ReviewItem) => {

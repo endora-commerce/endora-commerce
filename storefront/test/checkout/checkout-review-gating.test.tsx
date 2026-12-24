@@ -121,6 +121,16 @@ describe('checkout review preview lines and submit gate', () => {
     expect(plain.view.querySelector<HTMLTableRowElement>('.b2b-account__table tbody tr')?.cells[2]?.textContent).not.toContain('net');
   });
 
+  it('shows no negative net total for a gross discount above the net', async () => {
+    const { view } = await renderCheckout({
+      preview: vi.fn<CheckoutPreviewAction>(),
+      firstPreview: { kind: 'ready', totals: { ...readyTotals(25), discountTotal: 30.75, taxTotal: 5.75, total: 0 } },
+    });
+    const net = [...view.querySelectorAll('th')].find((th) => th.textContent === 'Net total')?.closest('tr');
+    expect(net?.textContent).toMatch(/0\.00/);
+    expect(net?.textContent).not.toMatch(/[−-]/);
+  });
+
   it('keeps line amounts and the delivery, VAT and gross estimate visible with a discounted preview', async () => {
     const { view } = await renderCheckout({
       preview: vi.fn<CheckoutPreviewAction>(),
