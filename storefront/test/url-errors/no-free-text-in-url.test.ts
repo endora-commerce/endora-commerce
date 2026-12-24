@@ -51,11 +51,16 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     kind: 'code',
     why: 'a join-request withdrawal refusal code, worded by `JOIN_REQUEST_NOTICE_ERRORS` (`specs/191-membership-join-requests/`)',
   },
+  requestsError: {
+    kind: 'code',
+    why: 'a refusal code of the consent to review requests, worded by `REQUEST_CONSENT_ERRORS` (`specs/215-product-reviews/`)',
+  },
   formsReason: { kind: 'code', why: 'a form-submission outcome code' },
   newsletter: { kind: 'code', why: 'a newsletter sign-up outcome code' },
   status: { kind: 'code', why: 'an outcome code (`pending` / `active` / `error`, `created` / `removed` / `default`)' },
   outcome: { kind: 'code', why: 'a payment-return outcome code, read through `parseReturnOutcome`' },
   // Ids and tokens — looked up server-side, or never printed.
+  at: { kind: 'id', why: 'the id of a part of the page, a constant of the source; compared, never printed (`lib/arrived-at.ts`)' },
   id: { kind: 'id', why: 'an order id the page looks up' },
   orderId: { kind: 'id', why: 'an order id the page looks up' },
   rfqId: { kind: 'id', why: 'a quote-request id the page looks up' },
@@ -63,9 +68,9 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   // copied from a validated address only when uuid-shaped (`lib/quote-requests/checkout-url.ts`).
   cartId: { kind: 'id', why: 'the basket id the checkout looks up, uuid-shaped or refused' },
   fromRfq: { kind: 'id', why: 'the quote id the checkout looks up, uuid-shaped or refused' },
-  purpose: {
+  consent: {
     kind: 'id',
-    why: 'a consent’s purpose code, written only when it passes `communicationConsentPurposeCodeSchema`; the list keys its answer on it and never prints it (`specs/215-product-reviews/`)',
+    why: 'a consent’s id, written only when it has the shape of a UUID; the list keys its answer on it and never prints it (`specs/215-product-reviews/`)',
   },
   listAdded: { kind: 'id', why: 'a shopping-list id; the page reads the name of the buyer’s own list (issue #790)' },
   qtyError: { kind: 'id', why: 'the shopping-list line id the refusal sits beside' },

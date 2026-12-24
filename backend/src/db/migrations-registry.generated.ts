@@ -142,6 +142,7 @@ import { Migration20261216T101038CatalogProductsAttributeValuesGin } from '@endo
 import { Migration20261216T101042CatalogProductVariantsAttributeValuesGin } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261217T205641CatalogCategoryUrlKeys } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261222T201644CatalogCategoryDefaultChannelBackfill } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261224T034322CatalogAdminNameKeyRestorable } from '@endora-commerce/mod-catalog/migrations';
 
 // ── cms ─────────────────────────────────────────────────────────────────────
 import { Migration20260425T162418CmsPagesInit } from '@endora-commerce/mod-cms/migrations';
@@ -233,6 +234,7 @@ import { Migration20261103T190132CustomerAccountsOrganizationRoleAssignment } fr
 import { Migration20261104T094540CustomerAccountsDropLegacyRoleColumn } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261115T145934CustomerAccountsPreferredLanguage } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261223T131723CustomerAccountsCommunicationConsents } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from '@endora-commerce/mod-customer-accounts/migrations';
 
 // ── customer_notifications ──────────────────────────────────────────────────
 import { Migration20261113T082045CustomerNotificationsInit } from '@endora-commerce/mod-customer-notifications/migrations';
@@ -430,6 +432,7 @@ import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from '@e
 import { Migration20261222T144536ProductReviewsInit } from '@endora-commerce/mod-product-reviews/migrations';
 import { Migration20261222T235500ProductReviewsKeptOrder } from '@endora-commerce/mod-product-reviews/migrations';
 import { Migration20261223T053101ProductReviewsReportAttributionCheck } from '@endora-commerce/mod-product-reviews/migrations';
+import { Migration20261223T155405ProductReviewsRequests } from '@endora-commerce/mod-product-reviews/migrations';
 
 // ── product_visibility_rules ────────────────────────────────────────────────
 import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration } from '@endora-commerce/mod-product-visibility-rules/migrations';
@@ -671,6 +674,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261216T101042CatalogProductVariantsAttributeValuesGin),
   migration('catalog', Migration20261217T205641CatalogCategoryUrlKeys),
   migration('catalog', Migration20261222T201644CatalogCategoryDefaultChannelBackfill),
+  migration('catalog', Migration20261224T034322CatalogAdminNameKeyRestorable),
 
   // ── cms ─────────────────────────────────────────────────────────────────────
   migration('cms', Migration20260425T162418CmsPagesInit),
@@ -762,6 +766,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('customer_accounts', Migration20261104T094540CustomerAccountsDropLegacyRoleColumn),
   migration('customer_accounts', Migration20261115T145934CustomerAccountsPreferredLanguage),
   migration('customer_accounts', Migration20261223T131723CustomerAccountsCommunicationConsents),
+  migration('customer_accounts', Migration20261223T211958CustomerAccountsConsentsPerChannel),
 
   // ── customer_notifications ──────────────────────────────────────────────────
   migration('customer_notifications', Migration20261113T082045CustomerNotificationsInit),
@@ -959,6 +964,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_reviews', Migration20261222T144536ProductReviewsInit),
   migration('product_reviews', Migration20261222T235500ProductReviewsKeptOrder),
   migration('product_reviews', Migration20261223T053101ProductReviewsReportAttributionCheck),
+  migration('product_reviews', Migration20261223T155405ProductReviewsRequests),
 
   // ── product_visibility_rules ────────────────────────────────────────────────
   migration('product_visibility_rules', Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration),

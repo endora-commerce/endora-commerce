@@ -16,13 +16,16 @@ import type { CategoryKeyResolution, CategoryNode, ProductSummary } from '@endor
  * would never settle, and the test would time out rather than pass.
  */
 
-const server = vi.hoisted(() => ({ locale: 'pl-PL' }));
+const server = vi.hoisted(() => ({
+  locale: 'pl-PL',
+  languages: [] as { languageCode: string; prefix: string; prefixed: boolean; isDefault: boolean }[],
+}));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     locale: server.locale,
     ctx: { salesChannelCode: 'web', locale: server.locale },
     modules: { isPresent: () => true, presentIds: [], absentIds: [] },
-    urlState: { languages: [], aliases: [], current: '' },
+    urlState: { languages: server.languages, aliases: [], current: server.locale },
   }),
 }));
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => 'sess' }));
@@ -169,11 +172,15 @@ function numberLinks(html: string): number[] {
     .map((a) => Number(a.text));
 }
 
-function itemListPositions(html: string): number[] {
+function itemList(html: string): { position: number; url: string }[] {
   const ld = [...html.matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)]
-    .map((m) => JSON.parse((m[1] ?? '').replaceAll('\\u003c', '<')) as { '@type'?: string; itemListElement?: { position: number }[] })
+    .map((m) => JSON.parse((m[1] ?? '').replaceAll('\\u003c', '<')) as { '@type'?: string; itemListElement?: { position: number; url: string }[] })
     .find((data) => data['@type'] === 'ItemList');
-  return (ld?.itemListElement ?? []).map((item) => item.position);
+  return ld?.itemListElement ?? [];
+}
+
+function itemListPositions(html: string): number[] {
+  return itemList(html).map((item) => item.position);
 }
 
 async function status(read: Promise<unknown>): Promise<string> {
@@ -188,6 +195,7 @@ async function status(read: Promise<unknown>): Promise<string> {
 
 beforeEach(() => {
   server.locale = 'pl-PL';
+  server.languages = [];
   catalog.resolveCategoryKey.mockReset().mockResolvedValue(RESOLVED);
   catalog.getCategoryTree.mockReset().mockResolvedValue(TREE);
   catalog.listProducts.mockReset().mockImplementation(async (query: { page?: number; cursor?: string }) =>
@@ -196,6 +204,27 @@ beforeEach(() => {
   catalog.getProductCount.mockReset().mockResolvedValue(3000);
   catalog.getFilters.mockClear();
   catalog.getCategoryPageContent.mockReset().mockResolvedValue({ categoryId: DRILLS_ID, language: null, content: null });
+});
+
+describe('/c/<key> — the addresses in its ItemList', () => {
+  const PL = { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true };
+  const EN = { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false };
+
+  it.each([
+    ['pl-PL', '/pl/p/widget-1'],
+    ['en-US', '/en/p/widget-1'],
+  ])('names each product at its address in %s, not at one that redirects', async (locale, path) => {
+    server.locale = locale;
+    server.languages = [PL, EN];
+    const first = itemList(shell(await categoryPage({})))[0];
+    expect(new URL(first!.url).pathname).toBe(path);
+  });
+
+  it('adds no prefix for a language served without one', async () => {
+    server.languages = [{ ...PL, prefixed: false }, EN];
+    const first = itemList(shell(await categoryPage({})))[0];
+    expect(new URL(first!.url).pathname).toBe('/p/widget-1');
+  });
 });
 
 describe.each([
@@ -234,6 +263,8 @@ describe.each([
     expect(numberLinks(html)).toEqual([]);
     expect(controlLinks(html).find((a) => a.rel === 'prev')?.href).toBe(address);
     expect(controlLinks(html).find((a) => a.rel === 'next')?.href).toBe(`${address}?page=3`);
+    // Issue #2876 — no page label either: it would flash before the numbers.
+    expect(html).not.toMatch(/>(?:Page|Strona) 2</);
   });
 
   it('with the count known, the whole control is in the server HTML (FR-030)', async () => {
@@ -247,12 +278,13 @@ describe.each([
   it.each([
     ['null (timed out)', async () => null],
     ['a failure', async () => Promise.reject(new Error('count failed'))],
-  ])('with the count %s, the page shows previous and next (FR-033, US1-8)', async (_label, count) => {
+  ])('with the count %s, the page shows previous, its own number and next (FR-033, US1-8, #2876)', async (_label, count) => {
     catalog.getProductCount.mockImplementation(count);
     const html = await complete(await open({ page: '2' }));
     expect(html).toContain('Widget 25');
     expect(numberLinks(html)).toEqual([]);
     expect(controlLinks(html).map((a) => a.rel)).toEqual(['prev', 'next']);
+    expect(html).toMatch(/<li[^>]*aria-current="page"[^>]*>(?:Page|Strona) 2<\/li>/);
   });
 
   it('a page past the end answers 404 while the count is still pending (FR-003, SC-003)', async () => {

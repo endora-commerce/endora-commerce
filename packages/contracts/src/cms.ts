@@ -757,6 +757,23 @@ export const cmsPageIndexEntrySchema = z.object({
 });
 export type CmsPageIndexEntry = z.infer<typeof cmsPageIndexEntrySchema>;
 
+/** The most slugs one read of the page index may name. */
+export const CMS_PAGE_INDEX_SLUGS_MAX = 20;
+
+/**
+ * The query of `GET /api/v1/cms/pages/by-channel`. `slugs`, a comma-separated list, narrows the answer
+ * to the pages that have one of them on the channel or in one of their languages; without it the
+ * answer is every published page.
+ */
+export const cmsPageIndexQuerySchema = z.object({
+  slugs: z
+    .string()
+    .transform((list) => list.split(','))
+    .pipe(z.array(z.string().max(180).regex(cmsSlugRe)).max(CMS_PAGE_INDEX_SLUGS_MAX))
+    .optional(),
+});
+export type CmsPageIndexQuery = z.infer<typeof cmsPageIndexQuerySchema>;
+
 /** The published pages of the requested sales channel (FR-021). */
 export const cmsPageIndexResponseSchema = z.object({
   pages: z.array(cmsPageIndexEntrySchema),

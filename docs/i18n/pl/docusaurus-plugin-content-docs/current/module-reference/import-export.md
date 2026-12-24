@@ -43,6 +43,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `orders` | nie | degrades-without `orderReadPort` — Centrum importu i eksportu przestaje oferować eksport zamówień; pozostałe encje działają bez zmian. |
 | `organizations` | nie | degrades-without `organizationDetailsPort` — Centrum importu i eksportu przestaje oferować eksport klientów; pozostałe encje działają bez zmian. |
 | `organizations` | nie | degrades-without `organizationRoleReadPort` — Centrum importu i eksportu przestaje oferować eksport klientów; pozostałe encje działają bez zmian. |
+| `product_reviews` | nie | degrades-without `productReviewImportPort` — Centrum importu i eksportu przestaje oferować encję opinii o produktach; pozostałe encje działają bez zmian. |
 | `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — każdy administrator uprawniony do eksportu lub importu produktów robi to jak przed wprowadzeniem tej funkcji |
 | `seo` | nie | degrades-without `seoMetaOverrideCommandPort` — Centrum przestaje oferować import metadanych SEO i odrzuca plik produktów z kolumnami SEO, gdy zezwala na nie jego profil; pozostałe encje działają bez zmian. |
 | `seo` | nie | degrades-without `seoMetaOverrideReadPort` — Centrum importu i eksportu przestaje oferować encję metadanych SEO; pozostałe encje działają bez zmian. |

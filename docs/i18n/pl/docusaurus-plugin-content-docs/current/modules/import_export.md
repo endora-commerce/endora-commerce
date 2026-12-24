@@ -15,7 +15,7 @@ których import produktów mapuje języki źródłowe.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | administrator (dowolne uprawnienie encji z tabeli poniżej) | Encje dostępne dla wywołującego, z `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | administrator (uprawnienie eksportu encji) | Strumieniowe pobranie CSV z nagłówkami załącznika |
-| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów i arkusz metadanych SEO najwyżej 10 MiB, pliki przekierowań URL i stron filtrów najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
+| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów, plik opinii o produktach i arkusz metadanych SEO najwyżej 10 MiB, pliki przekierowań URL i stron filtrów najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | administrator (`catalog:write`) | Lista profili importu |
 | `GET /api/v1/admin/import-export/profiles/:id` | administrator (`catalog:write`) | Jeden profil importu |
 | `POST /api/v1/admin/import-export/profiles` | administrator (`catalog:write`) | Utworzenie profilu importu |
@@ -38,8 +38,9 @@ do których ma uprawnienie.
 | `customers` | ✓ | — | `customers:read` | — | Import celowo nieobsługiwany — masowe tworzenie kont wymaga historii haseł, której nie da się przekazać w pliku CSV |
 | `orders` | ✓ | — | `orders:read` | — | Zamówienia powstają w procesie checkoutu; import historycznych zamówień ominąłby stany magazynowe, płatności i limity kredytowe |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Dostępna, gdy `url_redirects` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
-| `seo-meta` | ✓ | ✓ | `catalog:write` | `catalog:write` | Metadane SEO kategorii i stron CMS. Dostępna, gdy `seo` jest włączony; odrzucony wiersz nie zatrzymuje pozostałych ([niżej](#arkusz-metadanych-seo)) |
+| `product-reviews` | ✓ | ✓ | `product_reviews:read` | `product_reviews:import` | Dostępna, gdy `product_reviews` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
 | `filter-landing-pages` | ✓ | ✓ | `filter_landing_pages:read` | `filter_landing_pages:write` | Dostępna, gdy `filter_landing_pages` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
+| `seo-meta` | ✓ | ✓ | `catalog:write` | `catalog:write` | Metadane SEO kategorii i stron CMS. Dostępna, gdy `seo` jest włączony; odrzucony wiersz nie zatrzymuje pozostałych ([niżej](#arkusz-metadanych-seo)) |
 
 Import encji, którą można tylko eksportować, daje odpowiedź `405 IMPORT_NOT_SUPPORTED` z
 `details.entity`, a operator czyta komunikat we własnym języku. Uprawnienie jest sprawdzane
@@ -57,7 +58,7 @@ dla ról predefiniowanych *Administrator* i *Member*, własna nazwa roli niestan
 `organization_role_kind` przyjmuje wartość `administrator`, `member` lub `custom`. Zastępują one
 kolumnę `role` (`organization_admin` / `regular_user`) z wcześniejszych wersji.
 
-## Jak działa import (każda encja poza produktami, przekierowaniami URL, arkuszem metadanych SEO i stronami filtrów)
+## Jak działa import (każda encja poza produktami, przekierowaniami URL, opiniami o produktach, stronami filtrów i arkuszem metadanych SEO)
 
 Import działa w jednej transakcji. Jeśli którykolwiek wiersz nie przejdzie walidacji, cała paczka
 jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz nagłówka to wiersz 1),
@@ -152,6 +153,26 @@ wymienionych wierszy oraz `importId` dla
 zastosowanego pliku, który cofa się na ekranie *Importy* przekierowań URL. Eksport przyjmuje filtry
 listy reguł `channelId`, `languageCode`, `origin` i `enabled`, a liczbę pominiętych reguł podaje w
 nagłówku `X-Export-Omitted-Not-Visible`.
+
+## Import opinii o produktach
+
+Kolumny opisuje strona *Import i eksport opinii* modułu *Opinie o produktach*. Ekran najpierw sprawdza
+plik (`POST /api/v1/admin/import/product-reviews?dryRun=true`), a *Zastosuj* wysyła ten sam plik
+ponownie. Odrzucony wiersz nie zatrzymuje importu: `errors` w raporcie pozostaje puste, a odpowiedź
+zawiera `summary` (`created`, `unchanged` dla opinii zaimportowanych wcześniej, `refused`), `rows`
+(pierwszych 5 000 odrzuconych wierszy po numerze wiersza, każdy z kodem i zdaniem w języku, w którym
+odpowiadane jest żądanie) oraz `rowsTruncated` powyżej tej liczby.
+
+Opinie są zapisywane partiami po 500 wierszy. Gdy import się przerwie, zapisane już partie zostają, a
+ponowne wysłanie tego samego pliku dodaje tylko brakujące opinie.
+
+## Import stron filtrów
+
+Plik opisuje strona modułu *Strony filtrów*. Działa jak import przekierowań URL: najpierw
+sprawdzenie (`POST /api/v1/admin/import/filter-landing-pages?dryRun=true`), potem zastosowanie bez
+odrzuconych wierszy, z takim samym raportem. Nie ma opcji, `rowsTruncated` liczy wiersze ponad 1 000
+wymienionych, a `importId` wskazuje wpis audytu zastosowanego pliku; importu nie można cofnąć w całości.
+Eksport przyjmuje filtry `salesChannelId`, `categoryId` i `isActive`.
 
 ## Arkusz metadanych SEO
 
@@ -341,14 +362,6 @@ Po zastosowaniu, które cokolwiek zmieniło, odnośnik *Cofnięcie jest dostępn
 otwiera sekcję **Ostatnie importy** na ekranie SEO, gdzie cały import można cofnąć. Zastosowanie,
 które niczego nie zmieniło, mówi o tym i nie ma czego cofać. **Eksportuj CSV** pobiera arkusz jako
 jeden plik; nie ma wyboru kolumn.
-
-## Import stron filtrów
-
-Plik opisuje strona modułu *Strony docelowe filtrów*. Działa jak import przekierowań URL: najpierw
-sprawdzenie (`POST /api/v1/admin/import/filter-landing-pages?dryRun=true`), potem zastosowanie bez
-odrzuconych wierszy, z takim samym raportem. Nie ma opcji, `rowsTruncated` liczy wiersze ponad 1 000
-wymienionych, a `importId` wskazuje wpis audytu zastosowanego pliku; importu nie można cofnąć w całości.
-Eksport przyjmuje filtry `salesChannelId`, `categoryId` i `isActive`.
 
 ## Import produktów
 

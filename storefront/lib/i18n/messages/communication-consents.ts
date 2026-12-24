@@ -8,6 +8,7 @@ import { defineMessages } from './define';
  */
 export const communicationConsents = defineMessages({
   'en-US': {
+    'communicationConsents.privacyPolicy': 'Privacy policy (opens in a new tab)',
     'communicationConsents.withdraw.title': 'Withdraw your consent',
     'communicationConsents.withdraw.heading': 'Stop these e-mails?',
     'communicationConsents.withdraw.body':
@@ -20,7 +21,7 @@ export const communicationConsents = defineMessages({
       "We couldn't withdraw your consent just now. Nothing has changed — please try again.",
     'communicationConsents.withdraw.expiredHeading': 'Please open the link again',
     'communicationConsents.withdraw.expiredBody':
-      'This page was open for too long, or your browser does not keep cookies. Nothing has changed yet. Open the link in your e-mail again and press the button.',
+      'Pressing the button did not withdraw your consent, because this page was open for too long or your browser blocks cookies. Open the link in your e-mail again and press the button. If you see this message again, allow cookies for this store first.',
     'communicationConsents.withdrawInvalid.title': 'This link no longer works',
     'communicationConsents.withdrawInvalid.heading': 'This link no longer works',
     'communicationConsents.withdrawInvalid.body':
@@ -38,13 +39,16 @@ export const communicationConsents = defineMessages({
     'communicationConsents.list.grantedCheckout': 'Given on {date}, at checkout',
     'communicationConsents.list.grantedAccount': 'Given on {date}, in your account',
     'communicationConsents.list.granted': 'Given on {date}',
+    'communicationConsents.list.shop': 'Shop: {shop}',
     'communicationConsents.list.withdraw': 'Withdraw',
     'communicationConsents.list.withdrawNamed': 'Withdraw: {label}',
+    'communicationConsents.list.withdrawNamedShop': 'Withdraw: {label}, {shop}',
     'communicationConsents.list.withdrawn': 'Your consent is withdrawn.',
     'communicationConsents.list.loadError': "We couldn't load your consents.",
     'communicationConsents.list.retry': 'Try again',
   },
   'pl-PL': {
+    'communicationConsents.privacyPolicy': 'Polityka prywatności (otwiera się w nowej karcie)',
     'communicationConsents.withdraw.title': 'Wycofanie zgody',
     'communicationConsents.withdraw.heading': 'Nie chcesz już tych e-maili?',
     'communicationConsents.withdraw.body':
@@ -56,7 +60,7 @@ export const communicationConsents = defineMessages({
     'communicationConsents.withdraw.unavailable': 'Nie udało się teraz wycofać zgody. Nic się nie zmieniło — spróbuj ponownie.',
     'communicationConsents.withdraw.expiredHeading': 'Otwórz link jeszcze raz',
     'communicationConsents.withdraw.expiredBody':
-      'Ta strona była otwarta zbyt długo albo przeglądarka nie zapisuje plików cookie. Nic się jeszcze nie zmieniło. Otwórz ponownie link z e-maila i naciśnij przycisk.',
+      'Naciśnięcie przycisku nie wycofało zgody, bo ta strona była otwarta zbyt długo albo przeglądarka blokuje pliki cookie. Otwórz link z e-maila jeszcze raz i naciśnij przycisk. Jeśli znów zobaczysz ten komunikat, najpierw zezwól na pliki cookie tego sklepu.',
     'communicationConsents.withdrawInvalid.title': 'Ten link już nie działa',
     'communicationConsents.withdrawInvalid.heading': 'Ten link już nie działa',
     'communicationConsents.withdrawInvalid.body':
@@ -74,8 +78,10 @@ export const communicationConsents = defineMessages({
     'communicationConsents.list.grantedCheckout': 'Zgoda z {date}, przy składaniu zamówienia',
     'communicationConsents.list.grantedAccount': 'Zgoda z {date}, na koncie',
     'communicationConsents.list.granted': 'Zgoda z {date}',
+    'communicationConsents.list.shop': 'Sklep: {shop}',
     'communicationConsents.list.withdraw': 'Wycofaj',
     'communicationConsents.list.withdrawNamed': 'Wycofaj: {label}',
+    'communicationConsents.list.withdrawNamedShop': 'Wycofaj: {label}, {shop}',
     'communicationConsents.list.withdrawn': 'Zgoda została wycofana.',
     'communicationConsents.list.loadError': 'Nie udało się wczytać Twoich zgód.',
     'communicationConsents.list.retry': 'Spróbuj ponownie',

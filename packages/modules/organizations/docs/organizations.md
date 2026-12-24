@@ -21,7 +21,7 @@ writes need `customers:manage`, unless a row names another code.
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `POST /api/v1/organizations/register` | anon | Register Org + first member; carries the custom fields open at registration (see *Custom fields at registration* below). Always `202 { outcome: 'registration_received' }`, whatever the tax ID; the outcome is e-mailed to the submitted address (see *One reply for every tax ID* below) |
-| `POST /api/v1/auth/email-verification/verify` | anon | Redeem verification token |
+| `POST /api/v1/auth/email-verification/verify` | anon | Redeem verification token. The same link followed again while it is valid answers as the first time and records nothing |
 | `POST /api/v1/auth/customer/login` | anon | Customer login → sets `b2b_session` cookie; merges anonymous cart |
 | `POST /api/v1/auth/customer/logout` | customer | Destroy session |
 | `POST /api/v1/auth/password-reset/request` | anon | Always an empty 202, whether or not an account has the address. After the throttle the request is queued for every address and nothing else is done in the request; the worker process looks the address up and, when it belongs to an account, mints the token and sends the `customer_password_reset` e-mail with the reset link, on the storefront of the request's sales channel and under its language prefix |

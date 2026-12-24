@@ -6,6 +6,7 @@ import { Organization } from '../entities/organization.entity.js';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
 import {
   makeVerifyEmailCommand,
+  VerificationTokenConsumed,
   verificationTokenRefused,
   type EmailVerificationJoinRequests,
   type EmailVerifiedOutcome,
@@ -22,6 +23,10 @@ export type { EmailVerificationJoinRequests } from '../commands/verify-email.com
  * CustomerAccount.emailVerifiedAt and submits the registrant's join request,
  * and on commit emits organization.verified.v1. It does not touch the
  * Organization status — moderation is that status's one writer (issue #1893).
+ *
+ * A link followed again while it is still valid answers as the first time and
+ * writes nothing: browsers and mail programs load a page twice, and the person
+ * whose address is confirmed must not read that it is not.
  */
 export interface EmailVerificationAccountPorts {
   /**
@@ -54,7 +59,6 @@ export class EmailVerificationService {
     // token again under its lock, which is what a concurrent click meets.
     const token = await em.findOne(EmailVerificationToken, { tokenHash });
     if (!token) throw verificationTokenRefused('Verification token is invalid or expired.');
-    if (token.consumedAt) throw verificationTokenRefused('Verification token has already been consumed.');
     if (token.expiresAt.getTime() <= Date.now()) throw verificationTokenRefused('Verification token has expired.');
 
     const customer = await this.deps.accounts.read.findById(token.customerAccountId);
@@ -66,16 +70,25 @@ export class EmailVerificationService {
     if (!customer.organizationId) throw verificationTokenRefused('Verification flow requires an Organization.');
     const organization = await em.findOne(Organization, { id: customer.organizationId });
     if (!organization) throw verificationTokenRefused('Associated organization was removed.');
+    if (token.consumedAt) return alreadyVerified(customer, organization.id);
 
-    return this.deps.commandBus.run(
-      makeVerifyEmailCommand(
-        {
-          stamp: this.deps.accounts.commands,
-          ...(this.deps.joinRequests ? { joinRequests: this.deps.joinRequests } : {}),
-        },
-        { tokenId: token.id, customerAccountId: customer.id, organizationId: organization.id, now: new Date() },
-      ),
-    );
+    try {
+      return await this.deps.commandBus.run(
+        makeVerifyEmailCommand(
+          {
+            stamp: this.deps.accounts.commands,
+            ...(this.deps.joinRequests ? { joinRequests: this.deps.joinRequests } : {}),
+          },
+          { tokenId: token.id, customerAccountId: customer.id, organizationId: organization.id, now: new Date() },
+        ),
+      );
+    } catch (err) {
+      // The other of two clicks at once consumed the token first and has committed.
+      if (!(err instanceof VerificationTokenConsumed)) throw err;
+      const verified = await this.deps.accounts.read.findById(customer.id);
+      if (!verified) throw err;
+      return alreadyVerified(verified, organization.id);
+    }
   }
 
   /**
@@ -95,6 +108,18 @@ export class EmailVerificationService {
     );
     return row?.id ?? null;
   }
+}
+
+/**
+ * The first answer again, from the account's own stamp. An account without one
+ * changed its address since, which this link does not confirm.
+ */
+function alreadyVerified(
+  account: { readonly id: string; readonly emailVerifiedAt: Date | null },
+  organizationId: string,
+): EmailVerifiedOutcome {
+  if (!account.emailVerifiedAt) throw new VerificationTokenConsumed();
+  return { organizationId, customerAccountId: account.id, verifiedAt: account.emailVerifiedAt };
 }
 
 function sha256Hex(input: string): string {

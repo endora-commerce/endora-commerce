@@ -7,7 +7,7 @@ import { PRODUCT_ID, eligibility, reviewsPage } from './fixtures';
  * `specs/215-product-reviews/` — the reviews are an optional part of a page: absent while the module
  * is, and left out when their read fails or takes too long.
  */
-let session: string | undefined;
+let session: string | null = null;
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => session }));
 const reads: Array<{ path: string; options?: { tags?: string[]; revalidate?: number } }> = [];
 let answer: (path: string) => unknown;
@@ -34,7 +34,7 @@ const off: ModulePresenceSet = { isPresent: (id) => id !== 'product_reviews', pr
 const start = (raw?: string | string[], modules = on) => startProductReviews(PRODUCT_ID, raw, { ctx: {}, modules });
 
 beforeEach(() => {
-  session = undefined;
+  session = null;
   reads.length = 0;
   answer = (path) => (path.endsWith('/eligibility') ? eligibility() : reviewsPage());
 });

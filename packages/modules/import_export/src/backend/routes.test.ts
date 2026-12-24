@@ -426,6 +426,53 @@ describe('UTF-8 import bodies (216 T011)', () => {
     });
   });
 
+  // Spec 215's product reviews file is one of "every import" too: its bytes reach the centre's
+  // `importFromCsv`, so a Windows-1250 file is refused with its row and a semicolon file is read (#3006).
+  describe('the product reviews file', () => {
+    function reviewPorts() {
+      const handed: unknown[][] = [];
+      const ports = {
+        productReviews: {
+          exportRows: async function* () {},
+          importBatch: async (rows: readonly unknown[]) => {
+            handed.push([...rows]);
+            return { imported: rows.length, skippedDuplicates: 0, errors: [] };
+          },
+        },
+      } as unknown as ConstructorParameters<typeof ImportExportService>[0];
+      return { ports, handed };
+    }
+    const reviewFile =
+      'sku;rating;title;created_at;language;channel;source;external_id\r\nWK-1;5;Świetna, polecam;2024-05-31;pl-PL;web;magento2;r-1\r\n';
+    const CP1250: Readonly<Record<string, number>> = { 'Ś': 0x8c };
+
+    it('imports a semicolon "CSV UTF-8" file, a bare comma in a cell being text', async () => {
+      const { ports, handed } = reviewPorts();
+      const { app } = await server(ports);
+      const res = await post(app, 'product-reviews', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(reviewFile, 'utf8')]));
+      expect(res.statusCode, res.body).toBe(200);
+      expect(handed).toHaveLength(1);
+      expect(handed[0]).toEqual([
+        expect.objectContaining({ sku: 'WK-1', rating: '5', title: 'Świetna, polecam', channel: 'web', external_id: 'r-1' }),
+      ]);
+      await app.close();
+    });
+
+    it('refuses the same file saved as Windows-1250 with not_utf8 and its row, the owner never asked', async () => {
+      const { ports, handed } = reviewPorts();
+      const { app } = await server(ports);
+      const body = Buffer.from([...reviewFile].map((char) => CP1250[char] ?? char.charCodeAt(0)));
+      expect(body.includes(0x8c)).toBe(true);
+      const res = await post(app, 'product-reviews', body);
+      expect(res.statusCode, res.body).toBe(400);
+      const error = (res.json() as { error: { code: string; details: unknown[] } }).error;
+      expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(error.details).toEqual([{ path: 'body', issue: 'row 2: not valid UTF-8', code: 'not_utf8', row: 2 }]);
+      expect(handed).toEqual([]);
+      await app.close();
+    });
+  });
+
   it('imports a UTF-8 body with a byte order mark as before, Polish text intact', async () => {
     const { app, seen } = await server();
     const res = await post(app, 'products', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('sku,name\nA-1,Wiertarka ł\n', 'utf8')]));

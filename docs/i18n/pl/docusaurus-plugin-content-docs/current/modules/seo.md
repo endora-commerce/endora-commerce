@@ -513,7 +513,9 @@ hosta sklepu. Część generowana wymienia wyłącznie strony publiczne, które 
 strony z pliku `sitemap-pages.xml` mapy witryny, a po nich blog — i nigdy adresu, który `robots.txt`
 zamyka przed robotami (koszyk, zamówienie, konto, strony logowania), ani strony wyszukiwania, która
 nigdy nie jest indeksowana. Strona z listy, której w danej chwili nie ma, jest pomijana: link do
-bloga nie jest wpisywany, gdy moduł `blog` jest wyłączony albo kanał nie ma bloga. Linki do stron
+bloga nie jest wpisywany, gdy moduł `blog` jest wyłączony albo kanał nie ma bloga. Link do bloga
+podaje adres, pod którym blog jest dostępny w domyślnym języku kanału, z prefiksem języka i
+prefiksem bloga, więc otwiera się bez przekierowania. Linki do stron
 używają jednego publicznego adresu sklepu: sklep obsługujący kilka kanałów sprzedaży podaje ten sam
 adres w pliku każdego kanału, z nazwą sklepu właściwą dla kanału. Link do mapy witryny to mapa
 kanału w postaci, w jakiej udostępnia ją backend, pod adresem sklepu tego kanału, a sekcji
@@ -927,9 +929,11 @@ nadpisania wracają.
 Nadpisanie kategorii lub strony CMS należy do języka (`locale`) i obowiązuje we wszystkich
 kanałach sprzedaży; żądanie bez języka dotyczy nadpisania `en-US`. `channelId` dla kategorii lub
 strony CMS jest odrzucany z kodem `422 VALIDATION_FAILED`. Każde pole jest wyznaczane z nadpisania
-dla języka, a potem z samej strony: z nazwy kategorii albo z własnego meta tytułu i opisu strony CMS.
+dla języka, a potem z samej strony: z nazwy kategorii albo z własnego meta tytułu i opisu strony CMS
+w tym języku (bez meta tytułu z nazwy strony w tym języku; nigdy z tekstu w innym języku).
 Kategoria nie ma własnego opisu: bez nadpisania ekran nie pokazuje żadnego, a strona kategorii w
-sklepie też go nie ma. Nadpisanie nigdy nie obowiązuje w innym języku.
+sklepie też go nie ma. Pustą wartość ekran pokazuje jako „—”. Nadpisanie nigdy nie obowiązuje w
+innym języku.
 
 **W panelu.** Edytor meta tagów na ekranie SEO wczytuje język kategorii lub strony od razu po jego
 wybraniu (**Załaduj** odczytuje go ponownie). Opuszczenie języka z niezapisanymi zmianami wymaga

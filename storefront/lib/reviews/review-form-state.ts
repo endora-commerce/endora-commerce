@@ -32,6 +32,23 @@ export const REVIEW_ERRORS = defineUrlErrors({
   generic: 'FAILED',
 });
 
+/** What *E-mails asking for a review* in the customer's account says about a failed save or withdrawal. */
+export const REQUEST_CONSENT_ERRORS = defineUrlErrors({
+  api: {
+    COMMUNICATION_CONSENT_TEXT_CHANGED: 'reviews.requests.error.TEXT_CHANGED',
+    COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'reviews.requests.error.ON_BEHALF',
+    COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'reviews.requests.error.NOT_OFFERED',
+    PRODUCT_REVIEW_REQUESTS_NOT_OFFERED: 'reviews.requests.error.NOT_OFFERED',
+    RATE_LIMITED: 'reviews.error.RATE_LIMITED',
+    UNAUTHORIZED: 'reviews.error.SIGNED_OUT',
+  },
+  own: {
+    SAVE_FAILED: 'reviews.requests.error.SAVE_FAILED',
+    WITHDRAW_FAILED: 'reviews.requests.error.WITHDRAW_FAILED',
+  },
+  generic: 'SAVE_FAILED',
+});
+
 /** The longest texts the API takes (`productReviewCreateInputSchema`). */
 export const REVIEW_LIMITS = { title: 120, body: 5000, displayName: 60 } as const;
 

@@ -73,13 +73,15 @@ const CONSENTS: MyCommunicationConsents = {
   offered: true,
   consents: [
     {
+      id: '00000000-0000-4000-8000-0000000c0b01',
+      shopName: 'Shop A',
       purposeCode: 'acme.follow_up',
       label: 'Follow-up e-mails',
       grantedAt: '2026-12-01T10:00:00.000Z',
       source: 'checkout',
       text: 'I agree to one <b>follow-up</b> e-mail.',
     },
-    { purposeCode: 'acme.other', label: null, grantedAt: '2026-12-02T10:00:00.000Z', source: 'account', text: 'I agree to another.' },
+    { id: '00000000-0000-4000-8000-0000000c0b02', shopName: null, purposeCode: 'acme.other', label: null, grantedAt: '2026-12-02T10:00:00.000Z', source: 'account', text: 'I agree to another.' },
   ],
 };
 
@@ -119,7 +121,7 @@ describe('This link no longer works', () => {
     expect(page.querySelector('h1')?.textContent).toBe('This link no longer works');
     expect(page.textContent).toContain('sign in and your e-mail consents open straight away');
     expect(links(page)).toEqual([
-      ['Sign in to manage e-mail consents', '/login?next=%2Faccount%2Fcommunication-consents%23consents'],
+      ['Sign in to manage e-mail consents', '/login?next=%2Faccount%2Fcommunication-consents%3Fat%3Dconsents'],
       ['Forgot your password?', '/password-reset/request'],
     ]);
     expect(page.querySelectorAll('.btn--primary')).toHaveLength(1);
@@ -185,6 +187,9 @@ describe('the withdrawal page', () => {
     await act(async () => host.querySelector('button')!.click());
     expect(host.querySelector('h1')?.textContent).toBe('Please open the link again');
     expect(host.textContent).toContain('Open the link in your e-mail again');
+    // It may have been withdrawn in another tab, and a browser that blocks cookies comes back here each time.
+    expect(host.textContent).not.toContain('Nothing has changed');
+    expect(host.textContent).toContain('allow cookies for this store first');
     expect(host.textContent).not.toContain('no longer works');
     expect(host.querySelector('button')).toBeNull();
     expect(document.activeElement).toBe(host.querySelector('h1'));
@@ -218,12 +223,15 @@ describe('E-mail consents in the account', () => {
     // The module of the second consent is off: no label, and still withdrawable.
     expect(items[1]!.querySelector('h3')).toBeNull();
     expect(items[1]!.textContent).toContain('I agree to another.');
-    expect(items.map((li) => li.querySelector('input[name="purposeCode"]')?.getAttribute('value'))).toEqual(['acme.follow_up', 'acme.other']);
+    expect(items.map((li) => li.querySelector('input[name="consentId"]')?.getAttribute('value'))).toEqual(CONSENTS.consents.map(({ id }) => id));
+    // Each names the shop it was given in; a shop that is gone is not named.
+    expect(items[0]!.textContent).toContain('Shop: Shop A');
+    expect(items[1]!.textContent).not.toContain('Shop:');
     for (const li of items) {
       const described = li.querySelector('button')!.getAttribute('aria-describedby')!;
       expect(li.querySelector(`[id="${described}"]`)?.textContent).toContain('I agree');
     }
-    expect(items.map((li) => li.querySelector('button')!.getAttribute('aria-label'))).toEqual(['Withdraw: Follow-up e-mails', null]);
+    expect(items.map((li) => li.querySelector('button')!.getAttribute('aria-label'))).toEqual(['Withdraw: Follow-up e-mails, Shop A', null]);
   });
 
   it('answers with none, too', async () => {
@@ -241,22 +249,22 @@ describe('E-mail consents in the account', () => {
   });
 
   it('sends a signed-out visitor to sign in, and back to the list', async () => {
-    await expect(open()).rejects.toThrow('REDIRECT /login?next=%2Faccount%2Fcommunication-consents%23consents');
+    await expect(open()).rejects.toThrow('REDIRECT /login?next=%2Faccount%2Fcommunication-consents%3Fat%3Dconsents');
   });
 
-  it('puts nothing but a well-formed purpose code into the address', async () => {
+  it('puts nothing but a well-formed id into the address', async () => {
     h.session = 'live';
     const form = new FormData();
-    form.set('purposeCode', 'Call us now');
+    form.set('consentId', 'Call us now');
     await expect(withdrawOwnConsentAction(form)).rejects.toThrow(/^REDIRECT \/account\/communication-consents\?status=withdrawn$/);
   });
 
   it('withdraws one, says so and moves focus to the heading', async () => {
     h.session = 'live';
     const form = new FormData();
-    form.set('purposeCode', 'acme.other');
-    await expect(withdrawOwnConsentAction(form)).rejects.toThrow('REDIRECT /account/communication-consents?status=withdrawn&purpose=acme.other');
-    expect(h.withdrawn).toEqual([['live', { locale: 'en-US', salesChannelCode: 'default' }, 'acme.other']]);
+    form.set('consentId', '00000000-0000-4000-8000-0000000c0b02');
+    await expect(withdrawOwnConsentAction(form)).rejects.toThrow('REDIRECT /account/communication-consents?status=withdrawn&consent=00000000-0000-4000-8000-0000000c0b02');
+    expect(h.withdrawn).toEqual([['live', { locale: 'en-US', salesChannelCode: 'default' }, '00000000-0000-4000-8000-0000000c0b02']]);
     const page = await html(open({ status: 'withdrawn' }));
     expect(page.querySelector('[role="status"]')?.textContent).toBe('Your consent is withdrawn.');
     expect(page.querySelector('[data-focus-target="consents"]')).not.toBeNull();
@@ -264,12 +272,12 @@ describe('E-mail consents in the account', () => {
 
   it('says so and moves focus again after a second withdrawal in a row', async () => {
     h.session = 'live';
-    const withdrawn = (purpose: string): Promise<ReactNode> => open({ status: 'withdrawn', purpose });
-    show(await withdrawn('acme.other'));
+    const withdrawn = (consent: string): Promise<ReactNode> => open({ status: 'withdrawn', consent });
+    show(await withdrawn('00000000-0000-4000-8000-0000000c0b02'));
     const region = host.querySelector('[role="status"]')!;
     const first = region.firstChild;
     host.querySelector('button')!.focus();
-    const second = await withdrawn('acme.follow_up');
+    const second = await withdrawn('00000000-0000-4000-8000-0000000c0b01');
     act(() => root!.render(second));
     expect(host.querySelector('[role="status"]')).toBe(region);
     expect(region.textContent).toBe('Your consent is withdrawn.');
@@ -302,11 +310,13 @@ describe('E-mail consents in the account', () => {
 
 describe('the focus of a visitor who came through sign-in', () => {
   it.each([
+    ['?at=consents', true],
     ['#consents', true],
     ['', false],
+    ['?at=other', false],
     ['#other', false],
-  ])('with the fragment "%s" lands on the heading: %s', (hash, focused) => {
-    window.location.hash = hash;
+  ])('at "%s" lands on the heading: %s', (address, focused) => {
+    window.history.replaceState(null, '', `/account/communication-consents${address}`);
     show(
       <>
         <h2 id="consents" tabIndex={-1}>

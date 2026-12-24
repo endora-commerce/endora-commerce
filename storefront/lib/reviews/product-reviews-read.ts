@@ -63,7 +63,7 @@ async function readReviews(productId: string, wanted: number, ctx: RequestContex
   if (!first.offered) return null;
   // An address past the end shows the last page, so the list and the stated count still agree.
   const page = first.pageCount > 0 && wanted > first.pageCount ? await getProductReviewsPage(productId, first.pageCount, ctx) : first;
-  return { page, signedIn: session !== undefined, eligibility };
+  return { page, signedIn: session !== null, eligibility };
 }
 
 /** The averages of the listed products that have reviews, by product id. */
@@ -78,7 +78,7 @@ export async function readProductRatings(productIds: readonly string[], { ctx, m
 }
 
 /** The read's answer, or `otherwise` when it fails or is not there in time. */
-async function settledWithin<T>(ms: number, read: Promise<T>, otherwise: T): Promise<T> {
+export async function settledWithin<T>(ms: number, read: Promise<T>, otherwise: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<T>((resolve) => {
     timer = setTimeout(() => resolve(otherwise), ms);
