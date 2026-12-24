@@ -182,6 +182,24 @@ describe('the SEO meta card — each entity type has its own picker (issue #2703
     expect(requested('/api/v1/admin/cms/pages')).toBe(false);
   });
 
+  it('asks before another type takes an unsaved override away', async () => {
+    renderScreen();
+    chooseType('category');
+    await waitFor(() => expect(requested('/api/v1/admin/catalog/categories')).toBe(true));
+    fireEvent.focus(screen.getByRole('combobox', { name: coreEn['categorySelect.ariaLabel'] }));
+    fireEvent.click(await screen.findByRole('option', { name: /Tools/ }));
+    const title = await screen.findByLabelText(coreEn['seo.meta.field.title']);
+    fireEvent.change(title, { target: { value: 'Hand tools' } });
+    chooseType('product');
+    const stay = await screen.findByRole('button', { name: coreEn['form.unsavedChanges.stay'] });
+    expect(typeSelect().value).toBe('category');
+    fireEvent.click(stay);
+    expect(screen.getByLabelText(coreEn['seo.meta.field.title'])).toHaveValue('Hand tools');
+    chooseType('product');
+    fireEvent.click(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] }));
+    await waitFor(() => expect(typeSelect().value).toBe('product'));
+  });
+
   it('a CMS page is picked from the CMS page picker, never from the categories', async () => {
     renderScreen();
     chooseType('cms_page');

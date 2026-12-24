@@ -1,6 +1,6 @@
 import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import seoEn from '../../../../packages/modules/seo/i18n/en.json';
@@ -81,7 +81,7 @@ function wrap(ui: ReactElement, language: 'en' | 'pl' = 'en'): ReactElement {
     <StrictMode>
       <AppLanguageContext.Provider value={{ language, setLanguage: (): void => undefined }}>
         <TranslationProvider language={language} initialBundle={{ seo, core }}>
-          {withSession(ui, { session: adminSession({ permissions: ['catalog:read', 'catalog:write'] }) })}
+          {withSession(ui, { session: adminSession({ permissions: ['catalog:read', 'catalog:write', 'sales_channels:read'] }) })}
         </TranslationProvider>
       </AppLanguageContext.Provider>
     </StrictMode>
@@ -114,7 +114,8 @@ describe('SeoMetaScopeEditor — a category override per language', () => {
     getSpy.mockImplementation(() => Promise.resolve(metaAnswer({ title: 'Kategorie', description: null })));
     const user = userEvent.setup();
     render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
-    const language = await screen.findByLabelText(seoEn['metaScope.language']);
+    // The channels cannot be read here, so the language is typed.
+    const language = await screen.findByRole('textbox', { name: seoEn['metaScope.language'] });
     await user.clear(language);
     await user.type(language, 'de-DE{Enter}');
     await waitFor(() =>
@@ -124,6 +125,85 @@ describe('SeoMetaScopeEditor — a category override per language', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Use inherited for de-DE (every channel)?');
     expect(dialog).not.toHaveTextContent('DE-DE');
+  });
+
+  describe('the language, the draft and the image address', () => {
+    const CHANNEL = { id: '00000000-0000-4000-8000-0000000000c1', code: 'retail', defaultLanguage: 'pl-PL' };
+    const PATH = `/api/v1/admin/seo/meta/category/${CATEGORY_ID}`;
+
+    function serve(languages: string[]): void {
+      getSpy.mockImplementation((path: string) => {
+        if (path.startsWith('/api/v1/admin/seo/meta/')) return Promise.resolve(metaAnswer(null));
+        if (path.startsWith('/api/v1/admin/sales-channels/retail')) return Promise.resolve({ ...CHANNEL, languages });
+        if (path.startsWith('/api/v1/admin/sales-channels')) return Promise.resolve({ items: [CHANNEL], page: 1, pageSize: 100, total: 1 });
+        return Promise.reject(new Error(`unexpected GET ${path}`));
+      });
+    }
+
+    it('offers the languages of the sales channels, so an unknown one cannot be saved', async () => {
+      serve(['en-US', 'pl-PL']);
+      const user = userEvent.setup();
+      render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+      const polish = await screen.findByRole('option', { name: 'Polish (Poland)' });
+      const select = screen.getByRole('combobox', { name: seoEn['metaScope.language'] });
+      expect(select.tagName).toBe('SELECT');
+      await user.selectOptions(select, polish);
+      await waitFor(() => expect(getSpy).toHaveBeenCalledWith(`${PATH}?locale=pl-PL`));
+      await user.type(await screen.findByLabelText(coreEn['seo.meta.field.title']), 'Kable');
+      await user.click(screen.getByRole('button', { name: coreEn['seo.meta.saveOverride'] }));
+      await waitFor(() => expect(putSpy).toHaveBeenCalledWith(PATH, { locale: 'pl-PL', title: 'Kable' }));
+    });
+
+    it('opens on a language the shop has when it has no English', async () => {
+      serve(['de-DE', 'pl-PL']);
+      render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+      await waitFor(() => expect(getSpy).toHaveBeenCalledWith(`${PATH}?locale=de-DE`));
+      expect(screen.queryByRole('option', { name: 'English (United States)' })).toBeNull();
+    });
+
+    it('asks before another page takes an unsaved draft away', async () => {
+      serve(['en-US']);
+      const user = userEvent.setup();
+      const leaveRef: { current: ((action: () => void) => void) | null } = { current: null };
+      const leave = vi.fn();
+      render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} leaveRef={leaveRef} />));
+      const title = await screen.findByLabelText(coreEn['seo.meta.field.title']);
+      act(() => leaveRef.current?.(leave));
+      expect(leave).toHaveBeenCalledTimes(1);
+      await user.type(title, 'Cables');
+      act(() => leaveRef.current?.(leave));
+      expect(leave).toHaveBeenCalledTimes(1);
+      await user.click(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] }));
+      expect(leave).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks before a link leaves the screen with an unsaved draft', async () => {
+      serve(['en-US']);
+      const user = userEvent.setup();
+      render(
+        wrap(
+          <>
+            <a href="/elsewhere">Elsewhere</a>
+            <SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />
+          </>,
+        ),
+      );
+      await user.type(await screen.findByLabelText(coreEn['seo.meta.field.title']), 'Cables');
+      await user.click(screen.getByRole('link', { name: 'Elsewhere' }));
+      expect(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] })).toBeInTheDocument();
+    });
+
+    it('says at the field that an image address cannot be used, and sends nothing', async () => {
+      serve(['en-US']);
+      const user = userEvent.setup();
+      render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+      const image = await screen.findByLabelText(coreEn['seo.meta.field.ogImageUrl']);
+      await user.type(image, 'zly');
+      await user.click(screen.getByRole('button', { name: coreEn['seo.meta.saveOverride'] }));
+      expect(image).toHaveAccessibleDescription(seoEn['metaScope.problem.ogImageUrl']);
+      expect(image).toHaveFocus();
+      expect(putSpy).not.toHaveBeenCalled();
+    });
   });
 
   // Issue #2951 — an empty derived value (a category has no description) reads as "—", as a value
@@ -152,6 +232,6 @@ describe('SeoMetaScopeEditor — a category override per language', () => {
 
   it('renders in Polish from the Polish bundles', async () => {
     render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />, 'pl'));
-    expect(await screen.findByLabelText(seoPl['metaScope.language'])).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: seoPl['metaScope.language'] })).toBeInTheDocument());
   });
 });

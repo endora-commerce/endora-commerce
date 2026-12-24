@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type RefObject, type ReactNode } from 'react';
 import { AlertCircle, House, RotateCcw } from 'lucide-react';
 import {
   ERROR_CODES,
   SEO_PAGE_ROBOTS_TOKENS,
+  ogImageUrlSchema,
   type ResolvedMeta,
   type SeoDirectiveStatus,
   type SeoEntityType,
@@ -16,6 +17,7 @@ import {
   Button,
   Input,
   Label,
+  Select,
   Table,
   TableBody,
   TableCell,
@@ -23,8 +25,8 @@ import {
   TableHeader,
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { contentLanguageName, ModalDialog, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { CanonicalTargetField } from '../components/CanonicalTargetField.js';
 import { DirectiveStatusList, DirectiveStatusSkeleton } from '../components/DirectiveStatusList.js';
 import { NoindexCanonicalWarning } from '../components/NoindexCanonicalWarning.js';
@@ -57,6 +59,11 @@ import { useStatusTargetLabel } from '../lib/use-page-name.js';
  *
  * Issue #2926 (US4 scenario 4) — `catalog:read` opens the editor read-only: every field is disabled,
  * Save and "use inherited" are not offered, and one sentence says why. Languages still switch.
+ *
+ * The language is picked from the sales channels' languages: a typed one the shop does not have was
+ * saved and never shown. Only where the channels cannot be read is it typed, as before. Leaving the
+ * screen, or picking another page through {@link SeoMetaScopeEditorProps.leaveRef}, asks about an
+ * unsaved draft, and an Open Graph image address the server would refuse is said at its field.
  */
 
 const FALLBACK_LOCALE = 'en-US';
@@ -144,6 +151,8 @@ export interface SeoMetaScopeEditorProps {
   /** Feature 174 (FR-094): a product's SEO is edited in the product editor, not here. */
   entityType: Exclude<SeoEntityType, 'product'>;
   entityId: string;
+  /** Filled while the editor is shown: runs an action that would drop the draft, asking first. */
+  leaveRef?: RefObject<((action: () => void) => void) | null>;
 }
 
 type Translate = (key: string, params?: Record<string, string>) => string;
@@ -175,10 +184,11 @@ function changedFields(draft: MetaOverrideFields, override: MetaOverrideFields |
   );
 }
 
-export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorProps): ReactNode {
+export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaScopeEditorProps): ReactNode {
   const tCore = useTranslation('core');
   const t = useTranslation('seo') as Translate;
   const languageId = useId();
+  const ogImageErrorId = useId();
   const effectiveHeadingId = useId();
   const discardBodyId = useId();
   const inheritBodyId = useId();
@@ -189,6 +199,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
     ogDescription: useId(),
     ogImageUrl: useId(),
   };
+  const ogImageId = fieldIds.ogImageUrl;
 
   const [scope, setScope] = useState<Scope>({ channelId: '', locale: FALLBACK_LOCALE });
   /** The free-text locale of the language row, applied on Enter, blur or Load. */
@@ -200,6 +211,8 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
   const [canonicalRefusal, setCanonicalRefusal] = useState<string | null>(null);
   /** The message of the last save's refusal of `robots`, until the robots choice changes. */
   const [robotsRefusal, setRobotsRefusal] = useState<string | null>(null);
+  /** Whether the last save was held back by an Open Graph image address the server refuses. */
+  const [ogImageRefused, setOgImageRefused] = useState(false);
   /** Bumped by every load that lands: the canonical field starts again from the read. */
   const [loaded, setLoaded] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -212,6 +225,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
   const channelNames = useChannelNames();
   const { hasPermission } = useAuth();
   const readOnly = !hasPermission('catalog:write');
+  const mayListChannels = hasPermission('sales_channels:read');
   const indexingRef = useRef<HTMLDivElement>(null);
   const refused = canonicalRefusal !== null || robotsRefusal !== null;
   // A refused save takes the operator to the setting to correct, whichever control holds it.
@@ -241,6 +255,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
         setDirectivesDraft(directivesDraftOf(res.data.directives));
         setCanonicalRefusal(null);
         setRobotsRefusal(null);
+        setOgImageRefused(false);
         setLoaded((n) => n + 1);
       } catch (err) {
         if (seq !== loadSeq.current) return;
@@ -272,9 +287,15 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
     setDirectivesDraft(EMPTY_DIRECTIVES);
     setCanonicalRefusal(null);
     setRobotsRefusal(null);
+    setOgImageRefused(false);
     setScope(next);
     if (!next.channelId) setLocaleText(next.locale);
   }, []);
+
+  // A shop without the first-offered language opens on one it has.
+  const openServed = (first: string): void => {
+    if (!dirty) applyScope({ channelId: '', locale: first });
+  };
 
   /** Every scope change passes here: an unsaved draft is discarded only when the operator says so. */
   const requestScope = (next: Scope): void => {
@@ -299,8 +320,15 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
     return t('metaScope.scope.language', { language: target.locale || FALLBACK_LOCALE });
   };
 
-  const save = useCallback(async (): Promise<void> => {
+  /** Resolves `true` once the draft is stored. */
+  const save = useCallback(async (): Promise<boolean> => {
     const target = scope;
+    if ((draft.ogImageUrl ?? '') !== '' && !ogImageUrlSchema.safeParse(draft.ogImageUrl).success) {
+      setStatus('');
+      setOgImageRefused(true);
+      document.getElementById(ogImageId)?.focus();
+      return false;
+    }
     setBusy(true);
     setError(null);
     setStatus('');
@@ -333,10 +361,21 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
         setError(err instanceof ApiError ? err.envelope.error.message : tCore('seo.meta.error.save'));
       }
       setBusy(false);
-      return;
+      return false;
     }
     await load(target);
-  }, [scope, draft, directivesDraft, meta, metaPath, load, tCore, t]);
+    return true;
+  }, [scope, draft, directivesDraft, meta, metaPath, load, tCore, t, ogImageId]);
+
+  const guard = useUnsavedChangesGuard({ dirty: dirty && !readOnly, onSave: save });
+  const { confirm: confirmLeave } = guard;
+  useEffect(() => {
+    if (!leaveRef) return undefined;
+    leaveRef.current = confirmLeave;
+    return (): void => {
+      leaveRef.current = null;
+    };
+  }, [leaveRef, confirmLeave]);
 
   const inheritScope = useCallback(async (): Promise<void> => {
     const target = scope;
@@ -380,6 +419,26 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
     ...(meta?.directives ? [t('directives.robots.label'), t('directives.canonical.kind.label')] : []),
   ].join(', ');
 
+  const typedLanguage = (
+    <Input
+      id={languageId}
+      className="w-24"
+      value={localeText}
+      disabled={busy}
+      onChange={(e): void => setLocaleText(e.target.value)}
+      onBlur={(): void => {
+        commitLocaleText();
+      }}
+      onKeyDown={(e): void => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitLocaleText();
+        }
+      }}
+      placeholder={tCore('seo.meta.field.locale')}
+    />
+  );
+
   return (
     <div className="space-y-4">
       <div role="status" aria-live="polite" className="text-sm text-muted-foreground">
@@ -400,23 +459,18 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
       <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
             <Label htmlFor={languageId}>{t('metaScope.language')}</Label>
-              <Input
-                id={languageId}
-                className="w-24"
-                value={localeText}
-                disabled={busy}
-                onChange={(e): void => setLocaleText(e.target.value)}
-                onBlur={(): void => {
-                  commitLocaleText();
-                }}
-                onKeyDown={(e): void => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitLocaleText();
-                  }
-                }}
-                placeholder={tCore('seo.meta.field.locale')}
-              />
+              {mayListChannels ? (
+                <LanguageSelect
+                  id={languageId}
+                  value={scope.locale}
+                  disabled={busy}
+                  onPick={(locale): void => requestScope({ channelId: '', locale })}
+                  onUnserved={openServed}
+                  typed={typedLanguage}
+                />
+              ) : (
+                typedLanguage
+              )}
           </div>
           <Button
             type="button"
@@ -472,8 +526,18 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
                   type={type}
                   value={draft[field] ?? ''}
                   disabled={readOnly}
-                  onChange={(e): void => setDraft((d) => ({ ...d, [field]: e.target.value || null }))}
+                  aria-invalid={field === 'ogImageUrl' && ogImageRefused ? true : undefined}
+                  aria-describedby={field === 'ogImageUrl' && ogImageRefused ? ogImageErrorId : undefined}
+                  onChange={(e): void => {
+                    if (field === 'ogImageUrl') setOgImageRefused(false);
+                    setDraft((d) => ({ ...d, [field]: e.target.value || null }));
+                  }}
                 />
+                {field === 'ogImageUrl' && ogImageRefused ? (
+                  <p id={ogImageErrorId} role="alert" className="text-xs text-destructive">
+                    {t('metaScope.problem.ogImageUrl')}
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
@@ -521,6 +585,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
         </>
       ) : null}
 
+      {guard.dialog}
       {pendingScope ? (
         <ModalDialog
           title={t('metaScope.discard.title')}
@@ -567,6 +632,42 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
         </ModalDialog>
       ) : null}
     </div>
+  );
+}
+
+interface LanguageSelectProps {
+  id: string;
+  value: string;
+  disabled: boolean;
+  onPick(locale: string): void;
+  /** The channels were read and none has {@link FALLBACK_LOCALE}, which is shown: their first language. */
+  onUnserved(first: string): void;
+  /** The free-text field, where the channels' list cannot be read. */
+  typed: ReactNode;
+}
+
+/** The sales channels' languages, and the one shown even where no channel has it. */
+function LanguageSelect({ id, value, disabled, onPick, onUnserved, typed }: LanguageSelectProps): ReactNode {
+  const { language } = useTranslationContext();
+  const { languages, status } = useChannelLanguages();
+  const first = languages[0];
+  const unserved = status === 'ready' && value === FALLBACK_LOCALE && !languages.includes(value) ? first : undefined;
+  const onUnservedRef = useRef(onUnserved);
+  onUnservedRef.current = onUnserved;
+  useEffect(() => {
+    if (unserved !== undefined) onUnservedRef.current(unserved);
+  }, [unserved]);
+
+  if (status === 'failed') return typed;
+  const options = value === '' || languages.includes(value) ? languages : [value, ...languages];
+  return (
+    <Select id={id} value={value} disabled={disabled || status === 'loading'} onChange={(e): void => onPick(e.target.value)}>
+      {options.map((code) => (
+        <option key={code} value={code}>
+          {contentLanguageName(code, language)}
+        </option>
+      ))}
+    </Select>
   );
 }
 

@@ -941,6 +941,12 @@ function MetaEditorCard(): ReactNode {
   const chosenOffered = offered.includes(chosenType);
   const entityType: SeoEntityType = chosenOffered ? chosenType : 'product';
   const entityId = chosenOffered ? chosenId : '';
+  // Another type or page takes the editor away: it asks first about a draft not saved.
+  const leaveEditor = useRef<((action: () => void) => void) | null>(null);
+  const leaving = (action: () => void): void => {
+    if (leaveEditor.current) leaveEditor.current(action);
+    else action();
+  };
   // Feature 163 (owner decision UX-4 = A) — `?entityType=product&entityId=<id>` opens the
   // screen on that entity; the product editor's SEO link points here. Read on mount and
   // on every navigation that changes them; an unknown or unoffered type is ignored, and is
@@ -968,8 +974,11 @@ function MetaEditorCard(): ReactNode {
             aria-label={tSeo('entityType.label')}
             value={entityType}
             onChange={(e): void => {
-              setEntityType(e.target.value as SeoEntityType);
-              setEntityId('');
+              const next = e.target.value as SeoEntityType;
+              leaving(() => {
+                setEntityType(next);
+                setEntityId('');
+              });
             }}
           >
             {offered.map((et) => (
@@ -979,7 +988,7 @@ function MetaEditorCard(): ReactNode {
             ))}
           </Select>
           <div className="w-80">
-            <EntityPicker type={entityType} value={entityId} onChange={setEntityId} />
+            <EntityPicker type={entityType} value={entityId} onChange={(id): void => leaving(() => setEntityId(id))} />
           </div>
         </div>
 
@@ -994,7 +1003,7 @@ function MetaEditorCard(): ReactNode {
             </Button>
           </div>
         ) : entityId.trim() && entityType !== 'product' ? (
-          <SeoMetaScopeEditor key={`${entityType}:${entityId}`} entityType={entityType} entityId={entityId} />
+          <SeoMetaScopeEditor key={`${entityType}:${entityId}`} entityType={entityType} entityId={entityId} leaveRef={leaveEditor} />
         ) : null}
       </CardContent>
     </Card>

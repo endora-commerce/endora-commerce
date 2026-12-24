@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { RotateCw } from 'lucide-react';
-import type { AdminZoneProps, ResolvedMeta, ScopeRef, ScopedFieldView } from '@endora-commerce/contracts';
+import { httpUrlSchema, type AdminZoneProps, type ResolvedMeta, type ScopeRef, type ScopedFieldView } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { Button, EditorSection, Input, Textarea } from '@endora-commerce/admin-kit/ui';
 import { ScopedField, ScopedFieldGrid } from '@endora-commerce/admin-kit/components';
@@ -141,7 +141,7 @@ export function ProductSeoSection(props: ProductSeoSectionProps): ReactNode {
         textField
         wide={MULTILINE.has(field)}
         note={note}
-        error={errors[field]}
+        error={errors[field] ?? (field === 'ogImageUrl' && op?.op === 'set' && !httpUrlSchema.safeParse(op.value).success ? t('productSeo.problem.ogImageUrl') : undefined)}
         renderControl={({ value, readOnly: ro, onChange, inputProps }): ReactNode =>
           MULTILINE.has(field) ? (
             <Textarea

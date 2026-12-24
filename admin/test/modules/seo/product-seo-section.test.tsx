@@ -59,7 +59,7 @@ const READ = {
 };
 
 function wrap(
-  options: { permissions?: readonly string[]; seo?: boolean; language?: 'en' | 'pl'; readOnly?: boolean; version?: string; onStage?: (f: string, op: ScopedWriteOp<string> | undefined) => void } = {},
+  options: { permissions?: readonly string[]; seo?: boolean; language?: 'en' | 'pl'; readOnly?: boolean; version?: string; staged?: ReadonlyMap<string, ScopedWriteOp<string>>; onStage?: (f: string, op: ScopedWriteOp<string> | undefined) => void } = {},
 ): ReactElement {
   const language = options.language ?? 'en';
   const bundle = (language === 'en' ? seoEn : seoPl) as Record<string, string>;
@@ -77,7 +77,7 @@ function wrap(
                   scopeLabel: 'Retail PL × Polish',
                   parentScopeLabel: 'Retail PL',
                   view: null,
-                  staged: new Map(),
+                  staged: options.staged ?? new Map(),
                   onStage: options.onStage ?? ((): void => undefined),
                   readOnly: options.readOnly ?? false,
                   errors: {},
@@ -154,6 +154,14 @@ describe('ProductSeoSection (feature 174, US10)', () => {
     render(wrap({ onStage }));
     fireEvent.change(await screen.findByLabelText(seoEn['productSeo.field.title']), { target: { value: 'Nowy' } });
     expect(onStage).toHaveBeenCalledWith('title', { op: 'set', value: 'Nowy' });
+  });
+
+  it('says at the field that the product write takes no such image address', async () => {
+    const view = render(wrap({ staged: new Map([['ogImageUrl', { op: 'set', value: '/media/a.png' }]]) }));
+    const image = await screen.findByLabelText(seoEn['productSeo.field.ogImageUrl']);
+    expect(image).toHaveAccessibleDescription(expect.stringContaining(seoEn['productSeo.problem.ogImageUrl']));
+    view.rerender(wrap({ staged: new Map([['ogImageUrl', { op: 'set', value: 'https://cdn.example.com/a.png' }]]) }));
+    expect(image).not.toHaveAccessibleDescription(expect.stringContaining(seoEn['productSeo.problem.ogImageUrl']));
   });
 
   it('read-only: no checkbox and read-only controls', async () => {
