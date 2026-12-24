@@ -114,8 +114,12 @@ kluczem ani przekierowaniem istniejących produktów.
 
 `GET /api/v1/catalog/products/:idOrSlug` przyjmuje identyfikator, bieżący klucz w kanale i języku
 żądania albo klucz globalny produktu — nigdy przekierowanie. Szczegóły produktu zawierają
-`paths: { canonical, alternates }`: adres strony w kanale i języku żądania oraz po jednym adresie dla
-każdego języka kanału, w którym produkt jest dostępny dla anonimowych odwiedzających. `slug` na
+`paths: { canonical, alternates, xDefault }`: adres strony w kanale i języku żądania, po jednym
+adresie dla każdego języka kanału, w którym produkt jest dostępny dla anonimowych odwiedzających,
+oraz adres bez prefiksu języka dla `hreflang="x-default"`. `xDefault` ma wartość `null`, gdy produkt
+nie jest dostępny dla anonimowych odwiedzających w domyślnym języku kanału, bo pod tym adresem
+odpowiedź brzmi „nie znaleziono”; nie wpisuj wtedy linku `x-default`. Mapa witryny pomija go w tym
+samym przypadku. `slug` na
 liście produktów, w szczegółach produktu, w produktach składowych zestawu grupowego i pakietu oraz w
 kafelkach powiązanych produktów to klucz obowiązujący w kanale i języku żądania.
 

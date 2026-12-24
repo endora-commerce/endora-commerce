@@ -133,6 +133,17 @@ function expectUnavailable(response: Response): void {
 }
 
 describe('llms.txt — what is served', () => {
+  it('links the sitemap the backend advertises for the channel, and none when it advertises none (217)', async () => {
+    const named = await serve({ kind: 'value', value: files({ sitemapUrl: 'https://shop.example.pl/sitemap.xml' }) }).response;
+    expect(await named.text()).toBe(
+      renderLlmsTxtBase({ shopName: 'Endora Demo', unservedPaths: [], sitemapUrl: 'https://shop.example.pl/sitemap.xml' }),
+    );
+    const none = await serve({ kind: 'value', value: files({ sitemapUrl: null }) }).response;
+    const body = await none.text();
+    expect(body).not.toContain('Sitemap');
+    expect(body).toBe(renderLlmsTxtBase({ shopName: 'Endora Demo', unservedPaths: [], sitemapUrl: null }));
+  });
+
   it('is the generated base alone when the channel has no additional content (FR-024)', async () => {
     const served = await serve({ kind: 'value', value: files() }).response;
     expectServedHeaders(served);

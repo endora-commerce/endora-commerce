@@ -82,7 +82,7 @@ platformy, a nie tego, co akurat zostało opisane.
 | [Zwroty](./returns.md) | Zwroty i reklamacje (RMA) — zgłoszenie, weryfikacja, przesyłki zwrotne i rozliczenie według konfigurowalnego grafu statusów | @endora-commerce/mod-returns |
 | [Kanały sprzedaży](./sales_channels/index.md) | Rejestr kanałów, wyznaczanie kanału dla żądania i dwukierunkowe przypisania dla każdej encji zależnej od kanału | @endora-commerce/mod-sales-channels |
 | [Wyszukiwanie w sklepie](./search.md) | Indeksator Meilisearch i warstwa zapytań | @endora-commerce/mod-search |
-| [SEO](./seo.md) | Wyznaczanie meta tagów, mapa witryny XML z pamięcią podręczną, ustawienia robots dla wyszukiwarek i llms.txt | @endora-commerce/mod-seo |
+| [SEO](./seo.md) | Wyznaczanie meta tagów, indeks map witryny i jego pliki, ustawienia robots dla wyszukiwarek i llms.txt | @endora-commerce/mod-seo |
 | [Ustawienia](./settings/index.md) | Konfiguracja platformy deklarowana w manifestach, z wartościami dla poszczególnych kanałów sprzedaży i API odczytu z pamięcią podręczną | @endora-commerce/mod-settings |
 | [Przesyłki](./shipments.md) | Rekord przesyłki z możliwością ponowienia i jego cykl życia — odpowiednik modułu payments po stronie dostawy | @endora-commerce/mod-shipments |
 | [Listy zakupowe](./shopping_lists.md) | Nazwane listy zakupów klienta, które można zamienić w koszyk lub zapytanie ofertowe | @endora-commerce/mod-shopping-lists |

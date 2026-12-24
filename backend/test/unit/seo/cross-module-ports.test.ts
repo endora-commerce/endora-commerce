@@ -1,22 +1,19 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type {
   CatalogCategoryReadPort,
   CatalogCategoryRecord,
   CatalogProductReadPort,
   CatalogProductRecord,
-  ChannelMemberEntityType,
   CmsPageReadPort,
   CmsPageRecord,
 } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { MetaTagResolverService } from '../../../../packages/modules/seo/src/backend/services/meta-tag-resolver.service.js';
-import { SitemapGeneratorService } from '../../../../packages/modules/seo/src/backend/services/sitemap-generator.service.js';
-import { StorefrontAddressService } from '../../../../packages/modules/seo/src/backend/services/storefront-address.service.js';
 
 /**
- * Feature 075, Phase C — `seo` asks `catalog` and `cms` for their rows, and
- * the sales-channel bridge for its memberships (FR-012, Constitution XII).
+ * Feature 075, Phase C — `seo` asks `catalog` and `cms` for their rows (FR-012). The sitemap's half
+ * of this left with spec 217: its entries come from the sources those modules contribute
+ * (`backend/test/integration/seo/sitemap-sources.test.ts`).
  *
  * Six edges were `em.find(<their entity>, …)` written from inside this module,
  * which is the shape Principle XVII cannot gate: deactivation drops no tables,
@@ -31,17 +28,6 @@ import { StorefrontAddressService } from '../../../../packages/modules/seo/src/b
  * ports, must be enough. A fake that would notice the old query is what makes
  * the test able to fail.
  */
-
-const CHANNEL = {
-  id: 'chan-1',
-  code: 'web',
-  name: { 'en-US': 'Web' },
-  defaultLanguage: 'en-US',
-  languages: ['en-US', 'pl-PL', 'de-DE'],
-  prefixDefaultLanguage: true,
-  active: true,
-  systemDefault: true,
-};
 
 function productRecord(
   id: string,
@@ -246,224 +232,5 @@ describe('seo — the meta-tag rule sources arrive over published read ports', (
     // Not the entity's `@deprecated` `title` map, which is what the record
     // carried before this cut and would have silently become the answer.
     expect(meta.title).toBe('About us');
-  });
-});
-
-describe('seo — the sitemap reads memberships through the sanctioned bridge accessor', () => {
-  // `SitemapGeneratorService` resolves its base URL setting -> env -> fallback, and the
-  // `baseUrl` option feeds only the last of the three. `backend/.env` sets
-  // `STOREFRONT_BASE_URL`, so under the complete config the env step outranks the option
-  // these cases inject and every asserted URL comes back on `localhost:3000` instead.
-  // The cases passed under `test:unit:fast` alone, which loads no `.env` — a green that
-  // meant "this variable happens to be unset here" rather than "the option is honoured".
-  // Emptying it is what makes these unit cases answer about the option they set.
-  beforeEach(() => {
-    vi.stubEnv('STOREFRONT_BASE_URL', '');
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  function membershipStub(
-    members: Partial<Record<ChannelMemberEntityType, string[]>>,
-    seen: ChannelMemberEntityType[],
-  ): SalesChannelMembershipPort {
-    return {
-      listEntityIdsForChannel: async (
-        _channelId: string,
-        entityType: ChannelMemberEntityType,
-        page = 0,
-        pageSize = 100,
-      ) => {
-        seen.push(entityType);
-        const all = members[entityType] ?? [];
-        return { entityIds: all.slice(page * pageSize, (page + 1) * pageSize), total: all.length };
-      },
-    } as unknown as SalesChannelMembershipPort;
-  }
-
-  it('builds URLs from the ports, filtering exactly what the SQL filtered', async () => {
-    const seen: ChannelMemberEntityType[] = [];
-    const membership = membershipStub(
-      {
-        product: ['p-live', 'p-private'],
-        category: ['c-live', 'c-off'],
-        'cms-page': ['pg-live', 'pg-off'],
-      },
-      seen,
-    );
-
-    const catalogProducts = {
-      findByIds: async (ids: readonly string[], opts?: Record<string, boolean>) => {
-        // Feature 163 — no status narrowing in the read: availability is `catalog`'s answer.
-        expect(opts).toEqual({ liveOnly: true });
-        return ids.map((id) =>
-          id === 'p-private'
-            ? productRecord(id, { visibility: 'logged_in_only' })
-            : productRecord(id, { slug: 'live-product' }),
-        );
-      },
-    } as unknown as CatalogProductReadPort;
-
-    const catalogCategories = {
-      findByIds: async (ids: readonly string[], opts?: Record<string, boolean>) => {
-        expect(opts).toEqual({ liveOnly: true });
-        return ids.map((id) =>
-          id === 'c-off'
-            ? categoryRecord(id, { isActive: false })
-            : categoryRecord(id, { slug: 'live-category' }),
-        );
-      },
-      // Feature 214 — no Channel or Channel × language key: the Global key is the address.
-      effectiveUrlKeys: async () => new Map(),
-      // Feature 214 — the live tree the reachable set is walked over: both are roots.
-      listAll: async (opts?: Record<string, boolean>) => {
-        expect(opts).toEqual({ liveOnly: true });
-        return [categoryRecord('c-live', { slug: 'live-category' }), categoryRecord('c-off', { isActive: false })];
-      },
-    } as unknown as CatalogCategoryReadPort;
-
-    const cmsPages = {
-      findByIds: async (ids: readonly string[]) =>
-        ids.map((id) =>
-          id === 'pg-off'
-            ? pageRecord(id, { active: false })
-            : // Feature 167 — the page exists in two of the channel's three languages.
-              pageRecord(id, {
-                slug: 'live-page',
-                languages: ['en-US', 'pl-PL'],
-                // 163 R24: the page's own slug in Polish.
-                translations: { 'pl-PL': { slug: 'zywa-strona' } },
-              }),
-        ),
-    } as unknown as CmsPageReadPort;
-
-    const service = new SitemapGeneratorService(
-      fakeEm({ SalesChannel: CHANNEL, SitemapCache: null }),
-      new StorefrontAddressService(null, { fallbackUrl: 'https://shop.test' }),
-      membership,
-      catalogProducts,
-      catalogCategories,
-      cmsPages,
-      // Feature 163 — the anonymous crawler's answer per member: the private
-      // product's channel-effective rule is `logged_in_only`.
-      {
-        describeChannelAvailability: async (ids: readonly string[]) =>
-          new Map(
-            ids.map((id) => [
-              id,
-              {
-                liveLanguages: ['en-US'],
-                window: { from: null, until: null },
-                audience: {
-                  visibility: id === 'p-private' ? ('logged_in_only' as const) : ('public' as const),
-                  allowedOrganizationIds: [],
-                },
-              },
-            ]),
-          ),
-      },
-      // Feature 163 (T112) — no URL-key rows: every key is the product's global key.
-      { effectiveKeys: async () => new Map() },
-      { baseUrl: 'https://shop.test', staleAfterMs: 0 },
-    );
-
-    const { payload } = await service.regenerateForChannel('web');
-
-    expect(seen.sort()).toEqual(['category', 'cms-page', 'product']);
-    expect(payload).toContain('https://shop.test/en/p/live-product');
-    // Feature 167 (FR-032) — a category per channel language, under its prefix.
-    for (const prefix of ['en', 'pl', 'de']) expect(payload).toContain(`https://shop.test/${prefix}/c/live-category`);
-    expect(payload).not.toContain('https://shop.test/c/live-category');
-    // The CMS URL comes from `slug`, not from the entity's deprecated `path` — per
-    // language the page has that the channel serves.
-    expect(payload).toContain('https://shop.test/en/live-page');
-    // R24: each language at its own slug.
-    expect(payload).toContain('https://shop.test/pl/zywa-strona');
-    expect(payload).not.toContain('https://shop.test/pl/live-page');
-    expect(payload).not.toContain('https://shop.test/de/live-page');
-    expect(payload).not.toContain('lang=');
-    expect(payload).not.toContain('legacy-');
-    // The three excluded rows produce no URL at all.
-    expect(payload).not.toContain('slug-p-private');
-    expect(payload).not.toContain('cat-c-off');
-    expect(payload).not.toContain('page-pg-off');
-  });
-
-  it('walks every page of members, not only the first', async () => {
-    const ids = Array.from({ length: 1200 }, (_, i) => `p-${i}`);
-    const seen: ChannelMemberEntityType[] = [];
-    const membership = membershipStub({ product: ids }, seen);
-
-    let received = 0;
-    const catalogProducts = {
-      findByIds: async (given: readonly string[]) => {
-        received = given.length;
-        return [];
-      },
-    } as unknown as CatalogProductReadPort;
-
-    const service = new SitemapGeneratorService(
-      fakeEm({ SalesChannel: CHANNEL, SitemapCache: null }),
-      new StorefrontAddressService(null, { fallbackUrl: 'https://shop.test' }),
-      membership,
-      catalogProducts,
-      { findByIds: async () => [] } as unknown as CatalogCategoryReadPort,
-      { findByIds: async () => [] } as unknown as CmsPageReadPort,
-      { describeChannelAvailability: async () => new Map() },
-      { effectiveKeys: async () => new Map() },
-      { baseUrl: 'https://shop.test', staleAfterMs: 0 },
-    );
-
-    await service.regenerateForChannel('web');
-
-    expect(received).toBe(1200);
-  });
-
-  it('emits one URL per live language with the effective key there, prefixed, never ?lang= (163 T112, FR-074; 167 FR-031)', async () => {
-    const membership = membershipStub({ product: ['p-1'] }, []);
-    const askedFor: Array<{ ids: readonly string[]; channelId: string }> = [];
-    const service = new SitemapGeneratorService(
-      fakeEm({ SalesChannel: CHANNEL, SitemapCache: null }),
-      new StorefrontAddressService(null, { fallbackUrl: 'https://shop.test' }),
-      membership,
-      {
-        findByIds: async (ids: readonly string[]) => ids.map((id) => productRecord(id, { slug: 'drill' })),
-      } as unknown as CatalogProductReadPort,
-      { findByIds: async () => [] } as unknown as CatalogCategoryReadPort,
-      { findByIds: async () => [] } as unknown as CmsPageReadPort,
-      {
-        describeChannelAvailability: async (ids: readonly string[]) =>
-          new Map(
-            ids.map((id) => [
-              id,
-              {
-                // Live in en-US and pl-PL; de-DE is off, so it gets no URL even with a key.
-                liveLanguages: ['en-US', 'pl-PL'],
-                window: { from: null, until: null },
-                audience: { visibility: 'public' as const, allowedOrganizationIds: [] },
-              },
-            ]),
-          ),
-      },
-      {
-        effectiveKeys: async (ids: readonly string[], channelId: string) => {
-          askedFor.push({ ids, channelId });
-          return new Map([
-            ['p-1', new Map([['en-US', 'drill'], ['pl-PL', 'wiertarka'], ['de-DE', 'bohrer']])],
-          ]);
-        },
-      },
-      { baseUrl: 'https://shop.test', staleAfterMs: 0 },
-    );
-
-    const { payload } = await service.regenerateForChannel('web');
-
-    expect(askedFor).toEqual([{ ids: ['p-1'], channelId: 'chan-1' }]);
-    expect(payload).toContain('<loc>https://shop.test/en/p/drill</loc>');
-    expect(payload).toContain('<loc>https://shop.test/pl/p/wiertarka</loc>');
-    expect(payload).not.toContain('bohrer');
-    expect(payload).not.toContain('lang=');
   });
 });

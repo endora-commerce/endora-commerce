@@ -223,6 +223,19 @@ const nextConfig = {
       { source: '/cms/:path*', destination: '/:path*', permanent: true },
     ];
   },
+  /**
+   * The sitemap's files answer at the host root, where the index names them
+   * (`specs/217-sitemap-index/contracts/storefront-sitemap-api.md` §5): every name
+   * `SITEMAP_FILE_NAME_RE` accepts goes to `app/seo-sitemaps/[file]/route.ts`.
+   * `beforeFiles`, so it wins over the CMS catch-all.
+   */
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: '/:file(sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\\.xml)', destination: '/seo-sitemaps/:file' },
+      ],
+    };
+  },
   async headers() {
     return [
       {

@@ -231,8 +231,13 @@ export type ProductKeyResolution = z.infer<typeof productKeyResolutionSchema>;
 export const productPagePathsSchema = z.object({
   canonical: z.string(),
   alternates: z.array(z.object({ languageCode: languageCodeSchema, path: z.string() })),
-  /** {@link productDefaultPath} of the key at the channel's default language — `hreflang="x-default"`. */
-  xDefault: z.string(),
+  /**
+   * {@link productDefaultPath} of the key at the channel's default language — `hreflang="x-default"`;
+   * `null` when the product is not available to anonymous visitors in that language (that address
+   * answers 404, so nothing points at it — spec 217, as the sitemap). An older backend always sends
+   * a string.
+   */
+  xDefault: z.string().nullable(),
 });
 export type ProductPagePaths = z.infer<typeof productPagePathsSchema>;
 
