@@ -292,8 +292,9 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   if (blog?.kind === 'redirect') {
     const location = localizePath(`${blog.path}${request.nextUrl.search}`, state(parsed.languageCode));
     const response = NextResponse.redirect(new URL(location, request.url), 301);
-    // A property of the channel's settings, which an operator can change: bounded, as a 308 is.
-    response.headers.set('Cache-Control', 'public, max-age=3600');
+    // A property of the channel's settings, which an operator can change and change back: a browser
+    // that kept this answer beside the opposite one would go round in a circle.
+    response.headers.set('Cache-Control', 'private, no-store');
     return withRobots(response, directive);
   }
   if (blog?.kind === 'rewrite') {

@@ -43,8 +43,9 @@ first ∈ routing.formerPrefixes[lang|null]  → 301 localizePath('/' + current 
 otherwise                                  → unchanged
 ```
 
-- **Query string:** preserved on rewrite and redirect. A 301 carries `Cache-Control: public,
-  max-age=3600`, as 167's 308 does: an operator can change the prefix.
+- **Query string:** preserved on rewrite and redirect. A 301 carries `Cache-Control: private,
+  no-store`: an operator can change the prefix and change it back, and a browser that kept the first
+  answer beside the opposite one would go round in a circle.
 - **No private headers** *(amended during S1)*. The rewrite keeps 167's `x-pathname`, which then
   holds the public logical path (`/aktualnosci/…`). The page takes its canonical and alternates from
   the payload's `url`, with the language prefix stripped, so it needs nothing from the middleware.

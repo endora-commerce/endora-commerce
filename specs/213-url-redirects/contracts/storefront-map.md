@@ -85,6 +85,10 @@ interface CompiledRedirectMap {
 }
 ```
 
+**Adding a member.** `isCompiledRedirectMap` accepts only the members it knows. From 0.117.0 on, a
+new member of the map therefore needs a new `formatVersion`, or a reader that tolerates it released
+before the backend that writes it.
+
 **Which tier a rule goes to** (compiler, research R-20):
 
 | Rule | Open channel | Closed channel |
