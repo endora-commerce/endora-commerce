@@ -1829,9 +1829,8 @@ const ADMIN_SERVER_CONF: readonly string[] = [
     [
       "default-src 'self'",
       "script-src 'self'",
-      // The page builder's stylesheet (`@puckeditor/core/puck.css`) loads its font from rsms.me.
-      "style-src 'self' 'unsafe-inline' https://rsms.me",
-      "font-src 'self' data: https://rsms.me",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
       "img-src 'self' data: blob: https: ${ADMIN_API_ORIGIN}",
       "media-src 'self' blob: https: ${ADMIN_API_ORIGIN}",
       "connect-src 'self' ${ADMIN_API_ORIGIN}",

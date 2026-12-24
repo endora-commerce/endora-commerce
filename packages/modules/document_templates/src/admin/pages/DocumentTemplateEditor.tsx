@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { ComponentConfig, Config, Data, Field } from '@puckeditor/core';
-import '@puckeditor/core/puck.css';
+// Not `puck.css`: that one imports a font from a foreign host, which the content policy refuses (#3069).
+import '@puckeditor/core/no-external.css';
 import type {
   DocumentBuilderComponent,
   DocumentBuilderConfig,
