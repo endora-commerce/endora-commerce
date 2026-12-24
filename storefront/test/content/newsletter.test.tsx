@@ -190,6 +190,34 @@ describe('NewsletterSignup consents (T055)', () => {
     );
   });
 
+  it('in the footer posts to its own action, with the channel’s consents, and words a refusal on the outcome page', async () => {
+    state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter')];
+    const footer = () =>
+      NewsletterSignup({ channelCode: 'web', locale: 'pl-PL', place: 'footer', returnTo: '/newsletter/subscribed?status=error' });
+    const html = renderToString(await footer());
+    expect(html).toContain('placeholder="adres@firma.pl"');
+    expect(html).toContain('aria-label="Adres e-mail"');
+    expect(html).toContain('>Zapisz się</button>');
+    expect(html).toMatch(/name="consents" value="newsletter_marketing"[^>]*required=""|required=""[^>]*name="consents" value="newsletter_marketing"/);
+    // One page may hold both forms.
+    expect(html).not.toContain('id="newsletter-signup"');
+
+    const action = actionsOf(await footer()).get('action')!;
+    const data = new FormData();
+    data.append('email', 'a@example.com');
+    data.append('consents', 'newsletter_marketing');
+    subscribeNewsletter.mockReset();
+    subscribeNewsletter.mockResolvedValue({ status: 'pending' });
+    expect(await redirectOf(() => action(data as never))).toBe('/newsletter/subscribed?status=pending');
+    expect(subscribeNewsletter).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'a@example.com', channelCode: 'web', consents: ['newsletter_marketing'], language: 'pl-PL' }),
+    );
+    subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['newsletter_marketing']));
+    expect(await redirectOf(() => action(data as never))).toMatch(
+      /^\/newsletter\/subscribed\?status=error&newsletter=error&reason=consent&missing=newsletter_marketing/,
+    );
+  });
+
   it('the outcome page still words reason=consent', async () => {
     expect(await page(SubscribedPage, 'en-US', { status: 'error', reason: 'consent' })).toContain('Please accept the required consents to subscribe.');
     expect(await page(SubscribedPage, 'pl-PL', { status: 'error', reason: 'consent' })).toContain('Zaznacz wymagane zgody, aby się zapisać.');
