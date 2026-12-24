@@ -618,8 +618,10 @@ nadpisania wracają.
 Nadpisanie kategorii lub strony CMS należy do języka (`locale`) i obowiązuje we wszystkich
 kanałach sprzedaży; żądanie bez języka dotyczy nadpisania `en-US`. `channelId` dla kategorii lub
 strony CMS jest odrzucany z kodem `422 VALIDATION_FAILED`. Każde pole jest wyznaczane z nadpisania
-dla języka, a potem z wartości wyprowadzonej z encji (nazwa kategorii i automatyczne
-podsumowanie). Nadpisanie nigdy nie obowiązuje w innym języku.
+dla języka, a potem z wartości wyprowadzonej z encji, czyli z tego, co strona sklepu ma bez
+nadpisania: dla kategorii jej nazwa jako tytuł i brak opisu; dla strony CMS jej meta tytuł w tym
+języku (a bez niego jej nazwa w tym języku) i jej meta opis w tym języku (a bez niego brak). Pustą
+wartość edytor pokazuje jako „—”. Nadpisanie nigdy nie obowiązuje w innym języku.
 
 **W panelu.** Edytor meta tagów na ekranie SEO wczytuje język kategorii lub strony od razu po jego
 wybraniu (**Załaduj** odczytuje go ponownie). Opuszczenie języka z niezapisanymi zmianami wymaga

@@ -325,7 +325,7 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
                       {row.label}
                     </TableHead>
                     <TableCell className={row.field === 'ogImageUrl' ? 'font-mono text-xs' : undefined}>
-                      {row.value ?? '—'}
+                      {row.value || '—'}
                     </TableCell>
                   </TableRow>
                 ))}
