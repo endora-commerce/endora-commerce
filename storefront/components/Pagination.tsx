@@ -32,6 +32,8 @@ export interface NumberedPaginationProps {
   hasMore: boolean;
   /** The number of pages from the product count; `null` while it is unknown, failed or timed out. */
   totalPages: number | null;
+  /** The count is still on its way, so `totalPages: null` is not the last word: nothing stands in for the numbers. */
+  counting?: boolean;
   locale: string;
 }
 
@@ -105,7 +107,8 @@ const STEP_LINK = `btn btn--outline btn--sm ${TARGET}`;
  * FR-030 – FR-033. With the number of pages known: previous, the numbers
  * `listingPageLinks` names with a gap between non-consecutive ones, the current
  * page as text marked `aria-current`, and next; nothing for a single page. With
- * it unknown: previous and next only, so the products never wait for the count.
+ * it unknown: previous, "Page N" and next (issue #2876); while it is still being read, previous and
+ * next only, so the products never wait for the count and no label flashes before the numbers.
  * Page 1 is the address without `page`; every link drops `cursor`.
  */
 function NumberedPagination(props: NumberedPaginationProps): ReactNode {
@@ -133,7 +136,8 @@ function NumberedPagination(props: NumberedPaginationProps): ReactNode {
         items.push(
           <li
             key={`gap-${n}`}
-            className={`inline-flex min-h-[44px] items-center px-[2px] text-muted${wideGap ? (phoneGap ? '' : ' max-sm:hidden') : ' sm:hidden'}`}
+            // The glyph's dots sit on the baseline; raised, they stand level with the middle of the numbers.
+            className={`inline-flex min-h-[44px] -translate-y-[0.3em] items-center px-[2px] text-muted${wideGap ? (phoneGap ? '' : ' max-sm:hidden') : ' sm:hidden'}`}
             aria-hidden="true"
           >
             …
@@ -166,6 +170,12 @@ function NumberedPagination(props: NumberedPaginationProps): ReactNode {
       previousWide = n;
       if (onPhone) previousPhone = n;
     }
+  } else if (props.counting !== true) {
+    items.push(
+      <li key="current" className="inline-flex min-h-[44px] items-center px-[10px] text-[13px] text-fg" aria-current="page">
+        {format(t('commerce.listing.pageLink'), { page: String(page) })}
+      </li>,
+    );
   }
 
   return (

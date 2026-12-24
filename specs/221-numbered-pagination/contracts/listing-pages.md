@@ -111,7 +111,8 @@ export function Pagination(props:
 
 - `totalPages` known: previous, next, `listingPageLinks(page, totalPages)` with `…` gaps, current page
   as text with `aria-current="page"`; nothing when `totalPages ≤ 1`.
-- `totalPages` null (count unknown, FR-033): previous (N ≥ 2) and next (when `hasMore`) only.
+- `totalPages` null (count unknown, FR-033): previous (N ≥ 2), "Page N" marked `aria-current`, and
+  next (when `hasMore`); without "Page N" while the count is still being read (issue #2876).
 - Links are `LocalizedLink` `<a href>`: `basePath + query(baseQuery minus page, cursor) + (n ≥ 2 ?
   page=n : '')`, with `rel="prev"` / `rel="next"`.
 - Names: `nav` `commerce.listing.pagination` (existing); numbers `commerce.listing.pageLink`; previous
