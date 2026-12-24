@@ -13,6 +13,7 @@ import {
   normalizeSource,
   pathHasDotSegment,
   percentDecode,
+  PROTECTED_STOREFRONT_SEGMENTS,
   storefrontPagePath,
   type AddressClass,
   type QueryPair,
@@ -212,7 +213,7 @@ export function storefrontHost(url: unknown): string | null {
  * Reads the deployment's reserved storefront segments (`cms.reserved_slug_segments`), the blog's
  * URL prefixes and every channel's storefront URL through `settingsReadPort` — with `cms` or
  * `blog` absent their values read as stored or not at all, and only the fixed `PROTECTED_PATHS`
- * apply. Entity targets and live addresses go through the address-source registry, which answers
+ * and `PROTECTED_STOREFRONT_SEGMENTS` apply. Entity targets and live addresses go through the address-source registry, which answers
  * only for present owners.
  */
 export class RuleValidator {
@@ -451,9 +452,8 @@ export class RuleValidator {
       sourceQuery = input.queryHandling === 'match' ? source.source.query.map(([k, v]) => [k, v] as const) : null;
       sourceQueryKey = source.source.queryKey;
       captureCount = source.source.captureCount;
-      const reserved = await this.reservedSegments();
-      const first = percentDecode(source.source.segments[0] ?? '')?.toLowerCase() ?? '';
-      if (reserved.has(first)) refusals.push(issue('URL_REDIRECT_SOURCE_PROTECTED', { segment: first }));
+      const protectedSegment = await this.protectedSegment(source.source.path, input.languageCode, scoped);
+      if (protectedSegment !== null) refusals.push(issue('URL_REDIRECT_SOURCE_PROTECTED', { segment: protectedSegment }));
     }
 
     // --- The language -----------------------------------------------------------------------
@@ -576,15 +576,40 @@ export class RuleValidator {
   }
 
   /**
-   * The deployment's reserved storefront areas a path may not be logged under, nor a rule start in
-   * (research R-10): `cms.reserved_slug_segments` minus the entity-addressed segments and the blog
-   * prefixes.
+   * The protected storefront area a source starts in, or `null`. A rule without a language matches the
+   * address as the browser sends it, so `/pl/checkout` is the checkout of every channel in `scoped`
+   * where `pl` is a language prefix; a language rule's source has no prefix to look behind.
+   */
+  private async protectedSegment(
+    sourcePath: string,
+    languageCode: string | null,
+    scoped: readonly RuleValidatorChannel[],
+  ): Promise<string | null> {
+    const paths = new Set([sourcePath]);
+    if (languageCode === null) {
+      for (const channel of scoped) {
+        const languages = { urlLanguages: channelUrlLanguages(channel), aliases: channelUrlLanguageAliases(channel) };
+        for (const hop of hopLanguages(sourcePath, languages)) if (hop !== null) paths.add(hop.logicalPath);
+      }
+    }
+    const reserved = await this.reservedSegments();
+    for (const path of paths) {
+      const first = percentDecode(path.split('/')[1] ?? '')?.toLowerCase() ?? '';
+      if (reserved.has(first)) return first;
+    }
+    return null;
+  }
+
+  /**
+   * The storefront areas a path may not be logged under, nor a rule start in (research R-10):
+   * {@link PROTECTED_STOREFRONT_SEGMENTS}, always, and the deployment's own
+   * `cms.reserved_slug_segments` minus the entity-addressed segments and the blog prefixes.
    */
   async reservedStorefrontSegments(): Promise<string[]> {
     return [...(await this.reservedSegments())];
   }
 
-  /** `cms.reserved_slug_segments` minus the entity-addressed segments and the blog prefixes. */
+  /** The areas of {@link reservedStorefrontSegments}. */
   private async reservedSegments(): Promise<Set<string>> {
     const values = await this.deps.settings.getMany([RESERVED_SEGMENTS, BLOG_PREFIX, BLOG_PREFIX_BY_LANGUAGE], null);
     const reserved = readValue(values, RESERVED_SEGMENTS);
@@ -601,6 +626,7 @@ export class RuleValidator {
       }
     }
     out.delete('');
+    for (const segment of PROTECTED_STOREFRONT_SEGMENTS) out.add(segment);
     return out;
   }
 
