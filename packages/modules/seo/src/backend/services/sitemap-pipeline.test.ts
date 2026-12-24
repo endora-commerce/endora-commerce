@@ -56,3 +56,47 @@ describe('the x-default of a page that keeps some of its versions', () => {
     expect((await filter({}))[0]).toEqual(page);
   });
 });
+
+/**
+ * Issue #3095: on a channel whose default language carries a prefix, `x-default` is an address of its own
+ * (`/w/a` beside `/pl/w/a`). A public redirect rule on that address alone must take the `x-default`
+ * out, as the storefront's head leaves it out (issue #3041); a rule on another language's address
+ * must not.
+ */
+describe('the x-default of a channel whose default language carries a prefix', () => {
+  const prefixed: SitemapEntity = {
+    ...page,
+    entries: ['pl-PL', 'en-US', 'de-DE'].map((languageCode) => ({
+      languageCode,
+      path: `/${languageCode.slice(0, 2)}/w/a`,
+      logicalPath: '/w/a',
+      lastModified: null,
+    })),
+    xDefaultPath: '/w/a',
+  };
+
+  it('goes when a redirect rule covers its own address, and every version stays', async () => {
+    const [kept] = await filter({ redirected: '/w/a' }, prefixed);
+    expect(kept!.entries.map((entry) => entry.path)).toEqual(['/pl/w/a', '/en/w/a', '/de/w/a']);
+    expect(kept!.xDefaultPath).toBeNull();
+  });
+
+  it('stays when only another language’s version is redirected', async () => {
+    const [kept] = await filter({ redirected: '/en/w/a' }, prefixed);
+    expect(kept!.entries.map((entry) => entry.path)).toEqual(['/pl/w/a', '/de/w/a']);
+    expect(kept!.xDefaultPath).toBe('/w/a');
+  });
+
+  it('stays, the entity unchanged, when nothing is redirected', async () => {
+    expect((await filter({}, prefixed))[0]).toEqual(prefixed);
+  });
+
+  it('is asked in the default language, in the same batch as the versions', async () => {
+    const redirectFilter = vi.fn(async (_channel: string, candidates: readonly { address: unknown }[]) => [...candidates]);
+    const pipeline = new SitemapPipeline({ redirectFilter, indexability: everyPageIndexable, log: { warn: vi.fn() } });
+    const channel = { id: 'c', code: 'c', defaultLanguage: 'pl-PL', languages: [] };
+    await pipeline.filter({ channel, origin: 'https://shop.test', type: 'widgets', listed: new ListedAddresses() }, [prefixed]);
+    expect(redirectFilter).toHaveBeenCalledTimes(1);
+    expect(redirectFilter.mock.calls[0]![1].map((c) => c.address)).toContainEqual({ languageCode: 'pl-PL', logicalPath: '/w/a', rawPath: '/w/a' });
+  });
+});
