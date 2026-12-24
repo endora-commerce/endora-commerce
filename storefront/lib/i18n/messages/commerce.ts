@@ -234,6 +234,9 @@ export const commerce = defineMessages({
     'commerce.listing.pageLink': 'Page {page}',
     'commerce.listing.pageSuffix': '{title} – page {page}',
     'commerce.listing.popularSelections': 'Popular selections',
+    'commerce.listing.subcategories': 'Subcategories',
+    'commerce.listing.subcategoriesShowAll': 'Show all ({count})',
+    'commerce.listing.subcategoriesShowFewer': 'Show fewer',
 
     // ── product gallery
     'commerce.gallery.previous': 'Previous image',
@@ -582,6 +585,9 @@ export const commerce = defineMessages({
     'commerce.listing.pageLink': 'Strona {page}',
     'commerce.listing.pageSuffix': '{title} – strona {page}',
     'commerce.listing.popularSelections': 'Popularne wybory',
+    'commerce.listing.subcategories': 'Podkategorie',
+    'commerce.listing.subcategoriesShowAll': 'Pokaż wszystkie ({count})',
+    'commerce.listing.subcategoriesShowFewer': 'Pokaż mniej',
 
     // ── product gallery
     'commerce.gallery.previous': 'Poprzednie zdjęcie',
