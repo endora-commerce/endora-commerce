@@ -129,6 +129,39 @@ describe('loading and composing the contributed e-mail renderers', () => {
     expect(Object.keys(composed.blockRenderers)).toEqual(['crm.Badge']);
   });
 
+  /** Issue #3135 — the palette and the outline showed the config's English, and one raw block name. */
+  it('names every declared e-mail block from its module, in Polish', async () => {
+    const bundleOf = (dir: string): Record<string, string> =>
+      JSON.parse(readFileSync(resolve(process.cwd(), `../packages/modules/${dir}/i18n/pl.json`), 'utf8')) as Record<string, string>;
+    const declaredBlocks: DeclaredEmailBlock[] = [];
+    for (const { manifest } of [
+      await import('@endora-commerce/mod-transactional-emails'),
+      await import('@endora-commerce/mod-orders'),
+      await import('@endora-commerce/mod-catalog'),
+    ] as unknown as { manifest: { id: string; blocks?: Array<Record<string, unknown>> } }[]) {
+      for (const block of manifest.blocks ?? []) {
+        if (!(block['contexts'] as string[] | undefined)?.includes('email')) continue;
+        declaredBlocks.push({ fields: {}, ...block, ownerModule: manifest.id } as unknown as DeclaredEmailBlock);
+      }
+    }
+    const composed = composeEmailBlocks({
+      components: BASE,
+      declared: declaredBlocks,
+      renderers: {},
+      owners: {},
+      labelOf: (entry) => bundleOf(entry.ownerModule)[entry.labelKey ?? ''],
+      previewSentence: SENTENCE,
+      language: 'pl-PL',
+    });
+    for (const name of Object.keys(BASE)) {
+      expect(composed.components[name]!.label, name).toBe(
+        bundleOf(name.split('.')[0]!)[declaredBlocks.find((block) => block.name === name)?.labelKey ?? ''],
+      );
+    }
+    expect(composed.components['transactional_emails.EmailHeading']!.label).toBe('Nagłówek');
+    expect(composed.components['transactional_emails.EmailInsertTemplate']!.label).toBe('Wstaw szablon');
+  });
+
   it('never replaces a first-party block and drops a foreign contribution', () => {
     const report = vi.fn();
     const firstParty = 'transactional_emails.EmailText';

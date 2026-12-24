@@ -1,7 +1,7 @@
 // Polish (`pl-PL`) seed translations for the Dictionary module
 // (feature 017 / R6 / T008).
 //
-// Covers the active-by-default subset of the country catalogue plus the
+// Covers the whole country catalogue (a test holds it to that) plus the
 // seeded currencies and languages so a fresh-install Polish-locale
 // storefront renders idiomatic Polish names without operator action.
 // The reconciler is idempotent — operator edits to existing translation
@@ -83,4 +83,31 @@ export const POLISH_TRANSLATION_SEED: readonly TranslationSeedRow[] = [
   { entryType: 'country', entryCode: 'AU', languageCode: 'pl-PL', label: 'Australia' },
   { entryType: 'country', entryCode: 'NZ', languageCode: 'pl-PL', label: 'Nowa Zelandia' },
   { entryType: 'country', entryCode: 'ZA', languageCode: 'pl-PL', label: 'Republika Południowej Afryki' },
+  { entryType: 'country', entryCode: 'AL', languageCode: 'pl-PL', label: 'Albania' },
+  { entryType: 'country', entryCode: 'AR', languageCode: 'pl-PL', label: 'Argentyna' },
+  { entryType: 'country', entryCode: 'BA', languageCode: 'pl-PL', label: 'Bośnia i Hercegowina' },
+  { entryType: 'country', entryCode: 'BY', languageCode: 'pl-PL', label: 'Białoruś' },
+  { entryType: 'country', entryCode: 'CL', languageCode: 'pl-PL', label: 'Chile' },
+  { entryType: 'country', entryCode: 'CO', languageCode: 'pl-PL', label: 'Kolumbia' },
+  { entryType: 'country', entryCode: 'EG', languageCode: 'pl-PL', label: 'Egipt' },
+  { entryType: 'country', entryCode: 'HK', languageCode: 'pl-PL', label: 'Hongkong' },
+  { entryType: 'country', entryCode: 'ID', languageCode: 'pl-PL', label: 'Indonezja' },
+  { entryType: 'country', entryCode: 'KE', languageCode: 'pl-PL', label: 'Kenia' },
+  { entryType: 'country', entryCode: 'KZ', languageCode: 'pl-PL', label: 'Kazachstan' },
+  { entryType: 'country', entryCode: 'MA', languageCode: 'pl-PL', label: 'Maroko' },
+  { entryType: 'country', entryCode: 'MD', languageCode: 'pl-PL', label: 'Mołdawia' },
+  { entryType: 'country', entryCode: 'ME', languageCode: 'pl-PL', label: 'Czarnogóra' },
+  { entryType: 'country', entryCode: 'MK', languageCode: 'pl-PL', label: 'Macedonia Północna' },
+  { entryType: 'country', entryCode: 'MY', languageCode: 'pl-PL', label: 'Malezja' },
+  { entryType: 'country', entryCode: 'NG', languageCode: 'pl-PL', label: 'Nigeria' },
+  { entryType: 'country', entryCode: 'PE', languageCode: 'pl-PL', label: 'Peru' },
+  { entryType: 'country', entryCode: 'PH', languageCode: 'pl-PL', label: 'Filipiny' },
+  { entryType: 'country', entryCode: 'RS', languageCode: 'pl-PL', label: 'Serbia' },
+  { entryType: 'country', entryCode: 'RU', languageCode: 'pl-PL', label: 'Rosja' },
+  { entryType: 'country', entryCode: 'SA', languageCode: 'pl-PL', label: 'Arabia Saudyjska' },
+  { entryType: 'country', entryCode: 'SG', languageCode: 'pl-PL', label: 'Singapur' },
+  { entryType: 'country', entryCode: 'TH', languageCode: 'pl-PL', label: 'Tajlandia' },
+  { entryType: 'country', entryCode: 'TW', languageCode: 'pl-PL', label: 'Tajwan' },
+  { entryType: 'country', entryCode: 'VN', languageCode: 'pl-PL', label: 'Wietnam' },
+  { entryType: 'country', entryCode: 'XK', languageCode: 'pl-PL', label: 'Kosowo' },
 ];
