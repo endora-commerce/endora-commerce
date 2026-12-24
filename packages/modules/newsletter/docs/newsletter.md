@@ -89,7 +89,12 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   switch to **Every time the trigger matches**, such a subscriber can enter
   again on their next match.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
-  editor and embeddable via `EmailInsertBlock` where configured.
+  editor. The block **Insert block** puts one into a campaign or an automation
+  step by its code; an inactive one is left out. The module comes with
+  `newsletter_default_header` and `newsletter_default_footer`.
+- **Unsubscribe link** — an email whose content holds no unsubscribe link gets a
+  line with one at its end, in Polish when the campaign or automation is in
+  Polish, otherwise in English. The preview shows it.
 - **Variables** — newsletter catalogue includes `subscriber.email`,
   `customFields.*`, `unsubscribeUrl`, `webviewUrl`, `channel.id`, plus branding
   keys; the admin **Insert variable** picker works on subject and content.

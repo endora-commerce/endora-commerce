@@ -220,6 +220,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     links,
     resolveProvider: () => providers.resolveProvider(),
     resolveSender: () => providers.resolveSender(),
+    resolveEmbeds: (language) => blocks.resolveEmbeds(language),
     ...(options.resolveEmailBranding
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
@@ -249,6 +250,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       }
     },
     commandBus: options.commandBus,
+    resolveEmbeds: (language) => blocks.resolveEmbeds(language),
     ...(options.resolveEmailBranding
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
@@ -303,6 +305,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     content,
     isProviderConfigured: () => providers.isConfigured(),
     commandBus: options.commandBus,
+    resolveEmbeds: (language) => blocks.resolveEmbeds(language),
     ...(options.resolveEmailBranding
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
