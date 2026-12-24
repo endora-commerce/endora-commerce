@@ -45,6 +45,7 @@ import type {
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
   PersonalOrganizationPort,
+  CustomerSignInCompletionPort,
   RfqCustomerPort,
   VatValidator,
 } from '@endora-commerce/contracts';
@@ -148,6 +149,7 @@ export interface CustomersModuleOptions {
    */
   organizationDetailsPort: OrganizationDetailsPort;
   personalOrganizationPort: PersonalOrganizationPort;
+  customerSignInCompletionPort: CustomerSignInCompletionPort;
   /**
    * `organizations`' role read (`specs/170-organization-roles/` WP-02b): the
    * target's predefined role an account moved to a company lands on (owner
@@ -371,7 +373,10 @@ export function customersModule(options: CustomersModuleOptions): {
   );
 
   const plugin: ModuleAttach = async (app) => {
-    await registerCustomersRegisterRoutes(app, { registrationService });
+    await registerCustomersRegisterRoutes(app, {
+      registrationService,
+      signInCompletion: options.customerSignInCompletionPort,
+    });
     await registerCustomersSelfRoutes(app, {
       accounts: options.customerAccountReadPort,
       organizationRoles: options.organizationRoleReadPort,

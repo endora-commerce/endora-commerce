@@ -249,6 +249,8 @@ export const subscriberListQuerySchema = z.object({
   q: z.string().optional(),
   /** Feature 196 (FR-024) — subscribers with no non-withdrawn record of this code. */
   missingConsent: newsletterConsentCodeSchema.optional(),
+  /** Subscribers owned by this customer account; never matched by address. */
+  customerAccountId: z.string().uuid().optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(200).default(50),
 });

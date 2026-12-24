@@ -1772,7 +1772,7 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   organizacji na podstawie `organization.isPersonal`, nigdy roli.
 - **Logowanie i koszyk gościa.** Gdy loguje się członek, którego rola nie ma
   uprawnienia *Tworzenie i edycja koszyków*, jego koszyk gościa nie jest łączony:
-  logowanie odpowiada `cartMerge.outcome = 'noop'` i zachowuje ciasteczko
+  logowanie odpowiada `basketMerge.outcome = 'noop'` i zachowuje ciasteczko
   `b2b_cart_anon`, więc koszyk gościa wciąż istnieje.
 
 Przypisanie roli, usunięcie członka i awaryjne nadanie roli Administrator
@@ -1781,6 +1781,46 @@ uruchamiają polecenia `customer_account.change_role` /
 i unieważnienie zaproszenia — `organization_invitation.create` /
 `organization_invitation.revoke`. Każde jest audytowane względem organizacji,
 z członkiem lub operatorem, który działał.
+
+### Co logowanie robi dla innych modułów {#sign-in-steps}
+
+Po utworzeniu sesji klienta `organizations` wykonuje kroki zarejestrowane przez
+inne moduły: `carts` łączy koszyk gościa, a `comparisons` przejmuje porównanie
+gościa. Te same kroki są wykonywane po logowaniu hasłem, po drugim kroku
+logowania, po logowaniu przez Google lub Microsoft oraz po rejestracji klienta
+prywatnego, która od razu go loguje. Moduł, który sam tworzy sesję klienta, musi
+wywołać `customerSignInCompletionPort`.
+
+Moduł dodaje własny krok w porcie `customerSignInStepRegistry`:
+
+```ts
+ctx.onBoot(() =>
+  lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register({
+    code: 'my_module.greet', // <identyfikator modułu>.<snake_case>, niepowtarzalny
+    contributorModuleId: 'my_module',
+    run: async ({ customerAccountId, organizationId, cookies, salesChannelId }) => {
+      /* … */
+    },
+  }),
+);
+```
+
+- Kroki są wykonywane jeden po drugim, w kolejności kodów, przed odpowiedzią na
+  logowanie. Nie ma limitu czasu, więc wolny krok opóźnia logowanie.
+- Krok wyłączonego modułu jest pomijany; sprawdza się to przy każdym logowaniu.
+- Krok zakończony błędem trafia do dziennika jako `customer_sign_in_step_failed`
+  razem ze swoim kodem. Logowanie i pozostałe kroki są kontynuowane.
+- `salesChannelId` jest ustawione, gdy logowanie wskazuje swój kanał (Google i
+  Microsoft); w pozostałych przypadkach ma wartość `null` i obowiązuje kanał
+  żądania.
+
+Odpowiedź na logowanie podaje wynik łączenia koszyka w polu `basketMerge`
+(`outcome` i `destinationCartId`). Do wersji 0.116.0 pole nazywało się
+`cartMerge`; nie jest już wypełniane.
+
+Hook `organizationsLoginHook` dostarczany przez kompozycję jest przestarzały.
+Nadal jest wykonywany, przed krokami, a połączony przez niego koszyk nie jest
+łączony ponownie.
 
 ## Ekran organizacji
 

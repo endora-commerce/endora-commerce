@@ -1,0 +1,92 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { CustomerAccount, NewsletterSubscriber } from '../../helpers/package-entities.js';
+import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+
+/**
+ * Issue #3099 — what the dialog that deletes a customer asks of the newsletter's routes: the
+ * subscriptions an account **owns**, never one that nobody owns, and an unsubscribe that still
+ * works once the account is deleted and that restoring the account does not undo.
+ */
+
+const ADMIN = { b2b_session: 'stub-admin-session' };
+const BASE = '/api/v1/admin/newsletter/subscribers';
+
+describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
+  let h: BackendServerHandle;
+  const marker = `account-${randomUUID().slice(0, 8)}`;
+  let owned: string;
+  let ownerless: string;
+
+  const listed = async (query: string): Promise<string[]> => {
+    const res = await h.app.inject({ method: 'GET', url: `${BASE}?${query}`, cookies: ADMIN });
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { data: { items: Array<{ id: string }> } }).data.items.map((item) => item.id);
+  };
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    const em = h.em();
+    const account = await em.findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID });
+    const rows = [
+      em.create(NewsletterSubscriber, {
+        email: `${marker}-owned@example.com`,
+        status: 'active',
+        customerAccountId: account.id,
+        organizationId: account.organizationId,
+      } as never),
+      em.create(NewsletterSubscriber, { email: `${marker}-ownerless@example.com`, status: 'active' } as never),
+    ];
+    await em.persist(rows).flush();
+    [owned, ownerless] = rows.map((row) => (row as unknown as { id: string }).id) as [string, string];
+  });
+
+  afterAll(async () => {
+    const connection = h.em().getConnection();
+    await connection.execute('update customer_accounts set deleted_at = null where id = ?', [TEST_CUSTOMER_ID]);
+    await connection.execute('delete from newsletter_subscribers where email like ?', [`${marker}-%`]);
+    await connection.execute('delete from newsletter_suppressions where email like ?', [`${marker}-%`]);
+    await teardownBackendServer(h);
+  });
+
+  it('answers the subscriptions the account owns and no other', async () => {
+    const ids = await listed(`customerAccountId=${TEST_CUSTOMER_ID}`);
+    expect(ids).toContain(owned);
+    expect(ids).not.toContain(ownerless);
+    expect(await listed(`customerAccountId=${randomUUID()}`)).toEqual([]);
+    // Without the filter the list is the one it was.
+    expect((await listed(`q=${marker}`)).sort()).toEqual([owned, ownerless].sort());
+  });
+
+  it('refuses an id that is none', async () => {
+    const res = await h.app.inject({ method: 'GET', url: `${BASE}?customerAccountId=nobody`, cookies: ADMIN });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('unsubscribes for an account that is already deleted, and restoring it does not subscribe again', async () => {
+    await h
+      .em()
+      .getConnection()
+      .execute('update customer_accounts set deleted_at = now() where id = ?', [TEST_CUSTOMER_ID]);
+    expect(await listed(`customerAccountId=${TEST_CUSTOMER_ID}`)).toContain(owned);
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/${owned}/unsubscribe`,
+      cookies: ADMIN,
+      payload: { expectedVersion: 1, reason: 'Customer account deleted' },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { data: { status: string } }).data.status).toBe('unsubscribed');
+
+    const restored = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${TEST_CUSTOMER_ID}/restore`,
+      cookies: ADMIN,
+    });
+    expect(restored.statusCode, restored.body).toBe(200);
+    const after = await h.app.inject({ method: 'GET', url: `${BASE}/${owned}`, cookies: ADMIN });
+    expect((after.json() as { data: { status: string } }).data.status).toBe('unsubscribed');
+  });
+});

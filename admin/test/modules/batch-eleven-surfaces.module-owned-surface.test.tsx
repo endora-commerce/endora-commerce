@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { RenderResult } from '@testing-library/react';
 import { setMobileViewport } from '../setup';
@@ -84,10 +84,9 @@ function codeOf(relativePath: string): string {
  * that the shell keeps no hand-written copy for the server's answer to disagree
  * with.
  *
- * **Zones** are asserted absent from the contribution set itself rather than
- * from a rendering, because neither module contributes one — see the
- * penultimate `describe`, which reads `contributions.zones` instead of
- * restating it.
+ * **Zones** are read off the contribution set itself, in the penultimate
+ * `describe`: it names every zone a module fills and the file that proves the
+ * contribution goes with the module, so a new one cannot arrive without.
  */
 
 interface Subject {
@@ -615,18 +614,27 @@ describe('the axis each module has is read off its manifest, never carried in th
   });
 });
 
-describe('the surfaces neither module contributes, derived from the contribution set', () => {
-  it.each(SUBJECTS)('$module contributes no zone', async (subject) => {
+/**
+ * The zones each module fills, with the file that proves the contribution withdraws with its module.
+ * `newsletter`'s question in the customer delete dialog arrived with issue #3099.
+ */
+const ZONES: Readonly<Record<string, readonly { readonly zone: string; readonly provedBy: string }[]>> = {
+  newsletter: [{ zone: 'customer.delete.choices', provedBy: 'test/modules/customers/customer-delete-newsletter.test.tsx' }],
+};
+
+describe('the zones each module contributes, derived from the contribution set', () => {
+  it.each(SUBJECTS)('$module contributes exactly the zones whose off state is proved', async (subject) => {
     // Ruling 1: the off-state test asserts every surface the module
     // contributes, and names the ones it does not **derived from the
-    // contribution set** rather than asserted. Neither of these two declares a
-    // zone contribution, so there is no rendering to withdraw — and this case
-    // fails the day one is added without a proof of its own, which is what
-    // makes the derivation worth writing down.
+    // contribution set** rather than asserted. A zone has a rendering to
+    // withdraw, so this case fails the day one is added without naming the
+    // proof of its own — and when a named proof is gone.
     const { contributions } = (await import(
       /* @vite-ignore */ subject.specifier
     )) as typeof import('@endora-commerce/mod-newsletter/admin');
-    expect(contributions.zones ?? []).toEqual([]);
+    const expected = ZONES[subject.module] ?? [];
+    expect((contributions.zones ?? []).map((entry) => entry.zone)).toEqual(expected.map((entry) => entry.zone));
+    for (const { provedBy } of expected) expect(existsSync(resolve(process.cwd(), provedBy)), provedBy).toBe(true);
   });
 });
 

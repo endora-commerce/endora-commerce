@@ -781,7 +781,7 @@ function registerExchange(app: FastifyInstance, deps: MfaOAuthDeps): void {
         ...ipUa(request),
       });
       setSessionCookie(reply, SESSION_COOKIE_NAME, session.cookieValue, session.expiresAt);
-      const cartMerge = await completeCustomerSignIn(
+      const basketMerge = await completeCustomerSignIn(
         deps,
         request,
         reply,
@@ -789,7 +789,10 @@ function registerExchange(app: FastifyInstance, deps: MfaOAuthDeps): void {
         handoff.salesChannelId,
       );
       logRedeemed();
-      return { data: { status: 'authenticated', redirectPath: handoff.redirectPath, cartMerge } };
+      // `cartMerge` is deprecated and always `null` (issue #3096).
+      return {
+        data: { status: 'authenticated', redirectPath: handoff.redirectPath, basketMerge, cartMerge: null },
+      };
     },
   );
 }
@@ -803,7 +806,7 @@ function registerExchange(app: FastifyInstance, deps: MfaOAuthDeps): void {
  * host's: the provider's redirect to the API host never carries them on split
  * hosts. The drained anonymous cookie is cleared on this response, as the
  * second step's verify clears it; the merge notice is the storefront's to
- * write from the returned `cartMerge`, as after a password sign-in. The step
+ * write from the returned `basketMerge`, as after a password sign-in. The step
  * does not throw for a failed merge, so nothing here catches.
  */
 async function completeCustomerSignIn(
@@ -822,7 +825,7 @@ async function completeCustomerSignIn(
   if (completion.clearAnonymousCartCookie) {
     reply.clearCookie(ANON_CART_COOKIE_NAME, { path: '/' });
   }
-  return completion.cartMerge;
+  return completion.basketMerge;
 }
 
 /** The signed-out basket's cookie, as `carts` sets it and the storefront forwards it. */

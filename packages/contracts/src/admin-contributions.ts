@@ -498,6 +498,19 @@ export const AdminZoneNameSchema = z.enum([
    */
   'customer.detail.tabs',
   /**
+   * What else ends with the account, asked in the dialog that deletes a customer.
+   *
+   * Mounted **once**, below the dialog's question, while the dialog is open.
+   * Props: {@link CustomerDeleteChoicesZoneProps} — the customer's id and the
+   * dialog's **own** save session, not the customer screen's. A contribution
+   * that stages a choice with `useSaveParticipant` is written after the
+   * deletion, through its own module's route; a choice that fails stays in the
+   * dialog, which says so and offers to try again. A contribution with nothing
+   * to ask renders nothing and stages nothing. The deletion's own route knows
+   * none of this. `customers` names no contributor and gains no edge.
+   */
+  'customer.delete.choices',
+  /**
    * The **body** of the order detail's Payment tab.
    *
    * Mounted **once** per order, and named from the host's own word for the
@@ -1524,6 +1537,13 @@ export interface CustomerDetailZoneProps {
   readonly saveSession: EditorSaveSessionHandle;
 }
 
+/** The zone in the dialog that deletes a customer, `customer.delete.choices`. */
+export interface CustomerDeleteChoicesZoneProps {
+  readonly customerId: string;
+  /** The dialog's one confirm button: the deletion first, then every staged choice. */
+  readonly saveSession: EditorSaveSessionHandle;
+}
+
 /**
  * A zone mounted once as the body of the order detail's Payment tab.
  *
@@ -1806,6 +1826,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
   'customer.detail.tabs': CustomerDetailZoneProps;
+  'customer.delete.choices': CustomerDeleteChoicesZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;
