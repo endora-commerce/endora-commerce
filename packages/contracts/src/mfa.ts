@@ -196,7 +196,7 @@ export const federatedSignInExchangeResponseSchema = z.object({
       status: z.literal('authenticated'),
       redirectPath: storefrontRedirectPathSchema,
       basketMerge: cartMergeOutcomePublicSchema.nullable(),
-      /** @deprecated Always `null` (issue #3096); read `basketMerge`. */
+      /** Always `null` (issue #3096). @deprecated since 0.117.0; use `basketMerge` instead. */
       cartMerge: cartMergeOutcomePublicSchema.nullable(),
     }),
     z.object({
@@ -254,7 +254,7 @@ export const mfaVerifyResponseSchema = z.object({
   data: z.object({
     status: z.literal('authenticated'),
     basketMerge: cartMergeOutcomePublicSchema.optional(),
-    /** @deprecated No longer answered (issue #3096); read `basketMerge`. */
+    /** No longer answered (issue #3096). @deprecated since 0.117.0; use `basketMerge` instead. */
     cartMerge: cartMergeOutcomePublicSchema.optional(),
   }),
 });

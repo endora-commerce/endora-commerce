@@ -105,6 +105,6 @@ export async function exchangeFederatedSignIn(
     status: 'authenticated',
     redirectPath: data.redirectPath,
     sessionCookieValue: extractSessionCookieValue(result.setCookie),
-    basketMerge: data.basketMerge ?? null,
+    basketMerge: data.basketMerge ?? data.cartMerge ?? null,
   };
 }

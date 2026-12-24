@@ -90,7 +90,7 @@ import {
 } from './schemas/settings.js';
 import { createAdminTenantScopePort } from './services/admin-tenant-scope.js';
 import {
-  completeCustomerSignIn,
+  completeCustomerSignInOf,
   type CustomerSignInSteps,
   type OrganizationsLoginHook,
 } from './complete-customer-sign-in.js';
@@ -375,8 +375,9 @@ export interface OrganizationsCradle {
   /**
    * Contribution point: a sign-in hook of the composition; `null` when it contributes none.
    *
-   * @deprecated Issue #3096 — a module registers a step in `customerSignInStepRegistry`. A contributed hook
-   * still runs, before the steps.
+   * A contributed hook still runs, before the steps (issue #3096).
+   *
+   * @deprecated since 0.117.0; use a step registered in `customerSignInStepRegistry` instead.
    */
   readonly organizationsLoginHook: OrganizationsLoginHook | null;
   /**
@@ -724,20 +725,12 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(
         (): CustomerSignInCompletionPort => ({
-          complete: async ({ customerAccountId, cookies, log, salesChannelId }) => {
-            const account = await lazyPort<CustomerAccountReadPort>(
-              ctx,
-              'customerAccountReadPort',
-            ).findById(customerAccountId);
-            if (!account) return { basketMerge: null, cartMerge: null, clearAnonymousCartCookie: false };
-            return completeCustomerSignIn(signInSteps, {
-              customerAccountId,
-              organizationId: account.organizationId ?? null,
-              cookies,
-              log,
-              salesChannelId: salesChannelId ?? null,
-            });
-          },
+          complete: (input) =>
+            completeCustomerSignInOf(
+              signInSteps,
+              (id) => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort').findById(id),
+              input,
+            ),
         }),
       )
       .singleton(),

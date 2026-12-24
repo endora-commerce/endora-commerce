@@ -227,6 +227,17 @@ describe('GET /auth/federated/complete', () => {
     },
   );
 
+  it('reads the merge under its former name, from a backend before 0.117.0', async () => {
+    stubFetch({
+      body: { data: { status: 'authenticated', redirectPath: '/account', cartMerge: { outcome: 'merged', destinationCartId: CART_ID } } },
+      setCookie: ['b2b_session=sess-1; Path=/; HttpOnly'],
+    });
+    await complete(get(`/auth/federated/complete?code=${CODE}`));
+
+    expect(jar.get('b2b_cart_merge_flash')?.value).toBe('merged');
+    expect(jar.has('b2b_cart_anon')).toBe(false);
+  });
+
   it('hands an enrolled customer to the code screen with the challenge in its cookie', async () => {
     stubFetch({
       body: { data: { status: 'mfaRequired', challengeId: 'challenge-1', redirectPath: '/pl/login/mfa?next=%2Fpl%2Faccount' } },

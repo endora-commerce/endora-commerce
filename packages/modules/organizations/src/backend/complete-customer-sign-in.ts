@@ -9,9 +9,10 @@ import type {
 /**
  * The hook a composition may still contribute as `organizationsLoginHook`.
  *
- * @deprecated Since issue #3096 a module registers a step in `customerSignInStepRegistry` instead. A
- * contributed hook still runs, before the steps: a basket it merged is no longer active, so the step of
- * `carts` finds nothing to merge again.
+ * A contributed hook still runs, before the steps: a basket it merged is no longer active, so the step of
+ * `carts` finds nothing to merge again (issue #3096).
+ *
+ * @deprecated since 0.117.0; use a step registered in `customerSignInStepRegistry` instead.
  */
 export type OrganizationsLoginHook = (ctx: {
   customerAccountId: string;
@@ -39,7 +40,8 @@ export interface CustomerSignInSteps {
  * `customerSignInCompletionPort`.
  *
  * Every step is best-effort: a thrown error MUST NOT break the sign-in (037 FR-007/FR-008) nor keep the
- * other steps from running, so it is logged and answered as "nothing merged".
+ * other steps from running, so it is logged and answered as "nothing merged". Reading the hook and the
+ * registered steps is held to the same rule: the session exists by the time this runs.
  *
  * The cookie is cleared when the source token has been consumed (adopted / merged) or pointed at an empty
  * basket (noop_empty). A failure and noop_no_anon both leave it alone — failure so the buyer can retry on
@@ -60,35 +62,63 @@ export async function completeCustomerSignIn(
 ): Promise<CustomerSignInCompletion> {
   const { customerAccountId, organizationId, cookies } = input;
   const salesChannelId = input.salesChannelId ?? null;
-  const hook = signIn.contributedHook();
-  const runs: { step: string; run: () => Promise<{ readonly cartMerge?: CartMergeOutcome } | void> }[] = [
-    ...(hook ? [{ step: 'organizationsLoginHook', run: () => hook(hookInput(input)) }] : []),
-    ...signIn.steps().map((step) => ({
-      step: step.code,
-      run: () => step.run({ customerAccountId, organizationId, cookies, salesChannelId }),
-    })),
-  ];
-
-  let cartMerge: CartMergeOutcome | undefined;
-  for (const { step, run } of runs) {
+  const attempt = async <T>(step: string, run: () => T | Promise<T>): Promise<T | undefined> => {
     try {
-      // The first answer stands: after a contributed hook has merged, the step of `carts` answers
-      // `noop_no_anon`.
-      const result = await run();
-      cartMerge ??= result?.cartMerge;
+      return await run();
     } catch (err) {
-      input.log.error(
-        { err, step, customerAccountId, hadAnonToken: Boolean(cookies['b2b_cart_anon']) },
-        'customer_sign_in_step_failed',
-      );
+      logFailedSignInStep(input, step, err);
+      return undefined;
     }
+  };
+
+  const answers: (CartMergeOutcome | undefined)[] = [];
+  const hook = await attempt('organizationsLoginHook', () => signIn.contributedHook());
+  if (hook) answers.push((await attempt('organizationsLoginHook', () => hook(hookInput(input))))?.cartMerge);
+  for (const step of (await attempt('customerSignInStepRegistry', () => signIn.steps())) ?? []) {
+    const result = await attempt(step.code, () => step.run({ customerAccountId, organizationId, cookies, salesChannelId }));
+    answers.push(result?.cartMerge);
   }
+  // A contributed hook and the step of `carts` may both answer. The one that consumed the guest basket tells
+  // what happened to it; the other found nothing to merge.
+  const merges = answers.filter((each) => each !== undefined);
+  const cartMerge = merges.find((each) => !ANON_CART_COOKIE_KEPT.has(each.outcome)) ?? merges[0];
   if (!cartMerge) return { basketMerge: null, cartMerge: null, clearAnonymousCartCookie: false };
   return {
     basketMerge: narrowCartMergeForHttp(cartMerge),
     cartMerge: null,
     clearAnonymousCartCookie: !ANON_CART_COOKIE_KEPT.has(cartMerge.outcome),
   };
+}
+
+/**
+ * {@link completeCustomerSignIn} for a route that knows only the account. The session exists already, so an
+ * account that cannot be read costs the steps and not the sign-in.
+ */
+export async function completeCustomerSignInOf(
+  signIn: CustomerSignInSteps,
+  findAccount: (id: string) => Promise<{ readonly organizationId?: string | null } | null>,
+  input: CustomerSignInCompletionInput,
+): Promise<CustomerSignInCompletion> {
+  let account: Awaited<ReturnType<typeof findAccount>> = null;
+  try {
+    account = await findAccount(input.customerAccountId);
+  } catch (err) {
+    logFailedSignInStep(input, 'customerAccountReadPort', err);
+  }
+  if (!account) return { basketMerge: null, cartMerge: null, clearAnonymousCartCookie: false };
+  return completeCustomerSignIn(signIn, { ...input, organizationId: account.organizationId ?? null });
+}
+
+/** The one log line of a sign-in step that failed. It names no cookie value. */
+function logFailedSignInStep(
+  input: Pick<CustomerSignInCompletionInput, 'customerAccountId' | 'cookies' | 'log'>,
+  step: string,
+  err: unknown,
+): void {
+  input.log.error(
+    { err, step, customerAccountId: input.customerAccountId, hadAnonToken: Boolean(input.cookies['b2b_cart_anon']) },
+    'customer_sign_in_step_failed',
+  );
 }
 
 function hookInput(input: Parameters<typeof completeCustomerSignIn>[1]): Parameters<OrganizationsLoginHook>[0] {

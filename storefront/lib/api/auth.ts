@@ -83,6 +83,8 @@ export async function verifyEmail(
   return result.data!;
 }
 
+// A backend before 0.117.0 names the merge `cartMerge`; every sign-in below reads both.
+
 export interface LoginCustomerPayload {
   email: string;
   password: string;
@@ -122,7 +124,7 @@ export async function loginCustomer(
   return {
     status: 'authenticated',
     sessionCookieValue: pickSessionCookie(result.setCookie),
-    basketMerge: data.basketMerge ?? null,
+    basketMerge: data.basketMerge ?? data.cartMerge ?? null,
   };
 }
 
@@ -147,7 +149,7 @@ export async function verifyCustomerMfa(
   await rememberKnownDevice(result.setCookie);
   return {
     sessionCookieValue: pickSessionCookie(result.setCookie),
-    basketMerge: result.data?.basketMerge ?? null,
+    basketMerge: result.data?.basketMerge ?? result.data?.cartMerge ?? null,
   };
 }
 

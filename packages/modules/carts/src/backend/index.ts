@@ -629,10 +629,9 @@ export function registerModule(ctx: ModuleContext): void {
 
   // Issue #3096 — a sign-in merges the guest basket, in every composition. A contribution hook, without a
   // presence probe: the registry asks at every sign-in.
+  const guestBasketMergeStep = createGuestBasketMergeStep(lazyPort<CartService>(ctx, 'cartService'));
   ctx.onBoot(() => {
-    lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register(
-      createGuestBasketMergeStep(lazyPort<CartService>(ctx, 'cartService')),
-    );
+    lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register(guestBasketMergeStep);
   });
   /**
    * `specs/192-organization-merge/` T043 — this module's part of an

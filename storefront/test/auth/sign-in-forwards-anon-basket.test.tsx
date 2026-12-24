@@ -202,6 +202,19 @@ describe('the sign-in page, end to end over the real auth and session helpers', 
     },
   );
 
+  it('reads the merge under its former name, from a backend before 0.117.0', async () => {
+    jar.set(ANON, ANON_TOKEN);
+    stubFetch({
+      body: { data: { status: 'authenticated', cartMerge: { outcome: 'merged', destinationCartId: CART_ID } } },
+      setCookie: ['b2b_session=s.tok; Path=/; HttpOnly'],
+    });
+
+    expect(await signIn()).toBe('/cart');
+
+    expect(jar.has(ANON)).toBe(false);
+    expect(jar.get('b2b_cart_merge_flash')).toBe('merged');
+  });
+
   // Issue #1189 — the password sign-in page sends the signed-out comparison, so it survives sign-in.
   it('a password sign-in sends the signed-out comparison and keeps its cookie', async () => {
     jar.set(COMPARE, COMPARE_TOKEN);

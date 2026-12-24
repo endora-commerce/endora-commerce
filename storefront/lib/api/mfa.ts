@@ -53,7 +53,7 @@ export async function completeMfaSetupTicket(
   return {
     recoveryCodes: res.data!.recoveryCodes,
     sessionCookieValue: pickSessionCookie(res.setCookie),
-    basketMerge: res.data!.basketMerge ?? null,
+    basketMerge: res.data!.basketMerge ?? res.data!.cartMerge ?? null,
   };
 }
 

@@ -124,6 +124,18 @@ describe('the second-step calls carry the signed-out basket', () => {
   });
 });
 
+describe('the second-step calls read the merge under its former name, from a backend before 0.117.0', () => {
+  const cartMerge = { outcome: 'merged', destinationCartId: '4f0c8e8a-5b8e-4d4a-9a39-2f8d9d6f7a10' };
+
+  it.each([
+    ['the code verify', () => verifyCustomerMfa({ challengeId: 'ch-1', code: '123456' })],
+    ['the enforced-enrolment completion', () => completeMfaSetupTicket('ticket-1', '123456')],
+  ])('%s', async (_call, run) => {
+    stubFetch({ ...AUTHENTICATED, body: { data: { ...AUTHENTICATED.body.data, cartMerge } } } as never);
+    expect((await run()).basketMerge).toEqual(cartMerge);
+  });
+});
+
 // Issue #1189 — the call that establishes the session carries the signed-out comparison too, so
 // the backend's post-sign-in step carries it over on both two-step paths.
 describe('the second-step calls carry the signed-out comparison', () => {

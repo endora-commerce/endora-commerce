@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CartMergeOutcome, CustomerSignInStep, CustomerSignInStepInput } from '@endora-commerce/contracts';
-import { completeCustomerSignIn, type OrganizationsLoginHook } from './complete-customer-sign-in.js';
+import { completeCustomerSignIn, completeCustomerSignInOf, type OrganizationsLoginHook } from './complete-customer-sign-in.js';
 import { CustomerSignInStepRegistry } from './services/customer-sign-in-step-registry.js';
 
 const CART_ID = '00000000-0000-4000-8000-00000000c001';
@@ -152,6 +152,61 @@ describe('completeCustomerSignIn — a hook the composition still contributes', 
     });
     expect((await complete()).basketMerge?.outcome).toBe('adopted');
     expect(error.mock.calls[0]?.[0]).toMatchObject({ step: 'organizationsLoginHook' });
+  });
+});
+
+describe('completeCustomerSignIn — two answers about the guest basket', () => {
+  /** The one that consumed the basket wins, whichever of the two it is; only that clears the cookie. */
+  it.each([
+    ['noop_no_anon', 'adopted', 'adopted', true],
+    ['skipped_permission', 'merged', 'merged', true],
+    ['noop_no_anon', 'noop_empty', 'noop', true],
+    ['noop_empty', 'noop_no_anon', 'noop', true],
+    ['skipped_permission', 'noop_no_anon', 'noop', false],
+  ] as const)('hook %s, step %s: answers %s, clears the cookie: %s', async (fromHook, fromStep, answered, cleared) => {
+    const { complete } = signIn([step('carts.merge', async () => ({ cartMerge: outcome(fromStep) }))], {
+      hook: async () => ({ cartMerge: outcome(fromHook) }),
+    });
+    expect(await complete()).toEqual({
+      basketMerge: { outcome: answered, destinationCartId: CART_ID },
+      cartMerge: null,
+      clearAnonymousCartCookie: cleared,
+    });
+  });
+});
+
+describe('a sign-in whose completion cannot even start', () => {
+  const nothing = { basketMerge: null, cartMerge: null, clearAnonymousCartCookie: false };
+  const fail = () => {
+    throw new Error('boom');
+  };
+  const input = { customerAccountId: 'c1', cookies: {} };
+
+  it.each([
+    ['organizationsLoginHook', { contributedHook: fail, steps: () => [] }],
+    ['customerSignInStepRegistry', { contributedHook: () => null, steps: fail }],
+  ])('still completes, and logs, when reading %s throws', async (step, signInSteps) => {
+    const error = vi.fn();
+    await expect(
+      completeCustomerSignIn(signInSteps, { ...input, organizationId: null, log: { error } }),
+    ).resolves.toEqual(nothing);
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ step }), 'customer_sign_in_step_failed');
+  });
+
+  it.each([
+    ['throws', fail],
+    ['rejects', async () => fail()],
+  ])('still completes, and logs, when the account lookup %s', async (_how, findAccount) => {
+    const error = vi.fn();
+    const steps = vi.fn(() => []);
+    await expect(
+      completeCustomerSignInOf({ contributedHook: () => null, steps }, findAccount, { ...input, log: { error } }),
+    ).resolves.toEqual(nothing);
+    expect(steps).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'customerAccountReadPort' }),
+      'customer_sign_in_step_failed',
+    );
   });
 });
 

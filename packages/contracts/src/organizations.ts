@@ -476,10 +476,12 @@ export interface CustomerSignInCompletion {
    */
   basketMerge: CartMergeOutcomePublic | null;
   /**
-   * @deprecated Always `null` since issue #3096; read `basketMerge`. A storefront of 0.116.0 or older that
+   * Always `null` since issue #3096. A storefront of 0.116.0 or older that
    * is told `adopted` or `merged` here deletes a cookie while it renders, and answers errors until that
    * cookie expires. Such a storefront does not know `basketMerge`, so its buyer gets the merged basket
    * without the message, whichever side is upgraded first.
+   *
+   * @deprecated since 0.117.0; use `basketMerge` instead.
    */
   cartMerge: CartMergeOutcomePublic | null;
   /**
@@ -726,7 +728,7 @@ export const customerSignInResponseSchema = z.object({
       status: z.literal('authenticated'),
       customerAccount: customerAccountSchema,
       basketMerge: cartMergeOutcomePublicSchema.optional(),
-      /** @deprecated No longer answered (issue #3096); read `basketMerge`. */
+      /** No longer answered (issue #3096). @deprecated since 0.117.0; use `basketMerge` instead. */
       cartMerge: cartMergeOutcomePublicSchema.optional(),
     }),
     z.object({ status: z.literal('mfaRequired'), challengeId: z.string().min(1) }),
