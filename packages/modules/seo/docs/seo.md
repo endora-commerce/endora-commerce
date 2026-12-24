@@ -614,12 +614,12 @@ of whatever row decides, and are listed below the table. Each row links to its f
 | The address is the source of a redirect rule, or a former address of a product, category or post | — the visitor is redirected, or gets `410` with `X-Robots-Tag: noindex` | — | Other pages do not name this address as one of their language versions | Left out |
 | A search page, or the catalogue with a search phrase (`/catalog?q=…`) | Not listed, links followed | None | None | Never listed |
 | A category or the catalogue with two or more filters ([*Do not index filtered listings*](#filtered-listings) at its default) | Not listed, links followed | None | None | Not listed |
-| A filter landing page that lists no product ([Search engines](./filter-landing-pages.md#search-engines)) | Not listed, links followed | None | None | Not listed |
+| A filter landing page that lists no product (the *Filter landing pages* module page, *Search engines*) | Not listed, links followed | None | None | Not listed |
 | A page set to stay out of search in this language ([details](#page-robots-and-canonical-precedence)) | Not listed | None | None | Left out in this language; its other languages stop naming it |
 | A page that names a canonical page which [applies](#page-robots-and-canonical-inactive) | Listed | The chosen page, in the same language | None | Left out in this language; its other languages stop naming it |
-| Page 2 or later of a category, the catalogue or a filter landing page, without filters and in the default order ([page numbers](./filter-landing-pages.md#pages)) | As page 1's own settings say (the rows above); otherwise listed | Itself, at 24 products per page; the page without a number at another page size | None | Only page 1 is listed |
+| Page 2 or later of a category, the catalogue or a filter landing page, without filters and in the default order (the *Filter landing pages* module page, *Page numbers*) | As page 1's own settings say (the rows above); otherwise listed | Itself, at 24 products per page; the page without a number at another page size | None | Only page 1 is listed |
 | A category or the catalogue with one filter, another sort order, or *Next page* | Listed | The listing without filters | Those of the listing without filters | Only the listing without filters is listed |
-| Any other page | Listed | Its own address | Every language version that can be opened, except one kept out of search, one that points to a canonical page, or one whose address a redirect rule covers ([URL redirects](./url-redirects.md#sitemaps)) | Listed in every such language |
+| Any other page | Listed | Its own address | Every language version that can be opened, except one kept out of search, one that points to a canonical page, or one whose address a redirect rule covers (the *URL redirects* module page, *Sitemaps*) | Listed in every such language |
 
 **Added on top, whatever the row:**
 

@@ -636,12 +636,12 @@ zasad.
 | Adres jest źródłem reguły przekierowania albo dawnym adresem produktu, kategorii lub wpisu | — odwiedzający zostaje przekierowany albo dostaje `410` z `X-Robots-Tag: noindex` | — | Inne strony nie wskazują tego adresu jako swojej wersji językowej | Pominięta |
 | Strona wyszukiwania albo katalog z frazą wyszukiwania (`/catalog?q=…`) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nigdy w mapie |
 | Kategoria albo katalog z dwoma lub więcej filtrami ([*Nie indeksuj filtrowanych list*](#filtered-listings) z wartością domyślną) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nie ma jej w mapie |
-| Strona docelowa filtrów, która nie zawiera żadnego produktu ([Wyszukiwarki](./filter-landing-pages.md#search-engines)) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nie ma jej w mapie |
+| Strona docelowa filtrów, która nie zawiera żadnego produktu (strona modułu *Strony filtrów*, *Wyszukiwarki*) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nie ma jej w mapie |
 | Strona ustawiona tak, by nie pojawiała się w wynikach w tym języku ([szczegóły](#page-robots-and-canonical-precedence)) | Bez umieszczania w wynikach | Brak | Brak | Pominięta w tym języku; jej pozostałe języki przestają ją wskazywać |
 | Strona wskazująca stronę kanoniczną, która [obowiązuje](#page-robots-and-canonical-inactive) | W wynikach | Wybrana strona, w tym samym języku | Brak | Pominięta w tym języku; jej pozostałe języki przestają ją wskazywać |
-| Strona 2 lub dalsza kategorii, katalogu albo strony docelowej filtrów, bez filtrów i w domyślnej kolejności ([numery stron](./filter-landing-pages.md#pages)) | Tak, jak mówią własne ustawienia strony 1 (wiersze wyżej); poza tym w wynikach | Ona sama przy 24 produktach na stronę; strona bez numeru przy innej liczbie produktów na stronę | Brak | W mapie jest tylko strona 1 |
+| Strona 2 lub dalsza kategorii, katalogu albo strony docelowej filtrów, bez filtrów i w domyślnej kolejności (strona modułu *Strony filtrów*, *Numery stron*) | Tak, jak mówią własne ustawienia strony 1 (wiersze wyżej); poza tym w wynikach | Ona sama przy 24 produktach na stronę; strona bez numeru przy innej liczbie produktów na stronę | Brak | W mapie jest tylko strona 1 |
 | Kategoria albo katalog z jednym filtrem, w innej kolejności sortowania albo po *Następna strona* | W wynikach | Lista bez filtrów | Te listy bez filtrów | W mapie jest tylko lista bez filtrów |
-| Każda inna strona | W wynikach | Jej własny adres | Każda wersja językowa, którą da się otworzyć, z wyjątkiem wersji wykluczonej z wyników, wskazującej stronę kanoniczną albo takiej, której adres obejmuje reguła przekierowania ([Przekierowania URL](./url-redirects.md#sitemaps)) | W mapie w każdym takim języku |
+| Każda inna strona | W wynikach | Jej własny adres | Każda wersja językowa, którą da się otworzyć, z wyjątkiem wersji wykluczonej z wyników, wskazującej stronę kanoniczną albo takiej, której adres obejmuje reguła przekierowania (strona modułu *Przekierowania URL*, *Mapy witryny*) | W mapie w każdym takim języku |
 
 **Dochodzi zawsze, niezależnie od wiersza:**
 
