@@ -58,6 +58,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { History, UserRound } from 'lucide-react';
+import { DeleteCustomerDialog } from '../components/DeleteCustomerDialog.js';
 import { DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
 
 interface AdminCustomerDetail {
@@ -133,7 +134,7 @@ type ImpersonationState = { phase: 'idle' } | { phase: 'active' } | { phase: 'en
  * customer, each asked about before it runs: its request, and the bundle prefix
  * of its question (`detail.confirm.<kind>.{title,message,action}`).
  */
-type ConfirmedAction = 'block' | 'resetMfa' | 'delete';
+type ConfirmedAction = 'block' | 'resetMfa';
 
 /**
  * Issue #1517 (UX audit SALES-22) — the screen's two tabs, Profile and Activity, kept in `?tab=` so
@@ -315,6 +316,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const [endingImpersonation, setEndingImpersonation] = useState(false);
   // Issue #1471 — the account action being asked about, its in-flight request and refusal.
   const [confirming, setConfirming] = useState<ConfirmedAction | null>(null);
+  // Deleting has its own dialog: other modules may ask there what else ends with the account.
+  const [deleting, setDeleting] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   // Where focus goes once the dialog or the session closes: the control that held it is
@@ -526,17 +529,24 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
     actionStatus.clear();
     try {
       if (action === 'block') await apiClient.post(`/api/v1/admin/customers/${id}/block`, {});
-      else if (action === 'resetMfa') await apiClient.post(`/api/v1/admin/customers/${id}/mfa/reset`, {});
-      else await apiClient.delete(`/api/v1/admin/customers/${id}`);
+      else await apiClient.post(`/api/v1/admin/customers/${id}/mfa/reset`, {});
       setConfirming(null);
       await refresh();
       actionStatus.show(t(`detail.done.${action}`));
-      if (action === 'delete') setTimeout(() => restoreButtonRef.current?.focus(), 0);
     } catch (err) {
       setConfirmError(err instanceof ApiError ? err.envelope.error.message : t('detail.actionError'));
     } finally {
       setConfirmBusy(false);
     }
+  };
+
+  /** The delete dialog closed after the account was deleted, whatever became of the choices beside it. */
+  const afterDelete = async (): Promise<void> => {
+    setDeleting(false);
+    actionStatus.clear();
+    await refresh();
+    actionStatus.show(t('detail.done.delete'));
+    setTimeout(() => restoreButtonRef.current?.focus(), 0);
   };
 
   const startImpersonation = async (): Promise<void> => {
@@ -732,7 +742,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               ) : null}
               {!c.deleted ? <RowActionMenuSeparator /> : null}
               {!c.deleted ? (
-                <RowActionMenuItem destructive onSelect={(): void => askToConfirm('delete')}>
+                <RowActionMenuItem destructive onSelect={(): void => setDeleting(true)}>
                   {t('detail.action.delete')}
                 </RowActionMenuItem>
               ) : null}
@@ -968,6 +978,16 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
           error={confirmError}
           onConfirm={(): void => void runConfirmed(confirming)}
           onCancel={(): void => setConfirming(null)}
+        />
+      ) : null}
+
+      {deleting ? (
+        <DeleteCustomerDialog
+          customerId={c.id}
+          name={fullName}
+          email={c.email}
+          onCancel={(): void => setDeleting(false)}
+          onDeleted={(): void => void afterDelete()}
         />
       ) : null}
     </DeclaredFormProvider>

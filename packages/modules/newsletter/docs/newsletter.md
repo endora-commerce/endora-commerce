@@ -227,6 +227,20 @@ anonymised, the subscribers it owns are deleted the same way, with their
 records, and their addresses stay suppressed. A subscriber who signed up
 without an account is not touched, even with the same address.
 
+Deleting a customer account does not end its subscription by itself: until the
+account is anonymised, by default 365 days later, the newsletter goes on. So
+the dialog that deletes a customer asks. When the account owns an active or
+pending subscription, it shows **Also unsubscribe from the newsletter**,
+already selected. Leave it selected for a normal unsubscribe, as described
+above: the records stay as proof, and no e-mail is sent. Clear it if the
+customer wants to close only the account. Restoring the account later does not
+subscribe the customer again. An operator sees the question with the
+`newsletter:write` permission. A subscription made without an account is never
+offered, even with the same address.
+
+For an integration, `GET /api/v1/admin/newsletter/subscribers` takes
+`customerAccountId` and answers the subscriptions that account owns.
+
 The newsletter hears an anonymisation as it happens. One that happens while the
 newsletter is switched off is caught by a daily check, which also deletes the
 subscribers of accounts that no longer exist. **The first daily check after

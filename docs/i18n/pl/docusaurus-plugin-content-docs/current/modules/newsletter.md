@@ -201,6 +201,17 @@ dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do n
 usuwani w ten sam sposób, z rekordami, a ich adresy zostają zablokowane. Subskrybent zapisany bez
 konta nie jest ruszany, nawet z tym samym adresem.
 
+Samo usunięcie konta klienta nie kończy jego zapisu: do anonimizacji konta, domyślnie po 365 dniach,
+newsletter przychodzi dalej. Dlatego okno usuwania klienta o to pyta. Gdy konto ma aktywny lub
+oczekujący zapis, pokazuje **Wypisz też z newslettera**, od razu zaznaczone. Pozostaw zaznaczenie, aby
+wypisać klienta w zwykły sposób, opisany wyżej: rekordy zostają jako dowód, a żaden e-mail nie jest
+wysyłany. Odznacz, jeśli klient chce zamknąć tylko konto. Późniejsze przywrócenie konta nie zapisze
+klienta ponownie. Pytanie widzi operator z uprawnieniem `newsletter:write`. Zapis dokonany bez konta
+nigdy nie jest proponowany, nawet z tym samym adresem.
+
+Dla integracji `GET /api/v1/admin/newsletter/subscribers` przyjmuje `customerAccountId` i zwraca zapisy
+należące do tego konta.
+
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
 wyłączonym newsletterze, wychwytuje codzienne sprawdzenie, które usuwa też subskrybentów kont, które
 już nie istnieją. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także

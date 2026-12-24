@@ -166,6 +166,17 @@ already deleted that organization. Placed orders keep their address snapshots.
 The anonymization audit entries record that the data was erased, not the data
 itself.
 
+The delete dialog also asks what else should end with the account. With the Newsletter module on, and only
+when the account has an active or pending subscription, it offers **Also unsubscribe from the newsletter**, already
+selected; see the Newsletter module's documentation. If the account is deleted but the unsubscribe fails, the
+dialog stays open, says so and offers to try again.
+
+A module adds such a question through the admin zone `customer.delete.choices`, which hands it
+`{ customerId, saveSession }`. `saveSession` is the dialog's own: a choice staged with `useSaveParticipant` is
+written after the deletion, through the module's own route, and not at all if the deletion is refused.
+`DELETE /api/v1/admin/customers/:id` knows nothing of these choices, so an integration that calls it deletes the
+account and changes no subscription.
+
 :::warning
 
 Anonymization also deletes the customer's consents to e-mails, and with them the proof that they were given. If
