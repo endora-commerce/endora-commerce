@@ -6,6 +6,11 @@ export interface CmsProductSummary {
   sku: string;
   primaryAssetUrl: string | null;
   price: { amount: number; currency: string } | null;
+  /**
+   * What the host shows in place of `price`, with the word after it: a store that shows gross prices
+   * answers the gross here. Absent, the card shows `price` alone.
+   */
+  displayPrice?: { amount: number; currency: string; label: string } | undefined;
   stockLevel: number | null;
   /**
    * A plain-text excerpt of the product's description in the request

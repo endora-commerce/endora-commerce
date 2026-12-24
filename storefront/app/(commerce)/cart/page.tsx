@@ -390,7 +390,7 @@ export default async function CartPage({
               </div>
             </div>
 
-            <UpsellStrip upsells={upsells} locale={locale} strings={strings.upsells} />
+            <UpsellStrip upsells={upsells} locale={locale} strings={displayMode === 'gross_only' ? { ...strings.upsells, netLabel: tForLocale(locale)('commerce.common.net') } : strings.upsells} />
           </div>
 
           <aside className="sticky top-[96px] rounded-md border border-line bg-surface p-[20px]">

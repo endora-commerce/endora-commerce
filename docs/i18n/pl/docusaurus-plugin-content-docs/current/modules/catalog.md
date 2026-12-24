@@ -160,7 +160,7 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
 {
   "data": [ /* produkty strony */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only" },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -168,6 +168,10 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
 - `hasMore` mówi, czy po stronie jest jeszcze produkt, a `cursor` prowadzi dalej od jej ostatniego
   produktu, więc klient może stamtąd kontynuować stronami kursora.
 - **Za ostatnią stroną** odpowiedź to `200` bez produktów, z `hasMore: false` i bez kursora.
+- `capabilities.priceDisplayMode` mówi, jak ceny są pokazywane pytającemu (`net_only`,
+  `both`, `gross_only` albo `none`), w każdej odpowiedzi listy. `minPrice`
+  i `maxPrice` zawsze porównują ceny netto, więc strona pokazująca ceny brutto opisuje zakres cen
+  jako netto. Pola nie ma, gdy nie odpowiada żaden moduł cenników.
 - `pageInfo` nie zawiera sumy. Liczba stron wynika z [liczby produktów](#product-count).
 - **Odmowy.** Każda to `400 VALIDATION_FAILED` z `details: [{ path, issue }]`:
 

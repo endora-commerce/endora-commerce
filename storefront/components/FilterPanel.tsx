@@ -24,6 +24,11 @@ export interface FilterPanelProps {
    * which it cannot see.
    */
   priceRange?: boolean;
+  /**
+   * The cards show gross prices while the bounds compare net ones: the heading says so. The server's
+   * answer (`capabilities.priceDisplayMode`), which a page with no products carries too.
+   */
+  netPrice?: boolean;
   /** The bounds currently applied, so the inputs round-trip through the URL. */
   selectedPriceRange?: { min?: number | undefined; max?: number | undefined };
   /**
@@ -121,7 +126,7 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
         {showPriceRange ? (
           <div className="border-t border-line py-[14px]">
             <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-              {t('catalog.price.heading')}
+              {t(props.netPrice ? 'catalog.price.headingNet' : 'catalog.price.heading')}
             </h4>
             <div className="flex items-center gap-2">
               <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
