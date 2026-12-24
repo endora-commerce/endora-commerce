@@ -89,6 +89,10 @@ function OtherPage(): ReactElement {
         by code
       </button>
       <Link to={to}>by link</Link>
+      <Link to="/seo">plain</Link>
+      <button type="button" onClick={(): void => void navigate(-1)}>
+        back
+      </button>
     </nav>
   );
 }
@@ -250,6 +254,19 @@ describe('the SEO meta card — each entity type has its own picker (issue #2703
     fireEvent.click(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] }));
     await waitFor(() => expect(typeSelect().value).toBe('cms_page'));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Back to an address already opened once applies it again, asking first', async () => {
+    renderScreen({ url: `/seo?entityType=cms_page&entityId=${PAGE_ID}` });
+    await waitFor(() => expect(typeSelect().value).toBe('cms_page'));
+    fireEvent.click(screen.getByRole('link', { name: 'plain' }));
+    chooseType('category');
+    fireEvent.focus(screen.getByRole('combobox', { name: coreEn['categorySelect.ariaLabel'] }));
+    fireEvent.click(await screen.findByRole('option', { name: /Tools/ }));
+    fireEvent.change(await screen.findByLabelText(coreEn['seo.meta.field.title']), { target: { value: 'Hand tools' } });
+    fireEvent.click(screen.getByRole('button', { name: 'back' }));
+    fireEvent.click(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] }));
+    await waitFor(() => expect(typeSelect().value).toBe('cms_page'));
   });
 
   it('a link followed after Discard is not asked about a second time', async () => {

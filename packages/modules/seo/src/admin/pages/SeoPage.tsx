@@ -980,11 +980,13 @@ function MetaEditorCard(): ReactNode {
   const linkedLanguage = searchParams.get('language');
   /** The last deep link applied: its language, and a number bumped by every application. */
   const [link, setLink] = useState<{ readonly language: string | null; readonly seq: number }>({ language: null, seq: 0 });
-  const appliedKeyRef = useRef<string | null>(null);
+  /** The address last seen, and whether its link was applied: Back to an earlier address applies it again. */
+  const addressRef = useRef<{ key: string; applied: boolean } | null>(null);
   useEffect(() => {
-    if (appliedKeyRef.current === location.key) return;
+    if (addressRef.current?.key !== location.key) addressRef.current = { key: location.key, applied: false };
+    if (addressRef.current.applied) return;
     if (!isOfferedType(offered, linkedType) || !isEntityId(linkedId)) return;
-    appliedKeyRef.current = location.key;
+    addressRef.current.applied = true;
     const apply = (): void => {
       setEntityType(linkedType);
       setEntityId(linkedId);

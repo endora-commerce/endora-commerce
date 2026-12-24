@@ -11,6 +11,11 @@ describe('NewsletterTokenHelper', () => {
     expect(claims).toEqual({ id: 'sub-1' });
   });
 
+  it('carries the sign-up and the page language of a confirmation link', () => {
+    const claims = { id: 'sub-1', signupId: 'signup-1', language: 'pl-PL' };
+    expect(helper.verify(helper.mint('confirm', claims, 3600, now), 'confirm', now)).toEqual(claims);
+  });
+
   it('preserves the optional linkId for click tracking', () => {
     const token = helper.mint('click', { id: 'rec-1', linkId: 'cta-2' }, 3600, now);
     expect(helper.verify(token, 'click', now)).toEqual({ id: 'rec-1', linkId: 'cta-2' });

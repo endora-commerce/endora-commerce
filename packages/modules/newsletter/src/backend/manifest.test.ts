@@ -188,6 +188,7 @@ describe('newsletter consent-definition channel bridge (T010)', () => {
   it('registers it on the platform registry from a boot hook', async () => {
     const { registerModule } = await import('./index.js');
     const registered: unknown[] = [];
+    const emails: unknown[] = [];
     const boots: Array<() => unknown> = [];
     const self: Record<string, unknown> = {};
     for (const option of ['singleton', 'scoped', 'transient', 'disposer']) self[option] = () => self;
@@ -205,12 +206,16 @@ describe('newsletter consent-definition channel bridge (T010)', () => {
       },
       routes: noop,
       worker: noop,
-      cradle: () => ({ salesChannelBridgeRegistry: { register: (bridge: unknown) => registered.push(bridge) } }),
+      cradle: () => ({
+        salesChannelBridgeRegistry: { register: (bridge: unknown) => registered.push(bridge) },
+        emailDefaultsPort: { register: (code: string, _defaults: unknown, owner: string) => emails.push([code, owner]) },
+      }),
       log: { info: noop, warn: noop, error: noop, debug: noop },
     } as unknown as Parameters<typeof registerModule>[0];
 
     registerModule(ctx);
     for (const boot of boots) await boot();
     expect(registered).toEqual([BRIDGE]);
+    expect(emails).toEqual([['newsletter_confirmation', 'newsletter']]);
   });
 });
