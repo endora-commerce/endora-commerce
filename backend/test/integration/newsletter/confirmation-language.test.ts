@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
-import { SalesChannel } from '../../../../packages/modules/sales_channels/dist/backend/entities/sales-channel.entity.js';
-import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/backend-server.js';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
  * The confirmation e-mail of a newsletter sign-up is written in the language of
@@ -60,7 +60,7 @@ describe('newsletter confirmation e-mail — language', () => {
     ['the page names no language', undefined, 'Potwierdź zapis do newslettera', '/pl/newsletter/confirm'],
     ['the channel does not have the language', 'de-DE', 'Potwierdź zapis do newslettera', '/pl/newsletter/confirm'],
   ])('%s', async (_case, language, subject, page) => {
-    const message = await signUp(`${run}-${language ?? 'none'}@example.test`, language);
+    const message = await signUp(`${run}-${language ?? 'none'}@example.test`.toLowerCase(), language);
     expect(message.subject).toBe(subject);
     expect(await landing(message.text)).toBe(page);
   });
