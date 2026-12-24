@@ -4,6 +4,7 @@ import { permanentRedirect, redirect } from 'next/navigation';
 import { CategoryContent } from '../../../../components/CategoryContent';
 import { CategoryListing } from '../../../../components/CategoryListing';
 import { LandingPageLinks } from '../../../../components/LandingPageLinks';
+import { SubcategoryLinks } from '../../../../components/SubcategoryLinks';
 import { listingNoindex } from '../../../../lib/seo/listing-metadata';
 import { withSeoMetaOverrides } from '../../../../lib/seo/seo-meta-overrides';
 import { getSeoMetaOverrides } from '../../../../lib/api/seo-meta';
@@ -265,6 +266,11 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
   const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
+  // The categories under this one belong to its landing view, like its content: not to page 2 and
+  // further, and not to a listing the visitor has narrowed.
+  const narrowed = hasAttributeFilters || priceQuery.minPrice !== undefined || priceQuery.maxPrice !== undefined;
+  const subcategories = parsed.cursor || page >= 2 || narrowed ? [] : node.children;
+
   // The page's own address: its effective key here, before the language prefix.
   const basePath = categoryLogicalPath(resolution.key);
 
@@ -286,7 +292,12 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
       filterPath={basePath}
       landingHref={landingHrefOf(landingPages)}
       count={countRead}
-      intro={<CategoryContent content={pageContent?.content} language={pageContent?.language} />}
+      intro={
+        <>
+          <SubcategoryLinks categories={subcategories} locale={locale} />
+          <CategoryContent content={pageContent?.content} language={pageContent?.language} />
+        </>
+      }
       links={<LandingPageLinks pages={landingPages} locale={locale} />}
     />
   );

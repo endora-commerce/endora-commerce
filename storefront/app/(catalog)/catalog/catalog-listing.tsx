@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { LISTING_DEFAULT_PAGE_SIZE, type ProductListSort } from '@endora-commerce/contracts';
 import { ProductGrid } from '../../../components/ProductGrid';
 import { FilterPanel } from '../../../components/FilterPanel';
-import { Pagination } from '../../../components/Pagination';
+import { ListingHeading } from '../../../components/ListingHeading';
+import { listingPageHref, Pagination } from '../../../components/Pagination';
 import { NumberedListingPagination } from '../../../components/NumberedListingPagination';
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
 import { CatalogToolbar } from '../../../components/CatalogToolbar';
@@ -106,7 +107,9 @@ export async function catalogListing(
         <div>
           <div className="industria-catalog__title">
             <div>
-              <h1>{heading}</h1>
+              <ListingHeading listing={listingPageHref('/catalog', query.baseQuery, 1)} page={pageInfo?.page}>
+                {heading}
+              </ListingHeading>
               <p>
                 {t.plural('commerce.listing.productCount', products.data.length)}
               </p>

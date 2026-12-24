@@ -69,6 +69,18 @@ export interface VerifyOptions {
   readonly only?: string;
 }
 
+/** The units of each order line that came back through settled returns. */
+export async function returnedUnits(
+  returns: Pick<ReturnRefundReadPort, 'listReturnedQuantities'>,
+  orderId: string,
+): Promise<Map<string, number>> {
+  const returned = new Map<string, number>();
+  for (const row of await returns.listReturnedQuantities(orderId)) {
+    returned.set(row.orderItemId, (returned.get(row.orderItemId) ?? 0) + row.quantity);
+  }
+  return returned;
+}
+
 export class PurchaseVerificationService {
   constructor(private readonly deps: PurchaseVerificationDeps) {}
 
@@ -126,10 +138,7 @@ export class PurchaseVerificationService {
   /** Whether a unit of the product was kept; `null` when only `returns` could tell and it is absent. */
   async #counts(order: OrderProductPurchase, returnsChecked: boolean): Promise<boolean | null> {
     if (!returnsChecked) return order.refunded ? null : true;
-    const returned = new Map<string, number>();
-    for (const row of await this.deps.returns().listReturnedQuantities(order.orderId)) {
-      returned.set(row.orderItemId, (returned.get(row.orderItemId) ?? 0) + row.quantity);
-    }
+    const returned = await returnedUnits(this.deps.returns(), order.orderId);
     const kept = order.lines.filter((line) => line.quantity > (returned.get(line.orderItemId) ?? 0));
     if (!order.refunded || kept.length === 0) return kept.length > 0;
     const complaints = await this.deps.returns().listPriceReductions(order.orderId);

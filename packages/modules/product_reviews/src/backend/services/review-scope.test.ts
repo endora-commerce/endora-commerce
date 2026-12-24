@@ -23,6 +23,7 @@ const DEFAULTS: Record<string, unknown> = {
   [CODES.LISTING_STARS]: true,
   [CODES.VERIFICATION_STATEMENT]: {},
   [CODES.BLOCKED_TERMS]: [],
+  [CODES.REQUESTS_ENABLED]: false,
 };
 
 /** A settings store: a per-channel value where one is given, else the default — as `settingsReadPort` reads. */
@@ -135,6 +136,15 @@ describe('ReviewScope', () => {
     await expect(scope.poolOf(channelId as never)).rejects.toThrow(/channel/);
     expect(settings.get).not.toHaveBeenCalled();
     expect(list.listAll).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+  ])('reviews collected: %s, requests on: %s — asks for reviews: %s (FR-060)', async (collected, requests, offered) => {
+    const settings = fakeSettings({ [A]: { [CODES.CHANNEL_ENABLED]: collected, [CODES.REQUESTS_ENABLED]: requests } });
+    expect(await new ReviewScope({ settings, channels: channels(A) }).requestsOffered(A)).toBe(offered);
   });
 
   it('reads the blocked terms platform-wide', async () => {

@@ -18,7 +18,7 @@ One row per landing page × language. Header names are fixed, case-sensitive, in
 | `language` | yes | — | a language the channel offers (`pl`, `en-US`; compared case-insensitively) |
 | `category` | yes on create | yes | category id, or its Global key (unique after spec 214), or its slug path (`elektronarzedzia/wiertarki`, spec 213's business key) |
 | `filters` | yes on create | yes | `key=value|value;key2=value` — attribute keys and option values; `%`, `;`, `|`, `=` percent-encoded; order free (the file is compared as a set) |
-| `active` | no | yes | `true` / `false`; empty on create = `true`, on update = unchanged |
+| `active` | no | yes | `true` / `false`, also as a spreadsheet writes them (`TRUE`, `PRAWDA`, `FAŁSZ`); empty on create = `true`, on update = unchanged |
 | `position` | no | yes | integer ≥ 0; empty on create = 0, on update = unchanged |
 | `slug` | yes | — | the version's slug (grammar of `data-model.md` §2) |
 | `title` | yes | — | ≤ 160 |

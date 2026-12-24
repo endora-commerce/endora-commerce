@@ -4,8 +4,9 @@ import { Breadcrumbs } from './Breadcrumbs';
 import { CatalogToolbar } from './CatalogToolbar';
 import { FilterPanel, type FilterPanelProps } from './FilterPanel';
 import { Hook } from './Hook';
+import { ListingHeading } from './ListingHeading';
 import { NumberedListingPagination } from './NumberedListingPagination';
-import { Pagination } from './Pagination';
+import { listingPageHref, Pagination } from './Pagination';
 import { ProductGrid } from './ProductGrid';
 import { MobileFilterSheet } from './mobile/MobileFilterSheet';
 import type { listProducts } from '../lib/api/catalog';
@@ -126,9 +127,11 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
           />
         </div>
         <div>
-          <div className="industria-catalog__title">
+          <div className={`industria-catalog__title${props.productCount === null ? ' mb-4' : ''}`}>
             <div>
-              <h1>{props.heading}</h1>
+              <ListingHeading listing={listingPageHref(basePath, chrome.baseQuery, 1)} page={pageInfo?.page}>
+                {props.heading}
+              </ListingHeading>
               {props.productCount === null ? null : <p>{t.plural('commerce.listing.productCount', props.productCount)}</p>}
             </div>
           </div>
