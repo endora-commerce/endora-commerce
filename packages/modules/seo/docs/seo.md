@@ -31,7 +31,7 @@ sitemap, and what search engines are told about a sales channel's storefront as 
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Remove a category's or CMS page's override at a language (`?locale=`); a product answers `422 VALIDATION_FAILED` |
 
-## Search engine robots
+## Search engine robots {#search-engine-robots}
 
 **Settings → SEO → Default robots** decides what search engines are told about every page of a
 sales channel's storefront. It is the switch for taking a whole storefront out of search — a
@@ -600,6 +600,44 @@ serves the generated `robots.txt` and no `llms.txt`, as it does on every store.
 The previews on the Settings screen do not take a closed store into account yet: they show your
 text joined to the generated part, while a closed store serves the file above without it.
 
+## What decides what a page tells search engines {#page-head-order}
+
+Several settings and modules decide what a storefront page tells search engines: whether it may be
+listed (its robots directive), which address it names as its canonical, which other language
+versions it names (`hreflang`), and whether the sitemap lists it. This table puts them together.
+Find your case, from the top: **the first row that matches decides**. Two settings are added on top
+of whatever row decides, and are listed below the table. Each row links to its full rules.
+
+| Case | Robots directive | Canonical address | Other language versions | Sitemap |
+| --- | --- | --- | --- | --- |
+| The sales channel is closed to anonymous visitors | — every anonymous visitor, a crawler among them, gets the sign-in page | — | — | No sitemap |
+| The address is the source of a redirect rule, or a former address of a product, category or post | — the visitor is redirected, or gets `410` with `X-Robots-Tag: noindex` | — | Other pages do not name this address as one of their language versions | Left out |
+| A search page, or the catalogue with a search phrase (`/catalog?q=…`) | Not listed, links followed | None | None | Never listed |
+| A category or the catalogue with two or more filters ([*Do not index filtered listings*](#filtered-listings) at its default) | Not listed, links followed | None | None | Not listed |
+| A filter landing page that lists no product ([Search engines](./filter-landing-pages.md#search-engines)) | Not listed, links followed | None | None | Not listed |
+| A page set to stay out of search in this language ([details](#page-robots-and-canonical-precedence)) | Not listed | None | None | Left out in this language; its other languages stop naming it |
+| A page that names a canonical page which [applies](#page-robots-and-canonical-inactive) | Listed | The chosen page, in the same language | None | Left out in this language; its other languages stop naming it |
+| Page 2 or later of a category, the catalogue or a filter landing page, without filters and in the default order ([page numbers](./filter-landing-pages.md#pages)) | As page 1's own settings say (the rows above); otherwise listed | Itself, at 24 products per page; the page without a number at another page size | None | Only page 1 is listed |
+| A category or the catalogue with one filter, another sort order, or *Next page* | Listed | The listing without filters | Those of the listing without filters | Only the listing without filters is listed |
+| Any other page | Listed | Its own address | Every language version that can be opened, except one kept out of search, one that points to a canonical page, or one whose address a redirect rule covers ([URL redirects](./url-redirects.md#sitemaps)) | Listed in every such language |
+
+**Added on top, whatever the row:**
+
+- [*Default robots*](#search-engine-robots), when it restricts something, is added to every page of
+  the channel. It only adds a restriction: no page can undo it, and it removes no canonical address
+  and no language version. With `NOINDEX` the channel has no sitemap.
+- A page set **not to follow links** adds "do not follow my links" and changes nothing else.
+
+When a language version is left out, the version in the default language included, the others no
+longer name it, and they name no `x-default` when it was the default language's. A page left with
+only its own language names no other.
+
+**When `seo` is switched off**, the page's own settings, *Default robots* and *Do not index filtered
+listings* are withdrawn, there is no sitemap, and former addresses of products, categories and posts
+no longer redirect; the rules of *URL redirects* still apply. The
+search page, the catalogue with a search phrase and an empty filter landing page stay out of search,
+because the storefront's route says so itself.
+
 ## Robots directive and canonical page of a single page {#page-robots-and-canonical}
 
 *Default robots* speaks for a whole sales channel. Two settings speak for one page — a product, a
@@ -640,7 +678,9 @@ out of search also names a canonical page, the editor warns that the canonical p
 ### What wins when settings disagree {#page-robots-and-canonical-precedence}
 
 Read the table from the top. The first row that matches decides, except that *Default robots* and
-*do not follow links* are added on top of whatever the other rows decide.
+*do not follow links* are added on top of whatever the other rows decide. For every case a page can
+be in, filters, page numbers and redirects included, see [What decides what a page tells search
+engines](#page-head-order).
 
 | When | What the page tells search engines |
 | --- | --- |
