@@ -228,6 +228,12 @@ of the channel. When the rules cannot be read, the sitemap is not rebuilt: the o
 served, and the build is tried again by itself. While URL redirects is off, the sitemap lists every
 address.
 
+A page's language links (`hreflang`) follow the same rule: a page names no language whose address a
+public rule covers, so the page and the sitemap name the same languages. When the default language's
+address is covered, the `x-default` link goes with it, and a page left with only its own language
+names no other. These links follow a saved rule within about 15 seconds, as redirects do. A page is
+never held up for the rules: when they cannot be read at once, it names its languages as before.
+
 ## On the storefront
 
 The storefront reads each channel's public rules once and asks the backend again at most every 15

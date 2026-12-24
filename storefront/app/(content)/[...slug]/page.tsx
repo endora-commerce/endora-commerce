@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
 import { Breadcrumbs, type BreadcrumbCrumb } from '../../../components/Breadcrumbs';
@@ -61,7 +62,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   // URL (its own slug, OR-7), plus `x-default` — the default language's unprefixed URL.
   const fallback = await localizedAlternates(canonicalPath(seo.route, { slug: publicPath(page, path).split('/') }));
   const canonical = page.url ?? fallback.canonical;
-  const languages = page.alternates !== undefined ? hreflangAlternates(page, urlState) : fallback.languages;
+  // Issue #3041 — no language at an address a public URL redirect rule covers.
+  const languages = await withoutRedirectedAlternates(
+    page.alternates !== undefined ? hreflangAlternates(page, urlState) : fallback.languages,
+  );
   // Feature 163 (FR-033, FR-034): the sharing card — image, locale and its
   // alternates.
   const social = cmsSocialMetadata(page, canonical);

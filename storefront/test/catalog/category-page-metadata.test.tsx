@@ -20,6 +20,8 @@ vi.mock('../../lib/server-context', () => ({
     locale: server.locale,
     ctx: { salesChannelCode: 'web', locale: server.locale },
     modules: { isPresent: () => true, presentIds: [], absentIds: [] },
+    // No URL languages: the head's alternates are read as the backend gave them (issue #3041).
+    urlState: { languages: [], aliases: [], current: server.locale },
   }),
 }));
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => 'sess' }));

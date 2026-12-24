@@ -238,6 +238,13 @@ mapy witryny najpóźniej po 2 minutach i jednym odświeżeniu kanału. Gdy regu
 mapa nie jest budowana od nowa: nadal serwowana jest poprzednia, a budowanie powtarza się samo. Gdy
 Przekierowania URL są wyłączone, mapa zawiera wszystkie adresy.
 
+Linki stron do wersji językowych (`hreflang`) podlegają tej samej zasadzie: strona nie wskazuje
+języka, którego adres obejmuje publiczna reguła, więc strona i mapa witryny wymieniają te same
+języki. Gdy reguła obejmuje adres języka domyślnego, znika też link `x-default`, a strona, której
+został tylko własny język, nie wskazuje żadnego innego. Linki uwzględniają zapisaną regułę po około
+15 sekundach, tak jak przekierowania. Strona nigdy nie czeka na reguły: gdy nie da się ich od razu
+odczytać, wymienia swoje języki tak jak dotąd.
+
 ## W sklepie {#on-the-storefront}
 
 Sklep pobiera publiczne reguły każdego kanału raz i pyta backend ponownie najwyżej co 15 sekund,

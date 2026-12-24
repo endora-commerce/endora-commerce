@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { withoutRedirectedAlternates } from '../../../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { permanentRedirect, redirect } from 'next/navigation';
 import { categoryLogicalPath, LISTING_DEFAULT_PAGE_SIZE } from '@endora-commerce/contracts';
@@ -74,7 +75,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   // `null`, not absent: an absent key takes the layout's sentence about the shop (issue #2955).
   const own = { title: landing.title, description: landing.metaDescription };
   if (empty) return { ...own, robots: { index: false, follow: true } };
-  const languages = page === 1 ? landingAlternateLanguages(landing.paths) : undefined;
+  // Issue #3041 — no language at an address a public URL redirect rule covers.
+  const languages = await withoutRedirectedAlternates(page === 1 ? landingAlternateLanguages(landing.paths) : undefined);
   const canonical = listingPageCanonical(landing.paths.canonical, page, pageRequest.canonical);
   const ownCard = { title: own.title, ...(own.description === null ? {} : { description: own.description }), url: canonical };
   return {

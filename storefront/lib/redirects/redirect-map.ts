@@ -26,8 +26,9 @@ import { redirectMapAnswer } from './map-answer';
  *   switch every redirect off while it lasts (review item 1). The classification is
  *   `redirectMapAnswer`, shared with the sitemap's reader.
  *
- * Per process and per runtime, in the middleware's module scope: the render runtime holds no copy
- * (review item 13).
+ * Per process and per runtime, in the middleware's module scope (review item 13). The render
+ * runtime holds one copy of its own since issue #3041, for the page head's `hreflang` alternates
+ * only (`lib/seo/hreflang-redirects.ts`); it never decides a redirect.
  */
 
 /** The backend route the map is read from. */

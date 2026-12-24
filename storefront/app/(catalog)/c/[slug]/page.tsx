@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { withoutRedirectedAlternates } from '../../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { permanentRedirect, redirect } from 'next/navigation';
 import { CategoryContent } from '../../../../components/CategoryContent';
@@ -114,10 +115,11 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const directivesRead = getPageDirectives({ entityType: 'category', entityId: resolution.categoryId }, ctx, modules);
   const node = categoryNodeById(await getCategoryTree(ctx), resolution.categoryId);
   if (!node) return missing;
-  const languages = page === 1 ? categoryAlternateLanguages(resolution.paths) : undefined;
-  const [overrides, directives] = await Promise.all([
+  // Issue #3041 — no language at an address a public URL redirect rule covers; read beside the rest.
+  const [overrides, directives, languages] = await Promise.all([
     getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules),
     directivesRead,
+    withoutRedirectedAlternates(page === 1 ? categoryAlternateLanguages(resolution.paths) : undefined),
   ]);
   const ownCanonical = listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical);
   // Spec 218's filter threshold, combined with the directives by the one resolver.
