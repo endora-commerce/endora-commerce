@@ -129,8 +129,8 @@ form directly.
 5. **Given** a visitor on `/c/wiertarki?filter[attr.brand]=bosch&filter[attr.voltage]=18v`, **When**
    the "remove 18 V" chip is rendered, **Then** its link is `/c/wiertarki/bosch`.
 6. **Given** a category with landing pages, **When** its page is rendered in a language, **Then** a
-   "popular selections" list links every active landing page of that category that has a version in
-   that language, by its heading; a category without any renders no list.
+   "popular selections" list links the active landing pages of that category that have a version in
+   that language and list a product (FR-016), by heading; a category without any renders no list.
 7. **Given** a landing page that has no version in the visitor's language, **When** the matching
    query state is requested in that language, **Then** it is served as today (no redirect).
 8. **Given** the landing page is inactive, **Then** nothing redirects or links to it.
@@ -463,7 +463,11 @@ first reports, row by row, what would be created or updated and what is refused.
   chips, clear links) MUST point at the landing address.
 - **FR-016**: A category page MUST list, in a "popular selections" block, links to the active
   landing pages of that category served in the request's language, by heading, in the operator's
-  order, **at most 24 links** (the first 24 in that order).
+  order, **at most 24 links** (the first 24 in that order). A page the module's record says is empty
+  (FR-023) MUST be left out and take no place of another; one the record does not know yet is linked.
+  The block MUST NOT cost a product read per request, nor hold the page for a slow one: the record's
+  refresh bound applies. *(Ruling 2026-12-24: an empty page is `noindex`, a visitor finds nothing on
+  it, and it pushed pages with products out of the 24.)*
 - **FR-017**: Filter, sort, page-size, view or cursor states of a category that no landing page
   matches MUST keep canonicalising to the category's address, except a state that carries the SEO
   module's filtered-listing `noindex` (FR-071), which carries no canonical.
@@ -493,7 +497,8 @@ first reports, row by row, what would be created or updated and what is refused.
   channel in its language MUST still answer `200`, but MUST declare `noindex, follow` with no
   canonical and no language alternates, MUST NOT be listed in the sitemap, and MUST NOT be named as an
   alternate by its other versions. The page decides its own directive from the listing it renders; the
-  sitemap and the other versions' alternates use the module's record of which versions are empty,
+  sitemap, the other versions' alternates and "popular selections" (FR-016) use the module's record of
+  which versions are empty,
   which may lag product changes by the module's refresh bound.
 
 **Redirects (spec 213)**

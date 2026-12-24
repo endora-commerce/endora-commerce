@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { withoutRedirectedAlternates } from '../../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { categoryLogicalPath } from '@endora-commerce/contracts';
 import {
@@ -110,8 +111,10 @@ export async function generateMetadata({
       getProductBySlug(resolution.productId, anonymous),
       getPageDirectives({ entityType: 'product', entityId: resolution.productId }, anonymous, modules),
     ]);
+    // Issue #3041 — no language at an address a public URL redirect rule covers.
+    const languages = await withoutRedirectedAlternates(alternateLanguages(product.paths));
     const pageHead = pageHeadMetadata(
-      { canonical: product.paths.canonical, languages: alternateLanguages(product.paths) },
+      { canonical: product.paths.canonical, languages },
       { directives },
     );
     // Feature 002 (T052) — if `?variant=<sku>` is present and the
