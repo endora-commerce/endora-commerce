@@ -112,6 +112,16 @@ kluczem ani przekierowaniem istniejących produktów.
 - klucz żadnego produktu w tym miejscu i produkt, który nie jest tam dostępny dla wywołującego, dają
   tę samą odpowiedź `404 PRODUCT_NOT_FOUND`; produkt zarchiwizowany daje `410 PRODUCT_ARCHIVED`.
 
+W kanale sprzedaży, którego język domyślny ma prefiks ścieżki, adres produktu bez prefiksu — taki
+jak adres `x-default` `/p/<klucz>` — jest przekierowywany do języka wybranego na podstawie
+ciasteczka języka odwiedzającego albo nagłówka `Accept-Language`. Sklep referencyjny najpierw pyta
+o klucz w tym języku: gdy odpowiedzią jest przekierowanie z `permanent: true`, odwiedzający trafia
+od razu na adres produktu w tym języku jednym przekierowaniem **308**, a nie najpierw do języka, a
+potem do produktu. Tak jak przekierowanie do języka, ta odpowiedź zależy od odwiedzającego i nigdy
+nie jest przechowywana we współdzielonej pamięci podręcznej. Każda inna odpowiedź, albo brak
+odpowiedzi w ciągu 1,5 sekundy, pozostawia przekierowanie do języka bez zmian. Gdy `seo` jest
+wyłączony, dawny klucz jest więc przekierowywany do języka, gdzie nie zostaje znaleziony.
+
 `GET /api/v1/catalog/products/:idOrSlug` przyjmuje identyfikator, bieżący klucz w kanale i języku
 żądania albo klucz globalny produktu — nigdy przekierowanie. Szczegóły produktu zawierają
 `paths: { canonical, alternates, xDefault }`: adres strony w kanale i języku żądania, po jednym

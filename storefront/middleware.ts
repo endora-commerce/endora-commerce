@@ -43,6 +43,7 @@ import {
 } from './lib/seo/robots-directive';
 import { readRecentRedirectMap, readRedirectMap } from './lib/redirects/redirect-map';
 import { recordRedirectHit, scheduleTelemetryFlush } from './lib/redirects/telemetry';
+import { productKeyHop } from './lib/redirects/product-key-hop';
 import {
   GONE_REQUEST_HEADER,
   NOT_FOUND_LOG_REQUEST_HEADER,
@@ -133,6 +134,12 @@ import {
  * rule answers, Next's own `308` is sent immediately after the rule step, with
  * nothing of this function's on it (research R-21). That runs whatever the
  * module's state, because the configuration change is static.
+ *
+ * A product's former URL keys are kept by `catalog`, not by a rule, so the map does not
+ * know them. Before a `/p/<key>` address is sent to a language, the product resolve is
+ * asked in that language, and a permanent answer is sent instead, in one hop
+ * (`lib/redirects/product-key-hop.ts`). That follows `seo`'s switch, as the product's
+ * own redirect does, whatever URL redirects' state.
  */
 export async function middleware(request: NextRequest, event?: NextFetchEvent): Promise<NextResponse> {
   // Spec 213 §5 — this runtime's rule-hit counts, flushed after the answer when a minute has passed.
@@ -282,6 +289,19 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   }
 
   if (parsed.kind === 'redirect') {
+    // A product's former key is no rule of the map: the product page answers it. Asked here, in
+    // the language the visitor is being sent to, it is one permanent hop rather than two
+    // (`lib/redirects/product-key-hop.ts`). It depends on the visitor, as this redirect does.
+    const moved =
+      target === null
+        ? null
+        : await productKeyHop({
+            channelCode: channelCode ?? identity?.code,
+            languageCode: target.language,
+            logicalPath: target.logicalPath,
+            sessionCookie: request.cookies.get(SESSION_COOKIE)?.value ?? null,
+          });
+    if (moved !== null) return withRobots(noStore(locationResponse(request, moved, 308)), directive);
     return withRobots(languageRedirect(request, parsed), directive);
   }
 

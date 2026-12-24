@@ -40,6 +40,14 @@ const RECORD = process.env['RECORD_OFF_STATE_IDENTITY'] === '1';
 const FIXTURE = fileURLToPath(new URL('./fixtures/off-state-identity.json', import.meta.url));
 const MAP_PATH = '/api/v1/storefront/url-redirects/map';
 const TELEMETRY_PATH = '/api/v1/storefront/url-redirects/telemetry';
+/**
+ * The product resolve the middleware asks before it sends a `/p/<key>` address to a language
+ * (`lib/redirects/product-key-hop.ts`). It is the products' own redirect, which follows `seo` and not
+ * this module (the two switches are independent), so it is asked in every state; this backend knows
+ * no product, so every answer stays the recorded one.
+ */
+const PRODUCT_RESOLVE = '/api/v1/catalog/products/resolve/';
+const notThisModules = (path: string) => path !== MAP_PATH && !path.startsWith(PRODUCT_RESOLVE);
 const NOT_FOUND_LOG = 'x-endora-not-found-log';
 
 const state: { identity: ChannelIdentityRead; policy: RobotsPolicyRead } = {
@@ -230,7 +238,7 @@ describe('SC-007 — the module off, or on with no rule, answers as the storefro
     // Nothing but the map is asked for: no telemetry is sent, by the middleware or by the
     // not-found page rendered behind any of these answers (ruling 5 on #2750: module off only).
     await reportAndFlush(answers);
-    expect(backend.calls.filter((path) => path !== MAP_PATH)).toEqual([]);
+    expect(backend.calls.filter(notThisModules)).toEqual([]);
   });
 
   it('with the module on and an empty map: every answer identical', async () => {
@@ -244,7 +252,7 @@ describe('SC-007 — the module off, or on with no rule, answers as the storefro
     // The middleware counts no hit with no rule. Whether the not-found page reports is the map's
     // `notFoundLog` to say (ruling 5 on #2750, OQ-3): this map says no, the next case yes.
     await reportAndFlush(answers);
-    expect(backend.calls.filter((path) => path !== MAP_PATH)).toEqual([]);
+    expect(backend.calls.filter(notThisModules)).toEqual([]);
   });
 
   it('with the module on, an empty map and the not-found log on: identical but for that one request header', async () => {
