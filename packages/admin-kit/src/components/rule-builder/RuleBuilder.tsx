@@ -375,7 +375,7 @@ function RuleNode({
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <Select
-          className="w-24"
+          className="w-36"
           value={node.op}
           disabled={disabled}
           aria-label={labels.groupOperatorLabel}
