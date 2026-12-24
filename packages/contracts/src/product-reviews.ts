@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
-import { communicationConsentSourceSchema, communicationConsentTextHashSchema } from './communication-consents.js';
+import {
+  communicationConsentSourceSchema,
+  communicationConsentTextHashSchema,
+  communicationConsentWordingSchema,
+} from './communication-consents.js';
 import type { TranslationLanguage } from './platform-language.js';
 
 /**
@@ -626,10 +630,11 @@ export const productReviewRequestConsentStateSchema = z
     active: z.boolean(),
     grantedAt: isoDateTimeSchema.nullable(),
     source: communicationConsentSourceSchema.nullable(),
-    /** The consent text in the request's language, exactly as a client shows it. */
-    text: z.string(),
-    /** Of `text`; a grant sends it back. */
-    textHash: communicationConsentTextHashSchema,
+    /**
+     * What to show, in the request's language. `null` while nothing can be agreed to; `offered` is then
+     * `false`. `active` can be `true`: a consent given before the shop's own text stopped naming the sender.
+     */
+    wording: communicationConsentWordingSchema.nullable(),
   })
   .strict();
 export type ProductReviewRequestConsentState = z.infer<typeof productReviewRequestConsentStateSchema>;

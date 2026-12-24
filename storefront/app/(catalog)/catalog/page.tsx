@@ -27,7 +27,7 @@ import {
  * series (no filter, no text query, the default order, the default page size; any view), which names
  * itself canonical at `/catalog?page=N` (FR-020); at another page size page N names the bare listing
  * (FR-021). From page 2 there are no language alternates (FR-022), and the page's title and
- * description — the layout's, as on page 1 — end in " – page N" (FR-023). No robots of its own: the
+ * description — its own title and the layout's description, as on page 1 — end in " – page N" (FR-023). No robots of its own: the
  * channel's default is the middleware's (FR-024). Whether page N exists is the page component's to
  * decide (FR-003); a malformed `page` is not found whatever the listing holds.
  *
@@ -43,13 +43,10 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   if (pageRequest.param.kind === 'not-found') return { robots: { index: false, follow: false } };
   const { page } = pageRequest;
   const alternates = await localizedAlternates(seo.route);
-  const head =
-    page >= 2
-      ? await (async () => {
-          const t = tForLocale((await getServerContext()).locale);
-          return listingPageHeadFields({ title: t('chrome.layout.title'), description: t('chrome.layout.description') }, page, t);
-        })()
-      : {};
+  const t = tForLocale((await getServerContext()).locale);
+  // Its own title, or the page carries the layout's, which is the home page's.
+  const title = t('catalog.heading');
+  const head = page >= 2 ? listingPageHeadFields({ title, description: t('chrome.layout.description') }, page, t) : { title };
   if (await listingNoindex('catalog', search)) return { ...head, robots: { index: false, follow: true } };
   return {
     ...head,
