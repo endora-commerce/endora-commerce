@@ -45,7 +45,7 @@
   "module.name": "Konta klientów",
   "module.description": "Konta klientów (B2B), w tym przynależność do organizacji i rola.",
   "module.nonDeactivatableReason": "Tożsamość, pod którą loguje się kupujący; bez niej nie istnieje żadna ścieżka po stronie klienta — rejestracja, logowanie, koszyk, zamówienie ani konto.",
-  "communicationConsents.notice": "Zgodę można wycofać w każdej chwili: linkiem w każdym e-mailu albo na swoim koncie. Nie wpływa to na wiadomości wysłane wcześniej. Administratorem danych osobowych jest {company}.",
+  "communicationConsents.notice": "Zgodę można wycofać w każdej chwili: linkiem w każdym e-mailu albo na swoim koncie. Nie wpływa to na wiadomości wysłane wcześniej. {company} jest administratorem Twoich danych osobowych.",
   "settingGroups.customer_accounts.name": "Zgody na e-maile",
   "settingLabels.customer_accounts.consent_sender_name.name": "Pełna nazwa nadawcy",
   "settingLabels.customer_accounts.consent_sender_name.description": "Klient widzi ją jako nadawcę i administratora swoich danych. Bez niej nic nie wyjdzie; zmiana wstrzyma zgody.",

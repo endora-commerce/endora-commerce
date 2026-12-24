@@ -121,7 +121,7 @@ describe('This link no longer works', () => {
     expect(page.querySelector('h1')?.textContent).toBe('This link no longer works');
     expect(page.textContent).toContain('sign in and your e-mail consents open straight away');
     expect(links(page)).toEqual([
-      ['Sign in to manage e-mail consents', '/login?next=%2Faccount%2Fcommunication-consents%23consents'],
+      ['Sign in to manage e-mail consents', '/login?next=%2Faccount%2Fcommunication-consents%3Fat%3Dconsents'],
       ['Forgot your password?', '/password-reset/request'],
     ]);
     expect(page.querySelectorAll('.btn--primary')).toHaveLength(1);
@@ -249,7 +249,7 @@ describe('E-mail consents in the account', () => {
   });
 
   it('sends a signed-out visitor to sign in, and back to the list', async () => {
-    await expect(open()).rejects.toThrow('REDIRECT /login?next=%2Faccount%2Fcommunication-consents%23consents');
+    await expect(open()).rejects.toThrow('REDIRECT /login?next=%2Faccount%2Fcommunication-consents%3Fat%3Dconsents');
   });
 
   it('puts nothing but a well-formed id into the address', async () => {
@@ -310,11 +310,13 @@ describe('E-mail consents in the account', () => {
 
 describe('the focus of a visitor who came through sign-in', () => {
   it.each([
+    ['?at=consents', true],
     ['#consents', true],
     ['', false],
+    ['?at=other', false],
     ['#other', false],
-  ])('with the fragment "%s" lands on the heading: %s', (hash, focused) => {
-    window.location.hash = hash;
+  ])('at "%s" lands on the heading: %s', (address, focused) => {
+    window.history.replaceState(null, '', `/account/communication-consents${address}`);
     show(
       <>
         <h2 id="consents" tabIndex={-1}>
