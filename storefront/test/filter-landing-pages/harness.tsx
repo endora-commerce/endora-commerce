@@ -1,3 +1,4 @@
+import type { UrlLanguageState } from '../../lib/i18n/locale-path';
 import { vi, type Mock } from 'vitest';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -104,6 +105,7 @@ export const FILTERS = [
 
 export function resetShop(): void {
   shop.on = true;
+  url.state = NO_URL_LANGUAGES;
   shop.resolveCategoryKey.mockReset().mockImplementation(async (key: string) => {
     if (key === 'wiertarki') return CATEGORY;
     if (key === 'stare') return { kind: 'redirect', key: 'wiertarki', languageCode: 'pl-PL', path: '/c/wiertarki', permanent: true };
@@ -140,11 +142,15 @@ export function hrefs(markup: string): string[] {
   return [...markup.matchAll(/<a [^>]*?href="([^"]*)"/g)].map((match) => (match[1] ?? '').replaceAll('&amp;', '&'));
 }
 
+const NO_URL_LANGUAGES: UrlLanguageState = { languages: [], aliases: [], current: '' };
+/** The request's URL languages; `resetShop` takes them away. */
+export const url: { state: UrlLanguageState } = { state: NO_URL_LANGUAGES };
+
 export function serverContext() {
   return {
     locale: 'pl-PL',
     ctx: { salesChannelCode: 'retail', locale: 'pl-PL' },
     modules: { isPresent: (id: string) => id !== 'filter_landing_pages' || shop.on, presentIds: [], absentIds: [] },
-    urlState: { languages: [], aliases: [], current: '' },
+    urlState: url.state,
   };
 }

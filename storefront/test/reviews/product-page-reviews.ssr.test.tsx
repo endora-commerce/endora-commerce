@@ -12,7 +12,7 @@ import { NO_REVIEWS, review, reviewsPage } from './fixtures';
 let present = true;
 let answer: (path: string) => unknown;
 const reads: string[] = [];
-vi.mock('../../lib/session', () => ({ getSessionCookie: async () => undefined, getAnonCartCookie: async () => null, setAnonCartCookie: async () => undefined }));
+vi.mock('../../lib/session', () => ({ getSessionCookie: async () => null, getAnonCartCookie: async () => null, setAnonCartCookie: async () => undefined }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
@@ -91,6 +91,10 @@ describe('the product page', () => {
     expect(html).toContain('id="reviews"');
     expect(html).toContain('27 reviews');
     expect(products(html)).toEqual([expect.objectContaining({ name: 'Bolt', aggregateRating: expect.objectContaining({ ratingCount: 27, ratingValue: 4.3 }) })]);
+  });
+
+  it('offers a visitor who is not signed in the way to the form', async () => {
+    expect(await serve('whole')).toContain('/login?next=');
   });
 
   it('?reviewsPage=2 serves page 2 and lists its reviews in the structured data', async () => {

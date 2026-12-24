@@ -102,7 +102,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
  */
 export default async function FilterLandingPage({ params, searchParams }: PageProps): Promise<ReactNode> {
   const { slug, landing: segment } = await params;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, urlState } = await getServerContext();
   const search = await searchParams;
   const pageRequest = readListingPageRequest(search, { textQuery: false, landingPage: true });
   if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
@@ -160,6 +160,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   return (
     <CategoryListing
       locale={locale}
+      urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}
       heading={landing.heading}

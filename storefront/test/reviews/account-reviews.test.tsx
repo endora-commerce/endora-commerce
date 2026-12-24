@@ -21,7 +21,7 @@ vi.mock('next/cache', () => ({ revalidatePath: (path: string) => void revalidate
 
 let locale = 'en-US';
 let present = true;
-let session: string | undefined = 'session-cookie';
+let session: string | null = 'session-cookie';
 let impersonating = false;
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => session }));
 vi.mock('../../lib/server-context', () => ({
@@ -193,7 +193,7 @@ describe('/account/reviews', () => {
   });
 
   it('asks a signed-out visitor to sign in', async () => {
-    session = undefined;
+    session = null;
     await expect(render()).rejects.toThrow('NEXT_REDIRECT /login?next=/account/reviews');
     expect(sent).toEqual([]);
   });
@@ -236,7 +236,7 @@ describe('the writes', () => {
   });
 
   it('an expired session keeps the text instead of leaving the page', async () => {
-    session = undefined;
+    session = null;
     expect(await updateReviewAction({ kind: 'idle' }, posted(EDIT))).toMatchObject({ kind: 'refused', error: 'UNAUTHORIZED', values: { body: 'Works.' } });
   });
 
@@ -288,7 +288,7 @@ describe('the writes', () => {
     expect(sent).toEqual([]);
     write = new StorefrontApiError(422, 'PRODUCT_REVIEW_OWN_REVIEW', 'x');
     expect(await reportReviewAction({ kind: 'idle' }, posted({ reviewId: ID, reason: 'spam' }))).toEqual({ kind: 'refused', error: 'PRODUCT_REVIEW_OWN_REVIEW' });
-    session = undefined;
+    session = null;
     expect(await reportReviewAction({ kind: 'idle' }, posted({ reviewId: ID, reason: 'spam' }))).toEqual({ kind: 'refused', error: 'UNAUTHORIZED' });
   });
 });

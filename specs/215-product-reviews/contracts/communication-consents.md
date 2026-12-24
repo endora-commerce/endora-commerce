@@ -315,10 +315,9 @@ documentation warn that the proof goes with the account; keeping it longer is is
   The navigation entry is shown only when the list is non-empty **or** `offered` is true (a registered
   purpose's module is on), so an instance using no consent-based e-mail shows no empty page; the page
   itself always answers (re-review N-d4). Its heading is the focus target of §9: `id="consents"`,
-  `tabIndex={-1}`; when the URL fragment is `#consents` a small client island moves focus to it on
-  mount. Signed out, the page redirects to
-  `/login?next=${encodeURIComponent('/account/communication-consents#consents')}`, as the other account
-  pages do.
+  `tabIndex={-1}`; when the address names it, as the fragment `#consents` or as `?at=consents`, a small
+  client island moves focus to it on mount. Signed out, the page redirects to
+  `/login?next=${encodeURIComponent('/account/communication-consents?at=consents')}` (§9.4).
 - `consent` is a new top-level segment of the storefront's route tree, so it joins
   `RESERVED_TOP_LEVEL_SEGMENTS` (`storefront/app/reserved-segments.ts`, reconciled by
   `check:storefront-indexability`); it is **not** language-neutral — the withdrawal pages take the
@@ -377,8 +376,9 @@ One region (`<main>`, the storefront's notice layout), in this order:
 4. a secondary text link, signed out only: `communicationConsents.withdrawInvalid.forgotPassword` →
    `/password-reset/request`.
 
-`CONSENTS_RETURN_PATH = '/account/communication-consents#consents'` is a module constant in
-`storefront/lib/consent/withdraw-landing.ts`, exported with a pure `landingAction(signedIn: boolean)`
+`CONSENTS_RETURN_PATH = '/account/communication-consents#consents'`, for a link, and
+`CONSENTS_SIGN_IN_PATH = '/account/communication-consents?at=consents'`, for the way back from sign-in, are
+module constants in `storefront/lib/consent/withdraw-landing.ts`, exported with a pure `landingAction(signedIn: boolean)`
 that answers `{ labelKey, href }` given the URL language state — the testable unit (ux-laws §5:
 logic in pure exported functions).
 
@@ -388,13 +388,10 @@ logic in pure exported functions).
   parameter.
 - The sign-in page validates `next` with `sanitiseNext` (`storefront/lib/auth/next-path.ts`) on render
   and again in its server action; the second-step and forced set-up pages carry the sanitised value
-  forward and validate it again; a refused value falls back to `/account`. The fragment survives
-  `sanitiseNext` (query and fragment are kept as written) and reaches the browser in the `Location` of
-  the final redirect, where it selects the focus target. Federated sign-in may drop the fragment; the
-  list's heading is then still the first
-  heading of the page. So does a password sign-in with JavaScript: Next.js drops the fragment of a
-  redirect a server action answers, so the customer arrives on the list without the focus on its heading.
-  Without JavaScript, and from the signed-in action of the page, the fragment and the focus are kept.
+  forward and validate it again; a refused value falls back to `/account`.
+- The way back names the focus target in the query, `?at=consents`, not in a fragment: Next.js drops the
+  fragment of a redirect a server action answers. `sanitiseNext` keeps the query as written. Without
+  JavaScript no focus is moved; the list's heading is the first heading of the page's content.
 - After sign-in, `localeRedirect(next)` adds the language prefix the visitor signed in under.
 
 ### 9.5 Messages — `storefront/lib/i18n/messages/communication-consents.ts`

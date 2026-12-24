@@ -13,6 +13,7 @@ import type { listProducts } from '../lib/api/catalog';
 import type { ModulePresenceSet } from '../lib/api/module-presence';
 import type { ListingChrome } from '../lib/catalog/listing-query';
 import { priceControlsActive, type parseCatalogPriceQuery } from '../lib/catalog-price-query';
+import { localizePath, type UrlLanguageState } from '../lib/i18n/locale-path';
 import { tForLocale } from '../lib/i18n/messages';
 import { moduleActionPresence } from '../lib/module-action-presence';
 import type { ProductRatings } from '../lib/reviews/product-reviews-read';
@@ -21,6 +22,7 @@ import { absoluteUrl } from '../lib/seo/site-url';
 
 export interface CategoryListingProps {
   locale: string;
+  urlState: UrlLanguageState;
   salesChannelCode: string | undefined;
   modules: ModulePresenceSet;
   /** The `h1`, and the name of the listing's `ItemList`. */
@@ -100,7 +102,8 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
           itemListElement: products.data.map((product, index) => ({
             '@type': 'ListItem',
             position: firstPosition + index,
-            url: absoluteUrl(`/p/${product.slug}`),
+            // The address the card links to: the page's language, no redirect in between.
+            url: absoluteUrl(localizePath(`/p/${product.slug}`, props.urlState)),
             name: product.name,
           })),
         }}

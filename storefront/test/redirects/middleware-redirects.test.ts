@@ -23,6 +23,8 @@ const state: {
   identity: ChannelIdentityRead;
   policy: RobotsPolicyRead;
   map: CompiledRedirectMap | null;
+  /** What asking for a more recent copy answers; the same map when absent. */
+  recent?: CompiledRedirectMap | null;
   /** A decision the matcher is made to answer, to hold the middleware's own check on a location. */
   decision: RedirectDecision | null;
 } = { reachability: 'reachable', identity: channel(), policy: { kind: 'none' }, map: null, decision: null };
@@ -43,6 +45,7 @@ vi.mock('../../lib/api/backend-reachability', () => ({
 }));
 vi.mock('../../lib/redirects/redirect-map', () => ({
   readRedirectMap: vi.fn(async () => state.map),
+  readRecentRedirectMap: vi.fn(async () => (state.recent === undefined ? state.map : state.recent)),
 }));
 vi.mock('@endora-commerce/contracts/url-redirect-matcher', async (importActual) => {
   const actual = await importActual<typeof import('@endora-commerce/contracts/url-redirect-matcher')>();
@@ -57,7 +60,7 @@ vi.mock('../../lib/redirects/telemetry', () => ({
 }));
 
 const { middleware } = await import('../../middleware');
-const { readRedirectMap } = await import('../../lib/redirects/redirect-map');
+const { readRedirectMap, readRecentRedirectMap } = await import('../../lib/redirects/redirect-map');
 const { recordRedirectHit, scheduleTelemetryFlush } = await import('../../lib/redirects/telemetry');
 
 beforeEach(() => {
@@ -65,8 +68,10 @@ beforeEach(() => {
   state.identity = channel();
   state.policy = { kind: 'none' };
   state.map = null;
+  delete state.recent;
   state.decision = null;
   vi.mocked(readRedirectMap).mockClear();
+  vi.mocked(readRecentRedirectMap).mockClear();
   vi.mocked(recordRedirectHit).mockClear();
   vi.mocked(scheduleTelemetryFlush).mockClear();
 });
@@ -283,6 +288,46 @@ describe('documents', () => {
     await answer('/a', { 'x-sales-channel': 'pl_retail' });
     expect(vi.mocked(readRedirectMap)).toHaveBeenCalledWith('pl_retail');
     expect(vi.mocked(recordRedirectHit)).toHaveBeenCalledWith('pl_retail', 'rule-a');
+  });
+});
+
+/**
+ * An automatic rule is taken back by the system itself, the moment a page returns to its former
+ * address: a browser must not keep it, and a copy of the map read before that moment must not answer.
+ */
+describe('automatic rules', () => {
+  const automatic = rule('/c/drills', { languageCode: 'en-US', status: 308, automatic: true, target: { kind: 'path', path: '/c/drills-new' } });
+
+  it('are answered as a permanent redirect no cache keeps', async () => {
+    state.map = mapOf([automatic]);
+    const got = await answer('/en/c/drills');
+    expect(got).toMatchObject({ status: 308, location: '/en/c/drills-new' });
+    expect(got.headers['cache-control']).toBe('private, no-store');
+  });
+
+  it('do not answer once the page is back at the address: the map is checked first', async () => {
+    state.map = mapOf([automatic]);
+    state.recent = mapOf([]);
+    const got = await answer('/en/c/drills', { 'x-sales-channel': 'b2b' });
+    expect(got.status).toBe(200);
+    expect(got.location).toBeNull();
+    expect(readRecentRedirectMap).toHaveBeenCalledWith('b2b');
+    expect(recordRedirectHit).not.toHaveBeenCalled();
+  });
+
+  it('give way to what the recent map says of the address', async () => {
+    state.map = mapOf([automatic]);
+    state.recent = mapOf([rule('/c/drills', { languageCode: 'en-US', target: { kind: 'path', path: '/c/tools' } })]);
+    const got = await answer('/en/c/drills');
+    expect(got).toMatchObject({ status: 301, location: '/en/c/tools' });
+    expect(got.headers['cache-control']).toBe('public, max-age=3600');
+  });
+
+  it('are the only rules checked: an operator’s rule, and an address no rule matches, ask nothing more', async () => {
+    state.map = mapOf([automatic, rule('/en/old')]);
+    await answer('/en/old');
+    await answer('/en/c/other');
+    expect(readRecentRedirectMap).not.toHaveBeenCalled();
   });
 });
 

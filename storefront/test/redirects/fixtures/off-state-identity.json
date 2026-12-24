@@ -225,7 +225,7 @@
       "status": 301,
       "location": "/en/news/post",
       "headers": {
-        "cache-control": "public, max-age=3600"
+        "cache-control": "private, no-store"
       },
       "forwarded": null,
       "rewrite": null,
@@ -859,7 +859,7 @@
       "status": 301,
       "location": "/en/news/post",
       "headers": {
-        "cache-control": "public, max-age=3600",
+        "cache-control": "private, no-store",
         "x-robots-tag": "noindex"
       },
       "forwarded": null,
