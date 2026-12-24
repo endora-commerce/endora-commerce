@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { Field } from '@puckeditor/core';
 import { PB_DATA_METADATA, PB_FIELD_INPUT_CLASS, useContentLocale } from '@endora-commerce/page-builder-core';
-import { pickLocalized } from '@endora-commerce/contracts';
+import { categoryHasSlug, pickLocalized } from '@endora-commerce/contracts';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { apiClient, normalize } from '@endora-commerce/admin-kit/lib';
 import { Button } from '@endora-commerce/admin-kit/ui';
@@ -50,7 +50,15 @@ interface AdminCategory {
   parentCategoryId: string | null;
   name: Record<string, string>;
   slug: string;
+  /** The slugs the 0.117.0 upgrade replaced: a stored selection may still name one (issue #3087). */
+  formerSlugs?: string[];
   sortOrder: number;
+}
+
+interface CategoryOption {
+  slug: string;
+  formerSlugs?: string[];
+  label: string;
 }
 
 /**
@@ -68,7 +76,7 @@ function productTitle(name: string, fallback: string): string {
   return name || fallback;
 }
 
-function flattenCategories(categories: AdminCategory[], language: string): { slug: string; label: string }[] {
+function flattenCategories(categories: AdminCategory[], language: string): CategoryOption[] {
   const byParent = new Map<string | null, AdminCategory[]>();
   for (const cat of categories) {
     const key = cat.parentCategoryId;
@@ -76,12 +84,16 @@ function flattenCategories(categories: AdminCategory[], language: string): { slu
     list.push(cat);
     byParent.set(key, list);
   }
-  const walk = (parentId: string | null, level: number): { slug: string; label: string }[] => {
+  const walk = (parentId: string | null, level: number): CategoryOption[] => {
     const nodes = byParent.get(parentId) ?? [];
     return nodes.flatMap((cat) => {
       const prefix = level > 0 ? `${'—'.repeat(level)} ` : '';
       return [
-        { slug: cat.slug, label: `${prefix}${pickCategoryName(cat.name, cat.slug, language)}` },
+        {
+          slug: cat.slug,
+          ...(cat.formerSlugs ? { formerSlugs: cat.formerSlugs } : {}),
+          label: `${prefix}${pickCategoryName(cat.name, cat.slug, language)}`,
+        },
         ...walk(cat.id, level + 1),
       ];
     });
@@ -93,7 +105,7 @@ function flattenCategories(categories: AdminCategory[], language: string): { slu
  * The categories as options, named in the language being edited (the builder names it through
  * `PageBuilderContentLocaleProvider`); outside a builder, in the admin's (issue #2602).
  */
-function useCategoryOptions(): { categories: { slug: string; label: string }[]; loading: boolean } {
+function useCategoryOptions(): { categories: CategoryOption[]; loading: boolean } {
   const [rows, setRows] = useState<AdminCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const { language: adminLanguage } = useTranslationContext();
@@ -357,12 +369,17 @@ function CategorySearchModal({
 
   if (!open) return null;
 
-  const toggle = (slug: string): void => {
+  const chosen = (category: CategoryOption, slugs: string[]): boolean =>
+    slugs.some((slug) => categoryHasSlug(category, slug));
+
+  const toggle = (category: CategoryOption): void => {
     if (multiple) {
-      setDraft((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]));
+      setDraft((prev) =>
+        chosen(category, prev) ? prev.filter((slug) => !categoryHasSlug(category, slug)) : [...prev, category.slug],
+      );
       return;
     }
-    onApply([slug]);
+    onApply([category.slug]);
     onClose();
   };
 
@@ -388,7 +405,7 @@ function CategorySearchModal({
           ) : (
             <ul className="divide-y">
               {filtered.map((cat) => {
-                const checked = draft.includes(cat.slug);
+                const checked = chosen(cat, draft);
                 return (
                   <li key={cat.slug}>
                     <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted/40">
@@ -396,7 +413,7 @@ function CategorySearchModal({
                         type={multiple ? 'checkbox' : 'radio'}
                         name="category-pick"
                         checked={checked}
-                        onChange={(): void => toggle(cat.slug)}
+                        onChange={(): void => toggle(cat)}
                       />
                       <span className="text-sm">{cat.label}</span>
                     </label>
@@ -571,8 +588,10 @@ function CategorySlugsFieldControl({
   const selected = Array.isArray(value) ? value : [];
   const { categories } = useCategoryOptions();
   const [modalOpen, setModalOpen] = useState(false);
-  const labelBySlug = useMemo(() => new Map(categories.map((c) => [c.slug, c.label])), [categories]);
-  const listItems = selected.map((slug) => ({ slug, label: labelBySlug.get(slug) ?? slug }));
+  const listItems = selected.map((slug) => ({
+    slug,
+    label: categories.find((category) => categoryHasSlug(category, slug))?.label ?? slug,
+  }));
 
   return (
     <FieldShell label={label}>
@@ -617,7 +636,7 @@ export function SingleCategoryFieldControl({
   const { categories, loading } = useCategoryOptions();
   const [modalOpen, setModalOpen] = useState(false);
   const selected = typeof value === 'string' ? value : '';
-  const selectedLabel = categories.find((c) => c.slug === selected)?.label ?? selected;
+  const selectedLabel = categories.find((c) => categoryHasSlug(c, selected))?.label ?? selected;
 
   const selectedSlugs = useMemo(() => (selected ? [selected] : []), [selected]);
 

@@ -114,6 +114,7 @@ export function transactionalEmailsModule(
       ...(options.translator ? { translator: options.translator } : {}),
       ...(options.assets ? { assets: options.assets } : {}),
       ...(options.salesChannels ? { salesChannels: options.salesChannels } : {}),
+      shopName: (salesChannelId) => branding.shopName(salesChannelId),
     });
 
     const blocks = new EmailBlockService(options.emFactory, options.commandBus, emailSafeNames, options.assets);

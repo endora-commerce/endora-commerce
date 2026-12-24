@@ -1,5 +1,5 @@
 import type { CmsBlogPostCard } from '../schema/blog-types.js';
-import { categoryLogicalPath } from '@endora-commerce/contracts';
+import { categoryHasSlug, categoryLogicalPath } from '@endora-commerce/contracts';
 import type { CmsCategoryNode, CmsProductSummary } from '../schema/catalog-types.js';
 import type { CatalogCategoryItem } from './block-data.js';
 import { getCatalogPreviewApi, type FormBlockData, type NewsletterConsentBlockData } from './catalog-preview-bridge.js';
@@ -133,7 +133,7 @@ export function categoryItemPath(item: Pick<CatalogCategoryItem, 'slug' | 'urlKe
 
 function findCategory(nodes: CmsCategoryNode[], slug: string): CmsCategoryNode | null {
   for (const node of nodes) {
-    if (node.slug === slug) return node;
+    if (categoryHasSlug(node, slug)) return node;
     const found = findCategory(node.children, slug);
     if (found) return found;
   }
@@ -151,8 +151,8 @@ export function filterCategories(
 ): CatalogCategoryItem[] {
   const flat = flattenCategories(nodes);
   if (opts.selectionMode === 'manual') {
-    const slugSet = new Set(opts.categorySlugs ?? []);
-    return flat.filter((c) => slugSet.has(c.slug));
+    const chosen = new Set((opts.categorySlugs ?? []).map((slug) => findCategory(nodes, slug)?.slug));
+    return flat.filter((c) => chosen.has(c.slug));
   }
   if (opts.selectionMode === 'childrenOf' && opts.parentSlug) {
     const parent = findCategory(nodes, opts.parentSlug);
