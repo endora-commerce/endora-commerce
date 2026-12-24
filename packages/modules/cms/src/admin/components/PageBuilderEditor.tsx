@@ -629,6 +629,9 @@ export function buildPageBuilderEditorConfig(input: PageBuilderEditorConfigInput
   return withContentDefaultProps(translated, input.contentLocale, CMS_CONTENT_DEFAULT_PROPS, input.contentDefault);
 }
 
+/** Issue #3134 — what the canvas allows an administrator who may only read the content. */
+const READ_ONLY_PERMISSIONS = { drag: false, duplicate: false, delete: false, edit: false, insert: false } as const;
+
 export function PageBuilderEditor({
   data,
   onChange,
@@ -645,9 +648,16 @@ export function PageBuilderEditor({
   resource,
   savedVersion,
   salesChannelId = null,
+  readOnly = false,
 }: {
   data: Data | null;
   onChange: (data: Data) => void;
+  /**
+   * Issue #3134 — shows the content without letting it change: no block can be
+   * added, moved, removed or edited, and the toolbar offers no action that
+   * writes (copy from a language, clear, templates, translation).
+   */
+  readOnly?: boolean;
   /**
    * Takes the documents the canvas completes by itself while it loads: Puck
    * runs each block's `resolveData` once on mount, and a document stored by an
@@ -1035,7 +1045,7 @@ export function PageBuilderEditor({
     languages,
     activeLanguage,
     editorData: editorData,
-    onCopyFromLanguage: onResolveLanguageContent
+    onCopyFromLanguage: !readOnly && onResolveLanguageContent
       ? async (sourceLanguage: string): Promise<void> => {
           const resolved = await onResolveLanguageContent(sourceLanguage);
           if (isEmptyPageBuilderData(resolved)) {
@@ -1044,16 +1054,18 @@ export function PageBuilderEditor({
           applyCanvasData(structuredClone(resolved as Data));
         }
       : null,
-    onClearCanvas: (): void => {
-      applyCanvasData(emptyPageBuilderData());
-    },
-    onSaveAsTemplate: onSaveAsTemplate
+    onClearCanvas: readOnly
+      ? null
+      : (): void => {
+          applyCanvasData(emptyPageBuilderData());
+        },
+    onSaveAsTemplate: !readOnly && onSaveAsTemplate
       ? async (meta, canvasData): Promise<void> => {
           await onSaveAsTemplate(meta, canvasData);
         }
       : null,
-    onListTemplatesForApply: onListTemplatesForApply ?? null,
-    onApplyTemplate: onResolveTemplateLayout
+    onListTemplatesForApply: readOnly ? null : (onListTemplatesForApply ?? null),
+    onApplyTemplate: !readOnly && onResolveTemplateLayout
       ? async (templateId: string): Promise<void> => {
           const next = await onResolveTemplateLayout(templateId);
           applyCanvasData(structuredClone(next));
@@ -1062,7 +1074,7 @@ export function PageBuilderEditor({
     drawerSearchPlaceholder: t('pageBuilder.drawer.searchPlaceholder'),
     drawerSearchEmpty: t('pageBuilder.drawer.searchEmpty'),
     translate:
-      canTranslate && translation && activeLanguage
+      !readOnly && canTranslate && translation && activeLanguage
         ? { capability: translation, activeLanguage }
         : null,
   };
@@ -1274,6 +1286,7 @@ export function PageBuilderEditor({
                 data={editorData}
                 onChange={handleEditorChange}
                 onAction={handlePuckAction}
+                {...(readOnly ? { permissions: READ_ONLY_PERMISSIONS } : {})}
                 viewports={viewports}
                 iframe={{ enabled: true, waitForStyles: true }}
                 plugins={plugins}
