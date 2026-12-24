@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
@@ -112,8 +113,23 @@ beforeEach(() => {
   });
 });
 
+/** The newsletter's own contributions, with another loader for the question's code where one is given. */
+function contributionsWith(load?: () => Promise<{ default: unknown }>): AdminContributions {
+  if (load === undefined) return newsletter.contributions;
+  const zones = newsletter.contributions.zones?.map((zone) => ({ ...zone, component: load }));
+  return { ...newsletter.contributions, ...(zones === undefined ? {} : { zones }) };
+}
+
+const question = () => import('../../../../packages/modules/newsletter/src/admin/zones/CustomerDeleteUnsubscribe');
+
 async function openDialog(
-  options: { permissions?: string[]; present?: string[]; language?: 'en' | 'pl' } = {},
+  options: {
+    permissions?: string[];
+    present?: string[];
+    language?: 'en' | 'pl';
+    /** Stands in for the chunk of the newsletter's question; the real one by default. */
+    load?: () => Promise<{ default: unknown }>;
+  } = {},
 ): Promise<HTMLElement> {
   const language = options.language ?? 'en';
   const words = bundle(language);
@@ -129,7 +145,7 @@ async function openDialog(
           permissions: options.permissions ?? ['customers:read', 'customers:manage', 'newsletter:read', 'newsletter:write'],
         }),
         presence: modulePresence({ present: options.present ?? ['customers', 'newsletter'] }),
-        contributions: [{ moduleId: 'newsletter', contributions: newsletter.contributions }],
+        contributions: [{ moduleId: 'newsletter', contributions: contributionsWith(options.load) }],
       },
     ),
     words,
@@ -226,10 +242,85 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
     expect(writes).toHaveLength(2);
   });
 
+  it("waits for the question's code when the operator confirms before it has loaded", async () => {
+    let arrive: () => void = () => undefined;
+    const load = () => new Promise<{ default: unknown }>((done) => { arrive = () => void question().then(done); });
+    const dialog = await openDialog({ load });
+    await confirmIn(dialog);
+    expect(writes).toEqual([]);
+    arrive();
+    const box = await within(dialog).findByRole('checkbox', { name: QUESTION });
+    await waitFor(() => expect(box).toBeEnabled());
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(nl['customerDelete.found']!);
+    expect(writes).toEqual([]);
+    await confirmIn(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toEqual([`DELETE ${CUSTOMER_URL}`, `POST ${SUBSCRIBERS_URL}/s1/unsubscribe`]);
+  });
+
+  it("says it when the question's code cannot be loaded, and deletes only on a second, deliberate confirm", async () => {
+    const noise = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let fail: () => void = () => undefined;
+    const load = () => new Promise<{ default: unknown }>((_done, refuse) => { fail = () => refuse(new Error('chunk')); });
+    const dialog = await openDialog({ load });
+    await confirmIn(dialog);
+    fail();
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('newsletter'));
+    expect(writes).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete anyway' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toEqual([`DELETE ${CUSTOMER_URL}`]);
+    noise.mockRestore();
+  });
+
+  it('does not wait for the code for ever', async () => {
+    const dialog = await openDialog({ load: () => new Promise(() => undefined) });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(within(dialog).getByRole('button', { name: cu['detail.confirm.delete.action']! }));
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(cu['detail.confirm.delete.questionsLate']!);
+      expect(within(dialog).getByRole('button', { name: core['common.action.cancel']! })).toBeEnabled();
+      expect(writes).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries what is left when the second of two unsubscribes fails', async () => {
+    subscriptions = page(subscriber('s1', 'active'), subscriber('s2', 'active'));
+    postSpy.mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce(refusal(500, 'INTERNAL', 'No.'));
+    const dialog = await openDialog();
+    await within(dialog).findByRole('checkbox', { name: QUESTION });
+    await confirmIn(dialog);
+    await userEvent.click(await screen.findByRole('button', { name: core['common.action.retry']! }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    expect(writes.slice(1)).toEqual([
+      `POST ${SUBSCRIBERS_URL}/s1/unsubscribe`,
+      `POST ${SUBSCRIBERS_URL}/s2/unsubscribe`,
+      `POST ${SUBSCRIBERS_URL}/s2/unsubscribe`,
+    ]);
+  });
+
+  it('locks the choice while it is being written, and an old error goes when the choice changes', async () => {
+    let refuse: (reason: unknown) => void = () => undefined;
+    deleteSpy.mockImplementation(() => new Promise((_done, no) => { refuse = no; }));
+    const dialog = await openDialog();
+    const box = await within(dialog).findByRole('checkbox', { name: QUESTION });
+    await confirmIn(dialog);
+    await waitFor(() => expect(box).toBeDisabled());
+    refuse(refusal(409, 'ORG_OWNER_DEPLETION', 'This customer is the last administrator.'));
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('last administrator'));
+    expect(box).toBeEnabled();
+    await userEvent.click(box);
+    expect(within(dialog).getByRole('alert')).toBeEmptyDOMElement();
+  });
+
   it('says it when the subscription cannot be read, and still deletes', async () => {
     subscriptions = () => Promise.reject(refusal(500, 'INTERNAL', 'No.'));
     const dialog = await openDialog();
-    expect(await within(dialog).findByText(nl['customerDelete.readFailed']!)).toBeInTheDocument();
+    expect(await within(dialog).findByText(nl['customerDelete.readFailed']!)).toHaveAttribute('role', 'alert');
     await confirmIn(dialog);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes).toEqual([`DELETE ${CUSTOMER_URL}`]);
@@ -246,6 +337,7 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
 
   it.each([
     ['the newsletter is switched off', { present: ['customers'] }],
+    ['the operator may not read subscribers', { permissions: ['customers:read', 'customers:manage', 'newsletter:write'] }],
     ['the operator may not unsubscribe', { permissions: ['customers:read', 'customers:manage', 'newsletter:read'] }],
   ])('asks and requests nothing when %s', async (_name, options) => {
     const dialog = await openDialog(options);

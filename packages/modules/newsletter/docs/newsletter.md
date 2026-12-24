@@ -234,8 +234,8 @@ pending subscription, it shows **Also unsubscribe from the newsletter**,
 already selected. Leave it selected for a normal unsubscribe, as described
 above: the records stay as proof, and no e-mail is sent. Clear it if the
 customer wants to close only the account. Restoring the account later does not
-subscribe the customer again. An operator sees the question with the
-`newsletter:write` permission. A subscription made without an account is never
+subscribe the customer again. An operator without `newsletter:read` or
+`newsletter:write` is not asked, and the subscription goes on. A subscription made without an account is never
 offered, even with the same address.
 
 For an integration, `GET /api/v1/admin/newsletter/subscribers` takes

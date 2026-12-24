@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AdminZoneProps, SubscriberSummary } from '@endora-commerce/contracts';
-import { ApiError, useSaveParticipant, type SaveParticipantHandlers } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useSaveParticipant, type SaveParticipantHandlers } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Checkbox } from '@endora-commerce/admin-kit/ui';
 import { newsletterClient } from '../api/newsletter-client.js';
@@ -45,17 +45,23 @@ async function readSubscriptions(customerAccountId: string): Promise<Read> {
  * The part is staged from the first render, before the read is back: an
  * operator who confirms faster than that waits for the answer, and is asked
  * instead of having the subscription go on unsaid.
+ *
+ * An operator who may not read subscribers is not asked, like one who may not
+ * unsubscribe (the zone declaration's permission): neither could act on it.
  */
 export function CustomerDeleteUnsubscribe({
   customerId,
   saveSession,
 }: AdminZoneProps<'customer.delete.choices'>): ReactNode {
   const t = useTranslation('newsletter');
+  const canRead = useAuth().hasPermission('newsletter:read');
   const checkboxId = useId();
   const helpId = useId();
   const [read, setRead] = useState<Read>({ phase: 'loading' });
   const shown = useRef<Read['phase']>('loading');
   shown.current = read.phase;
+  // Unsubscribed already, so a retry names only what is left.
+  const done = useRef(new Set<string>());
   const pending = useRef<Promise<Read> | null>(null);
 
   const handlers = useMemo<SaveParticipantHandlers<Choice>>(
@@ -73,10 +79,11 @@ export function CustomerDeleteUnsubscribe({
       save: async (draft) => {
         const answer = await pending.current;
         if (answer?.phase === 'found') {
-          // One at a time; the unsubscribe is idempotent, so a retry may name one already done.
           for (const { id } of answer.subscribers) {
+            if (done.current.has(id)) continue;
             const { version } = await newsletterClient.getSubscriber(id);
             await newsletterClient.unsubscribe(id, version, t('customerDelete.reason'));
+            done.current.add(id);
           }
         }
         return draft;
@@ -86,13 +93,14 @@ export function CustomerDeleteUnsubscribe({
   );
   const { draft, setDraft } = useSaveParticipant(
     saveSession,
-    { key: 'unsubscribe', label: t('customerDelete.part'), writable: true, loaded: KEEPS },
+    { key: 'unsubscribe', label: t('customerDelete.part'), writable: canRead, loaded: KEEPS },
     handlers,
   );
 
   const setChoice = useRef(setDraft);
   setChoice.current = setDraft;
   useEffect(() => {
+    if (!canRead) return undefined;
     let alive = true;
     const request = readSubscriptions(customerId);
     pending.current = request;
@@ -106,9 +114,9 @@ export function CustomerDeleteUnsubscribe({
     return (): void => {
       alive = false;
     };
-  }, [customerId]);
+  }, [customerId, canRead]);
 
-  if (read.phase === 'failed') return <p>{t('customerDelete.readFailed')}</p>;
+  if (read.phase === 'failed') return <p role="alert">{t('customerDelete.readFailed')}</p>;
   if (read.phase !== 'found') return null;
   return (
     <div className="flex items-start gap-2">

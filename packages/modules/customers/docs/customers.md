@@ -169,7 +169,8 @@ itself.
 The delete dialog also asks what else should end with the account. With the Newsletter module on, and only
 when the account has an active or pending subscription, it offers **Also unsubscribe from the newsletter**, already
 selected; see the Newsletter module's documentation. If the account is deleted but the unsubscribe fails, the
-dialog stays open, says so and offers to try again.
+dialog stays open, says so and offers to try again. If the question itself cannot be loaded, the dialog says so
+and deletes the account only when you confirm once more.
 
 A module adds such a question through the admin zone `customer.delete.choices`, which hands it
 `{ customerId, saveSession }`. `saveSession` is the dialog's own: a choice staged with `useSaveParticipant` is

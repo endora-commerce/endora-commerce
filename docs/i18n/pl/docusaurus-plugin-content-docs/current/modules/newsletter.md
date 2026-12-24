@@ -206,7 +206,8 @@ newsletter przychodzi dalej. Dlatego okno usuwania klienta o to pyta. Gdy konto 
 oczekujący zapis, pokazuje **Wypisz też z newslettera**, od razu zaznaczone. Pozostaw zaznaczenie, aby
 wypisać klienta w zwykły sposób, opisany wyżej: rekordy zostają jako dowód, a żaden e-mail nie jest
 wysyłany. Odznacz, jeśli klient chce zamknąć tylko konto. Późniejsze przywrócenie konta nie zapisze
-klienta ponownie. Pytanie widzi operator z uprawnieniem `newsletter:write`. Zapis dokonany bez konta
+klienta ponownie. Operator bez uprawnienia `newsletter:read` lub `newsletter:write` nie zobaczy
+pytania, a zapis pozostanie aktywny. Zapis dokonany bez konta
 nigdy nie jest proponowany, nawet z tym samym adresem.
 
 Dla integracji `GET /api/v1/admin/newsletter/subscribers` przyjmuje `customerAccountId` i zwraca zapisy

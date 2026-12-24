@@ -7,8 +7,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 
 /**
  * Issue #3099 — what the dialog that deletes a customer asks of the newsletter's routes: the
- * subscriptions an account **owns**, never the ones that only share an address, and an unsubscribe
- * that still works once the account is deleted.
+ * subscriptions an account **owns**, never one that nobody owns, and an unsubscribe that still
+ * works once the account is deleted and that restoring the account does not undo.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -65,7 +65,7 @@ describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('unsubscribes the subscription of an account that is already deleted', async () => {
+  it('unsubscribes for an account that is already deleted, and restoring it does not subscribe again', async () => {
     await h
       .em()
       .getConnection()
@@ -79,5 +79,14 @@ describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
     });
     expect(res.statusCode, res.body).toBe(200);
     expect((res.json() as { data: { status: string } }).data.status).toBe('unsubscribed');
+
+    const restored = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/customers/${TEST_CUSTOMER_ID}/restore`,
+      cookies: ADMIN,
+    });
+    expect(restored.statusCode, restored.body).toBe(200);
+    const after = await h.app.inject({ method: 'GET', url: `${BASE}/${owned}`, cookies: ADMIN });
+    expect((after.json() as { data: { status: string } }).data.status).toBe('unsubscribed');
   });
 });
