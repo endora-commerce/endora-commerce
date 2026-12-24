@@ -172,7 +172,7 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     setRefusedSave(null);
     setSaveFailed(null);
     setRefusedForm(null);
-    setActiveLanguage((current) => (current !== null && next.versions.some((v) => v.languageCode === current) ? current : (next.versions[0]?.languageCode ?? null)));
+    setActiveLanguage((current) => (current !== null && next.versions.some((v) => v.languageCode === current) ? current : null));
   }
 
   const title = editing ? (canWrite ? t('pages.edit.title') : t('pages.view.title')) : t('pages.new.title');
@@ -198,7 +198,11 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
     }
     return list;
   }, [offered, draft.versions]);
-  const shownLanguage = activeLanguage !== null && tabLanguages.includes(activeLanguage) ? activeLanguage : (tabLanguages[0] ?? null);
+  // Until a tab is chosen: the first language, in the tabs' order, the page has a version in.
+  const shownLanguage =
+    activeLanguage !== null && tabLanguages.includes(activeLanguage)
+      ? activeLanguage
+      : (tabLanguages.find((code) => draft.versions.some((version) => version.languageCode === code)) ?? tabLanguages[0] ?? null);
 
   // The code of a new page follows the first version's heading until it is typed.
   const codeKey = useDerivedKey({

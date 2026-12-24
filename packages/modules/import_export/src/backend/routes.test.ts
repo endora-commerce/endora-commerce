@@ -392,6 +392,38 @@ describe('UTF-8 import bodies (216 T011)', () => {
       expect(handed).toEqual([[{ channel: 'web', code: 'bosch', language: 'pl-PL', slug: 'bosch', title: 'Wiertarki, Bosch', heading: 'Wiertarki Bosch' }]]);
       await app.close();
     });
+
+    // The file Excel saves on a Windows set to Polish: semicolons, `PRAWDA` for a true `active`
+    // (spec 218's spreadsheet booleans) and Polish letters. Saved as "CSV UTF-8" it imports; saved as
+    // plain "CSV", which is Windows-1250 there, it is refused as a whole and nothing is written.
+    const polishFile = 'channel;code;language;slug;title;heading;active\r\nweb;lodz;pl-PL;lodz;Wiertarki z Łodzi;Żółte wiertarki;PRAWDA\r\n';
+    const CP1250: Readonly<Record<string, number>> = { 'Ł': 0xa3, 'Ż': 0xaf, 'ó': 0xf3, 'ł': 0xb3 };
+    const windows1250 = (text: string): Buffer => Buffer.from([...text].map((char) => CP1250[char] ?? char.charCodeAt(0)));
+
+    it('imports a Polish semicolon "CSV UTF-8" file whose active column says PRAWDA', async () => {
+      const { ports, handed } = landingPorts();
+      const { app } = await server(ports);
+      const res = await post(app, 'filter-landing-pages', Buffer.from(polishFile, 'utf8'));
+      expect(res.statusCode, res.body).toBe(200);
+      expect(handed).toEqual([
+        [{ channel: 'web', code: 'lodz', language: 'pl-PL', slug: 'lodz', title: 'Wiertarki z Łodzi', heading: 'Żółte wiertarki', active: 'true' }],
+      ]);
+      await app.close();
+    });
+
+    it('refuses the same file saved as Windows-1250 as a whole, naming its row, nothing written', async () => {
+      const { ports, handed } = landingPorts();
+      const { app } = await server(ports);
+      const body = windows1250(polishFile);
+      expect(body.includes(0xa3)).toBe(true);
+      const res = await post(app, 'filter-landing-pages', body);
+      expect(res.statusCode, res.body).toBe(400);
+      const error = (res.json() as { error: { code: string; details: unknown[] } }).error;
+      expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(error.details).toEqual([{ path: 'body', issue: 'row 2: not valid UTF-8', code: 'not_utf8', row: 2 }]);
+      expect(handed).toEqual([]);
+      await app.close();
+    });
   });
 
   it('imports a UTF-8 body with a byte order mark as before, Polish text intact', async () => {

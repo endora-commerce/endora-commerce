@@ -67,6 +67,9 @@ records the size and a hash of the content, not the content itself.
 In every state but *Served* the address answers "not found". Nothing is deleted, and the page is
 served again once the reason is gone. A page is never shown with fewer filters than you chose.
 
+The products on a page come from the shop's listing cache: a product added to or taken out of the
+category, or a subcategory hidden from the sales channel, can take about a minute to show there.
+
 ## The address {#address}
 
 A landing page is at the category's address followed by its URL key: `/c/drills/bosch`, or
@@ -178,7 +181,7 @@ starts with none.
 | `language` | yes | A language the channel offers, such as `pl-PL` |
 | `category` | for a new page | The category's id (what an export writes), its Global URL key, or its path of URL keys from the top category, such as `power-tools/drills` |
 | `filters` | for a new page | Attribute keys and option values: `brand=bosch\|makita;cordless=true`. The order does not matter. Inside a key or a value write `%25`, `%3B`, `%7C` and `%3D` for `%`, `;`, `\|` and `=` |
-| `active` | no | `true` or `false`. A new page without it is active |
+| `active` | no | `true` or `false`; `TRUE`, `FALSE` and the `PRAWDA`, `FAŁSZ` of a Polish spreadsheet are read too. A new page without it is active |
 | `position` | no | A whole number from 0 up. A new page without it has 0 |
 | `slug` | yes | The URL key in this language: lower-case letters, digits and single hyphens, at most 160 characters |
 | `title` | yes | At most 160 characters |

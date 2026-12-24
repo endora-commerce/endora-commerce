@@ -255,6 +255,23 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
     return rows.map((row) => row.product_id);
   }
 
+  /** Issue #2680 — {@link listProductIdsInSubtree} over a set, in one statement. */
+  async listProductIdsInSubtrees(categoryIds: readonly string[]): Promise<string[]> {
+    if (categoryIds.length === 0) return [];
+    const rows = await this.emFactory().execute<Array<{ product_id: string }>>(
+      `with recursive subtree as (
+           select id from categories where id = any(?::uuid[])
+            union
+           select c.id from categories c join subtree s on c.parent_category_id = s.id
+         )
+         select distinct pc.product_id
+           from product_categories pc
+           join subtree s on s.id = pc.category_id`,
+      [`{${[...new Set(categoryIds)].join(',')}}`],
+    );
+    return rows.map((row) => row.product_id);
+  }
+
   /**
    * The selection walk — see the port's contract for why it is not a batched
    * {@link listProductIdsInSubtree}. It skips soft-deleted categories and it
