@@ -1,5 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  AdminI18nTranslatePort,
+  TransactionalEmailSender,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
   GatewayRefundRegistryPort,
@@ -64,9 +66,9 @@ import { PAYMENT_STATUS_CHANGED_DEFAULT } from './email-templates/transactional-
  *
  * The order-status registry is already a port `delivery_methods` provides, and
  * the manifest already declares that dependency. The transactional-email sender
- * stays contributed: `transactional_emails` announces it through a callback a
- * root holds, later than this module composes, so a port would point the
- * dependency at a module that does not yet have the value.
+ * is `transactional_emails`' own accessor, read at every e-mail. It used to be
+ * contributed by the root, so an installation whose root contributes nothing
+ * sent no payment e-mail (issue #3109).
  *
  * **The four built-in adapters came home in T143a cluster 6.** They live in
  * this module (`adapters/built-in-adapters.ts`); `payment_methods` merely holds
@@ -91,7 +93,9 @@ export interface PaymentsCradle {
   readonly organizationReadPort: OrganizationReadPort;
   /** Owned by `payment_methods`: the table this module's adapters are listed in. */
   readonly paymentAdapterRegistry: PaymentAdapterRegistryPort;
-  /** Contribution point: absent means a payment-status e-mail is not sent. */
+  /** Owned by `transactional_emails`: the platform's e-mail sender. */
+  readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
+  /** The sender of this module's e-mail; a composition may contribute its own. */
   readonly paymentEmailSender: PaymentEmailNotifierDeps['getTransactionalEmailSender'];
   readonly paymentEmailNotifier: PaymentEmailNotifier;
   /**
@@ -129,10 +133,13 @@ export function registerModule(ctx: ModuleContext): void {
      */
     gatewayRefundRegistry: ctx.asFunction(() => gatewayRefundRegistry).singleton(),
 
-    // Contribution point, defaulted to no sender: a deployment without a
-    // transactional-email surface sends nothing rather than failing to settle.
+    // `transactional_emails`' sender, read at every e-mail: that module exposes it after this one composes,
+    // and may be off. A composition that contributes its own sender replaces this one, so an e-mail goes out
+    // once either way (issue #3109).
     paymentEmailSender: ctx
-      .asFunction((): PaymentsCradle['paymentEmailSender'] => () => undefined)
+      .asFunction(
+        (): PaymentsCradle['paymentEmailSender'] => () => ctx.cradle<PaymentsCradle>().transactionalEmailSenderAccessor(),
+      )
       .singleton(),
 
     paymentEmailNotifier: ctx
@@ -145,10 +152,9 @@ export function registerModule(ctx: ModuleContext): void {
               ctx,
               'customerAccountReadPort',
             ),
-            // Read per call: a root contributes the sender after
-            // `transactional_emails` announces it, which is later than this.
             getTransactionalEmailSender: () =>
               ctx.cradle<PaymentsCradle>().paymentEmailSender(),
+            translator: lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
           }),
       )
       .singleton(),

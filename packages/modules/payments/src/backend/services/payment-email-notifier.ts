@@ -5,11 +5,12 @@
 
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  AdminI18nTranslatePort,
   CustomerAccountReadPort,
   OrderReadPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 /**
@@ -66,6 +67,8 @@ export interface PaymentEmailNotifierDeps {
   orderRead: OrderReadPort;
   customerAccountRead: CustomerAccountReadPort;
   getTransactionalEmailSender: () => TransactionalEmailSender | undefined;
+  /** Words the status in the e-mail's language, with the order's channel's own wording (issue #3109). */
+  translator: Pick<AdminI18nTranslatePort, 'translate'>;
   log?: PaymentEmailLog;
 }
 
@@ -108,15 +111,23 @@ export class PaymentEmailNotifier {
       );
       if (!customer?.email) return this.notSent(orderId, 'no_recipient');
       const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
+      const language = channel?.defaultLanguage ?? 'en-US';
+      const statusLabel = await this.deps.translator.translate(
+        'payments',
+        `email.paymentStatus.${status}`,
+        messageLanguageOf(language),
+        undefined,
+        { channel: order.salesChannelId },
+      );
       const outcome = await sender.send({
         code: 'payment_status_changed',
         salesChannelId: order.salesChannelId,
-        language: channel?.defaultLanguage ?? 'en-US',
+        language,
         to: customer.email,
         messageId: `payment_status_changed:${order.id}:${status}`,
         variables: {
           order: { businessId: order.businessId },
-          payment: { status, statusLabel: status === 'paid' ? 'Paid' : 'Failed', failureReason: failureReason ?? '' },
+          payment: { status, statusLabel, failureReason: failureReason ?? '' },
         },
         meta: { orderId: order.id, kind: 'payment_status_changed', status },
       });

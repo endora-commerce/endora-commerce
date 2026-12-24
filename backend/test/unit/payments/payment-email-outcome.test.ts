@@ -122,6 +122,7 @@ function notifier(
       'customer' in rows ? (rows.customer ?? null) : customer,
     ),
     getTransactionalEmailSender: () => sender,
+    translator: { translate: async (...asked) => JSON.stringify(asked) },
     log: (message, context) => logged.push({ message, context }),
   });
 }
@@ -136,6 +137,15 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     });
     expect(sender.sent).toHaveLength(1);
     expect(logged).toHaveLength(0);
+  });
+
+  it("words the status in the e-mail's language, with the order's channel's wording (#3109)", async () => {
+    const sender = new CapturingSender();
+    await notifier(sender, [], { channel: { id: CHANNEL_ID, defaultLanguage: 'pl-PL' } }).notify(ORDER_ID, 'paid', null);
+    expect(sender.sent[0]!.language).toBe('pl-PL');
+    expect((sender.sent[0]!.variables['payment'] as { statusLabel: string }).statusLabel).toBe(
+      JSON.stringify(['payments', 'email.paymentStatus.paid', 'pl', null, { channel: CHANNEL_ID }]),
+    );
   });
 
   it('reports the e-mail the operator switched off, instead of looking delivered', async () => {
