@@ -165,7 +165,7 @@ describe('import_export — off state [integration]', () => {
   it('drops the Filter landing pages entity while `filter_landing_pages` is deactivated, and nothing else', async () => {
     // `specs/218-filter-landing-pages/` — the pages' CSV is `filter_landing_pages`' entity.
     await withModuleOff('filter_landing_pages', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'url-redirects']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'url-redirects', 'seo-meta']);
       expect(await exportStatus('filter-landing-pages')).toBe(404);
       expect(await exportStatus('products')).toBe(200);
     });
