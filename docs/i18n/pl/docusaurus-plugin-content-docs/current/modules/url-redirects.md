@@ -732,4 +732,7 @@ a dziennik i liczby trafień są prowadzone dalej.
 Reguła może też wskazywać element **innego** modułu, na przykład stronę CMS albo wpis na blogu. Gdy
 ten moduł jest wyłączony, reguła nie działa, bo jej cel nie ma adresu. Po ponownym włączeniu modułu
 działa znowu sama, niczego nie trzeba zapisywać. Jedno i drugie dociera do sklepu w ciągu około
-15 sekund.
+15 sekund. Dotyczy to także modułu przełączonego z wiersza poleceń, gdy nie działa żaden proces
+backendu, na przykład podczas aktualizacji: uruchamiany proces porównuje moduły, z którymi
+przekierowania kanału przygotowano ostatnio, z modułami włączonymi i tam, gdzie się różnią,
+przygotowuje je od nowa.
