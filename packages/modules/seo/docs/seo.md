@@ -1031,7 +1031,10 @@ of the page, not a setting.
 An address that a public redirect rule in force on the channel would redirect is left out, in that
 language. While *URL redirects* is off, no address is left out for that reason. An address two
 pages share is listed once (logged as `seo.sitemap.duplicate_address`). When the version in the
-default language is left out, the others name no `x-default`. These steps are `seo`'s: they apply
+default language is left out, the others name no `x-default`. Where the default language carries a
+prefix, `x-default` is an address of its own (`/promo` beside `/pl/promo`): when a public rule
+covers that address, the versions stay listed and name no `x-default`, as the page itself does.
+These steps are `seo`'s: they apply
 to every type alike, a type another module adds included, and no type applies them itself.
 
 **When the redirect rules cannot be read**, while *URL redirects* is on, the build fails with the
