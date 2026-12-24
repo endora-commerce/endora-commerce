@@ -47,6 +47,7 @@ import { Migration20261130T221738OrganizationsModerationEvaluations } from './20
 import { Migration20261201T090839OrganizationsJoinRequests } from './20261201T090839_organizations_join_requests.js';
 import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from './20261201T154728_organizations_join_request_decider_kind_length.js';
 import { Migration20261224T141309OrganizationsPersonalVatStatus } from './20261224T141309_organizations_personal_vat_status.js';
+import { Migration20261224T214500OrganizationsVerificationTokenRecipient } from './20261224T214500_organizations_verification_token_recipient.js';
 
 export const migrations = [
   Migration20260424T205317OrganizationsInit,
@@ -101,4 +102,5 @@ export {
   Migration20261201T090839OrganizationsJoinRequests,
   Migration20261201T154728OrganizationsJoinRequestDeciderKindLength,
   Migration20261224T141309OrganizationsPersonalVatStatus,
+  Migration20261224T214500OrganizationsVerificationTokenRecipient,
 };

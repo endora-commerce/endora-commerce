@@ -7,10 +7,12 @@ import {
   updateAddressRequestSchema,
   ERROR_CODES,
   organizationPermissionPreHandler,
+  requestScopeLanguage,
   type AddressServicePort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
   type CustomerAuthPort,
+  type CustomerEmailVerificationPort,
   type CustomerMeOrganization,
   type CustomerMeResponse,
   type OrganizationPermissionGuardRequest,
@@ -18,6 +20,8 @@ import {
   type OrganizationRoleReadPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { currentSalesChannel } from '@endora-commerce/platform/kernel';
+import type { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
 import { Organization } from './entities/organization.entity.js';
 import { describeModerationStatus } from './services/moderation-message.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
@@ -58,6 +62,9 @@ export interface OrganizationsCustomerDeps {
     organizationId: string | null;
     impersonatorAdminUserId?: string | null;
   };
+  /** Issue #3174 — *Send again*: the request for a verification e-mail, and how often one account and one address may ask. */
+  emailVerification: CustomerEmailVerificationPort;
+  emailVerificationResendLimit: Pick<EmailVerificationResendLimit, 'admits'>;
   /** Read-only EntityManager factory for the GET /me endpoint. */
   emFactory: () => EntityManager;
   /**
@@ -161,6 +168,39 @@ export async function registerOrganizationsCustomerRoutes(
       return reply.status(204).send();
     },
   );
+
+  /**
+   * Issue #3174 — *Send again*: another verification e-mail to the account's
+   * own address, on the channel and in the language of the request. One answer
+   * in every case — sent, over the limit, already verified, or a queue that
+   * could not be reached, which is logged: the page says what to do next, and
+   * none of these changes it.
+   */
+  app.post('/api/v1/me/email-verification/resend', { preHandler: requireCustomer }, async (request, reply) => {
+    const ctx = deps.resolveCustomerActorOptionalOrg(request);
+    if ((ctx.impersonatorAdminUserId ?? null) !== null) {
+      throw new HttpError(
+        403,
+        ERROR_CODES.IMPERSONATION_NOT_PERMITTED,
+        'Only the account holder can ask for this. It cannot be asked for from a session opened on their behalf.',
+      );
+    }
+    const channel = currentSalesChannel();
+    const language = channel ? requestScopeLanguage(channel, request.headers['accept-language']) : null;
+    try {
+      const customer = await deps.customerAccountRead.findById(ctx.customerAccountId);
+      if (customer && !customer.emailVerifiedAt && (await deps.emailVerificationResendLimit.admits(customer))) {
+        await deps.emailVerification.request({
+          customerAccountId: customer.id,
+          salesChannelId: channel?.id ?? null,
+          language,
+        });
+      }
+    } catch (err) {
+      request.log.error({ err }, '[organizations] the e-mail verification could not be asked for');
+    }
+    return reply.status(202).send();
+  });
 
   app.get<{ Querystring: { kind?: 'delivery' | 'billing' } }>(
     '/api/v1/organizations/mine/addresses',

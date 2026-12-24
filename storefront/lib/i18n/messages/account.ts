@@ -237,6 +237,12 @@ export const account = defineMessages({
     'account.profile.heading': 'Your profile',
     'account.profile.verified': '(verified)',
     'account.profile.unverified': '(unverified)',
+    'account.profile.verification.hint':
+      'Open the link in our verification email to confirm this address. You can use your account in the meantime.',
+    'account.profile.verification.resend': 'Send again',
+    'account.profile.verification.sent':
+      'We are sending a new link to {email}. If it does not arrive, check your spam folder. After several requests, wait an hour before the next one.',
+    'account.profile.verification.error': 'The message could not be sent. Try again.',
     'account.profile.twoFactor': 'Two-step verification',
     'account.profile.twoFactorEnabled': 'Enabled',
     'account.profile.twoFactorDisabled': 'Disabled',
@@ -1230,6 +1236,12 @@ export const account = defineMessages({
     'account.profile.heading': 'Twój profil',
     'account.profile.verified': '(zweryfikowany)',
     'account.profile.unverified': '(niezweryfikowany)',
+    'account.profile.verification.hint':
+      'Otwórz link z naszej wiadomości weryfikacyjnej, aby potwierdzić ten adres. Do tego czasu możesz korzystać z konta.',
+    'account.profile.verification.resend': 'Wyślij ponownie',
+    'account.profile.verification.sent':
+      'Wysyłamy nowy link na adres {email}. Jeśli nie dotrze, sprawdź folder ze spamem. Po kilku prośbach odczekaj godzinę przed następną.',
+    'account.profile.verification.error': 'Nie udało się wysłać wiadomości. Spróbuj ponownie.',
     'account.profile.twoFactor': 'Weryfikacja dwuetapowa',
     'account.profile.twoFactorEnabled': 'Włączone',
     'account.profile.twoFactorDisabled': 'Wyłączone',

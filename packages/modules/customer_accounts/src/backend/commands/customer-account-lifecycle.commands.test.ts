@@ -753,6 +753,29 @@ describe('customer_account.update_profile / .email_verified', () => {
     });
   });
 
+  it('stamps only the address that was proven, a verified account included (#3174)', async () => {
+    const h = harness();
+    const account = seed(h.em, { email: 'now@example.test' });
+    const stamp = (expectedEmail: string) =>
+      asWorker(() =>
+        h.commandBus.run(
+          createCustomerAccountMemberCommandPort(NO_CREATE).markEmailVerifiedCommand(account.id, {
+            verifiedAt: new Date(),
+            expectedEmail,
+          }) as unknown as Command<unknown>,
+        ),
+      );
+    const refused = { statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' };
+
+    expect(await refusal(stamp('before@example.test'))).toEqual(refused);
+    expect(account.emailVerifiedAt).toBeNull();
+    expect(h.entries).toEqual([]);
+
+    await stamp('now@example.test');
+    expect(account.emailVerifiedAt).toBeInstanceOf(Date);
+    expect(await refusal(stamp('before@example.test'))).toEqual(refused);
+  });
+
   /**
    * Issue #2128 — `organizations`' verification link runs the stamp as a child
    * of its own `organization.email_verified`, so the stamp, the token and both

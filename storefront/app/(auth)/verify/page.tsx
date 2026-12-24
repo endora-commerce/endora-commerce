@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { verifyEmail } from '../../../lib/api/auth';
 import { StorefrontApiError } from '../../../lib/api/client';
+import { getSessionCookie } from '../../../lib/session';
 import type { Metadata } from 'next';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { getServerContext } from '../../../lib/server-context';
@@ -41,6 +42,8 @@ export default async function VerifyPage({
     );
   }
 
+  // A private customer is signed in from registration on.
+  const signedIn = Boolean(await getSessionCookie());
   let success = false;
   let error: string | null = null;
   try {
@@ -57,7 +60,12 @@ export default async function VerifyPage({
         <>
           <p className="b2b-auth__success">{t('auth.verify.success')}</p>
           <p>
-            <LocalizedLink href="/login">{t('auth.verify.continue')}</LocalizedLink>.
+            {signedIn ? (
+              <LocalizedLink href="/account">{t('auth.verify.toAccount')}</LocalizedLink>
+            ) : (
+              <LocalizedLink href="/login">{t('auth.verify.continue')}</LocalizedLink>
+            )}
+            .
           </p>
         </>
       ) : (
@@ -65,7 +73,7 @@ export default async function VerifyPage({
           <p className="b2b-auth__error">{error}</p>
           <p className="b2b-auth__hint">
             {t('auth.verify.newLinkPrompt')}{' '}
-            <LocalizedLink href="/register">{t('auth.verify.registerAgain')}</LocalizedLink>
+            <LocalizedLink href={signedIn ? '/account' : '/login?next=/account'}>{t('auth.verify.sendAgain')}</LocalizedLink>
             {t('auth.verify.contactSupport')}
           </p>
         </>
