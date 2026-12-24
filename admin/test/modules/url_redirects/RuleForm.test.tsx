@@ -271,6 +271,18 @@ describe('RuleForm (T065)', () => {
     expect(target).toHaveAccessibleDescription(/common\.validation\.required/);
   });
 
+  it.each(['product', 'cms_page'])('moves the focus to the picker when only the %s is missing', async (type) => {
+    render('/url-redirects/new');
+    fireEvent.change(await screen.findByRole('textbox', { name: new RegExp(k('form.field.source')) }), { target: { value: '/old' } });
+    fireEvent.change(field('form.field.targetKind'), { target: { value: 'entity' } });
+    await waitFor(() => expect(within(field('form.field.entityType')).getAllByRole('option').length).toBeGreaterThan(1));
+    fireEvent.change(field('form.field.entityType'), { target: { value: type } });
+    const picker = await screen.findByRole('combobox', { name: new RegExp(`${k('form.field.entity')}(?!Type)`) });
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(picker).toHaveFocus());
+    expect(picker.closest('[role=group]')).toHaveAccessibleDescription(/common\.validation\.required/);
+  });
+
   it('starts a new rule at 301 with a path target, on all channels, and saves it', async () => {
     render('/url-redirects/new');
     await screen.findByRole('heading', { name: k('pages.newRule.title') });
@@ -616,7 +628,7 @@ describe('RuleForm (T065)', () => {
       await waitFor(() => expect(source).toHaveAttribute('aria-invalid', 'true'));
       expect(descriptionOf(source)).toContain(k('errors.URL_REDIRECT_SOURCE_TAKEN'));
       expect(screen.getAllByText(k('errors.URL_REDIRECT_SOURCE_TAKEN'))).toHaveLength(1);
-      expect(source).toHaveFocus();
+      await waitFor(() => expect(source).toHaveFocus());
     });
 
     it('M2: says in text whether each issue blocks saving or only warns', async () => {

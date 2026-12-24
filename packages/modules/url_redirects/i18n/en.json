@@ -362,7 +362,7 @@
   "tester.cancel": "Stop the test",
   "tester.download": "Download the report",
   "tester.report": "Test report",
-  "tester.baseUrlInvalid": "Enter the storefront address, starting with https://.",
+  "tester.baseUrlInvalid": "Enter the storefront address, starting with http:// or https://.",
   "tester.empty": "Enter at least one address.",
   "tester.failed": "The test could not be run.",
   "tester.channelsFailed": "The sales channels could not be loaded.",
