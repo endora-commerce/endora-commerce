@@ -184,7 +184,6 @@ export const LEDGERED_MODULE_TABLE_NAMES: readonly string[] = [
   'carts',
   'categories',
   'cms_pages',
-  'comparisons',
   'credential_configurations',
   'credit_limit_reservations',
   'credit_limits',

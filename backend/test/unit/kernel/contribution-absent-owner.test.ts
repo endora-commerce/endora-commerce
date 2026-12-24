@@ -304,7 +304,11 @@ const COMPOSERS: Readonly<
   // `comparisons` pushes the Product comparison document type into
   // `document_templates`' registry (`specs/152-compare-pdf-template/`), from its
   // only boot hook.
-  comparisons: (withOwner, ownerNames) => compose('comparisons', registerComparisons, ownerNames, withOwner),
+  // It also adds its step to `organizations`' sign-in registry (issue #3096), a declared dependency.
+  comparisons: (withOwner, ownerNames) =>
+    compose('comparisons', registerComparisons, ownerNames, withOwner, {
+      customerSignInStepRegistry: { register: () => {} },
+    }),
   // `projects` contributes to `tasks`' context registry and — User Story 11 —
   // `admin_search`'s; it pushes into `settings`' validator registry, — User
   // Story 7 — the asset-reference and audit-reference registries, and — User
