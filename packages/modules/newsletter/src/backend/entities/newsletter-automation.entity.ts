@@ -6,7 +6,8 @@ import { randomUUID } from 'crypto';
 /**
  * NewsletterAutomation — feature 048. A linear send/wait sequence triggered by
  * all/tag/tag-list. `steps` is an ordered JSON list whose shape leaves room for
- * future branch/condition/tag-action node types (research R9).
+ * future branch/condition/tag-action node types (research R9). Every step has an
+ * `id` (`services/automation-steps.ts`), which an edit of the list keeps.
  */
 @GlobalEntity()
 @Entity({ tableName: 'newsletter_automations' })

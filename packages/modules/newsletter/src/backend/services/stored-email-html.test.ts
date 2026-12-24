@@ -58,6 +58,9 @@ function fakeEm(existing: Record<string, unknown> | null = null): { em: EntityMa
       return this;
     },
     flush: async () => undefined,
+    // An edited automation looks for its waiting runs; there is none here.
+    getConnection: () => ({ execute: async () => [] }),
+    getTransactionContext: () => undefined,
   };
   return { em: em as unknown as EntityManager, created: () => created! };
 }
@@ -128,7 +131,7 @@ describe('NewsletterAutomationService stores rich text and footer text cleaned i
       steps: steps(),
     });
     const stored = created()['steps'] as Array<Record<string, unknown>>;
-    expect(stored[0]).toEqual({ type: 'wait', days: 1 });
+    expect(stored[0]).toEqual({ id: expect.any(String), type: 'wait', days: 1 });
     expectCleaned(stored[1]!['content']);
   });
 
