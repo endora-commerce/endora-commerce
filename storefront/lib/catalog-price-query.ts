@@ -11,9 +11,9 @@ import { productListSortSchema, type ProductListSort } from '@endora-commerce/co
  *
  * A malformed or negative bound is **dropped**, matching what the API's own
  * hand-parsed surface does with every other malformed parameter. A minimum
- * above a maximum is *not* dropped: it is forwarded, so the API answers
- * `PRICE_RANGE_INVALID` and the buyer is told which two bounds they typed the
- * wrong way round rather than being shown an empty page (FR-008).
+ * above a maximum is read the other way round, in the query and in the fields:
+ * the API refuses such a range (`PRICE_RANGE_INVALID`, FR-008), and the refusal
+ * was the error page.
  */
 export interface CatalogPriceQuery {
   sort?: ProductListSort | undefined;
@@ -32,17 +32,24 @@ export function parsePriceBound(raw: unknown): number | undefined {
   return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+/** The two bounds of a query, the lower one first. */
+export function parsePriceBounds(
+  raw: Record<string, string | string[] | undefined>,
+): Pick<CatalogPriceQuery, 'minPrice' | 'maxPrice'> {
+  const minPrice = parsePriceBound(raw['minPrice']);
+  const maxPrice = parsePriceBound(raw['maxPrice']);
+  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) return { minPrice: maxPrice, maxPrice: minPrice };
+  return {
+    ...(minPrice !== undefined ? { minPrice } : {}),
+    ...(maxPrice !== undefined ? { maxPrice } : {}),
+  };
+}
+
 export function parseCatalogPriceQuery(
   raw: Record<string, string | string[] | undefined>,
 ): CatalogPriceQuery {
   const sort = parseSortParam(raw['sort']);
-  const minPrice = parsePriceBound(raw['minPrice']);
-  const maxPrice = parsePriceBound(raw['maxPrice']);
-  return {
-    ...(sort !== undefined ? { sort } : {}),
-    ...(minPrice !== undefined ? { minPrice } : {}),
-    ...(maxPrice !== undefined ? { maxPrice } : {}),
-  };
+  return { ...(sort !== undefined ? { sort } : {}), ...parsePriceBounds(raw) };
 }
 
 /** Is a price control in use on this request? Decides FR-024's note. */
