@@ -86,10 +86,21 @@ parameter is carried, and a parameter the target names itself wins.
 A source may not be a technical storefront address or anything below one: `/api`, `/_next`,
 `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, `/auth/federated`,
 `/service-unavailable`, `/gone` and `/seo-sitemaps`, and a sitemap file at the root, such as
-`/sitemap-products-3.xml` or `/sitemap-pages.xml`. The first segments listed in `cms.reserved_slug_segments`
-(for example `cart`, `checkout`) are refused as well, except the product and category segments
+`/sitemap-products-3.xml` or `/sitemap-pages.xml`. Neither may it be in a storefront area
+a buyer cannot do without, by its first segment: `account`, `api`, `auth`, `cart`, `checkout`,
+`consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`,
+`quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired` and `verify`.
+
+The setting *Reserved page-slug segments* (`cms.reserved_slug_segments`), empty on a fresh
+installation, adds the deployment's own areas to that list, except the product and category segments
 `p` and `c` and the blog's URL prefixes, whose old addresses are exactly what a migration
-redirects.
+redirects. Areas such as `catalog`, `search` or `orders` are not protected unless you list them there:
+another platform's shop may have had such addresses.
+
+Capital letters, a trailing slash and a language prefix of the channel (`/pl/checkout`) make no
+difference. A prefix or pattern rule that covers more, such as `/pl/**`, is accepted and does not
+answer for the built-in areas under it. No automatic redirect is ever written for an address in a
+built-in area.
 
 ### Targets
 
@@ -191,7 +202,7 @@ about six minutes. Switching the setting off records nothing new; what is alread
 until it expires.
 
 - **Never logged** — an address under a storefront area that is not a page of the catalogue, CMS or
-  blog (the areas of `cms.reserved_slug_segments`, such as the account, sign-in or return tracking;
+  blog (the [protected areas](#addresses-a-rule-may-not-use), such as the account or the sign-in;
   product `p/…` and category `c/…` addresses and the blog are logged), an address with `@`, and an
   address with a part that looks like a token or a key: a long string of hexadecimal digits, an id
   such as `0b7c6f1e-…`, or a long mix of letters and digits. The language prefix is removed before

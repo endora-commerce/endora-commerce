@@ -91,10 +91,22 @@ przenoszony jest każdy parametr, a parametr nazwany w samym celu ma pierwszeńs
 Źródło nie może być technicznym adresem sklepu ani niczym pod nim: `/api`, `/_next`,
 `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, `/auth/federated`,
 `/service-unavailable`, `/gone` i `/seo-sitemaps`, a także plik mapy witryny w katalogu głównym, na
-przykład `/sitemap-products-3.xml` albo `/sitemap-pages.xml`. Odrzucane są też pierwsze segmenty wymienione w
-`cms.reserved_slug_segments` (na przykład `cart`, `checkout`), z wyjątkiem segmentów produktów i
+przykład `/sitemap-products-3.xml` albo `/sitemap-pages.xml`. Nie może też leżeć w obszarze
+sklepu, bez którego kupujący się nie obejdzie, rozpoznawanym po pierwszym segmencie: `account`,
+`api`, `auth`, `cart`, `checkout`, `consent`, `invitations`, `login`, `newsletter`, `organization`,
+`paid-orders`, `password-reset`, `quote-request`, `quote-requests`, `register`, `register-customer`,
+`session-expired` i `verify`.
+
+Ustawienie *Zarezerwowane segmenty adresów stron* (`cms.reserved_slug_segments`), puste w świeżej
+instalacji, dodaje do tej listy własne obszary wdrożenia, z wyjątkiem segmentów produktów i
 kategorii `p` i `c` oraz prefiksów adresów bloga, bo ich stare adresy to właśnie to, co migracja
-przekierowuje.
+przekierowuje. Obszary takie jak `catalog`, `search` czy `orders` nie są chronione, dopóki ich tam
+nie wpiszesz: sklep na innej platformie mógł mieć takie adresy.
+
+Wielkość liter, ukośnik na końcu i prefiks języka kanału (`/pl/checkout`) nie mają znaczenia. Reguła
+prefiksowa albo wzorzec, które obejmują więcej, na przykład `/pl/**`, są przyjmowane i nie działają
+dla wbudowanych obszarów, które leżą pod nimi. Dla adresu we wbudowanym obszarze nigdy nie powstaje
+przekierowanie automatyczne.
 
 ### Cele {#targets}
 
@@ -200,8 +212,8 @@ pięć minut, więc adres pojawia się w dzienniku w ciągu około sześciu minu
 sprawia, że nic nowego nie jest zapisywane; to, co już zapisano, zostaje do wygaśnięcia.
 
 - **Nigdy nie trafiają do dziennika** — adres w obszarze sklepu, który nie jest stroną katalogu, CMS
-  ani bloga (obszary z `cms.reserved_slug_segments`, takie jak konto, logowanie czy śledzenie
-  zwrotu; adresy produktów `p/…`, kategorii `c/…` i bloga trafiają do dziennika), adres z `@` oraz
+  ani bloga ([chronione obszary](#addresses-a-rule-may-not-use), takie jak konto czy logowanie;
+  adresy produktów `p/…`, kategorii `c/…` i bloga trafiają do dziennika), adres z `@` oraz
   adres z częścią wyglądającą na token albo klucz: długi ciąg cyfr szesnastkowych, identyfikator
   w rodzaju `0b7c6f1e-…` albo długa mieszanka liter i cyfr. Prefiks języka jest usuwany przed tymi
   sprawdzeniami. Backend sprawdza każdy adres ponownie, zanim go zachowa.
