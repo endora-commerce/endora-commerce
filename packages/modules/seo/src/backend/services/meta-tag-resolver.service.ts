@@ -4,6 +4,7 @@ import {
   channelLanguageNamed,
   channelUrlLanguages,
   formatSeoCanonicalOverride,
+  cmsLocalizedPage,
   requestScopeLanguage,
   resolveScoped,
   toScopeChannel,
@@ -726,11 +727,15 @@ export function buildRuleMeta(
     };
   }
   if (entityType === 'cms_page' && source.cmsPage) {
-    // Feature 014 — meta fields are per-language; fall back to the
-    // admin-facing `name` for title when no localized meta is set.
+    // Issue #2951 — what the storefront's page head carries without an override
+    // (`storefront-resolver.ts`, `cms-share-metadata.ts`): the meta title in the language, else
+    // the page's name in that language; the meta description in the language, else none. Never
+    // another language's meta text.
+    const page = source.cmsPage;
     const title =
-      pickLocale(source.cmsPage.metaTitle ?? null, locale) || source.cmsPage.name;
-    const description = pickLocale(source.cmsPage.metaDescription ?? null, locale);
+      page.metaTitle?.[locale] ||
+      cmsLocalizedPage({ ...page, languages: page.languages ?? [locale] }, locale).name;
+    const description = page.metaDescription?.[locale] ?? '';
     return {
       title: trim(title, TITLE_MAX),
       description: trim(description, DESCRIPTION_MAX),

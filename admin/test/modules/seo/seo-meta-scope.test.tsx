@@ -126,6 +126,30 @@ describe('SeoMetaScopeEditor — a category override per language', () => {
     expect(dialog).not.toHaveTextContent('DE-DE');
   });
 
+  // Issue #2951 — an empty derived value (a category has no description) reads as "—", as a value
+  // nothing set does, not as an empty cell.
+  it('shows an empty effective value as —', async () => {
+    getSpy.mockImplementation(() =>
+      Promise.resolve({
+        data: {
+          resolved: {
+            title: 'Wiertła',
+            description: '',
+            openGraph: { title: 'Wiertła', description: '', image: null },
+            source: 'rule',
+            locale: 'pl-PL',
+          },
+          override: null,
+        },
+      }),
+    );
+    render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+    const description = await screen.findByRole('rowheader', { name: coreEn['seo.meta.field.description'] });
+    expect(description.closest('tr')).toHaveTextContent(/—$/);
+    const ogDescription = screen.getByRole('rowheader', { name: coreEn['seo.meta.field.ogDescription'] });
+    expect(ogDescription.closest('tr')).toHaveTextContent(/—$/);
+  });
+
   it('renders in Polish from the Polish bundles', async () => {
     render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />, 'pl'));
     expect(await screen.findByLabelText(seoPl['metaScope.language'])).toBeInTheDocument();
