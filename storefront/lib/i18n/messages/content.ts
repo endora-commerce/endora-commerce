@@ -28,7 +28,6 @@ export const content = defineMessages({
     'content.blog.categoryTitle': '{category} — Blog',
     /** `{tag}` is the tag's name. */
     'content.blog.tagTitle': '#{tag} — Blog',
-    /** A blog list's document title from page 2 on; `{title}` is the title of its page 1. */
     'content.blog.latestPosts': 'Latest posts',
     'content.blog.author': 'Author',
     'content.blog.noPosts': 'No posts yet — check back soon.',
