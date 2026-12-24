@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { registerStandaloneCustomer } from '../../../lib/api/auth';
 import { StorefrontApiError } from '../../../lib/api/client';
-import { setSessionCookie } from '../../../lib/session';
+import { clearAnonCartCookie, setCartMergeFlash, setSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
 import { NewsletterConsentRequiredError, subscribeNewsletter } from '../../../lib/api/newsletter';
 import { getCustomerRegistrationOptions } from '../../../lib/api/customer-registration';
@@ -173,6 +173,11 @@ async function registerCustomerAction(formData: FormData): Promise<void> {
   }
   if (result.sessionCookieValue) {
     await setSessionCookie(result.sessionCookieValue);
+    // Feature 037 — the new account took the signed-out basket over: say so, as after a sign-in.
+    if (result.basketMerge?.outcome === 'adopted' || result.basketMerge?.outcome === 'merged') {
+      await clearAnonCartCookie();
+      await setCartMergeFlash(result.basketMerge.outcome);
+    }
   }
   return await localeRedirect(notSubscribed ? '/account?newsletter=not-subscribed' : '/account');
 }

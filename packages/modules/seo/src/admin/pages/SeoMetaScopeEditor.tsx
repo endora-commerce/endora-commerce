@@ -3,6 +3,7 @@ import { AlertCircle, House, RotateCcw } from 'lucide-react';
 import {
   ERROR_CODES,
   SEO_PAGE_ROBOTS_TOKENS,
+  SEO_PRODUCT_META_MAX,
   ogImageUrlSchema,
   type ResolvedMeta,
   type SeoDirectiveStatus,
@@ -60,8 +61,8 @@ import { useStatusTargetLabel } from '../lib/use-page-name.js';
  * Issue #2926 (US4 scenario 4) — `catalog:read` opens the editor read-only: every field is disabled,
  * Save and "use inherited" are not offered, and one sentence says why. Languages still switch.
  *
- * The language is picked from the sales channels' languages: a typed one the shop does not have was
- * saved and never shown. Only where the channels cannot be read is it typed, as before. Leaving the
+ * The language is picked from the sales channels' languages, and those the page holds an override in:
+ * a typed one the shop does not have was saved and never shown. Only where the channels cannot be read is it typed, as before. Leaving the
  * screen, or picking another page through {@link SeoMetaScopeEditorProps.leaveRef}, asks about an
  * unsaved draft, and an Open Graph image address the server would refuse is said at its field.
  */
@@ -103,6 +104,8 @@ interface MetaEnvelope {
   data: {
     resolved: ResolvedMeta;
     override: MetaOverrideFields | null;
+    /** The languages this page holds an override in; absent from a backend that does not say. */
+    overrideLanguages?: string[];
     /** Absent where the backend cannot evaluate directives: the section is not shown. */
     directives?: DirectivesView;
   };
@@ -153,6 +156,14 @@ export interface SeoMetaScopeEditorProps {
   entityId: string;
   /** Filled while the editor is shown: runs an action that would drop the draft, asking first. */
   leaveRef?: RefObject<((action: () => void) => void) | null>;
+  /**
+   * Spec 216 — the language a deep link names (a Recent imports conflict): the editor opens on it,
+   * and moves to it again each time `linkSeq` changes, asking first over an unsaved draft. Without
+   * it the editor opens on `en-US`.
+   */
+  linkedLanguage?: string | undefined;
+  /** Bumped by the page for every deep link it applies. */
+  linkSeq?: number;
 }
 
 type Translate = (key: string, params?: Record<string, string>) => string;
@@ -184,7 +195,13 @@ function changedFields(draft: MetaOverrideFields, override: MetaOverrideFields |
   );
 }
 
-export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaScopeEditorProps): ReactNode {
+export function SeoMetaScopeEditor({
+  entityType,
+  entityId,
+  linkedLanguage,
+  linkSeq = 0,
+  leaveRef,
+}: SeoMetaScopeEditorProps): ReactNode {
   const tCore = useTranslation('core');
   const t = useTranslation('seo') as Translate;
   const languageId = useId();
@@ -201,10 +218,12 @@ export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaSc
   };
   const ogImageId = fieldIds.ogImageUrl;
 
-  const [scope, setScope] = useState<Scope>({ channelId: '', locale: FALLBACK_LOCALE });
+  const [scope, setScope] = useState<Scope>({ channelId: '', locale: linkedLanguage ?? FALLBACK_LOCALE });
   /** The free-text locale of the language row, applied on Enter, blur or Load. */
-  const [localeText, setLocaleText] = useState(FALLBACK_LOCALE);
+  const [localeText, setLocaleText] = useState(linkedLanguage ?? FALLBACK_LOCALE);
   const [meta, setMeta] = useState<MetaEnvelope['data'] | null>(null);
+  /** The languages with a stored override, kept while another language loads. */
+  const [storedLanguages, setStoredLanguages] = useState<readonly string[]>([]);
   const [draft, setDraft] = useState<MetaOverrideFields>(EMPTY_DRAFT);
   const [directivesDraft, setDirectivesDraft] = useState<DirectivesDraft>(EMPTY_DIRECTIVES);
   /** `details.reason` of the last save's `422 SEO_CANONICAL_INVALID`, until the canonical changes. */
@@ -251,6 +270,7 @@ export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaSc
         const res = await apiClient.get<MetaEnvelope>(`${metaPath}?${scopeQuery(target)}`);
         if (seq !== loadSeq.current) return;
         setMeta(res.data);
+        setStoredLanguages(res.data.overrideLanguages ?? []);
         setDraft(draftOf(res.data.override));
         setDirectivesDraft(directivesDraftOf(res.data.directives));
         setCanonicalRefusal(null);
@@ -307,6 +327,18 @@ export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaSc
     applyScope(next);
   };
 
+  // A deep link applied again (the same conflict twice, or another language of this page) moves to
+  // its language; on mount the scope already is it, so nothing happens. Read through refs: only a
+  // new link may move the scope, never a re-render.
+  const requestScopeRef = useRef(requestScope);
+  requestScopeRef.current = requestScope;
+  const linkedLanguageRef = useRef(linkedLanguage);
+  linkedLanguageRef.current = linkedLanguage;
+  useEffect(() => {
+    const language = linkedLanguageRef.current;
+    if (language !== undefined) requestScopeRef.current({ channelId: '', locale: language });
+  }, [linkSeq]);
+
   /** The typed locale of the language row: a new one is a scope change, the same one a refresh. */
   const commitLocaleText = (): boolean => {
     const typed = localeText.trim();
@@ -323,7 +355,9 @@ export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaSc
   /** Resolves `true` once the draft is stored. */
   const save = useCallback(async (): Promise<boolean> => {
     const target = scope;
-    if ((draft.ogImageUrl ?? '') !== '' && !ogImageUrlSchema.safeParse(draft.ogImageUrl).success) {
+    const changed = changedFields(draft, meta?.override ?? null);
+    // An address stored before the rule stays as it is until it is changed.
+    if (changed.ogImageUrl && !ogImageUrlSchema.safeParse(changed.ogImageUrl).success) {
       setStatus('');
       setOgImageRefused(true);
       document.getElementById(ogImageId)?.focus();
@@ -341,7 +375,7 @@ export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaSc
     const body: UpsertSeoMetaOverrideRequest = {
       ...(target.channelId ? { channelId: target.channelId } : {}),
       ...(target.locale ? { locale: target.locale } : target.channelId ? {} : { locale: FALLBACK_LOCALE }),
-      ...changedFields(draft, meta?.override ?? null),
+      ...changed,
       ...(withDirectives && directivesDraft.robots !== stored.robots ? { robots: directivesDraft.robots } : {}),
       ...(withDirectives && directivesDraft.canonical !== stored.canonical ? { canonical: directivesDraft.canonical } : {}),
     };
@@ -367,7 +401,16 @@ export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaSc
     return true;
   }, [scope, draft, directivesDraft, meta, metaPath, load, tCore, t, ogImageId]);
 
-  const guard = useUnsavedChangesGuard({ dirty: dirty && !readOnly, onSave: save });
+  /** Back to what is stored: a link followed after Discard must not be asked about again here. */
+  const discardDraft = (): void => {
+    setDraft(draftOf(meta?.override ?? null));
+    setDirectivesDraft(storedDirectives);
+    setCanonicalRefusal(null);
+    setRobotsRefusal(null);
+    setOgImageRefused(false);
+    setLoaded((n) => n + 1);
+  };
+  const guard = useUnsavedChangesGuard({ dirty: dirty && !readOnly, onSave: save, onDiscard: discardDraft });
   const { confirm: confirmLeave } = guard;
   useEffect(() => {
     if (!leaveRef) return undefined;
@@ -465,7 +508,8 @@ export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaSc
                   value={scope.locale}
                   disabled={busy}
                   onPick={(locale): void => requestScope({ channelId: '', locale })}
-                  onUnserved={openServed}
+                  onUnserved={linkedLanguage === undefined ? openServed : undefined}
+                  stored={storedLanguages}
                   typed={typedLanguage}
                 />
               ) : (
@@ -525,6 +569,7 @@ export function SeoMetaScopeEditor({ entityType, entityId, leaveRef }: SeoMetaSc
                   id={fieldIds[field]}
                   type={type}
                   value={draft[field] ?? ''}
+                  maxLength={SEO_PRODUCT_META_MAX[field]}
                   disabled={readOnly}
                   aria-invalid={field === 'ogImageUrl' && ogImageRefused ? true : undefined}
                   aria-describedby={field === 'ogImageUrl' && ogImageRefused ? ogImageErrorId : undefined}
@@ -641,30 +686,44 @@ interface LanguageSelectProps {
   disabled: boolean;
   onPick(locale: string): void;
   /** The channels were read and none has {@link FALLBACK_LOCALE}, which is shown: their first language. */
-  onUnserved(first: string): void;
+  onUnserved?: ((first: string) => void) | undefined;
+  /** The languages the page holds an override in. */
+  stored: readonly string[];
   /** The free-text field, where the channels' list cannot be read. */
   typed: ReactNode;
 }
 
 /** The sales channels' languages, and the one shown even where no channel has it. */
-function LanguageSelect({ id, value, disabled, onPick, onUnserved, typed }: LanguageSelectProps): ReactNode {
+function LanguageSelect({ id, value, disabled, onPick, onUnserved, stored, typed }: LanguageSelectProps): ReactNode {
+  const t = useTranslation('seo') as Translate;
   const { language } = useTranslationContext();
   const { languages, status } = useChannelLanguages();
   const first = languages[0];
   const unserved = status === 'ready' && value === FALLBACK_LOCALE && !languages.includes(value) ? first : undefined;
   const onUnservedRef = useRef(onUnserved);
   onUnservedRef.current = onUnserved;
+  // Once, when the languages are first known: afterwards the fallback language is the operator's choice.
+  const opened = useRef(false);
   useEffect(() => {
-    if (unserved !== undefined) onUnservedRef.current(unserved);
-  }, [unserved]);
+    if (status !== 'ready' || opened.current) return;
+    opened.current = true;
+    if (unserved !== undefined) onUnservedRef.current?.(unserved);
+  }, [status, unserved]);
 
   if (status === 'failed') return typed;
-  const options = value === '' || languages.includes(value) ? languages : [value, ...languages];
+  // A language no channel uses is offered where an override is stored in it, so it can be removed.
+  const served = new Set(languages.map((code) => code.toLowerCase()));
+  const outside = [...new Set([...stored, value])].filter((code) => code !== '' && !served.has(code.toLowerCase())).sort();
   return (
     <Select id={id} value={value} disabled={disabled || status === 'loading'} onChange={(e): void => onPick(e.target.value)}>
-      {options.map((code) => (
+      {languages.map((code) => (
         <option key={code} value={code}>
           {contentLanguageName(code, language)}
+        </option>
+      ))}
+      {outside.map((code) => (
+        <option key={code} value={code}>
+          {status === 'ready' ? t('metaScope.language.unused', { language: contentLanguageName(code, language) }) : contentLanguageName(code, language)}
         </option>
       ))}
     </Select>

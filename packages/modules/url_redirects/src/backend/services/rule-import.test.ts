@@ -659,6 +659,67 @@ describe('exportRows → importRules (213 T075, US2 scenario 9)', () => {
 });
 
 /**
+ * Issue #3129 — a list from another shop has no `target_type`. A path and a full URL say what they
+ * are; anything else is refused by a sentence that names the column and its values. The type read
+ * from the target meets the checks an explicit one meets, so the two answer alike.
+ */
+describe('importRules — a row without target_type (issue #3129)', () => {
+  const answer = async (row: Record<string, string>) => {
+    const w = world({ rules: [] }, bundleTranslate());
+    const report = await run(w, [csvRow({ source: '/moved', ...row })], { dryRun: false });
+    const stored = await asAdmin(ADMIN_FULL, () => w.imports.exportRows({}, null, 10));
+    const { outcome, code, details, message, warnings } = report.rows[0] ?? {};
+    return {
+      counts: { created: report.created, refused: report.refused },
+      row: { outcome, code, details, message, warnings },
+      stored: stored.rows.filter((r) => r.source === '/moved').map((r) => [r.target_type, r.target]),
+    };
+  };
+
+  it.each([
+    ['a path', '/new', 'path', 'created'],
+    ['a path with a dot segment', '/a/../b', 'path', 'refused'],
+    ['a protocol-relative address', '//example.com/x', 'path', 'refused'],
+    ['a full URL', 'https://partner.example/x', 'url', 'created'],
+    ['a full URL on a foreign host', 'https://foreign.example.net/x', 'url', 'refused'],
+    ['an http URL', 'http://foreign.example.net/x', 'url', 'refused'],
+    ['a URL in capitals', 'HTTPS://foreign.example.net/x', 'url', 'refused'],
+  ])('answers %s as the same row with its type', async (_form, target, targetType, outcome) => {
+    const inferred = await answer({ target });
+    expect(inferred).toEqual(await answer({ target, target_type: targetType }));
+    expect(inferred.counts).toEqual(outcome === 'created' ? { created: 1, refused: 0 } : { created: 0, refused: 1 });
+    expect(inferred.stored).toEqual(outcome === 'created' ? [[targetType, target]] : []);
+  });
+
+  it('refuses any other target, naming the column and the values it takes, in the request\'s language', async () => {
+    for (const language of ['en', 'pl'] as const) {
+      const report = await run(world({ rules: [] }, bundleTranslate()), [csvRow({ source: '/a', target: 'DRILL-1' }), csvRow({ source: '/b', target: '/new' })], {
+        dryRun: true,
+        language,
+      });
+      expect(report).toMatchObject({ created: 1, refused: 1 });
+      const row = report.rows.find((r) => r.line === 1);
+      expect(row).toMatchObject({ outcome: 'refused', code: 'TARGET_TYPE_REQUIRED', details: { column: 'target_type', target: 'DRILL-1' } });
+      expect(row?.message).toContain('target_type');
+      for (const type of ['path', 'url', 'product', 'category', 'cms_page']) expect(row?.message, type).toContain(type);
+      expect(row?.message).not.toMatch(/\{\w+\}/);
+    }
+  });
+
+  it('lets an explicit type win over the look of the target', async () => {
+    const explicit = await answer({ target: '/new', target_type: 'product' });
+    expect(explicit.row).toMatchObject({ outcome: 'refused', code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', details: { entityType: 'product' } });
+  });
+
+  it('asks nothing of a 410 row or a delete row', async () => {
+    const w = world({ rules: [] }, bundleTranslate());
+    const report = await run(w, [csvRow({ source: '/retired', status: '410' }), csvRow({ source: '/never', action: 'delete', target: 'DRILL-1' })], { dryRun: true });
+    expect(report.created).toBe(1);
+    expect(report.rows.find((r) => r.line === 2)?.code).toBe('URL_REDIRECT_RULE_NOT_FOUND');
+  });
+});
+
+/**
  * `specs/213-url-redirects/` T081a (FR-029; `specs/conventions/module-i18n.md`, case 1) — each
  * refused row and each warning carries its code and a sentence in the language of the request,
  * read from this module's own bundle (`issues.test.ts` covers the keys a refusal is read from).

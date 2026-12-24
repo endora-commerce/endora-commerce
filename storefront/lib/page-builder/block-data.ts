@@ -10,6 +10,7 @@ import { getPublicForm } from '../api/forms';
 import { getNewsletterConsents } from '../api/newsletter';
 import { StorefrontApiError, type RequestContext } from '../api/client';
 import type { ModulePresenceSet } from '../api/module-presence';
+import { withDisplayPrice } from './display-price';
 
 /**
  * The fetched data of the Page Builder documents one page renders, resolved
@@ -76,14 +77,15 @@ function blockDataSource(ctx: RequestContext, modules: ModulePresenceSet | undef
     ...(modules ? { isModulePresent: (moduleId: string) => modules.isPresent(moduleId) } : {}),
     fetchProductBySlug: async (slug) => {
       try {
-        return await getProductBySlug(slug, ctx);
+        return withDisplayPrice(await getProductBySlug(slug, ctx), ctx.locale);
       } catch (err) {
         // A product that is gone, or that this viewer may not see, is simply not in the block.
         if (err instanceof StorefrontApiError && err.status === 404) return null;
         throw err;
       }
     },
-    fetchProductsList: async (query) => (await listProducts(query, ctx)).data,
+    fetchProductsList: async (query) =>
+      (await listProducts(query, ctx)).data.map((product) => withDisplayPrice(product, ctx.locale)),
     fetchCategoryTree: async () => await getCategoryTree(ctx),
     // Cards carry no price and nothing about the viewer: the channel and language ride on the read.
     fetchBlogPosts: async (query) => await listBlogPosts(query, ctx),

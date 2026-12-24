@@ -3,7 +3,6 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   AddressServicePort,
-  CartMergeOutcome,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
   CustomerAccountMemberCommandPort,
@@ -37,6 +36,7 @@ import type {
   SalesChannelMembershipPort,
   SchemaExtensionReads,
 } from '@endora-commerce/platform/kernel';
+import type { CustomerSignInSteps } from './complete-customer-sign-in.js';
 import { registerOrganizationsPublicRoutes } from './routes.public.js';
 import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { registerOrganizationsCustomerRoutes } from './routes.customer.js';
@@ -135,28 +135,8 @@ export interface OrganizationsModuleOptions {
   };
   /** Expose the /api/v1/_test/latest-verification-token probe (test-only). */
   exposeTestProbe?: boolean;
-  /**
-   * Optional post-login hook — the commerce module uses this to merge
-   * carts; the comparisons module uses it to adopt the customer's
-   * anonymous Comparison (R-2). Each token is extracted from the request
-   * cookies if present and forwarded to the hook. The optional
-   * `cartMerge` return field carries the outcome of the cart-merge step
-   * back to the login route so it can serialise the result for the
-   * storefront (feature 037-cart-merge-on-login).
-   */
-  onLogin?: (ctx: {
-    customerAccountId: string;
-    /** Null for no-org Customer accounts (feature 026 US2). */
-    organizationId: string | null;
-    anonymousCartToken?: string;
-    /** `compare_token` cookie value, if the caller was building an anonymous comparison. */
-    anonymousCompareToken?: string;
-    /**
-     * Issue #1188 — the channel the sign-in belongs to when its request carries
-     * none (the federated callback). Absent: the request's resolved channel.
-     */
-    salesChannelId?: string;
-  }) => Promise<{ cartMerge?: CartMergeOutcome }>;
+  /** What runs when a customer has signed in (issue #3096). */
+  signInSteps: CustomerSignInSteps;
   /** Admin gate for /admin/organizations routes. */
   requireAdmin?: RequireAdminFactory;
   /** Read-only org routes accept `customers:read` OR `customers:manage`. */
@@ -376,7 +356,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       passwordResetThrottleNotices: options.passwordResetThrottleNotices,
       organizationRoles: options.organizationRoles,
       organizationPermissions: options.organizationPermissions,
-      ...(options.onLogin ? { onLogin: options.onLogin } : {}),
+      signInSteps: options.signInSteps,
     });
     await registerOrganizationsCustomerRoutes(app, {
       customerAuthService,

@@ -392,14 +392,18 @@ entity: `url_redirects:read` exports, `url_redirects:write` imports. One row is 
 | `query` | `ignore`, `pass` or `match` | `ignore` |
 | `applies` | `always` or `if_not_found` | `always` |
 | `status` | `301`, `302`, `307`, `308` or `410` | `301` |
-| `target_type` | `path`, `url`, or an entity type such as `product`, `category`, `cms_page`, `blog_post` | — |
+| `target_type` | `path`, `url`, or an entity type such as `product`, `category`, `cms_page`, `blog_post` | `path` or `url`, read from `target` |
 | `target` | a path, an `https://` address, or the entity's id or business key | — |
 | `keep_remainder` | `true` or `false` (prefix rules) | `false` |
 | `enabled` | `true` or `false` | `true` |
 | `note` | up to 500 characters | empty |
 | `origin`, `id` | written by the export, ignored by the import | — |
 
-`target` and `target_type` are required unless the status is `410`. An entity target may be its
+`target` is required unless the status is `410`. `target_type` may be left out, the whole column
+too: a target beginning with `/` is then a path, and one beginning with `http://` or `https://` a
+full address, so a two-column list of old and new addresses from another shop imports as it is.
+Any other target needs its `target_type`, and a row without it is refused. A `target_type` that is
+given always counts. An entity target may be its
 id or its business key: a product SKU, a category slug path such as `tools/drills` or a bare
 category key such as `drills`, a CMS page or blog slug. A key is looked up only among the
 entities the importing administrator may see, so one they may not see is refused as one that does
@@ -714,4 +718,7 @@ again, and the log and the hit counts carry on, when the module is switched back
 A rule can also point at an entity of **another** module, such as a CMS page or a blog post. While
 that module is off, the rule does not apply, because its target has no address. It applies again by
 itself when the module is switched back on; nothing needs saving. Both reach the storefront
-within about 15 seconds.
+within about 15 seconds. This holds as well for a module switched from the command line while no
+backend process runs, as during an upgrade: a process that starts compares the modules each
+channel's redirects were last prepared with against the modules switched on, and prepares them again
+where they differ.

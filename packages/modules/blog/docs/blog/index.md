@@ -309,7 +309,7 @@ array if it has drifted.
 | GET    | `/api/v1/blog/by-slug?slug=…`         | Discriminated `BlogBySlugResponse` (category / post)     |
 | GET    | `/api/v1/blog/tag-by-code?code=…`     | `BlogTagByCodeResponse` — paginated posts for the Tag    |
 | GET    | `/api/v1/blog/posts?page=…&perPage=…&categorySlug=…&tagCode=…&authorId=…` | `{ data: BlogPostCard[], pagination }` — published posts, newest first, page by page |
-| GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — the channel's prefix per language and its former prefixes; `404 BLOG_DISABLED` when the blog is disabled in the channel |
+| GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — the channel's prefix per language and its former prefixes; `404 BLOG_DISABLED` when the blog is disabled in the channel. Answers on a channel closed to anonymous visitors too |
 
 Admin, for the blog's addresses: `GET /api/v1/admin/blog/addresses?salesChannelId=…`
 (`blog.read`) lists the current and former prefixes, and

@@ -141,6 +141,11 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     reason:
       "A closed store's sign-in pages are styled with its brand; brand tokens are presentation, not data (feature 163).",
   },
+  'GET /api/v1/blog/routing': {
+    owner: 'blog',
+    reason:
+      "The storefront middleware maps the blog's address before it knows who asks; the answer names address prefixes and no content (#3146).",
+  },
   'GET /api/v1/storefront/seo/robots-policy': {
     owner: 'seo',
     reason: "A closed store's crawler policy is still served.",

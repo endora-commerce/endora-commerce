@@ -70,6 +70,21 @@ attempt, refuses only once one has succeeded (`409 SHIPMENT_ALREADY_GENERATED`,
 shipment's `status` for `mark_failed`. Until issue #637 both refusals were
 `409 VALIDATION_FAILED`.
 
+## The shipment e-mail {#shipment-email}
+
+The buyer gets an e-mail when a shipment is created for their order
+(`shipment_created`): from **Generate shipment**, the API or automatically after
+the payment, but not for a shipment that opens `pending_manual`. It says that
+a shipment has been prepared: no carrier has confirmed anything at that moment,
+and the e-mail carries no tracking details. Every shipment generated again sends
+its own e-mail. Shipments created earlier send nothing later. The e-mail uses
+the order's sales channel and the language of the order confirmation
+(`orderEmailLanguagePort` of `orders`).
+
+It is switched off on **Transactional emails** in the admin, in the row
+**Shipment created**. A deployment that contributes its own
+`shipmentEmailSender` sends the e-mail itself; the platform then does not.
+
 ## Lifecycle
 
 | Event | Trigger | Effect |

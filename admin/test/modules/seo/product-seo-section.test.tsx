@@ -2,7 +2,7 @@ import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { ScopeRef, ScopedFieldView, ScopedWriteOp } from '@endora-commerce/contracts';
+import { scopedValueChangesSchema, type ScopeRef, type ScopedFieldView, type ScopedWriteOp } from '@endora-commerce/contracts';
 import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import seoEn from '../../../../packages/modules/seo/i18n/en.json';
@@ -156,12 +156,48 @@ describe('ProductSeoSection (feature 174, US10)', () => {
     expect(onStage).toHaveBeenCalledWith('title', { op: 'set', value: 'Nowy' });
   });
 
-  it('says at the field that the product write takes no such image address', async () => {
-    const view = render(wrap({ staged: new Map([['ogImageUrl', { op: 'set', value: '/media/a.png' }]]) }));
-    const image = await screen.findByLabelText(seoEn['productSeo.field.ogImageUrl']);
-    expect(image).toHaveAccessibleDescription(expect.stringContaining(seoEn['productSeo.problem.ogImageUrl']));
-    view.rerender(wrap({ staged: new Map([['ogImageUrl', { op: 'set', value: 'https://cdn.example.com/a.png' }]]) }));
-    expect(image).not.toHaveAccessibleDescription(expect.stringContaining(seoEn['productSeo.problem.ogImageUrl']));
+  describe('the image address', () => {
+    const PROBLEM = expect.stringContaining(seoEn['metaScope.problem.ogImageUrl']);
+    const staged = (value: string): ReadonlyMap<string, ScopedWriteOp<string>> => new Map([['ogImageUrl', { op: 'set', value }]]);
+
+    it.each([
+      ['leaving the field', (el: HTMLElement): boolean => fireEvent.blur(el)],
+      ['Enter', (el: HTMLElement): boolean => fireEvent.keyDown(el, { key: 'Enter' })],
+    ])('a wrong one is named on %s, not while it is typed', async (_how, finish) => {
+      const view = render(wrap());
+      const image = await screen.findByLabelText(seoEn['productSeo.field.ogImageUrl']);
+      fireEvent.change(image, { target: { value: 'h' } });
+      view.rerender(wrap({ staged: staged('h') }));
+      expect(image).not.toHaveAccessibleDescription(PROBLEM);
+      finish(image);
+      expect(image).toHaveAccessibleDescription(PROBLEM);
+      expect(image).toHaveAttribute('aria-invalid', 'true');
+    });
+
+    it('takes what the product save takes: an http(s) address or a path in the shop', async () => {
+      const view = render(wrap({ staged: staged('zly') }));
+      const image = await screen.findByLabelText(seoEn['productSeo.field.ogImageUrl']);
+      for (const [value, accepted] of [
+        ['zly', false],
+        ['//cdn.example.com/a.png', false],
+        ['/media/a.png', true],
+        ['https://cdn.example.com/a.png', true],
+      ] as const) {
+        view.rerender(wrap({ staged: staged(value) }));
+        expect(image.getAttribute('aria-invalid') === null, value).toBe(accepted);
+        expect(scopedValueChangesSchema.safeParse({ seo: { ogImageUrl: value } }).success, value).toBe(accepted);
+      }
+    });
+  });
+
+  it('takes in each field exactly as many characters as the product save accepts', async () => {
+    render(wrap());
+    for (const [field, value] of [['title'], ['description'], ['ogTitle'], ['ogDescription'], ['ogImageUrl', '/']] as const) {
+      const { maxLength } = (await screen.findByLabelText(seoEn[`productSeo.field.${field}`])) as HTMLInputElement;
+      const accepts = (length: number): boolean =>
+        scopedValueChangesSchema.safeParse({ seo: { [field]: (value ?? '').padEnd(length, 'x') } }).success;
+      expect([maxLength > 0, accepts(maxLength), accepts(maxLength + 1)], field).toEqual([true, true, false]);
+    }
   });
 
   it('read-only: no checkbox and read-only controls', async () => {

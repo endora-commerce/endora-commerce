@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  SEO_DESCRIPTION_DISPLAY_LENGTH,
+  SEO_TITLE_DISPLAY_LENGTH,
   channelLanguageNamed,
   channelUrlLanguages,
   formatSeoCanonicalOverride,
@@ -110,8 +112,9 @@ function canonicalInvalid(reason: SeoCanonicalInvalidDetails['reason'], message:
  */
 
 const FALLBACK_LOCALE = 'en-US';
-const TITLE_MAX = 60;
-const DESCRIPTION_MAX = 160;
+/** Spec 216 — the displayed lengths the products import warns above, shared with the trim here. */
+const TITLE_MAX = SEO_TITLE_DISPLAY_LENGTH;
+const DESCRIPTION_MAX = SEO_DESCRIPTION_DISPLAY_LENGTH;
 
 const FIELDS: readonly SeoProductMetaField[] = ['title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl'];
 
@@ -393,6 +396,17 @@ export class MetaTagResolverService implements SeoProductMetaPort {
   async getOverride(input: SeoMetaScopeRequest): Promise<SeoMetaOverride | null> {
     this.#assertPageOwner(input);
     return this.emFactory().findOne(SeoMetaOverride, seoMetaOverrideWhere(seoMetaAddress(input)));
+  }
+
+  /** The languages of the page's language rows, sorted; a channel's rows are not among them. */
+  async overrideLanguages(input: Pick<SeoMetaScopeRequest, 'entityType' | 'entityId'>): Promise<string[]> {
+    this.#assertPageOwner(input);
+    const rows = await this.emFactory().find(
+      SeoMetaOverride,
+      { entityType: input.entityType, entityId: input.entityId, salesChannelId: null, locale: { $ne: null } },
+      { fields: ['locale'] },
+    );
+    return rows.flatMap((row) => (row.locale ? [row.locale] : [])).sort();
   }
 
   async upsertOverride(

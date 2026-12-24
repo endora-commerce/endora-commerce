@@ -213,6 +213,13 @@
   "transactionalEmails.order_comment.name": "Order comment notification",
   "transactionalEmails.reorder_created.name": "Reorder created",
   "transactionalEmails.admin_created_order.name": "Admin-created order",
+  "settingsStatusInput.label": "Order status",
+  "settingsStatusInput.loading": "Loading order statuses…",
+  "settingsStatusInput.loadFailed": "The order statuses could not be loaded. The saved choice is unchanged.",
+  "settingsStatusInput.retry": "Try again",
+  "settingsStatusInput.none": "Not chosen",
+  "settingsStatusInput.unknown": "Unknown status",
+  "settingsStatusInput.unknownHint": "The saved status is not among the order statuses, so no order reaches it. Choose another one.",
   "module.description": "Order placement, lifecycle, and history.",
   "module.nonDeactivatableReason": "The order is the transaction this platform exists to record."
 }

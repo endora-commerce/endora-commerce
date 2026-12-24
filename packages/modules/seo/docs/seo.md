@@ -27,9 +27,11 @@ sitemap, and what search engines are told about a sales channel's storefront as 
 | `GET /api/v1/admin/seo/sitemap/:channelCode/files` | admin (`catalog:write`) | The files of that channel's sitemap, each with its type, module, addresses, size and last change; a file of a module that is off is marked `withheld` |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, or one of its files (`?file=`), inline or as a download (`?download=1`); `409 SITEMAP_NOT_BUILT` before the first build |
 | `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from; `directives` holds the robots directive and canonical page at that scope and where the canonical page applies |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:read` or `catalog:write`; a CMS page also needs `cms.read` or `catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:read` or `catalog:write`; a CMS page also needs `cms.read` or `catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `overrideLanguages` names every language with an override; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Remove a category's or CMS page's override at a language (`?locale=`); a product answers `422 VALIDATION_FAILED` |
+| `GET /api/v1/admin/seo/meta-imports` | admin (`catalog:write`) | The 20 most recent imports of the SEO metadata sheet, newest first: when, the file's name, who, the counts and whether each can still be undone |
+| `POST /api/v1/admin/seo/meta-imports/:id/revert` | admin (`catalog:write`) | Undo one of them: every category's or CMS page's override goes back to its state before the import, except one changed since, or one whose page was deleted, which stay and are listed as conflicts. An import already undone, or no longer among the 20 most recent, answers `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
 ## Search engine robots
 
@@ -630,7 +632,9 @@ these settings existed.
   same audit entry as the product's other changes.
 - **A category or a CMS page**: on the SEO screen, in the *Indexing* section below a language's meta
   tags. A value is for that language on every sales channel, and it is saved with the fields above
-  it, as one entry in the audit log.
+  it, as one entry in the audit log. The language is one of the sales channels' languages. A language
+  no sales channel uses any more is offered only while this page has an override in it, so that you can
+  remove it with *Use inherited*.
 
 Below the fields, *Where the canonical page applies* lists every sales channel and language that
 shows the page: whether the canonical page applies there, and whether that language version is *Left
@@ -937,6 +941,92 @@ Title and description are truncated at 60 / 160 characters with an ellipsis.
 The truncation lives in one helper so changes to the SEO budget happen in
 one place.
 
+## Undoing an import
+
+An applied SEO metadata sheet — the category and CMS page overrides imported in the import/export
+centre — can be undone as a whole, on the SEO screen under **Recent imports**. A products file has
+no such undo: export the products file before an SEO import you may want to take back.
+
+### Recent imports
+
+The section lists the 20 most recent sheet imports, newest first: when the import ran, the file,
+who imported it, how many overrides it created, updated and removed, and its status.
+
+| Status | Meaning |
+| --- | --- |
+| *Can be undone* | **Undo import** is offered. |
+| *Undone* | Every override the import touched is back as it was before the import. |
+| *Partly undone* | The undo restored what it could and left the rest as they were: overrides changed since the import, and those of deleted pages. |
+| *Can no longer be undone* | The import cannot be undone any more. |
+
+An import older than the 20 most recent is no longer listed and can no longer be undone. Seeing
+the list and undoing an import need the permission that the SEO editor of the same overrides needs
+(`catalog:write`); without it the section says so and shows nothing.
+
+### Undo an import
+
+1. Open **SEO** — the command palette (⌘K / CTRL+K) finds it by "SEO import" — and go to **Recent
+   imports**. After a sheet is applied, the import/export centre links straight to it.
+2. On the import's row, choose **Undo import**. The dialog states what it is about to undo: the
+   overrides the import created (they are removed again), updated (they are restored) and removed
+   (they are recreated).
+3. Choose **Undo import** in the dialog. The section then says how many overrides were restored
+   and lists any it left as they are.
+
+### What the undo restores
+
+Every override the import created is removed, every override it updated is restored and every
+override it removed is recreated — each with **every** value it held before the import, a robots
+directive or a canonical override included. An override the import created that somebody has
+deleted since is already as it was before, and counts as restored.
+
+An override changed by somebody after the import — edited in the SEO editor, deleted, changed by a
+later import or, for one the import removed, created again for the same page and language — is
+**left as it is** and listed as a conflict: its page (the link, named by the page's key in the sheet
+while the page exists and by its type and id once it is deleted, opens the SEO editor on it and moves to the editor), its language and why (*Changed since the import*, *Deleted since the import*). At most 1 000 conflicts
+are listed; the rest are counted. The rest of the import is undone. The editor opens in the
+conflict's language, and a second click on a link moves to the editor again.
+
+An override whose category or CMS page was deleted since is left too, and listed as *Deleted since the
+import*: a deleted page cannot be restored, so nothing uses the override any more.
+
+The undo is one entry in the audit log, `seo_meta_override.import.revert`, naming the import and
+the counts, and every override it changes reaches the storefront as a save in the SEO editor does.
+
+### Once, or again
+
+An undo that restored anything is final: the import becomes *Undone* or *Partly undone* and offers
+no second undo. An undo that restored **nothing** — every override the import touched has changed
+since — leaves the import as it was: it stays *Can be undone* (its undo status stays `none`), so it
+can be undone later, for instance once the conflicting overrides have been put back. When the only
+overrides left were those of deleted pages, the undo is final as well: the import becomes *Partly
+undone*, because a deleted page cannot come back.
+
+An import already undone, or no longer among the 20 most recent, is refused with *"This import was
+already undone, or it is no longer among the 20 most recent."* (`409
+SEO_META_IMPORT_NOT_REVERTIBLE`): the dialog closes, the section says so and the list is read
+again.
+
+### When a module is switched off
+
+The list and the undo belong to `seo`, so they keep working while `import_export` is switched off;
+only the link to the import centre goes. While `seo` is switched off the SEO screen is not offered
+and both routes answer `503 MODULE_DISABLED`; the imports and what they need to be undone are kept,
+and come back when the module is switched on.
+
+### For a custom tool
+
+- `GET /api/v1/admin/seo/meta-imports` — the 20 most recent imports, newest first: `id`,
+  `createdAt`, `fileName`, `importedByAdminUserId`, `importedByName` (`null` while `admin_users`
+  is switched off, or for an import nobody signed in ran), `counts` (`created`, `updated`,
+  `removed`, `unchanged`, `refused`), `revertible`, `undoStatus` (`none`, `reverted`,
+  `partially_reverted`) and `revertedAt`.
+- `POST /api/v1/admin/seo/meta-imports/:id/revert` — answers `reverted`, `conflictCount`,
+  `conflicts` (`entityType`, `entityId`, `language`, `reason`: `changed_since_operation` or
+  `missing`) and `undoStatus`; `404 NOT_FOUND` for an unknown import.
+
+Both need `catalog:write`.
+
 ## Sitemap
 
 Each sales channel has its own sitemap: an **index** at `/sitemap.xml` on the channel's storefront
@@ -1031,7 +1121,10 @@ of the page, not a setting.
 An address that a public redirect rule in force on the channel would redirect is left out, in that
 language. While *URL redirects* is off, no address is left out for that reason. An address two
 pages share is listed once (logged as `seo.sitemap.duplicate_address`). When the version in the
-default language is left out, the others name no `x-default`. These steps are `seo`'s: they apply
+default language is left out, the others name no `x-default`. Where the default language carries a
+prefix, `x-default` is an address of its own (`/promo` beside `/pl/promo`): when a public rule
+covers that address, the versions stay listed and name no `x-default`, as the page itself does.
+These steps are `seo`'s: they apply
 to every type alike, a type another module adds included, and no type applies them itself.
 
 **When the redirect rules cannot be read**, while *URL redirects* is on, the build fails with the
@@ -1266,6 +1359,9 @@ canonicalEntityId?, canonicalPath?). `robots` is one of the four *Default robots
 (with `canonicalPath`, as written); `null` inherits. A product row has neither `salesChannelId`
 nor `locale` (Global), a `salesChannelId` (Channel) or both (Channel × language); a category or CMS
 page row has a `locale`. On a product row a `null` field inherits and `''` is deliberately empty.
+`SeoMetaImport` is one applied import of the SEO metadata
+sheet, and `SeoMetaImportItem` one override it changed, with its whole state before and after; the
+items are kept for the 20 most recent imports.
 An override's `ogImageUrl` is an `http(s)` URL or a path starting with a single `/`; any other
 value is refused with `400 VALIDATION_FAILED`.
 

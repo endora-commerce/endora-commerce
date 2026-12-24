@@ -1983,6 +1983,11 @@ export type ProductListQuery = z.infer<typeof productListQuerySchema>;
 export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */
   priceOrdering: z.boolean(),
+  /**
+   * How this page shows prices to this viewer. The price range compares net prices, so a page that shows
+   * gross ones labels it. Absent from an older backend, and where no price list answers.
+   */
+  priceDisplayMode: productResolvedPriceSchema.shape.displayMode.optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 
@@ -3435,6 +3440,19 @@ export interface ScopedValuesExport {
   columns: Array<{ field: FieldPath; channelId: string; channelCode: string; languageCode: string | null }>;
   /** Product id → column key ({@link scopedColumn}) → the own value there. A scope that inherits is absent (`INHERIT`). */
   values: Record<string, Record<string, ScopedExportValue>>;
+  /**
+   * Spec 216 (`contracts/ports.md` §4) — the Global SEO columns (`seo:<field>`) at which any product
+   * holds an own Global value, in `SEO_PRODUCT_FILE_COLUMNS` position order; each product's value in
+   * {@link values} under the column, absent where the product holds none (the file cell is empty,
+   * never `INHERIT`). Absent while `seo` is off or the export asks for `columns: 'catalog'`.
+   */
+  globalColumns?: Array<{ field: SeoColumnFamily }>;
+  /**
+   * Spec 216 — every Channel and Channel × language SEO column (`seo:<field>@<channel code>[/<language>]`)
+   * at which any product holds an own value, ordered by table position, channel code, then the channel
+   * scope before its languages; values in {@link values}. SEO columns never enter {@link columns}.
+   */
+  seoScopedColumns?: Array<{ field: SeoColumnFamily; channelId: string; channelCode: string; languageCode: string | null }>;
 }
 
 /** The products-file column of a scope: `<field>@<channel code>` or `<field>@<channel code>/<language>`. */
@@ -3485,9 +3503,27 @@ export interface CatalogBulkImportPort {
    * `dryRun` validates every row and cell the same way and writes nothing (URL keys are checked
    * for grammar only).
    */
-  importProducts(rows: readonly ProductImportRow[], options?: { dryRun?: boolean }): Promise<BulkImportReport>;
-  /** Feature 174 (FR-043, FR-114) — the scoped columns of a products export, and their own values. */
-  exportScopedValues(): Promise<ScopedValuesExport>;
+  importProducts(
+    rows: readonly ProductImportRow[],
+    options?: {
+      dryRun?: boolean;
+      /**
+       * Spec 216 (FR-010 – FR-013) — the run's profile allows SEO columns. `seo:<field>` cells are
+       * written only with `writeSeo`, through `seo`'s write port inside the row's Command; with `seo`
+       * absent they are refused `not_supported` and the rest applies. Without it every `seo:<field>`
+       * cell is refused `not_supported`, as on the connector path.
+       */
+      writeSeo?: boolean;
+    },
+  ): Promise<BulkImportReport>;
+  /**
+   * Feature 174 (FR-043, FR-114) — the scoped columns of a products export, and their own values.
+   * Spec 216 (`contracts/products-csv-seo.md` §6): `columns` chooses what the file carries — `all`
+   * (default) the catalog columns and, while `seo` is present, the SEO columns
+   * ({@link ScopedValuesExport.globalColumns}, {@link ScopedValuesExport.seoScopedColumns}); `catalog`
+   * no SEO column; `seo` the SEO columns only (`columns` empty).
+   */
+  exportScopedValues(options?: { columns?: 'all' | 'catalog' | 'seo' }): Promise<ScopedValuesExport>;
   /**
    * Feature 172 (FR-041) — the keys of the Page Builder content attributes. A
    * products file may not carry a value under one: content is authored on the

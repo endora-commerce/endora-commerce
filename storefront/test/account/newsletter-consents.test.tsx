@@ -44,7 +44,7 @@ vi.mock('../../lib/i18n/navigation', () => ({
 }));
 vi.mock('../../lib/api/newsletter', () => ({
   getSelfNewsletter: async () => ({ subscribed: state.subscribed, tags: [] }),
-  getNewsletterConsents: async () => state.consents,
+  getAccountNewsletterConsents: async () => state.consents,
   selfSubscribeNewsletter: (...args: unknown[]) => state.selfSubscribe(...args),
   selfUnsubscribeNewsletter: async () => undefined,
   NewsletterConsentRequiredError,

@@ -1328,6 +1328,10 @@ so it is a migration of `name_search`, not an edit.
   policy, with its foreign key to `organizations` (cascading a hard delete) and the index
   the moderation queue reads the latest evaluation through. No data is migrated: an
   Organization registered earlier has no evaluation.
+- `20261224T141309_organizations_personal_vat_status.ts` — makes every existing personal
+  organization with `vat_status = vat_exempt` a `vat_payer`, as a new one is created. One whose
+  VAT status an operator or an integration set, by the audit log, keeps it. The log line of the
+  migration says how many were changed and how many were left. Placed orders are not changed.
 
 ### Personal organizations (B2C)
 
@@ -1346,9 +1350,11 @@ This means:
 - **Isolation is structural.** The tenant guard isolates each
   personal org as its own tenant — two B2C customers can never see each
   other's data, with zero null-org special-casing.
-- **Individual defaults.** `status = active`, `vat_status = vat_exempt`,
-  `name` from the customer's name (falling back to the email local-part),
-  and **no tax ID** (`tax_id` is `NULL`; every API answers `taxId: null`).
+- **Individual defaults.** `status = active`, `vat_status = vat_payer`
+  (`vat_exempt` before 0.117.0), so a private person is charged VAT like any
+  other buyer. The admin panel labels that status *VAT charged*.
+  The `name` comes from the customer's name (falling back to the email local-part),
+  and there is **no tax ID** (`tax_id` is `NULL`; every API answers `taxId: null`).
   The account the organization was provisioned for is recorded in
   `personal_account_id`, which is what makes provisioning idempotent and what
   finds "the customer's own personal organization".
@@ -1851,7 +1857,7 @@ field (`organization_admin` / `regular_user`) any more.
   never by the role.
 - **Login and the guest basket.** When a member whose role lacks *Create and
   edit carts* signs in, their guest basket is not merged: the login answers
-  `cartMerge.outcome = 'noop'` and keeps the `b2b_cart_anon` cookie, so the
+  `basketMerge.outcome = 'noop'` and keeps the `b2b_cart_anon` cookie, so the
   guest basket is still there.
 
 Assigning a role, removing a member and promoting through the break-glass route
@@ -1859,6 +1865,44 @@ run the `customer_account.change_role` / `customer_account.remove_member`
 Commands of `customer_accounts`; creating and revoking an invitation run
 `organization_invitation.create` / `organization_invitation.revoke`. Each is
 audited against the organization, naming the member or the operator who acted.
+
+### What a sign-in does for other modules {#sign-in-steps}
+
+When a customer's session has been issued, `organizations` runs the steps other
+modules registered: `carts` merges the guest basket and `comparisons` takes the
+guest comparison over. The same steps run after a sign-in by password, after a
+second step, after a sign-in with Google or Microsoft and after a private
+customer registers, which signs them in. A module that creates a customer's
+session itself has to call `customerSignInCompletionPort`.
+
+A module adds its own step to the `customerSignInStepRegistry` port:
+
+```ts
+ctx.onBoot(() =>
+  lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register({
+    code: 'my_module.greet', // <module id>.<snake_case>, unique
+    contributorModuleId: 'my_module',
+    run: async ({ customerAccountId, organizationId, cookies, salesChannelId }) => {
+      /* … */
+    },
+  }),
+);
+```
+
+- Steps run one after another, in the order of their codes, before the sign-in
+  is answered. There is no time limit, so a slow step delays the sign-in.
+- A step whose module is switched off is skipped; this is asked at every sign-in.
+- A step that fails is logged as `customer_sign_in_step_failed` with its code.
+  The sign-in and the other steps go on.
+- `salesChannelId` is set when the sign-in names its channel (Google and
+  Microsoft); otherwise it is `null` and the request's channel applies.
+
+The answer to the sign-in names the basket merge as `basketMerge` (`outcome` and
+`destinationCartId`). Up to 0.116.0 the field was `cartMerge`; it is no longer
+filled in.
+
+An `organizationsLoginHook` contributed by a composition is deprecated. It still
+runs, before the steps, and a basket it merged is not merged again.
 
 ## The organization screen
 
@@ -1947,7 +1991,7 @@ the roles and the sales representatives.
   reason, and notify the customer. They are offered only with `customers:manage`; without it the
   section shows the status and the reason alone.
 - The **VAT status** (VAT payer, VAT exempt, reverse charge) is shown in the page header, after the
-  tax ID. To change it, use **Change VAT status…** on the **Tax** tab, next to **Change tax ID…**. It
+  tax ID. For a private person, *VAT payer* reads *VAT charged*. To change it, use **Change VAT status…** on the **Tax** tab, next to **Change tax ID…**. It
   needs `customers:manage`, applies immediately and is recorded in the audit log. The VAT status
   decides the tax on every order the organization places from then on; orders, invoices and quote
   documents already issued keep theirs. Validating the tax ID does not change the VAT status.

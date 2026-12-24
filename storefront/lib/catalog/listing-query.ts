@@ -1,5 +1,5 @@
 import type { ProductListSort } from '@endora-commerce/contracts';
-import { parsePriceBound, parseSortParam } from '../catalog-price-query';
+import { parsePriceBounds, parseSortParam } from '../catalog-price-query';
 
 /**
  * How the category page and the filter landing page read a request's listing state, apart from the
@@ -38,10 +38,7 @@ export function parseChromeQuery(raw: Record<string, string | string[] | undefin
   let cursor: string | undefined;
   let view: 'grid' | 'list' = 'grid';
   if (sort !== undefined) baseQuery['sort'] = sort;
-  for (const key of ['minPrice', 'maxPrice'] as const) {
-    const bound = parsePriceBound(raw[key]);
-    if (bound !== undefined) baseQuery[key] = String(bound);
-  }
+  for (const [key, bound] of Object.entries(parsePriceBounds(raw))) baseQuery[key] = String(bound);
   if (typeof raw['limit'] === 'string') {
     const n = Number(raw['limit']);
     if (n === 24 || n === 48 || n === 96) {

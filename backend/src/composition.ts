@@ -16,12 +16,6 @@ import { toCartDroppedLines } from '@endora-commerce/contracts';
 // `providePort` over a published shape, that shape is what the read names.
 import type {
   AdminI18nTranslatePort,
-  AdminPasswordVerificationPort,
-  AdminRolePort,
-  AdminUserReadPort,
-  CartMergeOutcome,
-  CustomerAccountReadPort,
-  CustomerPasswordVerificationPort,
   EmailMailerPort,
   OrganizationTaxProfilePort,
   TaxServicePort,
@@ -64,8 +58,6 @@ import { MODULES } from './composition.generated.js';
 // now (`@endora-commerce/platform/http`, arriving through the `./composition`
 // import below) and the shape is `@endora-commerce/contracts`'; a root that reads
 // `request.actor` names neither `auth` nor any other module for it.
-import { effectiveState } from './kernel/lifecycle/effective-state.js';
-import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 // Feature 072 (T138) — `organizations` owns its services, its routes and its
 // two event subscriptions. T143a — the sales-rep assignment scope too, and the
 // actor half of the orders/RFQ visibility question went with the
@@ -202,23 +194,12 @@ interface ContainerReads {
   };
   /** Owner: `_i18n`. The envelope's translation step (D-127). */
   readonly adminI18nService: AdminI18nTranslatePort;
-  /** Owner: `carts`. Anonymous-cart adoption at login. */
-  readonly cartService: {
-    mergeAnonymousIntoCustomer(
-      anonymousToken: string,
-      customer: { customerAccountId: string; organizationId: string | null; salesChannelId: string },
-    ): Promise<CartMergeOutcome>;
-  };
   /**
    * Owner: `catalog`. The category→product expansion `product_feeds` reads
    * through this root because a feed run must not reach `catalog`'s tables.
    */
   readonly catalogQueryPort: {
     expandCategoryProductIds(categoryIds: string[]): Promise<Map<string, Set<string>>>;
-  };
-  /** Owner: `comparisons`. Anonymous-comparison adoption at login (R-2 / FR-005). */
-  readonly comparisonService: {
-    adoptAnonymousComparison(customerAccountId: string, anonymousToken: string): Promise<unknown>;
   };
   /** Owner: `customer_accounts`. The Rule Builder's customer-group picker source. */
   readonly customerGroupService: {
@@ -467,27 +448,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // contribution: `catalog` resolves `searchReindexPort` itself and declares
   // the edge, which is what "the module that owns the indexer answers for it"
   // was always going to mean.
-
-  // Feature 080 (T052) — the ports that replaced this root's reads of five
-  // other modules' entity classes: `CustomerAccount`, `AdminUser`,
-  // `AdminRole`, `Order` and `Asset`.
-  //
-  // The reason is packaging rather than the boundary. A composition root is
-  // explicitly not a platform root (D-52/D-53), so naming those classes was
-  // legal; what ends it is D-168 — a module package publishes `entities` and
-  // no named entity class, so the day one of the five moves, a root that names
-  // its class stops compiling and there is no import to fix.
-  //
-  // Read lazily and never captured, like every other port this file reaches:
-  // `providePort` registers a transient gate, and a captured one keeps
-  // answering after its owner is withdrawn.
-  const identityPorts = (): {
-    adminUserReadPort: AdminUserReadPort;
-    adminRolePort: AdminRolePort;
-    adminPasswordVerificationPort: AdminPasswordVerificationPort;
-    customerAccountReadPort: CustomerAccountReadPort;
-    customerPasswordVerificationPort: CustomerPasswordVerificationPort;
-  } => container.cradle as never;
 
   // `orderReadPort` had an accessor here until `specs/110-instance-repository/`
   // T118c, and `pwaBridge`'s `resolveOrderTarget` was its **only** reader in
@@ -809,58 +769,7 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // unchanged and is declared once instead of asserted twice: production takes
   // the module's default, the harness contributes a deterministic fake over the
   // same name.
-  // T143a — the two customer-side resolvers forward to `customer_accounts`'
-  // port. They used to be written out here: a root reading and *writing*
-  // another module's table, with a policy gate (`customers.allow_registration_without_organization`)
-  // this root happened to apply and the harness did not. Read per call, so the
-  // gate stays live. `resolveAdminByEmail` stays a root's for now — it is the
-  // same shape one module over, in `admin_users`, which has no port for it yet.
-  const customerSocialLogin = (): {
-    resolveByEmail(
-      email: string,
-    ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-    resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-    autoCreate(
-      email: string,
-      context: { salesChannelId: string | null; preferredLanguage?: string | null },
-    ): Promise<{ id: string; organizationId: string | null } | null>;
-  } =>
-    (
-      container.cradle as never as {
-        customerSocialLoginPort: {
-          resolveByEmail(
-            email: string,
-          ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-          resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-          autoCreate(
-            email: string,
-            context: { salesChannelId: string | null; preferredLanguage?: string | null },
-          ): Promise<{ id: string; organizationId: string | null } | null>;
-        };
-      }
-    ).customerSocialLoginPort;
-
-  const mfaSocialResolvers = {
-    resolveCustomerByEmail: (email: string) => customerSocialLogin().resolveByEmail(email),
-    resolveCustomerById: (id: string) => customerSocialLogin().resolveById(id),
-    autoCreateCustomer: (email: string, context: { salesChannelId: string; preferredLanguage?: string | null }) =>
-      customerSocialLogin().autoCreate(email, context),
-    resolveAdminByEmail: async (email: string) => {
-      // The claim's spelling is the identity provider's, and the row holds the
-      // folded address, so the two are compared in the one form both modules
-      // store (issue #249). T052 — the fold is the owner's now:
-      // `findByEmail` folds before it compares, for exactly the callers that
-      // arrive through no request schema, so this root no longer writes out a
-      // normalisation it would have to keep in step with the column.
-      //
-      // `activeOnly` is the port's undeleted filter; `status` is a column on
-      // the record, and both halves of the original filter are kept.
-      const a = await identityPorts().adminUserReadPort.findByEmail(email, {
-        activeOnly: true,
-      });
-      return a !== null && a.status === 'active' ? { id: a.id } : null;
-    },
-  };
+  // Issue #3110 — the accounts such a sign-in may end in are the module's own default as well.
 
   // Feature 072 (T096) — `mfa` owns its services, routes and configuration
   // now.
@@ -876,9 +785,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // and the harness did not, so the password branch of the 2FA-disable
   // re-authentication existed in production and not under test — a divergence
   // two closures agreeing by hand cannot report.
-  composedModules.contribute({
-    mfaSocialAccountResolvers: mfaSocialResolvers,
-  });
   // The login port is `customer_accounts`' and `admin_users`' own resolution
   // (D-96), and since T118c the actor shape is not this root's either: what is
   // left here is the federated-sign-in account resolvers, which reach
@@ -911,16 +817,9 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // could not address a `setting_values` row at all. "No channel" is now `null`
   // and the read decides what that means.
 
-  // Feature 047 — late-bound transactional-email sender. `orders` (and
-  // other owning modules) read it via a getter; the transactional_emails module
-  // sets it through exposeSender once built.
-  // Feature 072 (T120) — `transactional_emails` owns the binding now and
-  // publishes both services as accessor ports; this root reads them like any
-  // other consumer instead of holding the variables its callbacks filled in.
+  // Feature 072 (T120) — `transactional_emails` publishes its branding service
+  // as an accessor port; this root reads it like any other consumer.
   const emailCradle = (): {
-    transactionalEmailSenderAccessor: () =>
-      | import('@endora-commerce/contracts').TransactionalEmailSender
-      | undefined;
     emailBrandingAccessor: () =>
       | {
           resolve(salesChannelId: string | null): Promise<{ logoUrl: string; accentColor: string }>;
@@ -1209,9 +1108,8 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // Feature 072 (T111) — the `CatalogQueryService` built here fed a parameter
   // `ComparisonService` discarded (`_catalogQuery`). Both are gone.
   // Feature 072 (T111) — `comparisons` owns its services and routes now.
-  // Anonymous→authenticated adoption is called straight from the login hook
-  // below (R-2 / spec FR-005): `comparisonService` is a gated port, so it is
-  // resolved per login rather than bound here.
+  // Anonymous→authenticated adoption (R-2 / spec FR-005) is the step it
+  // registers in `customerSignInStepRegistry` (issue #3096).
 
   // Feature 008 — Quote Requests workflow. Built after Settings so the
   // expiry worker can read `quote_requests.expiryDays` through the
@@ -1235,67 +1133,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // `catch` there either, for the reason this contribution carried one nowhere:
   // `taxRateFor` answers "nothing applies" as a *value*, so returning 0 for an
   // error would quote a zero-VAT price on an operator's behalf.
-
-  // Feature 072 (T138) — what a login does beyond logging in. Points *outward*
-  // from `organizations` to two modules that depend on it, so it cannot be a
-  // port; the module defaults it to a no-op and this overwrites that default.
-  //
-  // Registered after `composeModules` rather than before it, because a value
-  // registered before is what the module's own default then overwrites. It is
-  // safe this late for the reason it is safe at all: the hook is read at login
-  // time, not at construction.
-  composedModules.contribute({
-    organizationsLoginHook: async (loginCtx: {
-      customerAccountId: string;
-      organizationId: string | null;
-      anonymousCartToken?: string;
-      anonymousCompareToken?: string;
-      salesChannelId?: string;
-    }) => {
-      let cartMerge:
-        | Awaited<ReturnType<ContainerReads['cartService']['mergeAnonymousIntoCustomer']>>
-        | undefined;
-      if (loginCtx.anonymousCartToken) {
-        cartMerge = await reads().cartService.mergeAnonymousIntoCustomer(
-          loginCtx.anonymousCartToken,
-          {
-            customerAccountId: loginCtx.customerAccountId,
-            organizationId: loginCtx.organizationId,
-            // The sign-in request's channel: the anonymous basket of that store
-            // merges into the customer's basket of that store, and a basket of
-            // another store is left alone (`specs/154-sales-channel-access/`,
-            // contracts/basket-attribution.md §3). The hook runs inside the
-            // login request, so its scope carries the resolved channel —
-            // except the federated callback's, which is the provider's
-            // redirect and names the channel its sign-in was started on
-            // instead (issue #1188).
-            salesChannelId: loginCtx.salesChannelId ?? getResolvedChannel().id,
-          },
-        );
-      }
-      // Comparisons' anonymous→authenticated adoption (R-2 / FR-005). Resolved
-      // per login rather than captured, so a switched-off `comparisons` cannot
-      // go on adopting through an instance this root is holding.
-      //
-      // D-70 — and the presence question is **decided** here, before the
-      // resolution, in the shape D-61 already shipped for
-      // `catalogExternalAvailability` above. A closed gate throws rather than
-      // resolving to `undefined`, so the probe has to come first. What it buys
-      // is not the login's survival — the route's `catch` covers that and stays
-      // — but that the one condition an operator creates on purpose stops
-      // arriving as a caught error: a skipped adoption is a decision, a caught
-      // one is indistinguishable from a database failure. The route then
-      // absorbs exactly what feature 037 FR-007/FR-008 say it must, and nothing
-      // else.
-      if (loginCtx.anonymousCompareToken && effectiveState.isPresent('comparisons')) {
-        await reads().comparisonService.adoptAnonymousComparison(
-          loginCtx.customerAccountId,
-          loginCtx.anonymousCompareToken,
-        );
-      }
-      return cartMerge ? { cartMerge } : {};
-    },
-  });
 
   // Feature 040 — Customers module. Built after orders + quote_requests so it
   // can reach the OrderListService (late-bound) and the RfqService for the
@@ -1415,21 +1252,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // Feature 047 — Transactional Emails. Owning modules register their default
   // subject + content here; the module reconciles all manifest-declared emails
   // at boot and exposes the sender port for future send-site cutover.
-  // Feature 047 — net-new email subscribers (payment status + shipment created).
-  // Feature 072 (T126) — `payments` owns the payment-status notifier now and
-  // subscribes through `ctx.subscribe`, so it stops when the module does. The
-  // sender stays a contribution: `transactional_emails` announces it through a
-  // callback this root holds, later than the module composes.
-  composedModules.contribute({
-    paymentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-  });
-  // Feature 072 (T124) — `shipments` owns the shipment-created notifier now and
-  // subscribes through `ctx.subscribe`, so it stops when the module does. The
-  // sender stays a contribution: `transactional_emails` announces it through a
-  // callback this root holds, later than the module composes.
-  composedModules.contribute({
-    shipmentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-  });
   // Feature 049 — Stripe payment gateway. Registers the Stripe PaymentAdapter
   // + gateway refund handler into the shared singletons, seeds one
   // payment_methods row per Stripe method, and mounts the webhook / storefront /

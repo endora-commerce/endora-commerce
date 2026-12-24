@@ -272,6 +272,7 @@
   "convertToCompany.field.vatStatus": "Status VAT",
   "convertToCompany.field.validate": "Zweryfikuj numer podatkowy po zamianie",
   "vatStatus.vat_payer": "Czynny podatnik VAT",
+  "vatStatus.vat_payer_personal": "Naliczany VAT",
   "vatStatus.vat_exempt": "Zwolniony z VAT",
   "vatStatus.reverse_charge": "Odwrotne obciążenie",
   "detail.orderConfirmationEmails": "E-maile potwierdzeń zamówień",

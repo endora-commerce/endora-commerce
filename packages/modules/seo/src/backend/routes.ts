@@ -12,10 +12,10 @@ import {
   sitemapPagesQuerySchema,
   storefrontSeoMetaEntityTypeSchema,
   storefrontSeoMetaQuerySchema,
-  type StorefrontListingRobotsPolicy,
   channelLanguageNamed,
   requestScopeLanguage,
   type StorefrontPageDirectivesResponse,
+  type StorefrontListingRobotsPolicy,
 } from '@endora-commerce/contracts';
 import type { PageDirectiveResolver } from './services/page-directive-resolver.service.js';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -23,6 +23,7 @@ import { canonicalCellOf, type MetaTagResolverService } from './services/meta-ta
 import { SitemapNotAdvertisedError, type SitemapDocument, type SitemapIndexAnswer, type SitemapServeService } from './services/sitemap-serve.service.js';
 import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
+import type { SeoMetaImportService } from './services/seo-meta-import.service.js';
 import { z } from 'zod';
 import {
   DEFAULT_ROBOTS_SETTING_CODE,
@@ -51,6 +52,7 @@ export interface SeoRoutesDeps {
   metaResolver: MetaTagResolverService;
   sitemap: SitemapServeService;
   crawlerFilePreview: Pick<CrawlerFilePreviewService, 'preview'>;
+  metaImports: Pick<SeoMetaImportService, 'listImports' | 'revertImport'>;
   requireAdmin: RequireAdminFactory;
   requireAdminAny: RequireAdminAnyFactory;
   settings: SeoRouteSettingsPort;
@@ -62,7 +64,7 @@ export async function registerSeoRoutes(
   app: FastifyInstance,
   deps: SeoRoutesDeps,
 ): Promise<void> {
-  const { metaResolver, sitemap, crawlerFilePreview, requireAdmin, requireAdminAny, settings, pageDirectives } = deps;
+  const { metaResolver, sitemap, crawlerFilePreview, metaImports, requireAdmin, requireAdminAny, settings, pageDirectives } = deps;
 
   /**
    * The channel's rule for filtered listings (`specs/218-filter-landing-pages/contracts/seo-listing-robots.md`
@@ -526,6 +528,7 @@ export async function registerSeoRoutes(
       // Feature 220 (`directives-api.md` §2) — the directives at the row's language and their state
       // on every channel serving the page there; additive members.
       const directives = await metaResolver.directivesFor(target);
+      const overrideLanguages = await metaResolver.overrideLanguages(target);
       return {
         data: {
           resolved,
@@ -542,6 +545,8 @@ export async function registerSeoRoutes(
                 canonical: canonicalCellOf(override),
               }
             : null,
+          // The languages this page holds an override in, one no sales channel uses included.
+          overrideLanguages,
           ...(directives !== null ? { directives } : {}),
         },
       };
@@ -604,6 +609,24 @@ export async function registerSeoRoutes(
       const scope = seoMetaScopeQuerySchema.parse(request.query ?? {});
       await metaResolver.deleteOverride({ entityType, entityId: request.params.entityId, ...scope });
       return reply.status(204).send();
+    },
+  );
+
+  // -- Admin: the SEO metadata sheet's imports (spec 216, FR-030 – FR-032) ------
+  //
+  // The code the editor of the same overrides asks for. An undo is final once it restored anything.
+  app.get('/api/v1/admin/seo/meta-imports', { preHandler: requireAdmin('catalog:write') }, async () => ({
+    data: await metaImports.listImports(),
+  }));
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/seo/meta-imports/:id/revert',
+    { preHandler: requireAdmin('catalog:write') },
+    async (request) => {
+      if (!isUuidShape(request.params.id)) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This import does not exist.');
+      }
+      return { data: await metaImports.revertImport(request.params.id) };
     },
   );
 }

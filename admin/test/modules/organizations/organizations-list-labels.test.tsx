@@ -69,4 +69,26 @@ describe.each(['en', 'pl'] as const)('Organizations list labels (%s) — issue #
     ]);
     expect(options.every(Boolean)).toBe(true);
   });
+
+  it('says of a private person that VAT is charged, not that they are a VAT payer', async () => {
+    getSpy.mockResolvedValue({
+      data: [{ ...ROW, vatStatus: 'vat_payer' }, { ...ROW, id: '00000000-0000-4000-8000-0000000000a2', name: 'Jan Kowalski', taxId: null, isPersonal: true, vatStatus: 'vat_payer' }],
+      meta: { page: 1, pageSize: 20, total: 2 },
+    });
+    renderWithI18n(
+      withSession(
+        <MemoryRouter initialEntries={['/organizations']}>
+          <Routes>
+            <Route path="/organizations" element={<OrganizationsList />} />
+          </Routes>
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['customers:read'] }), presence: modulePresence({ present: ['organizations'] }), contributions: [] },
+      ),
+      CATALOGUES[language],
+      { language },
+    );
+    const rowOf = async (name: string) => (await screen.findByText(name)).closest('tr')!;
+    expect(within(await rowOf('Jan Kowalski')).getByText(own['vatStatus.vat_payer_personal']!)).toBeInTheDocument();
+    expect(within(await rowOf('Acme')).getByText(own['vatStatus.vat_payer']!)).toBeInTheDocument();
+  });
 });

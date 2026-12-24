@@ -1,7 +1,31 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property, Unique } from '@mikro-orm/decorators/legacy';
+import type { InlineRichText, NewsletterConsentSource, NewsletterConsentType } from '@endora-commerce/contracts';
 import { CustomerScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
+
+/** A sign-up waiting for its confirmation link ({@link NewsletterSubscriber.pendingSignup}). */
+export interface NewsletterPendingSignup {
+  readonly id: string;
+  /**
+   * What the form asked for an address that is subscribed already, applied when
+   * the link is followed. Absent on a sign-up begun after an unsubscribe: that
+   * one is `pending`, and its consents and tags are recorded as for a new address.
+   */
+  readonly proposal?: {
+    readonly source: NewsletterConsentSource;
+    /** The submission time, ISO. */
+    readonly grantedAt: string;
+    readonly grants: ReadonlyArray<{
+      readonly code: string;
+      readonly type: NewsletterConsentType;
+      readonly text: InlineRichText;
+      readonly language: string;
+    }>;
+    readonly tags: readonly string[];
+    readonly customFields: Readonly<Record<string, string | number | boolean | null>>;
+  };
+}
 
 /**
  * NewsletterSubscriber — feature 048. Identity is the email (global unique).
@@ -20,6 +44,8 @@ export class NewsletterSubscriber {
     | 'customFields'
     | 'consentAt'
     | 'confirmedAt'
+    | 'pendingSignup'
+    | 'confirmationSends'
     | 'unsubscribedAt'
     | 'unsubscribeReason'
     | 'deactivatedAt'
@@ -97,6 +123,19 @@ export class NewsletterSubscriber {
 
   @Property({ type: 'datetime', fieldName: 'confirmed_at', nullable: true })
   confirmedAt: Date | null = null;
+
+  /**
+   * The sign-up that waits for its confirmation link, where the subscriber's own
+   * status does not say it: one begun after an unsubscribe, or one entered for an
+   * address that is subscribed already. `null` when there is none. The link
+   * carries the same id, so a link of an earlier sign-up confirms nothing.
+   */
+  @Property({ type: 'json', fieldName: 'pending_signup', nullable: true })
+  pendingSignup: NewsletterPendingSignup | null = null;
+
+  /** When the address was sent a confirmation e-mail within the last window, as ISO times. */
+  @Property({ type: 'json', fieldName: 'confirmation_sends' })
+  confirmationSends: string[] = [];
 
   @Property({ type: 'datetime', fieldName: 'unsubscribed_at', nullable: true })
   unsubscribedAt: Date | null = null;

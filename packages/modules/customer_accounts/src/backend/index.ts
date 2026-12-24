@@ -20,6 +20,7 @@ import type {
   CustomerGroupReadPort,
   CustomerPasswordResetPort,
   CustomerPasswordStatePort,
+  CustomerSocialLoginPort,
   CustomerPasswordVerificationPort,
   CustomerRolePort,
   CustomerRollupScopePort,
@@ -183,14 +184,7 @@ export interface CustomerAccountsCradle {
    * a verified provider e-mail to an account, and create one when nothing
    * matches and the platform allows an org-less registration.
    */
-  readonly customerSocialLoginPort: {
-    resolveByEmail(email: string): Promise<{ id: string } | null>;
-    resolveById(id: string): Promise<{ id: string } | null>;
-    autoCreate(
-      email: string,
-      context: { salesChannelId: string | null; preferredLanguage?: string | null },
-    ): Promise<{ id: string } | null>;
-  };
+  readonly customerSocialLoginPort: CustomerSocialLoginPort;
   readonly customerAuthService: CustomerAuthService;
   readonly passwordResetService: PasswordResetService;
   readonly customerAuthenticationThrottle: CustomerAuthenticationThrottle;
@@ -719,7 +713,7 @@ export function registerModule(ctx: ModuleContext): void {
    * platform-wide question "may an account exist without an Organization" is in
    * any case about *this* table.
    */
-  ctx.di.providePort(
+  ctx.di.providePort<CustomerSocialLoginPort>(
     'customerSocialLoginPort',
     ctx
       .asFunction(({ emFactory }: CustomerAccountsCradle) => ({

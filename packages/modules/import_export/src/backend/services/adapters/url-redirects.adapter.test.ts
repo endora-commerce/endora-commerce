@@ -283,6 +283,15 @@ describe('url-redirects adapter — import (213 T077)', () => {
     expect(report.imported).toBe(1);
   });
 
+  it('hands a row without target_type to the owner, who reads it from the target (issue #3129)', async () => {
+    const h = harness();
+    await new ImportExportService(h.ports).importFromCsv('url-redirects', `source,target\n/a,/b\n/c,DRILL-1\n`, { fileName: 'f.csv' });
+    expect(h.importCalls[0]?.rows.map((row) => [row.source, row.target_type, row.target])).toEqual([
+      ['/a', undefined, '/b'],
+      ['/c', undefined, 'DRILL-1'],
+    ]);
+  });
+
   it('refuses a row the column grammar refuses, by its own row number, and hands the owner the rest', async () => {
     const h = harness();
     const csv = `source,match,target_type,target,enabled\n/a,regex,path,/b,true\n/c,exact,path,/d,yes\n/e,exact,path,/f,true\n/g,exact,,,true\n`;
@@ -328,5 +337,18 @@ describe('url-redirects adapter — import (213 T077)', () => {
       harness(() => ({ created: 0, updated: 0, unchanged: 0, deleted: 0, skipped: 0, refused: 7_000, rows: [], truncated: 2_000 })).ports,
     ).importFromCsv('url-redirects', `source,status\n/a,410\n`, { fileName: 'f.csv' });
     expect(report.rowsTruncated).toBe(2_000);
+  });
+});
+
+/** Issue #3006 — a URL redirects file saved with semicolons, as Excel on a Polish Windows writes "CSV UTF-8". */
+describe('url-redirects adapter — a semicolon-separated file (#3006)', () => {
+  it('reads its columns, a bare comma in a note being text', async () => {
+    const h = harness();
+    const csv = '\uFEFFsource;target_type;target;status;note\r\n/tools;path;/narzedzia;308;wiosna, 2027\r\n';
+    const report = await new ImportExportService(h.ports).importFromCsv('url-redirects', csv, { dryRun: true, fileName: 'pl.csv' });
+    expect(report.errors).toEqual([]);
+    expect(h.importCalls[0]?.rows.map((row) => [row.source, row.target_type, row.target, row.status, row.note])).toEqual([
+      ['/tools', 'path', '/narzedzia', '308', 'wiosna, 2027'],
+    ]);
   });
 });

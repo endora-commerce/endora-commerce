@@ -251,7 +251,7 @@
   "settingLabels.product_reviews.requests_enabled.name": "Prośby o opinię e-mailem",
   "settingLabels.product_reviews.requests_enabled.description": "Czy klienci, którzy wyrazili zgodę, dostają e-mail z prośbą o opinię o produktach z zamówienia.",
   "settingLabels.product_reviews.request_trigger_status.name": "Status zamówienia uruchamiający prośbę",
-  "settingLabels.product_reviews.request_trigger_status.description": "Kod statusu zamówienia, po którym planowana jest prośba o opinię, np. completed.",
+  "settingLabels.product_reviews.request_trigger_status.description": "Status zamówienia, po którym planowana jest prośba o opinię.",
   "settingLabels.product_reviews.request_delay_days.name": "Dni do wysłania prośby",
   "settingLabels.product_reviews.request_delay_days.description": "Ile dni po tym statusie wysyłany jest e-mail, od 0 do 90.",
   "errors.PRODUCT_REVIEW_REQUESTS_NOT_OFFERED": "Ten sklep nie wysyła próśb o opinię.",

@@ -240,3 +240,26 @@ describe('214 T045 — the categories import reads the URL-key columns', () => {
     ]);
   });
 });
+
+/** Issue #3006 — a categories file saved with semicolons, as Excel on a Polish Windows writes "CSV UTF-8". */
+describe('the categories import of a semicolon-separated file (#3006)', () => {
+  it('reads its columns, the URL-key columns included, after a byte order mark', async () => {
+    const r = rig();
+    const report = await service(r).importFromCsv(
+      'categories',
+      '\uFEFF' + csv('slug;parent_slug;sort_order;name_en;urlKey@web', 'tools;;1;Tools, hand;web-tools'),
+    );
+    expect(report.errors).toEqual([]);
+    expect(r.calls).toEqual([
+      [
+        {
+          slug: 'tools',
+          parentSlug: null,
+          sortOrder: 1,
+          name: { 'en-US': 'Tools, hand' },
+          urlKeys: [{ channelId: WEB, languageCode: null, key: 'web-tools', column: 'urlKey@web' }],
+        },
+      ],
+    ]);
+  });
+});

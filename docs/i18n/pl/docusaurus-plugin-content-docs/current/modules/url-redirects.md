@@ -408,14 +408,18 @@ Jeden wiersz to jedna reguła.
 | `query` | `ignore`, `pass` albo `match` | `ignore` |
 | `applies` | `always` albo `if_not_found` | `always` |
 | `status` | `301`, `302`, `307`, `308` albo `410` | `301` |
-| `target_type` | `path`, `url` albo typ encji, np. `product`, `category`, `cms_page`, `blog_post` | — |
+| `target_type` | `path`, `url` albo typ encji, np. `product`, `category`, `cms_page`, `blog_post` | `path` albo `url`, odczytane z `target` |
 | `target` | ścieżka, adres `https://` albo identyfikator lub klucz biznesowy encji | — |
 | `keep_remainder` | `true` albo `false` (reguły prefiksowe) | `false` |
 | `enabled` | `true` albo `false` | `true` |
 | `note` | do 500 znaków | pusta |
 | `origin`, `id` | zapisywane przez eksport, pomijane przez import | — |
 
-`target` i `target_type` są wymagane, chyba że status to `410`. Cel będący encją można podać jej
+`target` jest wymagany, chyba że status to `410`. `target_type` można pominąć, także całą kolumnę:
+cel zaczynający się od `/` jest wtedy ścieżką, a zaczynający się od `http://` lub `https://` pełnym
+adresem, więc dwukolumnowa lista starych i nowych adresów z innego sklepu importuje się bez zmian.
+Każdy inny cel wymaga `target_type`, a wiersz bez niego jest odrzucany. Podany `target_type` zawsze
+ma pierwszeństwo. Cel będący encją można podać jej
 identyfikatorem albo kluczem biznesowym: SKU produktu, ścieżką slugów kategorii, np. `tools/drills`,
 samym kluczem kategorii, np. `drills`, slugiem strony CMS albo wpisu na blogu. Klucz jest szukany
 tylko wśród encji, które importujący administrator może zobaczyć, więc encja dla niego niewidoczna
@@ -744,4 +748,7 @@ a dziennik i liczby trafień są prowadzone dalej.
 Reguła może też wskazywać element **innego** modułu, na przykład stronę CMS albo wpis na blogu. Gdy
 ten moduł jest wyłączony, reguła nie działa, bo jej cel nie ma adresu. Po ponownym włączeniu modułu
 działa znowu sama, niczego nie trzeba zapisywać. Jedno i drugie dociera do sklepu w ciągu około
-15 sekund.
+15 sekund. Dotyczy to także modułu przełączonego z wiersza poleceń, gdy nie działa żaden proces
+backendu, na przykład podczas aktualizacji: uruchamiany proces porównuje moduły, z którymi
+przekierowania kanału przygotowano ostatnio, z modułami włączonymi i tam, gdzie się różnią,
+przygotowuje je od nowa.

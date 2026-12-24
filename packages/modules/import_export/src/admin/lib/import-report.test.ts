@@ -107,3 +107,35 @@ describe('the outcome of a one-step import', () => {
     expect(importOutcome({ imported: 2, errors: [], warnings: [{ kind: 'url_key_shadows_redirect', index: 0 }] })).toBe('imported');
   });
 });
+
+/**
+ * Spec 216 (FR-004, FR-011, FR-050; T034) — the products file's two SEO warnings and the image URL
+ * refusal read as sentences, not as the generic "the import reported a warning". The server answers
+ * `seo_display_length.firstRows` as spreadsheet rows already.
+ */
+describe('the products file SEO warnings (216)', () => {
+  const loose = (warning: Record<string, unknown>) => warning as unknown as BulkImportWarning;
+
+  it('words seo_columns_ignored with the columns, the cell count and the profile setting', () => {
+    const label = warningLabel(
+      loose({ kind: 'seo_columns_ignored', columns: ['seo:title', 'seo:description@pl_b2b'], cells: 12, profileSetting: 'allowSeoColumns' }),
+      t,
+    );
+    expect(label).toBe('report.warning.seoColumnsIgnored {"columns":"seo:title, seo:description@pl_b2b","cells":12}');
+  });
+
+  it('words seo_display_length with the column, the limit, the row count and the first rows', () => {
+    const label = warningLabel(loose({ kind: 'seo_display_length', column: 'seo:title', limit: 60, rows: 3, firstRows: [2, 7, 9] }), t);
+    expect(label).toBe('report.warning.seoDisplayLength {"column":"seo:title","limit":60,"rows":3,"firstRows":"2, 7, 9"}');
+  });
+
+  it('words seo_columns_ignored without the profile setting while seo is off (T084, FR-040)', () => {
+    const warning = loose({ kind: 'seo_columns_ignored', columns: ['seo:title'], cells: 4, profileSetting: 'allowSeoColumns' });
+    expect(warningLabel(warning, t, { seoPresent: false })).toBe('report.warning.seoColumnsIgnoredSeoOff {"columns":"seo:title","cells":4}');
+    expect(warningLabel(warning, t, { seoPresent: true })).toBe('report.warning.seoColumnsIgnored {"columns":"seo:title","cells":4}');
+  });
+
+  it('labels the unsafe_url refusal', () => {
+    expect(fieldErrorLabels.label(t, 'unsafe_url')).toBe('fieldError.unsafe_url');
+  });
+});

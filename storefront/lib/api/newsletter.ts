@@ -6,7 +6,7 @@ import {
   type PublicNewsletterConsent,
   type SelfNewsletterStatus,
 } from '@endora-commerce/contracts';
-import { apiGet, StorefrontApiError, type RequestContext } from './client';
+import { apiGet, apiGetForViewer, StorefrontApiError, type RequestContext } from './client';
 import { apiMutate, apiGetAuthed } from './mutations';
 import { withReadTimeout } from './read-timeout';
 import { backendBaseUrl } from '../env.mjs';
@@ -65,21 +65,60 @@ export const NEWSLETTER_CONSENTS_API_PATH = '/api/v1/newsletter/consents';
  * absent or the read fails: the surface then shows no consent, and the server decides.
  */
 export async function getNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[]> {
-  // The language rides on the URL as well as `Accept-Language`, so each language has its own entry.
-  const query = ctx.locale ? `?language=${encodeURIComponent(ctx.locale)}` : '';
+  return (await readNewsletterConsents(ctx)) ?? [];
+}
+
+/**
+ * {@link getNewsletterConsents} for the newsletter page of the customer account: on a channel closed
+ * to anonymous visitors they are read with the customer's session, as that channel refuses any other read.
+ */
+export async function getAccountNewsletterConsents(
+  ctx: RequestContext,
+  anonymousAccess: boolean,
+): Promise<PublicNewsletterConsent[]> {
+  if (anonymousAccess) return getNewsletterConsents(ctx);
+  try {
+    const response = await apiGetForViewer<{ data: { items: PublicNewsletterConsent[] } }>(consentsPath(ctx), ctx);
+    return Array.isArray(response.data?.items) ? response.data.items : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The language rides on the URL as well as `Accept-Language`, so each language has its own cache entry. */
+function consentsPath(ctx: RequestContext): string {
+  return `${NEWSLETTER_CONSENTS_API_PATH}${ctx.locale ? `?language=${encodeURIComponent(ctx.locale)}` : ''}`;
+}
+
+/** {@link getNewsletterConsents}, with `null` for a read that failed: `[]` is a channel that asks for no consent. */
+async function readNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[] | null> {
   const anonymous: RequestContext = {
     ...(ctx.salesChannelCode !== undefined ? { salesChannelCode: ctx.salesChannelCode } : {}),
     ...(ctx.locale !== undefined ? { locale: ctx.locale } : {}),
   };
   try {
-    const response = await apiGet<{ data: { items: PublicNewsletterConsent[] } }>(`${NEWSLETTER_CONSENTS_API_PATH}${query}`, anonymous, {
+    const response = await apiGet<{ data: { items: PublicNewsletterConsent[] } }>(consentsPath(ctx), anonymous, {
       revalidate: 60,
       tags: [NEWSLETTER_STOREFRONT_CACHE_TAGS.consents],
     });
-    return Array.isArray(response.data?.items) ? response.data.items : [];
+    return Array.isArray(response.data?.items) ? response.data.items : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+/**
+ * Whether a page may offer the public sign-up. Not while the newsletter is absent; not on a
+ * channel closed to anonymous visitors, which refuses the sign-up to a signed-in buyer too (they
+ * use the newsletter page of their account); and not when the consents cannot be read, so no form
+ * stands without its consent text.
+ */
+export async function offersNewsletterSignup(
+  ctx: RequestContext,
+  { anonymousAccess, modules }: { anonymousAccess: boolean; modules: { isPresent(id: 'newsletter'): boolean } },
+): Promise<boolean> {
+  if (!anonymousAccess || !ctx.salesChannelCode || !modules.isPresent('newsletter')) return false;
+  return (await readNewsletterConsents(ctx)) !== null;
 }
 
 /**

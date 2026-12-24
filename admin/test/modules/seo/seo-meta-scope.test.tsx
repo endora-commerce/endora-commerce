@@ -1,7 +1,8 @@
 import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { upsertSeoMetaOverrideRequestSchema } from '@endora-commerce/contracts';
 import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import seoEn from '../../../../packages/modules/seo/i18n/en.json';
 import seoPl from '../../../../packages/modules/seo/i18n/pl.json';
@@ -203,6 +204,68 @@ describe('SeoMetaScopeEditor — a category override per language', () => {
       expect(image).toHaveAccessibleDescription(seoEn['metaScope.problem.ogImageUrl']);
       expect(image).toHaveFocus();
       expect(putSpy).not.toHaveBeenCalled();
+    });
+
+    it('a stored image address the rule refuses today does not hold back another change', async () => {
+      getSpy.mockImplementation(() => Promise.resolve(metaAnswer({ title: 'Kable', ogImageUrl: 'cdn.example.com/a.png' })));
+      const user = userEvent.setup();
+      render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+      const title = await screen.findByLabelText(coreEn['seo.meta.field.title']);
+      await user.type(title, ' i przewody');
+      await user.click(screen.getByRole('button', { name: coreEn['seo.meta.saveOverride'] }));
+      await waitFor(() => expect(putSpy).toHaveBeenCalledWith(PATH, { locale: 'en-US', title: 'Kable i przewody' }));
+    });
+
+    it('takes in each field exactly as many characters as the override can hold', async () => {
+      serve(['en-US']);
+      render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+      for (const [field, label, value] of [
+        ['title', 'title'],
+        ['description', 'description'],
+        ['ogTitle', 'ogTitle'],
+        ['ogDescription', 'ogDescription'],
+        ['ogImageUrl', 'ogImageUrl', '/'],
+      ] as const) {
+        const { maxLength } = (await screen.findByLabelText(coreEn[`seo.meta.field.${label}`])) as HTMLInputElement;
+        const accepts = (length: number): boolean =>
+          upsertSeoMetaOverrideRequestSchema.safeParse({ [field]: (value ?? '').padEnd(length, 'x') }).success;
+        expect([maxLength > 0, accepts(maxLength), accepts(maxLength + 1)], field).toEqual([true, true, false]);
+      }
+    });
+
+    it('shows a stored text over the limit whole, and another change leaves it alone', async () => {
+      const long = 'x'.repeat(300);
+      getSpy.mockImplementation(() => Promise.resolve(metaAnswer({ title: long })));
+      const user = userEvent.setup();
+      render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+      expect(await screen.findByLabelText(coreEn['seo.meta.field.title'])).toHaveValue(long);
+      await user.type(screen.getByLabelText(coreEn['seo.meta.field.description']), 'Opis');
+      await user.click(screen.getByRole('button', { name: coreEn['seo.meta.saveOverride'] }));
+      await waitFor(() => expect(putSpy).toHaveBeenCalledWith(PATH, { locale: 'en-US', description: 'Opis' }));
+    });
+
+    it('offers a language no channel uses where an override is stored in it, so it can be removed', async () => {
+      getSpy.mockImplementation((path: string) => {
+        if (path.startsWith('/api/v1/admin/seo/meta/')) {
+          const answer = metaAnswer(path.endsWith('locale=en-US') ? { title: 'Old' } : null);
+          return Promise.resolve({ data: { ...answer.data, overrideLanguages: ['en-US'] } });
+        }
+        if (path.startsWith('/api/v1/admin/sales-channels/retail')) return Promise.resolve({ ...CHANNEL, languages: ['de-DE', 'pl-PL'] });
+        return Promise.resolve({ items: [CHANNEL], page: 1, pageSize: 100, total: 1 });
+      });
+      const user = userEvent.setup();
+      render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+      await waitFor(() => expect(getSpy).toHaveBeenCalledWith(`${PATH}?locale=de-DE`));
+      const select = screen.getByRole('combobox', { name: seoEn['metaScope.language'] });
+      await waitFor(() => expect(select).toBeEnabled());
+      expect(select).toHaveValue('de-DE');
+      const old = screen.getByRole('option', { name: seoEn['metaScope.language.unused'].replace('{language}', 'English (United States)') });
+      await user.selectOptions(select, old);
+      expect(await screen.findByLabelText(coreEn['seo.meta.field.title'])).toHaveValue('Old');
+      expect(select).toHaveValue('en-US');
+      await user.click(screen.getByRole('button', { name: seoEn['metaScope.useInherited'] }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: seoEn['metaScope.useInherited'] }));
+      await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(`${PATH}?locale=en-US`));
     });
   });
 
