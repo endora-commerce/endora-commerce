@@ -29,6 +29,7 @@ import {
   PageBuilderHeaderActions,
   PageBuilderLoadingSkeleton,
   PageBuilderOverlayBridge,
+  useLoadCompletionFilter,
 } from '@endora-commerce/page-builder-admin';
 import { countComponentNames, createColorField } from '@endora-commerce/page-builder-core';
 import {
@@ -358,6 +359,8 @@ export function DocumentTemplateEditor(): ReactNode {
    * canvas, so it asks first too — not only a link out of the editor.
    */
   const storedTree = (template?.content.languages[language] as Data | undefined) ?? undefined;
+  const canvasKey = `${id}:${language}:${epoch}`;
+  const loadCompletion = useLoadCompletionFilter(canvasKey);
   const dirty =
     template !== null &&
     draftOf === language &&
@@ -452,10 +455,16 @@ export function DocumentTemplateEditor(): ReactNode {
             <DocumentSampleProvider value={type.sample}>
               <DocumentCollectionsProvider value={type.collections ?? []} language={language}>
                 <Puck
-                  key={`${id}:${language}:${epoch}`}
+                  key={canvasKey}
                   config={puckConfig}
                   data={draft}
-                  onChange={setDraft}
+                  onChange={(next): void => {
+                    // Issue #3034 — what the canvas completes while it loads (an image's library
+                    // address) is no edit: the first edit carries it.
+                    if (loadCompletion.isLoadCompletion()) return;
+                    setDraft(next);
+                  }}
+                  onAction={loadCompletion.noteAction}
                   plugins={editorPlugins}
                   viewports={PUCK_LEGACY_VIEWPORTS}
                   dnd={PUCK_LEGACY_DND}
