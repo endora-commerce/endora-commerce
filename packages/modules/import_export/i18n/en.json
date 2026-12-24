@@ -160,6 +160,7 @@
   "entity.url-redirects": "URL redirects",
   "urlRedirects.flattenChains": "Point chains at their final page",
   "urlRedirects.flattenChainsHint": "When a redirect would lead to another redirect, point it at the final page instead of refusing the row.",
+  "urlRedirects.targetTypeHint": "The target_type column is needed only when the target is neither a path beginning with / nor a full address beginning with http:// or https://, such as a product's SKU.",
   "urlRedirects.checkFile": "Check file",
   "urlRedirects.checking": "Checking…",
   "urlRedirects.checked": "Checked: {count} redirects would be created, changed or deleted; {refused} rows refused.",

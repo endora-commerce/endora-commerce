@@ -283,6 +283,15 @@ describe('url-redirects adapter — import (213 T077)', () => {
     expect(report.imported).toBe(1);
   });
 
+  it('hands a row without target_type to the owner, who reads it from the target (issue #3129)', async () => {
+    const h = harness();
+    await new ImportExportService(h.ports).importFromCsv('url-redirects', `source,target\n/a,/b\n/c,DRILL-1\n`, { fileName: 'f.csv' });
+    expect(h.importCalls[0]?.rows.map((row) => [row.source, row.target_type, row.target])).toEqual([
+      ['/a', undefined, '/b'],
+      ['/c', undefined, 'DRILL-1'],
+    ]);
+  });
+
   it('refuses a row the column grammar refuses, by its own row number, and hands the owner the rest', async () => {
     const h = harness();
     const csv = `source,match,target_type,target,enabled\n/a,regex,path,/b,true\n/c,exact,path,/d,yes\n/e,exact,path,/f,true\n/g,exact,,,true\n`;

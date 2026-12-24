@@ -316,6 +316,7 @@
   "imports.empty": "Nie zaimportowano jeszcze żadnego pliku",
   "imports.emptyBody": "Zaimportuj plik przekierowań w centrum importu i eksportu; pojawi się tutaj i będzie można go cofnąć.",
   "import.refusal.DUPLICATE_IN_FILE": "Inny wiersz pliku ma ten sam stary adres; użyty zostaje tylko pierwszy.",
+  "import.refusal.TARGET_TYPE_REQUIRED": "Nowy adres nie jest ani ścieżką zaczynającą się od /, ani pełnym adresem zaczynającym się od http:// lub https://. Podaj jego rodzaj w kolumnie target_type: {types}.",
   "import.refusal.UNKNOWN_SALES_CHANNEL": "Żaden kanał sprzedaży nie ma tego kodu.",
   "warnings.CHAIN_FLATTENED": "Przekierowanie łączyło się w łańcuch z innym, więc teraz wskazuje stronę docelową.",
   "warnings.URL_REDIRECT_SHADOWS_LIVE_PAGE": "Pod tym adresem jest strona; importowane przekierowanie ją zasłania.",

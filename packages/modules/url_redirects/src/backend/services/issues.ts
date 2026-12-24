@@ -63,6 +63,8 @@ const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
   // Import report codes (`contracts/csv-format.md`): never thrown, only reported per row.
   DUPLICATE_IN_FILE: 'Another row of the file has the same old address; only the first one is used.',
+  TARGET_TYPE_REQUIRED:
+    'The new address is neither a path beginning with / nor a full address beginning with http:// or https://. Name its kind in the target_type column.',
   VALIDATION_FAILED: 'The request is not valid.',
 };
 
@@ -88,7 +90,7 @@ export type RuleMessageTranslate = (
 ) => Promise<string | null>;
 
 /** The refusals an import report has of its own, read from `import.refusal.<CODE>`. */
-const FILE_REFUSALS: ReadonlySet<string> = new Set(['DUPLICATE_IN_FILE', 'UNKNOWN_SALES_CHANNEL']);
+const FILE_REFUSALS: ReadonlySet<string> = new Set(['DUPLICATE_IN_FILE', 'TARGET_TYPE_REQUIRED', 'UNKNOWN_SALES_CHANNEL']);
 
 /** A warning with no sentence in the bundle. */
 const WARNING_FALLBACK = 'The row was imported with a warning.';

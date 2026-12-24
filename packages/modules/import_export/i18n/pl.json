@@ -160,6 +160,7 @@
   "entity.url-redirects": "Przekierowania URL",
   "urlRedirects.flattenChains": "Kieruj łańcuchy na stronę docelową",
   "urlRedirects.flattenChainsHint": "Gdy przekierowanie prowadziłoby do innego przekierowania, skieruj je na stronę docelową zamiast odrzucać wiersz.",
+  "urlRedirects.targetTypeHint": "Kolumna target_type jest potrzebna tylko wtedy, gdy cel nie jest ani ścieżką zaczynającą się od /, ani pełnym adresem zaczynającym się od http:// lub https://, np. gdy jest nim SKU produktu.",
   "urlRedirects.checkFile": "Sprawdź plik",
   "urlRedirects.checking": "Sprawdzanie…",
   "urlRedirects.checked": "Sprawdzono: przekierowania do utworzenia, zmiany lub usunięcia: {count}; odrzucone wiersze: {refused}.",
