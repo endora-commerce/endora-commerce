@@ -24,7 +24,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 
 let locale = 'en-US';
-let session: string | undefined = 'session-cookie';
+let session: string | null = 'session-cookie';
 let impersonating = false;
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => session }));
 vi.mock('../../lib/server-context', () => ({
@@ -258,7 +258,7 @@ describe('Review requests on /account/reviews', () => {
   });
 
   it('a visitor signs in first', async () => {
-    session = undefined;
+    session = null;
     expect(await save({ reviewRequestConsent: 'on', textHash: HASH })).toBe('/login?next=/account/reviews');
     expect(sent).toEqual([]);
   });

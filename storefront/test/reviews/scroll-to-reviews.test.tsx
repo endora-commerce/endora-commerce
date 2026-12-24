@@ -29,6 +29,12 @@ describe('a page opened at #reviews', () => {
     expect(scrolled).toHaveBeenCalledTimes(1);
   });
 
+  it('goes there after a sign-in, which keeps the query and loses the fragment', () => {
+    history.replaceState(null, '', '/p/bolt?at=reviews');
+    act(() => root.render(<ScrollToReviews />));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
   it('stays where a reader has already scrolled', () => {
     history.replaceState(null, '', '/p/bolt#reviews');
     Object.defineProperty(window, 'scrollY', { value: 300, configurable: true });

@@ -421,7 +421,7 @@ opt-out; owner ruling S4: consent is the register's, read and written only throu
 # Final phase: Polish and cross-cutting verification (after the last PR)
 
 - [ ] T107 [US8] Consolidated off-state test `backend/test/integration/product_reviews/off-state.test.ts` reaches every surface of FR-080 in one run (API, workers, subscribers, import entity, admin contributions) and its storefront twin `storefront/test/reviews/off-state.test.tsx` covers PDP (statement and markers included), listings, account (consent toggle included), checkout (no consent field, no consent call) and the withdrawal page (the one surface that still renders, ruling S4); both green
-- [ ] T108 Walk `quickstart.md` end to end on a fresh `pnpm run setup` database and record the result in the last PR's description
+- [x] T108 Walk `quickstart.md` end to end on a fresh `pnpm run setup` database and record the result in the last PR's description _(2026-12-24, on a production build. Left out: Google's Rich Results test, which needs a public address, and the stars on category pages, T075.)_
 - [ ] T109 Re-check the FR → test table below against the merged tree; any FR without a green test is a defect to fix before closing issue #2671
 
 ---
