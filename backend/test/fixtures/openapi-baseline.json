@@ -4351,6 +4351,15 @@
         }
       }
     },
+    "/api/v1/admin/import/product-reviews": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/import/products": {
       "post": {
         "responses": {
@@ -10887,7 +10896,7 @@
         }
       }
     },
-    "/api/v1/me/communication-consents/{purposeCode}": {
+    "/api/v1/me/communication-consents/{consentId}": {
       "delete": {
         "responses": {
           "200": {
@@ -11063,6 +11072,29 @@
     },
     "/api/v1/me/product-reviews": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/me/product-reviews/request-consent": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
         "responses": {
           "200": {
             "description": "OK"

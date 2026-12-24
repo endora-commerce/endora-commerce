@@ -89,7 +89,7 @@ describe('blog links come from the payload (feature 171)', () => {
     };
     const html = renderToString(<BlogCategoryPage payload={category} locale="pl-PL" />);
     expect(hrefs(html)).toEqual(
-      expect.arrayContaining([`${BASE}/wydarzenia`, `${BASE}/porady`, `${BASE}/nowosci?page=1`, `${BASE}/nowosci?page=3`]),
+      expect.arrayContaining([`${BASE}/wydarzenia`, `${BASE}/porady`, `${BASE}/nowosci`, `${BASE}/nowosci?page=3`]),
     );
     expectNoBlogRoute(html);
   });
@@ -104,7 +104,7 @@ describe('blog links come from the payload (feature 171)', () => {
       ],
     };
     const html = renderToString(<BlogTagPage payload={tag} locale="pl-PL" />);
-    expect(hrefs(html)).toEqual(expect.arrayContaining([`${BASE}/porady`, `${BASE}/tag/diy?page=1`]));
+    expect(hrefs(html)).toEqual(expect.arrayContaining([`${BASE}/porady`, `${BASE}/tag/diy`]));
     expectNoBlogRoute(html);
   });
 

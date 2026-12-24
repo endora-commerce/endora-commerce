@@ -5,11 +5,16 @@ import {
   COMMUNICATION_CONSENT_TEXT_MAX_LENGTH,
   ERROR_CODES,
   communicationConsentWithdrawBodySchema,
+  isUuidShape,
+  translationLanguageOf,
   type CommunicationConsentGrantInput,
+  type CommunicationConsentKey,
   type CommunicationConsentPort,
   type CommunicationConsentPurpose,
+  type CommunicationConsentScope,
   type CommunicationConsentState,
   type CommunicationConsentWithdrawalSource,
+  type CommunicationConsentWording,
   type MyCommunicationConsents,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -17,19 +22,24 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
   makeGrantCommunicationConsentCommand,
+  makeRecordConsentEmailCommand,
   makeWithdrawCommunicationConsentCommand,
 } from '../commands/communication-consent.commands.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
 import type { CommunicationConsentPurposeRegistry } from './communication-consent-purpose-registry.js';
+import type { CommunicationConsentSender, CommunicationConsentSenders } from './communication-consent-sender.js';
 import type { ConsentWithdrawalLinks } from './consent-withdrawal-links.js';
 
 /**
  * The communication-consent register (`specs/215-product-reviews/contracts/communication-consents.md`):
  * the port other modules use, the customer's own list, and the anonymous withdrawal link.
  *
+ * A consent holds on one sales channel, and counts only while the channel's sender still has the legal name
+ * it was given to. Nothing is written when that name changes, so a name put back brings its consents back.
+ *
  * Granting and reading a purpose's state need the module that declares it; listing, withdrawing and
- * {@link activeAmong} read the stored rows only, so they answer the same while that module is off.
+ * {@link activeAmong} never ask for it, so they answer the same while that module is off.
  */
 
 /** Whether a link can be used, or which of the three ways it cannot. A refusal logs this and no more. */
@@ -42,22 +52,43 @@ export interface CommunicationConsentServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: () => CommandBus;
   readonly purposes: CommunicationConsentPurposeRegistry;
+  readonly senders: Pick<CommunicationConsentSenders, 'of' | 'shopNameOf'>;
   readonly links: ConsentWithdrawalLinks;
   /** A message of another module's bundle, in the reader's language. */
   readonly translate: (moduleId: string, key: string, language: string) => Promise<string>;
 }
 
-interface OfferedText {
-  readonly text: string;
-  readonly textHash: string;
+interface OfferedWording extends CommunicationConsentWording {
+  readonly senderName: string;
+}
+
+/** The text under the box, in this module's bundle. `{company}` stands for the sender's legal name. */
+const NOTICE = { moduleId: 'customer_accounts', key: 'communicationConsents.notice' } as const;
+
+/** The hash of everything the customer was shown. JSON keeps the three parts apart. */
+export function consentWordingHash({ text, notice, privacyPolicyUrl }: Omit<CommunicationConsentWording, 'textHash'>): string {
+  return createHash('sha256').update(JSON.stringify([text, notice, privacyPolicyUrl]), 'utf8').digest('hex');
 }
 
 export class CommunicationConsentService implements CommunicationConsentPort {
   constructor(private readonly deps: CommunicationConsentServiceDeps) {}
 
-  async state(customerAccountId: string, purposeCode: string, language: string): Promise<CommunicationConsentState> {
-    const offered = await this.offeredText(purposeCode, language);
-    return stateOf(purposeCode, offered, await this.activeOf(customerAccountId, purposeCode));
+  async offeredOn(salesChannelId: string): Promise<boolean> {
+    return (await this.deps.senders.of(salesChannelId)) !== null;
+  }
+
+  async canBeAgreedTo(purposeCode: string, shown: CommunicationConsentScope): Promise<boolean> {
+    const purpose = this.deps.purposes.available(purposeCode);
+    const sender = await this.deps.senders.of(shown.salesChannelId);
+    return purpose !== null && sender !== null && (await this.wordingOf(purpose, sender, shown)) !== null;
+  }
+
+  async state(customerAccountId: string, purposeCode: string, shown: CommunicationConsentScope): Promise<CommunicationConsentState> {
+    const purpose = this.purposeOf(purposeCode);
+    const sender = await this.deps.senders.of(shown.salesChannelId);
+    if (sender === null) return stateOf(purposeCode, null, null);
+    const key = { customerAccountId, purposeCode, salesChannelId: shown.salesChannelId };
+    return stateOf(purposeCode, await this.wordingOf(purpose, sender, shown), await this.countingOf(key, sender));
   }
 
   async grant(input: CommunicationConsentGrantInput): Promise<CommunicationConsentState> {
@@ -71,7 +102,11 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     if (input.language.length > COMMUNICATION_CONSENT_LANGUAGE_MAX_LENGTH) {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The language of the consent is not a language tag.');
     }
-    const offered = await this.offeredText(input.purposeCode, input.language);
+    const purpose = this.purposeOf(input.purposeCode);
+    const sender = await this.deps.senders.of(input.salesChannelId);
+    if (sender === null) throw unavailable();
+    const offered = await this.wordingOf(purpose, sender, input);
+    if (offered === null) throw unavailable();
     if (offered.textHash !== input.textHash) {
       throw new HttpError(
         409,
@@ -81,26 +116,42 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     }
     const row = await this.deps
       .commandBus()
-      .run(makeGrantCommunicationConsentCommand(randomUUID(), { ...input, text: offered.text }));
+      .run(makeGrantCommunicationConsentCommand(randomUUID(), { ...input, ...offered }));
     return stateOf(input.purposeCode, offered, row);
   }
 
-  async withdraw(
-    customerAccountId: string,
-    purposeCode: string,
-    source: CommunicationConsentWithdrawalSource,
-  ): Promise<void> {
-    const active = await this.activeOf(customerAccountId, purposeCode);
+  async withdraw(consent: CommunicationConsentKey, source: CommunicationConsentWithdrawalSource): Promise<void> {
+    const active = await this.unwithdrawnOf(consent);
     if (active) await this.deps.commandBus().run(makeWithdrawCommunicationConsentCommand(active.id, source));
   }
 
-  async activeAmong(customerAccountIds: readonly string[], purposeCode: string): Promise<ReadonlySet<string>> {
+  /**
+   * *Withdraw* on one row of the customer's own list. Whether there is such a consent of theirs; one that
+   * has ended already is, and nothing is written.
+   */
+  async withdrawOwn(customerAccountId: string, consentId: string): Promise<boolean> {
+    if (!isUuidShape(consentId)) return false;
+    const row = await this.deps.emFactory().findOne(CustomerCommunicationConsent, { id: consentId, customerAccountId });
+    if (row === null) return false;
+    if (!row.withdrawnAt) await this.deps.commandBus().run(makeWithdrawCommunicationConsentCommand(row.id, 'account'));
+    return true;
+  }
+
+  async activeAmong(customerAccountIds: readonly string[], purposeCode: string, salesChannelId: string): Promise<ReadonlySet<string>> {
     if (customerAccountIds.length === 0) return new Set();
+    const sender = await this.deps.senders.of(salesChannelId);
+    if (sender === null) return new Set();
     const rows = await this.deps
       .emFactory()
       .find(
         CustomerCommunicationConsent,
-        { customerAccountId: { $in: [...customerAccountIds] }, purposeCode, withdrawnAt: null },
+        {
+          customerAccountId: { $in: [...customerAccountIds] },
+          purposeCode,
+          salesChannelId,
+          senderName: sender.senderName,
+          withdrawnAt: null,
+        },
         { fields: ['customerAccountId'] },
       );
     if (rows.length === 0) return new Set();
@@ -114,12 +165,19 @@ export class CommunicationConsentService implements CommunicationConsentPort {
     return new Set(accounts.map((account) => account.id));
   }
 
-  async withdrawalToken(customerAccountId: string, purposeCode: string): Promise<{ readonly token: string } | null> {
-    const active = await this.activeOf(customerAccountId, purposeCode);
-    return active ? { token: this.deps.links.token(active.id) } : null;
+  async withdrawalToken(consent: CommunicationConsentKey): Promise<{ readonly token: string; readonly consentId: string } | null> {
+    const active = await this.activeOf(consent);
+    return active ? { token: this.deps.links.token(active.id), consentId: active.id } : null;
   }
 
-  /** The customer's active consents, newest first, each with the text it was given to. */
+  async emailSent(consentId: string): Promise<void> {
+    await this.deps.commandBus().run(makeRecordConsentEmailCommand(consentId));
+  }
+
+  /**
+   * The customer's consents that are not withdrawn, newest first, each with the text it was given to. One
+   * given to the sender's former legal name is among them: that name may be put back.
+   */
   async listOwn(customerAccountId: string, language: string): Promise<MyCommunicationConsents> {
     const rows = await this.deps
       .emFactory()
@@ -128,7 +186,9 @@ export class CommunicationConsentService implements CommunicationConsentPort {
       rows.map(async (row) => {
         const label = this.deps.purposes.available(row.purposeCode)?.labelMessage;
         return {
+          id: row.id,
           purposeCode: row.purposeCode,
+          shopName: await this.deps.senders.shopNameOf(row.salesChannelId, language),
           label: label ? await this.labelOf(label, language) : null,
           grantedAt: row.grantedAt.toISOString(),
           source: row.source,
@@ -181,34 +241,62 @@ export class CommunicationConsentService implements CommunicationConsentPort {
       const row = await this.deps.emFactory().findOne(CustomerCommunicationConsent, { id: consentId });
       if (row === null) return { verdict: 'usable' as const, activeId: null };
       if (!row.withdrawnAt) return { verdict: 'usable' as const, activeId: row.id };
-      const later = await this.activeOf(row.customerAccountId, row.purposeCode);
+      const later = await this.unwithdrawnOf(row);
       return { verdict: later ? ('superseded' as const) : ('usable' as const), activeId: null };
     });
   }
 
-  private activeOf(customerAccountId: string, purposeCode: string): Promise<CustomerCommunicationConsent | null> {
-    return this.deps
-      .emFactory()
-      .findOne(CustomerCommunicationConsent, { customerAccountId, purposeCode, withdrawnAt: null });
+  /** The consent that allows an e-mail now. */
+  private async activeOf(consent: CommunicationConsentKey): Promise<CustomerCommunicationConsent | null> {
+    const sender = await this.deps.senders.of(consent.salesChannelId);
+    return sender === null ? null : this.countingOf(consent, sender);
   }
 
-  /** The text a customer can agree to now; refuses a purpose no present module declares. */
-  private async offeredText(purposeCode: string, language: string): Promise<OfferedText> {
-    const text = await this.deps.purposes.available(purposeCode)?.resolveText(language);
-    if (text === undefined || text.trim() === '' || text.length > COMMUNICATION_CONSENT_TEXT_MAX_LENGTH) {
-      throw new HttpError(
-        422,
-        ERROR_CODES.COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE,
-        'This consent cannot be given at the moment.',
-      );
-    }
-    return { text, textHash: createHash('sha256').update(text, 'utf8').digest('hex') };
+  private async countingOf(consent: CommunicationConsentKey, sender: CommunicationConsentSender): Promise<CustomerCommunicationConsent | null> {
+    const row = await this.unwithdrawnOf(consent);
+    return row?.senderName === sender.senderName ? row : null;
   }
+
+  /** The one row that is not withdrawn, whatever legal name it was given to. */
+  private unwithdrawnOf({ customerAccountId, purposeCode, salesChannelId }: CommunicationConsentKey): Promise<CustomerCommunicationConsent | null> {
+    return this.deps
+      .emFactory()
+      .findOne(CustomerCommunicationConsent, { customerAccountId, purposeCode, salesChannelId, withdrawnAt: null });
+  }
+
+  /** Refuses a purpose no present module declares. */
+  private purposeOf(purposeCode: string): CommunicationConsentPurpose {
+    const purpose = this.deps.purposes.available(purposeCode);
+    if (purpose === null) throw unavailable();
+    return purpose;
+  }
+
+  /** What a customer can agree to now, or `null`: a text a deployment reworded so that it names no sender is not offered. */
+  private async wordingOf(
+    purpose: CommunicationConsentPurpose,
+    sender: CommunicationConsentSender,
+    { language, salesChannelId }: CommunicationConsentScope,
+  ): Promise<OfferedWording | null> {
+    const { senderName, privacyPolicyUrl } = sender;
+    const [text, noticeTemplate] = await Promise.all([
+      purpose.resolveText({ language, salesChannelId, senderName, shopName: sender.shopName(language) }),
+      this.deps.translate(NOTICE.moduleId, NOTICE.key, translationLanguageOf(language) ?? 'en'),
+    ]);
+    const notice = noticeTemplate.replaceAll('{company}', () => senderName);
+    for (const part of [text, notice]) {
+      if (!part.includes(senderName) || part.length > COMMUNICATION_CONSENT_TEXT_MAX_LENGTH) return null;
+    }
+    return { senderName, text, notice, privacyPolicyUrl, textHash: consentWordingHash({ text, notice, privacyPolicyUrl }) };
+  }
+}
+
+function unavailable(): HttpError {
+  return new HttpError(422, ERROR_CODES.COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE, 'This consent cannot be given at the moment.');
 }
 
 function stateOf(
   purposeCode: string,
-  offered: OfferedText,
+  offered: OfferedWording | null,
   active: CustomerCommunicationConsent | null,
 ): CommunicationConsentState {
   return {
@@ -216,6 +304,11 @@ function stateOf(
     active: active !== null,
     grantedAt: active?.grantedAt ?? null,
     source: active?.source ?? null,
-    ...offered,
+    wording: offered && {
+      text: offered.text,
+      notice: offered.notice,
+      privacyPolicyUrl: offered.privacyPolicyUrl,
+      textHash: offered.textHash,
+    },
   };
 }

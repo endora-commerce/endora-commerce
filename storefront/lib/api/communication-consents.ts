@@ -58,10 +58,10 @@ export const getOwnConsents = cache(
     }),
 );
 
-/** Withdraws one of the customer's own consents; the same answer when it is not active any more. */
-export async function withdrawOwnConsent(sessionCookie: string, ctx: RequestContext, purposeCode: string): Promise<void> {
+/** Withdraws one of the customer's own consents; the same answer when it has ended already. */
+export async function withdrawOwnConsent(sessionCookie: string, ctx: RequestContext, consentId: string): Promise<void> {
   await apiMutate<null>({
-    path: `/api/v1/me/communication-consents/${encodeURIComponent(purposeCode)}`,
+    path: `/api/v1/me/communication-consents/${encodeURIComponent(consentId)}`,
     method: 'DELETE',
     sessionCookie,
     ctx,

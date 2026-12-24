@@ -134,6 +134,11 @@ prop after the filter landing pages (`specs/218-filter-landing-pages/`), which c
   R-28), switching off sends `DELETE`; the consent text from the state read is shown beside it; shown
   while `offered || active`. On `409 COMMUNICATION_CONSENT_TEXT_CHANGED` the page re-reads the state
   and shows the new text with a message asking to confirm again.
+  The section answers for itself, under its own heading, which takes the focus: what was saved
+  (`?status=`), what failed (`?requestsError=<code>`, in words about the consent), and, when the state
+  cannot be read, one line with *Try again* and the way to *E-mail consents*. After every answer the box
+  shows what is stored. A consent that is active already is not posted again. In a session opened on the
+  customer's behalf there is no box, only *Withdraw the consent* while one is active.
 
 ## 6. Messages
 
@@ -220,9 +225,10 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
 
 - `storefront/components/reviews/ReviewRequestConsentField.tsx`, rendered by
   `storefront/app/(commerce)/checkout/page.tsx` beside the existing optional-module sections, only when
-  `modules.isPresent('product_reviews')`, the shopper is signed in, and the consent state read answers
-  `offered && !active`. A native, **unticked** checkbox `name="reviewRequestConsent"` in its own
-  `fieldset`, with the backend's consent text as its label; not pre-ticked, not required, not grouped
+  `modules.isPresent('product_reviews')`, the shopper is signed in, the account was read and nobody acts on its behalf, and the consent state read answers
+  `offered && !active` with a `wording`. A native, **unticked** checkbox `name="reviewRequestConsent"` in its own
+  `fieldset`, with the backend's consent text as its label and, outside the label, the notice with the link to
+  the privacy policy in a new tab; not pre-ticked, not required, not grouped
   with the terms acceptance or a newsletter box.
 - The checkout server action, **after** `placeOrder` succeeds and only when the box was ticked, calls
   `POST /api/v1/me/product-reviews/request-consent` with `{ source: 'checkout', orderId, textHash }` —

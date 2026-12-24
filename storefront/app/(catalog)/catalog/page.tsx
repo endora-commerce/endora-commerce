@@ -25,8 +25,8 @@ import {
  * `specs/221-numbered-pagination/` (`contracts/listing-pages.md` §3) — except page N ≥ 2 of the plain
  * series (no filter, no text query, the default order, the default page size; any view), which names
  * itself canonical at `/catalog?page=N` (FR-020); at another page size page N names the bare listing
- * (FR-021). From page 2 there are no language alternates (FR-022), and the page's title and
- * description — the layout's, as on page 1 — end in " – page N" (FR-023). No robots of its own: the
+ * (FR-021). From page 2 there are no language alternates (FR-022), and the page's title — the
+ * listing's own, as on page 1 — and the layout's description end in " – page N" (FR-023). No robots of its own: the
  * channel's default is the middleware's (FR-024). Whether page N exists is the page component's to
  * decide (FR-003); a malformed `page` is not found whatever the listing holds.
  */
@@ -36,16 +36,12 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   const pageRequest = readListingPageRequest(search, { textQuery: hasTextQuery(search) });
   if (pageRequest.param.kind === 'not-found') return { robots: { index: false, follow: false } };
   const { page } = pageRequest;
-  const alternates = await localizedAlternates(seo.route);
-  const head =
-    page >= 2
-      ? await (async () => {
-          const t = tForLocale((await getServerContext()).locale);
-          return listingPageHeadFields({ title: t('chrome.layout.title'), description: t('chrome.layout.description') }, page, t);
-        })()
-      : {};
+  const [alternates, { locale }] = await Promise.all([localizedAlternates(seo.route), getServerContext()]);
+  const t = tForLocale(locale);
+  // Its own, or the page carries the layout's title, which is the home page's.
+  const title = t('catalog.heading');
   return {
-    ...head,
+    ...(page >= 2 ? listingPageHeadFields({ title, description: t('chrome.layout.description') }, page, t) : { title }),
     // Feature 167 — canonical under the language prefix, with hreflang alternates (page 1 only).
     alternates: {
       ...(page === 1 ? alternates : {}),

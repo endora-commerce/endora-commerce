@@ -64,8 +64,8 @@ customer and a product available on the default channel.
 
 ## After PR D — import
 
-1. Admin → *Import / export* → *Product reviews* → upload `fixtures/product-reviews-sample.csv`
-   (in the module's test fixtures) with *Dry run*: the report lists the intentionally bad rows.
+1. Admin → *Import / export* → *Product reviews* → upload `backend/test/fixtures/product-reviews/import-sample.csv`:
+   the report lists the intentionally bad rows.
 2. Import: reviews appear with their original dates; rows with `verified_at_source = true` show
    *Verified purchase (previous shop)* on the product page, the others *Imported, not verified*;
    import again: `skippedDuplicates` equals the row count, no new reviews. A row without `source` or
