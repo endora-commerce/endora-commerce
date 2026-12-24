@@ -108,7 +108,7 @@ import { nodeWorkspaceFs, workspaceMembers } from '@endora-commerce/cli/lib/work
 
 import { resolveDatabaseTarget } from './assertions.js';
 import { instanceEnvValues } from './instance-assertions.js';
-import { adminPasswordFlag } from './instance-public-assertions.js';
+import { adminPasswordFlag, firstProductLink } from './instance-public-assertions.js';
 import { startLocalRegistry, tarballFrom, type LocalRegistry, type PackedTarball } from './local-registry.js';
 import { armExitWatchdog, stopProcessGroup, trackProcessGroup } from './process-teardown.js';
 
@@ -1138,7 +1138,7 @@ async function main(): Promise<number> {
             };
           } else {
             const catalogue = await (await fetch(`${origin}/catalog`, { signal: AbortSignal.timeout(60_000) })).text();
-            const link = /href="(\/p\/[^"]+)"/.exec(catalogue)?.[1];
+            const link = firstProductLink(catalogue);
             if (link === undefined) {
               rendered = { ...rendered, status: 'fail', detail: '/catalog answered 200 and links no product' };
             } else {
