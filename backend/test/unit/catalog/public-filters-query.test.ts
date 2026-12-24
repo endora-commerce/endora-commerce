@@ -78,7 +78,7 @@ describe('catalog public filters — counted over the text query’s result set'
       );
     });
     await registerCatalogPublicRoutes(app, {
-      queryService: { getFilterDefinitions } as unknown as CatalogQueryService,
+      queryService: { getFilterDefinitions, currentCategorySlug: async (slug: string) => slug } as unknown as CatalogQueryService,
       searchQueryService: {
         listProducts: vi.fn(),
         matchingProductIds,

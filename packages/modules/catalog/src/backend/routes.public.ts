@@ -341,7 +341,8 @@ export async function registerCatalogPublicRoutes(
           limit,
           ...(cursor !== undefined ? { cursor } : {}),
           ...(sort !== undefined ? { sort } : {}),
-          ...(categorySlug !== undefined ? { categorySlug } : {}),
+          // Issue #3087 — the index knows a category by its current slug only.
+          ...(categorySlug !== undefined ? { categorySlug: await queryService.currentCategorySlug(categorySlug) } : {}),
           ...(attributeFilters !== undefined ? { attributeFilters } : {}),
         },
         ctx,
@@ -539,7 +540,12 @@ export async function registerCatalogPublicRoutes(
       effectiveState.isPresent('search')
     ) {
       const outcome = await searchQueryService.matchingProductIds(
-        { q, ...(listing.categorySlug !== undefined ? { categorySlug: listing.categorySlug } : {}) },
+        {
+          q,
+          ...(listing.categorySlug !== undefined
+            ? { categorySlug: await queryService.currentCategorySlug(listing.categorySlug) }
+            : {}),
+        },
         ctx,
       );
       if (outcome.status === 'ok') {

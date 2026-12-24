@@ -591,7 +591,8 @@ the issue. Running live tests from the backend avoids browser CORS and keeps cre
     excluded exactly like their unprefixed forms;
   - technical addresses, and every path whose first logical segment is in the storefront's
     `RESERVED_TOP_LEVEL_SEGMENTS` (`storefront/app/reserved-segments.ts`; the backend reads the
-    deployment's mirror `cms.reserved_slug_segments`) except the entity-addressed areas (`p`, `c`,
+    deployment's mirror `cms.reserved_slug_segments` together with the built-in
+    `PROTECTED_STOREFRONT_SEGMENTS`) except the entity-addressed areas (`p`, `c`,
     the blog prefixes);
   - any path containing `@` (an e-mail address in a link) after percent-decoding;
   - any path with a **secret-looking segment** (`looksLikeSecretSegment`, tested against real slugs

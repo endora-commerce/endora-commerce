@@ -24,6 +24,7 @@ import {
   type TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import { LAYOUT_TEXT_KEYS, type EmailLayoutTexts } from '@endora-commerce/email-components/defaults/layout-texts';
 import {
   ORDER_LABEL_KEYS,
   type OrderSummaryColumnLabels,
@@ -138,6 +139,8 @@ export interface TransactionalEmailServiceDeps {
    * and stored under. Absent: the e-mail's own languages alone.
    */
   salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>;
+  /** Issue #3076 — the shop's public name on a channel, which stands for the logo in plain text. */
+  shopName?: (salesChannelId: string | null) => Promise<string>;
 }
 
 export class TransactionalEmailService implements TransactionalEmailSender {
@@ -155,6 +158,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   private readonly translator: AdminI18nTranslatePort | undefined;
   private readonly assets: EmailAssetVisibility | undefined;
   private readonly salesChannels: (() => Promise<ReadonlyArray<ChannelContentLanguages>>) | undefined;
+  private readonly shopName: ((salesChannelId: string | null) => Promise<string>) | undefined;
 
   constructor(deps: TransactionalEmailServiceDeps) {
     this.emFactory = deps.emFactory;
@@ -171,6 +175,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     this.translator = deps.translator;
     this.assets = deps.assets;
     this.salesChannels = deps.salesChannels;
+    this.shopName = deps.shopName;
   }
 
   // --- Sending (port) -----------------------------------------------------
@@ -303,6 +308,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       variables,
       language: scope.language,
       ...(summaryColumns ? { orderLabels: { summaryColumns } } : {}),
+      layoutTexts: await this.layoutTexts(scope),
       ...(this.blockRenderers ? { blockRenderers: this.blockRenderers } : {}),
       ...(this.onBlockFailure ? { onBlockFailure: this.onBlockFailure } : {}),
     });
@@ -318,22 +324,39 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     salesChannelId: string | null;
     language: string;
   }): Promise<Partial<OrderSummaryColumnLabels> | undefined> {
+    return this.coreTexts(ORDER_LABEL_KEYS.summaryColumns, scope);
+  }
+
+  /** Issue #3076 — the default footer in the message's language, and the shop's name for the logo. */
+  private async layoutTexts(scope: { salesChannelId: string | null; language: string }): Promise<EmailLayoutTexts> {
+    const shopName = (await this.shopName?.(scope.salesChannelId)) ?? '';
+    return { ...(await this.coreTexts(LAYOUT_TEXT_KEYS, scope)), ...(shopName ? { shopName } : {}) };
+  }
+
+  /**
+   * Texts of the `core` bundle in the message's language, on its sales channel.
+   * One the bundle cannot answer is left out, and the built-in one stands.
+   */
+  private async coreTexts<Field extends string>(
+    keys: Readonly<Record<Field, string>>,
+    scope: { salesChannelId: string | null; language: string },
+  ): Promise<Partial<Record<Field, string>> | undefined> {
     const translator = this.translator;
     if (!translator) return undefined;
     const bundleLanguage = messageLanguageOf(scope.language);
-    const columns: Partial<OrderSummaryColumnLabels> = {};
-    for (const field of Object.keys(ORDER_LABEL_KEYS.summaryColumns) as Array<keyof OrderSummaryColumnLabels>) {
-      const key = ORDER_LABEL_KEYS.summaryColumns[field];
+    const texts: Partial<Record<Field, string>> = {};
+    for (const field of Object.keys(keys) as Field[]) {
+      const key = keys[field];
       try {
         const value = await translator.translate('core', key, bundleLanguage, undefined, {
           channel: scope.salesChannelId,
         });
-        if (value !== `core.${key}` && value !== '') columns[field] = value;
+        if (value !== `core.${key}` && value !== '') texts[field] = value;
       } catch {
-        // The built-in header is the answer to an unreachable bundle.
+        // The built-in text is the answer to an unreachable bundle.
       }
     }
-    return columns;
+    return texts;
   }
 
   // --- Admin: list / detail ----------------------------------------------

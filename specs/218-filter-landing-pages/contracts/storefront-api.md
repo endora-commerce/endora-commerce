@@ -59,6 +59,9 @@ export const storefrontCategoryLandingIndexSchema = z.object({
     path: z.string(),
     heading: z.string(),
     position: z.number().int(),
+    /** What the emptiness record says (research R-20). `false` ⇒ left out of a list of links (FR-016);
+     *  absent ⇒ not known, link it. The request's filters are matched either way. */
+    hasProducts: z.boolean().optional(),
   })),          // active, valid, served in languageCode; ordered by position, then heading
 });
 // response: { data: StorefrontCategoryLandingIndex }
@@ -145,7 +148,7 @@ handles (research R-7).
 | `storefront/app/(catalog)/c/[slug]/[landing]/page.tsx` + `seo.ts` (new) | resolution order research R-2; metadata from §3 (title, description, canonical = `paths.canonical` exactly, never with the request's query (FR-018), alternates, `x-default`, OG, robots "index, follow" whatever the filter count (FR-019) — except when the listing it renders has no product: robots `{ index: false, follow: true }` with no canonical and no alternates (FR-023)); a filter or a price bound in the address's own query that the page does not hold answers one `307` to the category with both sets, or to the landing page of the combined state (spec.md § Edge Cases); body: the shared listing with the landing filters, heading, intro above, footer below; `seo.route: '/c/[slug]/[landing]'`, JSON-LD `BreadcrumbList` (Home › Catalogue › category › heading) and `ItemList` |
 | `storefront/components/CategoryListing.tsx` (new, extracted) | the listing body both routes render; props: heading, intro, footer, `basePath` for chrome links (the landing path on a landing page), `formAction` (always the category path), selected filters |
 | `storefront/components/FilterPanel.tsx` | optional `landingHref?: (state) => string \| null`, consulted where the links that remove one filter are built, never beside a price bound; optional `formAction` |
-| `storefront/components/LandingPageLinks.tsx` (new) | "popular selections" list, at most 24 links in position order (FR-016; the index response stays complete, since matching needs every page); renders nothing for an empty list; on a landing page it leaves that page out |
+| `storefront/components/LandingPageLinks.tsx` (new) | "popular selections" list, at most 24 links in position order, without the pages whose `hasProducts` is `false` (FR-016; the index response stays complete, since matching needs every page); renders nothing for an empty list; on a landing page it leaves that page out |
 | `storefront/lib/seo/sitemap-routes.ts` (after spec 217 T051; `storefront/app/sitemap.ts` before) | `SITEMAP_DYNAMIC_ROUTES` += `'/c/[slug]/[landing]'` — the storefront route table `check:storefront-indexability` reconciles; required by the new route, not by the sitemap source |
 | `storefront/lib/i18n/messages/commerce.ts` | `commerce.listing.popularSelections` (English and Polish) |
 

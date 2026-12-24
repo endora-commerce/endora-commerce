@@ -1,4 +1,5 @@
 import type { PuckDataTree } from '../schema/envelope.js';
+import { DEFAULT_FOOTER_TEXT } from './layout-texts.js';
 
 export const DEFAULT_FOOTER_BLOCK_CODE = 'default_email_footer';
 
@@ -22,9 +23,7 @@ export function defaultFooterTree(): PuckDataTree {
         type: 'transactional_emails.EmailFooterLegal',
         props: {
           id: 'default-footer-legal',
-          text:
-            'You are receiving this email because of activity related to your account.\n' +
-            '<a href="{{var unsubscribeUrl}}">Unsubscribe</a>',
+          text: DEFAULT_FOOTER_TEXT,
           align: 'center',
         },
       },

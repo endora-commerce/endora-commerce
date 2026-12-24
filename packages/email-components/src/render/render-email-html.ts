@@ -1,6 +1,12 @@
 // Pure email-HTML renderer (feature 047 + email builder expansion).
 // Table-based, inline-styled HTML. Directive markers left intact for the engine.
 
+import {
+  DEFAULT_LOGO_ALT,
+  footerTextFor,
+  logoAlt,
+  type EmailLayoutTexts,
+} from '../defaults/layout-texts.js';
 import type { PuckDataTree } from '../schema/envelope.js';
 import type {
   EmailAlign,
@@ -64,6 +70,8 @@ export interface RenderEmailHtmlOptions extends EmailBlockRenderingOptions {
    * a supplied field wins over the built-in English or Polish for `language`.
    */
   orderLabels?: EmailOrderLabelOverrides;
+  /** The shared layout's texts the caller resolved (issue #3076). */
+  layoutTexts?: EmailLayoutTexts;
 }
 
 interface PuckNode {
@@ -79,6 +87,7 @@ interface RenderCtx {
   tree: PuckDataTree;
   language: string;
   orderLabels: EmailOrderLabelOverrides;
+  layoutTexts: EmailLayoutTexts;
   contributed: EmailBlockRenderingOptions;
 }
 
@@ -731,7 +740,7 @@ function renderNode(node: PuckNode, ctx: RenderCtx): string {
     case 'transactional_emails.EmailLogo':
       return renderLogo({
         src: str(p, 'src', '{{var branding.logoUrl}}'),
-        alt: str(p, 'alt', 'Logo'),
+        alt: logoAlt(str(p, 'alt', DEFAULT_LOGO_ALT), ctx.layoutTexts) || DEFAULT_LOGO_ALT,
         href: str(p, 'href'),
         width: num(p, 'width', 160),
         align: align(p, 'center'),
@@ -896,10 +905,14 @@ function renderNode(node: PuckNode, ctx: RenderCtx): string {
       });
     case 'transactional_emails.EmailFooterLegal':
       return renderFooterLegal({
-        text: str(
-          p,
-          'text',
-          'You received this email because you are subscribed.\n<a href="{{var unsubscribeUrl}}">Unsubscribe</a>',
+        text: footerTextFor(
+          str(
+            p,
+            'text',
+            'You received this email because you are subscribed.\n<a href="{{var unsubscribeUrl}}">Unsubscribe</a>',
+          ),
+          ctx.language,
+          ctx.layoutTexts,
         ),
         align: align(p, 'center'),
       });
@@ -952,6 +965,7 @@ export function renderEmailHtml(
     tree: safeTree,
     language: opts.language ?? 'en-US',
     orderLabels: opts.orderLabels ?? {},
+    layoutTexts: opts.layoutTexts ?? {},
     contributed: {
       ...(opts.blockRenderers ? { blockRenderers: opts.blockRenderers } : {}),
       ...(opts.onBlockError ? { onBlockError: opts.onBlockError } : {}),

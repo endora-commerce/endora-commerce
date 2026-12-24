@@ -348,6 +348,12 @@ sales channel and in every language, because the slug was served everywhere befo
   the category resolve runs second. A rule URL redirects made from the same old address leads to the
   same category.
 - A former spelling never appears in a sitemap, a canonical link or a language alternate.
+- **Page Builder blocks keep the category.** Pages and e-mails saved before the upgrade name a
+  category by its old spelling, and are not rewritten. The category tree lists a category's former
+  spellings as `formerSlugs`, and the category blocks, `filter[category]` and the editors' category
+  pickers accept them, exactly spelled. **Disable** below does not change that: it stops the old
+  address, not the choice an editor made. A category whose Global key you change yourself is a
+  different case: a block that chose it by the earlier key loses it.
 
 The editor lists them under **Former spellings (upgrade)**, each with the address it leads to on
 every channel. With `catalog:write`, **Disable** switches one off at once, without Save, after a

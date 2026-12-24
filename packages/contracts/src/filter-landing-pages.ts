@@ -319,6 +319,11 @@ export const storefrontCategoryLandingIndexSchema = z.object({
       path: z.string(),
       heading: z.string(),
       position: z.number().int(),
+      /**
+       * Whether the module's record says the page lists a product: a list of links leaves out `false`
+       * (FR-016). Absent ⇒ not known, treated as `true`. A request's filters match the page either way.
+       */
+      hasProducts: z.boolean().optional(),
     }),
   ),
 });

@@ -146,4 +146,61 @@ describe('214 T027 — urlKey on the storefront category reads', () => {
     expect(await listed(k('drills-en'))).not.toContain(productSlug);
     expect(await listed(k('tools-web'))).not.toContain(productSlug);
   });
+
+  describe('a slug the 0.117.0 upgrade replaced (#3087)', () => {
+    const former = (base: string): string => `T214T_${stamp}_${base}.html`;
+
+    async function record(categoryId: string, oldSlug: string, served: boolean, switchedOff = false): Promise<void> {
+      await sql(
+        `insert into "category_upgrade_slug_renames" ("id", "category_id", "old_slug", "new_slug", "reason", "tie", "legacy_redirect", "legacy_redirect_disabled_at", "renamed_at")
+         values (?, ?, ?, 'x', 'grammar', false, ?, ?, now())`,
+        [randomUUID(), categoryId, oldSlug, served && !switchedOff, switchedOff ? new Date() : null],
+      );
+    }
+
+    beforeAll(async () => {
+      await record(childId, former('drills'), true);
+      await record(parentId, former('tools'), true, true);
+      await record(parentId, former('never-served'), false);
+    });
+
+    afterAll(async () => {
+      await sql(`delete from "category_upgrade_slug_renames" where "category_id" in (?, ?)`, [parentId, childId]);
+    });
+
+    it('is named on the tree node the storefront served there, and on no other', async () => {
+      const nodes = await tree('en-US');
+      expect(find(nodes, childId)!.formerSlugs).toEqual([former('drills')]);
+      // Its redirect was switched off: that is about the address, not about what a page chose.
+      expect(find(nodes, parentId)!.formerSlugs).toEqual([former('tools')]);
+      const others = nodes.filter((node) => node.id !== parentId);
+      expect(others.every((node) => !('formerSlugs' in node))).toBe(true);
+    });
+
+    it('narrows the listing, the product count and the filters as the current slug does', async () => {
+      expect(await listed(former('drills'))).toEqual(await listed(k('drills')));
+      expect(await listed(former('drills'))).toContain(productSlug);
+      expect(await listed(former('tools'))).toContain(productSlug);
+      expect(await listed(former('never-served'))).toEqual([]);
+      expect(await listed(former('drills').toLowerCase())).toEqual([]);
+      const count = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/catalog/product-count?filter[category]=${encodeURIComponent(former('drills'))}`,
+        headers: { 'x-sales-channel': web.code },
+      });
+      expect(count.json()).toEqual({ totalItems: 1 });
+    });
+
+    it('is on the admin list and narrows the admin product list', async () => {
+      const list = await h.app.inject({ method: 'GET', url: '/api/v1/admin/catalog/categories', ...ADMIN });
+      const rows = (list.json() as { data: Array<{ id: string; formerSlugs?: string[] }> }).data;
+      expect(rows.find((row) => row.id === childId)!.formerSlugs).toEqual([former('drills')]);
+      const products = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/catalog/products?categorySlug=${encodeURIComponent(former('drills'))}`,
+        ...ADMIN,
+      });
+      expect((products.json() as { data: Array<{ slug: string }> }).data.map((p) => p.slug)).toEqual([productSlug]);
+    });
+  });
 });
