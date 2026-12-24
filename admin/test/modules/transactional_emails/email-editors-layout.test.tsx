@@ -39,11 +39,29 @@ vi.mock(
   '../../../../packages/modules/transactional_emails/src/admin/components/EmailEditorPane',
   () => ({
     // Issue #1461 — the stub can emit a canvas edit.
-    EmailEditorPane: ({ onChange }: { onChange?: (data: unknown) => void }): ReactElement => (
+    // Issue #3034 — or report what it completed by itself while loading, as the real one does.
+    EmailEditorPane: ({
+      onChange,
+      onLoadNormalized = onChange,
+    }: {
+      onChange?: (data: unknown) => void;
+      onLoadNormalized?: (data: unknown) => void;
+    }): ReactElement => (
       <div data-testid="canvas-stub">
         canvas
         <button type="button" onClick={() => onChange?.({ root: { props: {} }, content: [{ type: 'Text', props: { id: 't1' } }] })}>
           edit-canvas
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onLoadNormalized?.({
+              root: { props: {} },
+              content: [{ type: 'transactional_emails.EmailLogo', props: { id: 'l1', src: '{{var branding.logoUrl}}' } }],
+            })
+          }
+        >
+          complete-on-load
         </button>
       </div>
     ),
@@ -383,6 +401,14 @@ describe('EmailEditor — unsaved changes', () => {
     expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe(ux('hint'));
   });
 
+  it('what the canvas completes while it loads is not unsaved, and a canvas edit after it is (#3034)', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'complete-on-load' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'edit-canvas' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe(ux('hint'));
+  });
+
   it('asks before a language switch would reload over the edit; Stay keeps both', async () => {
     await open();
     fireEvent.change(screen.getByLabelText(copy('editor.subject')), { target: { value: 'Thanks' } });
@@ -404,6 +430,15 @@ describe('EmailEditor — unsaved changes', () => {
 });
 
 describe('EmailFragmentEditor — unsaved changes', () => {
+  it('what the canvas completes while it loads is not unsaved, and a canvas edit after it is (#3034)', async () => {
+    renderAt('/transactional-emails/blocks/fragment-1', '/transactional-emails/blocks/:id', <EmailFragmentEditor kind="block" />);
+    await screen.findByRole('heading', { level: 1, name: 'Shop footer' });
+    fireEvent.click(screen.getByRole('button', { name: 'complete-on-load' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'edit-canvas' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe(ux('hint'));
+  });
+
   it('a canvas edit is unsaved; a language switch asks and Discard switches', async () => {
     renderAt('/transactional-emails/blocks/fragment-1', '/transactional-emails/blocks/:id', <EmailFragmentEditor kind="block" />);
     await screen.findByRole('heading', { level: 1, name: 'Shop footer' });

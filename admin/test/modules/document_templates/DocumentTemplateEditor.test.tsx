@@ -20,12 +20,13 @@ import { BUNDLE, comparisonConfig, detail, invoiceConfig, typeDetail } from './f
  * read-only and preview behaviour.
  */
 
-let lastPuck: { config: Config; data: Data; onChange?: (data: Data) => void } | null = null;
+type PuckActionProbe = (action: { type: string }, appState: { ui: { itemSelector: unknown } }) => void;
+let lastPuck: { config: Config; data: Data; onChange?: (data: Data) => void; onAction?: PuckActionProbe } | null = null;
 vi.mock('@endora-commerce/page-builder-core/editor', async (importOriginal) => {
   const { useBlockRenderEnvironment } = await import('@endora-commerce/page-builder-core/contributions');
   return {
     ...(await importOriginal<typeof import('@endora-commerce/page-builder-core/editor')>()),
-    Puck: (props: { config: Config; data: Data; onChange?: (data: Data) => void }) => {
+    Puck: (props: { config: Config; data: Data; onChange?: (data: Data) => void; onAction?: PuckActionProbe }) => {
       lastPuck = props;
       // What a block on the canvas reads as the language of the tree it draws (issue #888).
       const { language, preview } = useBlockRenderEnvironment();
@@ -134,6 +135,36 @@ describe('DocumentTemplateEditor (spec 152)', () => {
     expect(api.saveTemplateContent.mock.calls[0]?.[3]).toBe(3);
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'editor.conflict.reload' })).toBeTruthy();
+  });
+
+  // Issue #3034 — Puck reports a block it completes on load (an image's library address) as a
+  // `replace` with no block selected; an edit replaces the selected block or removes one.
+  it('what the canvas completes while it loads is not unsaved; an edited field and a removed block are', async () => {
+    renderEditor();
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    const hint = (): string => screen.getByTestId('unsaved-changes-hint').textContent ?? '';
+    const stored = lastPuck!.data;
+    const completed = { ...stored, root: { props: { ...(stored.root.props ?? {}), completed: true } } } as Data;
+    act(() => {
+      lastPuck!.onAction?.({ type: 'replace' }, { ui: { itemSelector: null } });
+      lastPuck!.onChange?.(completed);
+    });
+    expect(hint()).toBe('');
+    act(() => {
+      lastPuck!.onAction?.({ type: 'replace' }, { ui: { itemSelector: { index: 0, zone: 'root:default-zone' } } });
+      lastPuck!.onChange?.({ ...completed, root: { props: { edited: true } } } as Data);
+    });
+    expect(hint()).not.toBe('');
+  });
+
+  it('a removed block right after loading is unsaved (#3034)', async () => {
+    renderEditor();
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    act(() => {
+      lastPuck!.onAction?.({ type: 'remove' }, { ui: { itemSelector: null } });
+      lastPuck!.onChange?.({ ...lastPuck!.data, content: lastPuck!.data.content.slice(1) });
+    });
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).not.toBe('');
   });
 
   it('previews the canvas in the edited language without saving (FR-015)', async () => {
