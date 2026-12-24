@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AssetReadPort, GalleryLabel } from '@endora-commerce/contracts';
+import type { AssetReadPort, AssetRecord, GalleryLabel } from '@endora-commerce/contracts';
 import { effectiveGallery, loadGalleryScopes, type GalleryScopeOverrides } from './gallery-scopes.js';
 
 /**
@@ -63,6 +63,18 @@ interface GalleryRow extends CandidateRow {
 }
 
 export async function resolvePrimaryAssetUrls(
+  ...args: Parameters<typeof resolvePrimaryAssets>
+): Promise<Map<string, string | null>> {
+  return new Map([...(await resolvePrimaryAssets(...args))].map(([productId, asset]) => [productId, asset?.storageUrl ?? null]));
+}
+
+/** The order a card tries the gallery roles in, before the first item. */
+const CARD_ROLES: readonly GalleryLabel[] = ['thumbnail', 'base_image'];
+/** The order the product page's social preview tries them in (T097). */
+export const SOCIAL_PREVIEW_ROLES: readonly GalleryLabel[] = ['base_image', 'thumbnail'];
+
+/** {@link resolvePrimaryAssetUrls}, answering the asset itself. */
+export async function resolvePrimaryAssets(
   em: EntityManager,
   assets: AssetReadPort,
   productIds: readonly string[],
@@ -77,8 +89,9 @@ export async function resolvePrimaryAssetUrls(
    * `hidden` flag and each role; `null` = the Channel level.
    */
   languageCode: string | null = null,
-): Promise<Map<string, string | null>> {
-  const result = new Map<string, string | null>();
+  roles: readonly GalleryLabel[] = CARD_ROLES,
+): Promise<Map<string, AssetRecord | null>> {
+  const result = new Map<string, AssetRecord | null>();
   for (const id of productIds) result.set(id, null);
   if (productIds.length === 0) return result;
 
@@ -119,22 +132,23 @@ export async function resolvePrimaryAssetUrls(
   // One call to the owner for every gallery candidate on the page.
   // `assets_library` is a binding dependency of this module, so an absent owner
   // fails closed here rather than quietly rendering an imageless catalogue.
-  const galleryUrls = await urlsFor(
+  const galleryAssets = await assetsFor(
     assets,
     [...visible.values()].flat().map((item) => ({ asset_id: item.assetId })),
   );
 
   const galleryByProduct = new Map<string, Array<{ assetId: string; labels: GalleryLabel[] }>>();
   for (const [productId, items] of visible) {
-    const withAsset = items.filter((item) => galleryUrls.has(item.assetId));
+    const withAsset = items.filter((item) => galleryAssets.has(item.assetId));
     if (withAsset.length > 0) galleryByProduct.set(productId, withAsset);
   }
 
   for (const [productId, items] of galleryByProduct) {
-    const byLabel = (label: GalleryLabel): string | undefined =>
-      galleryUrls.get(items.find((item) => item.labels.includes(label))?.assetId ?? '');
-    const first = items[0] ? galleryUrls.get(items[0].assetId) : undefined;
-    result.set(productId, byLabel('thumbnail') ?? byLabel('base_image') ?? first ?? null);
+    const byLabel = (label: GalleryLabel): AssetRecord | undefined =>
+      galleryAssets.get(items.find((item) => item.labels.includes(label))?.assetId ?? '');
+    const first = items[0] ? galleryAssets.get(items[0].assetId) : undefined;
+    const holder = roles.map(byLabel).find((asset) => asset !== undefined);
+    result.set(productId, holder ?? first ?? null);
   }
 
   const missing = ids.filter((id) => !galleryByProduct.has(id));
@@ -156,21 +170,21 @@ export async function resolvePrimaryAssetUrls(
     }),
   );
   const legacyCandidates = legacyRows.filter((row) => !hiddenAssets.has(`${row.product_id}|${row.asset_id}`));
-  const legacyUrls = await urlsFor(assets, legacyCandidates);
+  const legacyAssets = await assetsFor(assets, legacyCandidates);
   for (const row of legacyCandidates) {
     if (result.get(row.product_id)) continue;
-    const url = legacyUrls.get(row.asset_id);
-    if (url !== undefined) result.set(row.product_id, url);
+    const asset = legacyAssets.get(row.asset_id);
+    if (asset !== undefined) result.set(row.product_id, asset);
   }
 
   return result;
 }
 
-async function urlsFor(
+async function assetsFor(
   assets: AssetReadPort,
   rows: ReadonlyArray<Pick<CandidateRow, 'asset_id'>>,
-): Promise<Map<string, string>> {
+): Promise<Map<string, AssetRecord>> {
   const ids = [...new Set(rows.map((r) => r.asset_id))];
   if (ids.length === 0) return new Map();
-  return new Map((await assets.findByIds(ids)).map((asset) => [asset.id, asset.storageUrl]));
+  return new Map((await assets.findByIds(ids)).map((asset) => [asset.id, asset]));
 }

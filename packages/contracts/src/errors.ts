@@ -1779,6 +1779,10 @@ export const ERROR_CODES = {
    * saved is larger than `CRAWLER_TEXT_MAX_BYTES`; `details.maxBytes` names the limit.
    */
   SEO_CRAWLER_TEXT_TOO_LARGE: 'SEO_CRAWLER_TEXT_TOO_LARGE',
+  /** The sales channel's sitemap was never built; a build has been asked for (spec 217). */
+  SITEMAP_NOT_BUILT: 'SITEMAP_NOT_BUILT',
+  /** The sales channel lists no sitemap (`details.advertised` says why), so a rebuild would build nothing (spec 217). */
+  SITEMAP_NOT_ADVERTISED: 'SITEMAP_NOT_ADVERTISED',
 
   // Document templates (`specs/152-compare-pdf-template/`,
   // `contracts/document-templates-api.md` § Errors). Declared by the
@@ -1950,6 +1954,8 @@ export const ERROR_CODES = {
   PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED',
   /** 422 — a consent to review requests on a sales channel that sends none. */
   PRODUCT_REVIEW_REQUESTS_NOT_OFFERED: 'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED',
+  /** 403 — an administrator limited to some organisations imported reviews, which belong to none. */
+  PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY: 'PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

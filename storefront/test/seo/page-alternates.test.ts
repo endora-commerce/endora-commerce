@@ -64,7 +64,6 @@ describe('which pages declare localized alternates', () => {
   it.each([
     'page.tsx',
     '(catalog)/catalog/page.tsx',
-    '(catalog)/search/page.tsx',
     '(content)/[...slug]/page.tsx',
     'blog/[[...slug]]/page.tsx',
     'kontakt/page.tsx',

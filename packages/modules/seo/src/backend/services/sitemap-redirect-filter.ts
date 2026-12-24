@@ -1,4 +1,5 @@
 import type { SitemapCandidate, UrlRedirectMapPort } from '@endora-commerce/contracts';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 
 /**
  * The backend sitemap's redirect filter — `specs/213-url-redirects/` FR-038, research R-11.
@@ -10,9 +11,19 @@ import type { SitemapCandidate, UrlRedirectMapPort } from '@endora-commerce/cont
  *
  * `url_redirects` is an independent switch (ruling OQ-1) and this edge is `degrades-without`:
  * presence is asked **first**, and only a present module's port is called. With the module absent
- * nothing redirects, so nothing is omitted. There is no `catch`: a refusal from a port that turned
- * absent between the two questions, or a genuine failure, reaches the caller as it is.
+ * nothing redirects, so nothing is omitted. A refusal from a port that turned absent between the two
+ * questions reaches the caller as it is; rules that cannot be read are a
+ * {@link SitemapRedirectsUnreadableError}, never "nothing redirects": a sitemap must not list an
+ * address that redirects, so the caller builds nothing and keeps what it has.
  */
+
+/** The URL redirect rules could not be read. The message is shown to an operator; the cause is logged. */
+export class SitemapRedirectsUnreadableError extends Error {
+  override readonly name = 'SitemapRedirectsUnreadableError';
+  constructor(cause: unknown) {
+    super('The URL redirect rules could not be read.', { cause });
+  }
+}
 
 /** An entry the filter decides on: what it is, as the storefront would parse its address. */
 export interface SitemapRedirectFilterEntry {
@@ -38,10 +49,16 @@ export function createSitemapRedirectFilter(deps: SitemapRedirectFilterDeps): Si
   return async (salesChannelId, entries) => {
     if (!deps.isPresent()) return [...entries];
     if (entries.length === 0) return [];
-    const redirected = await deps.redirects.redirectSources(
-      salesChannelId,
-      entries.map((entry) => entry.address),
-    );
+    let redirected: readonly boolean[];
+    try {
+      redirected = await deps.redirects.redirectSources(
+        salesChannelId,
+        entries.map((entry) => entry.address),
+      );
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      throw new SitemapRedirectsUnreadableError(error);
+    }
     return entries.filter((_entry, index) => redirected[index] !== true);
   };
 }

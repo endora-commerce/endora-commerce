@@ -336,6 +336,25 @@ Wszystkie cztery:
   zakresie nie ma pasującej treści — z wyjątkiem `/posts`, które zwraca pustą listę;
 - korzystają z pamięci podręcznej w Redis przez [`BlogCacheService`](#cache-strategy).
 
+## Mapa witryny
+
+Gdy moduł SEO jest włączony, kanał z włączonym blogiem (`blog.enabled`) wymienia w swojej mapie
+witryny, w `sitemap-blog-N.xml`, stronę główną bloga, każdą włączoną kategorię i każdy opublikowany,
+aktywny wpis przypisany do kanału: każdy w tych językach kanału, w których istnieje, pod adresem
+z prefiksem bloga danego języka, z pozostałymi językami jako wersjami alternatywnymi. Strony tagów
+i dalsze strony list (`?page=2`) nie są wymieniane.
+
+`lastmod` to późniejsza z dat ostatniej edycji i publikacji wpisu, ostatnia edycja kategorii, a dla
+strony głównej bloga najnowszy wymieniony na niej wpis; dopóki nie ma na niej żadnego wpisu, strona
+główna nie ma `lastmod`.
+
+Zapis wpisu, kategorii, klucza URL albo ustawienia `blog.*` trafia do mapy witryny w ciągu 2 minut.
+Po zatwierdzeniu zapisu blog publikuje na wewnętrznej szynie zdarzeń `blog.content_changed.v1`
+z kanałami, których zapis dotyczył (`null` oznacza wszystkie kanały), a jego własne źródło mapy
+witryny je zgłasza. Zdarzenie jest wewnętrzne: żaden webhook go nie oferuje. Po wyłączeniu bloga
+jego pliki od razu znikają z indeksu i pozostają zapisane; po ponownym włączeniu znów są serwowane
+i tylko one powstają od nowa.
+
 ## Strategia pamięci podręcznej {#cache-strategy}
 
 Klucze mają przedrostek `blog:v1:<channelCode>:<language>:` i pięć postaci:

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { communicationConsentSourceSchema, communicationConsentTextHashSchema } from './communication-consents.js';
+import type { TranslationLanguage } from './platform-language.js';
 
 /**
  * Product reviews (`specs/215-product-reviews/`): the vocabularies, the setting codes and the
@@ -322,6 +323,8 @@ export const PRODUCT_REVIEWS_PERMISSIONS = {
   READ: 'product_reviews:read',
   /** Approve, reject, reply, redact, dismiss reports, delete. */
   MODERATE: 'product_reviews:moderate',
+  /** Bring in reviews from another system, through the import/export centre. */
+  IMPORT: 'product_reviews:import',
 } as const;
 
 /** The most reviews one bulk request names (FR-022). */
@@ -637,3 +640,99 @@ export const productReviewRequestConsentGrantSchema = z.discriminatedUnion('sour
   z.object({ source: z.literal('account'), textHash: communicationConsentTextHashSchema }).strict(),
 ]);
 export type ProductReviewRequestConsentGrant = z.infer<typeof productReviewRequestConsentGrantSchema>;
+
+// --- Import and export of historical reviews (contracts/import-csv.md, contracts/ports-and-events.md §2)
+
+/** The columns of the *Product reviews* file, in the order an export writes them. */
+export const PRODUCT_REVIEW_CSV_COLUMNS = [
+  'sku',
+  'rating',
+  'title',
+  'body',
+  'author_name',
+  'created_at',
+  'language',
+  'channel',
+  'status',
+  'verified_at_source',
+  'source',
+  'external_id',
+  'reply',
+  'reply_at',
+] as const;
+export type ProductReviewCsvColumn = (typeof PRODUCT_REVIEW_CSV_COLUMNS)[number];
+
+/** The most reviews one file holds. */
+export const PRODUCT_REVIEW_IMPORT_ROWS_MAX = 20_000;
+
+/** The `source` an export gives the reviews written on this platform. */
+export const PRODUCT_REVIEW_EXPORT_SOURCE = 'endora';
+
+/** One row of the file as written: every value is text, and an absent one is the empty string. */
+export type ProductReviewImportRow = Readonly<Record<ProductReviewCsvColumn, string>>;
+
+/** Why a row is refused. A row is reported with the first reason that applies. */
+export const PRODUCT_REVIEW_IMPORT_REFUSALS = [
+  'unknown_channel',
+  'language_not_offered',
+  'invalid_rating',
+  'title_too_long',
+  'body_too_long',
+  'invalid_author_name',
+  'invalid_created_at',
+  'invalid_status',
+  'invalid_verified_at_source',
+  'verified_requires_source',
+  'invalid_source',
+  'invalid_external_id',
+  'reply_too_long',
+  'invalid_reply_at',
+  'unknown_sku',
+] as const;
+export type ProductReviewImportRefusal = (typeof PRODUCT_REVIEW_IMPORT_REFUSALS)[number];
+
+export interface ProductReviewImportOptions {
+  /** Validate and report; write nothing. */
+  readonly dryRun: boolean;
+  /** The language the refusals are worded in. */
+  readonly language: TranslationLanguage;
+}
+
+/** What an import did, or on a dry run would do. A refused row does not stop the others. */
+export interface ProductReviewImportReport {
+  readonly imported: number;
+  /** Rows whose `source` and `external_id` were imported before, or stand twice in the file. */
+  readonly skippedDuplicates: number;
+  readonly errors: ReadonlyArray<{
+    /** 0-based over the rows handed over. */
+    readonly index: number;
+    readonly code: ProductReviewImportRefusal;
+    readonly reason: string;
+  }>;
+}
+
+/**
+ * Container name: `productReviewImportPort`. Owner: `product_reviews`.
+ *
+ * The bulk import and export of reviews, for the import/export centre. An import runs one
+ * `product_review.import` Command per 500 rows that has something to write, each its own transaction
+ * with a counts-only audit entry: a run that breaks off keeps the batches before it, and the same file
+ * can be sent again. **No permission is checked**: the caller is the gate. An administrator limited to
+ * some organisations is refused the import (`403 PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY`), because an
+ * imported review belongs to none, and exports the reviews of the organisations they reach.
+ *
+ * Module off ⇒ `MODULE_DISABLED`; a consumer asks presence first and does not offer the entity.
+ */
+export interface ProductReviewImportPort {
+  importBatch(rows: readonly ProductReviewImportRow[], options: ProductReviewImportOptions): Promise<ProductReviewImportReport>;
+  exportRows(): AsyncIterable<ProductReviewImportRow>;
+}
+
+/** The query string of `POST /api/v1/admin/import/product-reviews`. */
+export const productReviewImportQuerySchema = z
+  .object({
+    dryRun: z.enum(['true', 'false']).optional(),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict();
+export type ProductReviewImportQuery = z.infer<typeof productReviewImportQuerySchema>;

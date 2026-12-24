@@ -167,6 +167,7 @@ export async function llmsTxtResponse(request: Request, deps: LlmsTxtDeps): Prom
     shopName: configuration.shop.name,
     unservedPaths: unserved.paths,
     servedAt: unserved.servedAt,
+    sitemapUrl: configuration.sitemapUrl,
   });
 
   if (new URL(request.url).searchParams.get('part') === 'base') {

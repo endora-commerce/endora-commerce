@@ -194,7 +194,7 @@ describe('keeping the last map', () => {
   });
 });
 
-describe('the shared response check (also the sitemap reader’s)', () => {
+describe('the response check', () => {
   it('classifies every status the contract names', () => {
     expect(redirectMapAnswer(200, { data: MAP_A })).toEqual({ kind: 'map', map: MAP_A });
     expect(redirectMapAnswer(304, null)).toEqual({ kind: 'unchanged' });
