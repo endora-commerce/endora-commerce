@@ -1,4 +1,5 @@
 import { communicationConsentWithdrawBodySchema } from '@endora-commerce/contracts';
+import { pathAt } from '../arrived-at';
 import { localizePath, type UrlLanguageState } from '../i18n/locale-path';
 
 /**
@@ -12,7 +13,7 @@ export const CONSENTS_HEADING_ID = 'consents';
 export const CONSENTS_PATH = '/account/communication-consents';
 export const CONSENTS_RETURN_PATH = `${CONSENTS_PATH}#${CONSENTS_HEADING_ID}`;
 /** Sign-in that returns to the list. */
-export const CONSENTS_SIGN_IN_PATH = `/login?next=${encodeURIComponent(CONSENTS_RETURN_PATH)}`;
+export const CONSENTS_SIGN_IN_PATH = `/login?next=${encodeURIComponent(pathAt(CONSENTS_PATH, CONSENTS_HEADING_ID))}`;
 
 export const CONSENT_WITHDRAW_PATH = '/consent/withdraw';
 /** *This link no longer works*: one page for every link that cannot be used. */

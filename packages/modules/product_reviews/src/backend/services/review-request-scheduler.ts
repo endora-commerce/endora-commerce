@@ -67,7 +67,7 @@ export function createReviewRequestScheduler(deps: ReviewRequestSchedulerDeps): 
         const order = await deps.orders().findById(change.orderId);
         if (order === null) return 'ignored';
         const customerAccountId = order.placedByCustomerAccountId;
-        const consented = await deps.consents().activeAmong([customerAccountId], PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE);
+        const consented = await deps.consents().activeAmong([customerAccountId], PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, order.salesChannelId);
         if (!consented.has(customerAccountId)) return 'no-consent';
         const scheduled = await deps.commandBus.run(
           scheduleReviewRequestCommand({

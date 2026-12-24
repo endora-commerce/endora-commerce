@@ -3,7 +3,7 @@ import { LANDING_REDIRECT_COMPOSITION_VECTORS } from '@endora-commerce/contracts
 import { StorefrontApiError } from '../../lib/api/client';
 import { tForLocale } from '../../lib/i18n/messages';
 import { NO_DESCRIPTION, resolvedDescriptions } from '../seo/resolved-head';
-import { BOSCH, DRILLS_ID, hrefs, html, indexEntry, landing, resetShop, shop, status } from './harness';
+import { BOSCH, DRILLS_ID, hrefs, html, indexEntry, landing, resetShop, shop, status, url } from './harness';
 
 /**
  * `specs/218-filter-landing-pages/` T041, T041a (US1; FR-010 – FR-013, FR-018, FR-019, FR-023) — the
@@ -227,6 +227,20 @@ describe('what it renders', () => {
     const data = [...markup.matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)].map((match) => JSON.parse((match[1] ?? '').replaceAll('\\u003c', '<')));
     expect(data.map((one) => one['@type']).sort()).toEqual(['BreadcrumbList', 'ItemList']);
     expect(data.find((one) => one['@type'] === 'BreadcrumbList').itemListElement.map((item: { name: string }) => item.name).slice(-2)).toEqual(['Wiertarki', 'Wiertarki Bosch']);
+  });
+
+  it('names each product in its ItemList at its address in the page\'s language', async () => {
+    url.state = {
+      languages: [
+        { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true },
+        { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false },
+      ],
+      aliases: [],
+      current: 'pl-PL',
+    };
+    const data = [...html(await open()).matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)].map((match) => JSON.parse((match[1] ?? '').replaceAll('\\u003c', '<')));
+    const items = data.find((one) => one['@type'] === 'ItemList').itemListElement as { url: string }[];
+    expect(items.map((item) => new URL(item.url).pathname)).toEqual(['/pl/p/widget-1', '/pl/p/widget-2']);
   });
 
   it('keeps the toolbar off the heading, which has no product count under it', async () => {

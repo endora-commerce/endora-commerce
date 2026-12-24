@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createReviewAction, reportReviewAction } from '../../lib/actions/product-reviews';
+import { pathAt } from '../../lib/arrived-at';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale, type Translator } from '../../lib/i18n/messages';
 import type { ProductReviewsData } from '../../lib/reviews/product-reviews-read';
@@ -97,7 +98,7 @@ function WriteArea({
   if (!signedIn) {
     return (
       <p className="m-0">
-        <LocalizedLink href={`/login?next=${encodeURIComponent(productPath)}`} className="btn btn--outline min-h-touch">
+        <LocalizedLink href={`/login?next=${encodeURIComponent(pathAt(productPath, 'reviews'))}`} className="btn btn--outline min-h-touch">
           {t('reviews.section.signIn')}
         </LocalizedLink>
       </p>

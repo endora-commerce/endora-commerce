@@ -52,7 +52,7 @@ export function ProductRow(props: {
     <article className="grid grid-cols-[88px_minmax(0,1fr)_170px_170px_130px] items-center gap-[20px] rounded-md border border-line bg-surface p-[16px] transition hover:border-[var(--ink-700)] hover:shadow-sm max-[920px]:grid-cols-[64px_minmax(0,1fr)]">
       <LocalizedLink
         href={`/p/${product.slug}`}
-        className="grid h-[88px] w-[88px] place-items-center overflow-hidden rounded-sm border border-line bg-surface-alt"
+        className="grid aspect-square w-full place-items-center overflow-hidden rounded-sm border border-line bg-surface-alt"
         aria-label={product.name}
       >
         {product.primaryAssetUrl ? (

@@ -45,7 +45,7 @@ const settings = defineModuleSettingsManifest({
       code: CUSTOMERS_SETTING_CODES.DELETION_RETENTION_DAYS,
       name: 'Customer deletion retention window (days)',
       description:
-        'Number of days a deleted Customer account can be restored before its personal data is permanently anonymized. Default 365 (1 year).',
+        'Number of days a deleted Customer account can be restored before its personal data is permanently anonymized. The proof of the customer\'s e-mail consents is then deleted too. Default 365 (1 year).',
       groupCode: 'customers',
       valueType: 'number',
       defaultValue: 365,

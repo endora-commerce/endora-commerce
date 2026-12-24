@@ -95,9 +95,18 @@ describe('Header', () => {
   });
 });
 
+const LINKS = {
+  categories: [{ path: '/c/laczniki', name: 'Łączniki' }],
+  pages: { reklamacje: '/pl/reklamacje', regulamin: '/pl/dokumenty/regulamin', 'polityka-prywatnosci': '/pl/polityka-prywatnosci' },
+};
+const ENGLISH_LINKS = {
+  categories: [{ path: '/c/fasteners', name: 'Fasteners' }],
+  pages: { reklamacje: '/en/returns', regulamin: '/en/terms' },
+};
+
 describe('Footer', () => {
   it('is in English for an English shop', () => {
-    const html = clean(renderToString(<Footer locale="en-US" modules={ALL_PRESENT} />));
+    const html = clean(renderToString(<Footer links={ENGLISH_LINKS} locale="en-US" modules={ALL_PRESENT} />));
     expect(html).toContain('>Shop</h5>');
     expect(html).toContain('>Catalog</a>');
     expect(html).toContain('>Fasteners</a>');
@@ -113,7 +122,7 @@ describe('Footer', () => {
   });
 
   it('is in Polish for a Polish shop', () => {
-    const html = clean(renderToString(<Footer locale="pl-PL" modules={ALL_PRESENT} />));
+    const html = clean(renderToString(<Footer links={LINKS} locale="pl-PL" modules={ALL_PRESENT} />));
     expect(html).toContain('>Sklep</h5>');
     expect(html).toContain('>Katalog</a>');
     expect(html).toContain('>Łączniki</a>');
@@ -126,10 +135,18 @@ describe('Footer', () => {
     expect(html).toContain('>Endora Commerce</a>');
   });
 
-  it('keeps the operator’s support links as they were given', () => {
-    const html = renderToString(<Footer locale="en-US" modules={ALL_PRESENT} cmsLinks={[{ path: 'faq', title: 'Pytania' }]} />);
-    expect(html).toContain('>Pytania</a>');
-    expect(html).not.toContain('Help center');
+  it('links exactly the categories and pages it was given, at the addresses it was given', () => {
+    const html = clean(renderToString(<Footer links={LINKS} locale="pl-PL" modules={ALL_PRESENT} />));
+    expect(html).toContain('href="/c/laczniki"');
+    expect(html).toMatch(/href="\/pl\/dokumenty\/regulamin"[^>]*>Regulamin<\/a>/);
+    for (const absent of ['Dostawa i płatności', 'Certyfikaty i zgodność', 'Centrum pomocy', '>Cookies<']) expect(html).not.toContain(absent);
+  });
+
+  it('with no category and no page links only the shop\'s own routes, and leaves the legal row out', () => {
+    const html = renderToString(<Footer links={{ categories: [], pages: {} }} locale="pl-PL" modules={ALL_PRESENT} />);
+    const paths = [...html.matchAll(/href="(\/[^"]*)"/g)].map((m) => m[1]);
+    expect(paths).toEqual(['/catalog', '/quick-order', '/account', '/orders', '/quote-requests', '/shopping-lists', '/kontakt']);
+    expect(html).not.toContain('inline-flex gap-4');
   });
 });
 
@@ -153,7 +170,7 @@ describe('dead chrome links (#673)', () => {
 
   it('the footer has no invoices or credit-limit link, with every module present', () => {
     for (const locale of ['en-US', 'pl-PL']) {
-      const html = clean(renderToString(<Footer locale={locale} modules={ALL_PRESENT} />));
+      const html = clean(renderToString(<Footer links={LINKS} locale={locale} modules={ALL_PRESENT} />));
       expect(html).not.toMatch(DEAD);
       expect(html).not.toContain('>Invoices</a>');
       expect(html).not.toContain('>Faktury</a>');

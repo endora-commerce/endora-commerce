@@ -1,7 +1,4 @@
-import {
-  productReviewRequestConsentGrantSchema,
-  type ProductReviewRequestConsentState,
-} from '@endora-commerce/contracts';
+import { productReviewRequestConsentGrantSchema, type CommunicationConsentWording } from '@endora-commerce/contracts';
 import { StorefrontApiError, type RequestContext } from '../api/client';
 import type { ModulePresenceSet } from '../api/module-presence';
 import { getRequestConsent, grantRequestConsent } from '../api/product-reviews';
@@ -30,10 +27,10 @@ interface Scope {
 }
 
 /** What the checkout offers: `null` where nothing is asked, or the customer agreed already. */
-export async function readCheckoutConsent({ session, ctx, modules }: Scope): Promise<ProductReviewRequestConsentState | null> {
+export async function readCheckoutConsent({ session, ctx, modules }: Scope): Promise<CommunicationConsentWording | null> {
   if (!modules.isPresent('product_reviews')) return null;
   const state = await settledWithin(READ_WAIT_MS, getRequestConsent(session, ctx), null);
-  return state !== null && state.offered && !state.active ? state : null;
+  return state !== null && state.offered && !state.active ? state.wording : null;
 }
 
 /** After the order is placed: records the ticked box, or logs by code that it was not recorded. */
