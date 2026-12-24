@@ -14,7 +14,7 @@ describe('productOfferJsonLd (issue #3160)', () => {
     ['both', 17.82, true],
     ['net_only', 14.49, false],
   ] as const)('%s at 23 %%: price %s, VAT included %s', (displayMode, price, included) => {
-    expect(productOfferJsonLd({ price: net, displayMode, vatRate: 0.23, stockIndicator: 'in_stock' })).toEqual({
+    expect(productOfferJsonLd({ price: net, displayMode, vatRate: 0.23, stockIndicator: 'available' })).toEqual({
       '@type': 'Offer',
       price,
       priceCurrency: 'PLN',
@@ -33,7 +33,7 @@ describe('productOfferJsonLd (issue #3160)', () => {
   });
 
   it.each([null, undefined])('without a VAT rate (%s) states the net, marked as net, never a guessed gross', (vatRate) => {
-    const offer = productOfferJsonLd({ price: net, displayMode: 'gross_only', vatRate, stockIndicator: 'in_stock' });
+    const offer = productOfferJsonLd({ price: net, displayMode: 'gross_only', vatRate, stockIndicator: 'available' });
     expect(offer?.price).toBe(14.49);
     expect(offer?.priceSpecification).toMatchObject({ price: 14.49, valueAddedTaxIncluded: false });
   });
@@ -58,7 +58,7 @@ describe('productOfferJsonLd (issue #3160)', () => {
 describe('withProductOfferJsonLd (issue #3160)', () => {
   const base = {
     price: { amount: 14.49, currency: 'PLN' },
-    stockIndicator: 'in_stock' as const,
+    stockIndicator: 'available' as const,
     resolvedPrice: { basePrice: { amount: '14.49', currency: 'PLN' }, salePrice: null, displayMode: 'gross_only' as const },
     structuredDataJsonLd: { '@context': 'https://schema.org/', '@type': 'Product', name: 'Drill', sku: 'D-1', description: '' },
   };
@@ -82,7 +82,7 @@ describe('withProductOfferJsonLd (issue #3160)', () => {
   });
 
   it('a product read that resolved no display mode states the net, marked as net', () => {
-    const out = withProductOfferJsonLd({ ...base, resolvedPrice: undefined, vatRate: 0.23 });
+    const out = withProductOfferJsonLd({ price: base.price, stockIndicator: base.stockIndicator, structuredDataJsonLd: base.structuredDataJsonLd, vatRate: 0.23 });
     expect(out.offers).toMatchObject({ price: 14.49, priceSpecification: { valueAddedTaxIncluded: false } });
   });
 });

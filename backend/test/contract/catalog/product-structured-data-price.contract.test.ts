@@ -37,7 +37,7 @@ describe('#3160 — the price in a product’s structured data is the price its 
     const setting = await em.findOneOrFail(Setting, { code });
     const existing = await em.findOne(SettingValue, { setting: setting.id, salesChannel: channelId });
     if (mode === null) {
-      if (existing) await em.removeAndFlush(existing);
+      if (existing) await em.remove(existing).flush();
     } else if (existing) {
       existing.value = mode;
       existing.updatedAt = new Date();
