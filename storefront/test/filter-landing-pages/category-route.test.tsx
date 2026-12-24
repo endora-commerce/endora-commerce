@@ -138,6 +138,18 @@ describe('the links', () => {
     expect(hrefs(block)).toEqual(Array.from({ length: 24 }, (_, i) => `/c/wiertarki/b${i}`));
   });
 
+  it('leave out a page that lists no product, which takes no place of another, and still redirect to it', async () => {
+    const pages = Array.from({ length: 30 }, (_, i) => indexEntry(i, i < 10 ? { hasProducts: i % 2 === 0 } : {}));
+    shop.getCategoryLandingPages.mockResolvedValue(pages);
+    const markup = html(await open());
+    const block = /<nav aria-labelledby="popular-selections".*?<\/nav>/s.exec(markup)?.[0] ?? '';
+    expect(hrefs(block)).toEqual([0, 2, 4, 6, 8, ...Array.from({ length: 19 }, (_, i) => i + 10)].map((i) => `/c/wiertarki/b${i}`));
+
+    shop.getCategoryLandingPages.mockResolvedValue([{ ...BOSCH, hasProducts: false }]);
+    expect(html(await open())).not.toContain('popular-selections');
+    expect(await status(open({ [BRAND]: 'bosch' }))).toBe('308 /c/wiertarki/bosch');
+  });
+
   it('render no block without a landing page', async () => {
     shop.getCategoryLandingPages.mockResolvedValue([]);
     expect(html(await open())).not.toContain('popular-selections');

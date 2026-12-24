@@ -150,7 +150,6 @@ export default async function CartPage({
       </div>
     );
   }
-  if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
   const cart = result.cart;
 
   const session = await getSessionCookie();

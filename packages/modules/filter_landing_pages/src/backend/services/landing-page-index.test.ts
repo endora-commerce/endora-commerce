@@ -6,6 +6,7 @@ import {
   LANDING_EMPTINESS_CONCURRENCY,
   LANDING_EMPTINESS_TTL_MS,
   LANDING_INDEX_TTL_MS,
+  LANDING_LINKS_CHECKED,
   LandingPageIndex,
   createLandingEmptinessRead,
   type LandingEmptinessQuery,
@@ -155,16 +156,16 @@ describe('the category landing index (contracts/storefront-api.md §2)', () => {
       categoryId: DRILLS,
       languageCode: 'pl-PL',
       landingPages: [
-        { id: P3, signature: 'uses=wood', path: '/c/wiertarki/do-drewna', heading: 'Do drewna', position: 1 },
-        { id: P2, signature: 'brand=makita', path: '/c/wiertarki/wiertarki-makita', heading: 'Makita', position: 1 },
-        { id: P1, signature: 'brand=bosch', path: '/c/wiertarki/wiertarki-bosch', heading: 'Bosch', position: 2 },
+        { id: P3, signature: 'uses=wood', path: '/c/wiertarki/do-drewna', heading: 'Do drewna', position: 1, hasProducts: true },
+        { id: P2, signature: 'brand=makita', path: '/c/wiertarki/wiertarki-makita', heading: 'Makita', position: 1, hasProducts: true },
+        { id: P1, signature: 'brand=bosch', path: '/c/wiertarki/wiertarki-bosch', heading: 'Bosch', position: 2, hasProducts: true },
       ],
     });
     // English: only P1 has a version; the path is on the English key and under the language prefix.
     expect(await h.index.categoryLandingPages(CHANNEL, DRILLS, 'en-US')).toEqual({
       categoryId: DRILLS,
       languageCode: 'en-US',
-      landingPages: [{ id: P1, signature: 'brand=bosch', path: '/en/c/drills/bosch-drills', heading: 'Bosch drills', position: 2 }],
+      landingPages: [{ id: P1, signature: 'brand=bosch', path: '/en/c/drills/bosch-drills', heading: 'Bosch drills', position: 2, hasProducts: true }],
     });
     // German is offered but no page has a version in it.
     expect((await h.index.categoryLandingPages(CHANNEL, DRILLS, 'de-DE')).landingPages).toEqual([]);
@@ -589,6 +590,43 @@ describe('the emptiness record (research R-20, FR-023)', () => {
     expect(h.hasProducts).toHaveBeenCalledTimes(20);
     expect(peak).toBe(LANDING_EMPTINESS_CONCURRENCY);
     expect(LANDING_EMPTINESS_CONCURRENCY).toBe(8);
+  });
+});
+
+describe('hasProducts of the category read (FR-016)', () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, i) => page(`21800000-0000-4000-8000-${String(i).padStart(12, '0')}`, { position: i, signature: `n=${i}`, versions: [version('pl-PL', `p-${i}`)] }));
+  const flags = async (h: Harness) => (await h.index.categoryLandingPages(CHANNEL, DRILLS, 'pl-PL')).landingPages.map((entry) => entry.hasProducts);
+
+  it('says which pages list no product, keeps them for the redirect, and reads the record, not the catalogue, again', async () => {
+    const h = harness({ pages: [page(P1), page(P2, { position: 1, signature: 'uses=wood', filters: [{ attributeKey: 'uses', values: ['wood'] }] })], empty: (query) => query.filters[0]!.attributeKey === 'uses' });
+    expect(await flags(h)).toEqual([true, false]);
+    expect(await flags(h)).toEqual([true, false]);
+    expect(h.hasProducts).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops asking once enough pages list a product', async () => {
+    const h = harness({ pages: many(200) });
+    const answered = (await flags(h)).filter((flag) => flag !== undefined).length;
+    expect(answered).toBeGreaterThanOrEqual(LANDING_LINKS_CHECKED);
+    expect(answered).toBeLessThan(LANDING_LINKS_CHECKED + LANDING_EMPTINESS_CONCURRENCY);
+    expect(h.hasProducts).toHaveBeenCalledTimes(answered);
+  });
+
+  it('goes on past empty pages to the ones that list a product', async () => {
+    let asked = 0;
+    const h = harness({ pages: many(60), empty: () => (asked += 1) <= 30 });
+    expect((await flags(h)).filter((flag) => flag === true).length).toBeGreaterThanOrEqual(LANDING_LINKS_CHECKED);
+  });
+
+  it('answers without waiting for a slow catalogue; the next request has the answer', async () => {
+    const h = harness({ pages: [page(P1)] });
+    let answer: (nonEmpty: boolean) => void = () => undefined;
+    h.hasProducts.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    expect(await flags(h)).toEqual([undefined]);
+    answer(false);
+    await vi.waitFor(async () => expect(await flags(h)).toEqual([false]));
+    expect(h.hasProducts).toHaveBeenCalledTimes(1);
   });
 });
 
