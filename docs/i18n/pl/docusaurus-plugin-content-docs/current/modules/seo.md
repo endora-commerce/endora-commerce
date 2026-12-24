@@ -34,7 +34,7 @@ kanału sprzedaży.
 | `GET /api/v1/admin/seo/meta-imports` | administrator (`catalog:write`) | 20 ostatnich importów arkusza metadanych SEO, od najnowszego: kiedy, nazwa pliku, kto, liczby i czy import można jeszcze cofnąć |
 | `POST /api/v1/admin/seo/meta-imports/:id/revert` | administrator (`catalog:write`) | Cofnięcie jednego z nich: każde nadpisanie kategorii lub strony CMS wraca do stanu sprzed importu, z wyjątkiem zmienionych później i tych, których stronę usunięto; te zostają i trafiają na listę konfliktów. Dla importu już cofniętego albo spoza 20 ostatnich odpowiedź to `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
-## Roboty wyszukiwarek
+## Roboty wyszukiwarek {#search-engine-robots}
 
 **Ustawienia → SEO → Domyślna dyrektywa dla robotów** decyduje o tym, co wyszukiwarki dowiadują się o każdej
 stronie sklepu danego kanału sprzedaży. To przełącznik, którym można wyłączyć cały sklep
@@ -623,6 +623,45 @@ otwartego i — jak w każdym sklepie — serwuje generowany `robots.txt` i nie 
 Podglądy na ekranie Ustawień nie uwzględniają jeszcze zamkniętego sklepu: pokazują Twój tekst
 połączony z częścią generowaną, a zamknięty sklep serwuje powyższy plik bez niego.
 
+## Co decyduje o tym, co strona mówi wyszukiwarkom {#page-head-order}
+
+O tym, co strona sklepu mówi wyszukiwarkom, decyduje kilka ustawień i modułów: czy wolno ją
+umieścić w wynikach (dyrektywa dla robotów), który adres wskazuje jako kanoniczny, jakie inne wersje
+językowe wskazuje (`hreflang`) i czy mapa witryny ją zawiera. Ta tabela zbiera je w jednym miejscu.
+Znajdź swój przypadek, czytając od góry: **decyduje pierwszy pasujący wiersz**. Dwa ustawienia
+dochodzą ponad to, co rozstrzyga wiersz; są opisane pod tabelą. Każdy wiersz prowadzi do pełnych
+zasad.
+
+| Przypadek | Dyrektywa dla robotów | Adres kanoniczny | Inne wersje językowe | Mapa witryny |
+| --- | --- | --- | --- | --- |
+| Kanał sprzedaży jest zamknięty dla anonimowych odwiedzających | — każdy anonimowy odwiedzający, także robot, dostaje stronę logowania | — | — | Brak mapy witryny |
+| Adres jest źródłem reguły przekierowania albo dawnym adresem produktu, kategorii lub wpisu | — odwiedzający zostaje przekierowany albo dostaje `410` z `X-Robots-Tag: noindex` | — | Inne strony nie wskazują tego adresu jako swojej wersji językowej | Pominięta |
+| Strona wyszukiwania albo katalog z frazą wyszukiwania (`/catalog?q=…`) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nigdy w mapie |
+| Kategoria albo katalog z dwoma lub więcej filtrami ([*Nie indeksuj filtrowanych list*](#filtered-listings) z wartością domyślną) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nie ma jej w mapie |
+| Strona docelowa filtrów, która nie zawiera żadnego produktu (strona modułu *Strony filtrów*, *Wyszukiwarki*) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nie ma jej w mapie |
+| Strona ustawiona tak, by nie pojawiała się w wynikach w tym języku ([szczegóły](#page-robots-and-canonical-precedence)) | Bez umieszczania w wynikach | Brak | Brak | Pominięta w tym języku; jej pozostałe języki przestają ją wskazywać |
+| Strona wskazująca stronę kanoniczną, która [obowiązuje](#page-robots-and-canonical-inactive) | W wynikach | Wybrana strona, w tym samym języku | Brak | Pominięta w tym języku; jej pozostałe języki przestają ją wskazywać |
+| Strona 2 lub dalsza kategorii, katalogu albo strony docelowej filtrów, bez filtrów i w domyślnej kolejności (strona modułu *Strony filtrów*, *Numery stron*) | Tak, jak mówią własne ustawienia strony 1 (wiersze wyżej); poza tym w wynikach | Ona sama przy 24 produktach na stronę; strona bez numeru przy innej liczbie produktów na stronę | Brak | W mapie jest tylko strona 1 |
+| Kategoria albo katalog z jednym filtrem, w innej kolejności sortowania albo po *Następna strona* | W wynikach | Lista bez filtrów | Te listy bez filtrów | W mapie jest tylko lista bez filtrów |
+| Każda inna strona | W wynikach | Jej własny adres | Każda wersja językowa, którą da się otworzyć, z wyjątkiem wersji wykluczonej z wyników, wskazującej stronę kanoniczną albo takiej, której adres obejmuje reguła przekierowania (strona modułu *Przekierowania URL*, *Mapy witryny*) | W mapie w każdym takim języku |
+
+**Dochodzi zawsze, niezależnie od wiersza:**
+
+- [*Domyślna dyrektywa dla robotów*](#search-engine-robots), gdy coś ogranicza, dochodzi do każdej
+  strony kanału. Tylko dodaje ograniczenie: żadna strona nie może go znieść i nie usuwa ono adresu
+  kanonicznego ani wersji językowych. Przy `NOINDEX` kanał nie ma mapy witryny.
+- Strona ustawiona tak, by **nie śledzić linków**, dodaje „nie śledź moich linków” i nie zmienia nic
+  więcej.
+
+Gdy wersja językowa zostaje pominięta, także wersja w języku domyślnym, pozostałe przestają ją
+wskazywać, a jeśli była to wersja w języku domyślnym, nie wskazują też `x-default`. Strona, której
+został tylko własny język, nie wskazuje żadnego innego.
+
+**Gdy moduł `seo` jest wyłączony**, własne ustawienia strony, *Domyślna dyrektywa dla robotów* i
+*Nie indeksuj filtrowanych list* przestają działać, nie ma mapy witryny, a dawne adresy produktów,
+kategorii i wpisów przestają przekierowywać; reguły modułu *Przekierowania URL* nadal działają. Strona wyszukiwania, katalog z frazą wyszukiwania i pusta strona
+docelowa filtrów nadal nie trafiają do wyników, bo mówi o tym sama trasa sklepu.
+
 ## Dyrektywa dla robotów i strona kanoniczna pojedynczej strony {#page-robots-and-canonical}
 
 *Domyślna dyrektywa dla robotów* dotyczy całego kanału sprzedaży. Dwa ustawienia dotyczą jednej
@@ -667,7 +706,9 @@ kanoniczna nie działa.
 ### Co wygrywa, gdy ustawienia się różnią {#page-robots-and-canonical-precedence}
 
 Tabelę czyta się od góry. Decyduje pierwszy pasujący wiersz, z tym że *Domyślna dyrektywa dla
-robotów* i zakaz podążania za linkami dochodzą do tego, co postanowią pozostałe wiersze.
+robotów* i zakaz podążania za linkami dochodzą do tego, co postanowią pozostałe wiersze. Wszystkie
+przypadki, także filtry, numery stron i przekierowania, opisuje sekcja [Co decyduje o tym, co strona
+mówi wyszukiwarkom](#page-head-order).
 
 | Kiedy | Co strona mówi wyszukiwarkom |
 | --- | --- |

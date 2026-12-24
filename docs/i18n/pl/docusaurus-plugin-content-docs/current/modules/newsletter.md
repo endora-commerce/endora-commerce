@@ -248,6 +248,11 @@ dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do n
 usuwani w ten sam sposób, z rekordami, a ich adresy zostają zablokowane. Subskrybent zapisany bez
 konta nie jest ruszany, nawet z tym samym adresem.
 
+Klienci, którzy zaznaczyli newsletter przy rejestracji albo zapisali się w stopce, nie są powiązani
+ze swoim kontem. **Zanim zanonimizujesz klienta, wyszukaj jego adres w newsletterze** (*Subskrybenci*,
+wyszukiwanie po e-mailu). Usuń subskrybenta tylko wtedy, gdy e-mail klienta jest zweryfikowany albo
+klient potwierdził, że adres należy do niego.
+
 Samo usunięcie konta klienta nie kończy jego zapisu: do anonimizacji konta, domyślnie po 365 dniach,
 newsletter przychodzi dalej. Dlatego okno usuwania klienta o to pyta. Gdy konto ma aktywny lub
 oczekujący zapis, pokazuje **Wypisz też z newslettera**, od razu zaznaczone. Pozostaw zaznaczenie, aby

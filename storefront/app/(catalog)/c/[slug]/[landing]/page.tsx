@@ -9,6 +9,7 @@ import { LandingPageLinks } from '../../../../../components/LandingPageLinks';
 import { getCategoryTree, getFilters, getProductCount, listProducts } from '../../../../../lib/api/catalog';
 import type { RequestContext } from '../../../../../lib/api/client';
 import { getCategoryLandingPages } from '../../../../../lib/api/filter-landing-pages';
+import { routeSegment } from '../../../../../lib/route-segment';
 import { categoryNodeById } from '../../../../../lib/catalog/category-tree';
 import { landingHrefOf, narrowedLandingState } from '../../../../../lib/catalog/landing-pages';
 import {
@@ -62,7 +63,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   let address: LandingAddress;
   let empty: boolean;
   try {
-    address = await landingAddress(slug, segment, ctx, modules);
+    address = await landingAddress(routeSegment(slug), segment, ctx, modules);
     if (address.kind === 'missing') return missing;
     if (address.kind === 'redirect' || pageRequest.param.kind === 'redirect') return { robots: { index: false, follow: true } };
     const listing = await landingProducts(address.category, address.landing, listingChrome(search), pageRequest, ctx);
@@ -110,7 +111,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
   const pageRedirect = pageRequest.param.kind === 'redirect' ? pageRequest.param : null;
 
-  const address = await landingAddress(slug, segment, ctx, modules);
+  const address = await landingAddress(routeSegment(slug), segment, ctx, modules);
   // Spec 213 — a redirect rule for the address may still answer it.
   if (address.kind === 'missing') return await notFoundOrRedirect();
   if (address.kind === 'redirect') {
