@@ -15,11 +15,15 @@ export interface TwoRowListProps {
 
 /**
  * A wrapping list of links that shows its first two rows and a button for the rest. Every link is in
- * the HTML and in the tab order: a link the keyboard reaches below the second row opens the list.
+ * the HTML and in the tab order: a link the keyboard reaches below the second row opens the list. The
+ * button stands after the list, so opening it moves the focus to the first link it revealed; closing
+ * it keeps the focus on the button and the button in sight.
  */
 export function TwoRowList({ children, count, showAll, showFewer }: TwoRowListProps): ReactNode {
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const revealed = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(count > LIKELY_TO_OVERFLOW);
 
@@ -30,6 +34,21 @@ export function TwoRowList({ children, count, showAll, showFewer }: TwoRowListPr
     observer.observe(element);
     return () => observer.disconnect();
   }, [open]);
+
+  useEffect(() => {
+    if (open) revealed.current?.focus();
+    else if (document.activeElement === button.current) button.current?.scrollIntoView({ block: 'nearest' });
+    revealed.current = null;
+  }, [open]);
+
+  const toggle = (): void => {
+    const element = list.current;
+    if (!open && element) {
+      const end = element.getBoundingClientRect().bottom;
+      revealed.current = [...element.querySelectorAll('a')].find((link) => link.getBoundingClientRect().top >= end) ?? null;
+    }
+    setOpen(!open);
+  };
 
   return (
     <>
@@ -46,11 +65,12 @@ export function TwoRowList({ children, count, showAll, showFewer }: TwoRowListPr
       </ul>
       {overflows ? (
         <button
+          ref={button}
           type="button"
           aria-expanded={open}
           aria-controls={id}
-          onClick={() => setOpen(!open)}
-          className="mt-1 inline-flex min-h-touch cursor-pointer items-center border-0 bg-transparent p-0 text-[14px] text-fg underline underline-offset-2"
+          onClick={toggle}
+          className="mt-1 inline-flex scroll-mt-32 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-600)] min-h-touch cursor-pointer items-center border-0 bg-transparent p-0 text-[14px] text-fg underline underline-offset-2"
         >
           {open ? showFewer : showAll}
         </button>
