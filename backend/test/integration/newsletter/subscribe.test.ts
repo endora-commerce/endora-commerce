@@ -2,7 +2,7 @@
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
@@ -83,6 +83,76 @@ describe('newsletter subscribe/confirm (US1)', () => {
     const confirmed = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'a@example.com' });
     expect(confirmed.status).toBe('active');
     expect(confirmed.confirmedAt).not.toBeNull();
+  });
+
+  describe('a public form under double opt-in', () => {
+    const tokens = new NewsletterTokenHelper('test-secret');
+    const signUp = (email: string, consents = GIVES_MARKETING_CONSENT) =>
+      service.signUp({ email, salesChannelId: null, consents });
+    /** The claims of the link in the e-mail sent last. */
+    const lastLink = async (count: number) => {
+      await vi.waitFor(() => expect(mailer.sent).toHaveLength(count));
+      return tokens.verify(new URL(/http\S+/.exec(mailer.sent.at(-1)!.text)![0]).searchParams.get('token')!, 'confirm')!;
+    };
+    const row = async (email: string) => {
+      db.em().clear();
+      return db.em().findOneOrFail(NewsletterSubscriber, { email });
+    };
+
+    it('answers the same for a new, a subscribed and an unsubscribed address, and follows the newest link only', async () => {
+      const email = 'public-again@example.com';
+      expect(await signUp(email)).toEqual({ status: 'pending' });
+      const first = await lastLink(1);
+      expect(await service.confirm(first.id, first.signupId)).toEqual({ ok: true });
+      const subscribed = await row(email);
+
+      expect(await signUp(email)).toEqual({ status: 'pending' });
+      const second = await lastLink(2);
+      expect(await row(email)).toMatchObject({ status: 'active', consentAt: subscribed.consentAt });
+      expect(await service.confirm(second.id, second.signupId)).toEqual({ ok: true });
+      // The same consent text: nothing to record.
+      expect(await row(email)).toMatchObject({ status: 'active', consentAt: subscribed.consentAt });
+      expect((await row(email)).pendingSignup ?? null).toBeNull();
+
+      await service.unsubscribe(subscribed.id);
+      expect(await signUp(email)).toEqual({ status: 'pending' });
+      const third = await lastLink(3);
+      expect(await row(email)).toMatchObject({ status: 'pending', confirmedAt: subscribed.confirmedAt });
+      for (const old of [first, second]) expect(await service.confirm(old.id, old.signupId)).toEqual({ ok: false });
+      expect((await row(email)).status).toBe('pending');
+      expect(await service.confirm(third.id, third.signupId)).toEqual({ ok: true });
+      expect(await row(email)).toMatchObject({ status: 'active' });
+    });
+
+    it('sends nothing to an address that bounced, and answers the same', async () => {
+      const email = 'public-bounced@example.com';
+      await signUp(email);
+      const link = await lastLink(1);
+      await service.confirm(link.id, link.signupId);
+      await service.suppress(email, 'bounce');
+      expect(await signUp(email)).toEqual({ status: 'pending' });
+      expect(await row(email)).toMatchObject({ status: 'deactivated' });
+      expect(mailer.sent).toHaveLength(1);
+    });
+
+    it("sends an operator's entry its e-mail after the address had its five", async () => {
+      const email = 'public-five@example.com';
+      for (let n = 0; n < 6; n += 1) await service.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+      expect(mailer.sent).toHaveLength(5);
+      const { status } = await service.subscribe({ email, salesChannelId: null, entry: 'operator', consents: GIVES_MARKETING_CONSENT });
+      expect(status).toBe('pending');
+      expect(mailer.sent).toHaveLength(6);
+    });
+
+    it('does not wait for the e-mail, nor fail with it', async () => {
+      vi.spyOn(mailer, 'send').mockReturnValueOnce(new Promise(() => {}));
+      expect(await signUp('slow-mail@example.com')).toEqual({ status: 'pending' });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(mailer, 'send').mockRejectedValueOnce(new Error('mail server down'));
+      expect(await signUp('no-mail@example.com')).toEqual({ status: 'pending' });
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+      warn.mockRestore();
+    });
   });
 
   it('single opt-in activates immediately with no confirmation email', async () => {

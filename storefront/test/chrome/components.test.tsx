@@ -113,8 +113,7 @@ describe('Footer', () => {
     expect(html).toContain('>B2B account</h5>');
     expect(html).toContain('>RFQ — quote requests</a>');
     expect(html).toContain('>Returns and complaints</a>');
-    expect(html).toContain('placeholder="name@company.com"');
-    expect(html).toContain('>Subscribe</button>');
+    expect(html).not.toContain('Technical newsletter');
     expect(html).toContain('Tax ID (NIP) 7251234567');
     expect(html).toContain('Terms and conditions');
     expect(html).toContain('Built with <span aria-hidden="true">❤️</span> using');
@@ -128,11 +127,17 @@ describe('Footer', () => {
     expect(html).toContain('>Łączniki</a>');
     expect(html).toContain('>Konto B2B</h5>');
     expect(html).toContain('>Reklamacje i zwroty</a>');
-    expect(html).toContain('placeholder="adres@firma.pl"');
-    expect(html).toContain('>Zapisz się</button>');
     expect(html).toContain('Polityka prywatności');
     expect(html).toContain('Zbudowane z <span aria-hidden="true">❤️</span> przy użyciu');
     expect(html).toContain('>Endora Commerce</a>');
+  });
+
+  it('shows the newsletter column around the sign-up it was given, and leaves it out without one', () => {
+    const html = clean(
+      renderToString(<Footer links={LINKS} locale="pl-PL" modules={ALL_PRESENT} newsletter={<form data-testid="signup" />} />),
+    );
+    expect(html).toMatch(/>Newsletter techniczny<\/h5><p[^>]*>[^<]*<\/p><form data-testid="signup">/);
+    expect(renderToString(<Footer links={LINKS} locale="pl-PL" modules={ALL_PRESENT} />)).not.toContain('Newsletter techniczny');
   });
 
   it('links exactly the categories and pages it was given, at the addresses it was given', () => {

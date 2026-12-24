@@ -160,6 +160,26 @@ describe('781 — the uuid keys and field-path subjects keep their case rule', (
   );
 });
 
+/**
+ * Spec 216, ruling OQ-4 (T007) — the product editor's `seo.ogImageUrl` takes the shared
+ * `ogImageUrlSchema`: an `http(s)` address without credentials, or a path starting with a single
+ * `/`. The products file, the editor and the SEO screen accept one rule.
+ */
+describe('216 — scopedValueChangesSchema.seo.ogImageUrl is ogImageUrlSchema (OQ-4)', () => {
+  const parse = (value: string) => scopedValueChangesSchema.safeParse({ seo: { ogImageUrl: value } }).success;
+
+  it('accepts a site-relative path and an http(s) URL', () => {
+    expect(parse('/media/x.jpg')).toBe(true);
+    expect(parse('https://cdn.example.com/x.jpg')).toBe(true);
+  });
+
+  it('refuses a protocol-relative URL, a backslash path, another scheme and credentials', () => {
+    for (const value of ['//evil.example/x', '/\\evil', 'javascript:alert(1)', 'https://user:pw@host/x']) {
+      expect(parse(value), value).toBe(false);
+    }
+  });
+});
+
 describe('220 — the product save carries the page directives (directives-api.md §3)', () => {
   const parse = (seo: unknown) => scopedValueChangesSchema.safeParse({ seo });
 

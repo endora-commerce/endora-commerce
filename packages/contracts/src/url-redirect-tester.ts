@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { uuidSchema } from './common.js';
 import { readCsvCell } from './csv-cell.js';
-import { parseCsv } from './csv-codec.js';
+import { delimiterOf, parseCsv } from './csv-codec.js';
 import { urlRedirectTierSchema } from './url-redirects.js';
 
 /**
@@ -66,9 +66,7 @@ export type UrlRedirectLiveBody = z.infer<typeof urlRedirectLiveBodySchema>;
  * formula lead is dropped. Rows are not validated here; the body schema does that.
  */
 export function urlRedirectTestRowsFromText(text: string): UrlRedirectTestRow[] {
-  const firstLine = text.split('\n', 1)[0] ?? '';
-  const delimiter = firstLine.includes(';') && !firstLine.includes(',') ? ';' : ',';
-  const lines = parseCsv(text, { delimiter })
+  const lines = parseCsv(text, { delimiter: delimiterOf(text) })
     .map((cells) => cells.map((cell) => readCsvCell(cell.trim())))
     .filter((cells) => cells.some((cell) => cell !== ''));
   if (lines.length > 0 && (lines[0]?.[0] ?? '').toLowerCase() === 'url') lines.shift();

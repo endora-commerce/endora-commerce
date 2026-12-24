@@ -216,7 +216,7 @@ export const organizationFieldSetRegistration: FieldSetRegistration = {
       // D-300.31 — every provisioning path. On a create every written key is
       // held to validation; `changed` feeds `writePermission` alone, and names
       // only the derived `name`: an operator's detach is never refused for the
-      // fixed `vat_exempt` it did not choose.
+      // fixed `vat_payer` it did not choose.
       //
       // A **re-found** organisation wrote nothing, but a `create`-mode check
       // still holds every guarded key, against whatever `after` says (#2037

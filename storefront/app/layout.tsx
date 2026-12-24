@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Header } from '../components/Header';
 import { PageLocaleSwitcher } from '../components/PageLocaleSwitcher';
+import { NewsletterSignup } from '../components/newsletter/NewsletterSignup';
 import { Footer } from '../components/Footer';
 import { getFooterLinks } from '../lib/footer-links';
 import { MobileTabBar } from '../components/mobile/MobileTabBar';
@@ -33,6 +34,7 @@ import { getCartItemCount } from '../lib/api/cart';
 import { getUnreadNotificationCount } from '../lib/api/customer-notifications';
 import { format } from '../lib/i18n/format';
 import { getMe, type MeResult } from '../lib/api/account';
+import { offersNewsletterSignup } from '../lib/api/newsletter';
 import { StorefrontApiError } from '../lib/api/client';
 import { getSalesChannelAccess } from '../lib/api/sales-channel';
 import { signOutAction } from '../lib/actions/sign-out';
@@ -249,6 +251,7 @@ export default async function RootLayout({
     sessionUnread,
     translationOverrides,
     footerLinks,
+    newsletterOffered,
   ] = await Promise.all([
     getActiveMegamenu(ctx),
     fetchDictionary({ ctx }),
@@ -285,6 +288,7 @@ export default async function RootLayout({
     loadTranslationOverrides(locale, ctx.salesChannelCode),
     // The footer's categories and information pages: two cached reads, never a failed render.
     getFooterLinks(ctx, locale, anonymousAccess, modules),
+    offersNewsletterSignup(ctx, { anonymousAccess, modules }),
   ]);
   const me = viewer.me;
   // Read beside the identity, counted only for a buyer the identity read confirmed.
@@ -398,6 +402,16 @@ export default async function RootLayout({
             locale={locale}
             links={footerLinks}
             modules={modules}
+            newsletter={
+              newsletterOffered && ctx.salesChannelCode ? (
+                <NewsletterSignup
+                  place="footer"
+                  channelCode={ctx.salesChannelCode}
+                  locale={locale}
+                  returnTo="/newsletter/subscribed?status=error"
+                />
+              ) : null
+            }
             top={<Hook code="footer.top" />}
             bottom={<Hook code="footer.bottom" />}
             copyright={<Hook code="footer.copyright" />}

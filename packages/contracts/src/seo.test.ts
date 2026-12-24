@@ -18,16 +18,30 @@ import {
   storefrontRobotsPolicyResponseSchema,
   storefrontRobotsPolicySchema,
   SEO_DESCRIPTION_DISPLAY_LENGTH,
+  SEO_META_IMPORT_UNDO_DEPTH,
+  SEO_META_SHEET_COLUMNS,
+  SEO_META_SHEET_ROWS_MAX,
+  SEO_META_SHEET_VALUE_COLUMNS,
   SEO_PRODUCT_FILE_COLUMNS,
   SEO_TITLE_DISPLAY_LENGTH,
+  seoMetaImportListResponseSchema,
+  seoMetaImportReportSchema,
+  seoMetaImportRevertResponseSchema,
   type SeoCellCheckAnswer,
   type SeoColumnFamily,
   type SeoFileColumn,
+  type SeoMetaImportReport,
+  type SeoMetaOverrideCommandPort,
+  type SeoMetaSheetRow,
   type SeoProductCellCheck,
+  type SeoMetaOverrideReadPort,
+  type SeoProductMetaOwnValue,
   type SeoProductMetaWritePort,
+  type SeoProductOverrideRow,
+  type SeoSheetCellOp,
 } from './seo.js';
-import { LISTING_ROBOTS_STATES, LISTING_ROBOTS_VECTORS } from './seo-listing-robots.vectors.js';
 import { PRODUCT_FIELD_SCOPE_SETS, type FieldScopeSpec } from './product-scope-model.js';
+import { LISTING_ROBOTS_STATES, LISTING_ROBOTS_VECTORS } from './seo-listing-robots.vectors.js';
 
 /**
  * `specs/144-seo-search-engine-robots/contracts/crawler-policy.md` §1 — what
@@ -670,52 +684,6 @@ describe('sitemap members (spec 217)', () => {
   });
 });
 
-/** `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §2 and §3. */
-describe('the robots policy of filtered listings', () => {
-  const base = { index: true, follow: true };
-
-  it('is an optional member of the robots policy, and an unknown member of it is dropped', () => {
-    expect(storefrontRobotsPolicySchema.parse(base)).toEqual(base);
-    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: 2, later: 1 } })).toEqual({
-      ...base,
-      listings: { noindexFromFilterCount: 2 },
-    });
-    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: null } }).listings).toEqual({
-      noindexFromFilterCount: null,
-    });
-  });
-
-  it.each([[0], [-1], [1.5], ['2'], [undefined]])('refuses a threshold of %j', (noindexFromFilterCount) => {
-    expect(storefrontRobotsPolicySchema.safeParse({ ...base, listings: { noindexFromFilterCount } }).success).toBe(false);
-  });
-
-  const inputOf = (search: Readonly<Record<string, string | readonly string[]>>) => ({
-    attributeFilters: Object.fromEntries(
-      Object.entries(search).flatMap(([name, value]) => {
-        const key = /^filter\[attr\.([^\]]+)\]$/.exec(name)?.[1];
-        return key === undefined ? [] : [[key, typeof value === 'string' ? [value] : value]];
-      }),
-    ),
-    hasPriceBound: 'minPrice' in search || 'maxPrice' in search,
-    q: search['q'],
-  });
-
-  it.each(LISTING_ROBOTS_STATES)('counts the filters and reads the query of $name', ({ search, filterCount, hasQuery }) => {
-    expect(listingFilterCount(inputOf(search))).toBe(filterCount);
-    expect(listingHasQuery(search['q'])).toBe(hasQuery);
-  });
-
-  it.each(LISTING_ROBOTS_VECTORS)('$name → $noindex', ({ surface, state, policy, noindex }) => {
-    expect(listingIsNoindex({ surface, ...inputOf(state.search) }, policy)).toBe(noindex);
-  });
-
-  it('follows whatever threshold the policy names', () => {
-    const one = { surface: 'category', attributeFilters: { color: ['red'] }, hasPriceBound: false, q: undefined } as const;
-    expect(listingIsNoindex(one, { noindexFromFilterCount: 1 })).toBe(true);
-    expect(listingIsNoindex(one, { noindexFromFilterCount: 3 })).toBe(false);
-  });
-});
-
 /**
  * Spec 216 (FR-060; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.1, §11.3,
  * `contracts/products-csv-seo.md` §1a) — the products file's SEO columns are one table of data, and
@@ -777,5 +745,145 @@ describe('SeoProductMetaWritePort.checkCells (spec 216, ports.md §11.3)', () =>
     expectTypeOf<ReturnType<SeoProductMetaWritePort['checkCells']>>().toEqualTypeOf<Promise<SeoCellCheckAnswer[]>>();
     expectTypeOf<Extract<SeoCellCheckAnswer, { ok: false }>['code']>().toEqualTypeOf<string>();
     expect(await port.checkCells({ cells: [cell, cell] })).toEqual(answers);
+  });
+});
+
+/**
+ * Spec 216 (`contracts/ports.md` §1; T038) — the read port of the override aggregate, products half:
+ * `listProductOverrides` pages every product override row, its values keyed by the projection key
+ * as stored (open, so a later column's value is listed with no type change). `exportSheetRows`
+ * arrives with the sheet.
+ */
+describe('SeoMetaOverrideReadPort.listProductOverrides (spec 216, ports.md §1)', () => {
+  it('pages SeoProductOverrideRow records whose values are an open record', async () => {
+    const row: SeoProductOverrideRow = {
+      productId: 'p',
+      channelId: null,
+      languageCode: null,
+      values: { title: { own: 'T' }, description: { own: { empty: true } }, keywords: { own: 'drill' } },
+    };
+    const port = {
+      listProductOverrides: async (cursor: string | null, limit: number) => ({ rows: cursor === null && limit > 0 ? [row] : [], next: null }),
+      exportSheetRows: async () => ({ rows: [], next: null }),
+    } satisfies SeoMetaOverrideReadPort;
+    expect(await port.listProductOverrides(null, 500)).toEqual({ rows: [row], next: null });
+    expectTypeOf<SeoProductOverrideRow['values']>().toEqualTypeOf<Readonly<Record<string, SeoProductMetaOwnValue>>>();
+    expectTypeOf<keyof SeoMetaOverrideReadPort>().toEqualTypeOf<'listProductOverrides' | 'exportSheetRows'>();
+  });
+});
+
+describe('the SEO metadata sheet (spec 216, seo-meta-sheet.md §2, §2a)', () => {
+  it('bounds a file and the undo history', () => {
+    expect(SEO_META_SHEET_ROWS_MAX).toBe(50_000);
+    expect(SEO_META_IMPORT_UNDO_DEPTH).toBe(20);
+  });
+
+  it('holds the value columns after the identity columns, NULL refused in each', () => {
+    expect(SEO_META_SHEET_VALUE_COLUMNS).toEqual([
+      { field: 'title', column: 'title', position: 5, nullCell: 'not_emptyable', displayLength: SEO_TITLE_DISPLAY_LENGTH },
+      { field: 'description', column: 'description', position: 6, nullCell: 'not_emptyable', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
+      { field: 'ogTitle', column: 'ogTitle', position: 7, nullCell: 'not_emptyable' },
+      { field: 'ogDescription', column: 'ogDescription', position: 8, nullCell: 'not_emptyable' },
+      { field: 'ogImageUrl', column: 'ogImageUrl', position: 9, nullCell: 'not_emptyable' },
+      { field: 'robots', column: 'robots', position: 10, nullCell: 'not_emptyable' },
+      { field: 'canonical', column: 'canonical', position: 11, nullCell: 'not_emptyable' },
+    ]);
+    expectTypeOf<SeoSheetCellOp['op']>().toEqualTypeOf<'set' | 'inherit'>();
+    expect(SEO_META_SHEET_COLUMNS).toEqual([
+      'entity_type', 'id', 'key', 'language', 'title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl', 'robots', 'canonical',
+    ]);
+    expectTypeOf(SEO_META_SHEET_VALUE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
+    expectTypeOf(SEO_META_SHEET_COLUMNS).toEqualTypeOf<readonly string[]>();
+  });
+
+  const outcomes = { created: 1, updated: 0, removed: 0, unchanged: 0, refused: 0 };
+  const id = '21600000-0000-4000-8000-000000000001';
+
+  it('the report requires importId, and its positions are 0-based indexes', () => {
+    const report: SeoMetaImportReport = {
+      dryRun: true,
+      outcomes,
+      importId: null,
+      errors: [{ index: 0, code: 'not_found' }],
+      fieldErrors: [{ index: 1, column: 'title', code: 'too_long' }],
+      warnings: [
+        { kind: 'seo_display_length', column: 'title', limit: 60, rows: 1, firstIndexes: [0] },
+        { kind: 'language_not_offered', language: 'de-DE', rows: 2 },
+        { kind: 'key_differs', index: 0 },
+      ],
+    };
+    expect(seoMetaImportReportSchema.parse(report)).toEqual(report);
+    const { importId: _importId, ...withoutId } = report;
+    expect(seoMetaImportReportSchema.safeParse(withoutId).success).toBe(false);
+    expect(seoMetaImportReportSchema.safeParse({ ...report, errors: [{ index: -1, code: 'x' }] }).success).toBe(false);
+  });
+
+  it('the list and the undo answers parse', () => {
+    const listed = {
+      id, createdAt: '2026-12-23T10:00:00.000Z', fileName: null, importedByAdminUserId: id, importedByName: null,
+      counts: outcomes, revertible: true, undoStatus: 'none', revertedAt: null,
+    };
+    expect(seoMetaImportListResponseSchema.parse({ data: [listed] })).toEqual({ data: [listed] });
+    const undo = {
+      reverted: 1, conflictCount: 1, undoStatus: 'partially_reverted',
+      conflicts: [{ entityType: 'category', entityId: id, key: 'drills', language: 'pl-PL', reason: 'changed_since_operation' }],
+    };
+    expect(seoMetaImportRevertResponseSchema.parse({ data: undo })).toEqual({ data: undo });
+  });
+
+  it('the port takes the row identity as the file wrote it', async () => {
+    const port = {
+      importOverrides: async (rows, options) => ({
+        dryRun: options.dryRun, outcomes: { ...outcomes, created: rows.length }, importId: null, errors: [], fieldErrors: [], warnings: [],
+      }),
+    } satisfies SeoMetaOverrideCommandPort;
+    const row: SeoMetaSheetRow = { entityType: 'anything', language: 'x', cells: { title: { op: 'set', value: 'T' }, robots: { op: 'inherit' } } };
+    expect((await port.importOverrides([row], { dryRun: true })).outcomes.created).toBe(1);
+  });
+});
+
+/** `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §2 and §3. */
+describe('the robots policy of filtered listings', () => {
+  const base = { index: true, follow: true };
+
+  it('is an optional member of the robots policy, and an unknown member of it is dropped', () => {
+    expect(storefrontRobotsPolicySchema.parse(base)).toEqual(base);
+    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: 2, later: 1 } })).toEqual({
+      ...base,
+      listings: { noindexFromFilterCount: 2 },
+    });
+    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: null } }).listings).toEqual({
+      noindexFromFilterCount: null,
+    });
+  });
+
+  it.each([[0], [-1], [1.5], ['2'], [undefined]])('refuses a threshold of %j', (noindexFromFilterCount) => {
+    expect(storefrontRobotsPolicySchema.safeParse({ ...base, listings: { noindexFromFilterCount } }).success).toBe(false);
+  });
+
+  const inputOf = (search: Readonly<Record<string, string | readonly string[]>>) => ({
+    attributeFilters: Object.fromEntries(
+      Object.entries(search).flatMap(([name, value]) => {
+        const key = /^filter\[attr\.([^\]]+)\]$/.exec(name)?.[1];
+        return key === undefined ? [] : [[key, typeof value === 'string' ? [value] : value]];
+      }),
+    ),
+    hasPriceBound: 'minPrice' in search || 'maxPrice' in search,
+    q: search['q'],
+  });
+
+  it.each(LISTING_ROBOTS_STATES)('counts the filters and reads the query of $name', ({ search, filterCount, hasQuery }) => {
+    expect(listingFilterCount(inputOf(search))).toBe(filterCount);
+    expect(listingHasQuery(search['q'])).toBe(hasQuery);
+  });
+
+  it.each(LISTING_ROBOTS_VECTORS)('$name → $noindex', ({ surface, state, policy, noindex }) => {
+    expect(listingIsNoindex({ surface, ...inputOf(state.search) }, policy)).toBe(noindex);
+  });
+
+  it('follows whatever threshold the policy names', () => {
+    const one = { surface: 'category', attributeFilters: { color: ['red'] }, hasPriceBound: false, q: undefined } as const;
+    expect(listingIsNoindex(one, { noindexFromFilterCount: 1 })).toBe(true);
+    expect(listingIsNoindex(one, { noindexFromFilterCount: 3 })).toBe(false);
   });
 });

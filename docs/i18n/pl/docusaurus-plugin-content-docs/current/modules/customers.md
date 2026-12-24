@@ -151,6 +151,18 @@ usunięcia), każdy z wpisem audytu `address.anonymized`. Dzieje się tak równi
 operator usunął już tę organizację. Złożone zamówienia zachowują swoje kopie adresów. Wpisy audytu
 anonimizacji odnotowują, że dane usunięto, ale nie przechowują samych danych.
 
+Okno usuwania pyta też, co jeszcze ma się zakończyć razem z kontem. Gdy moduł Newsletter jest włączony, a konto
+ma aktywny lub oczekujący zapis, okno proponuje **Wypisz też z newslettera**, od razu zaznaczone; zobacz
+dokumentację modułu Newsletter. Jeśli konto zostanie usunięte, a wypisanie się nie uda, okno zostaje otwarte,
+mówi o tym i pozwala spróbować ponownie. Jeśli nie uda się wczytać samego pytania, okno o tym mówi i usuwa konto
+dopiero po ponownym potwierdzeniu.
+
+Moduł dodaje takie pytanie przez strefę panelu `customer.delete.choices`, która przekazuje mu
+`{ customerId, saveSession }`. `saveSession` należy do samego okna: wybór zgłoszony przez `useSaveParticipant`
+jest zapisywany po usunięciu, przez własną trasę modułu, a gdy usunięcie zostanie odrzucone, nie jest zapisywany
+wcale. `DELETE /api/v1/admin/customers/:id` nic o tych wyborach nie wie, więc integracja, która go wywołuje,
+usuwa konto i nie zmienia żadnego zapisu na newsletter.
+
 :::warning
 
 Anonimizacja usuwa też zgody klienta na e-maile, a z nimi dowód, że zostały udzielone. Jeśli potrzebujesz tego

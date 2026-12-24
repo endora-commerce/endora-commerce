@@ -146,8 +146,8 @@ function registerSetupTicketRoutes(
       );
       setSessionCookie(reply, cfg.cookieName, session.cookieValue, session.expiresAt);
       await rememberDevice(deps, reply, cfg.subjectType, ticket.subjectId);
-      const cartMerge = await completeSignIn(deps, request, reply, cfg.subjectType, ticket.subjectId);
-      return { data: { status: 'authenticated', recoveryCodes, ...(cartMerge ? { cartMerge } : {}) } };
+      const basketMerge = await completeSignIn(deps, request, reply, cfg.subjectType, ticket.subjectId);
+      return { data: { status: 'authenticated', recoveryCodes, ...(basketMerge ? { basketMerge } : {}) } };
     },
   );
 }
@@ -216,8 +216,8 @@ function registerVerifyRoute(
     );
     setSessionCookie(reply, cfg.cookieName, session.cookieValue, session.expiresAt);
     await rememberDevice(deps, reply, cfg.subjectType, result.subject.subjectId);
-    const cartMerge = await completeSignIn(deps, request, reply, cfg.subjectType, result.subject.subjectId);
-    return { data: { status: 'authenticated', ...(cartMerge ? { cartMerge } : {}) } };
+    const basketMerge = await completeSignIn(deps, request, reply, cfg.subjectType, result.subject.subjectId);
+    return { data: { status: 'authenticated', ...(basketMerge ? { basketMerge } : {}) } };
   });
 }
 
@@ -290,7 +290,7 @@ async function completeSignIn(
   if (completion.clearAnonymousCartCookie) {
     reply.clearCookie(ANON_CART_COOKIE_NAME, { path: '/' });
   }
-  return completion.cartMerge;
+  return completion.basketMerge;
 }
 
 /** The signed-out basket's cookie, as `carts` sets it and the storefront forwards it. */

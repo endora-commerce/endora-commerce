@@ -39,7 +39,9 @@ Podczas edycji strona jest sprawdzana: edytor pokazuje adres każdej wersji i pr
 pasujących produktów. Ostrzega, gdy nie pasuje żaden produkt, gdy pasują wszystkie produkty kategorii,
 więc strona powtarzałaby kategorię, oraz gdy adresu używa już reguła przekierowania URL. Dwa pierwsze
 ostrzeżenia nie blokują zapisu; przy trzecim edytor najpierw prosi o potwierdzenie (zob.
-[Automatyczne przekierowania](#redirects)). **Otwórz w sklepie** otwiera wersję, którą sklep teraz podaje. Używa adresu
+[Automatyczne przekierowania](#redirects)). Wiersz nad
+wersjami wymienia też każde puste pole wymagane, razem z językiem, bo bez niego strony nie da się
+zapisać. **Otwórz w sklepie** otwiera wersję, którą sklep teraz podaje. Używa adresu
 sklepu kanału sprzedaży (`sales_channels.storefront_url`), a bez niego adresu instancji
 `STOREFRONT_BASE_URL`; gdy nie ustawiono żadnego, linku nie ma.
 

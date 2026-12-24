@@ -258,6 +258,11 @@ export function registerModule(ctx: ModuleContext): void {
             sources: urlAddressSourceRegistry,
             store: urlRedirectMapStore,
             emit: (event, payload) => eventBus.emit(event as never, payload as never),
+            presentOwners: () =>
+              urlAddressSourceRegistry
+                .registered()
+                .map((entry) => entry.contributorModuleId)
+                .filter((moduleId) => effectiveState.isPresent(moduleId)),
           }),
       )
       .singleton(),
@@ -722,6 +727,9 @@ export function registerModule(ctx: ModuleContext): void {
       onPresenceInstalled: (listener) => effectiveState.onPresenceInstalled(listener),
       owners: () => cradle.urlAddressSourceRegistry.registered().map((entry) => entry.contributorModuleId),
       forgetAll: async () => cradle.urlRedirectCompileService.forget((await channels()).map((channel) => channel.id)),
+      // Issue #3113 — routes attach after every boot hook, so every owner has registered by now.
+      forgetChangedSinceCompile: async () =>
+        cradle.urlRedirectCompileService.forgetChangedSinceCompile((await channels()).map((channel) => channel.id)),
       log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
     });
     app.addHook('onClose', async () => stopForgetting());

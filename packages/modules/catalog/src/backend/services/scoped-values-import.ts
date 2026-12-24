@@ -242,6 +242,9 @@ export function cellChanges(field: string, op: ScopedWriteOp<unknown>): Record<s
   return null;
 }
 
+/** Whether a cell is a gallery item's, an attachment's or a packaging unit's; a file of thousands of rows names none. */
+const namesSubjects = (cells: readonly ProductImportCell[]): boolean => cells.some((cell) => /^(gallery|attachment|packagingUnit):/.test(cell.field));
+
 /** Deep-merges one cell's `changes` into a scope's body (the paths never collide: duplicates are refused first). */
 function mergeChanges(target: Record<string, unknown>, source: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(source)) {
@@ -536,7 +539,7 @@ export async function runScopedImport(
     ...(options.source !== null ? { callerSource: options.source } : {}),
     run: async ({ em }) => {
       await bumpScopeVersion(em, productId);
-      const state = await loadScopedState(em, productId, deps);
+      const state = await loadScopedState(em, productId, deps, { subjects: namesSubjects(cells) });
       const planned = planImport(state, cells, options.extras, options.path ?? 'connector', options.seo);
       const audit: { before: Record<string, unknown>; after: Record<string, unknown> } = { before: {}, after: {} };
       for (const plan of planned.plans) {
@@ -683,7 +686,7 @@ export async function planScopedImport(
   /** Spec 216 — the same SEO answers the run is given; the same `readWithin` unchanged check, on this read `em`. */
   seo?: SeoImportInput,
 ): Promise<Omit<ScopedImportResult, 'changedFields'>> {
-  const state = await loadScopedState(em, productId, deps);
+  const state = await loadScopedState(em, productId, deps, { subjects: namesSubjects(cells) });
   const planned = planImport(state, cells, extras, 'import', seo);
   const seoWrites = await seoWritesWithin(em, deps, productId, cells, planned);
   const urlKeyOutcomes = dryRunUrlKeyOutcomes(state, planned.urlKeyCells);

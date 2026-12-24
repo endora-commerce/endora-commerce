@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createCmsPageRequestSchema } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { orphanLabels } from '../../helpers/orphan-labels';
@@ -673,6 +674,22 @@ describe('PageEditor page fields, one card per language (#1513)', () => {
     expect((within(seo).getByLabelText(label('pageEditor.languageVersion.metaTitle', 'en-US')) as HTMLInputElement).value).toBe('EN title');
     fireEvent.click(screen.getByRole('tab', { name: 'pl-PL' }));
     expect((within(settings).getByLabelText(label('pageEditor.languageVersion.metaTitle', 'pl-PL')) as HTMLInputElement).value).toBe('PL title');
+  });
+
+  it('takes in each meta field exactly as many characters as a page can hold', async () => {
+    renderTranslated();
+    const settings = await loaded();
+    const page = { name: 'P', slug: 'p', salesChannelIds: ['00000000-0000-4000-8000-0000000000c1'], languages: ['en-US'] };
+    for (const [key, field] of [
+      ['metaTitle', 'title'],
+      ['metaDescription', 'description'],
+      ['metaKeywords', 'keywords'],
+    ] as const) {
+      const { maxLength } = within(settings).getByLabelText(label(`pageEditor.languageVersion.${key}`, 'en-US')) as HTMLInputElement;
+      const accepts = (length: number): boolean =>
+        createCmsPageRequestSchema.safeParse({ ...page, meta: { 'en-US': { [field]: 'x'.repeat(length) } } }).success;
+      expect([maxLength > 0, accepts(maxLength), accepts(maxLength + 1)], key).toEqual([true, true, false]);
+    }
   });
 
   it('opens the first language on its own translation fields when it carries one, never the page fields', async () => {

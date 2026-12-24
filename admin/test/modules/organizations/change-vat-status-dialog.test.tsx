@@ -130,6 +130,18 @@ describe('Change VAT status — on the organization page (#1468)', () => {
     expect(await button()).toBeInTheDocument();
   });
 
+  it('says "VAT charged" for a personal organization, in the header and in the dialog; a company is a VAT payer', async () => {
+    current = { ...PERSONAL, vatStatus: 'vat_payer' };
+    render();
+    const label = EN['vatStatus.vat_payer_personal']!;
+    expect(label).toBe('VAT charged');
+    fireEvent.click(await button());
+    expect(screen.getAllByText(label).length).toBeGreaterThan(1);
+    expect(screen.queryByText(EN['vatStatus.vat_payer']!)).toBeNull();
+    const options = within(screen.getByRole('dialog')).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual([label, EN['vatStatus.vat_exempt'], EN['vatStatus.reverse_charge']]);
+  });
+
   it('is not offered without customers:manage', async () => {
     render(['customers:read', 'organizations:change-tax-id']);
     await screen.findByText('Kowalski Usługi');

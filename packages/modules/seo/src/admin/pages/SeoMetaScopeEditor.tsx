@@ -144,6 +144,14 @@ export interface SeoMetaScopeEditorProps {
   /** Feature 174 (FR-094): a product's SEO is edited in the product editor, not here. */
   entityType: Exclude<SeoEntityType, 'product'>;
   entityId: string;
+  /**
+   * Spec 216 — the language a deep link names (a Recent imports conflict): the editor opens on it,
+   * and moves to it again each time `linkSeq` changes, asking first over an unsaved draft. Without
+   * it the editor opens on `en-US`.
+   */
+  linkedLanguage?: string | undefined;
+  /** Bumped by the page for every deep link it applies. */
+  linkSeq?: number;
 }
 
 type Translate = (key: string, params?: Record<string, string>) => string;
@@ -175,7 +183,12 @@ function changedFields(draft: MetaOverrideFields, override: MetaOverrideFields |
   );
 }
 
-export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorProps): ReactNode {
+export function SeoMetaScopeEditor({
+  entityType,
+  entityId,
+  linkedLanguage,
+  linkSeq = 0,
+}: SeoMetaScopeEditorProps): ReactNode {
   const tCore = useTranslation('core');
   const t = useTranslation('seo') as Translate;
   const languageId = useId();
@@ -190,9 +203,9 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
     ogImageUrl: useId(),
   };
 
-  const [scope, setScope] = useState<Scope>({ channelId: '', locale: FALLBACK_LOCALE });
+  const [scope, setScope] = useState<Scope>({ channelId: '', locale: linkedLanguage ?? FALLBACK_LOCALE });
   /** The free-text locale of the language row, applied on Enter, blur or Load. */
-  const [localeText, setLocaleText] = useState(FALLBACK_LOCALE);
+  const [localeText, setLocaleText] = useState(linkedLanguage ?? FALLBACK_LOCALE);
   const [meta, setMeta] = useState<MetaEnvelope['data'] | null>(null);
   const [draft, setDraft] = useState<MetaOverrideFields>(EMPTY_DRAFT);
   const [directivesDraft, setDirectivesDraft] = useState<DirectivesDraft>(EMPTY_DIRECTIVES);
@@ -285,6 +298,18 @@ export function SeoMetaScopeEditor({ entityType, entityId }: SeoMetaScopeEditorP
     }
     applyScope(next);
   };
+
+  // A deep link applied again (the same conflict twice, or another language of this page) moves to
+  // its language; on mount the scope already is it, so nothing happens. Read through refs: only a
+  // new link may move the scope, never a re-render.
+  const requestScopeRef = useRef(requestScope);
+  requestScopeRef.current = requestScope;
+  const linkedLanguageRef = useRef(linkedLanguage);
+  linkedLanguageRef.current = linkedLanguage;
+  useEffect(() => {
+    const language = linkedLanguageRef.current;
+    if (language !== undefined) requestScopeRef.current({ channelId: '', locale: language });
+  }, [linkSeq]);
 
   /** The typed locale of the language row: a new one is a scope change, the same one a refresh. */
   const commitLocaleText = (): boolean => {

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { LocalizedAnchor, LocalizedForm } from '../lib/i18n/localized-link';
+import { LocalizedAnchor } from '../lib/i18n/localized-link';
 import type { FooterLinks, FooterPageSlug } from '../lib/footer-links';
 import { tForLocale, type MessageKey } from '../lib/i18n/messages';
 import type { ModulePresenceSet } from '../lib/api/module-presence';
@@ -80,6 +80,8 @@ export function Footer(props: {
   modules: ModulePresenceSet;
   /** The links the shop's data decides (`getFooterLinks`). Required, so no caller renders a guess. */
   links: FooterLinks;
+  /** The newsletter sign-up (`NewsletterSignup`, `place="footer"`). Without it the column is left out. */
+  newsletter?: ReactNode;
   top?: ReactNode;
   bottom?: ReactNode;
   copyright?: ReactNode;
@@ -98,7 +100,7 @@ export function Footer(props: {
     <footer className="mt-[64px] bg-[#18181b] pt-[56px] pb-[28px] text-[#d4d4d8] dark:bg-[#050507]">
       <div className="mx-auto max-w-[1360px] px-[24px]">
         {props.top}
-        <div className="grid grid-cols-[2fr_repeat(4,1fr)] gap-8 border-b border-white/8 pb-9 max-[920px]:grid-cols-2">
+        <div className={`grid gap-8 border-b border-white/8 pb-9 max-[920px]:grid-cols-2 ${props.newsletter ? 'grid-cols-[2fr_repeat(4,1fr)]' : 'grid-cols-[2fr_repeat(3,1fr)]'}`}>
           <div>
             <div className="flex items-center gap-2.5">
               <span className="industria-header__mark bg-white text-[#18181b]">{REFERENCE_BRAND_MARK}</span>
@@ -144,22 +146,13 @@ export function Footer(props: {
             ))}
           </div>
 
-          <div>
-            <h5 className={COL_HEADING}>{t('chrome.footer.newsletter.heading')}</h5>
-            <p className="mb-3 text-[12px] text-[#a1a1aa]">{t('chrome.footer.newsletter.intro')}</p>
-            <LocalizedForm action="/newsletter" method="POST">
-              <input
-                className="mb-2 w-full rounded-md border border-white/12 bg-white/4 px-2.5 py-2 text-[13px] text-white placeholder:text-[#71717a]"
-                type="email"
-                name="email"
-                placeholder={t('chrome.footer.newsletter.placeholder')}
-                required
-              />
-              <button type="submit" className="btn btn--primary btn--block btn--sm">
-                {t('chrome.footer.newsletter.submit')}
-              </button>
-            </LocalizedForm>
-          </div>
+          {props.newsletter ? (
+            <div className="max-[920px]:col-span-2">
+              <h5 className={COL_HEADING}>{t('chrome.footer.newsletter.heading')}</h5>
+              <p className="mb-3 text-[12px] text-[#a1a1aa]">{t('chrome.footer.newsletter.intro')}</p>
+              {props.newsletter}
+            </div>
+          ) : null}
         </div>
 
         {props.bottom}

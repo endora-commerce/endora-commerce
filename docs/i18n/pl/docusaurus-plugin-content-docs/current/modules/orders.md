@@ -270,6 +270,11 @@ dziewięcioma domyślnymi statusami — `new` (początkowy, nie da się go usun�
 `/api/v1/admin/orders/statuses` i `/transitions`; graf jest przechowywany w pamięci procesu i
 sprawdzany ponownie przy każdej zmianie.
 
+Moduł, którego ustawienie wskazuje jeden z tych statusów, deklaruje ustawienie typu `string` z
+`referenceSource: 'orders.status'`: ekran ustawień pokazuje wtedy listę statusów według nazw,
+administratorom z uprawnieniem `orders:read`, zamiast pytać o kod. Zapisany kod, którego nie ma
+żaden status, pozostaje i jest pokazany jako *Nieznany status*, dopóki nie zostanie wybrany inny.
+
 Zmiana, której nie pozwala stan grafu, ma własny kod i zdanie po angielsku i po polsku, czytane w
 języku operatora. Do zgłoszenia #627 były to odpowiedzi `VALIDATION_FAILED`; status się nie zmienił.
 Kod statusu trafia do `details.statusCode`, bo `details.code` jest miejscem na token odmowy.

@@ -31,7 +31,8 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | --- | --- | --- |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `catalog` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
-| `cms` | nie | degrades-without `cmsPageReadPort` — meta tagi stron CMS nie są wyznaczane, a strony CMS nie trafiają do mapy witryny, gdy CMS jest wyłączony; mapa witryny nadal jest serwowana. |
+| `admin_users` | nie | degrades-without `adminUserReadPort` — lista importów metadanych SEO nie pokazuje nazwy administratora. |
+| `cms` | nie | degrades-without `cmsPageReadPort` — strony CMS nie dostają meta tagów i nie trafiają do mapy witryny, która nadal jest serwowana. Arkusz metadanych SEO nie jest oferowany, a cofnięcie jego importu nie podaje klucza strony CMS. |
 | `url_redirects` | nie | degrades-without `urlRedirectMapPort` — mapy witryny zawierają wszystkie adresy, jak dotąd; gdy Przekierowania URL są wyłączone, nic nie jest przekierowywane. |
 
 ## Uprawnienia

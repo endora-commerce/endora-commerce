@@ -51,8 +51,8 @@ describe('seo manifest — CMS edge (spec 217, FR-075)', () => {
         name: 'cmsPageReadPort',
         kind: 'degrades-without',
         whenAbsent:
-          'Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap ' +
-          'while CMS is off; the sitemap stays served.',
+          'CMS pages get no meta tags and are withheld from the sitemap, which stays served. The SEO ' +
+          'metadata sheet is not offered, and undoing its import names no CMS page by key.',
       }),
     );
   });
@@ -97,6 +97,10 @@ describe('seo manifest — custom robots.txt instructions', () => {
     expect(manifest.errorCodes).toContainEqual({ code: 'SITEMAP_NOT_BUILT' });
     // A rebuild of a channel that lists no sitemap would build nothing.
     expect(manifest.errorCodes).toContainEqual({ code: 'SITEMAP_NOT_ADVERTISED' });
+  });
+
+  it('declares the refusal of an import that cannot be undone (spec 216)', () => {
+    expect(manifest.errorCodes).toContainEqual({ code: 'SEO_META_IMPORT_NOT_REVERTIBLE' });
   });
 });
 
@@ -175,6 +179,24 @@ describe('seo manifest — command palette', () => {
     ) as Record<string, string>;
     const key = action('open-search-engine-robots')?.keywordsKey ?? '';
     expect(parseBundleKeywords(polish[key] ?? '')).toContain('indeksowanie');
+  });
+
+  // Spec 216 (FR-051, `contracts/admin-api.md` §3): the SEO screen, where Recent imports and their
+  // undo live, is found by "SEO import", "SEO export" and "meta" — English in the manifest, Polish
+  // in `pl.json` under the action's `keywordsKey`, and the matching English entry in `en.json`.
+  it('opens the SEO screen for the words of an SEO import or export', () => {
+    const openSeo = action('open-seo');
+    for (const word of ['seo import', 'seo export', 'meta']) {
+      expect(openSeo?.keywords).toContain(word);
+    }
+    const bundle = (language: 'en' | 'pl'): Record<string, string> =>
+      JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    const key = openSeo?.keywordsKey ?? '';
+    expect(key).toBe('actions.openSeo.keywords');
+    const polish = parseBundleKeywords(bundle('pl')[key] ?? '');
+    for (const word of ['import SEO', 'eksport SEO', 'metadane']) expect(polish).toContain(word);
+    const english = parseBundleKeywords(bundle('en')[key] ?? '');
+    for (const word of ['SEO import', 'SEO export', 'metadata']) expect(english).toContain(word);
   });
 });
 
@@ -372,9 +394,9 @@ describe('seo manifest — page robots and canonical (220)', () => {
     expect(polish).toEqual(expect.arrayContaining(['noindex', 'kanoniczny']));
   });
 
-  it('adds no edge, and the redirect edge says what it now also withholds', () => {
+  it('binds to no further module, and the redirect edge says what it now also withholds', () => {
     expect(manifest.dependencies).toEqual(['auth', 'catalog']);
-    expect(manifest.nonBindingDependencies?.map((edge) => edge.moduleId)).toEqual(['cms', 'url_redirects']);
+    expect(manifest.nonBindingDependencies?.map((edge) => edge.moduleId)).toEqual(['cms', 'url_redirects', 'admin_users']);
     const redirects = manifest.nonBindingDependencies?.find((edge) => edge.moduleId === 'url_redirects');
     expect(redirects?.reason).toMatch(/and a canonical override whose target redirects is not active/);
   });

@@ -41,6 +41,7 @@ import {
   sendOrderTransactionalEmail,
   type OrderEmailResult,
 } from './transactional-email-helper.js';
+import { orderEmailLanguage } from './order-email-language.js';
 
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -899,8 +900,7 @@ export class OrderService {
     // admin-editable template; otherwise fall through to the legacy builder.
     const sender = this.getTransactionalEmailSender?.();
     if (sender) {
-      const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
-      const language = channel?.defaultLanguage ?? 'en-US';
+      const language = await orderEmailLanguage(em, order);
       // Issue #2457 — the totals and address labels in the channel's language
       // and wording, as the in-code builder's sentences are below.
       const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
@@ -992,8 +992,7 @@ export class OrderService {
       (await this.neighbours.deliveryMethodRead()?.findById(order.deliveryMethodId)) ?? null;
     const shippingRendererKey =
       this.shippingAdapters?.get(deliveryMethod?.adapter ?? '')?.renderers?.email ?? null;
-    const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
-    const language = channel?.defaultLanguage ?? 'en-US';
+    const language = await orderEmailLanguage(em, order);
     // Spec 206 (FR-008 c) — the buyer's e-mail about an order on a channel:
     // that channel's wording, whatever request (or none) this runs in.
     const prose = await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId);
