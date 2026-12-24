@@ -69,10 +69,14 @@ pyta o nią dopiero wtedy, gdy żadna inna reguła nie odpowiada, a strona nie z
 dociera do celu jednym przekierowaniem:
 
 - kodowanie procentowe jest kanoniczne (`/żółw` i `/%C5%BC%C3%B3%C5%82w` to jeden adres);
+- litera ze znakiem diakrytycznym zapisana jako jeden znak i ta sama litera zapisana jako litera
+  podstawowa i następujący po niej znak diakrytyczny (Unicode NFC i NFD) to jedna litera;
 - powtórzone ukośniki są scalane, a jeden końcowy ukośnik jest usuwany;
 - litery są porównywane bez rozróżniania wielkości, chyba że włączone jest
   `url_redirects.case_sensitive`;
 - segmenty `.` i `..` w źródle są odrzucane.
+
+Cel jest adresem do wysłania, więc zostaje dokładnie taki, jak go wpisano.
 
 Źródło jest zapisywane z wielkością liter, w jakiej je wpisano, więc `/Old-Page` i `/old-page` to
 dwie reguły. W kanale, który porównuje litery bez rozróżniania wielkości, obie odpowiadałyby na to
@@ -145,6 +149,19 @@ Reguła `always`, której źródłem jest działająca strona, ukryłaby tę str
 kodem `URL_REDIRECT_SHADOWS_LIVE_PAGE`, dopóki zapis nie potwierdzi jej przez `confirmShadowing`.
 Reguła `if_not_found` nad działającą stroną zostaje zapisana z ostrzeżeniem
 `SHADOWED_BY_LIVE_PAGE`: zacznie działać dopiero, gdy strony zabraknie.
+
+Reguła jest nad działającą stroną, gdy odpowiedziałaby na żądanie tej strony. Reguła bez języka pod
+`/en/lamps` jest nad stroną angielską; pod `/lamps` jest nad stroną w języku domyślnym, gdy adresy
+tego języka nie mają prefiksu. Tam, gdzie sklep sam tylko odsyła z adresu na jego stronę — z
+`/lamps`, gdy język domyślny ma prefiks, albo z adresu z prefiksem tego języka, gdy go nie ma —
+reguła `always` odpowiada wcześniej niż sklep i nie ukrywa żadnej strony. Reguła `if_not_found` pod
+takim adresem czeka i zostaje zapisana z ostrzeżeniem `BEHIND_REDIRECT_TO_LIVE_PAGE`.
+
+Formularz reguły ostrzega też, gdy cel będący ścieżką nie prowadzi do żadnej strony
+(`TARGET_NOT_A_PAGE`): żaden produkt, kategoria, strona CMS ani strona bloga kanału nie ma tego
+adresu w żadnym języku, w którym odwiedzający może go zobaczyć, i nie jest to jedna z własnych stron
+sklepu. Regułę można zapisać, jeśli strona dopiero powstanie. Import tego nie sprawdza. Cel z `$1`,
+cel zachowujący resztę adresu oraz plik, na przykład `/robots.txt`, nie są sprawdzane.
 
 ### Limity {#limits}
 
@@ -515,8 +532,19 @@ Ekran **Tester** sprawdza listę starych adresów, zanim migracja zostanie uruch
 wkleić albo wczytać z pliku: jeden adres w wierszu albo CSV z kolumną `url` i opcjonalną kolumną
 `expected` z adresem, na którym każdy z nich powinien się skończyć. Lista ma najwyżej 10 000
 adresów. Każdy wiersz raportu pokazuje pierwszy status, liczbę wykonanych przekierowań, adres i
-status końcowy oraz to, czy adres końcowy jest oczekiwanym; adresy są porównywane po tej samej
-normalizacji, której używają reguły. Raport można pobrać jako CSV.
+status końcowy oraz wynik; adresy są porównywane po tej samej normalizacji, której używają reguły.
+Raport można pobrać jako CSV.
+
+| Wynik | Znaczenie |
+| --- | --- |
+| *Zgodny*, *Niezgodny z oczekiwanym* | Wiersz podaje oczekiwany adres, a adres końcowy jest nim albo nie |
+| *Przekierowany* | Bez oczekiwanego adresu; wykonano co najmniej jedno przekierowanie |
+| *Usunięty (410)* | Symulacja, bez oczekiwanego adresu: reguła odpowiada kodem `410` |
+| *Brak reguły* | Symulacja, bez oczekiwanego adresu: do adresu nie stosuje się żadna reguła |
+| *Bez przekierowania* | Na żywo, bez oczekiwanego adresu: sklep odpowiedział bez przekierowania; zob. status końcowy |
+| *To nie jest adres* | Wiersz nie zaczyna się od `/` ani od `https://`; test na żywo podaje go jako błąd i nie wysyła żądania |
+
+Jako zgodne i niezgodne liczone są tylko wiersze z oczekiwanym adresem.
 
 - **Symulacja** (`url_redirects:read`) sprawdza listę względem reguł kanału w postaci z ostatniej
   kompilacji, od reguły do reguły, bez żadnego żądania do sklepu i bez zapisu. Adres, z którego
@@ -694,8 +722,8 @@ przekierowań*.
   starego adresu, który ma już inna reguła, pojawia się przy tym polu; pozostałe są wymienione pod
   formularzem, każda oznaczona jako blokująca zapis lub jako ostrzeżenie. Reguła, która zasłoniłaby
   działającą stronę albo utworzyłaby łańcuch z innym przekierowaniem, prosi o potwierdzenie
-  zasłonięcia lub o spłaszczenie łańcucha; zmiana reguły wycofuje potwierdzenie. Pętla jest
-  nazwana starymi adresami jej reguł wraz z ich językami. Dostępne typy encji to te, które
+  zasłonięcia lub o skierowanie łańcuchów na stronę docelową; zmiana reguły wycofuje potwierdzenie.
+  Pętla jest opisana raz, starymi adresami jej reguł wraz z ich językami. Dostępne typy encji to te, które
   rejestrują włączone moduły. Cel będący produktem, kategorią lub stroną CMS wybiera się z listy;
   każdy inny typ przez identyfikator, a zapisany cel pokazuje adres, do którego prowadzi, a zapisany
   wpis lub kategoria bloga — swoją nazwę, gdy użytkownik może widzieć encję. Parametry zapytania

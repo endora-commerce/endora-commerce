@@ -14,6 +14,7 @@ import {
   pathHasDotSegment,
   percentDecode,
   PROTECTED_STOREFRONT_SEGMENTS,
+  STOREFRONT_PAGE_SEGMENTS,
   storefrontPagePath,
   type AddressClass,
   type QueryPair,
@@ -25,6 +26,7 @@ import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { ruleTier, type EntityTargetStanding } from './compiler.js';
 import { hopLanguages } from './hop-language.js';
+import { pagesAtSource, pagesAtTarget, pageToCheck } from './source-page.js';
 import { parseHostList, URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
 import { naturalKeyHash } from './natural-key.js';
 
@@ -302,8 +304,7 @@ export class RuleValidator {
     // --- Live addresses and their warnings --------------------------------------------------
     if (sourcePath !== null && input.matchType === 'exact' && refusals.length === 0) {
       const sensitivity = await this.caseSensitivity(scoped.map((c) => c.id));
-      const pathOn = (channelId: string) => (sensitivity.get(channelId) === true ? (sourcePath as string) : (sourcePathFolded as string));
-      await this.checkLiveAddress(input, pathOn, scoped, target, refusals, warnings, options.confirmShadowing === true);
+      await this.checkLiveAddress(input, sourcePath, sensitivity, scoped, target, refusals, warnings, options.confirmShadowing === true);
     } else if (target.unavailableOn.length > 0 && refusals.length === 0) {
       warnings.push(issue('TARGET_UNAVAILABLE'));
     }
@@ -611,22 +612,30 @@ export class RuleValidator {
 
   /** The areas of {@link reservedStorefrontSegments}. */
   private async reservedSegments(): Promise<Set<string>> {
-    const values = await this.deps.settings.getMany([RESERVED_SEGMENTS, BLOG_PREFIX, BLOG_PREFIX_BY_LANGUAGE], null);
+    const values = await this.deps.settings.getMany([RESERVED_SEGMENTS], null);
     const reserved = readValue(values, RESERVED_SEGMENTS);
     const out = new Set<string>(
       Array.isArray(reserved) ? reserved.filter((s): s is string => typeof s === 'string').map((s) => s.trim().toLowerCase()) : [],
     );
     for (const segment of ENTITY_ADDRESSED_SEGMENTS) out.delete(segment);
+    for (const prefix of await this.blogPrefixes()) out.delete(prefix);
+    out.delete('');
+    for (const segment of PROTECTED_STOREFRONT_SEGMENTS) out.add(segment);
+    return out;
+  }
+
+  /** The first segment of the blog's addresses, in every language. */
+  private async blogPrefixes(): Promise<Set<string>> {
+    const values = await this.deps.settings.getMany([BLOG_PREFIX, BLOG_PREFIX_BY_LANGUAGE], null);
+    const out = new Set<string>();
     const prefix = readValue(values, BLOG_PREFIX);
-    if (typeof prefix === 'string') out.delete(prefix.trim().toLowerCase());
+    if (typeof prefix === 'string') out.add(prefix.trim().toLowerCase());
     const byLanguage = readValue(values, BLOG_PREFIX_BY_LANGUAGE);
     if (byLanguage !== null && typeof byLanguage === 'object') {
       for (const value of Object.values(byLanguage as Record<string, unknown>)) {
-        if (typeof value === 'string') out.delete(value.trim().toLowerCase());
+        if (typeof value === 'string') out.add(value.trim().toLowerCase());
       }
     }
-    out.delete('');
-    for (const segment of PROTECTED_STOREFRONT_SEGMENTS) out.add(segment);
     return out;
   }
 
@@ -726,14 +735,17 @@ export class RuleValidator {
   }
 
   /**
-   * An exact rule over a live address (FR-016, research R-20 §6): an "always" rule in the public
+   * An exact rule on a live page (FR-016, research R-20 §6), as the compile decides it
+   * ({@link pagesAtSource}): an "always" rule in the public
    * tier hides the page — refused unless confirmed; an "if not found" rule is inactive while the
    * page lives; a rule the compile puts in the lazy set (a restricted entity target, or any rule
-   * on a closed channel) cannot hide it. A former key an owner keeps is overridden by the rule.
+   * on a closed channel) cannot hide it. An "if not found" rule at an address the storefront
+   * redirects to a live page is inactive as well, and its warning says so. A former key an owner keeps is overridden by the rule.
    */
   private async checkLiveAddress(
     input: UrlRedirectRuleInput,
-    pathOn: (channelId: string) => string,
+    sourcePath: string,
+    sensitivity: ReadonlyMap<string, boolean>,
     scoped: readonly RuleValidatorChannel[],
     target: { restrictedOn: string[]; unavailableOn: string[] },
     refusals: UrlRedirectIssue[],
@@ -743,23 +755,27 @@ export class RuleValidator {
     const sources = this.deps.registry.list();
     let live: RuleValidatorChannel | null = null;
     let liveLazy = false;
+    let waitsOn: RuleValidatorChannel | null = null;
     let former = false;
     for (const channel of scoped) {
-      // A raw-path rule is classified as the default language's address only where that language
-      // carries no prefix; a prefixed raw path is the compile's to classify.
-      const languageCode = input.languageCode ?? (channel.prefixDefaultLanguage ? null : channel.defaultLanguage);
-      if (languageCode === null) continue;
-      const sourcePath = pathOn(channel.id);
-      const key = addressClassKey(languageCode, sourcePath);
+      const pages = pagesAtSource({ sourcePath, languageCode: input.languageCode }, channel, sensitivity.get(channel.id) === true);
+      const page = pageToCheck(input, pages);
+      if (page === null) continue;
+      const key = addressClassKey(page.languageCode, page.logicalPath);
       let cls: AddressClass | undefined;
       for (const entry of sources) {
-        const classes = await entry.source.classifyPaths(channel.id, [{ languageCode, logicalPath: sourcePath }]);
+        const classes = await entry.source.classifyPaths(channel.id, [page]);
         const found = classes.get(key);
         if (found === 'live') {
           cls = 'live';
           break;
         }
         if (found === 'former') cls = 'former';
+      }
+      // An address that only redirects to a page hides nothing and overrides no former key: the rule waits, whatever its tier.
+      if (pages.served === null) {
+        if (cls === 'live') waitsOn ??= channel;
+        continue;
       }
       if (cls === 'live' && live === null) {
         live = channel;
@@ -771,10 +787,46 @@ export class RuleValidator {
       if (liveLazy) warnings.push(issue('LAZY_RULE_OVER_LIVE_PAGE', { salesChannelId: live.id }));
       else if (input.applies === 'if_not_found') warnings.push(issue('SHADOWED_BY_LIVE_PAGE', { salesChannelId: live.id }));
       else if (!confirmed) refusals.push(issue('URL_REDIRECT_SHADOWS_LIVE_PAGE', { salesChannelId: live.id }));
+    } else if (waitsOn !== null) {
+      warnings.push(issue('BEHIND_REDIRECT_TO_LIVE_PAGE', { salesChannelId: waitsOn.id }));
     } else if (target.unavailableOn.length > 0) {
       warnings.push(issue('TARGET_UNAVAILABLE'));
     }
     if (former) warnings.push(issue('OVERRIDES_ENTITY_REDIRECT'));
+  }
+
+  /**
+   * Whether the owners find no page at a path target on any channel the rule covers. A former key is
+   * the graph check's to refuse, and an area the storefront serves itself (the cart, the catalogue)
+   * is nobody's here, so neither counts as "no page". Asked by the form's check alone (issue #3131):
+   * an import often runs before its pages exist, and one warning a row would bury its refusals.
+   */
+  async targetIsNoPage(input: UrlRedirectRuleInput): Promise<boolean> {
+    if (input.target.kind !== 'path') return false;
+    const channels = await this.deps.channels();
+    const scoped = input.salesChannelId === null ? channels.filter((c) => c.active) : channels.filter((c) => c.id === input.salesChannelId);
+    const sensitivity = await this.caseSensitivity(scoped.map((c) => c.id));
+    const sources = this.deps.registry.list();
+    const areas = await this.reservedSegments();
+    for (const segment of STOREFRONT_PAGE_SEGMENTS) areas.add(segment);
+    const blog = await this.blogPrefixes();
+    let judged = false;
+    for (const channel of scoped) {
+      const pages = pagesAtTarget(input, channel, sensitivity.get(channel.id) === true);
+      if (pages === null) continue;
+      for (const { logicalPath } of pages) {
+        const segments = logicalPath.slice(1).split('/').map((segment) => percentDecode(segment)?.toLowerCase() ?? segment);
+        const first = segments[0] ?? '';
+        if (areas.has(first) || (blog.has(first) && segments.length === 1)) return false;
+      }
+      judged = true;
+      const keys = pages.map((page) => addressClassKey(page.languageCode, page.logicalPath));
+      for (const entry of sources) {
+        const classes = await entry.source.classifyPaths(channel.id, pages);
+        if (keys.some((key) => classes.has(key))) return false;
+      }
+    }
+    return judged;
   }
 
   /**

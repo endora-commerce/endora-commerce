@@ -23,6 +23,7 @@ import type { AdminNameReader } from './admin-names.js';
 import { URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
 import { refusalError } from './issues.js';
 import { ownOriginOf, parseAllowedHosts, resolveTesterBase, type TesterOrigins } from './tester-http.js';
+import { readOutcome } from './test-run-store.js';
 import { simulateRows, type SimulateChannel } from './tester-simulate.js';
 
 /**
@@ -190,7 +191,7 @@ export class TesterService {
       hops: row.hops,
       finalUrl: row.finalUrl ?? null,
       finalStatus: row.finalStatus ?? null,
-      outcome: row.outcome,
+      outcome: readOutcome({ outcome: row.outcome, expectedUrl: row.expectedUrl ?? null, hops: row.hops }),
       errorCode: row.errorCode ?? null,
       chain: row.chain,
     }));
