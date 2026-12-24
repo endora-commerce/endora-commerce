@@ -263,6 +263,9 @@ import { Migration20260817T070014EmailDeliveryRecord } from '@endora-commerce/mo
 // ── erp_connector ───────────────────────────────────────────────────────────
 import { Migration20260911T120000ErpConnectorInit } from '@endora-commerce/mod-erp-connector/migrations';
 
+// ── filter_landing_pages ────────────────────────────────────────────────────
+import { Migration20261222T151149FilterLandingPagesInit } from '@endora-commerce/mod-filter-landing-pages/migrations';
+
 // ── forms ───────────────────────────────────────────────────────────────────
 import { Migration20261102T111501FormsInit } from '@endora-commerce/mod-forms/migrations';
 
@@ -516,6 +519,7 @@ import { Migration20260425T154404SeoInit } from '@endora-commerce/mod-seo/migrat
 import { Migration20261025T215911SeoMetaOverrideChannelScope } from '@endora-commerce/mod-seo/migrations';
 import { Migration20261103T171312SeoProductMetaThreeLevels } from '@endora-commerce/mod-seo/migrations';
 import { Migration20261222T144943SeoSitemapIndex } from '@endora-commerce/mod-seo/migrations';
+import { Migration20261222T185627SeoPageDirectives } from '@endora-commerce/mod-seo/migrations';
 
 // ── shipments ───────────────────────────────────────────────────────────────
 import { Migration20260817T194652ShipmentsOrderFk } from '@endora-commerce/mod-shipments/migrations';
@@ -789,6 +793,9 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── erp_connector ───────────────────────────────────────────────────────────
   migration('erp_connector', Migration20260911T120000ErpConnectorInit),
 
+  // ── filter_landing_pages ────────────────────────────────────────────────────
+  migration('filter_landing_pages', Migration20261222T151149FilterLandingPagesInit),
+
   // ── forms ───────────────────────────────────────────────────────────────────
   migration('forms', Migration20261102T111501FormsInit),
 
@@ -1042,6 +1049,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('seo', Migration20261025T215911SeoMetaOverrideChannelScope),
   migration('seo', Migration20261103T171312SeoProductMetaThreeLevels),
   migration('seo', Migration20261222T144943SeoSitemapIndex),
+  migration('seo', Migration20261222T185627SeoPageDirectives),
 
   // ── shipments ───────────────────────────────────────────────────────────────
   migration('shipments', Migration20260817T194652ShipmentsOrderFk),

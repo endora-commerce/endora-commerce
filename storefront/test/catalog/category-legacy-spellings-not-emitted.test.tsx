@@ -44,6 +44,7 @@ class PermanentRedirect extends Error {
     super(`308 ${path}`);
   }
 }
+vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('not found');

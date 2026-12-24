@@ -41,14 +41,20 @@ import type { UnservedPages } from './llms-txt';
 /** The backend route whose answer decides whether `/blog` is a page. */
 export const BLOG_INDEX_PATH = '/api/v1/blog/by-channel';
 
+/** A storefront path of plain segments: no other origin, no query, no `..`. */
+const STOREFRONT_PATH = /^(?:\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+$/;
+
 /**
- * Where the blog index is served, from its `200` body: under the operator's prefix
- * (feature 171), or at the storefront's own `/blog` when the body names none.
- * `null` for a body that is not one.
+ * Where the blog index is served, from its `200` body: at the index's own `url`
+ * (feature 171), language prefix included, so the file's link answers without a
+ * redirect (issue #3042); else under the operator's prefix; else at the
+ * storefront's own `/blog`. `null` for a body that is not one.
  */
 export function blogServedAt(body: unknown): string | null {
   if (typeof body !== 'object' || body === null) return null;
-  const prefix = ((body as { data?: { urlPrefix?: unknown } }).data ?? {}).urlPrefix;
+  const data = (body as { data?: { url?: unknown; urlPrefix?: unknown } }).data ?? {};
+  if (typeof data.url === 'string' && STOREFRONT_PATH.test(data.url)) return data.url;
+  const prefix = data.urlPrefix;
   return typeof prefix === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(prefix) ? `/${prefix}` : '/blog';
 }
 

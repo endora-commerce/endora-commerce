@@ -3853,6 +3853,81 @@
         }
       }
     },
+    "/api/v1/admin/filter-landing-pages": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/filter-landing-pages/categories": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/filter-landing-pages/filterable-attributes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/filter-landing-pages/sales-channels": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/filter-landing-pages/validate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/filter-landing-pages/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/form-extensions": {
       "get": {
         "responses": {
@@ -4344,6 +4419,15 @@
         }
       },
       "patch": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/import/filter-landing-pages": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"
@@ -12228,6 +12312,24 @@
         }
       }
     },
+    "/api/v1/storefront/filter-landing-pages/categories/{categoryId}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/storefront/filter-landing-pages/resolve": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/storefront/forms/{formId}": {
       "get": {
         "responses": {
@@ -12477,6 +12579,15 @@
       }
     },
     "/api/v1/storefront/seo/crawler-files": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/storefront/seo/directives/{entityType}/{entityId}": {
       "get": {
         "responses": {
           "200": {

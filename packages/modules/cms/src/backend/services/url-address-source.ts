@@ -129,6 +129,66 @@ function tracked(channelId: string, addresses: ReadonlyMap<string, ReadonlyMap<s
   return out;
 }
 
+/**
+ * Page id → language → logical path on the channel, for the pages of `ids` (every page when `null`;
+ * the next page of them in id order with `page`): published, active pages bound to the channel, in
+ * each channel language they are served in. `nodes`, when the caller has read the channel's tree.
+ */
+async function channelPageAddresses(
+  em: EntityManager,
+  channel: { readonly id: string; readonly languages: readonly string[] },
+  ids: readonly string[] | null,
+  options: { readonly page?: { readonly after: string | null; readonly limit: number }; readonly nodes?: readonly ChannelPageNode[] } = {},
+): Promise<Map<string, Map<string, string>>> {
+  const out = new Map<string, Map<string, string>>();
+  if (ids !== null && ids.length === 0) return out;
+  const served = await servedLanguages(em, channel.id, ids, options.page);
+  if (served.size === 0) return out;
+  const nodes = options.nodes ?? (await loadChannelPageNodes(em, [channel.id]));
+  for (const language of channel.languages) {
+    let paths: Map<string, string> | null = null;
+    for (const [id, languages] of served) {
+      if (!languages.some((code) => code.toLowerCase() === language.toLowerCase())) continue;
+      paths ??= channelPaths(nodes, channel.id, language);
+      const path = paths.get(id);
+      if (path === undefined) continue;
+      const own = out.get(id) ?? new Map<string, string>();
+      own.set(language, `/${path}`);
+      out.set(id, own);
+    }
+  }
+  return out;
+}
+
+/**
+ * The one page lookup behind `classifyPaths` here and feature 220's `entitiesAtPaths` of the `cms`
+ * sitemap source (`specs/220-page-robots-canonical/contracts/sitemap-indexability.md` §1): which page
+ * holds each (language, logical path) on the channel as its current address, compared without case.
+ * Keyed by {@link addressClassKey} over the item as given; an item no page holds is absent. Pages keep
+ * no former key (`url_redirects` tracks their moves), so every answer is `live`. Applies no audience.
+ * Two statements whatever the number of items, none for no item.
+ */
+export async function cmsPagesAtPaths(
+  em: EntityManager,
+  channel: { readonly id: string; readonly languages: readonly string[] },
+  items: readonly { readonly languageCode: string; readonly logicalPath: string }[],
+): Promise<Map<string, { readonly entityId: string; readonly class: AddressClass }>> {
+  const out = new Map<string, { readonly entityId: string; readonly class: AddressClass }>();
+  if (items.length === 0) return out;
+  const live = new Map<string, string>();
+  for (const [id, paths] of await channelPageAddresses(em, channel, null)) {
+    for (const [language, path] of paths) {
+      const probe = addressClassKey(language.toLowerCase(), path.toLowerCase());
+      if (!live.has(probe)) live.set(probe, id);
+    }
+  }
+  for (const item of items) {
+    const holder = live.get(addressClassKey(item.languageCode.toLowerCase(), item.logicalPath.toLowerCase()));
+    if (holder !== undefined) out.set(addressClassKey(item.languageCode, item.logicalPath), { entityId: holder, class: 'live' });
+  }
+  return out;
+}
+
 export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlAddressSource {
   /**
    * Page id → language → logical path, for the pages of `ids` (every page when `null`; the next
@@ -139,27 +199,10 @@ export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlA
     ids: readonly string[] | null,
     options: { readonly page?: { readonly after: string | null; readonly limit: number }; readonly nodes?: readonly ChannelPageNode[] } = {},
   ): Promise<Map<string, Map<string, string>>> => {
-    const out = new Map<string, Map<string, string>>();
     const channel = await deps.channels.getById(channelId);
-    if (channel === null || channel === undefined || (ids !== null && ids.length === 0)) return out;
-    const em = deps.emFactory();
-    const served = await servedLanguages(em, channelId, ids, options.page);
-    if (served.size === 0) return out;
-    const nodes = options.nodes ?? (await loadChannelPageNodes(em, [channelId]));
-    const channelLanguages = channel.languages.length > 0 ? channel.languages : [channel.defaultLanguage];
-    for (const language of channelLanguages) {
-      let paths: Map<string, string> | null = null;
-      for (const [id, languages] of served) {
-        if (!languages.some((code) => code.toLowerCase() === language.toLowerCase())) continue;
-        paths ??= channelPaths(nodes, channelId, language);
-        const path = paths.get(id);
-        if (path === undefined) continue;
-        const own = out.get(id) ?? new Map<string, string>();
-        own.set(language, `/${path}`);
-        out.set(id, own);
-      }
-    }
-    return out;
+    if (channel === null || channel === undefined) return new Map();
+    const languages = channel.languages.length > 0 ? channel.languages : [channel.defaultLanguage];
+    return channelPageAddresses(deps.emFactory(), { id: channelId, languages }, ids, options);
   };
 
   /** Whether the administrator may read CMS pages; the system caller may. */
@@ -197,15 +240,10 @@ export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlA
     async classifyPaths(channelId, items) {
       const out = new Map<string, AddressClass>();
       if (items.length === 0) return out;
-      const live = new Set<string>();
-      for (const paths of (await addresses(channelId, null)).values()) {
-        for (const [language, path] of paths) live.add(addressClassKey(language.toLowerCase(), path.toLowerCase()));
-      }
-      for (const item of items) {
-        if (live.has(addressClassKey(item.languageCode.toLowerCase(), item.logicalPath.toLowerCase()))) {
-          out.set(addressClassKey(item.languageCode, item.logicalPath), 'live');
-        }
-      }
+      const channel = await deps.channels.getById(channelId);
+      if (channel === null || channel === undefined) return out;
+      const languages = channel.languages.length > 0 ? channel.languages : [channel.defaultLanguage];
+      for (const [key, held] of await cmsPagesAtPaths(deps.emFactory(), { id: channelId, languages }, items)) out.set(key, held.class);
       return out;
     },
 

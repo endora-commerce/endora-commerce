@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import {
   isCanonicalListingState,
   isNumberedListing,
+  listingHasQuery,
   readListingPageParam,
   type ListingPageParam,
 } from '@endora-commerce/contracts';
@@ -43,12 +44,19 @@ export function listingSearchParams(raw: ListingSearchParams): URLSearchParams {
 /**
  * Reads `page` from the raw query, before anything else is read (FR-004). `textQuery` says whether
  * the request carries a non-blank text query — `/catalog`'s `q`; the category page has none.
+ *
+ * `landingPage`: the request is for a filter landing page (`specs/218-filter-landing-pages/`), whose
+ * own filters do not end the numbering. The query's filters are not counted then: they repeat the
+ * page's own, or make another state, which the landing page answers with a redirect without `page`.
  */
-export function readListingPageRequest(raw: ListingSearchParams, options: { readonly textQuery: boolean }): ListingPageRequest {
+export function readListingPageRequest(
+  raw: ListingSearchParams,
+  options: { readonly textQuery: boolean; readonly landingPage?: boolean },
+): ListingPageRequest {
   const numbered = isNumberedListing({
     sort: parseSortParam(raw['sort']),
     priceBound: parsePriceBound(raw['minPrice']) !== undefined || parsePriceBound(raw['maxPrice']) !== undefined,
-    attributeFilterCount: Object.keys(raw).filter((name) => raw[name] !== undefined && /^filter\[attr\.[^\]]+\]$/.test(name)).length,
+    attributeFilterCount: options.landingPage ? 0 : Object.keys(raw).filter((name) => raw[name] !== undefined && /^filter\[attr\.[^\]]+\]$/.test(name)).length,
     q: options.textQuery,
   });
   const limit = typeof raw['limit'] === 'string' ? Number(raw['limit']) : undefined;
@@ -63,8 +71,7 @@ export function readListingPageRequest(raw: ListingSearchParams, options: { read
 
 /** Whether `/catalog`'s `q` is a text query: present and not only blanks. */
 export function hasTextQuery(raw: ListingSearchParams): boolean {
-  const q = raw['q'];
-  return (Array.isArray(q) ? q : q === undefined ? [] : [q]).some((one) => one.trim() !== '');
+  return listingHasQuery(raw['q']);
 }
 
 /** `path` with `query` appended, or `path` alone when the query is empty. */

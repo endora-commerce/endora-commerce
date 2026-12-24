@@ -15,7 +15,8 @@ import {
   takeSitemapToken,
 } from '../../../../packages/modules/seo/src/backend/services/sitemap-fence.js';
 import { createRedisSitemapLeaseStore, type SitemapLeaseStore } from '../../../../packages/modules/seo/src/backend/services/sitemap-lease.js';
-import { SitemapPipeline } from '../../../../packages/modules/seo/src/backend/services/sitemap-pipeline.js';
+import { createSitemapIndexability } from '../../../../packages/modules/seo/src/backend/services/sitemap-indexability.js';
+import { SitemapPipeline, type SitemapIndexability } from '../../../../packages/modules/seo/src/backend/services/sitemap-pipeline.js';
 import { createSitemapRedirectFilter } from '../../../../packages/modules/seo/src/backend/services/sitemap-redirect-filter.js';
 import { SitemapServeService } from '../../../../packages/modules/seo/src/backend/services/sitemap-serve.service.js';
 import { SitemapSourceRegistry } from '../../../../packages/modules/seo/src/backend/services/sitemap-source-registry.js';
@@ -42,6 +43,8 @@ describe('the sitemap builder and its work loop (217)', () => {
   let redirectsUnreadable: boolean;
   let log: { info: Mock<PlatformLogger['info']>; warn: Mock<PlatformLogger['warn']>; error: Mock<PlatformLogger['error']> };
   let settings: Record<string, unknown>;
+  /** Step 4 of the pipeline; drops every address naming `unlisted` unless a case says otherwise. */
+  let indexability: SitemapIndexability;
   const channels: string[] = [];
 
   const sql = async <T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> =>
@@ -94,7 +97,7 @@ describe('the sitemap builder and its work loop (217)', () => {
           },
         },
       }),
-      indexability: async (_channel, entries) => entries.map((e) => !e.path.includes('unlisted')),
+      indexability: (part) => indexability(part),
       log,
     });
     const build = new SitemapBuildService({ emFactory, registry: reg, pipeline, presenceOf: (id) => presence[id] ?? 'absent', log, targetUrls: target, pageSize: 3, ...(maxBytes === undefined ? {} : { maxBytes }) });
@@ -142,6 +145,7 @@ describe('the sitemap builder and its work loop (217)', () => {
     redirectsUnreadable = false;
     presence['url_redirects'] = 'present';
     settings = { origin: ORIGIN, 'seo.default_robots': 'INDEX, FOLLOW' };
+    indexability = async ({ entities }) => new Set(entities.flatMap((e) => e.entries).filter((e) => e.path.includes('unlisted')));
   });
   afterEach(async () => {
     for (const id of channels.splice(0)) await sql(`delete from sales_channels where id = ?`, [id]);
@@ -410,6 +414,53 @@ describe('the sitemap builder and its work loop (217)', () => {
       ]);
       const widgets = (await files()).find((r) => r['type'] === 'widgets')!['payload'];
       expect(widgets).not.toContain('hreflang');
+    });
+
+    it('drops the excluded versions of a source that does nothing about directives (220 PR-5, FR-028)', async () => {
+      // The fixture source filters nothing and knows nothing of directives; it only says whose pages it lists.
+      registry.register({ ...source('widgets', 'widgets', [entity('a'), entity('b'), entity('c')]), seoEntityType: 'product' });
+      registry.register(source('gadgets', 'gadgets', [entity('a-gadget')]));
+      const asked: string[][] = [];
+      indexability = createSitemapIndexability({
+        excludedVersions: async (_type, ids) => {
+          asked.push([...ids]);
+          return new Map([['a', ['en-US']], ['b', ['pl-PL', 'en-US']], ['a-gadget', ['pl-PL', 'en-US']]].filter(([entityId]) => ids.includes(entityId as string)) as [string, string[]][]);
+        },
+      });
+      const { work } = make({}, 10);
+      await work.runChannel(channelId);
+      // `gadgets` has no SEO entity type: listed whole, and never asked about.
+      expect(await locs()).toEqual(['/w/a-gadget', '/en/w/a-gadget', '/w/a', '/w/c', '/en/w/c']);
+      expect(asked).toEqual([['a', 'b', 'c']]);
+      const widgets = String((await files()).find((r) => r['type'] === 'widgets')!['payload']);
+      expect(widgets).not.toContain(`${ORIGIN}/en/w/a"`);
+      expect(widgets).not.toContain(`${ORIGIN}/w/b`);
+    });
+
+    it('fails when the directives cannot be read, and keeps serving the files built before (220 PR-5)', async () => {
+      registry.register({ ...source('widgets', 'widgets', [entity('a'), entity('hidden')]), seoEntityType: 'product' });
+      let away = false;
+      indexability = createSitemapIndexability({
+        excludedVersions: async () => {
+          if (away) throw new Error('directives are away');
+          return new Map([['hidden', ['pl-PL', 'en-US']]]);
+        },
+      });
+      const { work } = make();
+      expect(await work.runChannel(channelId)).toBe('built');
+      const served = await files();
+      expect(await locs()).toEqual(['/w/a', '/en/w/a']);
+      away = true;
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('failed');
+      // Not listed as if nothing were hidden: no new generation, and the served files unchanged.
+      expect(await state()).toMatchObject({ served_generation: 1, building_generation: null, status: 'failed', last_failure_code: 'error' });
+      expect(await files()).toEqual(served);
+      // The refresh in place, which writes over the served generation, fails the same way.
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('failed');
+      expect(await files()).toEqual(served);
+      expect(await locs()).toEqual(['/w/a', '/en/w/a']);
     });
 
     it('lists an address two types give once, under the type that sorts first, and says so', async () => {

@@ -1183,7 +1183,16 @@ export function registerModule(ctx: ModuleContext): void {
               emFactory,
               eventBus,
               // Feature 174 (T084) — each product row through the scoped import's planner and writers.
-              importDeps: { membership, listAttributes: () => attributes.listAll(), urlKeys: () => urlKeys, governedChannels },
+              importDeps: {
+                membership,
+                listAttributes: () => attributes.listAll(),
+                urlKeys: () => urlKeys,
+                governedChannels,
+                // Spec 216 (FR-005, FR-061) — the products import's SEO cells: checked once per call and
+                // written inside each row's Command through `seo`'s write port, while `seo` is present
+                // (`refuses-without`: absent, its cells are refused `not_supported` and the rest applies).
+                seo: { isPresent: () => effectiveState.isPresent('seo'), port: () => seoProductMetaWrite },
+              },
               // Issue #409 — a products import that wrote asks for the vacuum of the tables it rewrote.
               requestTableMaintenance: () => catalogTableMaintenance.request(),
               // Feature 214 — a categories import posts `catalog:categories` once, however many keys it changed.

@@ -104,6 +104,9 @@
   "sidebar.main.category.dictionaries": {
     "message": "Słowniki"
   },
+  "sidebar.main.category.filter_landing_pages": {
+    "message": "Strony filtrów"
+  },
   "sidebar.main.category.forms": {
     "message": "Formularze"
   },

@@ -16,7 +16,8 @@ export const manifest = defineModuleManifest({
   // (`specs/144-seo-search-engine-robots/`, FR-033), the sitemap and its
   // `Sitemap:` line included (`specs/217-sitemap-index/`, FR-074).
   description:
-    'SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; it also withdraws every channel\'s sitemap and the Sitemap: line in robots.txt, so search engines lose the shop\'s sitemap-based discoverability; custom robots.txt instructions and llms.txt are withdrawn with it.',
+    // Spec 220 adds the page directives: every page's own robots directive and canonical override.
+    "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again, and the \"do not index\" directive from filtered listings; it also withdraws every channel's sitemap and the Sitemap: line in robots.txt, so search engines lose the shop's sitemap-based discoverability; custom robots.txt instructions, llms.txt and every page's own robots directive and canonical override are withdrawn with it, and nothing is deleted.",
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port the admin routes are gated by. Feature
   // 072 made it a container resolution rather than a constructor argument.
@@ -54,8 +55,8 @@ export const manifest = defineModuleManifest({
         'Spec 213 (FR-038, research R-11). The sitemap omits the addresses a public URL redirect ' +
         'rule would redirect, asking the map port once per generation in booleans. Presence is ' +
         'asked before the port is resolved, so with URL redirects absent nothing is omitted — ' +
-        'which is right, because nothing redirects. Not `dependencies`: the two modules are ' +
-        'independent switches (ruling OQ-1).',
+        'which is right, because nothing redirects, and a canonical override whose target redirects is not ' +
+        'active (spec 220). Not `dependencies`: the two modules are independent switches (ruling OQ-1).',
     },
   ],
   settings: {
@@ -89,6 +90,20 @@ export const manifest = defineModuleManifest({
         valueType: 'string',
         enumOptions: ['INDEX, FOLLOW', 'NOINDEX, FOLLOW', 'INDEX, NOFOLLOW', 'NOINDEX, NOFOLLOW'],
         defaultValue: 'INDEX, FOLLOW',
+      },
+      {
+        // `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §1 — whether a category
+        // or catalogue listing with two or more filters is `noindex, follow`. An all-channels value
+        // and per-channel values. `backend/services/robots-policy.ts` reads the stored tokens.
+        // Search results have no setting: their `noindex` is the storefront routes' own.
+        code: 'seo.noindex_filtered_listings',
+        name: 'Do not index filtered listings',
+        description:
+          'Listings with two or more filters ask search engines not to index them. Applies within minutes.',
+        groupCode: 'seo',
+        valueType: 'string',
+        enumOptions: ['never', 'two_or_more_filters'],
+        defaultValue: 'two_or_more_filters',
       },
       {
         // `specs/144-seo-search-engine-robots/` — text the storefront appends
@@ -138,7 +153,13 @@ export const manifest = defineModuleManifest({
   // The refusals this module raises; each sentence is `errors.<code>` in
   // `i18n/{en,pl}.json`. A crawler text over the size limit names the limit
   // from the raise's own `details`.
-  errorCodes: [{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }, { code: 'SITEMAP_NOT_BUILT' }, { code: 'SITEMAP_NOT_ADVERTISED' }],
+  errorCodes: [
+    { code: 'SEO_CRAWLER_TEXT_TOO_LARGE' },
+    { code: 'SITEMAP_NOT_BUILT' },
+    { code: 'SITEMAP_NOT_ADVERTISED' },
+    // Spec 220 — a canonical override cell refused by the admin write (`contracts/directives-api.md` §2).
+    { code: 'SEO_CANONICAL_INVALID' },
+  ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   activation: { settingCode: 'seo.enabled', default: true },
@@ -151,9 +172,10 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openSeo.description',
       icon: 'Search',
       targetRoute: '/seo',
-      // The code the screen's own routes are gated by.
-      requiredPermission: 'catalog:write',
-      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines'],
+      // The code that opens the screen, read-only at least (issue #2926); its meta editor's read.
+      requiredPermission: 'catalog:read',
+      entryApiRoute: '/api/v1/admin/seo/meta/:entityType/:entityId',
+      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines', 'noindex', 'canonical'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },

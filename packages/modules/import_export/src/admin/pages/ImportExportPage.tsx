@@ -25,10 +25,10 @@ import { UrlRedirectsImport } from '../components/UrlRedirectsImport.js';
 
 /**
  * Entities whose import is a step flow of its own — a dry run first, then "Apply" — rather than
- * the one-step upload: products (feature 174), URL redirects (spec 213) and product reviews
- * (spec 215).
+ * the one-step upload: products (feature 174), URL redirects (spec 213), product reviews (spec 215)
+ * and filter landing pages (spec 218).
  */
-const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'product-reviews']);
+const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'product-reviews', 'filter-landing-pages']);
 
 /**
  * The import/export centre — the first admin screen that lives in the module
@@ -326,6 +326,9 @@ function EntityCard({
         {entity.name === 'url-redirects' && entity.importHeader && entity.canImport ? <UrlRedirectsImport /> : null}
         {entity.name === 'product-reviews' && entity.importHeader && entity.canImport ? (
           <RowReportImport entity={entity.name} messages="productReviews" counts={['created', 'unchanged', 'refused']} hint={t('productReviews.hint')} />
+        ) : null}
+        {entity.name === 'filter-landing-pages' && entity.importHeader && entity.canImport ? (
+          <RowReportImport entity={entity.name} messages="filterLandingPages" counts={['created', 'updated', 'unchanged', 'refused']} hint={t('filterLandingPages.hint')} />
         ) : null}
 
         {entity.importHeader && entity.canImport ? (

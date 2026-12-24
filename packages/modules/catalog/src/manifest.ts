@@ -412,7 +412,7 @@ export const manifest = defineModuleManifest({
       name: 'seoProductMetaWritePort',
       kind: 'refuses-without',
       whenAbsent:
-        'a product save that changes SEO fields is refused while SEO is off; saves without SEO changes, and duplicates, are unaffected',
+        'while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected',
       reason:
         'Feature 174. The editor saves the product and its SEO fields as one Command: the SEO rows ' +
         'are written on that Command\'s EntityManager, so an SEO refusal rolls the catalog rows back ' +
@@ -795,7 +795,19 @@ export const manifest = defineModuleManifest({
     // Feature 214 — `category`: a category key write naming an unknown channel or a language the
     // channel does not offer (the base sentence speaks of a product's channels).
     { code: 'SCOPE_INVALID', tokens: ['category'] },
-    { code: 'SCOPED_VALUE_INVALID' },
+    // Spec 220 — a refused canonical page of a product save names its reason.
+    {
+      code: 'SCOPED_VALUE_INVALID',
+      tokens: [
+        'canonical_malformed',
+        'canonical_unsafe_path',
+        'canonical_has_query',
+        'canonical_protected_path',
+        'canonical_too_long',
+        'canonical_target_self',
+        'canonical_target_missing',
+      ],
+    },
     { code: 'SELECTION_TOO_LARGE' },
     // Issue #624 (#86) — a grouped product naming itself as a child, and a
     // SKU rename onto a SKU a product or a variant holds (was `400

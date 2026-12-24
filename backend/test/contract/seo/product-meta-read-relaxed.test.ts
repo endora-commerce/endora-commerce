@@ -11,7 +11,9 @@ import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
  * - `GET /api/v1/admin/seo/meta/product/:id` is a static route on `catalog:read`, at G, C and C×L,
  *   and wins over the parametric route; a language without a channel, a channel the product is not
  *   sold in, or a language the channel does not offer is `422`;
- * - the category and CMS-page reads stay on `catalog:write` (a `catalog:read` admin gets `403`);
+ * - issue #2926: the category read opens with `catalog:read` too, and the CMS-page read with
+ *   `catalog:read` and `cms.read` together (its derived values are the page's own texts); saving and
+ *   removing stay on `catalog:write`;
  * - the generic `PUT` / `DELETE …/seo/meta/product/:id` is refused `422 VALIDATION_FAILED`:
  *   product SEO is written only through catalog's save (one audit path, FR-094).
  */
@@ -19,7 +21,11 @@ describe('174 — the product SEO read on catalog:read [contract]', () => {
   let h: BackendServerHandle;
   const run = randomUUID().slice(0, 8);
   const READER = `stub-seo-catalog-reader-${run}`;
+  const CONTENT_READER = `stub-seo-content-reader-${run}`;
+  const CMS_ONLY = `stub-seo-cms-only-${run}`;
+  const WRITER = `stub-seo-catalog-writer-${run}`;
   const ADMIN = { b2b_session: 'stub-admin-session' };
+  const cmsPageId = randomUUID();
   const productId = randomUUID();
   const channelId = randomUUID();
   const otherChannelId = randomUUID();
@@ -34,17 +40,35 @@ describe('174 — the product SEO read on catalog:read [contract]', () => {
   beforeAll(async () => {
     h = await setupBackendServer();
     const em = h.em();
-    const role = em.create(AdminRole, { code: `seo_reader_${run}`, name: `seo reader ${run}`, permissions: ['catalog:read'] });
-    await em.persist(role).flush();
-    const admin = em.create(AdminUser, {
-      email: `seo-reader-${run}@seo.local`,
-      passwordHash: 'x'.repeat(60),
-      adminRoleId: role.id,
-      firstName: 'Seo',
-      lastName: 'Reader',
-    });
-    await em.persist(admin).flush();
-    ADMIN_COOKIES[READER] = { adminUserId: admin.id };
+    for (const [cookie, code, permissions] of [
+      [READER, 'reader', ['catalog:read']],
+      [CONTENT_READER, 'content', ['catalog:read', 'cms.read']],
+      [CMS_ONLY, 'cms', ['cms.read']],
+      [WRITER, 'writer', ['catalog:read', 'catalog:write']],
+    ] as const) {
+      const role = em.create(AdminRole, { code: `seo_${code}_${run}`, name: `seo ${code} ${run}`, permissions: [...permissions] });
+      await em.persist(role).flush();
+      const admin = em.create(AdminUser, {
+        email: `seo-${code}-${run}@seo.local`,
+        passwordHash: 'x'.repeat(60),
+        adminRoleId: role.id,
+        firstName: 'Seo',
+        lastName: 'Reader',
+      });
+      await em.persist(admin).flush();
+      ADMIN_COOKIES[cookie] = { adminUserId: admin.id };
+    }
+    // A draft: its texts are what `cms.read` guards.
+    await sql(
+      `insert into cms_pages
+        (id, path, status, title, body, published_at, archived_at, created_at, updated_at,
+         name, slug, active, description, meta_title, meta_description, meta_keywords,
+         content, languages, version, share_image_asset_id)
+       values (?, ?, 'draft', '{"en-US":"Unannounced"}'::jsonb, '{"en-US":"<p>x</p>"}'::jsonb, null, null, now(), now(),
+         ?, ?, true, null, '{"en-US":"Unannounced"}'::jsonb, null, null, '{"schema_version":1,"languages":{}}'::jsonb,
+         '["en-US"]'::jsonb, 1, null)`,
+      [cmsPageId, `seo-draft-${run}`, `Seo draft ${run}`, `seo-draft-${run}`],
+    );
 
     for (const [id, code] of [
       [channelId, `sc170r-${run}`],
@@ -75,6 +99,7 @@ describe('174 — the product SEO read on catalog:read [contract]', () => {
   afterAll(async () => {
     if (!h) return;
     await sql(`delete from seo_meta_overrides where entity_id = ?`, [productId]);
+    await sql(`delete from cms_pages where id = ?`, [cmsPageId]);
     await sql(`delete from sales_channel_products where product_id = ?`, [productId]);
     await sql(`delete from products where id = ?`, [productId]);
     await sql(`delete from sales_channels where id in (?, ?)`, [channelId, otherChannelId]);
@@ -108,13 +133,35 @@ describe('174 — the product SEO read on catalog:read [contract]', () => {
     expect(res.statusCode, res.body).toBe(422);
   });
 
-  it('keeps the category and CMS page reads on catalog:write', async () => {
-    const category = await h.app.inject({ method: 'GET', url: `/api/v1/admin/seo/meta/category/${categoryId}`, cookies: reader });
-    expect(category.statusCode, category.body).toBe(403);
-    const page = await h.app.inject({ method: 'GET', url: `/api/v1/admin/seo/meta/cms_page/${randomUUID()}`, cookies: reader });
-    expect(page.statusCode, page.body).toBe(403);
-    const asWriter = await h.app.inject({ method: 'GET', url: `/api/v1/admin/seo/meta/category/${categoryId}`, cookies: ADMIN });
-    expect(asWriter.statusCode, asWriter.body).toBe(200);
+  const status = async (method: 'GET' | 'PUT' | 'DELETE', entityType: string, entityId: string, cookie: string): Promise<number> => {
+    const res = await h.app.inject({
+      method,
+      url: `/api/v1/admin/seo/meta/${entityType}/${entityId}?locale=en-US`,
+      cookies: { b2b_session: cookie },
+      ...(method === 'PUT' ? { payload: { title: 'Refused' } } : {}),
+    });
+    return res.statusCode;
+  };
+
+  it('opens the category read with catalog:read (#2926)', async () => {
+    expect(await status('GET', 'category', categoryId, READER)).toBe(200);
+    expect(await status('GET', 'category', categoryId, WRITER)).toBe(200);
+    expect(await status('GET', 'category', categoryId, CMS_ONLY)).toBe(403);
+  });
+
+  it('opens the CMS page read with catalog:read only beside cms.read (#2926)', async () => {
+    const refused = await h.app.inject({ method: 'GET', url: `/api/v1/admin/seo/meta/cms_page/${cmsPageId}`, cookies: reader });
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refused.body).not.toContain('Unannounced');
+    expect(await status('GET', 'cms_page', cmsPageId, CONTENT_READER)).toBe(200);
+    expect(await status('GET', 'cms_page', cmsPageId, CMS_ONLY)).toBe(403);
+    // As before: whoever edits it on the SEO screen reads it there.
+    expect(await status('GET', 'cms_page', cmsPageId, WRITER)).toBe(200);
+  });
+
+  it.each(['PUT', 'DELETE'] as const)('keeps %s on catalog:write (#2926)', async (method) => {
+    expect(await status(method, 'category', categoryId, CONTENT_READER)).toBe(403);
+    expect(await status(method, 'cms_page', cmsPageId, CONTENT_READER)).toBe(403);
   });
 
   it('refuses the generic product PUT and DELETE with 422 VALIDATION_FAILED and writes nothing', async () => {

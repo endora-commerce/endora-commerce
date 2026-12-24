@@ -632,6 +632,7 @@ export function buildPageBuilderEditorConfig(input: PageBuilderEditorConfigInput
 export function PageBuilderEditor({
   data,
   onChange,
+  onLoadNormalized,
   contentKey,
   pageContainer = false,
   context = 'cms',
@@ -647,6 +648,14 @@ export function PageBuilderEditor({
 }: {
   data: Data | null;
   onChange: (data: Data) => void;
+  /**
+   * Takes the documents the canvas completes by itself while it loads: Puck
+   * runs each block's `resolveData` once on mount, and a document stored by an
+   * earlier builder gains the defaults it lacks. Nobody edited anything, so a
+   * host that asks "are there unsaved changes?" must not hear it as an edit.
+   * Without this handler they reach `onChange`, as they always have.
+   */
+  onLoadNormalized?: (data: Data) => void;
   /**
    * Identity of the content currently loaded into the editor — typically
    * `${resourceId}:${language}`. Puck seeds its internal editor state from
@@ -910,6 +919,7 @@ export function PageBuilderEditor({
 
   useEffect(() => {
     pendingSeedRef.current = null;
+    editedRef.current = false;
     lastValidDataRef.current = data ?? emptyData;
     knownRowIdsRef.current = collectRowIds(data ?? emptyData);
     setRowLayoutPickerForId(null);
@@ -921,6 +931,13 @@ export function PageBuilderEditor({
   useEffect(() => {
     lastValidDataRef.current = editorData;
   }, [editorData]);
+
+  // Whether the action behind the next report is Puck completing a block on load: a `replace` while
+  // no block is selected, before anything was edited. An edit of a block's field replaces the block
+  // that **is** selected, an edit of the document's own fields is a `replaceRoot`, and after the
+  // first edit every report is one, so an edit is never taken for a completion.
+  const loadReplacementRef = useRef(false);
+  const editedRef = useRef(false);
 
   const handleEditorChange = useCallback(
     (next: Data) => {
@@ -944,6 +961,11 @@ export function PageBuilderEditor({
       }
       knownRowIdsRef.current = nextRowIds;
       lastValidDataRef.current = next;
+      if (loadReplacementRef.current && !editedRef.current && onLoadNormalized) {
+        onLoadNormalized(next);
+        return;
+      }
+      editedRef.current = true;
       onChange(next);
 
       if (newRowId) {
@@ -951,7 +973,7 @@ export function PageBuilderEditor({
         window.setTimeout(() => setRowLayoutPickerForId(rowId), 0);
       }
     },
-    [onChange],
+    [onChange, onLoadNormalized],
   );
 
   const applyCanvasData = useCallback(
@@ -959,6 +981,7 @@ export function PageBuilderEditor({
       pendingSeedRef.current = next;
       lastValidDataRef.current = next;
       knownRowIdsRef.current = collectRowIds(next);
+      editedRef.current = true;
       onChange(next);
       // Puck treats `data` as initial only — remount so the canvas reseeds.
       setCanvasEpoch((epoch) => epoch + 1);
@@ -1079,6 +1102,7 @@ export function PageBuilderEditor({
   const handlePuckAction = useMemo(
     () =>
       createPuckActionHandler(dispatchRef, (action, appState) => {
+        loadReplacementRef.current = action.type === 'replace' && appState.ui.itemSelector === null;
         if (action.type !== 'insert' || action.componentType !== 'cms.Row') return;
 
         const rowId = resolveInsertedRowId(action, appState.data);

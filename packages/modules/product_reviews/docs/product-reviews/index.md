@@ -10,13 +10,6 @@ products live. A review belongs to a product, never to one of its variants, and 
 channel and the language it was written in. Reviews of a previous shop can be brought in from a file: see
 [Importing and exporting reviews](./import.md).
 
-:::note
-
-This version of the storefront shows average ratings in the catalogue and in search results, but not
-yet on category pages.
-
-:::
-
 ## Switching the module on and off {#switching-the-module}
 
 The module is **off** on a fresh installation. The switch is on the **Modules** screen of the admin
@@ -318,8 +311,9 @@ While the module is on, a product page has a **Customer reviews** section, and t
 beside the product's code lead to it. The section shows the average, how many reviews gave each rating,
 how the shop checks reviews ([Verification statement](#verification-statement)) and a page of reviews
 with links to the others. A product without reviews has the section too, with the statement. Lists of
-products show the average and the count of each product that has reviews, unless **Average on product
-lists** is off; they lead to the product's reviews as well.
+products — the catalogue, search results, category pages and filter landing pages — show the average and
+the count of each product that has reviews, unless **Average on product lists** is off; they lead to the
+product's reviews as well.
 
 A review in another language than the page says which. A signed-in customer can **Report** a review that
 is not their own ([Abuse reports](#abuse-reports)).

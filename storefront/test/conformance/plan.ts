@@ -67,7 +67,7 @@ import ts from 'typescript';
  * types over one subject, because each half of the pair is individually
  * consistent. The pair is gone, and so is the second kind.
  */
-export type SubjectKind = 'product' | 'category' | 'blogPost' | 'contentPage';
+export type SubjectKind = 'product' | 'category' | 'filterLandingPage' | 'blogPost' | 'contentPage';
 
 /**
  * Which kind of content fills a route type's dynamic segments.
@@ -84,6 +84,7 @@ export type SubjectKind = 'product' | 'category' | 'blogPost' | 'contentPage';
 export const SUBJECT_KIND_BY_ROUTE: Readonly<Record<string, SubjectKind>> = {
   '/p/[slug]': 'product',
   '/c/[slug]': 'category',
+  '/c/[slug]/[landing]': 'filterLandingPage',
   '/blog/[[...slug]]': 'blogPost',
   '/[...slug]': 'contentPage',
 };
@@ -102,7 +103,14 @@ export const SUBJECT_KIND_BY_ROUTE: Readonly<Record<string, SubjectKind>> = {
 export const ROUTE_TYPES_WITHOUT_A_SUBJECT: Readonly<
   Record<string, { readonly reason: string; readonly retiredBy: string }>
 > = {
-  // Empty, and it opened with one entry. `/[...slug]` fetched
+  '/c/[slug]/[landing]': {
+    reason:
+      'A filter landing page exists only once an operator creates one (specs/218-filter-landing-pages, ' +
+      'FR-053: the module changes no storefront answer until then), and the demo seed creates none. Its ' +
+      'body is the category page\'s listing component, which `/c/[slug]` measures.',
+    retiredBy: 'a filter landing page in the demo seed, named as the `filterLandingPage` subject (issue #2977)',
+  },
+  // It opened with one entry, since retired. `/[...slug]` fetched
   // `GET /api/v1/cms/pages/{path}`, an endpoint no commit in this repository
   // has ever registered, so every URL under it resolved to `notFound()`: there
   // was no subject to seed and no 200 to assert. `specs/105-cms-root-page-urls/`
@@ -326,7 +334,7 @@ function manifestKeyOf(source: string, appRoot: string): string {
  * subjects — the three inputs a real run reads, and the top of the analysis.
  *
  * `ledger` defaults to {@link ROUTE_TYPES_WITHOUT_A_SUBJECT} and is a parameter
- * for one reason: that ledger is **empty**, and three of this analysis's
+ * for one reason: that ledger drains, and three of this analysis's
  * refusals are about what an entry does. A red proof written against the real
  * constant stops proving anything the moment the constant empties — which is
  * the state a two-way ledger is supposed to reach — so the proofs supply their

@@ -263,6 +263,8 @@ describe.each([
     expect(numberLinks(html)).toEqual([]);
     expect(controlLinks(html).find((a) => a.rel === 'prev')?.href).toBe(address);
     expect(controlLinks(html).find((a) => a.rel === 'next')?.href).toBe(`${address}?page=3`);
+    // Issue #2876 — no page label either: it would flash before the numbers.
+    expect(html).not.toMatch(/>(?:Page|Strona) 2</);
   });
 
   it('with the count known, the whole control is in the server HTML (FR-030)', async () => {
@@ -276,12 +278,13 @@ describe.each([
   it.each([
     ['null (timed out)', async () => null],
     ['a failure', async () => Promise.reject(new Error('count failed'))],
-  ])('with the count %s, the page shows previous and next (FR-033, US1-8)', async (_label, count) => {
+  ])('with the count %s, the page shows previous, its own number and next (FR-033, US1-8, #2876)', async (_label, count) => {
     catalog.getProductCount.mockImplementation(count);
     const html = await complete(await open({ page: '2' }));
     expect(html).toContain('Widget 25');
     expect(numberLinks(html)).toEqual([]);
     expect(controlLinks(html).map((a) => a.rel)).toEqual(['prev', 'next']);
+    expect(html).toMatch(/<li[^>]*aria-current="page"[^>]*>(?:Page|Strona) 2<\/li>/);
   });
 
   it('a page past the end answers 404 while the count is still pending (FR-003, SC-003)', async () => {

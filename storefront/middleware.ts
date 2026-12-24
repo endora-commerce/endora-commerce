@@ -34,6 +34,7 @@ import {
 } from './lib/i18n/locale-path';
 import {
   ROBOTS_RESPONSE_HEADER,
+  forwardListingPolicy,
   forwardRobotsDefault,
   isDocumentPath,
   robotsDirective,
@@ -162,6 +163,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
     if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, null, redirectMap);
     if (slash !== null) return trailingSlashAnswer(request, slash);
     forwardRobotsDefault(requestHeaders, directive);
+    forwardListingPolicy(requestHeaders, policy);
     stampChannel(requestHeaders, channelCode, identity);
     // Feature 167 — files carry no language; a client's value is never forwarded.
     requestHeaders.delete(LANGUAGE_REQUEST_HEADER);
@@ -196,6 +198,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   // Written or deleted on every request, so the layout never reads a value a
   // client supplied.
   forwardRobotsDefault(requestHeaders, directive);
+  forwardListingPolicy(requestHeaders, policy);
   stampChannel(requestHeaders, channelCode, identity);
 
   const urlLanguages = identity?.urlLanguages ?? [];

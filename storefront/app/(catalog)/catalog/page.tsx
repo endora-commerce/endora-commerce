@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { permanentRedirect, redirect } from 'next/navigation';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { getServerContext } from '../../../lib/server-context';
+import { listingNoindex } from '../../../lib/seo/listing-metadata';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { seo } from './seo';
 import { catalogListing } from './catalog-listing';
@@ -29,6 +30,11 @@ import {
  * listing's own, as on page 1 — and the layout's description end in " – page N" (FR-023). No robots of its own: the
  * channel's default is the middleware's (FR-024). Whether page N exists is the page component's to
  * decide (FR-003); a malformed `page` is not found whatever the listing holds.
+ *
+ * `specs/218-filter-landing-pages/` (`contracts/seo-listing-robots.md`) — two kinds of state are
+ * `noindex, follow` with no canonical and no alternates: one with as many filters as the channel's
+ * *Do not index filtered listings* names, as on a category page; and one with a text query, always,
+ * because it shows the results the search page shows.
  */
 export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
   // A caller that passes no query (a test, a tool) asks for page 1.
@@ -40,8 +46,10 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   const t = tForLocale(locale);
   // Its own, or the page carries the layout's title, which is the home page's.
   const title = t('catalog.heading');
+  const head = page >= 2 ? listingPageHeadFields({ title, description: t('chrome.layout.description') }, page, t) : { title };
+  if (await listingNoindex('catalog', search)) return { ...head, robots: { index: false, follow: true } };
   return {
-    ...(page >= 2 ? listingPageHeadFields({ title, description: t('chrome.layout.description') }, page, t) : { title }),
+    ...head,
     // Feature 167 — canonical under the language prefix, with hreflang alternates (page 1 only).
     alternates: {
       ...(page === 1 ? alternates : {}),

@@ -50,6 +50,7 @@ platformy, a nie tego, co akurat zostało opisane.
 | [Szablony dokumentów](./document-templates.md) | Projektowanie dokumentów PDF generowanych przez platformę — porównania produktów, faktury i zapytania ofertowego — w Page Builderze, dla każdego rodzaju dokumentu, języka i kanału sprzedaży | @endora-commerce/mod-document-templates |
 | `email` | _brak strony_ | @endora-commerce/mod-email |
 | `erp_connector` | _brak strony_ | @endora-commerce/mod-erp-connector |
+| [Strony filtrów](./filter-landing-pages.md) | Wybrane kombinacje filtrów kategorii, każda podawana jako osobna strona dla kanału sprzedaży i języka | @endora-commerce/mod-filter-landing-pages |
 | [Formularze](./forms.md) | Kreator formularzy — formularze z sekcjami, logiką warunkową i tłumaczeniami, umieszczane na stronach blokiem Formularz, z zapisanymi zgłoszeniami, notatkami, eksportem CSV, powiadomieniami e-mail, okresem przechowywania i zdarzeniem webhooka | @endora-commerce/mod-forms |
 | [Google Analytics](./google-analytics.md) | Google Analytics 4 dla storefrontu — Measurement ID dla każdego kanału, Enhanced Ecommerce, kreator zdarzeń własnych i opcjonalne tagowanie po stronie serwera | @endora-commerce/mod-google-analytics |
 | [Google Tag Manager](./google-tag-manager.md) | Kontenery Google Tag Manager osobno dla każdego kanału sprzedaży, z udokumentowanymi zdarzeniami e-commerce w dataLayer i opcjonalnym przekazywaniem zdarzeń po stronie serwera | @endora-commerce/mod-google-tag-manager |
@@ -82,7 +83,7 @@ platformy, a nie tego, co akurat zostało opisane.
 | [Zwroty](./returns.md) | Zwroty i reklamacje (RMA) — zgłoszenie, weryfikacja, przesyłki zwrotne i rozliczenie według konfigurowalnego grafu statusów | @endora-commerce/mod-returns |
 | [Kanały sprzedaży](./sales_channels/index.md) | Rejestr kanałów, wyznaczanie kanału dla żądania i dwukierunkowe przypisania dla każdej encji zależnej od kanału | @endora-commerce/mod-sales-channels |
 | [Wyszukiwanie w sklepie](./search.md) | Indeksator Meilisearch i warstwa zapytań | @endora-commerce/mod-search |
-| [SEO](./seo.md) | Wyznaczanie meta tagów, indeks map witryny i jego pliki, ustawienia robots dla wyszukiwarek i llms.txt | @endora-commerce/mod-seo |
+| [SEO](./seo.md) | Wyznaczanie meta tagów, dyrektywa dla robotów i strona kanoniczna każdej strony, indeks map witryny i jego pliki, ustawienia robots dla wyszukiwarek i llms.txt | @endora-commerce/mod-seo |
 | [Ustawienia](./settings/index.md) | Konfiguracja platformy deklarowana w manifestach, z wartościami dla poszczególnych kanałów sprzedaży i API odczytu z pamięcią podręczną | @endora-commerce/mod-settings |
 | [Przesyłki](./shipments.md) | Rekord przesyłki z możliwością ponowienia i jego cykl życia — odpowiednik modułu payments po stronie dostawy | @endora-commerce/mod-shipments |
 | [Listy zakupowe](./shopping_lists.md) | Nazwane listy zakupów klienta, które można zamienić w koszyk lub zapytanie ofertowe | @endora-commerce/mod-shopping-lists |

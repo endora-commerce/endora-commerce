@@ -65,6 +65,8 @@ import { cartActionFailure } from '../../../../lib/cart-action-failure';
 import { CART_ERRORS } from '../../../../lib/commerce-errors';
 import { errorFiguresQuery } from '../../../../lib/url-error-figures';
 import { withoutViewer } from '../../../../lib/api/client';
+import { getPageDirectives } from '../../../../lib/api/seo-directives';
+import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 
@@ -91,7 +93,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const search = searchParams ? await searchParams : {};
   const variantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale } = await getServerContext();
+  const { ctx, locale, modules } = await getServerContext();
   // Deliberately the anonymous answer, even for a signed-in buyer (issue
   // #265): this output is the crawler's and the social card's, it carries no
   // price to personalise, and asking it as the buyer would cost the shared
@@ -102,8 +104,16 @@ export async function generateMetadata({
     // own: the page answers the permanent redirect, so nothing here is indexed.
     const resolution = await resolveProductKey(slug, anonymous);
     if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
-    const product = await getProductBySlug(resolution.productId, anonymous);
-    const languages = alternateLanguages(product.paths);
+    // Spec 220 — the product's own robots directive and canonical override, read beside the
+    // product (it never rejects; `null` leaves the head as it was).
+    const [product, directives] = await Promise.all([
+      getProductBySlug(resolution.productId, anonymous),
+      getPageDirectives({ entityType: 'product', entityId: resolution.productId }, anonymous, modules),
+    ]);
+    const pageHead = pageHeadMetadata(
+      { canonical: product.paths.canonical, languages: alternateLanguages(product.paths) },
+      { directives },
+    );
     // Feature 002 (T052) — if `?variant=<sku>` is present and the
     // SKU is a known variant, surface the variant's identity in the
     // social card title so different variants get distinct previews
@@ -125,10 +135,13 @@ export async function generateMetadata({
       // should hold and the rest point at it. Feature 163 (FR-074) — both the
       // canonical and the `hreflang` alternates are the backend's paths, built
       // for the effective key per language; alternates only where the product
-      // is available to anonymous visitors.
+      // is available to anonymous visitors. Spec 220 — `resolvePageHead` over them: the product's
+      // `noindex` drops both, an active canonical override replaces the canonical and drops the
+      // alternates, and an excluded language version leaves them (`page-head-resolution.md` §3b).
+      ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
       alternates: {
-        canonical: product.paths.canonical,
-        ...(languages ? { languages } : {}),
+        canonical: pageHead.alternates.canonical,
+        ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
       },
       openGraph: {
         title: `${product.seo.openGraph.title}${titleSuffix}`,

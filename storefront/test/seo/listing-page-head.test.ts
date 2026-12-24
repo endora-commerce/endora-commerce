@@ -8,10 +8,9 @@ import type { UrlLanguageState } from '../../lib/i18n/locale-path';
  * `specs/221-numbered-pagination/` T041 — page N's head on the category page and on `/catalog`
  * (`contracts/listing-pages.md` §3; FR-020 – FR-024, FR-070; SC-001).
  *
- * Spec 220's `resolvePageHead` is not on this branch's base, so page N's head is its own S with the
- * inputs that exist (FR-024's rule until spec 220 is delivered): no page-level directives, no
- * canonical override. The channel's default robots is the middleware's, as today, so no head here
- * carries a robots directive of its own — and so none carries a `noindex` beside its canonical.
+ * No page here holds a directive of its own, so page N's head is its own canonical, alternates and
+ * title, without a robots directive: the channel's default robots is the middleware's. What spec
+ * 220's directives make of the numbered pages is in `page-directives-heads.test.ts`.
  */
 
 const server = vi.hoisted(() => ({

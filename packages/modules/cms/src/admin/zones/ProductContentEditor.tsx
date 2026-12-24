@@ -49,6 +49,8 @@ export function ProductContentEditor({
     <PageBuilderEditor
       data={document}
       onChange={handleChange}
+      // What the canvas completes while it loads is not the operator's edit: the host is not told.
+      onLoadNormalized={setDocument}
       // Puck seeds from `data` on mount only, so the key is what re-seeds the
       // canvas for another product, attribute or language.
       contentKey={`product:${productId}:${attributeKey}:${language}`}

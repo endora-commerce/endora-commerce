@@ -14,7 +14,9 @@ const languages = [
   { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false },
 ];
 const ctx = { locale: 'en-US', salesChannelCode: 'web', viewerSession: 'session' };
-const context = { ctx, urlState: { languages, aliases: [], current: 'en-US' } };
+const modules = { isPresent: (id: string) => id !== 'filter_landing_pages' || landingPagesOn };
+let landingPagesOn = true;
+const context = { ctx, modules, urlState: { languages, aliases: [], current: 'en-US' } };
 vi.mock('../../lib/server-context', () => ({ getServerContext: async () => context }));
 
 const api = vi.hoisted(() => ({
@@ -23,9 +25,11 @@ const api = vi.hoisted(() => ({
   getProductBySlug: vi.fn(),
   getBlogBySlug: vi.fn(),
   getCmsPageBySlug: vi.fn(),
+  resolveLandingPage: vi.fn(),
 }));
 vi.mock('../../lib/api/catalog', () => api);
 vi.mock('../../lib/api/blog', () => api);
+vi.mock('../../lib/api/filter-landing-pages', () => api);
 vi.mock('../../lib/api/cms', () => ({
   getCmsPageBySlug: api.getCmsPageBySlug,
   normalizeCmsUrlPath: (path: string) => path,
@@ -39,6 +43,7 @@ vi.mock('../../lib/blog/blog-routing', async (importActual) => ({
 }));
 
 const { pageLanguagePaths } = await import('../../lib/i18n/page-languages');
+const { landingAddress } = await import('../../app/(catalog)/c/[slug]/[landing]/resolution');
 const { productById, productIdForKey } = await import('../../app/(catalog)/p/[slug]/resolution');
 
 function visit(path: string, extra: Record<string, string> = {}): Promise<Readonly<Record<string, string>>> {
@@ -58,6 +63,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   readBlogRouting.mockResolvedValue(null);
   context.urlState.languages = languages;
+  landingPagesOn = true;
 });
 
 describe('pageLanguagePaths', () => {
@@ -81,6 +87,46 @@ describe('pageLanguagePaths', () => {
       expect(read).toHaveBeenCalledTimes(2);
       expect(read.mock.calls[1]).toEqual(read.mock.calls[0]);
     }
+  });
+
+  describe('on a filter landing page', () => {
+    const category = { kind: 'category', categoryId: 'id-1', paths: { alternates: alternates('/pl/c/wiertarki', '/en/c/drill-drivers') } };
+    const landing = (paths: { languageCode: string; path: string }[]) => ({ kind: 'landing', paths: { canonical: '/en/c/drill-drivers/bosch-drills', alternates: paths } });
+
+    it.each([
+      ['from English', '/c/drill-drivers/bosch-drills', ['drill-drivers', 'bosch-drills']],
+      ['from Polish', '/c/wiertarki/bosch', ['wiertarki', 'bosch']],
+    ])('answers its address in each language, %s, from the reads the page itself makes', async (_name, path, [key, segment]) => {
+      api.resolveCategoryKey.mockResolvedValue(category);
+      api.resolveLandingPage.mockResolvedValue(landing(alternates('/pl/c/wiertarki/bosch', '/en/c/drill-drivers/bosch-drills')));
+      expect(await visit(path)).toEqual(pair('/pl/c/wiertarki/bosch', '/en/c/drill-drivers/bosch-drills'));
+
+      await landingAddress(key!, segment!, context.ctx, context.modules as never);
+      for (const read of [api.resolveCategoryKey, api.resolveLandingPage]) {
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(read.mock.calls[1]).toEqual(read.mock.calls[0]);
+      }
+    });
+
+    it('answers the category in a language that has no version of the page', async () => {
+      api.resolveCategoryKey.mockResolvedValue(category);
+      api.resolveLandingPage.mockResolvedValue(landing([{ languageCode: 'en-US', path: '/en/c/drill-drivers/bosch-drills' }]));
+      expect(await visit('/c/drill-drivers/bosch-drills')).toEqual(pair('/pl/c/wiertarki', '/en/c/drill-drivers/bosch-drills'));
+    });
+
+    it('is empty for an address that redirects, names no page or could not be read, and asks nothing with the module off', async () => {
+      api.resolveCategoryKey.mockResolvedValue(category);
+      for (const answer of [{ kind: 'redirect', path: '/en/c/drill-drivers/new', permanent: true }, null]) {
+        api.resolveLandingPage.mockResolvedValue(answer);
+        expect(await visit('/c/drill-drivers/old')).toEqual({});
+      }
+      api.resolveLandingPage.mockRejectedValue(new Error('backend down'));
+      expect(await visit('/c/drill-drivers/bosch-drills')).toEqual({});
+      vi.resetAllMocks();
+      landingPagesOn = false;
+      expect(await visit('/c/drill-drivers/bosch-drills')).toEqual({});
+      expect(api.resolveCategoryKey).not.toHaveBeenCalled();
+    });
   });
 
   it('answers a blog entry under the operator\'s own blog prefix, on the page of the list asked for', async () => {

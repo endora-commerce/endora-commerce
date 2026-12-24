@@ -16,6 +16,7 @@ import {
 import { Category } from '../entities/category.entity.js';
 import { categoriesShownInChannel, liveAssignedCategories } from './category-channel-scope.js';
 import { CategoryUrlKeyService } from './category-url-key.service.js';
+import { categoryStorefrontPaths } from './category-storefront-paths.js';
 
 /** The host name side-table loaders register against (`specs/187-side-table-extensions/`). */
 const HOST = 'catalog.Category';
@@ -50,10 +51,10 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
     private readonly emFactory: () => EntityManager,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
-    /** The kernel's channel-membership accessor; absent in a hand-built service, which cannot answer {@link servedOnChannel} or {@link channelRestrictsCategories}. */
+    /** The kernel's channel-membership accessor; absent in a hand-built service, which cannot answer {@link servedOnChannel}, {@link channelRestrictsCategories} or {@link reachableStorefrontPaths}. */
     private readonly membership?: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
     /**
-     * The kernel's channel lookup: {@link servedOnChannel} takes a channel id from its caller, and an
+     * The kernel's channel lookup: {@link servedOnChannel} and {@link reachableStorefrontPaths} take a channel id from their caller, and an
      * id that names no channel has no assignments, which the rule reads as "every category" (#2871).
      */
     private readonly channels?: Pick<SalesChannelResolutionPort, 'getById'>,
@@ -142,6 +143,17 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
    */
   async effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
     return new CategoryUrlKeyService().effectiveKeysFor(this.emFactory(), categoryIds, channelId);
+  }
+
+  async reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
+    const ids = [...new Set(categoryIds)];
+    if (ids.length === 0) return new Map();
+    if (this.membership === undefined || this.channels === undefined) {
+      throw new Error('reachableStorefrontPaths needs the channel-membership accessor and the channel lookup');
+    }
+    const channel = await this.channels.getById(channelId);
+    if (channel === null) return new Map();
+    return categoryStorefrontPaths(this.emFactory(), ids, channel, { scope: categoriesShownInChannel(this.membership, channel.id) });
   }
 
   async listWithInventoryThresholds(): Promise<CatalogCategoryRecord[]> {

@@ -72,6 +72,65 @@ export function productKeyOfLogicalPath(path: string): string | null {
   }
 }
 
+/** The product holding a (language, logical path) on a channel, and how. */
+export interface ProductAtPath {
+  readonly entityId: string;
+  readonly class: AddressClass;
+}
+
+/**
+ * The one product lookup behind `classifyPaths` here and feature 220's `entitiesAtPaths` of the
+ * `products` sitemap source (`specs/220-page-robots-canonical/contracts/sitemap-indexability.md` §1):
+ * which live product of the channel holds each (language, `/p/<key>`) — as its effective key at that
+ * language (`live`) or as a former key kept in `product_url_redirects` (`former`). Keyed by
+ * {@link addressClassKey} over the item as given; an item no product holds is absent. Applies no
+ * availability and no audience; membership of the channel goes through the kernel's bridge table
+ * (Principle XII). Three statements whatever the number of items, none when no item is a product path.
+ */
+export async function productsAtPaths(
+  em: EntityManager,
+  channel: { readonly id: string; readonly languages: readonly string[] },
+  items: readonly { readonly languageCode: string; readonly logicalPath: string }[],
+): Promise<Map<string, ProductAtPath>> {
+  const out = new Map<string, ProductAtPath>();
+  const wanted = items
+    .map((item) => ({ ...item, key: productKeyOfLogicalPath(item.logicalPath) }))
+    .filter((item): item is typeof item & { key: string } => item.key !== null);
+  if (wanted.length === 0) return out;
+  const lowered = [...new Set(wanted.map((item) => item.key.toLowerCase()))];
+  // Candidates: a channel key row with the key, or a live product whose slug is the key.
+  const candidates = await em.execute<Array<{ id: string; slug: string }>>(
+    `select p.id::text as id, p.slug from products p
+      where p.deleted_at is null
+        and exists (select 1 from sales_channel_products m where m.product_id = p.id and m.sales_channel_id = ?)
+        and (lower(p.slug) = any(array[?]::text[])
+             or exists (select 1 from product_url_keys k
+                         where k.product_id = p.id and k.sales_channel_id = ? and lower(k.key) = any(array[?]::text[])))`,
+    [channel.id, lowered, channel.id, lowered],
+  );
+  const keys = await loadEffectiveKeys(em, candidates, { id: channel.id, languages: [...channel.languages] });
+  const live = new Map<string, string>();
+  for (const [productId, productKeys] of keys) {
+    for (const [languageCode, key] of productKeys) live.set(addressClassKey(languageCode.toLowerCase(), key.toLowerCase()), productId);
+  }
+  const former = await em.execute<Array<{ product_id: string; language_code: string; key: string }>>(
+    `select r.product_id::text as product_id, r.language_code, r.key from product_url_redirects r
+       join products p on p.id = r.product_id and p.deleted_at is null
+      where r.sales_channel_id = ? and lower(r.key) = any(array[?]::text[])`,
+    [channel.id, lowered],
+  );
+  const kept = new Map(former.map((row) => [addressClassKey(row.language_code.toLowerCase(), row.key.toLowerCase()), row.product_id]));
+  for (const item of wanted) {
+    const probe = addressClassKey(item.languageCode.toLowerCase(), item.key.toLowerCase());
+    const key = addressClassKey(item.languageCode, item.logicalPath);
+    const holder = live.get(probe);
+    const formerHolder = kept.get(probe);
+    if (holder !== undefined) out.set(key, { entityId: holder, class: 'live' });
+    else if (formerHolder !== undefined) out.set(key, { entityId: formerHolder, class: 'former' });
+  }
+  return out;
+}
+
 export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlAddressSource {
   const now = deps.now ?? (() => new Date());
 
@@ -169,41 +228,7 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
       const out = new Map<string, AddressClass>();
       const channel = await scopeChannel(channelId);
       if (channel === null) return out;
-      const wanted = items
-        .map((item) => ({ ...item, key: productKeyOfLogicalPath(item.logicalPath) }))
-        .filter((item): item is typeof item & { key: string } => item.key !== null);
-      if (wanted.length === 0) return out;
-      const lowered = [...new Set(wanted.map((item) => item.key.toLowerCase()))];
-      const em = deps.emFactory();
-      // Candidates: a channel key row with the key, or a live product whose slug is the key;
-      // membership of the channel through the kernel's bridge table (Principle XII).
-      const candidates = await em.execute<Array<{ id: string; slug: string }>>(
-        `select p.id::text as id, p.slug from products p
-          where p.deleted_at is null
-            and exists (select 1 from sales_channel_products m where m.product_id = p.id and m.sales_channel_id = ?)
-            and (lower(p.slug) = any(array[?]::text[])
-                 or exists (select 1 from product_url_keys k
-                             where k.product_id = p.id and k.sales_channel_id = ? and lower(k.key) = any(array[?]::text[])))`,
-        [channelId, lowered, channelId, lowered],
-      );
-      const keys = await loadEffectiveKeys(em, candidates, channel);
-      const live = new Set<string>();
-      for (const productKeys of keys.values()) {
-        for (const [languageCode, key] of productKeys) live.add(addressClassKey(languageCode.toLowerCase(), key.toLowerCase()));
-      }
-      const former = await em.execute<Array<{ language_code: string; key: string }>>(
-        `select r.language_code, r.key from product_url_redirects r
-           join products p on p.id = r.product_id and p.deleted_at is null
-          where r.sales_channel_id = ? and lower(r.key) = any(array[?]::text[])`,
-        [channelId, lowered],
-      );
-      const kept = new Set(former.map((row) => addressClassKey(row.language_code.toLowerCase(), row.key.toLowerCase())));
-      for (const item of wanted) {
-        const probe = addressClassKey(item.languageCode.toLowerCase(), item.key.toLowerCase());
-        const key = addressClassKey(item.languageCode, item.logicalPath);
-        if (live.has(probe)) out.set(key, 'live');
-        else if (kept.has(probe)) out.set(key, 'former');
-      }
+      for (const [key, held] of await productsAtPaths(deps.emFactory(), channel, items)) out.set(key, held.class);
       return out;
     },
 
