@@ -3182,6 +3182,8 @@
   "translations.import.file.columnsMissing": "The file lacks the columns {columns}. Separate the columns with a comma or a semicolon, and start from a file exported from this screen.",
   "appShell.languageIndicator.completeness": "{percent} translated",
   "translations.import.finding.surfaceUnknown": "The surface must be platform or storefront, as the exported file names it.",
+  "emailComponents.defaultFooter.reason": "You are receiving this email because of activity related to your account.",
+  "emailComponents.defaultFooter.unsubscribe": "Unsubscribe",
   "emailComponents.orderSummary.column.sku": "SKU",
   "emailComponents.orderSummary.column.item": "Item",
   "emailComponents.orderSummary.column.qty": "Qty",
