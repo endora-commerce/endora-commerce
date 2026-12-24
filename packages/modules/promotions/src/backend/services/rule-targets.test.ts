@@ -32,12 +32,12 @@ describe('createRuleTargets', () => {
     expect(await targets.deliveryMethods()).toEqual([{ id: 'd1', code: 'dpd', name: 'Courier' }]);
   });
 
-  it('asks for live categories, and for a bounded number of Organizations', async () => {
+  it('asks for live categories, and for a bounded number of live Organizations', async () => {
     const targets = createRuleTargets(sources());
     await targets.categories();
     await targets.organizations();
     expect(listAll).toHaveBeenLastCalledWith({ liveOnly: true });
-    expect(searchByName).toHaveBeenLastCalledWith('', 200);
+    expect(searchByName).toHaveBeenLastCalledWith('', 200, { liveOnly: true });
   });
 
   it('answers an empty picker while the module that owns the methods is off', async () => {

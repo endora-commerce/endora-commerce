@@ -8,7 +8,7 @@ import type {
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { PromotionRuleTargetPorts } from '../routes.js';
 
-/** How many Organizations the picker lists, in name order. */
+/** How many Organizations the picker lists, in name order; deleted and merged ones take no place. */
 const ORGANIZATION_LIMIT = 200;
 
 export interface RuleTargetSources {
@@ -40,7 +40,7 @@ export function createRuleTargets(sources: RuleTargetSources): Required<Promotio
     customerGroups: async () =>
       (await sources.customerGroups.listAll()).map(({ id, code, name }) => ({ id, code, name })),
     organizations: async () =>
-      (await sources.organizations.searchByName('', ORGANIZATION_LIMIT)).map(({ id, name, taxId }) => ({
+      (await sources.organizations.searchByName('', ORGANIZATION_LIMIT, { liveOnly: true })).map(({ id, name, taxId }) => ({
         id,
         name,
         taxId: taxId ?? null,
