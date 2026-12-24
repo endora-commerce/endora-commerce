@@ -82,6 +82,12 @@ export interface CompiledRedirectMap {
   readonly patterns: Readonly<Record<string, readonly number[]>>;
   /** Rule index → normalised pattern. */
   readonly patternSources: Readonly<Record<number, string>>;
+  /**
+   * Indexes, ascending, of the rules the module wrote itself when a page moved. Such a rule is taken
+   * back the moment a page returns to its source, so the storefront checks the map before it
+   * answers one and lets no cache keep the answer. Absent when there is none.
+   */
+  readonly automatic?: readonly number[];
   /** Lazy set only — never in the public payload: rule index → the entity to ask about. */
   readonly entityTargets?: Readonly<Record<number, RedirectEntityTarget>>;
 }
@@ -98,7 +104,14 @@ export interface RedirectRequest {
 
 /** What the matcher answers when a rule applies. */
 export type RedirectDecision =
-  | { readonly kind: 'redirect'; readonly ruleId: string; readonly status: RedirectMoveStatus; readonly location: string }
+  | {
+      readonly kind: 'redirect';
+      readonly ruleId: string;
+      readonly status: RedirectMoveStatus;
+      readonly location: string;
+      /** Present on an automatic rule's answer only ({@link CompiledRedirectMap.automatic}). */
+      readonly automatic?: true;
+    }
   | { readonly kind: 'gone'; readonly ruleId: string }
   | {
       readonly kind: 'entity';
@@ -133,12 +146,21 @@ export const PROTECTED_PATHS: readonly string[] = [
   '/_next',
   '/robots.txt',
   '/sitemap.xml',
+  // Spec 217 — the route the sitemap's files are rewritten to; the files themselves are below.
+  '/seo-sitemaps',
   '/llms.txt',
   '/manifest.webmanifest',
   '/auth/federated',
   '/service-unavailable',
   '/gone',
 ];
+
+/**
+ * Spec 217 — a sitemap file at the storefront's root (`/sitemap-products-3.xml`), protected like
+ * `/sitemap.xml`. `SITEMAP_FILE_NAME_RE` of `seo-sitemap.ts`, spelled out because this file imports
+ * nothing; a test holds the two equal.
+ */
+export const PROTECTED_SITEMAP_FILE_RE = /^sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\.xml$/;
 
 /** Query parameters that survive the `ignore` handling (FR-011). `utm_*` is a prefix. */
 export const TRACKING_PARAMETERS: readonly string[] = ['utm_*', 'gclid', 'fbclid', 'msclkid'];
@@ -499,6 +521,7 @@ function normalizeLiteral(text: string, caseSensitive: boolean): string | null {
 
 /** Whether normalised segments are a technical address or below one (§3). */
 export function isProtectedPath(segments: readonly string[]): boolean {
+  if (segments.length === 1 && PROTECTED_SITEMAP_FILE_RE.test((segments[0] ?? '').toLowerCase())) return true;
   for (const protectedPath of PROTECTED_PATHS) {
     const parts = protectedPath.slice(1).split('/');
     if (segments.length < parts.length) continue;
@@ -693,6 +716,8 @@ export interface RedirectRuleDescriptor {
   readonly keepRemainder: boolean;
   /** ISO 8601. */
   readonly createdAt: string;
+  /** The module wrote the rule itself when a page moved. */
+  readonly automatic?: boolean;
   readonly target:
     | { readonly kind: 'path'; readonly path: string }
     | { readonly kind: 'url'; readonly url: string }
@@ -798,6 +823,7 @@ export function buildRedirectMap(header: RedirectMapHeader, rules: readonly Redi
   const patternSources: Record<number, string> = {};
   const queryConditions: Record<number, (readonly [string, string])[]> = {};
   const entityTargets: Record<number, RedirectEntityTarget> = {};
+  const automatic: number[] = [];
   let hasEntity = false;
 
   ordered.forEach((rule, index) => {
@@ -806,6 +832,7 @@ export function buildRedirectMap(header: RedirectMapHeader, rules: readonly Redi
     language.push(rule.languageCode);
     query.push(QUERY_HANDLING_CODES[rule.queryHandling]);
     keepRemainder.push(rule.matchType === 'prefix' && rule.keepRemainder);
+    if (rule.automatic === true) automatic.push(index);
     let t = -1;
     if (rule.target.kind === 'path' || rule.target.kind === 'url') {
       const value = rule.target.kind === 'path' ? rule.target.path : rule.target.url;
@@ -852,6 +879,7 @@ export function buildRedirectMap(header: RedirectMapHeader, rules: readonly Redi
     prefixes,
     patterns,
     patternSources,
+    ...(automatic.length > 0 ? { automatic } : {}),
     ...(hasEntity ? { entityTargets } : {}),
   };
 }
@@ -1118,7 +1146,13 @@ function decide(map: CompiledRedirectMap, request: RedirectRequest, winner: Cand
   }
   const location = `${base}${composeSearch(targetQuery, request.search, queryCode)}${fragment}`;
   if (!validateTarget(location, map.allowedHosts)) return null;
-  return { kind: 'redirect', ruleId, status: status as RedirectMoveStatus, location };
+  return {
+    kind: 'redirect',
+    ruleId,
+    status: status as RedirectMoveStatus,
+    location,
+    ...(map.automatic?.includes(index) === true ? { automatic: true as const } : {}),
+  };
 }
 
 function substituteCaptures(template: string, captures: readonly string[]): string {

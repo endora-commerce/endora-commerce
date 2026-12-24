@@ -6,6 +6,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import htmlBots from 'next/dist/shared/lib/router/utils/html-bots.js';
+
 import { PUBLIC_API_BASE_URL_VAR, absoluteHttpUrlProblem, environmentRefusal } from './lib/env.mjs';
 import { ENFORCED_CONTENT_POLICY, reportOnlyContentPolicy } from './lib/content-policy.mjs';
 import { GENERATOR_MARKER_VAR, generatorMarker } from './lib/generator-marker.mjs';
@@ -173,6 +175,16 @@ const nextConfig = {
   // Self-contained production server (`.next/standalone/storefront/server.js`)
   // for a slim Docker runtime image — no full node_modules at runtime.
   output: 'standalone',
+  /**
+   * Who gets the page's metadata inside `<head>`, with the first byte held back until it is known.
+   *
+   * Next streams `generateMetadata` to everyone else: when a read behind it is not cached yet, the
+   * title, the canonical and the `hreflang` links arrive after `</head>`, in the body. A browser does
+   * not care, but Google ignores a canonical and `hreflang` found there. Next leaves Googlebot out of
+   * its own list because Googlebot runs scripts; what it indexes before it has rendered the page is
+   * still the HTML. The option replaces Next's list, so that list is read from Next and extended.
+   */
+  htmlLimitedBots: new RegExp(`${htmlBots.HTML_LIMITED_BOT_UA_RE.source}|Googlebot`, 'i'),
   // The app lives in a pnpm monorepo; trace from the repo root so the workspace
   // packages (@endora-commerce/*) are bundled into the standalone output.
   outputFileTracingRoot: path.join(dirname, '..'),
@@ -223,6 +235,19 @@ const nextConfig = {
       { source: '/cms/:path*', destination: '/:path*', permanent: true },
     ];
   },
+  /**
+   * The sitemap's files answer at the host root, where the index names them
+   * (`specs/217-sitemap-index/contracts/storefront-sitemap-api.md` §5): every name
+   * `SITEMAP_FILE_NAME_RE` accepts goes to `app/seo-sitemaps/[file]/route.ts`.
+   * `beforeFiles`, so it wins over the CMS catch-all.
+   */
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: '/:file(sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\\.xml)', destination: '/seo-sitemaps/:file' },
+      ],
+    };
+  },
   async headers() {
     return [
       {
@@ -247,7 +272,9 @@ const nextConfig = {
       // page and the verification page carry a bearer token in their address. No referrer
       // leaves them and no crawler indexes them. After the catch-all, so these win; with and
       // without the channel's language prefix.
-      ...['/returns/track/:path*', '/:lang/returns/track/:path*', '/returns/guest/verify', '/:lang/returns/guest/verify'].map(
+      ...['/returns/track/:path*', '/:lang/returns/track/:path*', '/returns/guest/verify', '/:lang/returns/guest/verify',
+        // Spec 215 — the withdrawal link of an e-mail and the pages it leads to.
+        '/consent/withdraw/:path*', '/:lang/consent/withdraw/:path*'].map(
         (source) => ({
           source,
           headers: [

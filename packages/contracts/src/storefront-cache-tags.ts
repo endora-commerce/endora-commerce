@@ -22,7 +22,7 @@ export const CMS_STOREFRONT_CACHE_TAGS = {
   pages: 'cms:page',
   /** One page's reads, on every channel and language it is served under. */
   page: (slug: string): string => `cms:page:${slug}`,
-  /** The published-page index the sitemap is built from. */
+  /** The published-page index (`GET /api/v1/cms/pages/by-channel`), as a storefront's own sitemap reads it. */
   pageIndex: 'cms:page-index',
   /** Every block-by-code read. */
   blocks: 'cms:block',
@@ -90,11 +90,36 @@ export const SEO_META_STOREFRONT_CACHE_TAGS = {
 } as const;
 
 /**
+ * Feature 220 (`specs/220-page-robots-canonical/contracts/directives-api.md` §4) — the storefront's
+ * read of one page's robots directive and canonical override
+ * (`GET /api/v1/storefront/seo/directives/:entityType/:entityId`), kept 300 s. `seo` drops it when a
+ * directive of that page, or of a page whose canonical names it, changes
+ * (`SEO_PAGE_DIRECTIVES_CHANGED_EVENT`).
+ */
+export const SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS = {
+  /** One page's directive reads. */
+  entity: (entityType: 'product' | 'category' | 'cms_page', entityId: string): string => `seo:directives:${entityType}:${entityId}`,
+} as const;
+
+/**
  * Feature 196 — the storefront's public read of the newsletter consent definitions. `newsletter`
  * drops it after every committed definition write; the storefront's 60 s revalidation bounds
  * staleness when the drop is lost.
  */
 export const NEWSLETTER_STOREFRONT_CACHE_TAGS = { consents: 'newsletter:consents' } as const;
+
+/**
+ * Feature 218 — the storefront's filter landing page reads (`specs/218-filter-landing-pages/`
+ * `contracts/storefront-api.md` §4). The reference storefront tags both reads with `all`,
+ * `category(id)` and `catalog:categories`; `filter_landing_pages` drops `all` and `category(id)`
+ * after every landing Command and on every category event it handles.
+ */
+export const FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS = {
+  /** Every landing read. */
+  all: 'filter-landing-pages',
+  /** One category's landing index and its pages' resolves. */
+  category: (categoryId: string): string => `filter-landing-pages:category:${categoryId}`,
+} as const;
 
 /**
  * Feature 215 — the storefront's public reads of product reviews. `product_reviews` drops them after

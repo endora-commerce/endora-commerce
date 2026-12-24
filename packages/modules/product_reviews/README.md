@@ -28,10 +28,12 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 
 - `@endora-commerce/admin-kit` — *optional*
 - `@endora-commerce/contracts`
+- `@endora-commerce/email-components`
 - `@endora-commerce/platform`
 
 **Third-party**
 
+- `@fastify/rate-limit` ^10
 - `@mikro-orm/core` ^7.2.11
 - `@mikro-orm/decorators` ^7.2.11
 - `@mikro-orm/migrations` ^7.2.11
@@ -39,6 +41,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `bullmq` ^5
 - `fastify` ^5.11.0
 - `ioredis` ^5
+- `lucide-react` ^1 — *optional*
+- `react` ^19 — *optional*
+- `react-router-dom` ^7 — *optional*
 - `zod` ^4
 
 ## What the tarball carries

@@ -58,6 +58,12 @@ interface DerivedColumn {
   readonly discriminator: { readonly column: string; readonly value: string } | null;
 }
 
+interface ReviewRequestRow {
+  readonly id: string;
+  readonly order_id: string;
+  readonly customer_account_id: string;
+}
+
 /**
  * Exceptions to SC-001 the inventory itself makes for a moving disposition,
  * each a row filter with its reason (`participant-dispositions.md` §A):
@@ -188,7 +194,7 @@ describe('Organization merge — end to end (T072)', () => {
    * One row or more for every participant's references on the loser, and the
    * survivor's twins a union, a sum or a survivor-wins disposition meets.
    */
-  async function seedEveryParticipant({ survivorId, loserId }: Pair): Promise<{ loserMembers: string[] }> {
+  async function seedEveryParticipant({ survivorId, loserId }: Pair): Promise<{ loserMembers: string[]; reviewRequest: ReviewRequestRow }> {
     const id = (): string => randomUUID();
     const loserRoles = await predefinedRoles(loserId);
     const survivorRoles = await predefinedRoles(survivorId);
@@ -224,6 +230,8 @@ describe('Organization merge — end to end (T072)', () => {
     const apiKeyId = id();
     const quoteRequestId = id();
     const quoteEventId = id();
+    const reviewId = id();
+    const reviewRequest = { id: id(), order_id: loserOrder, customer_account_id: loserAdmin };
     const returnCases = [id(), id()];
 
     await seedRows(h, [
@@ -323,6 +331,21 @@ describe('Organization merge — end to end (T072)', () => {
       [
         `insert into "comparisons" ("id","share_token","customer_account_id","sales_channel_id","organization_id") values (?, ?, ?, ?, ?)`,
         [id(), id().replace(/-/g, ''), loserAdmin, channelId, loserId],
+      ],
+      // product_reviews: a member's review, an abuse report the loser's administrator sent about it, and the
+      // review request of their order
+      [
+        `insert into "product_reviews" ("id","product_id","customer_account_id","organization_id","sales_channel_id","language","rating","display_name","status","source")
+         values (?, ?, ?, ?, ?, 'en', 4, 'E2E', 'approved', 'storefront')`,
+        [reviewId, id(), loserMember, loserId, channelId],
+      ],
+      [
+        `insert into "product_review_reports" ("id","product_review_id","customer_account_id","organization_id","reason") values (?, ?, ?, ?, 'spam')`,
+        [id(), reviewId, loserAdmin, loserId],
+      ],
+      [
+        `insert into "product_review_requests" ("id","order_id","customer_account_id","organization_id","sales_channel_id","due_at") values (?, ?, ?, ?, ?, now() + interval '7 days')`,
+        [reviewRequest.id, reviewRequest.order_id, reviewRequest.customer_account_id, loserId, channelId],
       ],
       // credit_limits: both hold a limit (survivor wins); exposure on the loser's moves
       [`insert into "credit_limits" ("id","organization_id","granted_amount","currency","created_at","updated_at") values (?, ?, 1000, 'PLN', now(), now())`, [survivorLimit, survivorId]],
@@ -553,7 +576,7 @@ describe('Organization merge — end to end (T072)', () => {
         [id(), id(), loserId],
       ],
     ]);
-    return { loserMembers: [loserAdmin, loserMember] };
+    return { loserMembers: [loserAdmin, loserMember], reviewRequest };
   }
 
   /** A pair of live company Organizations, both reached by the test administrator. */
@@ -717,7 +740,7 @@ describe('Organization merge — end to end (T072)', () => {
 
     it('seeds every participant, merges through the routes and the runner, and leaves no reference (SC-001)', async () => {
       control = await pair('E2E control');
-      await seedEveryParticipant(control);
+      const { reviewRequest } = await seedEveryParticipant(control);
       await expectEveryParticipantSeeded(control.loserId);
       const kept = await keptCounts(control.loserId);
       const merge = await start(control);
@@ -725,6 +748,26 @@ describe('Organization merge — end to end (T072)', () => {
       expect(record.state).toBe('completed');
       expect(record.steps.filter((step) => step.state !== 'done')).toEqual([]);
       await expectNoReferenceLeft(control, kept);
+      // The review request went along with its customer and its order, and is still theirs and still due.
+      expect(
+        await sql(
+          `select r."id", r."order_id", r."customer_account_id", r."organization_id", r."status",
+                  o."organization_id" as "order_organization_id", a."organization_id" as "customer_organization_id"
+             from "product_review_requests" r
+             join "orders" o on o."id" = r."order_id"
+             join "customer_accounts" a on a."id" = r."customer_account_id"
+            where r."id" = ?`,
+          [reviewRequest.id],
+        ),
+      ).toEqual([
+        {
+          ...reviewRequest,
+          organization_id: control.survivorId,
+          status: 'scheduled',
+          order_organization_id: control.survivorId,
+          customer_organization_id: control.survivorId,
+        },
+      ]);
       finalState = await outcome(control);
       expect(finalState).toMatchObject({
         promotionCounter: 5,

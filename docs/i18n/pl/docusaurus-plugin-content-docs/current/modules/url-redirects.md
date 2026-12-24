@@ -90,7 +90,8 @@ przenoszony jest każdy parametr, a parametr nazwany w samym celu ma pierwszeńs
 
 Źródło nie może być technicznym adresem sklepu ani niczym pod nim: `/api`, `/_next`,
 `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, `/auth/federated`,
-`/service-unavailable` i `/gone`. Odrzucane są też pierwsze segmenty wymienione w
+`/service-unavailable`, `/gone` i `/seo-sitemaps`, a także plik mapy witryny w katalogu głównym, na
+przykład `/sitemap-products-3.xml` albo `/sitemap-pages.xml`. Odrzucane są też pierwsze segmenty wymienione w
 `cms.reserved_slug_segments` (na przykład `cart`, `checkout`), z wyjątkiem segmentów produktów i
 kategorii `p` i `c` oraz prefiksów adresów bloga, bo ich stare adresy to właśnie to, co migracja
 przekierowuje.
@@ -143,12 +144,23 @@ pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału.
 Gdy strona CMS dostaje nowy adres — zmienia się jej slug albo zostaje przeniesiona pod innego
 rodzica — moduł zostawia regułę z poprzedniego adresu, w każdym kanale sprzedaży i języku, w którym
 strona była serwowana. Strona podrzędna, której adres zawiera adres rodzica, przenosi się razem z
-nim i dostaje własną regułę. Kategorie nie są jeszcze śledzone.
+nim i dostaje własną regułę.
 
-Reguła automatyczna to reguła dokładna `308` stosowana `if_not_found`; jej celem jest sama strona,
-a lista pokazuje ją z pochodzeniem *Automatyczne (strona przeniesiona)*. Ponieważ celem jest strona, reguła podąża za nią
-przy kolejnych przeniesieniach; jeśli poprzedni adres zajmie później druga strona i również się
-przeniesie, reguła zostaje skierowana na tę drugą stronę.
+Gdy kategoria dostaje nowy adres — zmienia się jej klucz globalny, klucz kanału sprzedaży albo klucz
+języka — moduł zostawia regułę z poprzedniego adresu, w każdym kanale sprzedaży i języku, w którym
+ten adres należał do kategorii. Kategoria ma adres w każdym kanale sprzedaży, który ją pokazuje: w
+kanale bez przypisanych kategorii — każda kategoria; w kanale z przypisanymi kategoriami — kategoria
+przypisana do niego razem ze wszystkimi kategoriami nadrzędnymi. Tam, gdzie poprzedni klucz nadal
+jest jednym z kluczy kategorii w tym kanale i języku, reguła nie działa: tym adresem zajmuje się sam
+moduł `catalog`, wyświetlając kategorię albo przekierowując. Kategoria, którą kanał przestaje
+pokazywać albo znowu pokazuje, nie zmienia adresu: nie zostawia w nim reguły, a reguła dodana ręcznie
+dla jej adresu w tym kanale działa, dopóki kanał jej nie pokazuje.
+
+Reguła automatyczna to reguła dokładna `308` stosowana `if_not_found`, a jej celem jest sama strona
+CMS lub kategoria. Lista pokazuje ją z pochodzeniem *Automatyczne (strona przeniesiona)*, także
+regułę kategorii. Ponieważ celem jest strona CMS lub kategoria, reguła podąża za nią przy kolejnych
+przeniesieniach; jeśli poprzedni adres zajmie później druga strona CMS lub kategoria i również się
+przeniesie, reguła zostaje skierowana na nią.
 
 - **Kiedy** — zmiana zostaje przechwycona kilka sekund po zapisie, a przebieg co 15 minut porównuje
   każdy śledzony adres z zapamiętanym, więc przeniesienie wykonane, gdy moduł był wyłączony albo
@@ -160,6 +172,11 @@ przeniesie, reguła zostaje skierowana na tę drugą stronę.
   języka blokuje przekierowanie automatyczne, gdy leży pod tym samym adresem w przeglądarce, czyli
   pod starą ścieżką poprzedzoną prefiksem języka, jeśli język go ma. Nowy adres i tak zostaje
   zapamiętany, więc ponowne włączenie ustawienia nie tworzy reguł dla starszych przeniesień.
+- **Gdy strona wraca na poprzedni adres** — albo zajmuje go inna strona — reguła automatyczna z tego
+  adresu przestaje działać w ciągu kilku sekund. Zanim sklep zastosuje regułę automatyczną odczytaną
+  ponad 2 sekundy wcześniej, pyta backend, a przekierowania automatycznego nie przechowuje żadna
+  przeglądarka ani pamięć podręczna. W ciągu tych kilku sekund odwiedzający może jeszcze trafić pod
+  drugi adres.
 - **Limit reguł** — przeniesienie, które przekroczyłoby limit reguł kanału, nie zostaje zapisane, a
   stan kanału pokazuje ostrzeżenie `automatic_overflow`; przeniesienie jest ponawiane w każdym
   przebiegu, a ostrzeżenie znika, gdy przebieg zapisze reguły bez osiągnięcia limitu.
@@ -215,16 +232,23 @@ zapisana liczba przestaje rosnąć przy 9 007 199 254 740 991.
 
 ## Mapy witryny {#sitemaps}
 
-Ani mapa witryny backendu (`seo`), ani własna `/sitemap.xml` sklepu nie zawiera adresu, który
-reguła obowiązująca w kanale by przekierowała albo dla którego odpowiedziałaby `410` — tylko w tym
-języku: reguła na `/en/old` pomija adres angielski, nie polski. Obie mapy pytają ten sam mechanizm
-dopasowania co sklep, na publicznych regułach kanału. Reguła, której cel widzą tylko niektórzy
-zalogowani kupujący, do nich nie należy: nigdy nie działa na działającej stronie, więc działająca
-strona będąca źródłem takiej reguły zostaje w obu mapach, a zapis tej reguły zwraca ostrzeżenie
-`LAZY_RULE_OVER_LIVE_PAGE`. Zmiana reguły i każda zmiana skompilowanej mapy przekierowań kanału
-oznacza wszystkie mapy witryny backendu w pamięci podręcznej jako nieaktualne; sklep pobiera mapę
-przekierowań od nowa przy każdym budowaniu swojej mapy witryny. Gdy Przekierowania URL są
-wyłączone, obie mapy zawierają wszystkie adresy, jak dotąd.
+Mapa witryny (`seo`) nie zawiera adresu, który reguła obowiązująca w kanale by przekierowała albo
+dla którego odpowiedziałaby `410` — tylko w tym języku: reguła na `/en/old` pomija adres angielski,
+nie polski. Tak samo sprawdzane są stałe strony sklepu. Mapa pyta ten sam mechanizm dopasowania co
+sklep, na publicznych regułach kanału. Reguła, której cel widzą tylko niektórzy zalogowani
+kupujący, do nich nie należy: nigdy nie działa na działającej stronie, więc działająca strona
+będąca źródłem takiej reguły zostaje w mapie, a zapis tej reguły zwraca ostrzeżenie
+`LAZY_RULE_OVER_LIVE_PAGE`. Zmiana reguły oraz włączenie lub wyłączenie Przekierowań URL trafia do
+mapy witryny najpóźniej po 2 minutach i jednym odświeżeniu kanału. Gdy reguł nie da się odczytać,
+mapa nie jest budowana od nowa: nadal serwowana jest poprzednia, a budowanie powtarza się samo. Gdy
+Przekierowania URL są wyłączone, mapa zawiera wszystkie adresy.
+
+Linki stron do wersji językowych (`hreflang`) podlegają tej samej zasadzie: strona nie wskazuje
+języka, którego adres obejmuje publiczna reguła, więc strona i mapa witryny wymieniają te same
+języki. Gdy reguła obejmuje adres języka domyślnego, znika też link `x-default`, a strona, której
+został tylko własny język, nie wskazuje żadnego innego. Linki uwzględniają zapisaną regułę po około
+15 sekundach, tak jak przekierowania. Strona nigdy nie czeka na reguły: gdy nie da się ich od razu
+odczytać, wymienia swoje języki tak jak dotąd.
 
 ## W sklepie {#on-the-storefront}
 
@@ -236,7 +260,8 @@ innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, wła
 
 - **Przekierowania.** Reguła `301`, `302`, `307` albo `308` odpowiada tym statusem i celem jako
   `Location`. Odpowiedź stałą pamięć podręczna może przechowywać przez godzinę, osobno dla każdego
-  kanału (`Vary: X-Sales-Channel`); tymczasowej nie przechowuje. Nie przechowuje też żadnej
+  kanału (`Vary: X-Sales-Channel`); tymczasowej nie przechowuje, podobnie jak przekierowania
+  automatycznego (zob. *Gdy strona wraca na poprzedni adres*). Nie przechowuje też żadnej
   odpowiedzi dla adresu, który sklep najpierw skierowałby na język wybrany przez `Accept-Language`
   albo ciasteczko języka odwiedzającego, gdy kanał ma regułę językową: język innego odwiedzającego
   może trafić na inną regułę, więc taka odpowiedź ma `Vary: Accept-Language, Cookie` i
@@ -383,8 +408,8 @@ identyfikatorem albo kluczem biznesowym: SKU produktu, ścieżką slugów katego
 samym kluczem kategorii, np. `drills`, slugiem strony CMS albo wpisu na blogu. Klucz jest szukany
 tylko wśród encji, które importujący administrator może zobaczyć, więc encja dla niego niewidoczna
 zostaje odrzucona tak samo jak nieistniejąca. Administrator widzi produkt z uprawnieniem
-`catalog:read`, w granicach reguł widoczności produktów, stronę CMS z `cms.read`, a wpis lub
-kategorię bloga z `blog.read` — przy identyfikatorze tak samo jak przy kluczu, i w eksporcie.
+`catalog:read`, w granicach reguł widoczności produktów, kategorię z `catalog:read`, stronę CMS z
+`cms.read`, a wpis lub kategorię bloga z `blog.read` — przy identyfikatorze tak samo jak przy kluczu, i w eksporcie.
 Kolumna, której format nie zna, odrzuca cały plik;
 plik ma najwyżej 100 000 wierszy.
 
@@ -594,7 +619,8 @@ a potem proponuje *Szukaj dalej* zamiast informować, że nic nie pasuje.
 
 Reguła, której celem jest encja, pokazuje adres encji w każdym języku (`resolvedTarget`), także gdy
 administrator nie może widzieć tej encji. `targetLabel` to nazwa encji, obecna tylko wtedy, gdy
-administrator może ją widzieć: nazwy dostarczają produkty, strony CMS, wpisy i kategorie bloga. Nie
+administrator może ją widzieć: nazwy dostarczają produkty, kategorie, strony CMS, wpisy i kategorie
+bloga. Nie
 ma jej, gdy moduł będący właścicielem encji jest wyłączony, ani dla encji, której administrator nie
 może widzieć.
 
@@ -702,3 +728,8 @@ przekierowania nie działa: w ciągu 15 sekund sklep odpowiada na każdy adres t
 Sklep przestaje wysyłać zgłoszenia do dziennika nieznalezionych adresów, a zgłoszenie, które mimo
 to dotrze, jest odrzucane. Nic nie jest usuwane: po ponownym włączeniu modułu reguły znów działają,
 a dziennik i liczby trafień są prowadzone dalej.
+
+Reguła może też wskazywać element **innego** modułu, na przykład stronę CMS albo wpis na blogu. Gdy
+ten moduł jest wyłączony, reguła nie działa, bo jej cel nie ma adresu. Po ponownym włączeniu modułu
+działa znowu sama, niczego nie trzeba zapisywać. Jedno i drugie dociera do sklepu w ciągu około
+15 sekund.

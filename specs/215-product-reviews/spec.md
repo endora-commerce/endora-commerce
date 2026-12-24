@@ -222,8 +222,10 @@ A's reviews appear; with the module off the HTML contains none of it.
 **Acceptance Scenarios**:
 
 1. **Given** a product with approved reviews visible on the request's channel, **When** the product
-   page is requested without JavaScript, **Then** the HTML contains the summary, the first page of
-   reviews in newest-first order, and links to further pages.
+   page is requested, **Then** the response contains the summary, the first page of reviews in
+   newest-first order, and links to further pages, streamed after the rest of the page, which never
+   waits for them (*coordinator ruling of 2026-12-23*: a browser without JavaScript does not display
+   them).
 2. **Given** the same page, **When** its structured data is read, **Then** the `Product` object has
    an `aggregateRating` whose value and count equal the summary shown and a `review` array of the
    reviews rendered on that page that have a display name (an *Anonymous customer* review is counted
@@ -374,18 +376,17 @@ link withdraws the consent and a later completed order schedules nothing.
 11. **Given** the module is off and back on, **When** the sweep runs, **Then** consents granted before
    and not withdrawn meanwhile apply again; nothing was sent while it was off.
 12. **Given** a withdrawal link that cannot be used — mangled or truncated, altered, sealed under a
-   session key since rotated, its hand-off expired or missing, sealed for another purpose, or issued for
-   a consent that was withdrawn and has since been granted again — **When** the customer follows it (or presses
-   *Withdraw consent* after the hand-off lapsed), **Then** they land on the *This link no longer works*
+   session key since rotated, sealed for another purpose, or issued for
+   a consent that was withdrawn and has since been granted again — **When** the customer follows it, **Then** they land on the *This link no longer works*
    page in the link's language, which says only that the link no longer works and offers one primary
-   action, *Sign in to manage e-mail preferences*; every one of these cases shows the same page,
+   action, *Sign in to manage e-mail consents*; every one of these cases shows the same page,
    word for word (FR-068, owner ruling WL-1).
 13. **Given** that page and a signed-out customer, **When** they press *Sign in to manage e-mail
-   preferences* and sign in (with a second step if their account has one), **Then** they arrive on the
+   consents* and sign in (with a second step if their account has one), **Then** they arrive on the
    account's *E-mail consents* list with focus on its heading, where each active consent can be
    withdrawn in one click (FR-069).
 14. **Given** that page and a customer already signed in, **When** it renders, **Then** its one action
-   reads *Manage e-mail preferences* and goes straight to the same list, with no sign-in step (FR-069).
+   reads *Manage e-mail consents* and goes straight to the same list, with no sign-in step (FR-069).
 15. **Given** the sign-in page reached from that page, **When** its `next` value is edited to another
    origin or to a path that decodes to one, **Then** the customer is returned to the account home, never
    off the shop (FR-069).
@@ -395,7 +396,7 @@ link withdraws the consent and a later completed order schedules nothing.
 18. **Given** a customer withdrew a consent, later granted the same purpose again, and follows a link
    from an e-mail sent before the withdrawal, **When** it is checked, **Then** they land on *This link no
    longer works* — not on a confirmation, since the new consent is active and that link cannot withdraw
-   it — and *Manage e-mail preferences* (after sign-in when signed out) shows the active consent with its
+   it — and *Manage e-mail consents* (after sign-in when signed out) shows the active consent with its
    *Withdraw* control (FR-068).
 19. **Given** a customer's account was anonymised or deleted, **When** a link from an earlier e-mail is
    followed and confirmed, **Then** the usual confirmation is shown and nothing is written: no consent
@@ -565,8 +566,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - The instance's session key is rotated: every withdrawal link already sent stops working and lands on
   the *This link no longer works* page; the account consent list still withdraws (FR-068, FR-069).
 - A withdrawal link is opened in one browser (a mail client's viewer) and confirmed more than 15 minutes
-  later, or confirmed in another browser: the hand-off has lapsed or is missing, and the customer lands
-  on the same page.
+  later, or confirmed in another browser: the hand-off has lapsed or is missing, and the page asks the
+  customer to open the link in the e-mail again (FR-068).
 - The backend cannot be reached while a withdrawal link is checked or confirmed: the customer is **not**
   told the link no longer works; the confirmation page says the withdrawal could not be done right now
   and offers a retry (FR-068).
@@ -623,13 +624,15 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   with its organisation (company or personal, Principle XI). There MUST be no submission path
   without a resolved customer and organisation.
 - **FR-010a** *(coordinator ruling of 2026-12-22, for the owner; to be confirmed)*: A session an
-  administrator opened on a customer's behalf MUST NOT write, edit or delete a review: each of the
-  three is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is written or counted.
+  administrator opened on a customer's behalf MUST NOT write, edit or delete a review, nor report one: each of
+  the four is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is validated, written
+  or counted.
   The storefront shows the form as unavailable with a short reason, and no purchase marker is given or
   offered in that state. Staff act on reviews only through moderation, under their own name.
 - **FR-011**: A review MUST hold a rating (integer 1–5, required), a title (optional, ≤ 120
-  characters), a text (optional, ≤ 5 000 characters), a display name (1–60 characters, defaulted
-  from the account), the request's sales channel and content language, the product, and timestamps.
+  characters), a text (optional, ≤ 5 000 characters), a display name (0–60 characters, defaulted
+  from the account; none when the account has no name or the author empties the field, shown as
+  *Anonymous customer* in the reader's language — PR B3a), the request's sales channel and content language, the product, and timestamps.
   Title and text are plain text; markup is stored as typed and rendered escaped. The form shows,
   next to the display-name field, *Shown publicly as "…"* with the current value.
 - **FR-012**: A review MUST be marked *verified purchase* when the author can read an order (the
@@ -640,8 +643,11 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   which `orders` assigns from the payment method's classification — trade credit, invoice terms);
   an order awaiting payment or whose payment failed does not count (ruling S2), (e) is not refunded
   in full, and (f) of whose lines for that product at least one unit was not returned through a
-  settled return (owner ruling OQ-4). A complaint settled with money while the goods are kept, and a
-  partial return, do not disqualify (ruling OQ-7). Evaluated when the author writes or edits, stored
+  settled return (owner ruling OQ-4). A complaint settled with money, in part or in full, and a
+  partial return, do not disqualify (ruling OQ-7). The answer MUST NOT depend on how the money went
+  back: a gateway that reports the whole payment refunded marks the order refunded, a bank transfer
+  does not, so an order refunded in full still counts for a line with complaint money of which at
+  least one unit was not returned. Evaluated when the author writes or edits, stored
   with the order that qualified, and never set from the request.
 - **FR-013**: Under `verified_buyers`, a submission without a qualifying order MUST be refused with
   `PRODUCT_REVIEW_PURCHASE_REQUIRED`.
@@ -662,18 +668,27 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-019**: A stored verification MUST be re-evaluated, in both directions, when something happens
   to an order that can decide it: its payment status changes (paid grants; failed revokes), it is
   cancelled (which is also how an unpaid order that expires ends), refunded in full, or has a return
-  settled. Paid grants by re-checking the unverified storefront reviews of that order's organisation
+  settled. A settled case also restores a marker it had removed, because a gateway can report the refund
+  before the complaint it belongs to is recorded — only for the stored order that had earned the
+  marker, never by looking for another; the order therefore stays recorded, unshown, on a review whose
+  marker was removed. Paid grants by re-checking the unverified storefront reviews of that order's organisation
   for the order's products written after it was placed; the others revoke by re-checking the reviews
   it verifies. The daily maintenance run additionally re-checks order-verified reviews whose last
   check could not read returns or is older than 30 days, and unverified storefront reviews written in
   the last 90 days (orders stuck awaiting payment and then paid or cancelled while an event was
-  missed). Re-evaluation resolves the author's **current** customer context — the account and the
-  organisation it belongs to now — and asks the order read inside it, with today's order-visibility
-  rule; an account or membership that no longer resolves does not confirm the purchase. So an author
-  who moved from organisation A to B can lose the marker on a review written under A (the review
-  stays, attributed to A), and an author who lost the role to see organisation orders keeps only
-  their own orders (research R-5a; *coordinator ruling of 2026-12-22*, superseding review S14's
-  "stored attribution" rule). It changes only the verification marker and the summary's verified
+  missed). Re-evaluation reads the author's account as it is now: a missing, deleted, blocked or
+  anonymised account does not confirm the purchase. It then asks for a qualifying order in the
+  organisation the account belongs to **now**, under today's order-visibility rule; only that grants
+  a marker or moves it to another order. When it finds none and the stored verifying order belongs to
+  **another** organisation, that one order is asked: the marker stays while the order itself still
+  meets (c) – (f), and is removed otherwise. So a customer who moved to another organisation keeps the
+  marker while the verifying order is still good. Losing access removes a marker that rests on an
+  order of the author's own organisation; a marker that rests on another organisation's order — a
+  subsidiary's, or a former organisation's — follows that order alone, and no other order of that
+  organisation is looked for when it stops qualifying; the author's next edit does (research R-5a;
+  *coordinator ruling of 2026-12-22*, superseding review S14 and the "current context" ruling). When
+  returns cannot be asked, nothing is granted, and a marker is removed only for what the order alone
+  shows: cancelled, or not paid. It changes only the verification marker and the summary's verified
   counts, never the moderation status. A change is one audited system write.
 
 #### Moderation
@@ -682,8 +697,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   verified, reported, source (`storefront` | `import`) and product, with the review, product, channel,
   language, display name, author link (when present), verification marker, report count and reply.
   The *Pending* queue is sorted oldest first and offers **no rating filter or rating sort**; the
-  rating filter and sorts are offered on the other tabs, where bulk reject is not offered while a
-  rating filter is active (FR-094). The queue shows the age of its oldest pending review.
+  rating filter and sorts are offered on the other tabs, where no bulk decision is offered while a
+  rating filter or a rating sort is active (FR-094). The queue shows the age of its oldest pending review.
 - **FR-021**: Operators with the moderation permission MUST be able to approve, reject (a reason code
   is required, from the closed set `spam`, `offensive`, `off_topic`, `personal_data`,
   `not_a_product_review`, `other`; an internal note ≤ 1 000 characters is optional, and required
@@ -738,12 +753,14 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   marker and reply.
 - **FR-035**: The product page MUST server-render the summary and the first page of reviews (newest
   first) and link further pages with a URL that the server renders as well; the canonical URL of
-  every reviews page stays the product URL.
+  every reviews page stays the product URL. The reviews are part of the page's response but MUST NOT
+  delay it: they are streamed after the rest, so a browser without JavaScript does not display them,
+  and a slow or failed read costs only their own section (*coordinator ruling of 2026-12-23*).
 - **FR-036**: The reviews section MUST show the channel's verification statement (FR-090) in the
   page language, beside the reviews, also when the product has no reviews yet.
 - **FR-037**: Listing tiles (category, search, catalogue listings rendered by the reference
   storefront) MUST show average stars and count for products with visible reviews when the channel's
-  listing-stars setting is on, using one batched read per listing page; the stars link to the
+  listing-stars setting is on, using one batched read for each 60 products of a listing page; the stars link to the
   product page's reviews section (`#reviews`), where the verification statement is shown.
 - **FR-038**: The product's `Product` structured data MUST carry `aggregateRating` (`ratingValue`
   rounded to one decimal, `ratingCount`, `reviewCount`, `bestRating` 5, `worstRating` 1) and a
@@ -778,8 +795,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   defaults to `approved`; `verified_at_source` defaults to `false`; an empty `author_name` imports an
   anonymous review. A row imported as `rejected` gets reason `other` with the system note *Rejected
   in the source system; imported.*
-- **FR-052**: A dry run MUST validate every row and write nothing; the report lists every refused
-  row with its spreadsheet row number and reason.
+- **FR-052**: A dry run MUST validate every row and write nothing; the report lists the
+  refused rows with their spreadsheet row numbers and reasons, the first 5,000 of them, and counts the
+  rest (coordinator, 2026-12-23).
 - **FR-053**: A row whose `source` + `external_id` was already imported MUST be skipped (idempotent
   re-import, unconditional because both columns are required); a row with `source = endora` whose
   `external_id` is the id of an existing review of this instance is a duplicate too.
@@ -798,7 +816,11 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-061**: A due request MUST be sent once, through an operator-editable e-mail template in
   English and Polish, in the customer's preferred language on the order's channel, only if the
   customer's consent is still active; it lists only products available on that channel and not yet
-  reviewed by the customer; with none, nothing is sent.
+  reviewed by the customer, whose purchase would count as verified (FR-012 (d)–(f)); with none, nothing
+  is sent.
+  While the operator has the e-mail switched off, no mail server is configured or the channel has no
+  storefront address, a due request waits, holds back no other channel's, and is not recorded as sent.
+  A process that dies between the mail server's acceptance and the commit sends that e-mail again.
 - **FR-062**: Each e-mail MUST carry a consent withdrawal link that withdraws the consent without
   signing in; the account area MUST offer the same toggle while the module is on, and the account
   area's consent list (the register's) at all times. A withdrawal stops every request not yet sent.
@@ -811,17 +833,23 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   at checkout (shown to a signed-in customer only while requests are on for the channel and the
   customer holds no active consent) or an **unticked** toggle in the account area. It is never
   pre-ticked, never bundled with accepting terms or a newsletter consent, and never inferred from a
-  purchase (owner ruling OQ-3).
+  purchase (owner ruling OQ-3). It holds on the sales channel it was given on and allows no e-mail from
+  another; the link of an e-mail withdraws the consent of its own channel. It names the sender: while the
+  shop has not stated the sender's legal name and the privacy policy's address for a channel, the consent
+  is not offered there and nothing is sent, and it stops counting while that name is another one
+  (coordinator, 2026-12-23).
 - **FR-065**: Each consent MUST be stored in the communication-consent register under the purpose
   `product_reviews.review_requests`, which this module declares by registration, and read and written
   only through the register's port; it MUST be stored with the time it was given, its source (`checkout` |
   `account`), the sales channel, the language, the exact text shown — the text as resolved with the
-  deployment's translation overrides (spec 206) — and its SHA-256 hash; the client sends the hash of
+  deployment's translation overrides (spec 206) — the sender's legal name, the text and the privacy policy
+  address shown under it, and the SHA-256 hash of what was shown; the client sends the hash of
   the text it displayed, and a grant whose hash does not match the current text is refused and
   nothing stored (at checkout: logged per FR-066). A withdrawal is stored with its time and source
   (`email_link` | `account`). Records are kept as a history: a renewed consent is a new record.
 - **FR-066**: Recording a checkout consent is a separate write after the order is placed and MUST NOT
-  delay, change or fail the placement. When it cannot be recorded, the failure is logged (without the
+  delay, change or fail the placement. The buyer whose order is already placed waits at most 3 seconds for
+  it before the confirmation page opens. When it cannot be recorded, the failure is logged (without the
   consent text or any personal data beyond ids), the customer has no consent and receives no review
   request, and the account-area toggle still lets them consent (ruling OQ-8).
 - **FR-067**: The documentation (EN, PL) MUST state that review requests require prior consent and
@@ -829,8 +857,7 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   reason.
 - **FR-068**: A withdrawal link that cannot withdraw MUST never end on a bare error (owner ruling WL-1).
   Every failure class — the token is unreadable (malformed, truncated, over-long), tampered with,
-  sealed under a session key since rotated, sealed for another purpose, its storefront hand-off has
-  expired or is missing, or it was issued for a consent that is withdrawn while a later consent for the
+  sealed under a session key since rotated, sealed for another purpose, or it was issued for a consent that is withdrawn while a later consent for the
   same purpose is active (superseded) — MUST land on **one** storefront page, *This link no longer works*, answered `200`,
   marked not indexable and not cached. The page MUST say only that the link no longer works: not which
   class occurred, not whether an account, a consent or a purpose exists, and the same words, status and
@@ -845,12 +872,15 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   one visitor's requests can deny withdrawal to others. A consent whose purpose is no longer registered stays withdrawable
   (`contracts/communication-consents.md` §1) and is not a failure either. The page belongs to the
   communication-consent register and renders whether `product_reviews` is on or off (FR-062).
+  A storefront hand-off that expired or is missing says nothing about the link: the withdrawal page then
+  asks the customer to open the link in the e-mail again, and never says that it no longer works.
 - **FR-069**: The page MUST be shown in the customer's language, chosen from the link (its URL language
   prefix, set by the sender to the e-mail's language) and, failing that, from the request, by the
-  storefront's existing URL-language rule. It MUST offer exactly one primary action: for a signed-out
-  visitor *Sign in to manage e-mail preferences*, which goes through sign-in (and its second step or
+  storefront's existing URL-language rule. It MUST offer exactly one primary action (none to a signed-in
+  account without access to the channel, `contracts/communication-consents.md`): for a signed-out
+  visitor *Sign in to manage e-mail consents*, which goes through sign-in (and its second step or
   forced set-up, where the account has one) and returns to the account's *E-mail consents* list with
-  focus on its heading; for a signed-in customer *Manage e-mail preferences*, which goes straight
+  focus on its heading; for a signed-in customer *Manage e-mail consents*, which goes straight
   there. The return address MUST be a fixed same-origin path the page builds itself, never a value read
   from the request, and MUST pass the sign-in's same-origin validation (`storefront/lib/auth/next-path.ts`)
   on every hop, so that the page can never become an open redirect.
@@ -916,7 +946,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   moderation path — automatic decision, operator action, bulk action, setting — MAY take the rating
   as input: the automatic decision is a function of the moderation mode, the verification and the
   hold rules only; bulk actions act on explicitly selected reviews, with no "reject everything
-  matching the filter" action; the settings manifest declares no rating-related setting.
+  matching the filter" action, and neither bulk approve nor bulk reject is offered while the list is
+  filtered or sorted by rating; the settings manifest declares no rating-related setting.
 - **FR-095**: The module documentation (EN, PL) MUST warn operators that rejecting, hiding or
   redacting reviews because they are negative is a misleading practice under the Directive as
   implemented in Polish law (UOKiK), explain the verification statement and the operator's
@@ -1066,7 +1097,9 @@ No photos, helpful votes, Q&A, rating sort or Google Merchant ratings feed in v1
 
 A complaint settled with money where the buyer keeps the goods (`returns`'
 `listPriceReductions`) does **not** remove the verified-purchase badge; only a full return or a full
-refund of that product's lines does (FR-012 (d), (e)). A buyer compensated for a defect bought and
+refund of that product's lines does (FR-012 (d), (e)). *Clarified on 2026-12-22:* complaint money keeps the badge
+whether it covers part of the price or all of it, and whether it went back by bank transfer or through a
+gateway; "a full refund" above is one made without a complaint. A buyer compensated for a defect bought and
 used the product, which is what the Directive's verification is about, and treating them as
 unverified would systematically strip the badge from critical reviews. The default verification
 statement says this in English and Polish, so the shop's published description matches what the
@@ -1143,6 +1176,9 @@ superseded consent refused) and §9 (the page), and tasks T122–T124 and T126�
   consent, by design (re-review K1, `contracts/communication-consents.md` §2), and a consent must stay
   withdrawable at any time. "Expired" means only the storefront's 15-minute hand-off cookie between
   following the link and confirming; an expired and a missing hand-off both land on the page.
+  *Coordinator ruling of 2026-12-23, awaiting the owner's confirmation*: a
+  lapsed or missing hand-off does not make the link dead, so the withdrawal page asks to open the link in
+  the e-mail again instead.
 - **WL-1b — the target is the account's *E-mail consents* list**, with a *Withdraw* control per
   active consent. The page cannot know which consent the link was for (an unusable token names
   nothing), and the review-request toggle disappears while `product_reviews` is off (FR-080); the

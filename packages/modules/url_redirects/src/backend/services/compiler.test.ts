@@ -244,6 +244,17 @@ describe('compileChannel — tiers (213 T033, research R-20)', () => {
   });
 });
 
+describe('compileChannel — automatic rules are marked', () => {
+  it('marks the rules the module wrote itself, and no rule an operator wrote or imported', async () => {
+    const result = await compile([
+      entityRule('auto', '/c/old', 'product', 'p-public', { origin: 'automatic', languageCode: 'en-US' }),
+      entityRule('by-hand', '/c/older', 'product', 'p-public', { languageCode: 'en-US' }),
+      rule('imported', '/x', '/y', { origin: 'import' }),
+    ]);
+    expect(result.publicMap.automatic?.map((index) => result.publicMap.rules.id[index])).toEqual(['auto']);
+  });
+});
+
 describe('compileChannel — entity target addresses (213 T033)', () => {
   it('resolves a language-less rule to the default language full browser path, a language rule to the logical path', async () => {
     const rules = [entityRule('raw', '/old-raw', 'product', 'p-public'), entityRule('pl', '/stary', 'product', 'p-public', { languageCode: 'pl-PL' })];

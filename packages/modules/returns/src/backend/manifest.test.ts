@@ -109,3 +109,16 @@ describe('returns manifest — phase B', () => {
     }
   });
 });
+
+/**
+ * Issue #2787 (PR 3) — damages withheld on a return are documented by a debit
+ * note `invoices` issues. Without it the settlement stands and records the
+ * note as `unavailable`, to be issued once `invoices` is back.
+ */
+describe('returns manifest — the debit note (#2787, PR 3)', () => {
+  it('degrades without invoices’ debitNotePort, saying what is lost', () => {
+    const edge = (manifest.nonBindingDependencies ?? []).find((e) => e.name === 'debitNotePort');
+    expect(edge).toMatchObject({ moduleId: 'invoices', kind: 'degrades-without' });
+    expect(edge && 'whenAbsent' in edge ? edge.whenAbsent : '').toMatch(/debit note/);
+  });
+});

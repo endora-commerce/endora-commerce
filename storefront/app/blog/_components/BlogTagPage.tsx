@@ -23,14 +23,14 @@ export function BlogTagPage({
       />
 
       <header className="space-y-2">
-        <h1 className="text-4xl font-bold text-[--ink-700]">#{tag.name}</h1>
+        <h1 className="text-4xl font-bold text-fg">#{tag.name}</h1>
         {tag.description ? (
-          <p className="text-[--ink-400]">{tag.description}</p>
+          <p className="text-subtle">{tag.description}</p>
         ) : null}
       </header>
 
       {posts.data.length === 0 ? (
-        <p className="text-[--ink-400]">{t('content.blog.tag.empty')}</p>
+        <p className="text-subtle">{t('content.blog.tag.empty')}</p>
       ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {posts.data.map((post) => (

@@ -188,7 +188,7 @@ Projects by membership, CRM by `crm:read` and your Organization reach.
 - Using it anywhere else is refused as for a missing file too, and a missing
   file is refused there as well. This covers embedding it in a CMS page, block
   or template, a category's page, a product's content, a blog post or a blog
-  category's description, a document template and its preview, or an e-mail,
+  category's description, a filter landing page, a document template and its preview, or an e-mail,
   e-mail block or e-mail template. It also covers choosing it as a page's
   sharing image, the default sharing image, the shop logo, the e-mail logo, the
   app icon or a sales channel's logo. A file that is already
@@ -546,9 +546,9 @@ following points at the asset:
 - `products.download_asset_id` (virtual-download products)
 - `categories.main_image_asset_id` (Category main image)
 - a Page Builder document — a CMS page, block or template, a category's or a
-  product's content, a blog post, a blog category's description — holding the
-  id under a key ending in `assetId` (`assetId`, `iconAssetId`,
-  `mainImageAssetId`, …). An id under any other key is never rendered, so it
+  product's content, a blog post, a blog category's description, a filter
+  landing page's introduction or footer — holding the id under a key ending in
+  `assetId` (`assetId`, `iconAssetId`, `mainImageAssetId`, …). An id under any other key is never rendered, so it
   is not a reference: it does not block the delete, and it does not make a
   hidden file visible
 

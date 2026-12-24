@@ -11,6 +11,7 @@ import {
   type ProductReviewEligibility,
   type ProductReviewOwn,
   type ProductReviewOwnPage,
+  type ProductReviewReportInput,
   type ProductReviewUpdateInput,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -22,11 +23,13 @@ import {
   type ReviewAuthor,
   type ReviewWritePolicy,
 } from '../commands/review-submission.command.js';
+import { reportReviewCommand } from '../commands/review-report.command.js';
 import { ProductReview } from '../entities/product-review.entity.js';
 import type { PurchaseVerificationService } from './purchase-verification.service.js';
 import { toPublicReview } from './public-review-read.service.js';
 import type { RatingSummaryService } from './rating-summary.service.js';
-import type { ReviewScope } from './review-scope.js';
+import { languageFilterOf, type ReviewScope } from './review-scope.js';
+import type { ProductReviewsRevalidation } from './storefront-revalidation.js';
 
 /**
  * The signed-in customer's side of reviews (`specs/215-product-reviews/` contracts/storefront-api.md
@@ -68,24 +71,30 @@ export interface AuthorReviewDeps {
   readonly customerAccounts: () => Pick<CustomerAccountReadPort, 'findById'>;
   readonly availability: () => Pick<CatalogProductAvailabilityPort, 'filterAvailable' | 'effectiveTexts'>;
   readonly urlKeys: () => Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
+  /** Drops the storefront's cached reviews of a product, best-effort. */
+  readonly revalidation: Pick<ProductReviewsRevalidation, 'products'>;
 }
 
 const productNotFound = () => new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
 const notOffered = () => new HttpError(404, ERROR_CODES.PRODUCT_REVIEWS_NOT_OFFERED, 'Reviews are not collected on this sales channel.');
 
-/** "First L." — the name a review is shown under unless its author chooses another (FR-011). */
-export function defaultDisplayName(firstName: string | null | undefined, lastName: string | null | undefined): string {
+/**
+ * "First L." — the name a review is shown under unless its author chooses another (FR-011). An account
+ * without a name gets none: a word stored here would be one language's, and the storefront shows
+ * *Anonymous customer* in the reader's own.
+ */
+export function defaultDisplayName(firstName: string | null | undefined, lastName: string | null | undefined): string | null {
   const first = (firstName ?? '').trim();
   const initial = (lastName ?? '').trim().charAt(0).toUpperCase();
   const name = [first, initial ? `${initial}.` : ''].filter((part) => part !== '').join(' ');
-  return (name || 'Customer').slice(0, 60);
+  return name === '' ? null : name.slice(0, 60);
 }
 
 export class AuthorReviewService {
   constructor(private readonly deps: AuthorReviewDeps) {}
 
   /** The author as the server knows them, and the name a review would be shown under. */
-  private async author(actor: CustomerActor): Promise<{ author: ReviewAuthor; displayName: string }> {
+  private async author(actor: CustomerActor): Promise<{ author: ReviewAuthor; displayName: string | null }> {
     const account = await this.deps.customerAccounts().findById(actor.customerAccountId);
     const organizationId = actor.organizationId || account?.organizationId;
     // Every transacting customer has an Organization (Principle XI); an account without one is not an
@@ -121,8 +130,8 @@ export class AuthorReviewService {
       existingReviewId: null,
       wouldBeVerified: null,
       defaultDisplayName: displayName,
-      // Reporting arrives with its route; until then nobody is offered it.
-      canReport: false,
+      // A signed-in shopper may report the reviews on the page; not from a session opened on their behalf.
+      canReport: settings.offered && !request.onBehalf,
       ...extra,
     });
     if (!settings.offered) return answer('not_offered');
@@ -151,7 +160,7 @@ export class AuthorReviewService {
         rating: input.rating,
         title: input.title || null,
         body: input.body || null,
-        displayName: input.displayName ?? displayName,
+        displayName: input.displayName === undefined ? displayName : input.displayName || null,
         policy: await this.policyOf(request.channel.id),
         verify: (cutOff) => this.deps.verification.verify(author, input.productId, cutOff),
         summaries: this.deps.summaries,
@@ -178,12 +187,43 @@ export class AuthorReviewService {
         summaries: this.deps.summaries,
       }),
     );
+    // An edit of a published review that stays published emits no event, and the storefront caches the
+    // published text. A deletion and a change of status or badge emit theirs.
+    if (review.status === 'approved') await this.deps.revalidation.products([review.productId]);
     return (await this.toOwn(request, [review]))[0]!;
   }
 
   async delete(request: AuthorRequest, reviewId: string): Promise<void> {
     const { author } = await this.author(request.actor);
     await this.deps.commandBus.run(deleteReviewCommand({ author, reviewId, summaries: this.deps.summaries }));
+  }
+
+  /**
+   * Reports a review the caller can see on the request channel (User Story 5, FR-040). A repeat
+   * answers as the first did and writes nothing; a review the caller cannot see answers as a missing one.
+   */
+  async report(request: AuthorRequest, reviewId: string, input: ProductReviewReportInput): Promise<void> {
+    const settings = await this.deps.scope.channelSettings(request.channel.id);
+    if (!settings.offered) throw new HttpError(404, ERROR_CODES.PRODUCT_REVIEW_NOT_FOUND, 'Product review not found.');
+    const { author } = await this.author(request.actor);
+    const channelIds = await this.deps.scope.poolOf(request.channel.id);
+    await this.deps.commandBus.run(
+      reportReviewCommand({
+        reporter: author,
+        reviewId,
+        reason: input.reason,
+        channelIds,
+        language: languageFilterOf(settings.languageDisplay, request.language),
+        isAvailable: async (productId) =>
+          (
+            await this.deps.availability().filterAvailable([productId], {
+              channelId: request.channel.id,
+              languageCode: request.language,
+              audience: request.audience,
+            })
+          ).has(productId),
+      }),
+    );
   }
 
   /** The caller's reviews on every channel, newest first (FR-018). */

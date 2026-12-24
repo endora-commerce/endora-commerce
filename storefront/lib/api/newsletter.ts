@@ -8,6 +8,7 @@ import {
 } from '@endora-commerce/contracts';
 import { apiGet, StorefrontApiError, type RequestContext } from './client';
 import { apiMutate, apiGetAuthed } from './mutations';
+import { withReadTimeout } from './read-timeout';
 import { backendBaseUrl } from '../env.mjs';
 import { channelHeaders } from '../channel/channel-header';
 
@@ -39,13 +40,13 @@ import { channelHeaders } from '../channel/channel-header';
  */
 export async function getNewsletterStatus(channelCode: string): Promise<NewsletterStatusResponse> {
   try {
-    const res = await fetch(
-      `${backendBaseUrl()}/api/v1/newsletter/status?channel=${encodeURIComponent(channelCode)}`,
-      { headers: channelHeaders(channelCode), cache: 'no-store' },
-    );
-    if (!res.ok) return { enabled: false, optInMode: 'double' };
-    const body = (await res.json()) as { data: NewsletterStatusResponse };
-    return body.data;
+    const path = `/api/v1/newsletter/status?channel=${encodeURIComponent(channelCode)}`;
+    return await withReadTimeout(path, async () => {
+      const res = await fetch(`${backendBaseUrl()}${path}`, { headers: channelHeaders(channelCode), cache: 'no-store' });
+      if (!res.ok) return { enabled: false, optInMode: 'double' };
+      const body = (await res.json()) as { data: NewsletterStatusResponse };
+      return body.data;
+    });
   } catch {
     return { enabled: false, optInMode: 'double' };
   }

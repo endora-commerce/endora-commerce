@@ -85,7 +85,8 @@ parameter is carried, and a parameter the target names itself wins.
 
 A source may not be a technical storefront address or anything below one: `/api`, `/_next`,
 `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, `/auth/federated`,
-`/service-unavailable` and `/gone`. The first segments listed in `cms.reserved_slug_segments`
+`/service-unavailable`, `/gone` and `/seo-sitemaps`, and a sitemap file at the root, such as
+`/sitemap-products-3.xml` or `/sitemap-pages.xml`. The first segments listed in `cms.reserved_slug_segments`
 (for example `cart`, `checkout`) are refused as well, except the product and category segments
 `p` and `c` and the blog's URL prefixes, whose old addresses are exactly what a migration
 redirects.
@@ -137,12 +138,22 @@ A rule for all channels counts against every channel.
 When a CMS page gets a new address — its slug is renamed, or it is moved under another parent — the
 module leaves a rule from the former address, in every sales channel and language the page was
 served in. A child page whose address includes its parent's moves with it and gets its own rule.
-Categories are not tracked yet.
 
-An automatic rule is an exact `308` rule that applies `if_not_found`, its target is the page
-itself, and the list shows it with the origin *Automatic (page moved)*. Because the target is the page, the rule
-follows the page through later moves; if a second page later takes the former address and moves
-away too, the rule is pointed at that second page.
+When a category gets a new address — its Global key, a sales channel's key or a language's key
+changes — the module leaves a rule from the former address, in every sales channel and language
+where that address was the category's. A category has an address on every sales channel that shows
+it: on a channel with no category assigned, every category; on one with categories assigned, a
+category assigned there with all its parent categories. Where the former key is still one of the
+category's keys at that channel and language, the rule does not apply: catalog serves or redirects
+that address itself. A category that a channel stops showing, or shows again, has not moved: it
+leaves no rule there, and a rule you add for its address on that channel applies while the channel
+does not show it.
+
+An automatic rule is an exact `308` rule that applies `if_not_found`, and its target is the CMS page
+or category itself. The list shows it with the origin *Automatic (page moved)*, a category's rule
+too. Because the target is the CMS page or category, the rule follows it through later moves; if a
+second CMS page or category later takes the former address and moves away too, the rule is pointed
+at that second one.
 
 - **When** — a change is picked up a few seconds after it is saved, and a pass every 15 minutes
   compares every tracked address with the one stored, so a move made while the module was off or
@@ -154,6 +165,10 @@ away too, the rule is pointed at that second page.
   a language blocks an automatic redirect when it sits at the same browser address, which is the
   old path under the language's prefix when the language has one. The new address is still
   recorded, so switching the setting back on does not create rules for older moves.
+- **When a page returns to its former address** — or another page takes it — the automatic rule from
+  that address stops within a few seconds. The storefront asks the backend before it follows an
+  automatic rule read more than 2 seconds earlier, and no browser or cache keeps an automatic
+  redirect. A visitor in those few seconds can still be sent to the other address.
 - **Rule limit** — a move that would take the channel past its rule limit is not recorded and the
   channel status shows the warning `automatic_overflow`; the move is retried on every pass and the
   warning goes once a pass records without reaching the limit.
@@ -206,15 +221,22 @@ at 1 000 000 per rule, per path and for the dropped count, and a stored count st
 
 ## Sitemaps
 
-Neither the backend sitemap (`seo`) nor the storefront's own `/sitemap.xml` lists an address that a
-rule in force on the channel would redirect or answer `410` for — in that language only: a rule on
-`/en/old` leaves out the English address, not the Polish one. Both sitemaps ask the same matcher as
-the storefront, over the channel's public rules. A rule whose target only some signed-in buyers may
-see is not one of them: it never applies to a live page, so a live page that is such a rule's
-source stays listed in both sitemaps, and saving the rule answers the warning
-`LAZY_RULE_OVER_LIVE_PAGE`. A rule change, and every change to a channel's compiled map, marks every
-cached backend sitemap stale; the storefront reads the map afresh each time it builds its sitemap.
-While URL redirects is off, both sitemaps list every address as before.
+The sitemap (`seo`) lists no address that a rule in force on the channel would redirect or answer
+`410` for — in that language only: a rule on `/en/old` leaves out the English address, not the
+Polish one. The storefront's fixed pages are checked the same way. The sitemap asks the same matcher
+as the storefront, over the channel's public rules. A rule whose target only some signed-in buyers
+may see is not one of them: it never applies to a live page, so a live page that is such a rule's
+source stays listed, and saving the rule answers the warning `LAZY_RULE_OVER_LIVE_PAGE`. A rule
+change, and switching URL redirects on or off, reaches the sitemap within 2 minutes and one refresh
+of the channel. When the rules cannot be read, the sitemap is not rebuilt: the one built before stays
+served, and the build is tried again by itself. While URL redirects is off, the sitemap lists every
+address.
+
+A page's language links (`hreflang`) follow the same rule: a page names no language whose address a
+public rule covers, so the page and the sitemap name the same languages. When the default language's
+address is covered, the `x-default` link goes with it, and a page left with only its own language
+names no other. These links follow a saved rule within about 15 seconds, as redirects do. A page is
+never held up for the rules: when they cannot be read at once, it names its languages as before.
 
 ## On the storefront
 
@@ -226,7 +248,8 @@ address takes one redirect to its target.
 
 - **Redirects.** A `301`, `302`, `307` or `308` rule answers with that status and the target as
   `Location`. A permanent answer may be kept by a cache for an hour, per channel
-  (`Vary: X-Sales-Channel`); a temporary one is not kept. Nor is any answer to an address the
+  (`Vary: X-Sales-Channel`); a temporary one is not kept, and neither is an automatic redirect (see
+  *When a page returns to its former address*). Nor is any answer to an address the
   storefront would first send to a language chosen by the visitor's `Accept-Language` or language
   cookie, when the channel has a language rule: another visitor's language can meet another rule,
   so such an answer carries `Vary: Accept-Language, Cookie` and `Cache-Control: private, no-store`,
@@ -370,8 +393,8 @@ id or its business key: a product SKU, a category slug path such as `tools/drill
 category key such as `drills`, a CMS page or blog slug. A key is looked up only among the
 entities the importing administrator may see, so one they may not see is refused as one that does
 not exist. An administrator sees a product with `catalog:read`, within the product visibility
-rules, a CMS page with `cms.read`, and a blog post or category with `blog.read` — for an id as for
-a key, and in the export. A column the format does not have refuses the whole file; a file holds at most
+rules, a category with `catalog:read`, a CMS page with `cms.read`, and a blog post or blog category
+with `blog.read` — for an id as for a key, and in the export. A column the format does not have refuses the whole file; a file holds at most
 100 000 rows.
 
 A row is matched to a stored rule by its channel, language, match type and old address: a match
@@ -575,8 +598,8 @@ then offers *Search further* rather than saying nothing matches.
 
 A rule whose target is an entity shows the entity's address in each language (`resolvedTarget`),
 also when the administrator may not see that entity. `targetLabel` is the entity's name, present
-only when the administrator may see the entity: products, CMS pages, blog posts and blog categories
-supply names. It is absent when the module that owns the entity is off, and for an entity the
+only when the administrator may see the entity: products, categories, CMS pages, blog posts and
+blog categories supply names. It is absent when the module that owns the entity is off, and for an entity the
 administrator may not see.
 
 ### Errors
@@ -676,3 +699,8 @@ actions and settings disappear from the admin, and no redirect rule applies: the
 every address as it did without the module, within 15 seconds. The storefront stops reporting to
 the not-found log, and a report that still arrives is refused. Nothing is deleted: the rules apply
 again, and the log and the hit counts carry on, when the module is switched back on.
+
+A rule can also point at an entity of **another** module, such as a CMS page or a blog post. While
+that module is off, the rule does not apply, because its target has no address. It applies again by
+itself when the module is switched back on; nothing needs saving. Both reach the storefront
+within about 15 seconds.

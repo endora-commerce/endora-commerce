@@ -18,6 +18,7 @@ const SKIP_REASON: Record<FillPartiesSkip, string> = {
   several_payer_links: 'several payer links: the operator picks',
   branch_not_found: 'the branch no longer exists',
   payer_set: 'a payer was set meanwhile',
+  superseded: 'replaced by a newer quote',
 };
 
 export function describePartiesFill(report: PartiesFillReport): string[] {

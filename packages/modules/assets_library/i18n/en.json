@@ -75,6 +75,7 @@
   "detail.referenceKind.task_attachment": "Task attachment",
   "detail.referenceKind.admin_user_avatar": "Author avatar",
   "detail.referenceKind.product_content": "Product content",
+  "detail.referenceKind.filter_landing_page_content": "Filter landing page content",
   "detail.softDeleteTitle": "Soft-delete this asset",
   "detail.softDeleteBlockedTitle": "Remove every reference first",
   "detail.softDelete": "Soft-delete",

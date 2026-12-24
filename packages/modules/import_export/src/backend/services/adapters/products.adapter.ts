@@ -11,6 +11,7 @@ import {
   validateScopedWrite,
   type BulkImportReport,
   type BulkImportRowError,
+  type BulkImportWarning,
   type CatalogProductRecord,
   type PimSourceValues,
   type ProductImportRow,
@@ -415,7 +416,7 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
 
       const extras = {
         cellCounts: [...counts.entries()].map(([column, c]) => ({ column, null: c.null, inherit: c.inherit })),
-        warnings: [...unmapped.values()].map((u) => ({ kind: 'unmapped_locale' as const, ...u })),
+        warnings: [...unmapped.values()].map((u): BulkImportWarning => ({ kind: 'unmapped_locale', ...u })),
         fieldErrors,
       };
       const dryRun = options?.dryRun === true;

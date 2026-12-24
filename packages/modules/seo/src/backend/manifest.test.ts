@@ -42,6 +42,22 @@ describe('seo manifest — default robots', () => {
   });
 });
 
+describe('seo manifest — CMS edge (spec 217, FR-075)', () => {
+  it('degrades without cms, and says what an operator loses', () => {
+    expect(manifest.dependencies).toEqual(['auth', 'catalog']);
+    expect(manifest.nonBindingDependencies).toContainEqual(
+      expect.objectContaining({
+        moduleId: 'cms',
+        name: 'cmsPageReadPort',
+        kind: 'degrades-without',
+        whenAbsent:
+          'Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap ' +
+          'while CMS is off; the sitemap stays served.',
+      }),
+    );
+  });
+});
+
 describe('seo manifest — custom robots.txt instructions', () => {
   const setting = manifest.settings?.settings.find((s) => s.code === 'seo.robots_txt_custom');
 
@@ -74,7 +90,13 @@ describe('seo manifest — custom robots.txt instructions', () => {
   });
 
   it('declares the refusal for a text over the limit', () => {
-    expect(manifest.errorCodes).toEqual([{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }]);
+    expect(manifest.errorCodes).toContainEqual({ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' });
+  });
+
+  it('declares the refusals of the sitemap admin routes (spec 217)', () => {
+    expect(manifest.errorCodes).toContainEqual({ code: 'SITEMAP_NOT_BUILT' });
+    // A rebuild of a channel that lists no sitemap would build nothing.
+    expect(manifest.errorCodes).toContainEqual({ code: 'SITEMAP_NOT_ADVERTISED' });
   });
 });
 
@@ -104,10 +126,11 @@ describe('seo manifest — additional llms.txt content', () => {
     expect(setting?.description?.length).toBeLessThanOrEqual(120);
   });
 
-  it('declares the three settings of the feature beside the activation control, and no other', () => {
+  it('declares the settings beside the activation control, and no other', () => {
     expect(manifest.settings?.settings.map((s) => s.code)).toEqual([
       'seo.enabled',
       'seo.default_robots',
+      'seo.noindex_filtered_listings',
       'seo.robots_txt_custom',
       'seo.llms_txt_additional',
     ]);
@@ -124,7 +147,7 @@ describe('seo manifest — command palette', () => {
   it('opens the SEO screen for those who may use it', () => {
     expect(action('open-seo')).toMatchObject({
       targetRoute: '/seo',
-      requiredPermission: 'catalog:write',
+      requiredPermission: 'catalog:read',
       icon: 'Search',
       labelKey: 'actions.openSeo.label',
       descriptionKey: 'actions.openSeo.description',
@@ -168,6 +191,16 @@ describe('seo manifest — what switching the module off withdraws (FR-033)', ()
     expect(manifest.description).toMatch(CONSEQUENCE);
   });
 
+  // Spec 218 FR-073. Search pages are not mentioned: they stay out of search whether `seo` is on or off.
+  it('says that filtered listings lose their directive too, and nothing about search pages', () => {
+    expect(manifest.description).toMatch(/withdraws .*"do not index" directive from filtered listings/);
+    expect(manifest.description).not.toMatch(/search (page|result)/i);
+    for (const [language, said] of [['en', /directive from filtered listings/], ['pl', /z filtrowanych list/]] as const) {
+      const text = readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8');
+      expect((JSON.parse(text) as Record<string, string>)['module.description']).toMatch(said);
+    }
+  });
+
   it('says so on the activation setting', () => {
     expect(activation?.description).toMatch(/sends no default robots directive/);
     expect(activation?.description).toMatch(CONSEQUENCE);
@@ -200,7 +233,7 @@ describe('seo bundles', () => {
     'settingLabels.seo.robots_txt_custom.description',
     'settingLabels.seo.llms_txt_additional.name',
     'settingLabels.seo.llms_txt_additional.description',
-    'errors.SEO_CRAWLER_TEXT_TOO_LARGE',
+    ...(manifest.errorCodes ?? []).map(({ code }) => `errors.${code}`),
     ...(manifest.actions ?? []).flatMap((a) => (a.descriptionKey === undefined ? [a.labelKey] : [a.labelKey, a.descriptionKey])),
   ];
 
@@ -242,6 +275,17 @@ describe('seo bundles', () => {
     expect(bundle('en')['settingLabels.seo.default_robots.description']).toBe(
       declared?.description,
     );
+  });
+
+  it('keeps the English name and description of the filtered-listings setting in step with the manifest, and labels its choices', () => {
+    const declared = manifest.settings?.settings.find((s) => s.code === 'seo.noindex_filtered_listings');
+    const prefix = 'settingLabels.seo.noindex_filtered_listings';
+    expect(bundle('en')[`${prefix}.name`]).toBe(declared?.name);
+    expect(bundle('en')[`${prefix}.description`]).toBe(declared?.description);
+    for (const option of declared?.enumOptions ?? []) {
+      expect(bundle('en')[`${prefix}.options.${option}`], option).toMatch(/\S/);
+      expect(bundle('pl')[`${prefix}.options.${option}`], option).not.toBe(bundle('en')[`${prefix}.options.${option}`]);
+    }
   });
 
   it('keeps the English name and description of the custom instructions in step with the manifest', () => {
@@ -293,5 +337,70 @@ describe('seo bundles', () => {
     expect(bundle('pl')['settingLabels.seo.default_robots.description']).not.toBe(
       bundle('en')['settingLabels.seo.default_robots.description'],
     );
+  });
+});
+
+/**
+ * `specs/220-page-robots-canonical/` T020 — `contracts/directives-api.md` §6: the refusal's code, what
+ * switching the module off now also withdraws, the words that find the SEO screen, and the redirect
+ * edge's reason (FR-006, FR-051).
+ */
+describe('seo manifest — page robots and canonical (220)', () => {
+  const bundle = (language: 'en' | 'pl') =>
+    JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+
+  it('declares SEO_CANONICAL_INVALID, with a sentence in both bundles', () => {
+    expect(manifest.errorCodes).toContainEqual({ code: 'SEO_CANONICAL_INVALID' });
+    for (const language of ['en', 'pl'] as const) {
+      expect(bundle(language)['errors.SEO_CANONICAL_INVALID']).toBeTruthy();
+    }
+  });
+
+  it("says switching it off withdraws every page's own directives and deletes nothing", () => {
+    expect(manifest.description).toMatch(/every page's own robots directive and canonical override/);
+    expect(manifest.description).toMatch(/nothing is deleted/);
+    // The 144 consequence stays.
+    expect(manifest.description).toMatch(/Switching it off withdraws the default robots directive/);
+    expect(bundle('en')['module.description']).toBe(manifest.description);
+    expect(bundle('pl')['module.description']).toMatch(/kanoniczn/);
+  });
+
+  it('is found by noindex and canonical, in both languages', () => {
+    const openSeo = manifest.actions?.find((a) => a.id === 'open-seo');
+    expect(openSeo?.keywords).toEqual(expect.arrayContaining(['noindex', 'canonical']));
+    const polish = parseBundleKeywords(bundle('pl')[openSeo?.keywordsKey ?? ''] ?? '');
+    expect(polish).toEqual(expect.arrayContaining(['noindex', 'kanoniczny']));
+  });
+
+  it('adds no edge, and the redirect edge says what it now also withholds', () => {
+    expect(manifest.dependencies).toEqual(['auth', 'catalog']);
+    expect(manifest.nonBindingDependencies?.map((edge) => edge.moduleId)).toEqual(['cms', 'url_redirects']);
+    const redirects = manifest.nonBindingDependencies?.find((edge) => edge.moduleId === 'url_redirects');
+    expect(redirects?.reason).toMatch(/and a canonical override whose target redirects is not active/);
+  });
+});
+
+/**
+ * `specs/217-sitemap-index/` T057a (FR-074, ruling OQ-3): the platform modules screen shows the
+ * description beside the switch, so it says that switching `seo` off now also withdraws every
+ * channel's sitemap and its `Sitemap:` line, beside the `NOINDEX` sentence.
+ */
+describe('seo manifest — what switching it off withdraws (217)', () => {
+  const read = (language: string): Record<string, string> =>
+    JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+
+  it('says the sitemap and the Sitemap: line are withdrawn, beside the NOINDEX sentence', () => {
+    expect(manifest.description).toMatch(/noindex becomes indexable again/);
+    expect(manifest.description).toMatch(/every channel's sitemap/);
+    expect(manifest.description).toMatch(/Sitemap: line in robots\.txt/);
+    expect(manifest.description).toMatch(/discoverability/);
+  });
+
+  it('carries the same English in the bundle, and a Polish sentence that names the sitemap', () => {
+    expect(read('en')['module.description']).toBe(manifest.description);
+    const polish = read('pl')['module.description'];
+    expect(polish).not.toBe(read('en')['module.description']);
+    expect(polish).toMatch(/mapę witryny|mapy witryny/);
+    expect(polish).toMatch(/Sitemap:/);
   });
 });

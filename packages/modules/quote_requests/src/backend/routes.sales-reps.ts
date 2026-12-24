@@ -35,12 +35,16 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  */
 
 /** The statuses a quote request is counted under while it is still live. */
+import { quoteVisibilityWhere, type QuoteVisibility } from './services/quote-visibility.js';
+
 const OPEN_STATUSES = ['Pending', 'Created from admin', 'Approved'] as const;
 
 export interface QuoteRequestsSalesRepRoutesDeps {
   emFactory: () => EntityManager;
   requireAdmin: RequireAdminFactory;
   salesRepAssignment: SalesRepAssignmentPort;
+  /** The module's visibility setting: the count holds only quotes the caller may see. */
+  quoteVisibility: Pick<QuoteVisibility, 'current'>;
   organizations: OrganizationDetailsPort;
 }
 
@@ -48,7 +52,7 @@ export async function registerQuoteRequestsSalesRepRoutes(
   app: FastifyInstance,
   deps: QuoteRequestsSalesRepRoutesDeps,
 ): Promise<void> {
-  const { emFactory, requireAdmin, salesRepAssignment, organizations } = deps;
+  const { emFactory, requireAdmin, salesRepAssignment, quoteVisibility, organizations } = deps;
   const guard = requireAdmin('rfqs:handle');
 
   app.get<{ Params: { adminUserId: string } }>(
@@ -62,9 +66,11 @@ export async function registerQuoteRequestsSalesRepRoutes(
 
       const orgs = await organizations.findByIds(orgIds);
       const em = emFactory();
+      const visible = quoteVisibilityWhere(await quoteVisibility.current());
       const open = await em.find(QuoteRequest, {
         organizationId: { $in: orgIds },
         status: { $in: [...OPEN_STATUSES] },
+        ...(visible !== null ? { $and: [visible] } : {}),
       });
       const countByOrg = new Map<string, number>();
       for (const r of open) {

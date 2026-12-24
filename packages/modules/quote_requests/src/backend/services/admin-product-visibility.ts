@@ -47,6 +47,10 @@ export interface QuoteLineVisibility {
    * create refuses with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`. Ids reach the port in lower case.
    * The module absent or an unrestricted operator: every line is visible and the port is not
    * asked. An `admin` operator with no id throws; a failure while present is not caught (TM-3 (4)).
+   *
+   * `specs/219-quote-base-document/` (FR-010, research R-08) — the same answer tells whether the
+   * operator may put a carried line on a quote: its product or variant inside their visibility
+   * category. The system scope answers every line.
    */
   visibleLines(
     operator: AdminLineCheckOperator,

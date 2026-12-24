@@ -86,6 +86,25 @@ export const productReviewSummariesResponseSchema = z.object({
 
 Cache tags: `product_reviews:summaries`, `product_reviews:all`.
 
+### HTTP caching of the two public reads *(PR B3a)*
+
+Both answers depend on the resolved channel (the `X-Sales-Channel` header or the host), the content
+language (`Accept-Language`) and the reader's audience (signed in or not, and the organisation): a
+product another audience may not see is absent, and the counts are those of the products this audience
+sees. So nothing is shared across them:
+
+- an **anonymous** reader's answer is `Cache-Control: public, max-age=60` with
+  `Vary: X-Sales-Channel, Host, Accept-Language, Cookie, Authorization`, added to the `Origin` CORS writes — one answer per channel and language, the
+  anonymous audience being one audience;
+- an **identified** reader's answer (a customer session, or a bound API key) is
+  `Cache-Control: private, no-store`, as the catalogue's audience-dependent answers are
+  (`markPersonalisedPricing`, `@endora-commerce/platform/http`), so it never enters a shared cache;
+- a refusal carries neither.
+
+The backend sends no tag header: the cache tags above are the storefront's, set on its own fetches
+(`PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS`) and dropped through the storefront's revalidation endpoint
+(research R-19).
+
 ## 2. Customer reads and writes (signed-in customer session; `no-store`)
 
 All refuse an anonymous request with `401`. The customer and organisation come from
@@ -95,7 +114,17 @@ All refuse an anonymous request with `401`. The customer and organisation come f
 
 A session an administrator opened on the customer's behalf (`request.actor.impersonatorAdminUserId`)
 may read. `POST`, `PATCH` and `DELETE` of a review answer it `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`
-before the body is read, and nothing is written or counted (FR-010a, ruling of 2026-12-22).
+before anything is validated or written, and nothing is written or counted (FR-010a, ruling of
+2026-12-22).
+
+**A bound on write attempts** *(PR B3a)*. `POST /api/v1/product-reviews`, `PATCH` and `DELETE
+/api/v1/me/product-reviews/:id` share one bucket per customer account: **60 requests per hour**,
+refused or not, counted after the session check and before validation, answered
+`429 RATE_LIMITED` with `Retry-After` past it. It is the platform's own limiter (`@fastify/rate-limit`,
+registered by the host; `config.rateLimit` on the route, the `quote_requests` draft-edit precedent),
+kept in each process's memory, so the effective limit is 60 times the number of API processes. It is separate from FR-016's `PRODUCT_REVIEW_RATE_LIMITED` cap (30
+accepted writes per 24 hours, counted in the write's own transaction), which stays as it is: a
+refused write rolls its transaction back, so only a bound outside it can count a refusal.
 
 ### `GET /api/v1/product-reviews/products/:productId/eligibility`
 
@@ -109,7 +138,9 @@ export const productReviewEligibilitySchema = z.object({
   wouldBeVerified: z.boolean().nullable(), // the R-5 evaluation with cut-off = now — computed only
                                   // on a verified_buyers channel; null elsewhere (review S13,
                                   // SC-005's budget)
-  defaultDisplayName: z.string(),
+  defaultDisplayName: z.string().nullable(), // "First L."; null for an account without a name (PR B3a):
+                                  // the review is then stored without one and shown as "Anonymous
+                                  // customer" in the reader's language
   canReport: z.boolean(),   // a signed-in shopper may report reviews on this page (US5)
 }).strict();
 ```
@@ -122,9 +153,13 @@ export const productReviewCreateInputSchema = z.object({
   rating: z.number().int().min(1).max(5),
   title: z.string().trim().max(120).optional(),
   body: z.string().trim().max(5000).optional(),
-  displayName: z.string().trim().min(1).max(60).refine((v) => !v.includes('@')).optional(),
+  displayName: z.string().trim().max(60).refine((v) => !v.includes('@')).optional(),
 }).strict();
 ```
+
+An omitted `displayName` is defaulted from the account; an **empty** one stores none, so the review is
+shown as *Anonymous customer*, which is what the form says beside an emptied field (FR-011). The same
+holds on `PATCH`, where omitting it keeps the stored name.
 
 `201` → `productReviewOwnSchema` (below). Refusals: `404 PRODUCT_NOT_FOUND` (unknown / unavailable,
 FR-015), `404 PRODUCT_REVIEWS_NOT_OFFERED`, `409 PRODUCT_REVIEW_ALREADY_EXISTS` (`details.reviewId`),
@@ -167,6 +202,11 @@ Body: `productReviewUpdateInputSchema` = `{ rating?, title?, body?, displayName?
 Body `{ reason: 'spam' | 'offensive' | 'off_topic' | 'personal_data' | 'other' }`. `204` (also when
 already reported by this shopper — idempotent, nothing written the second time). `404` unless the
 review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_REVIEW` for the author.
+`403 PRODUCT_REVIEW_ON_BEHALF_REFUSED` from a session an administrator opened on the customer's behalf,
+before the body is validated, as for the review writes (*coordinator ruling of 2026-12-23*: a report is
+the customer's own statement, as a review is; FR-010a). Eligibility answers `canReport: false` there, and
+the storefront does not show the report action. At most 60 requests an hour per customer account,
+whatever each answers (`429 RATE_LIMITED`), in a bucket of its own beside the author writes'.
 
 ### Review-request consent (PR E) — over the register's port
 
@@ -178,15 +218,15 @@ e-mail link and the account consent list are the register's own routes.
 
   ```ts
   export const productReviewRequestConsentStateSchema = z.object({
-    offered: z.boolean(),            // requests_enabled on the request channel
+    offered: z.boolean(),            // requests_enabled and channel_enabled on the request channel, and its sender stated
     active: z.boolean(),             // an active consent exists
     grantedAt: z.string().datetime().nullable(),
     source: z.enum(['checkout', 'account']).nullable(),
-    text: z.string(),                // the consent text in the request language, override-resolved
-                                     // (spec 206) — exactly what the client renders
-    textHash: z.string().regex(/^[0-9a-f]{64}$/), // SHA-256 of `text` (UTF-8), research R-28;
-                                     // `active`, `grantedAt`, `source`, `text`, `textHash` are the
-                                     // register's `state(...)`
+    wording: communicationConsentWordingSchema.nullable(), // { text, notice, privacyPolicyUrl, textHash }: all
+                                     // the client renders, in the request language and override-resolved
+                                     // (spec 206), and the hash it sends back (research R-28); null while nothing
+                                     // can be agreed to (communication-consents.md §1a); `offered` is then false.
+                                     // All but `offered` are the register's `state(...)`
   }).strict();
   ```
 

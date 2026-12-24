@@ -240,6 +240,12 @@ export const commerce = defineMessages({
     'commerce.listing.view.grid': 'Grid',
     'commerce.listing.view.list': 'List',
     'commerce.listing.pagination': 'Pagination',
+    'commerce.listing.pageLink': 'Page {page}',
+    'commerce.listing.pageSuffix': '{title} – page {page}',
+    'commerce.listing.popularSelections': 'Popular selections',
+    'commerce.listing.subcategories': 'Subcategories',
+    'commerce.listing.subcategoriesShowAll': 'Show all ({count})',
+    'commerce.listing.subcategoriesShowFewer': 'Show fewer',
 
     // ── product gallery
     'commerce.gallery.previous': 'Previous image',
@@ -353,6 +359,9 @@ export const commerce = defineMessages({
       'The quote these prices were agreed on is no longer in force, so the cart cannot be ordered at them. Ask your sales representative for a new quote, or remove the quoted items from your cart.',
     'commerce.error.QUOTE_VALIDITY_ENDED.unavailable':
       'Prices agreed on a quote cannot be confirmed at the moment, so the cart cannot be ordered at them. Remove the quoted items from your cart to order at current prices.',
+    // `specs/219-quote-base-document/` (FR-054) — placement refused: a newer quote replaced this one.
+    'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
+      'The quote these prices were agreed on was replaced by a newer one, so the cart cannot be ordered at them. Order from the newer quote, or remove the quoted items from your cart.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Your role does not allow this. Ask an administrator of your organization for this permission.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':
@@ -592,6 +601,12 @@ export const commerce = defineMessages({
     'commerce.listing.view.grid': 'Siatka',
     'commerce.listing.view.list': 'Lista',
     'commerce.listing.pagination': 'Stronicowanie',
+    'commerce.listing.pageLink': 'Strona {page}',
+    'commerce.listing.pageSuffix': '{title} – strona {page}',
+    'commerce.listing.popularSelections': 'Popularne wybory',
+    'commerce.listing.subcategories': 'Podkategorie',
+    'commerce.listing.subcategoriesShowAll': 'Pokaż wszystkie ({count})',
+    'commerce.listing.subcategoriesShowFewer': 'Pokaż mniej',
 
     // ── product gallery
     'commerce.gallery.previous': 'Poprzednie zdjęcie',
@@ -701,6 +716,8 @@ export const commerce = defineMessages({
       'Oferta, w której uzgodniono te ceny, już nie obowiązuje, więc nie można złożyć zamówienia z koszyka po tych cenach. Poproś opiekuna handlowego o nową ofertę albo usuń z koszyka pozycje z oferty.',
     'commerce.error.QUOTE_VALIDITY_ENDED.unavailable':
       'Nie można teraz potwierdzić cen uzgodnionych w ofercie, więc nie można złożyć zamówienia z koszyka po tych cenach. Usuń z koszyka pozycje z oferty, aby zamówić po aktualnych cenach.',
+    'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
+      'Oferta, w której uzgodniono te ceny, została zastąpiona nowszą, więc nie można złożyć zamówienia z koszyka po tych cenach. Zamów z nowszej oferty albo usuń z koszyka pozycje z oferty.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Twoja rola na to nie pozwala. Poproś administratora swojej organizacji o to uprawnienie.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':

@@ -29,9 +29,11 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Moduł | Wiążąca | Co to oznacza |
 | --- | --- | --- |
+| `_i18n` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `audit_logs` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `organizations` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `mfa` | nie | degrades-without `mfaEnrolmentStatePort` — Dla każdego klienta pokazuje „brak drugiego składnika” — w szczegółach klienta w panelu, w obu panelach członków organizacji i na stronie konta kupującego. To prawda, gdy MFA jest wyłączone; nie oznacza to, że nikt nie ma zarejestrowanego drugiego składnika. |
 | `mfa` | nie | degrades-without `mfaLoginPort` — Logowanie klienta przestaje pytać o drugi składnik i nie pokazuje przycisków Google/Microsoft. Konto utworzone przez logowanie kontem Google lub Microsoft nie ma znanego hasła: wejść można przez „nie pamiętam hasła”. |
 
@@ -50,7 +52,10 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 ## Ustawienia
 
-_Brak._
+| Kod | Nazwa | Typ |
+| --- | --- | --- |
+| `customer_accounts.consent_privacy_policy_url` | Privacy policy address | `string` |
+| `customer_accounts.consent_sender_name` | Legal name of the sender | `string` |
 
 ## Tłumaczenia
 

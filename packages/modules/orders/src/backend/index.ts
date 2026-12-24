@@ -1024,6 +1024,8 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction((): OrderQuoteSourcePort => ({
         quoteSourceHonoursExemptions: (input) =>
           requireExposed(exposed.orderService, 'quote-source confirmation').quoteSourceHonoursExemptions(input),
+        lockForSupersession: (input) =>
+          requireExposed(exposed.orderService, 'quote supersession lock').lockForSupersession(input),
       }))
       .singleton(),
   );

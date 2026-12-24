@@ -3,6 +3,8 @@ import {
   PRODUCT_REVIEWS_SETTING_CODES,
   PRODUCT_REVIEW_EVENTS,
   PRODUCT_REVIEW_EVENT_SCHEMAS,
+  PRODUCT_REVIEW_CSV_COLUMNS,
+  PRODUCT_REVIEW_IMPORT_REFUSALS,
   PRODUCT_REVIEW_REDACTION_REASONS,
   PRODUCT_REVIEW_REJECTION_REASONS,
   PRODUCT_REVIEW_REPORT_REASONS,
@@ -12,15 +14,21 @@ import {
   PRODUCT_REVIEW_VERIFICATION_RULE,
   productReviewCreateInputSchema,
   productReviewEligibilitySchema,
+  productReviewImportQuerySchema,
   productReviewOwnPageSchema,
   productReviewOwnSchema,
   productReviewPublicSchema,
+  productReviewReportInputSchema,
   productReviewsPageQuerySchema,
   productReviewsPageSchema,
+  productReviewRequestConsentGrantSchema,
+  productReviewRequestConsentStateSchema,
   productReviewSummariesQuerySchema,
   productReviewSummariesResponseSchema,
   productReviewSummarySchema,
   productReviewUpdateInputSchema,
+  type ProductReviewImportReport,
+  type ProductReviewImportRow,
 } from './product-reviews.js';
 
 /** `specs/215-product-reviews/` T006 — the foundation slice of the module's contract. */
@@ -216,9 +224,13 @@ describe('customer inputs (storefront-api.md §2, data-model §7)', () => {
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, body: 'x'.repeat(5001) }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, body: 'x'.repeat(5000) }).success).toBe(true);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, displayName: 'x'.repeat(61) }).success).toBe(false);
-    expect(productReviewCreateInputSchema.safeParse({ ...CREATE, displayName: '   ' }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, productId: 'p-1' }).success).toBe(false);
     expect(productReviewCreateInputSchema.safeParse({ ...CREATE, rating: undefined }).success).toBe(false);
+  });
+
+  it('an emptied display name is accepted as such: the review is shown without one (FR-011)', () => {
+    expect(productReviewCreateInputSchema.parse({ ...CREATE, displayName: '   ' }).displayName).toBe('');
+    expect(productReviewUpdateInputSchema.parse({ displayName: '', expectedVersion: 1 })).toEqual({ displayName: '', expectedVersion: 1 });
   });
 
   it('a display name holding an e-mail sign is refused', () => {
@@ -283,6 +295,30 @@ describe('customer inputs (storefront-api.md §2, data-model §7)', () => {
     }
     expect(productReviewEligibilitySchema.safeParse({ ...eligibility, reason: 'rate_limited' }).success).toBe(false);
   });
+
+  it('eligibility proposes no name for an account without one, so nothing is stored in one language', () => {
+    const eligibility = {
+      canReview: true,
+      reason: 'ok',
+      existingReviewId: null,
+      wouldBeVerified: null,
+      defaultDisplayName: null,
+      canReport: false,
+    };
+    expect(productReviewEligibilitySchema.parse(eligibility)).toEqual(eligibility);
+  });
+});
+
+describe('the abuse report input (storefront-api.md §2, User Story 5)', () => {
+  it('takes one reason of the closed set', () => {
+    for (const reason of PRODUCT_REVIEW_REPORT_REASONS) expect(productReviewReportInputSchema.parse({ reason })).toEqual({ reason });
+  });
+
+  it('refuses no reason, another reason, and a body naming the reporter', () => {
+    for (const body of [{}, { reason: 'rating' }, { reason: 'not_a_product_review' }, { reason: 'spam', customerAccountId: BASE.eventId }]) {
+      expect(productReviewReportInputSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
+  });
 });
 
 describe('PRODUCT_REVIEW_VERIFICATION_RULE (FR-091, rulings OQ-7, S2; review S1)', () => {
@@ -325,7 +361,64 @@ describe('PRODUCT_REVIEWS_SETTING_CODES (data-model §6)', () => {
       LANGUAGE_DISPLAY: 'product_reviews.language_display',
       PAGE_SIZE: 'product_reviews.page_size',
       LISTING_STARS: 'product_reviews.listing_stars',
+      VERIFICATION_STATEMENT: 'product_reviews.verification_statement',
       BLOCKED_TERMS: 'product_reviews.blocked_terms',
+      NOTIFY_PENDING: 'product_reviews.notify_pending',
+      REQUESTS_ENABLED: 'product_reviews.requests_enabled',
+      REQUEST_TRIGGER_STATUS: 'product_reviews.request_trigger_status',
+      REQUEST_DELAY_DAYS: 'product_reviews.request_delay_days',
     });
+  });
+});
+
+describe('the review-request consent (contracts/storefront-api.md §2)', () => {
+  const textHash = 'a'.repeat(64);
+  const orderId = '55555555-5555-4555-8555-555555555555';
+
+  it.each([
+    [{ source: 'checkout', orderId, textHash }],
+    [{ source: 'checkout', textHash }],
+    [{ source: 'account', textHash }],
+  ])('accepts %j', (body) => {
+    expect(productReviewRequestConsentGrantSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    ['an order without a checkout', { source: 'account', orderId, textHash }],
+    ['another source', { source: 'phone', textHash }],
+    ['no hash of the text shown', { source: 'account' }],
+    ['a text instead of its hash', { source: 'account', textHash, text: 'I agree' }],
+    ['an account named by the body', { source: 'account', textHash, customerAccountId: orderId }],
+  ])('refuses %s', (_name, body) => {
+    expect(productReviewRequestConsentGrantSchema.safeParse(body).success).toBe(false);
+  });
+
+  it('answers the state and nothing about whose it is', () => {
+    const state = { offered: true, active: false, grantedAt: null, source: null, wording: { text: 'I agree', notice: 'N', privacyPolicyUrl: 'https://a.test/p', textHash } };
+    expect(productReviewRequestConsentStateSchema.parse(state)).toEqual(state);
+    const unnamed = { ...state, offered: false, wording: null };
+    expect(productReviewRequestConsentStateSchema.parse(unnamed)).toEqual(unnamed);
+    expect(productReviewRequestConsentStateSchema.safeParse({ ...state, customerAccountId: orderId }).success).toBe(false);
+  });
+});
+
+describe('the import file (T085)', () => {
+  it('names the columns of contracts/import-csv.md §1, in its order', () => {
+    expect(PRODUCT_REVIEW_CSV_COLUMNS.join(',')).toBe(
+      'sku,rating,title,body,author_name,created_at,language,channel,status,verified_at_source,source,external_id,reply,reply_at',
+    );
+  });
+
+  it('has a row of text cells and a report that names each refused row', () => {
+    const row = Object.fromEntries(PRODUCT_REVIEW_CSV_COLUMNS.map((column) => [column, ''])) as ProductReviewImportRow;
+    expect(Object.keys(row)).toHaveLength(14);
+    const report: ProductReviewImportReport = { imported: 1, skippedDuplicates: 0, errors: [{ index: 0, code: 'unknown_sku', reason: 'x' }] };
+    expect(PRODUCT_REVIEW_IMPORT_REFUSALS).toContain(report.errors[0]!.code);
+    expect(new Set(PRODUCT_REVIEW_IMPORT_REFUSALS).size).toBe(PRODUCT_REVIEW_IMPORT_REFUSALS.length);
+  });
+
+  it('takes a dry run and a file name, and nothing else', () => {
+    expect(productReviewImportQuerySchema.parse({ dryRun: 'true', fileName: ' reviews.csv ' })).toEqual({ dryRun: 'true', fileName: 'reviews.csv' });
+    expect(productReviewImportQuerySchema.safeParse({ flattenChains: 'true' }).success).toBe(false);
   });
 });

@@ -50,6 +50,7 @@ of the platform, not of what happens to be written.
 | [Document templates](./document-templates.md) | Design the PDF documents the platform produces — the product comparison, the invoice and the quote request — in the Page Builder, per document type, language and sales channel | @endora-commerce/mod-document-templates |
 | `email` | _no page yet_ | @endora-commerce/mod-email |
 | `erp_connector` | _no page yet_ | @endora-commerce/mod-erp-connector |
+| [Filter landing pages](./filter-landing-pages.md) | Chosen filter combinations of a category, each served as a page of its own per sales channel and language | @endora-commerce/mod-filter-landing-pages |
 | [Forms](./forms.md) | A form builder — forms with sections, conditional logic and translations, placed on pages with the Form block, with stored entries, notes, CSV export, e-mail notifications, retention and a webhook event | @endora-commerce/mod-forms |
 | [Google Analytics](./google-analytics.md) | Google Analytics 4 for the storefront — per-channel Measurement ID, Enhanced Ecommerce, a custom-events builder and optional server-side tagging | @endora-commerce/mod-google-analytics |
 | [Google Tag Manager](./google-tag-manager.md) | Google Tag Manager containers per sales channel, with a documented commerce dataLayer and an optional server-side relay | @endora-commerce/mod-google-tag-manager |
@@ -70,7 +71,7 @@ of the platform, not of what happens to be written.
 | [PIM connector shared layer](./pim_connector.md) | The locale-mapping contract, the whole-field protection grammar and the scoped write rules every PIM connector writes products through. | @endora-commerce/mod-pim-connector |
 | [Price books](./price_lists.md) | Price books — base prices per currency, catalogue, buyer and sale prices on sales channels, and the rules that decide what each buyer pays. | @endora-commerce/mod-price-lists |
 | [Product feeds](./product_feeds.md) | Provider-shaped product feeds per sales channel — scheduled generation, tokenised pull URLs and SFTP/FTP/HTTP push | @endora-commerce/mod-product-feeds |
-| [Product reviews](./product-reviews/index.md) | Ratings and texts signed-in customers write about products — how they are written, verified, published, counted and anonymised. | @endora-commerce/mod-product-reviews |
+| [Product reviews](./product-reviews/index.md) | Ratings and texts signed-in customers write about products — how they are written, verified, moderated, published, counted and anonymised. | @endora-commerce/mod-product-reviews |
 | [Product visibility rules](./product-visibility-rules.md) | Limit which products an administrator role sees by catalogue price, and let a sales channel's products follow a rule | @endora-commerce/mod-product-visibility-rules |
 | [Projects](./projects.md) | Projects for zero or more Organizations, run through their own Stages by Members holding Project Roles | @endora-commerce/mod-projects |
 | [Promotions](./promotions.md) | Cart-level percentage / amount / free-delivery discounts with eligibility filters | @endora-commerce/mod-promotions |
@@ -82,7 +83,7 @@ of the platform, not of what happens to be written.
 | [Returns](./returns.md) | Returns and complaints (RMA) — submission, verification, reverse-logistics shipments and settlement over a configurable status graph | @endora-commerce/mod-returns |
 | [Sales channels](./sales_channels/index.md) | Channel registry, request resolver, bidirectional membership for every channel-scoped entity | @endora-commerce/mod-sales-channels |
 | [Storefront search](./search.md) | Meilisearch indexer + query bridge | @endora-commerce/mod-search |
-| [SEO](./seo.md) | Meta-tag resolver, cached XML sitemap, the search engine robots settings and llms.txt | @endora-commerce/mod-seo |
+| [SEO](./seo.md) | Meta-tag resolver, each page's robots directive and canonical page, the sitemap index and its files, the search engine robots settings and llms.txt | @endora-commerce/mod-seo |
 | [Settings](./settings/index.md) | Manifest-driven, per-sales-channel platform configuration with cached read API | @endora-commerce/mod-settings |
 | [Shipments](./shipments.md) | The retryable Shipment record and its lifecycle — the delivery-side twin of payments | @endora-commerce/mod-shipments |
 | [Shopping lists](./shopping_lists.md) | Per-customer named bundles convertible to Cart or RFQ | @endora-commerce/mod-shopping-lists |

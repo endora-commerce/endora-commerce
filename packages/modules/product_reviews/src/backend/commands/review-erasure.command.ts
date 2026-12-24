@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { LockMode, type EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandContext, ErasureGrant } from '@endora-commerce/platform/commands';
 import { ProductReview } from '../entities/product-review.entity.js';
 import { ProductReviewAuthorWrite } from '../entities/product-review-author-write.entity.js';
 import { ProductReviewReport } from '../entities/product-review-report.entity.js';
+import { ProductReviewRequest } from '../entities/product-review-request.entity.js';
+import { lockAuthorWrites } from './review-submission.command.js';
 
 /** The erasure's action, as the manifest's `erasureActions` lists it. */
 export const PRODUCT_REVIEW_ERASE_PERSONAL_DATA_ACTION = 'product_review.erase_personal_data';
@@ -11,20 +14,22 @@ export const PRODUCT_REVIEW_ERASE_PERSONAL_DATA_ACTION = 'product_review.erase_p
 export interface ReviewErasureResult {
   readonly reviews: number;
   readonly reports: number;
+  readonly requests: number;
   readonly productIds: readonly string[];
 }
 
 /**
  * `product_review.erase_personal_data` — an anonymised account's name leaves its reviews, and its
- * reports and rate-limit log go (`specs/215-product-reviews/` FR-070, research R-15).
+ * reports, review requests and rate-limit log go (`specs/215-product-reviews/` FR-070, research R-15).
  *
  * The rating, the text, the status and the verification marker stay: the review remains, by an
  * anonymous customer. The verifying order's id goes with the attribution, because an order names its
  * buyer. Nothing a rating summary counts changes, so no summary is recounted.
  *
- * Two erasures of one account may meet — the event's and the maintenance run's — so the Command
- * takes a transaction-scoped lock keyed by the account and reads under it; the second finds nothing
- * and records nothing.
+ * It takes the lock the author's writes and the re-check of a purchase take, and then the rows
+ * themselves (`for update`, by id). So a re-check that is about to store an order either commits first
+ * and is erased here, or finds the author gone and writes nothing. Two erasures of one account — the
+ * event's and the maintenance run's — meet at the same lock, and the second records nothing.
  *
  * The entry holds counts, and its `objectId` is an id of this run: the account's id in the audit log
  * would keep the link the erasure removes.
@@ -42,17 +47,24 @@ export function eraseReviewPersonalDataCommand(
     objectId: randomUUID(),
     erasure,
     run: async ({ em }) => {
-      await lockAccount(em, customerAccountId);
-      const reviews = await em.find(ProductReview, { customerAccountId });
+      await lockAuthorWrites(em as EntityManager, customerAccountId);
+      const reviews = await (em as EntityManager).find(
+        ProductReview,
+        { customerAccountId },
+        { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true, orderBy: { id: 'asc' } },
+      );
       const reports = await em.find(
         ProductReviewReport,
         { customerAccountId },
         { fields: ['id', 'productReviewId', 'status'] },
       );
       const authorWrites = await em.nativeDelete(ProductReviewAuthorWrite, { customerAccountId });
+      // A consent is `customer_accounts`' own to delete, in the step that anonymised the account.
+      const requests = await em.nativeDelete(ProductReviewRequest, { customerAccountId });
       const result: ReviewErasureResult = {
         reviews: reviews.length,
         reports: reports.length,
+        requests,
         productIds: [...new Set(reviews.map((review) => review.productId))].sort(),
       };
       // Through the ORM's flush, where the platform sees a write of an organisation reference. One
@@ -69,21 +81,10 @@ export function eraseReviewPersonalDataCommand(
         const reported = reports.filter((report) => report.status === 'open').map((report) => report.productReviewId);
         await recountOpenReports(em, reported);
       }
-      if (reviews.length === 0 && reports.length === 0 && authorWrites === 0) return { result, skipAudit: true };
-      return { result, before: null, after: { reviews: reviews.length, reports: reports.length } };
+      if (reviews.length === 0 && reports.length === 0 && requests === 0 && authorWrites === 0) return { result, skipAudit: true };
+      return { result, before: null, after: { reviews: reviews.length, reports: reports.length, requests } };
     },
   };
-}
-
-async function lockAccount(em: CommandContext['em'], customerAccountId: string): Promise<void> {
-  await em
-    .getConnection()
-    .execute(
-      `select pg_advisory_xact_lock(hashtext('product_reviews:erasure:' || ?::text))`,
-      [customerAccountId],
-      'all',
-      em.getTransactionContext(),
-    );
 }
 
 /** Set `open_report_count` of the reviews back to the number of their open reports. */

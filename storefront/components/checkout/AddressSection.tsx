@@ -122,7 +122,6 @@ function NewAddressFields({
       <input
         name={`${prefix}_phone`}
         placeholder={t('checkout.address.phone')}
-        required={required}
         inputMode="tel"
         autoComplete="tel"
         className={FIELD_CLASS}

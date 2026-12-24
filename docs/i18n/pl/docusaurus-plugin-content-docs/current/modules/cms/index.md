@@ -471,6 +471,9 @@ W storefroncie:
 - Link kanoniczny to adres w wyświetlanym języku; każdy język jest alternatywą
   `hreflang`, a mapa witryny podaje adres każdego języka z pozostałymi jako
   alternatywami. Reguła zastrzeżonych segmentów sprawdza slug każdego języka.
+- Gdy moduł CMS jest wyłączony, moduł SEO pozostaje włączony, a mapa witryny
+  jest nadal serwowana, tylko bez stron CMS. Ich pliki pozostają zapisane
+  i wracają do mapy po ponownym włączeniu CMS.
 
 Opis to wewnętrzna notatka strony i nie jest pokazywany w storefroncie.
 Wyszukiwarka na liście stron znajduje stronę po nazwie lub slugu w dowolnym
@@ -1587,6 +1590,27 @@ Każdy komponent serwerowy `<Hook code="…" />` pobiera `/api/v1/cms/hooks/by-c
 kanałem i językiem i wyświetla każdy aktywny przypięty blok w kolejności `position`. Brak przypięć
 albo nieudane pobranie nic nie wyświetla — hooki nie mogą zepsuć wyświetlania strony.
 
+## Strony, do których prowadzi stopka {#footer-pages}
+
+Stopka wzorcowego storefrontu prowadzi do stron informacyjnych sklepu, jeżeli te strony istnieją.
+Szuka siedmiu slugów wśród opublikowanych stron kanału sprzedaży:
+
+| Slug | Link w stopce |
+| --- | --- |
+| `reklamacje` | Reklamacje i zwroty |
+| `dostawa` | Dostawa i płatności |
+| `certyfikaty` | Certyfikaty i zgodność |
+| `pomoc` | Centrum pomocy |
+| `regulamin` | Regulamin |
+| `polityka-prywatnosci` | Polityka prywatności |
+| `cookies` | Cookies |
+
+Aby dodać link, opublikuj w kanale stronę z takim slugiem. Może to być slug samej strony albo slug,
+który strona ma w dowolnym ze swoich języków, a strona może leżeć pod inną stroną. Link prowadzi pod adres strony w języku, w którym czyta
+odwiedzający, więc strona, która po angielsku ma slug `terms`, dostaje tam link `/en/terms`. Strona
+bez wersji w danym języku nie ma w nim linku, a slug bez opublikowanej strony nie ma linku wcale.
+Wszystko inne dodasz do stopki przez opisane wyżej hooki `footer.*`.
+
 ## API HTTP
 
 ### Panel administracyjny (`/api/v1/admin/cms`)
@@ -1619,6 +1643,7 @@ albo nieudane pobranie nic nie wyświetla — hooki nie mogą zepsuć wyświetla
 | Metoda | Ścieżka                              | Zwraca                                                        |
 | ------ | --------------------------------- | -------------------------------------------------------------- |
 | GET    | `/pages/by-slug?slug=…&language=…`| Stronę z `embeds.blocks`, `embeds.templates` i plikami. `slug` przyjmuje całą ścieżkę publiczną strony w dowolnym z jej języków; własny slug zagnieżdżonej strony też działa. |
+| GET    | `/pages/by-channel?slugs=…`       | Opublikowane strony kanału, każdą z adresem w każdym języku. `slugs` (opcjonalne, po przecinku, najwyżej 20) zostawia strony, które mają jeden z tych slugów w kanale albo w którymś ze swoich języków. |
 | GET    | `/blocks/by-code?code=…&language=…`| Blok (jeden, z filtrowaniem według kanału, tylko aktywny) z plikami osadzonymi w jego drzewie. |
 | GET    | `/hooks/by-code?code=…&language=…`| Uporządkowaną listę aktywnych bloków dla wskazanego hooka z plikami osadzonymi w tych blokach. |
 

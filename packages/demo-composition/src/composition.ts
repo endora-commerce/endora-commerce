@@ -969,8 +969,28 @@ const STEPS: readonly CompositionStep[] = [
           channelParams,
         );
       }
+      // Issue #2680 — the tree on the same channel. A channel with category assignments shows
+      // only the categories assigned to it, with every ancestor assigned too, and a category
+      // created through the admin is assigned to the default channel; the demo writes its rows
+      // directly, so it assigns them here, root included.
+      const { Category } = await catalogRows();
+      const root = await em.findOne(Category, { slug: DEMO_ROOT_CATEGORY_SLUG });
+      const treeIds = [...(root ? [root.id] : []), ...[...categories.values()].map((category) => category.id)];
+      if (treeIds.length > 0) {
+        await em.execute(
+          `insert into sales_channel_categories (sales_channel_id, category_id)
+            values ${treeIds.map(() => '(?, ?)').join(', ')}
+            on conflict do nothing`,
+          treeIds.flatMap((id) => [channel.id, id]),
+        );
+      }
     },
     async withdraw(em) {
+      await em.execute(
+        `delete from sales_channel_categories where category_id in
+           (select id from categories where slug = any(?::text[]))`,
+        [`{${[DEMO_ROOT_CATEGORY_SLUG, ...MENU_SECTIONS.flatMap((section) => [section.slug, ...section.leaves])].join(',')}}`],
+      );
       await em.execute(
         `delete from product_categories where product_id in
            (select id from products where slug like ?)`,

@@ -80,8 +80,8 @@ describe('orders admin search provider — mapping', () => {
       hits: [
         {
           id: row.id,
-          title: 'ZAM/2026/0042',
-          subtitle: 'ACME Sp. z o.o. · 2026-10-01 · 1234.50 PLN',
+          title: '#ZAM/2026/0042',
+          subtitle: 'ACME Sp. z o.o. · 1 paź 2026 · 1234.50 PLN',
           status: { code: 'confirmed', label: 'Potwierdzone' },
           targetRoute: `/orders/${row.id}`,
         },
@@ -100,7 +100,7 @@ describe('orders admin search provider — mapping', () => {
       }),
     });
     const { hits } = await provider.search(query());
-    expect(hits[0]?.subtitle).toBe('2026-10-01 · 1234.50 PLN');
+    expect(hits[0]?.subtitle).toBe('1 paź 2026 · 1234.50 PLN');
     expect(hits[0]?.status?.label).toBe('Confirmed');
     expect(hits[1]?.status?.label).toBe('confirmed');
   });

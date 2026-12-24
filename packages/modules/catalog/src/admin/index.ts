@@ -8,7 +8,8 @@
  * `product.editor.pricing.before`, `product.editor.pricing.after`,
  * `product.editor.channels` and `product.editor.seo` (feature 163, renamed by 174); `ProductAttributesTab.tsx` mounts a sixth
  * `product.editor.field.after`; and `CategoriesTree.tsx` mounts
- * `category.editor.after`. P4b and P7a published those members and the
+ * `category.editor.after` and, since issue #2680 part 3b,
+ * `category.editor.immediate` after the category editor's Save row. P4b and P7a published the first members and the
  * contributors were scheduled against them in batch 13 — this is the host
  * arriving, which `check:admin-registrations` allows in either order because a
  * zone is neither a route nor a nav entry.

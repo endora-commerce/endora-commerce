@@ -19,7 +19,7 @@ import {
   resetReviewSettings,
   setReviewSetting,
 } from '../../helpers/seed-product-reviews.js';
-import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { OTHER_TEST_CUSTOMER_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 /**
  * `specs/215-product-reviews/` T040 — the signed-in customer's routes (contracts/storefront-api.md §2;
@@ -147,7 +147,7 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
       const onBehalf = await start();
       const attempts = {
         create: await submit({ productId: SEED_PRODUCT_102_ID, rating: 5 }, onBehalf),
-        // Asked before the body is read, so a malformed one answers the same.
+        // Asked before anything is validated, so a malformed body answers the same.
         malformed: await submit({ rating: 'x' }, onBehalf),
         edit: await edit(own.id, { rating: 1, expectedVersion: 1 }, onBehalf),
         delete: await remove(own.id, onBehalf),
@@ -167,8 +167,8 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
         const res = await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 }, onBehalf, { ...ON_A, 'accept-language': language } as typeof ON_A);
         return (res.json() as { error: { message: string } }).error.message;
       };
-      expect(await message('en')).toBe('Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf.');
-      expect(await message('pl')).toBe('Opinie może pisać, zmieniać i usuwać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu.');
+      expect(await message('en')).toBe('Only the customer can write, edit, delete or report reviews. It cannot be done from a session opened on their behalf.');
+      expect(await message('pl')).toBe('Opinie może pisać, zmieniać, usuwać i zgłaszać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu.');
     });
 
     it('still reads the customer’s reviews, and eligibility says why the form is unavailable', async () => {
@@ -197,8 +197,8 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
       existingReviewId: null,
       wouldBeVerified: null,
       defaultDisplayName: 'Stub C.',
-      // Reporting arrives with its route (PR C); nothing offers it before then.
-      canReport: false,
+      // A signed-in shopper may report the reviews on the page (User Story 5).
+      canReport: true,
     });
     const created = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 })).json().data as { id: string };
     expect(productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_101_ID)).json().data)).toMatchObject({
@@ -206,6 +206,35 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
       reason: 'already_reviewed',
       existingReviewId: created.id,
     });
+  });
+
+  /**
+   * Review of PR B2, item 1: an account without a name is given none, in no language. The review is
+   * stored without a display name, which every reader's storefront shows as *Anonymous customer*.
+   */
+  it('proposes no display name for an account without one, and stores the review without one', async () => {
+    const account = { id: OTHER_TEST_CUSTOMER_ID };
+    const [before] = await readRows<{ first_name: string; last_name: string }>(h, `select "first_name", "last_name" from "customer_accounts" where "id" = ?`, [account.id]);
+    await readRows(h, `update "customer_accounts" set "first_name" = '', "last_name" = '' where "id" = ?`, [account.id]);
+    try {
+      const answer = productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_102_ID, OTHER)).json().data);
+      expect(answer.defaultDisplayName).toBeNull();
+      const created = await submit({ productId: SEED_PRODUCT_102_ID, rating: 4 }, OTHER);
+      expect(created.statusCode, created.body).toBe(201);
+      expect(productReviewOwnSchema.parse(created.json().data).displayName).toBeNull();
+      expect(await readRows(h, `select "display_name" from "product_reviews" where "customer_account_id" = ?`, [account.id])).toEqual([{ display_name: null }]);
+    } finally {
+      await readRows(h, `update "customer_accounts" set "first_name" = ?, "last_name" = ? where "id" = ?`, [before!.first_name, before!.last_name, account.id]);
+    }
+  });
+
+  it('stores no name when the author empties the field, on a new review and on an edit (FR-011)', async () => {
+    const own = async (res: Awaited<ReturnType<typeof submit>>) => productReviewOwnSchema.parse((res.json() as { data: unknown }).data);
+    expect((await own(await submit({ productId: SEED_PRODUCT_101_ID, rating: 5, displayName: '' }))).displayName).toBeNull();
+    const named = await own(await submit({ productId: SEED_PRODUCT_102_ID, rating: 5 }));
+    expect(named.displayName).toBe('Stub C.');
+    const edited = await own(await edit(named.id, { displayName: ' ', expectedVersion: named.version }));
+    expect(edited).toMatchObject({ displayName: null, version: named.version + 1 });
   });
 
   it('eligibility computes wouldBeVerified only on a verified-buyers channel (review S13)', async () => {

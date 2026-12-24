@@ -1,4 +1,5 @@
 import type {
+  RfqStatus,
   AdminSearchFieldDescriptor,
   AdminSearchProvider,
   AdminSearchProviderQuery,
@@ -21,7 +22,21 @@ export const QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS: Readonly<Record<string, str
   Approved: 'adminSearch.status.approved',
   Completed: 'adminSearch.status.completed',
   Expired: 'adminSearch.status.expired',
-};
+  // `specs/219-quote-base-document/` (FR-050).
+  Superseded: 'adminSearch.status.superseded',
+} satisfies Record<RfqStatus, string>;
+
+/**
+ * `Created from admin` says who made the quote request, not where it stands;
+ * the list puts the sharing badge next to it. A result has room for one label,
+ * so it names the sharing state, in the words of the list's sharing filter.
+ */
+function statusKeyOf(row: QuoteRequestAdminSearchRow): string | undefined {
+  if (row.status === 'Created from admin') {
+    return row.sharedWithCustomer ? 'list.sharing.shared' : 'list.sharing.unshared';
+  }
+  return QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS[row.status];
+}
 
 export interface QuoteRequestAdminSearchQuery {
   readonly text: string;
@@ -38,6 +53,7 @@ export interface QuoteRequestAdminSearchRow {
   /** Submitted, or created when it never was. */
   readonly submittedAt: string | null;
   readonly status: string;
+  readonly sharedWithCustomer: boolean;
 }
 
 export interface QuoteRequestAdminSearchProviderDeps {
@@ -78,15 +94,17 @@ export function createQuoteRequestAdminSearchProvider(
         },
         query.adminUserId,
       );
+      // The admin's medium date; the server does not know the browser's zone, so the day is UTC's.
+      const day = new Intl.DateTimeFormat(query.language, { dateStyle: 'medium', timeZone: 'UTC' });
       const hits = await Promise.all(
         rows.map(async (row) => {
-          const statusKey = QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS[row.status];
-          const subtitle = [row.organizationName, row.submittedAt?.slice(0, 10)]
+          const statusKey = statusKeyOf(row);
+          const subtitle = [row.organizationName, row.submittedAt && day.format(new Date(row.submittedAt))]
             .filter((part): part is string => Boolean(part))
             .join(' · ');
           return {
             id: row.id,
-            title: row.businessId,
+            title: `#${row.businessId}`,
             subtitle: subtitle === '' ? null : subtitle,
             status: {
               code: row.status,

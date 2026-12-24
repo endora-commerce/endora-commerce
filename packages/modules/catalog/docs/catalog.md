@@ -24,12 +24,13 @@ otherwise; every price names its currency either way. A malformed code is refuse
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel |
+| `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel; `?page=` reads one numbered page of the default ordering — see [Numbered pages](#numbered-pages) |
 | `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)) |
 | `GET /api/v1/catalog/categories` | storefront | Nested category tree |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
-| `GET /api/v1/catalog/sitemap.xml` | crawlers | SEO sitemap |
+| `GET /api/v1/catalog/product-count?filter[category]&filter[attr.<key>]` | storefront | How many products the listing narrowed by the same `filter[category]` and `filter[attr.<key>]` holds for the caller, at most five minutes old: `{ totalItems }`, `null` when it could not be counted in time — see [Product count](#product-count) |
+| `GET /api/v1/catalog/sitemap.xml` | storefront, crawlers | The sitemap index, served by `seo` |
 | `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | admin | Admin product list. `status` is `active` or `inactive` (any other value: `400 VALIDATION_FAILED`); `archived` is `exclude` (default), `include` or `only` — the legacy `includeArchived=1` means `include`. `counts` is `{ all, active, inactive, archived }` — see *Product status and archiving*. `categoryId`, `salesChannelId`, `stock` and `filter[attr.<key>]` narrow the list — see *Filtering the product list* |
 | `GET /api/v1/admin/catalog/products/:id` | admin | Product detail |
 | `POST /api/v1/admin/catalog/products` | admin | Create product (`type` immutable post-create; `sku` is editable) |
@@ -58,6 +59,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `DELETE /api/v1/admin/catalog/categories/:id` | admin | Soft-delete; rejects with `409 CATEGORY_HAS_CHILDREN` (`details.categoryId`, `childCount`) if any active child still references the row |
 | `GET /api/v1/admin/catalog/categories/:id/content` | admin | The category's page content — one Page Builder document per language ([Category page content](./catalog/category-content.md)) |
 | `PUT /api/v1/admin/catalog/categories/:id/content` | admin | Replace the category's page content; `null` clears it |
+| `GET /api/v1/admin/catalog/categories/:id/channel-visibility` | admin | The category on each sales channel — see [Categories on a sales channel](#category-sales-channels) |
 | `GET /api/v1/admin/catalog/products/:id/content` | admin | The product's content attributes with a per-language summary ([Product content](./catalog/product-content.md)) |
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | One content attribute's envelope — one Page Builder document per language |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | Replace one content attribute's envelope; `null` clears it |
@@ -97,7 +99,7 @@ shows when that option is the attribute's only selected value.
   places as the selection changes.
 - An attribute is left out when none of its options counts a product and none of them is selected.
   A number, price or date attribute (a `range`) is left out when no counted product holds a value
-  for it.
+  for it. A value emptied for a channel or language counts as no value, in options and ranges alike.
 - The price range (`minPrice`, `maxPrice`) does not narrow the counts.
 - A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
   `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
@@ -106,10 +108,10 @@ shows when that option is the attribute's only selected value.
 
 **For engineers.** Both routes read the parameters with `parseListingFilterQuery`
 (`src/backend/listing-filter-query.ts` in this module). The counting is
-`CatalogQueryService.getFilterDefinitions(ctx, narrowing)` and the pure `countFacets`
-(`src/backend/services/facet-counts.ts`): the category and the text query
-narrow one product read in PostgreSQL, and the selection is applied in memory, so the number of SQL
-statements does not grow with the number of selected filters. When a `q` is answered by the search
+`CatalogQueryService.getFilterDefinitions(ctx, narrowing)`. PostgreSQL counts, in one statement
+(`src/backend/services/facet-counts.sql.ts`), whatever is selected, and returns each distinct value
+with its count, so memory grows with the number of options and not of products. `facetResults`
+(`src/backend/services/facet-counts.ts`) turns that into options and ranges. When a `q` is answered by the search
 index — the default, unless `CATALOG_SEARCH_BACKEND=postgres` — the route asks the `search` module
 for the matching product ids in the category (`matchingProductIds({ q, categorySlug })`, at most
 `SEARCH_MATCHING_IDS_MAX`) and counts them in PostgreSQL. The attribute filters are never sent to
@@ -134,6 +136,124 @@ tracked separately:
   base attribute values, while the counts apply the selection to the values effective in the Sales
   Channel. A product whose filterable attribute is overridden for the channel can therefore be
   counted under a value the listing does not return it for, and the other way round.
+
+### Numbered pages {#numbered-pages}
+
+`GET /api/v1/catalog/products` pages with a `cursor`: each answer names the cursor of the next
+page. A storefront that shows page numbers asks for a page by its number instead, with `?page=N`.
+The answer is page N of the listing in its default ordering, newest first, with `limit` products a
+page.
+
+| Parameter | Rule |
+| --- | --- |
+| `page` | An integer from 1 to 25 000. Absent, the listing answers exactly as it did before |
+| `limit` with `page` | From 1 to 96. Absent, 50. Without `page`, `limit` still accepts up to 200 |
+
+`filter[category]` and `filter[attr.<key>]` narrow a numbered page as they narrow the listing. The
+answer is the listing's own, plus `pageInfo`:
+
+```jsonc
+{
+  "data": [ /* the page's products */ ],
+  "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
+  "capabilities": { "priceOrdering": true },
+  "pageInfo": { "page": 3, "pageSize": 24 }
+}
+```
+
+- `hasMore` says whether a product follows the page, and `cursor` continues after its last
+  product, so a client can go on with cursor pages from there.
+- **Past the last page** the answer is `200` with no product, `hasMore: false` and no cursor.
+- `pageInfo` holds no total. The number of pages comes from the [product count](#product-count).
+- **Refusals.** Each is `400 VALIDATION_FAILED`, with `details: [{ path, issue }]`:
+
+| Request | `path` | `issue` |
+| --- | --- | --- |
+| `page` that is not an integer, is below 1 or above 25 000, is empty or is repeated | `page` | `must be an integer between 1 and 25000` |
+| `page` with `cursor`, `q`, `ids` or `changedSince` | `page` | `cannot be combined with <name>` |
+| `page` with a `sort` other than `relevance` or `-createdAt`, or with `minPrice` or `maxPrice` | `page` | `is available with the default ordering only` |
+| `page` with a `limit` above 96 | `limit` | `must be at most 96 with page` |
+
+A page is read from PostgreSQL whatever `CATALOG_SEARCH_BACKEND` says, so the answer carries
+`x-search-backend: postgres`. Its statement runs under a 5-second time limit. A page that reaches it
+fails with the ordinary server error, as any failed listing read does. When the
+[product count](#product-count) for the caller is cached and page N starts at least one full page
+beyond it, the answer is the empty past-the-end answer, given without reading products. A page that
+starts nearer is read, so a listing that has just grown answers its new last page. When no count is
+cached, the page is read as any other, and it never waits for a count. Like every public read, a
+numbered page is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`). Its own
+bounds: the largest page number, the largest page size, the time limit and the cached count.
+
+**Page drift.** Pages are cut by position when they are read. A product added or removed between
+two reads moves every later product by one position. Across a visitor's reads of page N and page
+N + 1, one product can then appear twice or not at all. In a newest-first listing every new
+product moves the others down. Each page is correct at the moment it is read.
+
+After a large import the listing can be more than a page longer than its cached count. The new
+deepest pages then answer empty until that count expires, at most five minutes later.
+
+**What page N tells search engines.** The reference storefront numbers a category page, a landing
+page and `/catalog` when no filter, text query, price bound or other ordering applies, and links
+them at `?page=N`. Page N from 2 on is its own canonical address, at the default page size of 24,
+with no language alternates, and its title and description end with " – page N". At another page
+size its canonical address is the listing without `page`. Page 1 has no `page` in its address, and
+no sitemap lists an address with `page`.
+
+**For engineers.** `CatalogQueryService.listProducts` reads a numbered page with the statement of
+the default listing, `offset (N − 1) × limit` and `limit + 1` rows. Because that statement stops at
+a limit, the availability condition is used in its row-by-row form. The route checks the
+combinations with `productListPageRefusals` from `@endora-commerce/contracts`, using the `limit`
+the request asked for before the cap of 200. It reads the cached count with
+`ProductCountCache.knownTotalItems`, which never computes one.
+
+### Product count {#product-count}
+
+A storefront that numbers its listing pages needs to know how many pages there are.
+`GET /api/v1/catalog/product-count` answers how many products a listing holds for the caller, so the
+storefront can link the last page. It is a read of its own, so a listing page never waits for it.
+
+| Parameter | Narrows the count to |
+| --- | --- |
+| `filter[category]=<slug>` | The category and its active subcategories, as far as the Sales Channel shows them. A slug that names no active category the channel shows counts `0` |
+| `filter[attr.<key>]=<value>`, repeatable | The selected values, with the listing's meaning: values of one attribute are alternatives, different attributes must all match |
+
+Every other parameter is ignored. A `filter[attr.<key>]` naming an attribute that is not filterable
+is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer is
+`{ "totalItems": 240 }`:
+
+- **It is the caller's count.** It counts the products the caller may see in the active Sales
+  Channel and language, under the same rules as the listing. A product restricted to an
+  organization is counted for a signed-in buyer of that organization and for nobody else. A
+  signed-in buyer's answer carries `Cache-Control: private, no-store`.
+- **It is at most five minutes old.** A count is kept for five minutes per listing, Sales Channel,
+  language and audience. The audience is a guest, a signed-in buyer, or one organization that an
+  allow-list names. Nothing clears it early: after products are added or removed, the count, and the
+  last page a storefront links from it, can be off for up to five minutes. The pages themselves are
+  read when they are asked for.
+- **`null` means it could not be counted in time.** The count runs under a 5-second statement time
+  limit. When it reaches the limit the answer is `{ "totalItems": null }`, and that outcome is kept
+  for one minute, so the listing is not counted again for every request. A storefront then shows
+  previous and next links without page numbers.
+- **It is always read from PostgreSQL**, whatever `CATALOG_SEARCH_BACKEND` says.
+
+Like every public read, it is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`).
+Its own bounds: the time limit, the five-minute cache and the one-minute memory of a count that did
+not finish.
+
+**For engineers.** The route reads its parameters with `parseListingFilterQuery`, as the listing
+and the facet counts do. `CatalogQueryService.prepareProductCount` builds the count. It is
+`count(*)` over the listing's own narrowing, with the availability condition in its joined form
+(`product-availability.sql.ts`), because it reads every matching row. `ProductCountCache`
+(`src/backend/services/product-count-cache.ts`) keeps it in Redis under
+`b2b:catalog:product-count:v1:<sha-256>`. The hash is taken over the channel, the language, the
+audience, the sorted category ids and the sorted attribute filters. Concurrent requests for a
+count that is not cached share one computation in each process. Without Redis, or when Redis
+fails, the count is computed for every request and nothing is stored. An organization gets a count
+of its own only when an allow-list in the channel names it: on a product, or on the product's
+settings for the channel. Only an allow-list lets an organization see more than any signed-in
+buyer, so every other organization shares the signed-in buyers' count. The set of named
+organizations is kept per channel for five minutes under `b2b:catalog:allow-listed-orgs:v1:<channel>`,
+so an organization that an allow-list has just named is counted as a signed-in buyer until then.
 
 ## Product status and archiving
 
@@ -321,10 +441,18 @@ for confirmation. The row shows the category's main image as a small thumbnail.
 
 The editor holds the category's own fields — its names, slug, parent and custom fields — and, while the Price lists
 module is on, the category's **Price display mode**, contributed by that module and shown above the Save and Cancel
-buttons. The **Main image** sits below them and applies at once, outside Save. In the new-category form the slug is
+buttons. The **Main image** and, while the Sales channels module is on, the **Sales channels** section sit below
+them and apply at once, outside Save — see [Categories on a sales channel](#category-sales-channels). In the new-category form the slug is
 made from the name as you type it; type your own to stop that.
 
-Changing a saved category's slug changes its storefront address (`/c/…`). The old address then
+The slug field is called **URL key**: it is the category's Global key, the last segment of its storefront address
+`/c/<key>`, and it is unique among all live categories. Below it, the section **Different address per sales channel
+or language** gives the category its own key on a sales channel, or in one language of a channel; every other place
+uses the key above it. Those keys are saved by the same Save. How keys are resolved on the storefront, the former
+spellings the upgrade kept, the categories file columns and the server-side port are described in [URL keys and
+redirects](./catalog/url-keys-and-redirects.md), under *Categories*.
+
+Changing a saved category's URL key changes its storefront address (`/c/…`). The old address then
 answers "not found": no redirect is left from it. To keep it working, add a rule in
 *URL redirects* from the old address to the category.
 
@@ -346,6 +474,35 @@ counting the category's own changes and the display mode together.
 - Opening another category, a new-category form or closing the panel with unsaved changes asks first: **Save and
   continue**, **Discard changes** or **Stay here**. Following a link elsewhere in the admin, or closing or reloading the browser tab, asks too. The
   open category is not part of the page address, so the browser's Back button leaves the page without asking.
+
+### Categories on a sales channel {#category-sales-channels}
+
+A sales channel with no category assigned shows every category. Once a channel has at least one, it shows a
+category only when that category **and every parent category above it** are assigned to the channel, and are
+active. Assignments of deleted categories do not count: a channel whose assigned categories have all been deleted
+shows every category again. The rule applies to every storefront read: the tree, the category page and its `/c/` address, the listing's
+`filter[category]` and facets, the categories named on product cards and the product page, the megamenu, the search
+index, the sitemaps and `GET /api/v1/external/catalog/categories`. A category the channel does not show answers
+`404 CATEGORY_NOT_FOUND`; its address gets no automatic redirect, and a rule added for it in the URL redirects
+module applies.
+
+The editor's **Sales channels** section, contributed by the Sales channels module, sits below Save with the main
+image and applies at once. It lists the category's channels, adds and removes them, and lists the channels with assigned categories that the category is not assigned to ("Not assigned on: …"). Under a channel where the category is assigned but a parent category is not, it names those
+parent categories, root first, at most three and then "and N more"; each name opens that category in the editor,
+asking first about unsaved changes. Two changes ask before they are made, naming the channel:
+
+- adding the category to a channel that has no category assigned yet, because from then on that channel shows only
+  its assigned categories;
+- removing the channel's only assigned category, because the channel then shows every category again.
+
+Removing a category from a channel also hides its subcategories there, unless it was the channel's only assigned
+category. A new subcategory, created in the editor or
+by the bulk import, is assigned to the same channels as its parent; a new root category is assigned to the
+system-default channel. Deleted categories cannot be restored; to hide a category on every channel, deactivate it.
+
+`GET /api/v1/admin/catalog/categories/:id/channel-visibility` (`catalog:read`) answers what the section shows: per
+channel, whether the category is assigned, whether and how many live categories the channel has assigned, and the
+parent categories missing there. It is registered only while the Sales channels module is on.
 
 ## Entities
 

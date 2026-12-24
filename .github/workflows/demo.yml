@@ -111,29 +111,38 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      # A builder in a container of its own, because it uploads the images itself.
+      # The runner's default builder hands them to the Docker daemon, whose upload
+      # to ghcr.io kept ending with `unknown blob` (issue #2831); with that builder
+      # `buildx build --push` takes the same path as `docker push`.
+      - name: a builder that pushes by itself
+        run: |
+          docker buildx create --name demo --use --driver docker-container \
+            --driver-opt image=moby/buildkit:v0.35.0@sha256:aa632b921ef07411d2cb77292cd34213d4f7b384001d6fceef1e1f25bf9752bb
+          scripts/retry.sh 3 20 docker buildx inspect demo --bootstrap
+      # Each image is built and pushed by one command, tried three times. The
+      # builder keeps what it has built, so another attempt repeats the upload only.
+      # `--provenance=false` keeps the pushed image a plain one, as it was.
       - name: backend image
         run: |
-          docker build -f backend/Dockerfile \
+          scripts/retry.sh 3 30 docker buildx build --push --provenance=false -f backend/Dockerfile \
             --build-arg DEPLOYMENT="${DEPLOYMENT}" \
             -t "$REGISTRY_IMAGE/backend:$IMAGE_TAG" .
-          docker push "$REGISTRY_IMAGE/backend:$IMAGE_TAG"
       - name: storefront image
         run: |
-          docker build -f storefront/Dockerfile \
+          scripts/retry.sh 3 30 docker buildx build --push --provenance=false -f storefront/Dockerfile \
             --build-arg NEXT_PUBLIC_API_BASE_URL="https://${API_DOMAIN}" \
             --build-arg NEXT_PUBLIC_SITE_URL="https://${STOREFRONT_DOMAIN}" \
             --build-arg NEXT_PUBLIC_SALES_CHANNEL_CODE="${SALES_CHANNEL_CODE}" \
             --build-arg NEXT_PUBLIC_DEFAULT_LOCALE="${DEFAULT_LOCALE:-en-US}" \
             -t "$REGISTRY_IMAGE/storefront:$IMAGE_TAG" .
-          docker push "$REGISTRY_IMAGE/storefront:$IMAGE_TAG"
       - name: admin image
         run: |
-          docker build -f admin/Dockerfile \
+          scripts/retry.sh 3 30 docker buildx build --push --provenance=false -f admin/Dockerfile \
             --build-arg DEPLOYMENT="${DEPLOYMENT}" \
             --build-arg VITE_API_BASE_URL="https://${API_DOMAIN}" \
             --build-arg VITE_STOREFRONT_BASE_URL="https://${STOREFRONT_DOMAIN}" \
             -t "$REGISTRY_IMAGE/admin:$IMAGE_TAG" .
-          docker push "$REGISTRY_IMAGE/admin:$IMAGE_TAG"
 
   deploy:
     name: demo:deploy

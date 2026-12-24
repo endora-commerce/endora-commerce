@@ -36,11 +36,14 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `catalog` | no | degrades-without `catalogProductAvailabilityPort` — The import/export centre stops offering the Products import; every other entity is unaffected. |
 | `catalog` | no | degrades-without `catalogProductReadPort` — The import/export centre stops offering the Products and Stock entities; every other entity is unaffected. |
 | `customer_accounts` | no | degrades-without `customerAccountReadPort` — The import/export centre stops offering the Customers export; every other entity is unaffected. |
+| `filter_landing_pages` | no | degrades-without `filterLandingPageCommandPort` — The import/export centre stops offering the filter landing pages entity; every other entity is unaffected. |
+| `filter_landing_pages` | no | degrades-without `filterLandingPageReadPort` — The import/export centre stops offering the filter landing pages entity; every other entity is unaffected. |
 | `inventory` | no | degrades-without `inventoryStockImportPort` — The import/export centre stops offering the Stock import; every other entity is unaffected. |
 | `inventory` | no | degrades-without `inventoryStockReadPort` — The import/export centre stops offering the Stock entity; every other entity is unaffected. |
 | `orders` | no | degrades-without `orderReadPort` — The import/export centre stops offering the Orders export; every other entity is unaffected. |
 | `organizations` | no | degrades-without `organizationDetailsPort` — The import/export centre stops offering the Customers export; every other entity is unaffected. |
 | `organizations` | no | degrades-without `organizationRoleReadPort` — The import/export centre stops offering the Customers export; every other entity is unaffected. |
+| `product_reviews` | no | degrades-without `productReviewImportPort` — The import/export centre stops offering the Product reviews entity; every other entity is unaffected. |
 | `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — every administrator who may export or import products does so, as before the feature |
 | `url_redirects` | no | degrades-without `urlRedirectRuleCommandPort` — The import/export centre stops offering the URL redirects entity; every other entity is unaffected. |
 | `url_redirects` | no | degrades-without `urlRedirectRuleReadPort` — The import/export centre stops offering the URL redirects entity; every other entity is unaffected. |

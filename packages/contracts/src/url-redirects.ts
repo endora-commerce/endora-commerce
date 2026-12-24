@@ -634,6 +634,7 @@ const mapShape = {
   prefixes: z.record(z.string(), indexArray),
   patterns: z.record(z.string(), indexArray),
   patternSources: z.record(z.string(), z.string()),
+  automatic: indexArray.optional(),
 };
 
 /**
@@ -946,7 +947,12 @@ export interface UrlAddressSource {
   formerAddresses(channelId: string | null, cursor: string | null, limit: number): Promise<FormerAddressPage>;
   /** `tracksMoves` only: current addresses of these ids, plus — with `includeDependents` — their dependents'. */
   addressesOf?(ids: readonly string[], options: { readonly includeDependents: boolean }): Promise<readonly TrackedAddress[]>;
-  /** `tracksMoves` only: every current address on the channel, paged. */
+  /**
+   * `tracksMoves` only: every current address on the channel, paged. A source may page whole
+   * entities, so that one entity's languages never split across two pages: then a page holds more
+   * than `limit` addresses when `limit` is smaller than an entity's number of languages (catalog's
+   * `category` source pages whole categories, one category per page at the least).
+   */
   listAddresses?(channelId: string, cursor: string | null, limit: number): Promise<{ readonly items: readonly TrackedAddress[]; readonly next: string | null }>;
 }
 

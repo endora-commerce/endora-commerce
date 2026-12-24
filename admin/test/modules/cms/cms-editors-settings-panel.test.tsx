@@ -30,7 +30,8 @@ import { TemplateEditor } from '../../../../packages/modules/cms/src/admin/edito
  */
 vi.mock('../../../../packages/modules/cms/src/admin/components/PageBuilderEditor', () => ({
   // Issue #1461 — the stub can emit a canvas change: an edit, or a reseed equal to what is stored.
-  PageBuilderEditor: ({ onChange }: { onChange?: (data: unknown) => void }): ReactElement => (
+  // Issue #2961 — or report what it completed by itself while loading, as the real one does.
+  PageBuilderEditor: ({ onChange, onLoadNormalized = onChange }: { onChange?: (data: unknown) => void; onLoadNormalized?: (data: unknown) => void }): ReactElement => (
     <div data-testid="canvas-stub">
       canvas
       <button type="button" onClick={() => onChange?.({ root: { props: {} }, content: [{ type: 'Hero', props: { id: 'h1' } }] })}>
@@ -38,6 +39,9 @@ vi.mock('../../../../packages/modules/cms/src/admin/components/PageBuilderEditor
       </button>
       <button type="button" onClick={() => onChange?.({ root: { props: {} }, content: [] })}>
         reseed-canvas
+      </button>
+      <button type="button" onClick={() => onLoadNormalized?.({ root: { props: {} }, content: [{ type: 'Hero', props: { id: 'h1', level: 2 } }] })}>
+        complete-on-load
       </button>
     </div>
   ),
@@ -824,6 +828,15 @@ describe.each(screens)('$name — unsaved changes', (screenUnderTest) => {
     fireEvent.click(within(dialog).getByRole('button', { name: ux('stay') }));
     expect(screen.queryByText('List screen')).toBeNull();
     expect(nameField().value).toBe('Renamed');
+  });
+
+  it('what the canvas completes while it loads is not unsaved, and an edit after it is (#2961)', async () => {
+    renderWithList();
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'complete-on-load' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'edit-canvas' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe(ux('hint'));
   });
 
   it('a canvas edit is unsaved too, and Discard leaves for where the link pointed', async () => {

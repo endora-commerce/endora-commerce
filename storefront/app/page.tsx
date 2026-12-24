@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 import { listProducts, getCategoryTree } from '../lib/api/catalog';
 import { getCmsPageBySlug } from '../lib/api/cms';
 import { getHomepageConfig } from '../lib/api/homepage';
+import { isModuleDisabled } from '../lib/api/module-absence';
 import { getServerContext } from '../lib/server-context';
 import { ProductCard } from '../components/ProductCard';
 import { moduleActionPresence } from '../lib/module-action-presence';
@@ -91,7 +93,11 @@ export default async function HomePage({
   // the built-in landing page so the home page always renders.
   const { cmsPageSlug } = await getHomepageConfig(ctx);
   if (cmsPageSlug) {
-    const cmsPage = await getCmsPageBySlug(cmsPageSlug, ctx).catch(() => null);
+    // A page that could not be read is no miss: the stand-in would be indexed as the shop's (#2916).
+    const cmsPage = await getCmsPageBySlug(cmsPageSlug, ctx).catch((err: unknown) => {
+      if (isModuleDisabled(err)) return null;
+      throw err;
+    });
     if (cmsPage) {
       // The `Organization` block rides on both render paths: a crawler that
       // fetched `/` while an operator had a CMS home page selected would
@@ -140,12 +146,14 @@ export default async function HomePage({
 
   const categoryTiles: CatTile[] = tree.length > 0
     ? tree.slice(0, 6).map((c) => ({
-        href: `/c/${c.slug}`,
+        // Feature 214 — the category's address at this channel and language.
+        href: categoryLogicalPath(c.urlKey),
         name: c.name,
         count: c.productCount,
       }))
     : FALLBACK_CATEGORIES.map((c) => ({
-        href: `/c/${c.slug}`,
+        // The demo catalogue's Global keys, which answer on every channel.
+        href: categoryLogicalPath(c.slug),
         name: t(c.nameKey),
         count: c.count,
       }));
@@ -178,7 +186,7 @@ export default async function HomePage({
                 makers: n(DEMO_MANUFACTURERS),
               })}
             </span>
-            <h1 className="text-[56px] leading-[1.04] tracking-[-0.03em] max-[720px]:text-[38px] [&_em]:not-italic [&_em]:text-accent">
+            <h1 className="text-[56px] leading-[1.04] tracking-[-0.03em] max-[720px]:text-[38px] [&_em]:not-italic [&_em]:text-accent-text">
               {t('chrome.home.hero.titleLine1')}
               <br />
               {titleBefore}
@@ -217,7 +225,7 @@ export default async function HomePage({
               ))}
             </div>
           </div>
-          <div className="relative overflow-hidden rounded-xl bg-[var(--ink-900)] p-[24px] text-[#f4f4f5]">
+          <div className="relative overflow-hidden rounded-xl bg-[#18181b] p-[24px] text-[#f4f4f5] dark:border dark:border-line">
             <div className="mb-[18px] flex items-baseline justify-between font-mono text-[12px] text-[#a1a1aa]">
               <span className="font-medium text-white">
                 {format(t('chrome.home.demo.sku'), { sku: DEMO_SKU, brand: DEMO_BRAND })}
@@ -311,7 +319,7 @@ export default async function HomePage({
       <section className="mx-auto max-w-[1360px] px-[24px] section pt-0">
         <div className="grid grid-cols-4 gap-[16px] max-[920px]:grid-cols-2 max-[600px]:grid-cols-1">
           <div className="flex gap-[14px] rounded-lg border border-line bg-surface-alt p-[20px]">
-            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent">
+            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent-text">
               <TruckIcon size={20} />
             </div>
             <div>
@@ -320,7 +328,7 @@ export default async function HomePage({
             </div>
           </div>
           <div className="flex gap-[14px] rounded-lg border border-line bg-surface-alt p-[20px]">
-            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent">
+            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent-text">
               <WalletIcon size={20} />
             </div>
             <div>
@@ -329,7 +337,7 @@ export default async function HomePage({
             </div>
           </div>
           <div className="flex gap-[14px] rounded-lg border border-line bg-surface-alt p-[20px]">
-            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent">
+            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent-text">
               <DocIcon size={20} />
             </div>
             <div>
@@ -338,7 +346,7 @@ export default async function HomePage({
             </div>
           </div>
           <div className="flex gap-[14px] rounded-lg border border-line bg-surface-alt p-[20px]">
-            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent">
+            <div className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-md border border-line bg-surface text-accent-text">
               <SettingsIcon size={20} />
             </div>
             <div>

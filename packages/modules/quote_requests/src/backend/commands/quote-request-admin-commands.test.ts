@@ -116,6 +116,7 @@ function harness() {
   const appended: Array<Record<string, unknown>> = [];
   const recorded: Array<Record<string, unknown>> = [];
   const deps = {
+    quoteVisibility: { sees: async () => true },
     salesRepAssignment: { canSeeOrganization: async () => false },
     // Issue #1906 — every administrator but INELIGIBLE may be the assignee here.
     assigneeEligibility: vi.fn(async (adminUserId: string) => adminUserId !== INELIGIBLE),
@@ -410,6 +411,7 @@ describe('quote_request.custom_fields.update', () => {
           expectedVersion: null,
           source: 'pim',
           merge: async (current) => ({ ...current, tender: 'S1824-CF' }),
+          quoteVisibility: { sees: async () => true },
           salesRepAssignment: h.deps.salesRepAssignment,
         }),
       ),
@@ -439,6 +441,7 @@ describe('quote_request.custom_fields.update', () => {
           operator: SYSTEM,
           expectedVersion: null,
           merge: async (current) => ({ ...current }),
+          quoteVisibility: { sees: async () => true },
           salesRepAssignment: h.deps.salesRepAssignment,
         }),
       ),
@@ -461,6 +464,7 @@ describe('quote_request.custom_fields.update', () => {
             merge: async () => {
               throw refusal;
             },
+            quoteVisibility: { sees: async () => true },
             salesRepAssignment: h.deps.salesRepAssignment,
           }),
         ),

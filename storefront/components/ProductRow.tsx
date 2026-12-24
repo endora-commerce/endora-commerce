@@ -6,6 +6,8 @@ import { formatCount } from '../lib/orderMinimum';
 import { formatMoney, grossUnitPriceFromNet } from '../lib/i18n/money';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import type { ModuleActionPresence } from '../lib/module-action-presence';
+import type { ProductRatings } from '../lib/reviews/product-reviews-read';
+import { ProductRating } from './reviews/RatingSummary';
 
 /**
  * List-view row for the catalog. Same data surface as `<ProductCard>`,
@@ -26,6 +28,8 @@ export function ProductRow(props: {
   vatRate?: number | null;
   /** Which action modules are present (issue #672): an unpriced row invites a quote only while `quote_requests` is. */
   presence: ModuleActionPresence;
+  /** The product's average rating, as a link to its reviews; nothing is shown without one. */
+  rating?: ProductRatings[string] | undefined;
 }): ReactNode {
   const { product, locale, presence } = props;
   // Issue #852 — the product's own rate for this buyer, as the catalogue read
@@ -48,7 +52,7 @@ export function ProductRow(props: {
     <article className="grid grid-cols-[88px_minmax(0,1fr)_170px_170px_130px] items-center gap-[20px] rounded-md border border-line bg-surface p-[16px] transition hover:border-[var(--ink-700)] hover:shadow-sm max-[920px]:grid-cols-[64px_minmax(0,1fr)]">
       <LocalizedLink
         href={`/p/${product.slug}`}
-        className="grid h-[88px] w-[88px] place-items-center overflow-hidden rounded-sm border border-line bg-surface-alt"
+        className="grid aspect-square w-full place-items-center overflow-hidden rounded-sm border border-line bg-surface-alt"
         aria-label={product.name}
       >
         {product.primaryAssetUrl ? (
@@ -65,10 +69,11 @@ export function ProductRow(props: {
           <span className="font-medium text-fg-soft">{product.sku}</span>
         </div>
         <h3 className="mt-[4px] mb-[6px] text-[14px] font-semibold text-fg">
-          <LocalizedLink href={`/p/${product.slug}`} className="text-inherit hover:text-accent">
+          <LocalizedLink href={`/p/${product.slug}`} className="text-inherit hover:text-accent-text">
             {product.name}
           </LocalizedLink>
         </h3>
+        {props.rating ? <ProductRating rating={props.rating} href={`/p/${product.slug}#reviews`} locale={locale} t={t} /> : null}
       </div>
       <div className="max-[920px]:col-start-2">{renderStock(product, t, locale)}</div>
       <div className="text-right max-[920px]:col-start-2 max-[920px]:text-left">

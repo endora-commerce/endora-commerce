@@ -472,7 +472,7 @@ zatwierdzeniu, odizolowane).
 „Zmień…” na stronie zamówienia, przez `POST /api/v1/admin/orders/:id/payment-status` albo
 `orderCommandPort.applyPaymentStatus` — gdy zmiana zostanie zatwierdzona. Niesie `orderId`,
 `organizationId`, `salesChannelId`, status płatności `from` i `to` oraz `actor`: `admin` albo
-`system` dla zmiany wykonanej przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
+`system` dla każdej innej: wykonanej kluczem API albo przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
 odrzucona zmiana nie ogłaszają niczego. Płatność zarejestrowana przez bramkę płatności nie jest tu
 ogłaszana: mówią o niej własne zdarzenia modułu płatności. Tak jak `order.cancelled.v1`, pozostaje
 wewnątrz szyny zdarzeń.
@@ -799,7 +799,9 @@ Na pasku narzędzi listy zamówień jest lista wyboru **Zapisane widoki**, któr
 Zamówienie złożone z koszyka wypełnionego zaakceptowanym zapytaniem ofertowym zapisuje to zapytanie
 w polu `sourceQuoteRequestId` (`orders.source_quote_request_id`). Moduł zapytań ofertowych kończy
 zapytanie, gdy zobaczy takie zamówienie, a inne moduły odczytują to pole, aby ustalić, którym
-zamówieniem stało się zapytanie.
+zamówieniem stało się zapytanie. Kolumna ma indeks częściowy obejmujący zamówienia, które wskazują
+zapytanie ofertowe (`orders_source_quote_request_id_index`); czytają go składanie zamówienia i
+udostępnienie w module zapytań ofertowych, pod swoją blokadą.
 
 Koszyk niesie jedynie deklarację, a przy składaniu zamówienia jest ona sprawdzana z zapytaniem
 ofertowym w jego bieżącym stanie. Zamówienie zapisuje zapytanie, gdy spełnione są wszystkie cztery
@@ -824,10 +826,21 @@ zarezerwowane lub zapisane, składanie zamówienia sprawdza każdą pozycję kos
 według uzgodnienia z oferty (wciąż w uzgodnionej ilości) względem tej oferty w jej obecnym stanie
 i odmawia z kodem `410 QUOTE_VALIDITY_ENDED`, gdy termin ważności oferty upłynął (`details.code`
 `lapsed`), gdy oferta już nie obowiązuje — otwarta ponownie, anulowana, wygasła lub usunięta
-(`withdrawn`) — albo gdy moduł zapytań ofertowych jest wyłączony i nic nie może potwierdzić cen
-(`unavailable`). Koszyk pozostaje bez zmian. Oferta zakończona już przez inne zamówienie nadal
+(`withdrawn`) — gdy została zastąpiona nowszą ofertą (`superseded`) albo gdy moduł zapytań
+ofertowych jest wyłączony i nic nie może potwierdzić cen (`unavailable`). Koszyk pozostaje bez
+zmian. Oferta zakończona już przez inne zamówienie nadal
 wiąże swoje ceny do terminu ważności. Strona modułu zapytań ofertowych, w części *Termin
 ważności*, opisuje tę regułę od strony kupującego.
+
+**Składanie zamówienia i zastąpienie oferty następują po kolei.** Udostępnienie oferty utworzonej
+na podstawie innej może zamknąć ofertę bazową ze statusem *Zastąpione* (zob. stronę modułu zapytań
+ofertowych). To udostępnienie i złożenie zamówienia opartego na cenach oferty bazowej biorą tę samą
+blokadę na ofercie, więc jedno czeka na drugie. Gdy pierwsze jest udostępnienie, składanie
+zamówienia zostaje odrzucone jako `superseded`. Gdy pierwsze jest zamówienie, to, które zapisuje
+ofertę w `sourceQuoteRequestId`, sprawia, że liczy się ona jako zakończona, i udostępnienie jej nie
+zastępuje; zamówienie, które opierało się na ofercie tylko w części pozycji, pod zapisem innej
+oferty, tego nie sprawia. Koszyk oparty na kilku ofertach bierze ich blokady w jednej kolejności,
+więc dwa składane zamówienia nie mogą się na nich zakleszczyć.
 
 Gdy moduł zapytań ofertowych jest wyłączony, koszyk bez cen z oferty jest składany dokładnie tak
 jak dotąd i nie zapisuje żadnego zapytania.
@@ -1293,7 +1306,8 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
   przez ten port. `listPurchasesOfProductForCustomer` zwraca zamówienia jednego produktu, które
   klient może odczytać — nieanulowane, ze statusem płatności `paid` lub `deferred`, złożone nie później
   niż w podanym momencie, od najnowszych, najwyżej 20 — każde z jego pozycjami tego produktu, łącznie
-  z pozycjami wariantów.
+  z pozycjami wariantów. Z opcją `includeRefunded` zwraca też zamówienia zrefundowane w całości,
+  oznaczone jako `refunded`.
 - **Panele na ekranie zamówienia** — strefa panelu administracyjnego `order.detail.after` jest
   osadzona raz, na końcu ekranu zamówienia, pod jego zakładkami, i przekazuje wkładowi
   `{ orderId }`. Moduł dodaje panel, deklarując `zoneComponent('order.detail.after', …)` we

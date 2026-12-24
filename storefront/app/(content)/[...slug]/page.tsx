@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
 import { Breadcrumbs, type BreadcrumbCrumb } from '../../../components/Breadcrumbs';
@@ -13,6 +14,8 @@ import { cmsSocialMetadata } from '../../../lib/seo/cms-share-metadata';
 import { canonicalPath } from '../../../lib/seo/route-seo';
 import { withSeoMetaOverrides } from '../../../lib/seo/seo-meta-overrides';
 import { getSeoMetaOverrides } from '../../../lib/api/seo-meta';
+import { getPageDirectives } from '../../../lib/api/seo-directives';
+import { pageHeadMetadata } from '../../../lib/seo/page-head';
 import { cmsRenderLocation, type PageSearchParams } from '../../../lib/page-builder/render-location';
 import { seo } from './seo';
 import { localePermanentRedirect, localizedAlternates } from '../../../lib/i18n/navigation';
@@ -59,19 +62,27 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   // URL (its own slug, OR-7), plus `x-default` — the default language's unprefixed URL.
   const fallback = await localizedAlternates(canonicalPath(seo.route, { slug: publicPath(page, path).split('/') }));
   const canonical = page.url ?? fallback.canonical;
-  const languages = page.alternates !== undefined ? hreflangAlternates(page, urlState) : fallback.languages;
+  // Issue #3041 — no language at an address a public URL redirect rule covers.
+  const languages = await withoutRedirectedAlternates(
+    page.alternates !== undefined ? hreflangAlternates(page, urlState) : fallback.languages,
+  );
   // Feature 163 (FR-033, FR-034): the sharing card — image, locale and its
   // alternates.
   const social = cmsSocialMetadata(page, canonical);
-  const overrides = await getSeoMetaOverrides(
-    { entityType: 'cms_page', entityId: page.id, language: page.language },
-    ctx,
-    modules,
-  );
+  // Spec 220 — the page's own robots directive and canonical override in the language it is served
+  // in, read beside its meta overrides (neither rejects; `null` leaves the head as it was). The home
+  // page never reaches here with its own address: that address redirects to `/` (FR-018).
+  const target = { entityType: 'cms_page', entityId: page.id, language: page.language } as const;
+  const [overrides, directives] = await Promise.all([
+    getSeoMetaOverrides(target, ctx, modules),
+    getPageDirectives(target, ctx, modules),
+  ]);
+  const pageHead = pageHeadMetadata({ canonical, languages }, { directives });
   const head = withSeoMetaOverrides(
     {
       title: social.title,
-      description: page.meta.description ?? undefined,
+      // `null`: a page about one thing has its own description or none, never the layout's (issue #2955).
+      description: page.meta.description ?? null,
       openGraph: social.openGraph,
       twitter: social.twitter,
     },
@@ -79,12 +90,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   );
   return {
     title: head.title,
-    // Absent rather than `undefined`: a key present with `undefined` replaces the layout's
-    // default description with nothing (#2836 review).
-    ...(head.description !== undefined ? { description: head.description } : {}),
+    description: head.description,
     keywords: page.meta.keywords ?? undefined,
-    // Indexable (FR-010/FR-012). R24 + feature 167: each language at its own URL.
-    alternates: { canonical, ...(languages ? { languages } : {}) },
+    // Indexable (FR-010/FR-012). R24 + feature 167: each language at its own URL. Spec 220 —
+    // `resolvePageHead` over them (`page-head-resolution.md` §3b).
+    ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
+    alternates: {
+      canonical: pageHead.alternates.canonical,
+      ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
+    },
     openGraph: head.openGraph,
     twitter: head.twitter,
   };
@@ -98,7 +112,8 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   const t = tForLocale(locale);
   const [page, { cmsPageSlug }] = await Promise.all([
     getCmsPageBySlug(path, ctx),
-    getHomepageConfig(ctx),
+    // Only asks whether this page's address is `/`; unread, the page keeps its own, and a missing one its 404.
+    getHomepageConfig(ctx).catch(() => ({ cmsPageSlug: null })),
   ]);
   // Spec 213 — every path no other route claims ends here: a rule only this visitor may
   // follow can still answer it.

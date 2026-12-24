@@ -1,6 +1,6 @@
 import { CMS_STOREFRONT_CACHE_TAGS } from '@endora-commerce/contracts';
 import type {
-  CmsPageIndexResponse,
+  CmsPageIndexEntry,
   CmsResolvedBlockByCode,
   CmsResolvedHook,
   CmsResolvedPage,
@@ -12,7 +12,6 @@ import {
   type FetchOptions,
   type RequestContext,
 } from './client';
-import { isModuleDisabled } from './module-absence';
 
 /**
  * Every reader below keeps its answer in the Data Cache for 60 s and tags it
@@ -145,38 +144,41 @@ export async function getCmsHookByCode(
   });
 }
 
+/** How long this process keeps a closed channel's answer: the Data Cache's own window. */
+const CLOSED_CHANNEL_TTL_MS = 60_000;
+const closedChannelPages = new Map<string, { until: number; pages: readonly CmsPageIndexEntry[] }>();
+
 /**
- * The published CMS pages of the request's sales channel, for the sitemap
- * (`specs/105-cms-root-page-urls/` FR-020…FR-022; `contracts/cms-page-url.md`
- * §4.1/§4.3).
+ * The published pages of the request's sales channel that have one of `slugs`, on the channel or in
+ * one of their languages, each with its address in every language it is served in. The answer is the
+ * same for everyone the channel admits and names every language, so it is kept once per channel.
  *
- * `null` means the `cms` module is **absent**, and it means nothing else. A
- * switched-off module is a decision the platform made and the shop renders
- * around it: the sitemap then advertises no CMS URL and still serves, which is
- * the correct sitemap rather than a degraded one — the answer `getBlogIndex`
- * already gives. Absence is read from the module's own `MODULE_DISABLED`
- * refusal through `isModuleDisabled`, never from a bare `catch`, which would
- * make a network blip look identical to an operator's withdrawal.
- *
- * Every other error propagates to the caller, which is a sitemap source with a
- * narrow tolerance of its own: a crawler that gets a 500 here is told the shop
- * advertises nothing at all, so a short sitemap is the better answer — but the
- * decision to shorten belongs to the sitemap, not to this reader.
+ * - **An open channel** (`anonymousAccess`): one Data Cache entry; the backend drops `pageIndex`
+ *   whenever a page is saved, published, withdrawn or moved.
+ * - **A closed channel** refuses the anonymous read, and a refusal is not cached. It is read as the
+ *   buyer, and this process keeps the answer for a minute, so a change shows within that time. Without
+ *   a session nothing is read and nothing kept is shown.
  */
-export async function getCmsPageIndex(
+export async function getCmsPagesBySlugs(
+  slugs: readonly string[],
   ctx: RequestContext,
-): Promise<CmsPageIndexResponse | null> {
-  try {
-    const res = await apiGet<{ data: CmsPageIndexResponse }>(
-      '/api/v1/cms/pages/by-channel',
-      ctx,
-      // Its own tag, not the every-page one: a block or template save drops
-      // every page read, and none of them changes which pages exist.
-      { revalidate: 60, tags: [CMS_STOREFRONT_CACHE_TAGS.pageIndex] },
-    );
-    return res.data;
-  } catch (err) {
-    if (isModuleDisabled(err)) return null;
-    throw err;
-  }
+  anonymousAccess: boolean,
+): Promise<readonly CmsPageIndexEntry[]> {
+  const path = `/api/v1/cms/pages/by-channel?${new URLSearchParams({ slugs: slugs.join(',') }).toString()}`;
+  const read = async (options: FetchOptions) =>
+    (await apiGetForViewer<{ data: { pages: CmsPageIndexEntry[] } }>(
+      path,
+      { salesChannelCode: ctx.salesChannelCode, ...(anonymousAccess ? {} : { viewerSession: ctx.viewerSession }) },
+      options,
+    )).data.pages;
+  if (anonymousAccess) return await read({ revalidate: 60, tags: [CMS_STOREFRONT_CACHE_TAGS.pageIndex] });
+  if (!ctx.viewerSession) return [];
+
+  // Only an answer is kept, never a refusal, so the keys are the shop's own channels.
+  const key = `${ctx.salesChannelCode ?? ''} ${path}`;
+  const kept = closedChannelPages.get(key);
+  if (kept && Date.now() < kept.until) return kept.pages;
+  const pages = await read({});
+  if (ctx.salesChannelCode) closedChannelPages.set(key, { until: Date.now() + CLOSED_CHANNEL_TTL_MS, pages });
+  return pages;
 }

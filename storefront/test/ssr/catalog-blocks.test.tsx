@@ -263,7 +263,8 @@ describe('the reads behind a page of catalogue blocks', () => {
       expect(headerOf(call, 'Accept-Language')).toBe('en-US');
     }
     // Issue #249 — every priced read carries the shopper's currency; the
-    // category tree carries no price and stays one shared entry.
+    // category tree carries no price, and its URL names only the channel
+    // (issue #2680), so it is one shared entry per channel.
     for (const call of calls.filter((c) => c.url.includes('/catalog/products'))) {
       expect(new URL(call.url).searchParams.get('currency')).toBe('EUR');
     }
@@ -275,7 +276,7 @@ describe('the reads behind a page of catalogue blocks', () => {
 
     const paths = calls.map((call) => call.url.replace('http://api.test', '')).sort();
     expect(paths).toEqual([
-      '/api/v1/catalog/categories',
+      '/api/v1/catalog/categories?channel=b2b-eu',
       '/api/v1/catalog/products/claw-hammer?currency=EUR',
       '/api/v1/catalog/products/cordless-drill?currency=EUR',
       '/api/v1/catalog/products?limit=8&filter%5Bcategory%5D=power-tools&currency=EUR',

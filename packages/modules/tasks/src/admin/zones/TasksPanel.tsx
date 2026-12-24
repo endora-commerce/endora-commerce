@@ -7,6 +7,7 @@ import { Button, EditorSection } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { tasksApi } from '../api.js';
 import { StatusBadge } from '../components/StatusBadge.js';
+import { createdTaskOf } from '../lib/created-task.js';
 import { calendarDateLabel, momentLabel } from '../lib/labels.js';
 
 /** How many linked Tasks a sidebar section lists; the rest are one link away, on the Tasks list. */
@@ -73,6 +74,9 @@ export function TasksPanel({ kind, recordId, layout = 'section' }: TasksPanelPro
   const location = useLocation();
   const backHere = (target: string): string => withReturnTo(target, `${location.pathname}${location.search}`);
 
+  // Back from *Add task* (`TaskCreate`): the number of the Task just created, said in the panel.
+  const created = createdTaskOf(location.state);
+
   const canAdd = hasPermission('tasks:write');
   const addTarget = backHere(`/tasks/new?link=${kind}:${recordId}`);
 
@@ -95,7 +99,12 @@ export function TasksPanel({ kind, recordId, layout = 'section' }: TasksPanelPro
             </Button>
           ) : null}
         </div>
-        <TasksPanelBody state={state} backHere={backHere} onRetry={(): void => setAttempt((previous) => previous + 1)} />
+        <TasksPanelBody
+          state={state}
+          created={created}
+          backHere={backHere}
+          onRetry={(): void => setAttempt((previous) => previous + 1)}
+        />
       </div>
     );
   }
@@ -118,6 +127,7 @@ export function TasksPanel({ kind, recordId, layout = 'section' }: TasksPanelPro
     >
       <TasksPanelBody
         state={state}
+        created={created}
         backHere={backHere}
         onRetry={(): void => setAttempt((previous) => previous + 1)}
         allLink={filtered}
@@ -129,11 +139,14 @@ export function TasksPanel({ kind, recordId, layout = 'section' }: TasksPanelPro
 /** The list, or the state it is in — shared by both layouts. */
 function TasksPanelBody({
   state,
+  created,
   backHere,
   onRetry,
   allLink,
 }: {
   state: State;
+  /** The number of the Task just added from this record, or `null`. */
+  created: string | null;
   backHere: (target: string) => string;
   onRetry: () => void;
   /** The link to the filtered Tasks list after the list; the tab layout has it in its toolbar. */
@@ -144,6 +157,10 @@ function TasksPanelBody({
   const { language } = useAppLanguage();
   return (
     <>
+      {/* Present from the first render, so the sentence is announced when it arrives with the list. */}
+      <p role="status" className={created && state.phase === 'ready' ? 'font-medium' : 'sr-only'}>
+        {created && state.phase === 'ready' ? t('panel.created', { number: created }) : ''}
+      </p>
       {state.phase === 'loading' ? (
         <p role="status" className="text-muted-foreground">
           {t('panel.loading')}

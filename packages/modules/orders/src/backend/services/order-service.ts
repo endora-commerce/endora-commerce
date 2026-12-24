@@ -453,6 +453,41 @@ interface QuoteRequestSourceAssessment {
 }
 
 /**
+ * A basket line's stock identity: product and variant (issue #2898). Lower
+ * case, the spelling PostgreSQL answers a `uuid` in and `inventory` matches by.
+ */
+const stockLineKey = (productId: string, variantId: string | null): string =>
+  `${productId}|${variantId ?? ''}`.toLowerCase();
+/** A line's stock row in one warehouse, as `lockStockForPlacement` answers it. */
+const stockLevelKey = (productId: string, variantId: string | null, warehouseId: string): string =>
+  `${stockLineKey(productId, variantId)}|${warehouseId.toLowerCase()}`;
+
+/**
+ * `specs/219-quote-base-document/` (research R-06) — the quotes a placement locks: the basket's mark
+ * and every quote a line relies on ({@link quotesReliedOn}), each once, in id order. Empty for an
+ * ordinary basket.
+ */
+export function quoteIdsToLock(
+  cart: { sourceQuoteRequestId: string | null },
+  items: ReadonlyArray<QuoteCommitmentLine>,
+): string[] {
+  const ids = new Set(quotesReliedOn(cart, items).quoteRequestIds);
+  if (cart.sourceQuoteRequestId) ids.add(cart.sourceQuoteRequestId);
+  return [...ids].sort();
+}
+
+/**
+ * The one lock helper placement and `lockForSupersession` share: a transaction-scoped advisory lock
+ * per quote, under the key placement has always used, taken one by one in the order given (callers
+ * pass the sorted set). Held to the end of `tx`'s transaction.
+ */
+export async function lockQuoteSources(tx: EntityManager, quoteRequestIds: readonly string[]): Promise<void> {
+  for (const id of quoteRequestIds) {
+    await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`orders.source_quote_request_id:${id}`]);
+  }
+}
+
+/**
  * Issue #167 — the refusal of a basket priced at a quote that no longer binds:
  * `410 QUOTE_VALIDITY_ENDED`, the code `convert-to-order` answers for the same
  * deadline, with the reason in `details.code` — the envelope's refusal token,
@@ -467,7 +502,9 @@ function quoteCommitmentEnded(reason: QuoteCommitmentRefusal): HttpError {
       ? 'The quote these prices were agreed on has expired; ask for a new quote before ordering.'
       : reason === 'withdrawn'
         ? 'The quote these prices were agreed on is no longer in force; ask for a new quote before ordering.'
-        : 'Prices agreed on a quote cannot be confirmed at the moment; remove the quoted items to order at current prices.',
+        : reason === 'superseded'
+          ? 'The quote these prices were agreed on was replaced by a newer one; order from the newer quote.'
+          : 'Prices agreed on a quote cannot be confirmed at the moment; remove the quoted items to order at current prices.',
     { code: reason },
   );
 }
@@ -1854,20 +1891,31 @@ export class OrderService {
    * makes two concurrent placements take turns: without it both count zero
    * under `read committed`, both stamp, and both keep the exemption.
    *
-   * **Lock order (feature 155, plan I7).** Called right after the basket is
-   * read and before its products are (`specs/202-product-visibility-rules/`
-   * FR-090: the vouched quote decides which lines that read admits) — before
-   * the minimum check, the value gate, the business id, any stock reservation
-   * and the credit reservation — so the
+   * **The lock is not taken here** (`specs/219-quote-base-document/`, research
+   * R-06). Placement takes it, before this is called, in **one** call to
+   * {@link lockQuoteSources} with the distinct, sorted set of the basket's mark
+   * and every quote a line relies on. Taken here, first and alone, the mark's
+   * lock would come before the lines' locks, and two baskets with crossed marks
+   * and lines (mark X with a line of Y, mark Y with a line of X) would wait on
+   * each other for ever.
+   *
+   * **Lock order (feature 155, plan I7; spec 219).** The locks are taken right
+   * after the basket is read and before its products are
+   * (`specs/202-product-visibility-rules/` FR-090: the vouched quote decides
+   * which lines that read admits) — before the minimum check, the value gate,
+   * the business id, any stock reservation and the credit reservation — so the
    * exemption is granted under the same lock that makes "no Order names it yet"
    * true, and the lock is held to commit. A placement therefore takes, in this
-   * order: the request's advisory lock (only for a basket that carries a mark),
-   * then the `stock_levels` row locks (`lockAvailabilityForPlacement`), then the
-   * business-id sequence and its own rows. An ordinary basket never takes the
-   * advisory lock, and no placement takes it after a row lock, so no
-   * transaction waits for the advisory lock while holding a row another one
-   * needs: there is no cycle to deadlock on. Two placements of one request
-   * simply take turns for the whole placement instead of its tail.
+   * order: the quotes' advisory locks, in id order (only for a basket that
+   * relies on a quote), then the `stock_levels` row locks
+   * (`lockStockForPlacement`), then the business-id sequence and its own
+   * rows. A share that closes a quote takes the same advisory lock
+   * (`lockForSupersession`) and only then the quote rows, which placement never
+   * locks. An ordinary basket never takes an advisory lock, and no placement
+   * takes one after a row lock, so no transaction waits for an advisory lock
+   * while holding a row another one needs: there is no cycle to deadlock on.
+   * Two placements of one request simply take turns for the whole placement
+   * instead of its tail.
    */
   async #vouchedQuoteRequestSource(
     tx: EntityManager,
@@ -1878,9 +1926,8 @@ export class OrderService {
     if (!claimedQuoteRequestId) return NO_QUOTE_REQUEST_SOURCE;
     const quoteRequests = this.neighbours.quoteRequestRead();
     if (!quoteRequests) return NO_QUOTE_REQUEST_SOURCE;
-    await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [
-      `orders.source_quote_request_id:${claimedQuoteRequestId}`,
-    ]);
+    // The request's lock is already held: placement took it with every other quote the basket
+    // relies on, in one sorted call (`lockQuoteSources`), before this read.
     return this.#assessQuoteRequestSource(quoteRequests, {
       organizationId,
       claimedQuoteRequestId,
@@ -1935,6 +1982,22 @@ export class OrderService {
       input.basketLines,
     );
     return assessed.honoursExemptions;
+  }
+
+  /**
+   * `specs/219-quote-base-document/` (FR-056, research R-06) — `OrderQuoteSourcePort.lockForSupersession`:
+   * placement's lock on the quote, taken on the caller's transaction, and whether an Order names the
+   * quote, counted under it. A call outside a transaction throws: the lock would end with the
+   * statement and protect nothing.
+   */
+  async lockForSupersession(input: { quoteRequestId: string; tx: unknown }): Promise<{ orderExists: boolean }> {
+    const tx = input.tx as EntityManager;
+    if (typeof tx?.isInTransaction !== 'function' || !tx.isInTransaction()) {
+      throw new Error('lockForSupersession must be called inside a transaction: the lock is held until it ends.');
+    }
+    await lockQuoteSources(tx, [input.quoteRequestId]);
+    const orders = await tx.count(Order, { sourceQuoteRequestId: input.quoteRequestId }, { filters: false });
+    return { orderExists: orders > 0 };
   }
 
   async #assessQuoteRequestSource(
@@ -2297,6 +2360,13 @@ export class OrderService {
         // (`quoteBoundProductIds`), and on every line of an admin create (FR-091). The vouch needs
         // only the basket's lines, and the reads it now precedes take no lock (see
         // `#vouchedQuoteRequestSource`), so the lock order is unchanged.
+        //
+        // `specs/219-quote-base-document/` (FR-056, research R-06) — **one** lock call, before any
+        // quote is read: the distinct, sorted set of the basket's mark and every quote a line relies
+        // on. A share that closes a quote takes the same lock (`lockForSupersession`) before its row
+        // locks, so a closure and a placement at that quote's prices take turns; sorted, so two
+        // baskets with crossed marks and lines cannot deadlock. An ordinary basket takes none.
+        await lockQuoteSources(tx, quoteIdsToLock(cart, items));
         const quoteSource = await this.#vouchedQuoteRequestSource(
           tx,
           ctx.organizationId,
@@ -2445,7 +2515,8 @@ export class OrderService {
         //      which wins over the channel setting and the platform default.
         //   2. Snapshot `available = onHand - reserved` for every
         //      candidate warehouse for the channel under PESSIMISTIC_WRITE
-        //      so concurrent placers can't double-allocate.
+        //      so concurrent placers can't double-allocate — once, for the
+        //      whole basket, before the first line is planned (issue #2898).
         //   3. Ask the same port for the allocation plan.
         //   4. If `ok=false`, raise 409 STOCK_UNAVAILABLE unless the
         //      product allows backorder.
@@ -2535,28 +2606,39 @@ export class OrderService {
             ]),
           );
 
-          // Lock order (`specs/219-erp-stock-sync/`): every stock row this
-          // placement can take is locked first, ascending by (product, variant,
-          // warehouse) — the order a stock synchronisation's completion and a
-          // cancellation's release take `stock_levels` rows in. The loop below
-          // then locks per line, in basket order, rows this transaction already
-          // holds, so it waits for nothing. Without this, a basket's lines in an
-          // order opposite to those rows' could deadlock with either.
+          // Lock order (`specs/219-erp-stock-sync/`, issue #2898): every stock
+          // row this placement can take is locked first, in **one** read,
+          // ascending by (product, variant, warehouse) — the order a stock
+          // synchronisation's completion and a cancellation's release take
+          // `stock_levels` rows in, so a basket whose lines run opposite to
+          // those rows' order cannot deadlock with either. The read is taken by
+          // the module that owns `stock_levels`, on **this** transaction's
+          // `EntityManager`, so every lock is held until the order commits
+          // (feature 080, T048; D-169); what comes back is a record per line
+          // and warehouse, never a managed row (D-77's first narrowing).
+          // Unmanaged lines (FR-022) are not named, so they lock nothing.
           const managedLines = new Map<string, { productId: string; variantId: string | null }>();
           for (const item of items) {
             const flags = productFlagsById.get(item.productId);
             if (flags && !flags.manageStock) continue;
             const variantId = item.variantId ?? null;
-            managedLines.set(`${item.productId}|${variantId ?? ''}`, { productId: item.productId, variantId });
+            managedLines.set(stockLineKey(item.productId, variantId), { productId: item.productId, variantId });
           }
-          const warehouseIdsAscending = candidateWarehouses.map((row) => row.warehouseId).sort();
-          for (const [, line] of [...managedLines].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-            await inventory.reservationApply.lockAvailabilityForPlacement(tx, {
-              productId: line.productId,
-              variantId: line.variantId,
-              warehouseIds: warehouseIdsAscending,
-            });
-          }
+          const lockedStock =
+            managedLines.size === 0
+              ? []
+              : await inventory.reservationApply.lockStockForPlacement(tx, {
+                  lines: [...managedLines.values()],
+                  warehouseIds: candidateWarehouses.map((row) => row.warehouseId),
+                });
+          // What each line may still take from each warehouse. Read once, so the
+          // loop below takes every line's allocations off it as it goes: a
+          // second line of the same product and variant plans against what the
+          // first one left, exactly as it did when each line re-read its rows
+          // after the one before had raised `reserved`.
+          const availableByStockKey = new Map(
+            lockedStock.map((row) => [stockLevelKey(row.productId, row.variantId, row.warehouseId), row.available]),
+          );
 
           for (const item of items) {
             const flags = productFlagsById.get(item.productId);
@@ -2566,26 +2648,12 @@ export class OrderService {
               continue;
             }
 
-            // Snapshot per-candidate availability under a write lock, taken by
-            // the module that owns `stock_levels` and on **this** transaction's
-            // `EntityManager`, so it is held until the order commits (feature
-            // 080, T048; D-169). What comes back is a record per warehouse — no
-            // managed row crosses the seam, which is what stops this module
-            // moving a column of somebody else's aggregate on a transaction it
-            // happens to hold (D-77's first narrowing).
-            const snapshot = await inventory.reservationApply.lockAvailabilityForPlacement(tx, {
-              productId: item.productId,
-              variantId: item.variantId ?? null,
-              warehouseIds: candidateWarehouses.map((row) => row.warehouseId),
-            });
-            const availableByWarehouseId = new Map(
-              snapshot.map((row) => [row.warehouseId, row.available]),
-            );
+            const variantId = item.variantId ?? null;
             const candidates = candidateWarehouses.map((row) => ({
               warehouseId: row.warehouseId,
               warehouseCode: row.warehouseCode,
               isDefault: row.isDefault,
-              available: availableByWarehouseId.get(row.warehouseId) ?? 0,
+              available: availableByStockKey.get(stockLevelKey(item.productId, variantId, row.warehouseId)) ?? 0,
             }));
 
             // Precedence: Product → Organization → Sales Channel → platform default.
@@ -2655,9 +2723,13 @@ export class OrderService {
               }));
             await inventory.reservationApply.reserveForPlacement(tx, {
               productId: item.productId,
-              variantId: item.variantId ?? null,
+              variantId,
               allocations: allocationsForLine,
             });
+            for (const allocation of allocationsForLine) {
+              const key = stockLevelKey(item.productId, variantId, allocation.warehouseId);
+              availableByStockKey.set(key, (availableByStockKey.get(key) ?? 0) - allocation.quantity);
+            }
             allocationPlan.push(allocationsForLine);
           }
         }

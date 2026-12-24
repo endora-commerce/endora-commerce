@@ -6,19 +6,19 @@ import { setupMigratorTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
  * `product_reviews`' schema, read back from the database its migration produced
- * (`specs/215-product-reviews/data-model.md` §§1–3a, T008).
+ * (`specs/215-product-reviews/data-model.md` §§1–4, T008, T094).
  *
  * Asserted from the catalogue and by writing rows the checks have to refuse: checks, cascades and
- * partial indexes are properties no entity declaration carries. The last case drives the init
- * migration's `down` and `up` in place — nothing references the four tables — which is why the file
+ * partial indexes are properties no entity declaration carries. The last cases drive a
+ * migration's `down` and `up` in place — nothing references the module's tables — which is why the file
  * takes a database of its own (`setupMigratorTestDb`, `test/migrator-driving-tests.ts`).
  */
 
 type MigrationClass = (typeof migrations)[number];
 
-function initMigration(): MigrationClass {
-  const found = migrations.find((migration) => /ProductReviewsInit$/.test(migration.name));
-  if (!found) throw new Error('product_reviews: the init migration is not exported from ./migrations.');
+function migrationNamed(suffix: string): MigrationClass {
+  const found = migrations.find((migration) => migration.name.endsWith(suffix));
+  if (!found) throw new Error(`product_reviews: the migration ${suffix} is not exported from ./migrations.`);
   return found;
 }
 
@@ -26,6 +26,7 @@ const TABLES = [
   'product_review_author_writes',
   'product_review_rating_summaries',
   'product_review_reports',
+  'product_review_requests',
   'product_reviews',
 ];
 
@@ -45,7 +46,7 @@ const optional = (type: { data_type: string; len: number | null }) => ({
   column_default: null,
 });
 
-describe('product_reviews schema (data-model §§1–3a)', () => {
+describe('product_reviews schema (data-model §§1–4)', () => {
   let db: TestDb;
   let orm: MikroORM;
 
@@ -62,8 +63,8 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
     return (await orm.em.getConnection().execute(sql, params)) as T[];
   }
 
-  async function run(direction: 'up' | 'down'): Promise<void> {
-    const Migration = initMigration();
+  async function run(direction: 'up' | 'down', suffix = 'ProductReviewsInit'): Promise<void> {
+    const Migration = migrationNamed(suffix);
     const migration = new Migration(orm.em.getDriver(), orm.config);
     await migration[direction]();
     const connection = orm.em.getConnection();
@@ -138,16 +139,32 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
     return id;
   }
 
+  /** A scheduled request of a fresh order, with `overrides` on top. */
+  async function insertRequest(overrides: Record<string, unknown> = {}): Promise<string> {
+    const id = randomUUID();
+    await insert('product_review_requests', {
+      id,
+      order_id: randomUUID(),
+      customer_account_id: randomUUID(),
+      organization_id: randomUUID(),
+      sales_channel_id: randomUUID(),
+      due_at: '2026-12-01T10:00:00.000Z',
+      ...overrides,
+    });
+    return id;
+  }
+
   const AUTHORLESS = { customer_account_id: null, organization_id: null };
   const IMPORTED = { ...AUTHORLESS, source: 'import' };
   const NOW = '2026-12-01T10:00:00.000Z';
 
   it('is a migration the migrator executed — the registration is the claim that it runs', async () => {
     const executed = await orm.migrator.getExecuted();
-    expect(executed.map((migration) => migration.name)).toContain(initMigration().name);
+    const names = executed.map((migration) => migration.name);
+    for (const migration of migrations) expect(names).toContain(migration.name);
   });
 
-  it('creates the four tables of the module', async () => {
+  it('creates the five tables of the module', async () => {
     expect(await tables()).toEqual(TABLES);
   });
 
@@ -234,6 +251,22 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
     });
   });
 
+  it('shapes `product_review_requests` per data-model §4, with no token in it', async () => {
+    expect(await columns('product_review_requests')).toEqual({
+      id: required(uuid, 'gen_random_uuid()'),
+      order_id: required(uuid),
+      customer_account_id: required(uuid),
+      organization_id: required(uuid),
+      sales_channel_id: required(uuid),
+      status: required(varchar(16), "'scheduled'::character varying"),
+      skip_reason: optional(varchar(32)),
+      due_at: required(timestamp),
+      sent_at: optional(timestamp),
+      created_at: required(timestamp, 'now()'),
+      updated_at: required(timestamp, 'now()'),
+    });
+  });
+
   it.each<[string, Record<string, unknown>]>([
     ['a plain storefront review', {}],
     ['a rejected review with its reason', { status: 'rejected', rejection_reason: 'spam' }],
@@ -241,6 +274,8 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
       'a review verified by an order',
       { verified: true, verification_basis: 'order', verified_order_id: randomUUID() },
     ],
+    // Kept when the badge is removed, so that a settlement can restore it for that order (FR-019).
+    ['a review without the badge that keeps the order that had earned it', { verified_order_id: randomUUID() }],
     ['an order-verified review whose order was erased', { ...AUTHORLESS, verified: true, verification_basis: 'order' }],
     ['a nameless imported review', { ...IMPORTED, external_source: 'magento2', external_id: randomUUID() }],
     ['an imported review verified at its source', { ...IMPORTED, verified: true, verification_basis: 'source' }],
@@ -294,9 +329,11 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
       { ...IMPORTED, verified: true, verification_basis: 'order' },
       /product_reviews_basis_source_chk/,
     ],
-    // Without the null-safe comparison this row passes: `null = 'order'` is null, and a CHECK
-    // refuses only false.
-    ['a verifying order without a basis', { verified_order_id: randomUUID() }, /product_reviews_verified_order_chk/],
+    [
+      'a verifying order on an imported review',
+      { ...IMPORTED, verified_order_id: randomUUID() },
+      /product_reviews_verified_order_chk/,
+    ],
     [
       'a verifying order with basis `source`',
       { ...IMPORTED, verified: true, verification_basis: 'source', verified_order_id: randomUUID() },
@@ -412,6 +449,35 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
     ).rejects.toThrow(/product_review_author_writes_action_chk/);
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ['a scheduled request', {}],
+    ['a sent request', { status: 'sent', sent_at: NOW }],
+    ['a cancelled request', { status: 'cancelled', skip_reason: 'order_cancelled' }],
+    ...['no_consent', 'late', 'nothing_to_review', 'disabled', 'no_recipient', 'logged'].map(
+      (reason): [string, Record<string, unknown>] => [`a request skipped for ${reason}`, { status: 'skipped', skip_reason: reason }],
+    ),
+  ])('accepts %s', async (_name, overrides) => {
+    await expect(insertRequest(overrides)).resolves.toBeDefined();
+  });
+
+  it.each<[string, Record<string, unknown>, RegExp]>([
+    ['an unknown request status', { status: 'failed' }, /product_review_requests_status_chk/],
+    // Consent is given in advance, not taken back afterwards (ruling OQ-3).
+    ['the reason `opted_out`', { status: 'skipped', skip_reason: 'opted_out' }, /product_review_requests_skip_reason_chk/],
+    ['a skipped request without a reason', { status: 'skipped' }, /product_review_requests_skip_state_chk/],
+    ['a reason on a scheduled request', { skip_reason: 'late' }, /product_review_requests_skip_state_chk/],
+    ['a sent request without its date', { status: 'sent' }, /product_review_requests_sent_chk/],
+    ['a date on a request that was not sent', { sent_at: NOW }, /product_review_requests_sent_chk/],
+  ])('refuses %s', async (_name, overrides, constraint) => {
+    await expect(insertRequest(overrides)).rejects.toThrow(constraint);
+  });
+
+  it('holds one request per order (FR-060)', async () => {
+    const order = { order_id: randomUUID() };
+    await insertRequest(order);
+    await expect(insertRequest(order)).rejects.toThrow(/product_review_requests_order_uq/);
+  });
+
   it('indexes the reads the data model names', async () => {
     expect(await indexDefinitions('product_reviews')).toEqual(
       expect.arrayContaining([
@@ -444,15 +510,42 @@ describe('product_reviews schema (data-model §§1–3a)', () => {
     expect(await indexDefinitions('product_review_rating_summaries')).toEqual(
       expect.arrayContaining([expect.stringMatching(/\(sales_channel_id, product_id\)/)]),
     );
+    expect(await indexDefinitions('product_review_requests')).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/product_review_requests_due_idx .*\(status, due_at\) WHERE .*'scheduled'/),
+        expect.stringMatching(/\(customer_account_id\)/),
+        expect.stringMatching(/\(organization_id\)/),
+      ]),
+    );
     expect(await indexDefinitions('product_review_author_writes')).toEqual(
       expect.arrayContaining([expect.stringMatching(/\(customer_account_id, at\)/)]),
     );
   });
 
-  it('removes all four tables on `down` and restores them on `up`', async () => {
+  it('the kept order’s migration clears it on `down`, leaves a badge’s order alone, and allows it again on `up`', async () => {
+    const [kept, badge] = [randomUUID(), randomUUID()];
+    const dropped = await insertReview({ verified_order_id: kept });
+    const verified = await insertReview({ verified: true, verification_basis: 'order', verified_order_id: badge });
+    const orders = async () =>
+      Object.fromEntries(
+        (await rows<{ id: string; verified_order_id: string | null }>(`select "id", "verified_order_id" from "product_reviews" where "id" in (?, ?)`, [dropped, verified])).map(
+          (row) => [row.id, row.verified_order_id],
+        ),
+      );
+    await run('down', 'ProductReviewsKeptOrder');
+    expect(await orders()).toEqual({ [dropped]: null, [verified]: badge });
+    await expect(insertReview({ verified_order_id: kept })).rejects.toThrow(/product_reviews_verified_order_chk/);
+    await run('up', 'ProductReviewsKeptOrder');
+    await expect(insertReview({ verified_order_id: kept })).resolves.toBeDefined();
+  });
+
+  it('removes the tables on `down` and restores them on `up`', async () => {
+    await run('down', 'ProductReviewsRequests');
+    expect(await tables()).toEqual(TABLES.filter((table) => table !== 'product_review_requests'));
     await run('down');
     expect(await tables()).toEqual([]);
     await run('up');
+    await run('up', 'ProductReviewsRequests');
     expect(await tables()).toEqual(TABLES);
   });
 });

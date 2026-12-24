@@ -26,8 +26,9 @@ import { redirectMapAnswer } from './map-answer';
  *   switch every redirect off while it lasts (review item 1). The classification is
  *   `redirectMapAnswer`, shared with the sitemap's reader.
  *
- * Per process and per runtime, in the middleware's module scope: the render runtime holds no copy
- * (review item 13).
+ * Per process and per runtime, in the middleware's module scope (review item 13). The render
+ * runtime holds one copy of its own since issue #3041, for the page head's `hreflang` alternates
+ * only (`lib/seo/hreflang-redirects.ts`); it never decides a redirect.
  */
 
 /** The backend route the map is read from. */
@@ -35,6 +36,13 @@ export const REDIRECT_MAP_PATH = '/api/v1/storefront/url-redirects/map';
 
 /** How long a map is served without asking again (research R-2). */
 export const REDIRECT_MAP_FRESH_FOR_MS = 15_000;
+
+/**
+ * How old a map may be when an **automatic** rule is about to answer from it. The backend drops such
+ * a rule as soon as a page is back at the rule's source, so the copy is checked first: at most one
+ * conditional GET per channel in this time, and only while such addresses are asked for.
+ */
+export const REDIRECT_MAP_RECENT_FOR_MS = 2_000;
 
 interface HeldMap {
   readonly map: CompiledRedirectMap;
@@ -45,6 +53,8 @@ interface HeldMap {
 export interface RedirectMapReader {
   /** `channelCode`'s public map, or `null` when there is none to apply. Never rejects. */
   read(channelCode: string | undefined): Promise<CompiledRedirectMap | null>;
+  /** The same, from a copy no older than {@link REDIRECT_MAP_RECENT_FOR_MS} when the backend answers in time. */
+  readRecent(channelCode: string | undefined): Promise<CompiledRedirectMap | null>;
   /** How many channels are held. For tests. */
   size(): number;
 }
@@ -82,11 +92,13 @@ export function createRedirectMapReader(deps: CrawlerPolicyReaderDeps): Redirect
       known !== null && known.kind === 'value' && known.value.etag !== null ? { 'if-none-match': known.value.etag } : {},
     classify,
   });
+  const mapOf = async (channelCode: string | undefined, freshForMs: number): Promise<CompiledRedirectMap | null> => {
+    const read = await cache.read(channelCode, freshForMs);
+    return read.kind === 'value' ? read.value.map : null;
+  };
   return {
-    async read(channelCode) {
-      const read = await cache.read(channelCode);
-      return read.kind === 'value' ? read.value.map : null;
-    },
+    read: (channelCode) => mapOf(channelCode, REDIRECT_MAP_FRESH_FOR_MS),
+    readRecent: (channelCode) => mapOf(channelCode, REDIRECT_MAP_RECENT_FOR_MS),
     size: () => cache.size(),
   };
 }
@@ -96,4 +108,9 @@ const reader = createRedirectMapReader(PROCESS_READER_DEPS);
 /** This process's copy of `channelCode`'s public redirect map, or `null`. Never rejects. */
 export function readRedirectMap(channelCode: string | undefined): Promise<CompiledRedirectMap | null> {
   return reader.read(channelCode);
+}
+
+/** The same from a copy read within the last seconds: asked before an automatic rule answers. Never rejects. */
+export function readRecentRedirectMap(channelCode: string | undefined): Promise<CompiledRedirectMap | null> {
+  return reader.readRecent(channelCode);
 }

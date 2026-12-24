@@ -38,6 +38,8 @@ interface AdminCategory {
   parentCategoryId: string | null;
   name: Record<string, string>;
   slug: string;
+  /** The slugs the 0.117.0 upgrade replaced (issue #3087). */
+  formerSlugs?: string[];
   sortOrder: number;
 }
 
@@ -57,6 +59,7 @@ function buildCategoryTree(categories: AdminCategory[], language: string): CmsCa
     id: cat.id,
     name: pickAdminLocalizedName(cat.name, cat.slug, language),
     slug: cat.slug,
+    ...(cat.formerSlugs ? { formerSlugs: cat.formerSlugs } : {}),
     sortOrder: cat.sortOrder,
     productCount: 0,
     children: (byParent.get(cat.id) ?? []).map(toNode),

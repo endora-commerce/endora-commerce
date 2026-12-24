@@ -15,7 +15,7 @@ the products import maps source languages with.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | admin (any entity code below) | The entities this caller may use, with `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | admin (the entity's export code) | Streaming CSV download with attachment headers |
-| `POST /api/v1/admin/import/:entity` | admin (the entity's import code) | Apply a `text/csv` body (the products file at most 10 MiB, the URL redirects file at most 20 MiB; other entities the server's default limit) |
+| `POST /api/v1/admin/import/:entity` | admin (the entity's import code) | Apply a `text/csv` body (the products file at most 10 MiB, the product reviews file at most 10 MiB, the URL redirects and filter landing pages files at most 20 MiB; other entities the server's default limit) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | admin (`catalog:write`) | List the import profiles |
 | `GET /api/v1/admin/import-export/profiles/:id` | admin (`catalog:write`) | One import profile |
 | `POST /api/v1/admin/import-export/profiles` | admin (`catalog:write`) | Create an import profile |
@@ -33,11 +33,13 @@ code they hold.
 | Entity | Export | Import | Export code | Import code | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `products` | ✓ | ✓ | `catalog:read` | `catalog:write` | Global, Channel and Channel × language columns; the import needs a profile and applies one product at a time; product `type` is immutable post-create |
-| `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Parents resolved by `parent_slug`; rows must list parents before children |
+| `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Rows matched by `id`, else by `slug`; URL keys per sales channel and language; parents resolved by `parent_slug`; rows must list parents before children |
 | `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operators only edit `on_hand`; reservations are read-only |
 | `customers` | ✓ | — | `customers:read` | — | Import is intentionally unsupported — bulk account provisioning needs a password story that doesn't fit a CSV upload |
 | `orders` | ✓ | — | `orders:read` | — | Orders are produced by the checkout flow; importing historical orders would bypass stock, payment, and credit-limit lifecycles |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Offered while `url_redirects` is on; checked first, and a refused row does not stop the others (below) |
+| `product-reviews` | ✓ | ✓ | `product_reviews:read` | `product_reviews:import` | Offered while `product_reviews` is on; checked first, and a refused row does not stop the others (below) |
+| `filter-landing-pages` | ✓ | ✓ | `filter_landing_pages:read` | `filter_landing_pages:write` | Offered while `filter_landing_pages` is on; checked first, and a refused row does not stop the others (below) |
 
 An import of an export-only entity is answered `405 IMPORT_NOT_SUPPORTED` with
 `details.entity`, and the operator reads the sentence in their own language. The permission is
@@ -55,11 +57,83 @@ English label for the predefined *Administrator* and *Member* roles, a custom ro
 `organization_role_kind` is `administrator`, `member` or `custom`. They replace the `role` column
 (`organization_admin` / `regular_user`) of earlier releases.
 
-## Import semantics (every entity except products and URL redirects)
+## Import semantics (every entity except products, URL redirects, product reviews and filter landing pages)
 
 The import runs inside one transaction. If any single row fails validation, the entire batch
 rolls back and the response lists the errors by row number, the header line being row 1, which
 matches what spreadsheet apps display. This makes re-uploads after a fix deterministic.
+
+After an import the screen says which of these happened: the file was imported, it was imported
+with warnings, it was imported but some cells were refused, it had no data rows, or it was rolled
+back. Below that it lists the refused rows, the refused cells (`fieldErrors`) and the warnings, each
+with the same row number. A refused cell, such as a category URL key another category holds, leaves
+the rest of its row imported. A warning, such as a URL key that is also the old address of a URL
+redirect, refuses nothing.
+
+## The categories file
+
+| Column | Export | Import | Meaning |
+| --- | --- | --- | --- |
+| `id` | always, first | optional | With an `id` the row is matched by it, and the id must name a live category (an unknown id is a row error). Without one the row is matched by `slug`. |
+| `slug` | yes | required, or `urlKey` | The category's **Global URL key**. On a row with an `id`, a different value renames the Global key. It is compared after normalisation (Unicode NFC, lower case), so `Buty` names the category `buty`. |
+| `urlKey` | — | alias of `slug` | A file with both `slug` and `urlKey` is refused as a whole. |
+| `parent_slug` | yes | required | The parent's Global key; empty means a root category. |
+| `sort_order`, `name_en`, `is_active` | yes | as before | — |
+| `urlKey@<channel code>` | one per sales channel | optional | The **Channel** key, for example `urlKey@pl_retail`. |
+| `urlKey@<channel code>/<language>` | one per language the channel offers | optional | The **Channel × language** key, for example `urlKey@pl_retail/en-US`. |
+
+The export lists the key columns by channel code, each channel's column followed by its languages.
+A cell holds the category's own key at that scope and is empty where the category inherits, so
+importing an exported file unchanged writes no key and changes nothing. Channel codes and languages
+in the header are compared ignoring case.
+
+| Key cell | Effect |
+| --- | --- |
+| a key | Sets the key, normalised to lower case: lower-case words joined by hyphens, at most 160 characters. |
+| `INHERIT` (exactly, whole cell) | Removes the own key; the scope uses the key of the level above again. |
+| empty | No change. |
+| `NULL` | A row error: a key is never empty. |
+
+| What | Result |
+| --- | --- |
+| An unknown channel code, a language the channel does not offer, one scope named twice, `slug` and `urlKey` together | The whole file is refused (`400 VALIDATION_FAILED`); nothing is imported. |
+| An unknown `id` or `parent_slug`; `NULL` or an invalid key in a key cell; a `slug` that is not a valid key; a new category whose Global key another category already holds (`CATEGORY_SLUG_TAKEN`) | A row error: the file applies nothing. |
+| A Channel or Channel × language key another category holds (`CATEGORY_URL_KEY_TAKEN`); a rename to a Global key another category holds (`CATEGORY_SLUG_TAKEN`); each new key beyond the file's 1 000th (`limit_reached`) | A refused cell in `fieldErrors`: that key is not written, and the rest of the row and of the file is imported. |
+
+New categories are created before the file's renames and key changes are applied, so a new category
+cannot take a Global key that a rename in the same file gives up. Import such a change as two files.
+
+**A large file holds the category keys while it imports.** A file that writes more than 64 keys
+reserves every category URL key for the whole of its import, instead of one key at a time. Meanwhile
+every write that changes a category key waits for it for up to 30 seconds: a save of the category
+editor that changes the URL key or a per-channel key, creating or deleting a category, an
+integration's new key and a smaller categories file. A save that changes no key, such as a new name,
+does not wait. One still waiting after 30 seconds is refused with
+`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` and writes nothing; the admin says that a categories file
+is being imported, and the save can be repeated once it has finished. A smaller file still waiting
+after 30 seconds is refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS`: nothing is imported
+and there is no report.
+
+A large file waits as well, for up to 30 seconds, for another large file or for key changes being
+saved. A large file that cannot start in that time is refused as a whole with
+`409 CATEGORIES_IMPORT_IN_PROGRESS`: nothing is imported and there is no report, as for any other
+refusal of the whole file. Import it again in a moment, and import large categories files one at a
+time.
+
+A file with a `parent_slug` column, whatever its size, waits in the same way for another such file or
+for a category being moved, and is refused with the same code after 30 seconds. While it imports, a
+category cannot be moved: a move waits for up to 30 seconds and is then refused with
+`409 CATEGORY_TREE_BUSY`, and nothing is changed. Any other save of a category that the file changes
+waits as long and is refused with the same code.
+
+A file that changes the keys of a category while another save of that category or of the same key is
+in progress waits for it for up to 5 seconds. A file still waiting is refused as a whole with
+`409 CATEGORY_URL_KEY_WRITE_CONTENDED`: nothing is imported and there is no report. Import it again
+in a moment.
+
+The import is one audited change (`catalog.categories.import`); its record counts the keys written
+and the keys refused. Every category whose keys changed is announced once, so the storefront, the
+menus and the sitemaps pick up its new addresses.
 
 ## The URL redirects import
 
@@ -76,6 +150,26 @@ the codes the same in every language), `rowsTruncated` past
 5 000 listed rows, and `importId` for an applied file, which is undone on URL redirects' *Imports*
 screen. The export takes the rule list's `channelId`, `languageCode`, `origin` and `enabled`
 filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`.
+
+## The product reviews import
+
+The columns are described on the *Importing and exporting reviews* page of the *Product reviews* module.
+The screen checks the file first (`POST /api/v1/admin/import/product-reviews?dryRun=true`) and *Apply*
+posts the same file again. A refused row does not stop the run: the report's `errors` stays empty, and
+the answer carries `summary` (`created`, `unchanged` for reviews already imported, `refused`), `rows`
+(the first 5,000 refused rows by row number, each with its code and a sentence in the language the
+request is answered in) and `rowsTruncated` past that.
+
+The reviews are stored in batches of 500 rows. When a run breaks off, the batches already stored stay,
+and sending the same file again adds only the missing reviews.
+
+## The filter landing pages import
+
+The file is described on the *Filter landing pages* module page. It works as the URL redirects import
+does: checked first (`POST /api/v1/admin/import/filter-landing-pages?dryRun=true`), then applied, the
+refused rows left out and the same report. It has no options, `rowsTruncated` counts the rows past the
+1 000 listed, and `importId` names the audit entry of an applied file; the import cannot be undone as a
+whole. The export takes the `salesChannelId`, `categoryId` and `isActive` filters.
 
 ## The products import
 

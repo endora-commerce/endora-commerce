@@ -4,6 +4,7 @@ import {
   documentTemplateContentSchema,
   itemsTablePropsSchema,
   mergeFieldKeyRe,
+  rfqStatusSchema,
   type DocumentRenderContext,
 } from '@endora-commerce/contracts';
 import { createQuoteRequestDocumentType, QUOTE_REQUEST_BLOCK_NAMES } from './quote-request-document-type.js';
@@ -74,6 +75,20 @@ describe('the Quote request document type', () => {
     const pl = type.resolveVariables!(sampleQuoteRequestData('pl-PL'), context('pl-PL'));
     expect(pl['status']).toBe('Zatwierdzone');
     expect(pl['grossTotal']).toMatch(/zł$/);
+  });
+
+  it('prints a Superseded quote’s status in the layout’s language (spec 219, FR-050), and every status by a name', () => {
+    const superseded = (language: string) => {
+      const data = sampleQuoteRequestData(language);
+      return type.resolveVariables!({ ...data, quote: { ...data.quote, status: 'Superseded' } }, context(language))['status'];
+    };
+    expect(superseded('en-US')).toBe('Superseded');
+    expect(superseded('pl-PL')).toBe('Zastąpione');
+    for (const language of ['en-US', 'pl-PL'] as const) {
+      for (const status of rfqStatusSchema.options) {
+        expect(QUOTE_DOCUMENT_TEXTS[language].status[status], `${language}: ${status}`).toEqual(expect.any(String));
+      }
+    }
   });
 
   it('a value the quote does not have resolves empty, never a placeholder', () => {

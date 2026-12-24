@@ -565,17 +565,52 @@ describe('CorrectiveInvoiceProvider — the correction reason and cause (issue #
   });
 
   it('several reasons over 256 characters are cut on a whole reason with "…"', async () => {
-    const reasons = ['brak oryginalnego opakowania', 'uszkodzenie w transporcie powrotnym', 'brakujące akcesoria i instrukcja'];
     const many = returned({
-      lines: reasons.map((reason, i) => line({ amount: 1, fee: { amount: 1 + i, reason } })),
+      lines: [1, 2, 3].map((amount) => line({ amount: 1, fee: { amount } })),
       total: 3,
     });
     const [reason] = await stored(many);
     expect((reason as string).length).toBeLessThanOrEqual(256);
     expect(reason).toBe(
-      'Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11; potrącono 1,00 PLN brutto: brak oryginalnego opakowania); ' +
-        'Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11; potrącono 2,00 PLN brutto: uszkodzenie w transporcie powrotnym); …',
+      'Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11; potrącono 1,00 PLN brutto: opłata związana ze zwrotem towaru); ' +
+        'Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11; potrącono 2,00 PLN brutto: opłata związana ze zwrotem towaru); …',
     );
+  });
+
+  // Issue #2787 (PR 3) — the operator's reason for a fee is free text: it
+  // names the fee on the line, and never reaches the document-level reason a
+  // structured e-invoice states, nor the event a subscriber forwards. There
+  // the fee takes the generic wording.
+  it('names the fee reason an operator typed on the line only, never in the correction reason or the event', async () => {
+    const operatorText = 'Box torn open by the courier, see photo 3';
+    const withReason = returned({ lines: [line({ amount: 10.32, fee: { amount: 2, reason: operatorText } })], total: 10.32 });
+    for (const language of ['pl', 'en'] as const) {
+      const store = fakeStore();
+      const { p, events } = provider(store, language);
+      const result = await p.createCorrection(withReason);
+      const id = (result as { invoiceId: string }).invoiceId;
+      const correction = store.invoices.find((i) => i.id === id)!;
+      expect(linesOf(store, id).map((l) => l.name)).toEqual([expect.stringContaining(operatorText)]);
+      expect(correction.correctionReason).not.toContain(operatorText);
+      expect(JSON.stringify(events.map((e) => e.payload))).not.toContain(operatorText);
+      expect(correction.correctionReason).toBe(
+        language === 'pl'
+          ? 'Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11; potrącono 2,00 PLN brutto: opłata związana ze zwrotem towaru)'
+          : 'Returned goods (return RMA-2026-0002 of 2026-12-11; 2.00 PLN gross withheld: return-related fee)',
+      );
+      expect(events[0]!.payload).toMatchObject({ correctionReason: correction.correctionReason, correctionCause: 'return' });
+    }
+  });
+
+  // Issue #2787 (PR 3) — damages are outside VAT: the correction credits the
+  // goods in full and names no fee, so its reason is the plain return (or the
+  // refusal) and its cause the return's; the debit note documents the damages.
+  it('a return whose withheld amount is damages states the plain return, or the refusal', async () => {
+    expect(await stored(returned({ lines: [line({ amount: 12.32 })] }))).toEqual(['Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11)', 'return']);
+    expect(await stored(returned({ deliveryRefused: true }))).toEqual([
+      'Odmowa przyjęcia przesyłki (zwrot RMA-2026-0002 z dnia 2026-12-11)',
+      'refused_parcel',
+    ]);
   });
 
   it('a charge-only correction states the return', async () => {

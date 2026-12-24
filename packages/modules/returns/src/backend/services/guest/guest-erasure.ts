@@ -8,6 +8,7 @@ import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { RETURNS_SETTING_CODES } from '../../../manifest.js';
 import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../../entities/return-case-attachment.entity.js';
+import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
 import { ReturnGuestVerification } from '../../entities/return-guest-verification.entity.js';
 import { isAlreadyGone } from '../return-erasure-service.js';
 
@@ -26,7 +27,8 @@ import { isAlreadyGone } from '../return-erasure-service.js';
  *
  * It nulls the contact and the ship-back address, deletes every file — the bytes first,
  * then the row, so an object is never left unreachable — and stamps
- * `personal_data_erased_at`. Lines, purchase data, clauses, comments and the resolution
+ * `personal_data_erased_at`, and clears the operator's reason for a withheld amount on
+ * each line (issue #2787, ruling Q-7). Lines, purchase data, clauses, comments and the resolution
  * stay (G10). The entry records the trigger, the file count and the field names, never a
  * value (FR-073). The case row is locked for the transaction, so a sweep and a request
  * erasing one case at once leave one erasure and one entry.
@@ -45,7 +47,12 @@ export const RETURNS_GUEST_RETENTION_SCOPE_REASON = 'returns: guest data retenti
 export const RETURNS_GUEST_VERIFICATION_PURGE_SCOPE_REASON = 'returns: delete guest verifications older than 7 days';
 
 const DAY_MS = 86_400_000;
-const ERASED_FIELDS = ['contact', 'returnAddress'] as const;
+/**
+ * The case's personal data, and (issue #2787, PR 3, ruling Q-7) the operator's reason for an
+ * amount withheld on a line, which may name the guest. An issued debit note keeps its own
+ * snapshot: it is an accounting document.
+ */
+const ERASED_FIELDS = ['contact', 'returnAddress', 'deductionReason'] as const;
 
 /**
  * The setting's value, clamped to 30 – 3 650 days: the settings store validates the type
@@ -180,6 +187,7 @@ export class GuestDataErasure {
         for (const row of files) await this.deleteObject(row);
         if (files.length > 0) await em.nativeDelete(ReturnCaseAttachment, { id: { $in: files.map((f) => f.id) } });
         await em.nativeUpdate(ReturnCase, { id: caseId }, { contact: null, returnAddress: null, personalDataErasedAt: at });
+        await em.nativeUpdate(ReturnCaseItem, { returnCaseId: caseId, deductionReason: { $ne: null } }, { deductionReason: null });
         return {
           result: at,
           before: null,

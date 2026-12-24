@@ -55,8 +55,10 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `search` | nie | degrades-without `searchQueryPort` — listy produktów w sklepie są pobierane z PostgreSQL zamiast z indeksu wyszukiwarki |
 | `search` | nie | degrades-without `searchReindexPort` — zmiana flagi `searchable` atrybutu ani scalenie organizacji nie przebudowuje indeksu wyszukiwarki |
 | `seo` | nie | degrades-without `seoProductMetaPort` — strony produktów pokazują metadane wyprowadzone z nazwy i opisu, a stare klucze URL odpowiadają „nie znaleziono” |
-| `seo` | nie | refuses-without `seoProductMetaWritePort` — zapis produktu zmieniający pola SEO jest odrzucany, gdy moduł SEO jest wyłączony; zapisy bez zmian SEO i duplikowanie działają bez zmian |
+| `seo` | nie | refuses-without `seoProductMetaWritePort` — gdy moduł SEO jest wyłączony, zapis produktu zmieniający pola SEO jest odrzucany, a import produktów odrzuca swoje komórki SEO i stosuje pozostałe; inne zapisy i duplikowanie działają bez zmian |
+| `seo` | nie | contributes-to `seoSitemapSourceRegistry` |
 | `url_redirects` | nie | contributes-to `urlAddressSourceRegistry` |
+| `url_redirects` | nie | degrades-without `urlRedirectRuleReadPort` — zapisy kluczy URL kategorii nie ostrzegają już o regułach przekierowania pod tym samym adresem; nic innego się nie zmienia. |
 | `webhooks` | nie | contributes-to `webhookEventRegistry` |
 
 ## Uprawnienia

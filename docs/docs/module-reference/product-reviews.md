@@ -29,6 +29,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Module | Binding | What it means |
 | --- | --- | --- |
+| `admin_roles` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `customer_accounts` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -37,15 +38,24 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — nobody is notified of a review waiting for moderation; the review is stored and waits as usual |
+| `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — every administrator with the review permissions sees the reviews of every product in their reach |
 | `returns` | no | degrades-without `returnRefundReadPort` — nothing counts as returned, so a purchase stays verified, and the review is marked as checked without returns |
 
 ## Permissions
 
-_None._
+| Code | Label | Also needs |
+| --- | --- | --- |
+| `product_reviews:import` | Import product reviews | `product_reviews:read` |
+| `product_reviews:moderate` | Moderate product reviews | `product_reviews:read` |
+| `product_reviews:read` | View product reviews | — |
 
 ## Command palette
 
-_None._
+| Action | Opens | Permission |
+| --- | --- | --- |
+| `open-product-reviews` | `/product-reviews` | `product_reviews:read` |
+| `open-reported-product-reviews` | `/product-reviews/reported` | `product_reviews:read` |
 
 ## Settings
 
@@ -58,8 +68,13 @@ _None._
 | `product_reviews.language_display` | Review languages shown | `string` |
 | `product_reviews.listing_stars` | Average on product lists | `boolean` |
 | `product_reviews.moderation_mode` | Publishing of new reviews | `string` |
+| `product_reviews.notify_pending` | Notify about reviews to moderate | `boolean` |
 | `product_reviews.page_size` | Reviews per page | `number` |
+| `product_reviews.request_delay_days` | Days before the request | `number` |
+| `product_reviews.request_trigger_status` | Order status that asks for a review | `string` |
+| `product_reviews.requests_enabled` | Ask for reviews by e-mail | `boolean` |
 | `product_reviews.submission_policy` | Who can write a review | `string` |
+| `product_reviews.verification_statement` | Review verification statement | `json` |
 
 ## Translations
 

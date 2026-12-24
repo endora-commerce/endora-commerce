@@ -67,6 +67,11 @@ export async function readBlogRouting(channelCode: string | undefined): Promise<
   return read.kind === 'value' ? read.value : null;
 }
 
+/** The blog's prefix in a language; `null` = the channel default. */
+export function blogPrefixIn(routing: BlogRouting, languageCode: string | null): string {
+  return (languageCode !== null ? routing.prefixes[languageCode] : undefined) ?? routing.defaultPrefix;
+}
+
 /** What the middleware does with a logical (language-less) path. */
 export type BlogRouteDecision =
   | { readonly kind: 'rewrite'; readonly path: string }
@@ -89,7 +94,7 @@ export function blogRouteDecision(
   languageCode: string | null,
 ): BlogRouteDecision | null {
   if (routing === null) return null;
-  const current = (languageCode !== null ? routing.prefixes[languageCode] : undefined) ?? routing.defaultPrefix;
+  const current = blogPrefixIn(routing, languageCode);
   const match = /^\/([^/]+)(\/.*)?$/.exec(logicalPath);
   if (match === null) return null;
   const first = match[1]!;

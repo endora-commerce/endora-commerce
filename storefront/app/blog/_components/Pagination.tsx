@@ -27,26 +27,26 @@ export function Pagination({ basePath, page, totalPages, locale }: PaginationPro
     >
       {page > 1 ? (
         <LocalizedLink
-          href={`${basePath}?page=${page - 1}`}
+          href={pageHref(basePath, page - 1)}
           rel="prev"
-          className="rounded border border-[--line] px-3 py-1 hover:bg-[--surface-alt]"
+          className="rounded border border-line px-3 py-1 hover:bg-surface-alt"
         >
           ← {t('content.blog.pagination.previous')}
         </LocalizedLink>
       ) : null}
       {pages.map((p, i) =>
         p === '…' ? (
-          <span key={`gap-${i}`} className="px-2 text-[--ink-300]">
+          <span key={`gap-${i}`} className="px-2 text-subtle">
             …
           </span>
         ) : (
           <LocalizedLink
             key={p}
-            href={`${basePath}?page=${p}`}
+            href={pageHref(basePath, p)}
             className={`min-w-[2.5rem] rounded border px-2 py-1 text-center font-mono ${
               p === page
-                ? 'border-[--brand-700] bg-[--brand-700] text-white'
-                : 'border-[--line] hover:bg-[--surface-alt]'
+                ? 'border-accent bg-accent text-white'
+                : 'border-line hover:bg-surface-alt'
             }`}
           >
             {p}
@@ -55,15 +55,20 @@ export function Pagination({ basePath, page, totalPages, locale }: PaginationPro
       )}
       {page < totalPages ? (
         <LocalizedLink
-          href={`${basePath}?page=${page + 1}`}
+          href={pageHref(basePath, page + 1)}
           rel="next"
-          className="rounded border border-[--line] px-3 py-1 hover:bg-[--surface-alt]"
+          className="rounded border border-line px-3 py-1 hover:bg-surface-alt"
         >
           {t('content.blog.pagination.next')} →
         </LocalizedLink>
       ) : null}
     </nav>
   );
+}
+
+/** Page 1 is the list's own address, with no parameter: the one its canonical names. */
+function pageHref(basePath: string, page: number): string {
+  return page === 1 ? basePath : `${basePath}?page=${page}`;
 }
 
 function pageWindow(page: number, totalPages: number): Array<number | '…'> {

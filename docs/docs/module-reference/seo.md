@@ -31,7 +31,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | --- | --- | --- |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
-| `cms` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `cms` | no | degrades-without `cmsPageReadPort` — Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap while CMS is off; the sitemap stays served. |
 | `url_redirects` | no | degrades-without `urlRedirectMapPort` — Sitemaps list every address as before; nothing redirects while URL redirects is off. |
 
 ## Permissions
@@ -43,7 +43,7 @@ _None._
 | Action | Opens | Permission |
 | --- | --- | --- |
 | `open-search-engine-robots` | `/settings` | `settings:read` |
-| `open-seo` | `/seo` | `catalog:write` |
+| `open-seo` | `/seo` | `catalog:read` |
 
 ## Settings
 
@@ -52,6 +52,7 @@ _None._
 | `seo.default_robots` | Default robots | `string` |
 | `seo.enabled` | SEO enabled | `boolean` |
 | `seo.llms_txt_additional` | Additional llms.txt content | `string` |
+| `seo.noindex_filtered_listings` | Do not index filtered listings | `string` |
 | `seo.robots_txt_custom` | Custom robots.txt instructions | `string` |
 
 ## Translations

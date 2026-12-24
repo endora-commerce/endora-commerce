@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import type { ChannelMemberEntityType, PermissionReadPort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
+import type { ChannelMemberEntityType, PermissionReadPort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
 import {
   ASSET_CHANGED_EVENT,
   CMS_CONTENT_CHANGED_EVENT,
@@ -43,7 +43,7 @@ import {
 import { CmsReservedSegmentRegistry } from './services/reserved-segment-registry.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import type { RequireAdminFactory, SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { channelLanguagePrefixes } from './services/channel-language-prefixes.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
@@ -53,6 +53,8 @@ import { cmsModule } from './plugin.js';
 import type { CmsAssetResolver } from './services/storefront-resolver.js';
 import { createAssetEmbedResolver } from './services/asset-embed-resolver.js';
 import { registerCmsAssetReferences } from './services/asset-references.js';
+import { createCmsSitemapChanges } from './services/cms-sitemap-changes.js';
+import { createCmsSitemapSource, type CmsSitemapSource } from './services/cms-sitemap-source.js';
 import { createCmsPageAddressSource } from './services/url-address-source.js';
 import { registerCmsLanguageReferences } from './services/cms-language-reference.js';
 import { CmsBlock } from './entities/cms-block.entity.js';
@@ -144,6 +146,8 @@ export interface CmsCradle {
   readonly eventBus: EventBus;
   /** Posts cache tags at the storefront's revalidate endpoint; see its registration. */
   readonly cmsStorefrontRevalidator: StorefrontRevalidator;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly cmsSitemapSource: CmsSitemapSource;
   readonly redis: Redis;
   readonly requireAdmin: RequireAdminFactory;
   readonly settingsReadPort: {
@@ -224,6 +228,9 @@ const contactFormRecipientsSchema = z.array(z.string());
 
 /** The translation settings are judged by `resolveTranslationConfig`, value by value. */
 const anySettingSchema = z.unknown();
+
+/** Which page a channel shows at `/`: a setting `settings` declares, naming one of this module's pages. */
+const HOMEPAGE_CMS_PAGE_SETTING_CODE = 'homepage_cms_page_slug';
 
 export function registerModule(ctx: ModuleContext): void {
   /**
@@ -690,6 +697,35 @@ export function registerModule(ctx: ModuleContext): void {
       'cms',
     );
   });
+
+  ctx.di.register({
+    cmsSitemapSource: ctx
+      .asFunction(({ emFactory }: CmsCradle) =>
+        createCmsSitemapSource({
+          emFactory,
+          settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          homePageSetting: HOMEPAGE_CMS_PAGE_SETTING_CODE,
+        }),
+      )
+      .singleton(),
+  });
+
+  /**
+   * `specs/217-sitemap-index/` — the `cms` source of every channel's sitemap. A **contribution**
+   * hook, like the one above: it pushes an inert source and carries no presence probe.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(ctx.cradle<CmsCradle>().cmsSitemapSource);
+  });
+
+  /** `specs/217-sitemap-index/` (research R-4) — what changes those pages, reported by their owner. */
+  const sitemapChanges = createCmsSitemapChanges({
+    source: () => ctx.cradle<CmsCradle>().cmsSitemapSource,
+    homePageSetting: HOMEPAGE_CMS_PAGE_SETTING_CODE,
+  });
+  ctx.subscribe(CMS_CONTENT_CHANGED_EVENT, sitemapChanges.contentChanged);
+  ctx.subscribe('settings.value_changed', sitemapChanges.settingChanged);
+  ctx.subscribe('sales_channels.membership_changed', sitemapChanges.membershipChanged);
 
   /**
    * A committed content change reaches the storefront's Data Cache.

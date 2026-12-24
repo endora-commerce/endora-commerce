@@ -1,0 +1,216 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type {
+  CatalogProductReadPort,
+  EmailMailerPort,
+  EmailMailerSendInput,
+  TemplateEmailSendInput,
+} from '@endora-commerce/contracts';
+import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
+import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
+import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
+import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { LOW_STOCK_DIGEST_DEFAULT } from '../email-templates/transactional-defaults.js';
+import { LOW_STOCK_DIGEST_PRODUCTS_MAX, LowStockAlertService } from './low-stock-alert-service.js';
+
+/**
+ * Issue #2897 — a stock synchronisation reports the products it took to their
+ * low-stock threshold in one digest, and its per-level events send nothing.
+ */
+
+interface Stored {
+  id: string;
+  sku: string;
+  name: string;
+  /** Cumulative on-hand after the run. */
+  onHand: number;
+  lowStockThreshold: number | null;
+  manageStock?: boolean;
+}
+
+const bundle = (language: 'en' | 'pl'): Record<string, string> =>
+  JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+
+function harness(stored: Stored[], options: { template?: boolean; language?: 'en' | 'pl' } = {}) {
+  const products = stored.map((p) => ({ manageStock: true, ...p }));
+  const mails: EmailMailerSendInput[] = [];
+  const templates: TemplateEmailSendInput[] = [];
+  const reads: string[][] = [];
+  const em = {
+    execute: async (_sql: string, [ids]: [string]) => {
+      const asked = JSON.parse(ids) as string[];
+      return products.filter((p) => asked.includes(p.id)).map((p) => ({ product_id: p.id, on_hand: String(p.onHand) }));
+    },
+  };
+  const catalog = {
+    findById: async (id: string) => products.find((p) => p.id === id) ?? null,
+    findByIds: async (ids: string[]) => {
+      reads.push(ids);
+      return products.filter((p) => ids.includes(p.id));
+    },
+  };
+  const mailer: EmailMailerPort = {
+    send: async (input) => {
+      mails.push(input);
+      return { status: 'sent' };
+    },
+  };
+  const service = new LowStockAlertService(
+    () => em as unknown as EntityManager,
+    mailer,
+    catalog as unknown as CatalogProductReadPort,
+    { get: async () => 'stock@example.test' } as never,
+    'channel-default',
+    options.template
+      ? {
+          trySend: async (input) => {
+            templates.push(input);
+            return true;
+          },
+        }
+      : undefined,
+    {
+      resolveAlertLanguage: async () => (options.language === 'pl' ? 'pl-PL' : 'en-US'),
+      translate: async (key, language, params) =>
+        (bundle(language as 'en' | 'pl')[key] ?? `inventory.${key}`).replace(/\{(\w+)\}/g, (_m, name: string) =>
+          String(params?.[name]),
+        ),
+    },
+  );
+  return { service, mails, templates, reads };
+}
+
+const product = (n: number, onHand: number, lowStockThreshold: number | null = 5): Stored => ({
+  id: `p${n}`,
+  sku: `SKU-${String(n).padStart(3, '0')}`,
+  name: `Product ${n}`,
+  onHand,
+  lowStockThreshold,
+});
+
+const change = (n: number, before: number, after: number) => ({ productId: `p${n}`, before, after });
+
+describe('the low-stock digest of a stock synchronisation (issue #2897)', () => {
+  it('sends one e-mail naming every product that crossed, lowest stock first', async () => {
+    const h = harness([product(1, 4), product(2, 0, 3)]);
+    await h.service.sendSyncDigest('run-1', [change(1, 9, 4), change(2, 8, 0)]);
+
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]).toMatchObject({
+      messageId: 'inventory.low-stock-digest:run-1',
+      to: 'stock@example.test',
+      kind: 'low_stock_digest',
+      subject: 'Low stock after a stock synchronisation: 2',
+      meta: { syncId: 'run-1', productCount: 2 },
+    });
+    expect(h.mails[0]!.text).toBe(
+      'Products a stock synchronisation took to their low-stock threshold or below it: 2\n\n' +
+        'Product 2 (SKU SKU-002): 0, threshold 3\nProduct 1 (SKU SKU-001): 4, threshold 5\n',
+    );
+  });
+
+  it('counts the stock of every warehouse, and only a crossing downwards', async () => {
+    const h = harness([
+      product(1, 20), // the run emptied one warehouse; the others still hold 20
+      product(2, 2), // was at the threshold already
+      product(3, 5), // rose to the threshold
+      product(4, 0, null),
+      { ...product(5, 0), manageStock: false },
+      product(6, 5), // 6 → 5 over all warehouses
+    ]);
+    await h.service.sendSyncDigest('run-2', [
+      change(1, 9, 0),
+      change(2, 3, 0),
+      change(3, 0, 5),
+      change(4, 9, 0),
+      change(5, 9, 0),
+      change(6, 1, 0),
+    ]);
+
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]!.meta).toMatchObject({ productCount: 1 });
+    expect(h.mails[0]!.text).toContain('Product 6 (SKU SKU-006): 5, threshold 5');
+  });
+
+  it('sends nothing when no product crossed', async () => {
+    const h = harness([product(1, 9)]);
+    await h.service.sendSyncDigest('run-3', [change(1, 12, 9)]);
+    await h.service.sendSyncDigest('run-4', []);
+    expect(h.mails).toEqual([]);
+  });
+
+  it('lists at most the cap and says how many more there are', async () => {
+    const count = LOW_STOCK_DIGEST_PRODUCTS_MAX + 12;
+    const numbers = Array.from({ length: count }, (_, i) => i + 1);
+    const h = harness(numbers.map((n) => product(n, 0)));
+    await h.service.sendSyncDigest('run-5', numbers.map((n) => change(n, 9, 0)));
+
+    expect(h.mails).toHaveLength(1);
+    const text = h.mails[0]!.text;
+    expect(text.match(/\(SKU /g)).toHaveLength(LOW_STOCK_DIGEST_PRODUCTS_MAX);
+    expect(text).toContain('…and 12 more. The Low stock screen in the admin panel lists every product.');
+    expect(h.mails[0]!.subject).toContain(String(count));
+  });
+
+  it('reads a large run in parts and still sends one e-mail', async () => {
+    const numbers = Array.from({ length: 2500 }, (_, i) => i + 1);
+    const h = harness(numbers.map((n) => product(n, 0)));
+    await h.service.sendSyncDigest('run-6', numbers.map((n) => change(n, 9, 0)));
+
+    expect(h.reads.map((ids) => ids.length)).toEqual([1000, 1000, 500]);
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]!.meta).toMatchObject({ productCount: 2500 });
+  });
+
+  it('leaves the event of a synchronised level to the digest, and still alerts on a manual change', async () => {
+    const h = harness([product(1, 3)]);
+    vi.spyOn(h.service as unknown as { emFactory: () => unknown }, 'emFactory').mockReturnValue({
+      execute: async () => [{ on_hand: '3' }],
+    });
+    const payload = { ...change(1, 10, 3), warehouseId: 'w', variantId: null };
+
+    await h.service.handleAdjusted({ ...payload, syncId: 'run-7' });
+    expect(h.mails).toEqual([]);
+
+    await h.service.handleAdjusted(payload);
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]).toMatchObject({ kind: 'low_stock_alert', subject: 'Low stock: Product 1' });
+  });
+
+  it('writes the plain text in Polish from the shipped bundle', async () => {
+    const h = harness([product(1, 0)], { language: 'pl' });
+    await h.service.sendSyncDigest('run-8', [change(1, 9, 0)]);
+    expect(h.mails[0]!.subject).toBe('Niskie stany po synchronizacji: 1');
+    expect(h.mails[0]!.text).toContain('Product 1 (SKU SKU-001): 0, próg 5');
+  });
+
+  it.each(['en-US', 'pl-PL'] as const)('renders the %s template with one line per product, names escaped', async (language) => {
+    const count = LOW_STOCK_DIGEST_PRODUCTS_MAX + 1;
+    const numbers = Array.from({ length: count }, (_, i) => i + 1);
+    const h = harness(
+      numbers.map((n) => ({ ...product(n, 0), name: `Bolt <M${n}>` })),
+      { template: true },
+    );
+    await h.service.sendSyncDigest('run-9', numbers.map((n) => change(n, 9, 0)));
+    expect(h.mails).toEqual([]);
+    expect(h.templates).toHaveLength(1);
+    expect(h.templates[0]).toMatchObject({ code: 'low_stock_digest', language: 'en-US' });
+
+    const content = (LOW_STOCK_DIGEST_DEFAULT.defaultContent['languages'] as Record<string, PuckDataTree>)[language]!;
+    const variables = h.templates[0]!.variables as Record<string, unknown>;
+    const html = renderDirectives(renderEmailHtml(content), variables, { escape: true });
+    const text = renderDirectives(renderEmailText(content), variables);
+    for (const rendered of [html, text]) {
+      expect(rendered.match(/\(SKU /g)).toHaveLength(LOW_STOCK_DIGEST_PRODUCTS_MAX);
+      expect(rendered).toContain(language === 'pl-PL' ? '…i jeszcze 1.' : '…and 1 more.');
+      expect(rendered).not.toContain('{{');
+    }
+    expect(html).toContain('Bolt &lt;M1&gt; (SKU SKU-001): 0, ');
+    expect(html).not.toContain('<M1>');
+
+    const { moreCount: _none, ...digest } = variables['digest'] as Record<string, unknown>;
+    expect(renderDirectives(renderEmailText(content), { digest })).not.toContain('…');
+  });
+});

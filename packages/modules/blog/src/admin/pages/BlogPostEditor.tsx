@@ -573,6 +573,8 @@ export function BlogPostEditor(): ReactNode {
           <PageBuilderEditor
             data={draftData}
             contentKey={`${post.id}:${activeLanguage}`}
+            // Issue #2961 — what the canvas completes while it loads is not an edit.
+            onLoadNormalized={setDraftData}
             onChange={(next) => {
               setDraftData(next);
               setContentDirty(true);

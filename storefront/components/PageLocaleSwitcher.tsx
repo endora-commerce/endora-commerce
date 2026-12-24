@@ -1,0 +1,12 @@
+import type { ReactNode } from 'react';
+import { pageLanguagePaths } from '../lib/i18n/page-languages';
+import { LocaleSwitcher } from './HeaderPreferenceSwitchers';
+
+/**
+ * The language switcher with the page's own address in every language already in the HTML the
+ * server sends (issue #2880), so a visitor without JavaScript, or one who clicks before it has
+ * loaded, goes straight there instead of through a redirect.
+ */
+export async function PageLocaleSwitcher({ label }: { label: string }): Promise<ReactNode> {
+  return <LocaleSwitcher label={label} paths={await pageLanguagePaths()} />;
+}

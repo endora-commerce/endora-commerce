@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { ProductLinkService } from './services/product-link.service.js';
 import type { BundleService } from './services/bundle.service.js';
+import type { ProductCountCache } from './services/product-count-cache.js';
 import { parseListingFilterQuery } from './listing-filter-query.js';
 import {
   ERROR_CODES,
@@ -11,6 +12,9 @@ import {
   listingPriceChannelContext,
   productLinkKindSchema,
   productListIdsSchema,
+  productListPageRefusals,
+  productListPageSchema,
+  PRODUCT_LIST_MAX_PAGE,
   productDetailQuerySchema,
   productListSortSchema,
   requestScopeLanguage,
@@ -125,6 +129,12 @@ export interface CatalogPublicDeps {
    * no product carries one.
    */
   productTaxRates?: ProductTaxRateResolver;
+  /**
+   * `specs/221-numbered-pagination/` — the product count's cache (five minutes per listing,
+   * channel, language and audience). Absent in a composition that wires none, and then every
+   * count is computed per request.
+   */
+  productCountCache?: ProductCountCache;
 }
 
 export async function registerCatalogPublicRoutes(
@@ -237,7 +247,7 @@ export async function registerCatalogPublicRoutes(
 
   // GET /api/v1/catalog/products
   app.get('/api/v1/catalog/products', async (request, reply) => {
-    const { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice } =
+    const { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, page: requestedPage } =
       parseListQuery(request);
     const ctx = await pricedContext(request);
     // The page's prices are resolved for this caller, so a page resolved for a
@@ -320,6 +330,9 @@ export async function registerCatalogPublicRoutes(
       changedSince === undefined &&
       // Issue #590 — the index has no id filter; a read by id is Postgres's.
       ids === undefined &&
+      // `specs/221-numbered-pagination/` FR-044 — a numbered page is cut by position in the
+      // database's own ordering, whatever the search backend.
+      requestedPage === undefined &&
       !wantsPrice;
     if (useMeili) {
       const outcome = await searchQueryService.listProducts(
@@ -328,7 +341,8 @@ export async function registerCatalogPublicRoutes(
           limit,
           ...(cursor !== undefined ? { cursor } : {}),
           ...(sort !== undefined ? { sort } : {}),
-          ...(categorySlug !== undefined ? { categorySlug } : {}),
+          // Issue #3087 — the index knows a category by its current slug only.
+          ...(categorySlug !== undefined ? { categorySlug: await queryService.currentCategorySlug(categorySlug) } : {}),
           ...(attributeFilters !== undefined ? { attributeFilters } : {}),
         },
         ctx,
@@ -346,13 +360,39 @@ export async function registerCatalogPublicRoutes(
 
     // Issue #420 — the service refuses a price control on a page that hides
     // prices by itself; handing it the mode resolved above spares it asking twice.
+    //
+    // `specs/221-numbered-pagination/` FR-043 — a numbered page may be answered from the product
+    // count the cache holds for this caller, read and never computed.
+    const countCache = deps.productCountCache;
     const result = await queryService.listProducts(
-      { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice },
+      { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, page: requestedPage },
       priceControls.mode !== undefined ? { ...ctx, pageDisplayMode: priceControls.mode } : ctx,
+      requestedPage !== undefined && countCache !== undefined
+        ? { knownCount: (listing) => countCache.knownTotalItems(listing, ctx.audience) }
+        : {},
     );
     reply.header('x-search-backend', 'postgres');
     const page = await withListPlaceholder(result, ctx.resolvedChannel.code);
     return { ...page, data: await withVatRates(page.data, ctx, request.log), capabilities };
+  });
+
+  // GET /api/v1/catalog/product-count — `specs/221-numbered-pagination/` FR-046: how many products
+  // the listing narrowed by `filter[category]` and `filter[attr.<key>]` holds for this caller, at
+  // most five minutes old, or `null` when the count did not finish inside its time limit (FR-050).
+  // Not under `/catalog/products/…`, where a product slug `count` would collide with
+  // `/products/:idOrSlug`. Read from the database whatever the search backend (FR-044).
+  app.get('/api/v1/catalog/product-count', async (request, reply) => {
+    const filter = parseListingFilterQuery((request.query ?? {}) as Record<string, unknown>);
+    const ctx = readContext(request);
+    // The count is the caller's audience's (FR-013), so a count for a signed-in caller must not
+    // enter a shared cache, where it could be served to another audience.
+    markPersonalisedPricing(reply, ctx.audience);
+    const prepared = await queryService.prepareProductCount(filter, ctx);
+    if (deps.productCountCache) {
+      return { totalItems: await deps.productCountCache.totalItems(prepared.listing, ctx.audience, prepared.count) };
+    }
+    const outcome = await prepared.count(ctx.audience);
+    return { totalItems: outcome === 'timeout' ? null : outcome };
   });
 
   // GET /api/v1/catalog/products/:idOrSlug
@@ -442,6 +482,7 @@ export async function registerCatalogPublicRoutes(
   // GET /api/v1/catalog/categories
   app.get('/api/v1/catalog/categories', async (request, reply) => {
     const ctx = await pricedContext(request);
+    assertChannelDiscriminator(request.query, ctx.resolvedChannel.code);
     // Feature 163 — the tree is cut by what this caller may reach (a category
     // whose products are all restricted to an organisation is not shown to the
     // public), so a caller's tree must not enter a shared cache.
@@ -456,6 +497,7 @@ export async function registerCatalogPublicRoutes(
     '/api/v1/catalog/categories/:id/content',
     async (request) => {
       const ctx = await pricedContext(request);
+      assertChannelDiscriminator(request.query, ctx.resolvedChannel.code);
       const content = await queryService.getCategoryPageContent(request.params.id, ctx);
       return { data: content };
     },
@@ -498,7 +540,12 @@ export async function registerCatalogPublicRoutes(
       effectiveState.isPresent('search')
     ) {
       const outcome = await searchQueryService.matchingProductIds(
-        { q, ...(listing.categorySlug !== undefined ? { categorySlug: listing.categorySlug } : {}) },
+        {
+          q,
+          ...(listing.categorySlug !== undefined
+            ? { categorySlug: await queryService.currentCategorySlug(listing.categorySlug) }
+            : {}),
+        },
         ctx,
       );
       if (outcome.status === 'ok') {
@@ -592,13 +639,16 @@ function parseListQuery(request: FastifyRequest): {
   changedSince?: string | undefined;
   minPrice?: number | undefined;
   maxPrice?: number | undefined;
+  page?: number | undefined;
 } {
   const raw = (request.query ?? {}) as Record<string, unknown>;
 
   const q = typeof raw['q'] === 'string' ? raw['q'] : undefined;
   const ids = parseIds(raw['ids']);
+  const page = parsePage(raw['page']);
   const limitRaw = typeof raw['limit'] === 'string' ? Number(raw['limit']) : undefined;
-  const limit = Number.isFinite(limitRaw) && limitRaw! > 0 ? Math.min(200, limitRaw!) : 50;
+  const limitAsked = Number.isFinite(limitRaw) && limitRaw! > 0 ? limitRaw! : undefined;
+  const limit = limitAsked !== undefined ? Math.min(200, limitAsked) : 50;
   const cursor = typeof raw['cursor'] === 'string' ? raw['cursor'] : undefined;
   const changedSince = typeof raw['changedSince'] === 'string' ? raw['changedSince'] : undefined;
 
@@ -620,6 +670,29 @@ function parseListQuery(request: FastifyRequest): {
   const minPrice = parseBound(raw['minPrice']);
   const maxPrice = parseBound(raw['maxPrice']);
 
+  // `specs/221-numbered-pagination/` FR-042 — what `page` may not be combined with, refused by the
+  // contract's own rule over what was read here. `limit` is the one asked for, before the cap of
+  // 200 above, so `limit=300&page=2` is refused rather than answered at 200 a page.
+  const refusals = productListPageRefusals({
+    page,
+    cursor,
+    q,
+    ids,
+    changedSince,
+    sort,
+    minPrice,
+    maxPrice,
+    limit: limitAsked,
+  });
+  if (refusals.length > 0) {
+    throw new HttpError(
+      400,
+      ERROR_CODES.VALIDATION_FAILED,
+      refusals.map((r) => `${r.path}: ${r.issue}`).join(' '),
+      refusals.map((r) => ({ path: r.path, issue: r.issue })),
+    );
+  }
+
   // Issue #1380 — the one parser `GET /catalog/filters` reads the same
   // narrowing with, so the counts and the list are asked one question.
   const { categorySlug, attributeFilters } = parseListingFilterQuery(raw);
@@ -627,7 +700,8 @@ function parseListQuery(request: FastifyRequest): {
   return {
     q,
     ids,
-    limit,
+    // A numbered page is cut at whole positions, so a fractional `limit` beside `page` is read down.
+    limit: page === undefined ? limit : Math.max(1, Math.floor(limit)),
     cursor,
     sort,
     categorySlug,
@@ -635,7 +709,23 @@ function parseListQuery(request: FastifyRequest): {
     changedSince,
     minPrice,
     maxPrice,
+    ...(page !== undefined ? { page } : {}),
   };
+}
+
+/**
+ * `specs/221-numbered-pagination/` — `?page=`, the contract's `productListPageSchema`. Refused
+ * rather than dropped, as `?ids=` is: a caller asking for a page is a program, and answering page 1
+ * silently would hide its bug. A repeated `page` is refused with the same issue.
+ */
+function parsePage(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = typeof value === 'string' ? productListPageSchema.safeParse(value) : null;
+  if (parsed === null || !parsed.success) {
+    const issue = `must be an integer between 1 and ${String(PRODUCT_LIST_MAX_PAGE)}`;
+    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `page: ${issue}`, [{ path: 'page', issue }]);
+  }
+  return parsed.data;
 }
 
 /**
@@ -657,4 +747,20 @@ function parseIds(value: unknown): readonly string[] | undefined {
     );
   }
   return parsed.data;
+}
+
+/**
+ * Issue #2680 — which categories a channel shows differs per channel, and the storefront's Data
+ * Cache keys a `fetch` by its URL, so the reference storefront names the channel in the category
+ * reads' URLs (`?channel=`), as it does on the category resolve. The parameter decides nothing:
+ * it must be the code of the channel the request resolved to, or the read is refused.
+ */
+function assertChannelDiscriminator(query: unknown, resolvedCode: string): void {
+  const channel = (query as Record<string, unknown> | undefined)?.['channel'];
+  if (channel === undefined) return;
+  if (typeof channel !== 'string' || channel.toLowerCase() !== resolvedCode.toLowerCase()) {
+    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'channel: must be the sales channel the request resolved to.', [
+      { path: 'channel', issue: 'must be the sales channel the request resolved to' },
+    ]);
+  }
 }

@@ -35,8 +35,11 @@ const BASE = '/api/v1/admin/catalog/categories';
 
 const SENTENCES = {
   slugTaken: {
-    en: (slug: string) => `A category with the slug ${slug} already exists under this parent. Choose a different slug.`,
-    pl: (slug: string) => `Kategoria o slugu ${slug} już istnieje w tej kategorii nadrzędnej. Wybierz inny slug.`,
+    // Feature 214 — the Global key is unique among all live categories, not per parent.
+    en: (slug: string) =>
+      `The URL key ${slug} is already used by another category. A category's URL key must be unique among all categories. Choose a different URL key.`,
+    pl: (slug: string) =>
+      `Klucz URL ${slug} jest już używany przez inną kategorię. Klucz URL kategorii musi być unikalny wśród wszystkich kategorii. Wybierz inny klucz URL.`,
   },
   hasChildren: {
     en: (count: number) =>
@@ -116,7 +119,12 @@ describe('catalog category refusals carry their own code and sentence (issue #62
     it('CATEGORY_SLUG_TAKEN when a sibling holds the slug, on create and on update', async () => {
       const parent = await createCategory(`i624-parent-${unique()}`);
       const slug = `i624-${unique()}`;
-      await createCategory(slug, parent);
+      const holder = await createCategory(slug, parent);
+      // Feature 214 — the holder, wherever it sits in the tree, named in the details.
+      const details = {
+        slug,
+        conflicts: [{ channelId: null, languageCode: null, key: slug, heldByCategoryId: holder, heldByCategoryName: slug }],
+      };
       const sentence = { en: SENTENCES.slugTaken.en(slug), pl: SENTENCES.slugTaken.pl(slug) };
 
       const onCreate = refusal(
@@ -124,12 +132,12 @@ describe('catalog category refusals carry their own code and sentence (issue #62
         409,
         'CATEGORY_SLUG_TAKEN',
       );
-      expect(onCreate.details).toEqual({ slug, parentCategoryId: parent });
+      expect(onCreate.details).toEqual(details);
       expectSentence(onCreate, language, sentence);
 
       const other = await createCategory(`i624-${unique()}`, parent);
       const onUpdate = refusal(await call('PATCH', `/${other}`, { slug }), 409, 'CATEGORY_SLUG_TAKEN');
-      expect(onUpdate.details).toEqual({ slug, parentCategoryId: parent });
+      expect(onUpdate.details).toEqual(details);
       expectSentence(onUpdate, language, sentence);
     });
 

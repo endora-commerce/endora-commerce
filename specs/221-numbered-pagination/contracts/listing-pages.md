@@ -27,7 +27,7 @@ FR-013's slug of another language, the state row below), else **308**; otherwise
 
 | Request (other parameters kept) | Answer | Status |
 | --- | --- | --- |
-| no `page` | page 1 (today's cursor rules if `cursor` present) | — |
+| no `page` | page 1 (by cursor, 24 products by default, if `cursor` present) | — |
 | `page=` or `page=1` (`page=0…01`) | → without `page` | 308 |
 | `page=0…0N`, N ≥ 2 | → `page=N` | 308 |
 | `page=N`, 2 ≤ N ≤ 25 000, digits only, numbered listing | render page N | — |
@@ -40,17 +40,29 @@ cached 308 would outlive that; the spelling rows are right whatever is ruled.
 
 ```ts
 // packages/contracts/src/listing-pages.ts
+/** The part of WHATWG `URLSearchParams` these rules read and write; a `URLSearchParams` is one. */
+export interface ListingPageQuery {
+  get(name: string): string | null;
+  getAll(name: string): string[];
+  has(name: string): boolean;
+  set(name: string, value: string): void;
+  delete(name: string): void;
+  toString(): string;
+}
+
+/** @extensible unknown values: answer the request as not found. */
+export type ListingPageParamKind = 'absent' | 'page' | 'redirect' | 'not-found';
 export type ListingPageParam =
   | { kind: 'absent' }
   | { kind: 'page'; page: number }                                     // N ≥ 2, canonical spelling
-  | { kind: 'redirect'; query: URLSearchParams; permanent: boolean }
+  | { kind: 'redirect'; query: ListingPageQuery; permanent: boolean }  // a URLSearchParams at run time
   | { kind: 'not-found' };
 
 export function isDefaultListingOrder(sort: string | undefined): boolean;
 export function isNumberedListing(state: {
   sort: string | undefined; priceBound: boolean; attributeFilterCount: number; q: boolean;
 }): boolean;                                             // attributeFilterCount beyond a landing page's own
-export function readListingPageParam(query: URLSearchParams, options: { numbered: boolean }): ListingPageParam;
+export function readListingPageParam(query: ListingPageQuery, options: { numbered: boolean }): ListingPageParam;
 export function isCanonicalListingState(state: { numbered: boolean; limit: number | undefined }): boolean;
 /** FR-030 — the page numbers linked from `current` in a series of `total`; ascending, no `current`. */
 export function listingPageLinks(current: number, total: number): number[];
@@ -76,10 +88,9 @@ The route builds spec 220's `PageHeadInput`
 
 Results (220 §2; the channel's default robots added by the middleware as today): a `noindex` (P, R, E
 or F) → no canonical, no alternates; else an active C → the target's bare address, no alternates; else
-S's canonical and alternates minus excluded versions; P's `nofollow` on every page. Until spec 220 is
-on the route's base, P and C are absent and the route applies what remains itself; spec 220 wires
-them. Page N ≥ 2's title and description: `"{title} – page {page}"` / `"{title} – strona {page}"`
-after SEO overrides (`commerce.listing.pageSuffix`); Open Graph equal. The canonical is exactly
+S's canonical and alternates minus excluded versions; P's `nofollow` on every page. Page N ≥ 2's title and
+description: `"{title} – page {page}"` / `"{title} – strona {page}"` after SEO overrides (`commerce.listing.pageSuffix`); Open Graph equal. A category without a
+description override has no description on any page number (FR-023). The canonical is exactly
 `A?page=N`.
 
 ## 4. The pagination control (FR-030 – FR-033)
@@ -98,7 +109,8 @@ export function Pagination(props:
 
 - `totalPages` known: previous, next, `listingPageLinks(page, totalPages)` with `…` gaps, current page
   as text with `aria-current="page"`; nothing when `totalPages ≤ 1`.
-- `totalPages` null (count unknown, FR-033): previous (N ≥ 2) and next (when `hasMore`) only.
+- `totalPages` null (count unknown, FR-033): previous (N ≥ 2), "Page N" marked `aria-current`, and
+  next (when `hasMore`); without "Page N" while the count is still being read (issue #2876).
 - Links are `LocalizedLink` `<a href>`: `basePath + query(baseQuery minus page, cursor) + (n ≥ 2 ?
   page=n : '')`, with `rel="prev"` / `rel="next"`.
 - Names: `nav` `commerce.listing.pagination` (existing); numbers `commerce.listing.pageLink`; previous
@@ -126,8 +138,10 @@ export function Pagination(props:
 - Introductions are read only when N = 1 and no cursor is present.
 - `ItemList.itemListElement[i].position = (N − 1) × pageSize + i + 1`.
 - The toolbar's result line (today `1–{shown}`) shows `{from}–{to}`, `from = (N − 1) × pageSize + 1`.
+- `/catalog` and `/search` show no number of products under their heading: the page's own length is not
+  the listing's, and the listing's count arrives after the heading is sent.
 
 ## 6. Sitemap
 
 No sitemap source lists an address with `page` (FR-027): spec 217's entries are bare paths (its
-FR-018). An assertion in the storefront's sitemap tests, not a code change.
+FR-018). An assertion in the `seo` module's `sitemap-renderer.test.ts`, not a code change.

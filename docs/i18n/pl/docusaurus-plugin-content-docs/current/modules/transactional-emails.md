@@ -40,7 +40,10 @@ logika biznesowa podstawia w chwili wysyłki.
   `EmailInsertTemplate` usunięto z palety (starsze drzewa treści nadal się wyświetlają). Systemowe
   bloki tworzone przy instalacji — `default_email_header` (pokazuje oznakowanie marki przez
   `EmailLogo` / `{{var branding.logoUrl}}`) i `default_email_footer` — są automatycznie dołączane do
-  domyślnej treści. Systemowego bloku ani szablonu nie można usunąć:
+  domyślnej treści. Domyślna stopka jest w języku wiadomości, z tekstów `core`
+  `emailComponents.defaultFooter.*`, a stopka zapisana innymi słowami zostaje bez zmian. W wersji
+  tekstowej logo domyślnego nagłówka zastępuje nazwa sklepu (`shop.name`), a dopóki nie jest ona
+  ustawiona, nie ma tam nic. Systemowego bloku ani szablonu nie można usunąć:
   `DELETE /api/v1/admin/transactional-emails/blocks/:id` odpowiada
   `409 TRANSACTIONAL_EMAIL_SYSTEM_BLOCK` (`details`: `blockId`, `blockCode`), a
   `DELETE /api/v1/admin/transactional-emails/templates/:id` odpowiada

@@ -11,6 +11,7 @@ import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
 import { clearValueOverrides } from '../../helpers/product-scope-fixture.js';
 import { seedScopedValues } from '../../helpers/scoped-values.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 
 /**
  * T046 — `GET /catalog/filters` returns only attributes where `isFilterable=true`.
@@ -213,6 +214,8 @@ describe('GET /api/v1/catalog/filters — filterable attributes only', () => {
         await em.persist(category).flush();
         categoryId.set(slug, category.id);
       }
+      // Issue #2680 — seeded directly, so not bound to the harness's channels by the create path.
+      await assignCategoriesToRestrictedChannels(em, [...categoryId.values()]);
 
       const products = SEEDS.map((seed, i) =>
         em.create(Product, {
