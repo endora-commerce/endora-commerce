@@ -17,6 +17,7 @@ import {
 import { CompareAddToCartButton } from './CompareAddToCartButton';
 import { toAbsoluteAssetUrl } from '../lib/asset-url';
 import { format } from '../lib/i18n/format';
+import { formatMoney } from '../lib/i18n/money';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 import { useTranslator } from '../lib/i18n/translation-overrides';
 
@@ -180,9 +181,7 @@ export function ComparisonTable(props: {
                       {p.name}
                     </LocalizedAnchor>
                     <div className="industria-cmp-card__price">
-                      {p.price
-                        ? `${p.price.amount} ${p.price.currency}`
-                        : '—'}
+                      <ComparisonPrice price={p.price} locale={locale} netLabel={t('commerce.common.net')} />
                     </div>
                     <button
                       type="button"
@@ -227,6 +226,25 @@ export function ComparisonTable(props: {
         </table>
       </div>
     </div>
+  );
+}
+
+/**
+ * The price of one column. A comparison carries the net price without the VAT rate or the display mode, so
+ * the amount stays the net one and always says so: beside a gross price on the product page it would read
+ * as a lower price of the same product.
+ */
+export function ComparisonPrice(props: {
+  price: ComparisonOwnerView['products'][number]['price'];
+  locale: string;
+  netLabel: string;
+}): ReactNode {
+  if (!props.price) return '—';
+  return (
+    <>
+      {formatMoney(props.price.amount, props.price.currency, props.locale, { unitPrice: true })}
+      <span className="text-[11px] font-normal text-muted"> {props.netLabel}</span>
+    </>
   );
 }
 

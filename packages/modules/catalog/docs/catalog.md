@@ -156,7 +156,7 @@ answer is the listing's own, plus `pageInfo`:
 {
   "data": [ /* the page's products */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only" },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -164,6 +164,10 @@ answer is the listing's own, plus `pageInfo`:
 - `hasMore` says whether a product follows the page, and `cursor` continues after its last
   product, so a client can go on with cursor pages from there.
 - **Past the last page** the answer is `200` with no product, `hasMore: false` and no cursor.
+- `capabilities.priceDisplayMode` is how prices are shown to this caller (`net_only`, `both`, `gross_only`
+  or `none`), on every listing answer. `minPrice` and `maxPrice` always
+  compare net prices, so a page that shows gross ones labels its price range as net. The field is
+  absent when no price list module answers.
 - `pageInfo` holds no total. The number of pages comes from the [product count](#product-count).
 - **Refusals.** Each is `400 VALIDATION_FAILED`, with `details: [{ path, issue }]`:
 

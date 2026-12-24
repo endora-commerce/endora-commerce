@@ -45,8 +45,9 @@ export function BaseSalePriceBlock(props: {
    */
   vatRate?: number | null;
   /** Visual variant — `card` is compact (catalog grid), `pdp` is the
-   *  larger PDP-friendly layout. */
-  variant?: 'card' | 'pdp';
+   *  larger PDP-friendly layout, `listing` a listing's card or row, whose
+   *  price has the size it has in the other display modes. */
+  variant?: 'card' | 'listing' | 'pdp';
   /** Optional copy for the strike-through annotation; defaults to the catalogue's "before". */
   baseLabel?: string;
   /** Optional copy for the Sale price annotation; defaults to the catalogue's "Special price". */
@@ -90,10 +91,7 @@ export function BaseSalePriceBlock(props: {
   // A unit price: its significant places, up to four (owner ruling of 2026-10-25).
   const fmt = (value: number, currency: string): string => formatMoney(value, currency, locale, { unitPrice: true });
 
-  const blockClass =
-    variant === 'card'
-      ? 'b2b-pricing-block b2b-pricing-block--card'
-      : 'b2b-pricing-block b2b-pricing-block--pdp';
+  const blockClass = `b2b-pricing-block b2b-pricing-block--${variant}`;
 
   const isSale = saleNet !== null && salePrice !== null;
   const listNet = listPrice ? parseAmount(listPrice.amount) : null;

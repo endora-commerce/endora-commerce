@@ -163,6 +163,7 @@ export function Header(props: {
               requestQuoteLabel={t(showQuoteRequest ? 'product.requestQuote' : 'commerce.common.priceOnRequest')}
               listPriceLabel={t('product.listPrice')}
               yourPriceLabel={t('product.yourPrice')}
+              netLabel={t('commerce.common.net')}
               showKeyboardHint
               salesChannelCode={props.salesChannelCode}
             />

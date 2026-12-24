@@ -23,6 +23,8 @@ interface UpsellStripProps {
   strings: {
     heading: string;
     noPriceLabel: string;
+    /** Set in a basket that shows gross prices: a suggestion carries the net price alone, so it says so. */
+    netLabel?: string | undefined;
   };
 }
 
@@ -56,6 +58,9 @@ export function UpsellStrip({ upsells, locale, strings }: UpsellStripProps): Rea
                 }
               >
                 {u.unitPrice ? formatMoney(u.unitPrice) : strings.noPriceLabel}
+                {u.unitPrice && strings.netLabel ? (
+                  <span className="text-[11px] font-normal text-muted"> {strings.netLabel}</span>
+                ) : null}
               </span>
             </LocalizedAnchor>
           </li>

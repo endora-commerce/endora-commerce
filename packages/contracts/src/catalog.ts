@@ -1983,6 +1983,11 @@ export type ProductListQuery = z.infer<typeof productListQuerySchema>;
 export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */
   priceOrdering: z.boolean(),
+  /**
+   * How this page shows prices to this viewer. The price range compares net prices, so a page that shows
+   * gross ones labels it. Absent from an older backend, and where no price list answers.
+   */
+  priceDisplayMode: productResolvedPriceSchema.shape.displayMode.optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 

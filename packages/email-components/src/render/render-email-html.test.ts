@@ -16,6 +16,22 @@ describe('renderEmailHtml', () => {
     expect(html).not.toContain('<script');
   });
 
+  it('declares the language of the document, or none', () => {
+    expect(renderEmailHtml(tree([]), { language: 'pl-PL' })).toContain('<html lang="pl-PL">');
+    expect(renderEmailHtml(tree([]))).toContain('<html>');
+    expect(renderEmailHtml(tree([]), { language: '"><b>' })).toContain('<html>');
+  });
+
+  it.each([
+    ['EmailText', { text: '{{var withdrawUrl}}' }],
+    ['EmailRichText', { html: '<p>{{var withdrawUrl}}</p>' }],
+    ['EmailCallout', { text: '{{var withdrawUrl}}' }],
+    ['EmailFooterLegal', { text: '{{var withdrawUrl}}' }],
+  ])('breaks a long address in %s', (type, props) => {
+    const html = renderEmailHtml(tree([{ type: `transactional_emails.${type}`, props: { ...props, align: 'left' } }]));
+    expect(html).toMatch(/word-break:break-word;overflow-wrap:anywhere;">(?:<p>)?\{\{var withdrawUrl\}\}/);
+  });
+
   it('renders a heading with inline styles and escapes text', () => {
     const html = renderEmailHtml(tree([{ type: 'transactional_emails.EmailHeading', props: { level: 'h1', text: 'Hi <b>', align: 'center' } }]));
     expect(html).toContain('<h1');

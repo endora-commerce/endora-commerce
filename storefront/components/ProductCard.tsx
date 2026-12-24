@@ -204,6 +204,29 @@ function renderPriceSlot(args: {
     );
   }
 
+  // A listing hands no `resolved`; on a store that shows gross prices the card then renders the
+  // product's own resolution through the block the product page uses, so both show the same amount.
+  // The other modes keep the two lines below.
+  const own = product.resolvedPrice;
+  if (own?.displayMode === 'gross_only' && own.basePrice) {
+    return (
+      <>
+        <div className="industria-product-card__price__from">
+          {product.priceVariesByVariant ? t('product.priceFromVariants') : t('commerce.productCard.fromPerPiece')}
+        </div>
+        <BaseSalePriceBlock
+          basePrice={own.basePrice}
+          salePrice={own.salePrice}
+          listPrice={own.listPrice ?? null}
+          displayMode={own.displayMode}
+          locale={locale}
+          vatRate={vatRate}
+          variant="listing"
+        />
+      </>
+    );
+  }
+
   // `ProductSummary.price` — since issue #132 this is the pricing engine's own
   // answer for the listing, resolved server-side through the `pricingService`
   // port, not the catalogue's legacy `defaultPrice` projection it used to be.

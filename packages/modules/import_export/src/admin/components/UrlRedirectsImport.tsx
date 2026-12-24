@@ -23,7 +23,7 @@ export function UrlRedirectsImport(): ReactNode {
       messages="urlRedirects"
       counts={['created', 'updated', 'unchanged', 'deleted', 'skipped', 'refused']}
       params={flattenChains ? { flattenChains: 'true' } : {}}
-      hint={t('urlRedirects.flattenChainsHint')}
+      hint={`${t('urlRedirects.flattenChainsHint')} ${t('urlRedirects.targetTypeHint')}`}
       options={({ busy, reset }) => (
         <div className="flex items-center gap-2">
           <Checkbox

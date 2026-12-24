@@ -1,6 +1,5 @@
 import type { AssetsLibraryCradle } from '../../../packages/modules/assets_library/src/backend/index.js';
 import type {
-  CartShoppingListBridge,
   CartsCradle,
 } from '../../../packages/modules/carts/src/backend/index.js';
 import type { ConfigurationTypeRegistry } from '../../../packages/modules/credentials/src/backend/services/configuration-type-registry.js';
@@ -117,10 +116,8 @@ import type {
 // proved nothing: every mail-sending suite runs against this root.
 import type { EmailCradle } from '../../../packages/modules/email/src/backend/index.js';
 import type { AdminUsersCradle } from '@endora-commerce/mod-admin-users/backend';
-import type { ShoppingListService } from '../../../packages/modules/shopping_lists/src/backend/services/shopping-list-service.js';
 // Feature 155 — the shopping-list bridge's skipped → droppedLines mapping, the
 // same function `composition.ts` calls.
-import { toCartDroppedLines } from '@endora-commerce/contracts';
 // `dist`, not `src`, and it is the type that matches the object (feature 080,
 // T040b, batch four). The container holds the **composed** cradle, which the
 // platform built out of `@endora-commerce/mod-invoices/backend` — i.e. out of
@@ -1249,34 +1246,6 @@ export async function setupBackendServer(
   // availability port into `catalogExternalAvailability`. Both are gone since
   // `specs/117-instance-bring-up/` Phase 6: `catalog` resolves the port itself.
 
-  // T143a — `customer_accounts`' social-login port, read lazily (see the note
-  // on `mfaSocialAccountResolvers` below).
-  const customerSocialLogin = (): {
-    resolveByEmail(
-      email: string,
-    ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-    resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-    autoCreate(
-      email: string,
-      context: { salesChannelId: string | null; preferredLanguage?: string | null },
-    ): Promise<{ id: string; organizationId: string | null } | null>;
-  } =>
-    (
-      container.cradle as never as {
-        customerSocialLoginPort: {
-          resolveByEmail(
-            email: string,
-          ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-          resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-          autoCreate(
-            email: string,
-            context: { salesChannelId: string | null; preferredLanguage?: string | null },
-          ): Promise<{ id: string; organizationId: string | null } | null>;
-        };
-      }
-    ).customerSocialLoginPort;
-
-
   /**
    * Feature 026 US6 — admin orders/RFQ scope for the test harness. Mirrors
    * the composition.ts resolver but reads `request.testActor` (the test
@@ -1703,9 +1672,6 @@ export async function setupBackendServer(
 
       // CartService is exposed by the commerce module so the login handler in
       // organizations can merge anonymous baskets after sign-in.
-      let shoppingListServiceRef:
-        | import('../../../packages/modules/shopping_lists/src/backend/services/shopping-list-service.js').ShoppingListService
-        | null = null;
       // Feature 039 — late-bound OrderService for the quick_order one-click flow.
       let orderServiceForOneClick:
         | import('../../../packages/modules/orders/src/backend/services/order-service.js').OrderService
@@ -1962,29 +1928,6 @@ export async function setupBackendServer(
         // the identity from the `code` query so tests control the resolved email;
         // `unverified@example.com` simulates an unverified provider email.
         mfaOauthProvider: fakeOAuthProvider,
-        // T143a — the two customer-side resolvers forward to `customer_accounts`'
-        // port, as production's do. What this harness wrote instead was the
-        // degraded copy of the pair: no system scope on the read, no
-        // `customers.allow_registration_without_organization` gate on the create
-        // (so federated sign-in auto-created an account here whatever the operator
-        // had configured), and one fixed password hash for every account it made.
-        mfaSocialAccountResolvers: {
-          resolveCustomerByEmail: (email: string) => customerSocialLogin().resolveByEmail(email),
-          resolveCustomerById: (id: string) => customerSocialLogin().resolveById(id),
-          autoCreateCustomer: (email: string, context: { salesChannelId: string; preferredLanguage?: string | null }) =>
-            customerSocialLogin().autoCreate(email, context),
-          resolveAdminByEmail: async (email: string) => {
-            // T052 — the same port production reads, rather than a second copy of
-            // the read. The comment that stood here argued for the copy on the
-            // grounds that a divergence would be invisible; the divergence it
-            // guarded against is what a shared owner removes, and the fold
-            // (issue #249) is `findByEmail`'s now.
-            const a = await identityPorts().adminUserReadPort.findByEmail(email, {
-              activeOnly: true,
-            });
-            return a !== null && a.status === 'active' ? { id: a.id } : null;
-          },
-        },
       });
       harnessScopedPlugins.push(salesChannels.plugin);
 
@@ -2336,46 +2279,6 @@ export async function setupBackendServer(
           if (anon) return { anonymousToken: anon };
           return {};
         },
-        cartShoppingListBridge: {
-          pushLineToShoppingList: async (input) => {
-            if (!shoppingListServiceRef) {
-              throw new Error('shopping_lists module not initialized');
-            }
-            await shoppingListServiceRef.addItem(
-              {
-                customerAccountId: input.customerAccountId,
-                organizationId: input.organizationId ?? '',
-              },
-              input.shoppingListId,
-              {
-                productId: input.productId,
-                ...(input.variantId ? { variantId: input.variantId } : {}),
-                quantity: input.quantity,
-              },
-            );
-          },
-          appendShoppingListToCart: async (input) => {
-            if (!shoppingListServiceRef) {
-              throw new Error('shopping_lists module not initialized');
-            }
-            const res = await shoppingListServiceRef.convertToCart(
-              {
-                customerAccountId: input.customerAccountId,
-                organizationId: input.organizationId ?? '',
-              },
-              input.shoppingListId,
-              undefined,
-              input.salesChannelId,
-              input.languageTag !== undefined ? { languageTag: input.languageTag } : {},
-            );
-            return {
-              cartId: '',
-              appendedLineCount: res.added,
-              // Feature 155 — the shared mapping, as `composition.ts`.
-              droppedLines: toCartDroppedLines(res.skipped),
-            };
-          },
-        } satisfies CartShoppingListBridge,
       });
 
       // Feature 043 / 072 — the assistant's contribution points, mirroring
@@ -2656,9 +2559,6 @@ export async function setupBackendServer(
       // manifest default in every test while production read it per channel.
       composedModules.contribute({
         oneClickOrderServiceGetter: () => orderServiceForOneClick,
-        shoppingListServiceSink: (svc: ShoppingListService) => {
-          shoppingListServiceRef = svc;
-        },
       });
 
       if (options.extraModules) harnessScopedPlugins.push(...options.extraModules);

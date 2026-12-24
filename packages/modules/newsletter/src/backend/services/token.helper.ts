@@ -15,6 +15,8 @@ export interface NewsletterTokenClaims {
   id: string;
   /** The sign-up a confirmation link belongs to, where the subscriber names one. */
   signupId?: string;
+  /** The language of the page the sign-up came from, which the confirmation link opens a page in. */
+  language?: string;
   /** Optional link id for click tracking. */
   linkId?: string;
   /**
@@ -82,6 +84,7 @@ export class NewsletterTokenHelper {
       exp: nowSeconds + ttlSeconds,
       id: claims.id,
       ...(claims.signupId !== undefined ? { signupId: claims.signupId } : {}),
+      ...(claims.language !== undefined ? { language: claims.language } : {}),
       ...(claims.linkId !== undefined ? { linkId: claims.linkId } : {}),
       ...(claims.urlHash !== undefined ? { urlHash: claims.urlHash } : {}),
     };
@@ -130,6 +133,7 @@ export class NewsletterTokenHelper {
     return {
       id: payload.id,
       ...(typeof payload.signupId === 'string' ? { signupId: payload.signupId } : {}),
+      ...(typeof payload.language === 'string' ? { language: payload.language } : {}),
       ...(payload.linkId !== undefined ? { linkId: payload.linkId } : {}),
       ...(typeof payload.urlHash === 'string' ? { urlHash: payload.urlHash } : {}),
     };

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { withProductOfferJsonLd } from './services/product-structured-data.js';
 import { z } from 'zod';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { ProductLinkService } from './services/product-link.service.js';
@@ -280,7 +281,10 @@ export async function registerCatalogPublicRoutes(
       );
       throw new HttpError(400, ERROR_CODES.PRICE_ORDERING_UNAVAILABLE, priceControls.reason!);
     }
-    const capabilities: ProductListCapabilities = { priceOrdering: priceControls.available };
+    const capabilities: ProductListCapabilities = {
+      priceOrdering: priceControls.available,
+      ...(priceControls.mode !== undefined ? { priceDisplayMode: priceControls.mode } : {}),
+    };
 
     // Issue #144 — the presence answer is *decided* here, before the query, and
     // never caught after it. Constitution XVII: a module that is off behaves as
@@ -406,6 +410,8 @@ export async function registerCatalogPublicRoutes(
       markPersonalisedPricing(reply, ctx.audience);
       const found = await queryService.getProductByIdOrSlug(request.params.idOrSlug, ctx);
       const product = (await withVatRates([found], ctx, request.log))[0] ?? found;
+      // Issue #3160 — with the rate known, the offer states the price the page shows.
+      product.structuredDataJsonLd = withProductOfferJsonLd(product);
       // Imageless product → fall back to the configured placeholder so the PDP
       // hero/card renders something instead of an empty box.
       if (
