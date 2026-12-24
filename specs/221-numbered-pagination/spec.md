@@ -291,7 +291,8 @@ product count.
 - **FR-032**: Links that change a filter, the ordering or the page size MUST drop `page`; a view change
   MUST keep it.
 - **FR-033**: The products of a page MUST NOT wait for the count: when the count is unknown, the page
-  MUST render its products with previous and next links only.
+  MUST render its products with previous and next links only. A count that stays unknown adds "Page N"
+  between them; one that is still being read does not (issue #2876).
 
 **API (`@endora-commerce/contracts`, catalog module)**
 

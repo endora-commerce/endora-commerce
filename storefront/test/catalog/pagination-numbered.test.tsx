@@ -263,8 +263,20 @@ describe('Pagination — a count that disagrees with the page read', () => {
 });
 
 describe('Pagination — numbered mode with the count unknown (FR-033)', () => {
-  it('renders previous and next only', () => {
-    const html = renderToString(<Pagination {...BASE} page={3} totalPages={null} hasMore />);
+  it.each([
+    ['en-US', 'Page 3'],
+    ['pl-PL', 'Strona 3'],
+  ])('names the page between previous and next (#2876, %s)', (locale, label) => {
+    const html = renderToString(<Pagination {...BASE} locale={locale} page={3} totalPages={null} hasMore />);
+    const text = html.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, '|');
+    const [previous, next] = locale === 'en-US' ? ['Previous', 'Next'] : ['Poprzednia', 'Następna'];
+
+    expect(text).toMatch(new RegExp(`${previous}[^|]*\\|+${label}\\|+[ |]*${next}`));
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+  });
+
+  it('renders previous and next only while the count is still being read', () => {
+    const html = renderToString(<Pagination {...BASE} page={3} totalPages={null} counting hasMore />);
     const links = anchors(html);
 
     expect(links.map((a) => [a.rel, a.href])).toEqual([
