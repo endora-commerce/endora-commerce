@@ -131,6 +131,25 @@ describe('product_reviews — public routes (storefront-api.md §1)', () => {
     expect((await read(SEED_PRODUCT_101_ID, '?page=0')).statusCode).toBe(400);
   });
 
+  it('refuses a page size outside 1–50 without changing the stored channel value', async () => {
+    const url = `/api/v1/admin/settings/${encodeURIComponent(CODES.PAGE_SIZE)}`;
+    const payload = (value: number) => ({ scope: 'subset', salesChannelCodes: [PR_CHANNEL_A], value });
+    const saved = await h.app.inject({ method: 'PUT', url: `${url}/value`, cookies: PR_ADMIN, payload: payload(12) });
+    expect(saved.statusCode, saved.body).toBe(200);
+
+    const rejected = await h.app.inject({ method: 'PUT', url: `${url}/value`, cookies: PR_ADMIN, payload: payload(200) });
+    expect(rejected.statusCode, rejected.body).toBe(400);
+    expect(rejected.json().error).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      message: expect.stringMatching(/1.*50/),
+      details: [{ path: 'value', issue: expect.stringMatching(/1.*50/) }],
+    });
+
+    const detail = await h.app.inject({ method: 'GET', url, cookies: PR_ADMIN });
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json().valuesByChannel.find((entry: { salesChannelCode: string }) => entry.salesChannelCode === PR_CHANNEL_A)?.value).toBe(12);
+  });
+
   it('under `all`, puts the page language first; under `page_language`, shows only it', async () => {
     const english = await review(SEED_PRODUCT_101_ID, { language: 'en-US', created_at: ago(1) });
     const polish = await review(SEED_PRODUCT_101_ID, { language: 'pl-PL', created_at: ago(20) });

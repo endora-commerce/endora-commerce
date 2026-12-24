@@ -77,9 +77,9 @@ export async function GET(request: NextRequest): Promise<Response> {
     await setSessionCookie(result.sessionCookieValue);
     // Feature 037 — as after a password sign-in: an observable merge leaves the
     // one-render notice and drops the anonymous cookie of the drained basket.
-    if (result.cartMerge?.outcome === 'adopted' || result.cartMerge?.outcome === 'merged') {
+    if (result.basketMerge?.outcome === 'adopted' || result.basketMerge?.outcome === 'merged') {
       await clearAnonCartCookie();
-      await setCartMergeFlash(result.cartMerge.outcome);
+      await setCartMergeFlash(result.basketMerge.outcome);
     }
   }
   return privateRedirect(new URL(storefrontPathOrDefault(result.redirectPath), request.url));

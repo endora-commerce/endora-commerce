@@ -377,6 +377,16 @@ export function evaluateLogin(observed: {
   return { id: 'P1', state: 'pass', detail: 'POST /api/v1/auth/admin/login answered 200' };
 }
 
+/**
+ * The first product a storefront page links, or `undefined`.
+ *
+ * A storefront path starts with its language (`/pl/p/<key>`) unless the channel
+ * leaves its default language unprefixed (feature 167), so both forms count.
+ */
+export function firstProductLink(html: string): string | undefined {
+  return /href="((?:\/[a-z]{2,3}(?:-[a-z0-9]{1,8})*)?\/p\/[^"]+)"/.exec(html)?.[1];
+}
+
 /** P2. */
 export function evaluateStorefront(observed: {
   /** Whether the one-shot itself exited 0. */
@@ -424,7 +434,7 @@ export function evaluateStorefront(observed: {
         ((observed.html ?? '').length > 0 ? `: ${(observed.html ?? '').slice(0, 300)}` : ''),
     };
   }
-  if (!/href="\/p\/[^"]+"/.test(observed.html ?? '')) {
+  if (firstProductLink(observed.html ?? '') === undefined) {
     return {
       id: 'P2',
       state: 'fail',

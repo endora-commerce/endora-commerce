@@ -718,4 +718,7 @@ again, and the log and the hit counts carry on, when the module is switched back
 A rule can also point at an entity of **another** module, such as a CMS page or a blog post. While
 that module is off, the rule does not apply, because its target has no address. It applies again by
 itself when the module is switched back on; nothing needs saving. Both reach the storefront
-within about 15 seconds.
+within about 15 seconds. This holds as well for a module switched from the command line while no
+backend process runs, as during an upgrade: a process that starts compares the modules each
+channel's redirects were last prepared with against the modules switched on, and prepares them again
+where they differ.

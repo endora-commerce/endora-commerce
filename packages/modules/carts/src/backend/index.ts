@@ -18,6 +18,7 @@ import type {
   CatalogProductUrlKeyReadPort,
   CatalogProductReadPort,
   CustomerAccountReadPort,
+  CustomerSignInStepRegistryPort,
   EmailDefaultsRegistryPort,
   LinePricesPort,
   OrderQuoteSourcePort,
@@ -71,6 +72,7 @@ import { CartRecomputeCache } from './services/cart-recompute-cache.js';
 import { CartPricingRecompute } from './services/cart-pricing-recompute.js';
 import { CartAbandonmentWorker } from './services/cart-abandonment-worker.js';
 import { startCartAbandonmentSweep } from './workers/cart-abandonment-sweep-worker.js';
+import { createGuestBasketMergeStep } from './services/guest-basket-merge-step.js';
 import { registerCartRoutes, type CartsDeps } from './routes.js';
 import { registerCartsAdminRoutes } from './routes.admin.js';
 import { registerCartsOrganizationRoutes } from './routes.organization.js';
@@ -623,6 +625,13 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register(CART_APPROVAL_REQUESTED_EMAIL_CODE, CART_APPROVAL_REQUESTED_DEFAULT, 'carts');
     defaults.register(CART_APPROVED_EMAIL_CODE, CART_APPROVED_DEFAULT, 'carts');
     defaults.register(CART_REJECTED_EMAIL_CODE, CART_REJECTED_DEFAULT, 'carts');
+  });
+
+  // Issue #3096 — a sign-in merges the guest basket, in every composition. A contribution hook, without a
+  // presence probe: the registry asks at every sign-in.
+  const guestBasketMergeStep = createGuestBasketMergeStep(lazyPort<CartService>(ctx, 'cartService'));
+  ctx.onBoot(() => {
+    lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register(guestBasketMergeStep);
   });
   /**
    * `specs/192-organization-merge/` T043 — this module's part of an

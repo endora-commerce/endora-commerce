@@ -652,6 +652,9 @@ describe('FR-121 / FR-126 — the demo decision runs a command and writes no fil
     expect(result.exitCode).toBe(0);
     expect(result.output.join('\n')).toContain('pnpm run cli demo seed');
     expect(result.output.join('\n')).toContain('pnpm run cli demo reset');
+    // The closing block is about this run: it used to say the demo was seeded.
+    expect(result.output.join('\n')).not.toContain('Demo data was seeded');
+    expect(result.output.join('\n')).toContain('Demo data was not seeded: that step failed');
   });
 
   it('`--demo` puts the demo composition in the module list, at its own version', async () => {
