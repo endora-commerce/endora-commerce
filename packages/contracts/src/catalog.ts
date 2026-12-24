@@ -715,6 +715,12 @@ export interface CategoryNode {
    * prefix — the storefront localises it).
    */
   urlKey: string;
+  /**
+   * Issue #3087 — the slugs the 0.117.0 upgrade replaced, for a category the storefront served at
+   * them; left out when there are none. Page Builder documents still name the category by one, so
+   * a stored slug is matched with `categoryHasSlug`. Never a link: use `urlKey`.
+   */
+  formerSlugs?: string[] | undefined;
   sortOrder: number;
   productCount: number;
   children: CategoryNode[];
@@ -726,6 +732,7 @@ export const categoryNodeSchema: z.ZodType<CategoryNode> = z.lazy(() =>
     name: z.string(),
     slug: z.string(),
     urlKey: z.string(),
+    formerSlugs: z.array(z.string()).optional(),
     sortOrder: z.number().int(),
     productCount: z.number().int().nonnegative(),
     children: z.array(categoryNodeSchema),

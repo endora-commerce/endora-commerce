@@ -175,6 +175,7 @@ import { Category } from '../entities/category.entity.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import { allocateFreeSlug } from './url-key.service.js';
+import { currentCategorySlug } from './category-former-slugs.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
@@ -2509,7 +2510,7 @@ export class CatalogAdminService {
     em: EntityManager,
     categorySlug: string,
   ): Promise<Set<string>> {
-    return this.#productIdsInCategoryTreeOf(em, await em.findOne(Category, { slug: categorySlug, deletedAt: null }));
+    return this.#productIdsInCategoryTreeOf(em, await em.findOne(Category, { slug: await currentCategorySlug(em, categorySlug), deletedAt: null }));
   }
 
   async #productIdsInCategoryTreeOf(em: EntityManager, root: Category | null): Promise<Set<string>> {

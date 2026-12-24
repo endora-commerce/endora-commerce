@@ -48,6 +48,7 @@ import {
   type RedirectShadowSource,
 } from './category-redirect-shadows.js';
 import { withDeferredCategoryRevalidation, type CategoryRevalidator } from './category-revalidation-batch.js';
+import { formerCategorySlugs } from './category-former-slugs.js';
 import type { LinkableAssetReader } from './linkable-asset.js';
 
 /**
@@ -290,6 +291,11 @@ export class CategoryAdminService {
       { deletedAt: null },
       { orderBy: { sortOrder: 'asc', slug: 'asc' } },
     );
+  }
+
+  /** Issue #3087 — the slugs the 0.117.0 upgrade replaced, by category id. */
+  async formerSlugs(): Promise<Map<string, string[]>> {
+    return formerCategorySlugs(this.emFactory());
   }
 
   /**
