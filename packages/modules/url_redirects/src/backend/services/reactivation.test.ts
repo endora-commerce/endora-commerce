@@ -77,3 +77,73 @@ describe('forgetMapsOnPresenceChange', () => {
     expect(h.install({ url_redirects: true })).toBe(0);
   });
 });
+
+/**
+ * Issue #3113 — the start check runs once the owners have registered: at the listener's setup for
+ * those that registered before it, and on the first install for one that registers after it.
+ */
+describe('forgetMapsOnPresenceChange at start (issue #3113)', () => {
+  function started(options: { owners: string[]; lateOwner?: string; present: Record<string, boolean> }) {
+    const owners = [...options.owners];
+    const listeners: Array<() => void> = [];
+    const calls: string[] = [];
+    const warnings: string[] = [];
+    forgetMapsOnPresenceChange({
+      isPresent: (id) => options.present[id] === true,
+      onPresenceInstalled: (listener) => {
+        listeners.push(listener);
+        return () => undefined;
+      },
+      owners: () => owners,
+      forgetAll: async () => {
+        calls.push('forgetAll');
+      },
+      forgetChangedSinceCompile: async () => {
+        calls.push(`check:${owners.join(',')}`);
+      },
+      log: { warn: (_obj, msg) => warnings.push(msg) },
+    });
+    return {
+      calls,
+      warnings,
+      register: (id: string) => owners.push(id),
+      install: () => {
+        for (const listener of [...listeners]) listener();
+      },
+    };
+  }
+
+  it('compares the stored copies with the owners registered before the listener, at once', () => {
+    const h = started({ owners: ['catalog', 'cms'], present: { url_redirects: true, catalog: true, cms: false } });
+    expect(h.calls).toEqual(['check:catalog,cms']);
+  });
+
+  it('drops the maps on the first install for an owner that registered after the listener', async () => {
+    const h = started({ owners: ['catalog'], present: { url_redirects: true, catalog: true, cms: false } });
+    h.register('cms');
+    h.install();
+    await Promise.resolve();
+    expect(h.calls).toEqual(['check:catalog', 'forgetAll']);
+  });
+
+  it('compares nothing while this module is off: its return drops every map', () => {
+    const h = started({ owners: ['catalog'], present: { url_redirects: false, catalog: true } });
+    expect(h.calls).toEqual([]);
+  });
+
+  it('logs a failed comparison and goes on', async () => {
+    const warnings: string[] = [];
+    forgetMapsOnPresenceChange({
+      isPresent: () => true,
+      onPresenceInstalled: () => () => undefined,
+      owners: () => ['catalog'],
+      forgetAll: async () => undefined,
+      forgetChangedSinceCompile: async () => {
+        throw new Error('redis down');
+      },
+      log: { warn: (_obj, msg) => warnings.push(msg) },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(warnings).toHaveLength(1);
+  });
+});
