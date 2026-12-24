@@ -62,7 +62,7 @@ export const LocalizedAnchor = forwardRef<HTMLAnchorElement, ComponentProps<'a'>
 
 /**
  * A `<form>` whose root-relative string `action` takes the current language's
- * prefix — for the header search, the footer newsletter form and the like, which
+ * prefix — for the header search and the like, which
  * post or navigate to a storefront page. Same props as `<form>`.
  */
 export const LocalizedForm = forwardRef<HTMLFormElement, ComponentProps<'form'>>(function LocalizedForm(

@@ -375,6 +375,8 @@ export const manifest = defineModuleManifest({
         host: 'organization',
         key: 'carts',
         phase: 'records',
+        // The first basket is opened in SQL, which asks the freeze itself (issue #3097).
+        freeze: 'guarded',
         references: [
           { entity: 'Cart', property: 'organizationId', disposition: 're_point' },
           { entity: 'Cart', property: 'buyingForOrganizationId', disposition: 're_point' },

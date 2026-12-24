@@ -127,6 +127,7 @@ export async function registerNewsletterAdminRoutes(
       email: body.email,
       salesChannelId: body.salesChannelId ?? null,
       source: body.source ?? 'api',
+      entry: 'operator',
       ...(body.tags ? { tags: body.tags } : {}),
       ...(body.customFields ? { customFields: body.customFields } : {}),
       consents: {

@@ -1,4 +1,4 @@
-import { apiClient } from '@endora-commerce/admin-kit/lib';
+import { apiBaseUrl, apiClient } from '@endora-commerce/admin-kit/lib';
 import { scopeNoticeOf, type ScopeNoticeCode } from '@endora-commerce/contracts';
 import type {
   AutomationDetail,
@@ -72,8 +72,9 @@ export const newsletterClient = {
   deactivate: (id: string, expectedVersion: number): Promise<SubscriberDetail> =>
     unwrap(apiClient.post<Wrap<SubscriberDetail>>(`${BASE}/subscribers/${id}/deactivate`, { expectedVersion })),
   deleteSubscriber: (id: string): Promise<void> => apiClient.delete(`${BASE}/subscribers/${id}`).then(() => undefined),
+  /** A download link, so it names the API's address itself: the admin may be served from another one. */
   subscribersExportUrl: (q: Partial<SubscriberListQuery>): string =>
-    `${BASE}/subscribers/export${qs(q as Record<string, string | number | undefined>)}`,
+    `${apiBaseUrl}${BASE}/subscribers/export${qs(q as Record<string, string | number | undefined>)}`,
 
   // Tags
   listTags: (): Promise<{ items: NewsletterTag[] }> => unwrap(apiClient.get<Wrap<{ items: NewsletterTag[] }>>(`${BASE}/tags`)),

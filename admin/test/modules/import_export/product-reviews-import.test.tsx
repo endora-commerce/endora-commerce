@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
-import { adminSession, renderWithSession } from '../../helpers/render-with-session';
+import { adminSession, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 
 /**
  * `specs/215-product-reviews/` T089 (US4) — the product reviews file in the import/export centre. The
@@ -42,7 +42,12 @@ async function card(canImport = true): Promise<ReturnType<typeof within>> {
     <MemoryRouter>
       <ImportExportPage />
     </MemoryRouter>,
-    { session: adminSession({ permissions: ['product_reviews:read', 'product_reviews:import'] }), bundle: keyBundle() },
+    {
+      session: adminSession({ permissions: ['product_reviews:read', 'product_reviews:import'] }),
+      bundle: keyBundle(),
+      // The screen reads module presence since spec 216 (the products export's SEO column choice).
+      presence: modulePresence({ present: ['import_export', 'product_reviews'] }),
+    },
   );
   const root = (await screen.findByText('entity.product-reviews')).closest('[data-entity]');
   if (!(root instanceof HTMLElement)) throw new Error('no product-reviews card');
@@ -63,7 +68,6 @@ describe('Product reviews import in the import centre (215 T089)', () => {
     expect(c.getByText('productReviews.hint')).toBeInTheDocument();
     expect(c.queryByText('importCsv')).toBeNull();
     const file = new File(['sku\nX\n'], 'reviews.csv', { type: 'text/csv' });
-    Object.defineProperty(file, 'text', { value: async () => 'sku\nX\n' });
     fireEvent.change(c.getByLabelText('urlRedirects.checkFile'), { target: { files: [file] } });
 
     expect(await c.findByTestId('product-reviews-count-unchanged')).toHaveTextContent('3');
@@ -77,6 +81,11 @@ describe('Product reviews import in the import centre (215 T089)', () => {
       '/api/v1/admin/import/product-reviews?dryRun=true&fileName=reviews.csv',
       '/api/v1/admin/import/product-reviews?fileName=reviews.csv',
     ]);
+    // Spec 216 (FR-027) — both requests carry the file itself, as its bytes, for the server's strict UTF-8 decoder.
+    for (const [, body, config] of api.post.mock.calls) {
+      expect(body).toBe(file);
+      expect(config).toMatchObject({ headers: { 'Content-Type': 'text/csv' } });
+    }
     expect(await c.findByText('productReviews.applied')).toBeInTheDocument();
   });
 

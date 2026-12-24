@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Download, Upload } from 'lucide-react';
 import type { BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
-import { ApiError, apiBaseUrl, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -15,20 +15,22 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { listProductProfiles } from '../components/import-profiles-api.js';
+import { issueMessage, listProductProfiles } from '../components/import-profiles-api.js';
 import { ImportProfilesSection, type ImportProfilesSectionHandle } from '../components/ImportProfilesSection.js';
 import { ImportWarningsList, RefusedCellsTable, RowErrorsTable, type RefusedCell } from '../components/ImportReportLists.js';
 import { importOutcome } from '../lib/import-report.js';
+import { ProductsExport } from '../components/ProductsExport.js';
 import { ProductsImport, type ProductsImportProps } from '../components/ProductsImport.js';
 import { RowReportImport } from '../components/RowReportImport.js';
 import { UrlRedirectsImport } from '../components/UrlRedirectsImport.js';
+import { SeoMetaImport } from '../components/SeoMetaImport.js';
 
 /**
  * Entities whose import is a step flow of its own — a dry run first, then "Apply" — rather than
- * the one-step upload: products (feature 174), URL redirects (spec 213), product reviews (spec 215)
- * and filter landing pages (spec 218).
+ * the one-step upload: products (feature 174), URL redirects (spec 213), product reviews (spec 215),
+ * filter landing pages (spec 218) and the SEO metadata sheet (spec 216).
  */
-const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'product-reviews', 'filter-landing-pages']);
+const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'product-reviews', 'filter-landing-pages', 'seo-meta']);
 
 /**
  * The import/export centre — the first admin screen that lives in the module
@@ -210,6 +212,8 @@ function EntityCard({
   profileLinks: ProfileLinks | undefined;
 }): ReactNode {
   const t = useTranslation('import_export');
+  // Spec 216 (FR-040) — the products export's column choice exists only while `seo` is present.
+  const seoPresent = useModulePresence().isPresent('seo');
   const [importing, setImporting] = useState(false);
   // A whole-file success is the result of the action: it goes beside the trigger (DEC-12 a). A
   // rolled-back file is a refusal and stays a warning banner, with its row errors. Every outcome is
@@ -233,8 +237,9 @@ function EntityCard({
       setReport(null);
       setImportError(null);
       try {
-        const csv = await file.text();
-        const res = await apiClient.post<{ data: OneStepImportReport }>(`/api/v1/admin/import/${entity.name}`, csv, {
+        // The file itself, sent as its bytes (spec 216): the server's strict UTF-8 decode sees what the
+        // file holds, so a Windows-1250 file is refused with its row rather than read here lossily.
+        const res = await apiClient.post<{ data: OneStepImportReport }>(`/api/v1/admin/import/${entity.name}`, file, {
           headers: { 'Content-Type': 'text/csv' },
         });
         const data = res.data;
@@ -260,7 +265,8 @@ function EntityCard({
         }
         setReport(data);
       } catch (err) {
-        setImportError(err instanceof ApiError ? err.envelope.error.message : t('error.import'));
+        // Spec 216 — a refusal this module words itself (a file that is not UTF-8), else the server's sentence.
+        setImportError(issueMessage(err, t) ?? (err instanceof ApiError ? err.envelope.error.message : t('error.import')));
       } finally {
         setImporting(false);
       }
@@ -279,7 +285,9 @@ function EntityCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          {entity.canExport ? (
+          {entity.canExport && entity.name === 'products' && seoPresent ? (
+            <ProductsExport path={`/api/v1/admin/export/${entity.name}.csv`} />
+          ) : entity.canExport ? (
             <Button asChild variant="outline" size="sm">
               <a href={exportHref} download>
                 <Download />
@@ -330,6 +338,10 @@ function EntityCard({
         {entity.name === 'filter-landing-pages' && entity.importHeader && entity.canImport ? (
           <RowReportImport entity={entity.name} messages="filterLandingPages" counts={['created', 'updated', 'unchanged', 'refused']} hint={t('filterLandingPages.hint')} />
         ) : null}
+
+        {/* Spec 216 — the SEO metadata sheet: checked first; refused rows and cells are left out. Its
+            export is the plain download above: one file, no column choice (`seo-meta-sheet.md` §8). */}
+        {entity.name === 'seo-meta' && entity.importHeader && entity.canImport ? <SeoMetaImport /> : null}
 
         {entity.importHeader && entity.canImport ? (
           <p className="text-xs text-muted-foreground">

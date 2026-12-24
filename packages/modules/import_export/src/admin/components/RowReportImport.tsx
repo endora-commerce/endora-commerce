@@ -21,7 +21,10 @@ import { errorMessage } from './import-profiles-api.js';
 /**
  * The import of an entity whose refused rows do not stop the run — URL redirects (spec 213) and
  * filter landing pages (spec 218). The file is checked first — a dry run whose counts and listed
- * rows the operator reads — and "Apply" posts the same file for real.
+ * rows the operator reads — and "Apply" posts the same file for real. Both requests send the `File`
+ * itself, as its bytes under `Content-Type: text/csv` (spec 216, FR-027): the server's strict UTF-8
+ * decode then sees what the file holds, and a file that is not UTF-8 is refused `not_utf8` with its
+ * row, worded by {@link errorMessage} as every import screen words it.
  *
  * Each refused row and each warning comes with the sentence its owner wrote in the request's
  * language (`specs/conventions/module-i18n.md`, case 1), shown with its code beside it. This module
@@ -87,17 +90,18 @@ function Code({ code }: { readonly code: string }): ReactNode {
 export function RowReportImport({ entity, messages, counts, params = {}, options, hint, appliedNote }: RowReportImportProps): ReactNode {
   const t = useTranslation('import_export');
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ csv: string; fileName: string; report: RowReport } | null>(null);
+  const [pending, setPending] = useState<{ file: File; fileName: string; report: RowReport } | null>(null);
   const [applied, setApplied] = useState<RowReport | null>(null);
   const [requestError, setRequestError] = useState<{ step: 'check' | 'apply'; message: string } | null>(null);
   const status = useInlineStatus();
 
-  const post = (csv: string, fileName: string, dryRun: boolean): Promise<{ data: RowReport }> => {
+  const post = (file: File, fileName: string, dryRun: boolean): Promise<{ data: RowReport }> => {
     const qs = new URLSearchParams();
     if (dryRun) qs.set('dryRun', 'true');
     for (const [name, value] of Object.entries(params)) qs.set(name, value);
     qs.set('fileName', fileName);
-    return apiClient.post<{ data: RowReport }>(`/api/v1/admin/import/${entity}?${qs.toString()}`, csv, {
+    // `apiClient` sends a Blob as it is, under the content type given here.
+    return apiClient.post<{ data: RowReport }>(`/api/v1/admin/import/${entity}?${qs.toString()}`, file, {
       headers: { 'Content-Type': 'text/csv' },
     });
   };
@@ -112,9 +116,8 @@ export function RowReportImport({ entity, messages, counts, params = {}, options
     setRequestError(null);
     status.clear();
     try {
-      const csv = await file.text();
-      const res = await post(csv, file.name, true);
-      setPending({ csv, fileName: file.name, report: res.data });
+      const res = await post(file, file.name, true);
+      setPending({ file, fileName: file.name, report: res.data });
       const refused = res.data.summary?.refused ?? 0;
       status.show(t(`${messages}.checked`, { count: res.data.imported, refused }), refused > 0 ? 'warning' : 'info');
     } catch (err) {
@@ -129,7 +132,7 @@ export function RowReportImport({ entity, messages, counts, params = {}, options
     setBusy(true);
     setRequestError(null);
     try {
-      const res = await post(pending.csv, pending.fileName, false);
+      const res = await post(pending.file, pending.fileName, false);
       setPending(null);
       setApplied(res.data);
       const refused = res.data.summary?.refused ?? 0;

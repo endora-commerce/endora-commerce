@@ -83,7 +83,7 @@ export async function registerNewsletterStorefrontRoutes(
         code: 'unknown_channel',
       });
     }
-    const result = await deps.subscribers.subscribe({
+    const result = await deps.subscribers.signUp({
       email: body.email,
       salesChannelId: channelId,
       source: body.source ?? 'storefront',
@@ -106,8 +106,8 @@ export async function registerNewsletterStorefrontRoutes(
   app.get('/api/v1/newsletter/confirm', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = token ? deps.tokens.verify(token, 'confirm') : null;
-    if (claims) await deps.subscribers.confirm(claims.id);
-    const status = claims ? 'ok' : 'invalid';
+    const confirmed = claims !== null && (await deps.subscribers.confirm(claims.id, claims.signupId ?? null)).ok;
+    const status = confirmed ? 'ok' : 'invalid';
     const path = await pagePath(claims?.id ?? null, `/newsletter/confirm?status=${status}`);
     return reply.redirect(`${deps.storefrontBaseUrl}${path}`);
   });

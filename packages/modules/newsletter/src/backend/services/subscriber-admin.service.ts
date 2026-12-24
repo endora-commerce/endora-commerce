@@ -31,6 +31,7 @@ export interface SubscriberFilter {
   q?: string | undefined;
   /** Feature 196 (FR-024) — subscribers with no non-withdrawn record of this code. */
   missingConsent?: string | undefined;
+  customerAccountId?: string | undefined;
 }
 
 /** How many subscriber ids one consent-record read names. */
@@ -55,6 +56,7 @@ export class NewsletterSubscriberAdminService {
     const where: Record<string, unknown> = {};
     if (query.status) where['status'] = query.status;
     if (query.channel) where['salesChannelId'] = query.channel;
+    if (query.customerAccountId) where['customerAccountId'] = query.customerAccountId;
     if (query.q) where['email'] = { $ilike: `%${escapeLikePattern(query.q)}%` };
     if (query.tag) {
       const tag = await em.findOne(NewsletterTag, { code: query.tag });

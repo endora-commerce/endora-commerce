@@ -44,7 +44,7 @@ const { RfqDetail } = await import('../../../../packages/modules/quote_requests/
 const RFQ_ID = '00000000-0000-4000-8000-0000000000r1';
 const PRODUCT_ID = '00000000-0000-4000-8000-0000000000p1';
 
-const BUNDLE = passthroughBundle('core', ['rfq.detail.sections.organization', 'rfq.detail.org.taxId', 'rfq.detail.org.individualCustomer']);
+const BUNDLE = passthroughBundle('core', ['rfq.detail.sections.organization', 'rfq.detail.org.taxId', 'rfq.detail.org.individualCustomer', 'rfq.detail.vatStatus.vat_payer', 'rfq.detail.vatStatus.vat_payer_personal']);
 
 function rfqPayload(organization: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -129,13 +129,17 @@ describe('RfqDetail — Organization panel tax id (#767)', () => {
     expect(screen.getByText('5260250274')).toBeInTheDocument();
     expect(screen.getByText(/rfq\.detail\.org\.taxId/)).toBeInTheDocument();
     expect(screen.queryByText('rfq.detail.org.individualCustomer')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/rfq\.detail\.vatStatus\.vat_payer$/).length).toBeGreaterThan(0);
   });
 
   it('labels a personal Organization "Individual customer" where the tax-id line was', async () => {
-    renderDetail({ id: '00000000-0000-4000-8000-0000000000a1', name: 'Jan Kowalski', legalName: null, taxId: null, isPersonal: true, vatStatus: 'vat_exempt' });
+    renderDetail({ id: '00000000-0000-4000-8000-0000000000a1', name: 'Jan Kowalski', legalName: null, taxId: null, isPersonal: true, vatStatus: 'vat_payer' });
     expect(await screen.findByText('Jan Kowalski')).toBeInTheDocument();
     expect(screen.queryByText(/rfq\.detail\.org\.taxId/)).not.toBeInTheDocument();
     // Owner ruling of 2026-11-05: the line says what the Organization is instead.
     expect(screen.getByText('rfq.detail.org.individualCustomer')).toBeInTheDocument();
+    // A private person is charged VAT but is no VAT payer.
+    expect(screen.getAllByText(/rfq\.detail\.vatStatus\.vat_payer_personal$/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/rfq\.detail\.vatStatus\.vat_payer$/)).not.toBeInTheDocument();
   });
 });

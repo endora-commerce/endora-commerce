@@ -35,6 +35,8 @@ export function GroupedSummary(props: {
   addToCartAction: (formData: FormData) => void | Promise<void>;
   /** Active Sales Channel display locale (e.g. `pl-PL`). */
   locale?: string;
+  /** Set on a page that shows gross prices: a set line carries the net price alone, so it says so. */
+  netLabel?: string | undefined;
 }): ReactNode {
   if (props.items.length === 0) return null;
 
@@ -50,6 +52,7 @@ export function GroupedSummary(props: {
             {item.product.price ? (
               <span className="ml-auto font-mono font-medium text-fg">
                 {formatMoney(Number(lineAmountHalfUp(item.product.price.amount, item.quantity)), item.product.price.currency, props.locale)}
+                {props.netLabel ? <span className="text-[11px] font-normal text-muted"> {props.netLabel}</span> : null}
               </span>
             ) : null}
           </li>

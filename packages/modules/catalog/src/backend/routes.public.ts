@@ -280,7 +280,10 @@ export async function registerCatalogPublicRoutes(
       );
       throw new HttpError(400, ERROR_CODES.PRICE_ORDERING_UNAVAILABLE, priceControls.reason!);
     }
-    const capabilities: ProductListCapabilities = { priceOrdering: priceControls.available };
+    const capabilities: ProductListCapabilities = {
+      priceOrdering: priceControls.available,
+      ...(priceControls.mode !== undefined ? { priceDisplayMode: priceControls.mode } : {}),
+    };
 
     // Issue #144 — the presence answer is *decided* here, before the query, and
     // never caught after it. Constitution XVII: a module that is off behaves as

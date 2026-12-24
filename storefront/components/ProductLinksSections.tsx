@@ -36,7 +36,15 @@ export interface ProductLinksLabels {
   seeAll: string;
 }
 
-function LinkCard({ link, locale }: { link: ProductLinkSummary; locale?: string | undefined }): ReactNode {
+function LinkCard({
+  link,
+  locale,
+  netLabel,
+}: {
+  link: ProductLinkSummary;
+  locale?: string | undefined;
+  netLabel?: string | undefined;
+}): ReactNode {
   return (
     <li className="overflow-hidden rounded-md border border-line bg-surface transition hover:border-[var(--ink-700)] hover:shadow-sm">
       <LocalizedAnchor
@@ -59,6 +67,7 @@ function LinkCard({ link, locale }: { link: ProductLinkSummary; locale?: string 
         {link.product.price ? (
           <span className="font-mono text-[12px] font-medium text-accent-text">
             {formatMoney(link.product.price.amount, link.product.price.currency, locale, { unitPrice: true })}
+            {netLabel ? <span className="text-[11px] font-normal text-muted"> {netLabel}</span> : null}
           </span>
         ) : null}
       </LocalizedAnchor>
@@ -72,6 +81,8 @@ export function ProductLinksSections(props: {
   labels: ProductLinksLabels;
   /** Active Sales Channel display locale (e.g. `pl-PL`). */
   locale?: string;
+  /** Set on a page that shows gross prices: a link carries the net price alone, so the tile says so. */
+  netLabel?: string | undefined;
 }): ReactNode {
   if (props.related.length === 0 && props.upSell.length === 0) return null;
 
@@ -84,7 +95,7 @@ export function ProductLinksSections(props: {
           </h2>
           <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 p-0">
             {props.related.map((link) => (
-              <LinkCard key={link.id} link={link} locale={props.locale} />
+              <LinkCard key={link.id} link={link} locale={props.locale} netLabel={props.netLabel} />
             ))}
           </ul>
         </section>
@@ -96,7 +107,7 @@ export function ProductLinksSections(props: {
           </h2>
           <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 p-0">
             {props.upSell.map((link) => (
-              <LinkCard key={link.id} link={link} locale={props.locale} />
+              <LinkCard key={link.id} link={link} locale={props.locale} netLabel={props.netLabel} />
             ))}
           </ul>
         </section>

@@ -242,7 +242,7 @@ describe('cart line writes run as Commands (#2474)', () => {
       headers: { 'user-agent': USER_AGENT },
     });
     expect(login.statusCode, login.body).toBe(200);
-    expect((login.json() as { data: { cartMerge?: { outcome: string } } }).data.cartMerge?.outcome).toBe('merged');
+    expect((login.json() as { data: { basketMerge?: { outcome: string } } }).data.basketMerge?.outcome).toBe('merged');
 
     const none = { actorAdminUserId: null, actorCustomerAccountId: null, impersonatedCustomerAccountId: null, ipAddress: null, userAgent: null };
     expect(await entriesOf(basket.id)).toEqual([

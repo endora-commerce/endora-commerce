@@ -1,5 +1,4 @@
 import { useId, type ReactNode } from 'react';
-import type { BulkImportWarning } from '@endora-commerce/contracts';
 import {
   Alert,
   AlertDescription,
@@ -10,8 +9,9 @@ import {
   TableHeader,
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { fieldErrorLabels, warningLabel } from '../lib/import-report.js';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { fieldErrorLabels, rowErrorReason, warningLabel, type ReportWarning } from '../lib/import-report.js';
 
 /**
  * The lists every import report can carry besides its count (`specs/214-category-url-keys/`): the
@@ -52,8 +52,12 @@ export interface RefusedCell {
 export function RowErrorsTable({
   errors,
   as = 'h3',
+  title,
 }: {
-  errors: ReadonlyArray<{ rowNumber: number; reason: string }>;
+  /** Spec 216 — the list's heading where the default ("Rows that stopped the import") is untrue. */
+  title?: string;
+  /** `code` — spec 216: a refused row's code, worded by `rowErrorReason` when it has a sentence. */
+  errors: ReadonlyArray<{ rowNumber: number; reason: string; code?: string | undefined }>;
   as?: HeadingLevel;
 }): ReactNode {
   const Heading = as;
@@ -63,7 +67,7 @@ export function RowErrorsTable({
   return (
     <div className="space-y-1">
       <Heading id={headingId} className="text-sm font-semibold">
-        {t('report.rowErrors.title')}
+        {title ?? t('report.rowErrors.title')}
       </Heading>
       <Table aria-labelledby={headingId}>
         <TableHeader>
@@ -77,7 +81,7 @@ export function RowErrorsTable({
             // A row can repeat a reason; the list is never reordered, so its position is a stable key.
             <TableRow key={position}>
               <TableCell className="tabular-nums">{err.rowNumber}</TableCell>
-              <TableCell>{err.reason}</TableCell>
+              <TableCell>{rowErrorReason(err, t)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -87,7 +91,16 @@ export function RowErrorsTable({
   );
 }
 
-export function RefusedCellsTable({ fieldErrors, as = 'h3' }: { fieldErrors: readonly RefusedCell[]; as?: HeadingLevel }): ReactNode {
+export function RefusedCellsTable({
+  fieldErrors,
+  as = 'h3',
+  title,
+}: {
+  fieldErrors: readonly RefusedCell[];
+  as?: HeadingLevel;
+  /** Spec 216 — the list's heading, for a screen whose tense or outcome the default does not fit. */
+  title?: string;
+}): ReactNode {
   const Heading = as;
   const t = useTranslation('import_export');
   const headingId = useId();
@@ -95,7 +108,7 @@ export function RefusedCellsTable({ fieldErrors, as = 'h3' }: { fieldErrors: rea
   return (
     <div className="space-y-1">
       <Heading id={headingId} className="text-sm font-semibold">
-        {t('report.fieldErrors.title')}
+        {title ?? t('report.fieldErrors.title')}
       </Heading>
       <Table aria-labelledby={headingId}>
         <TableHeader>
@@ -122,11 +135,15 @@ export function RefusedCellsTable({ fieldErrors, as = 'h3' }: { fieldErrors: rea
 }
 
 /** A warning refuses nothing: the list says what to check, in a warning banner, by row where it names one. */
-export function ImportWarningsList({ warnings, as = 'h3' }: { warnings: readonly BulkImportWarning[]; as?: HeadingLevel }): ReactNode {
+export function ImportWarningsList({ warnings, as = 'h3' }: { warnings: readonly ReportWarning[]; as?: HeadingLevel }): ReactNode {
   const Heading = as;
   const t = useTranslation('import_export');
+  const seoPresent = useModulePresence().isPresent('seo');
+  const { tPlural } = useTranslationContext();
   const headingId = useId();
   if (warnings.length === 0) return null;
+  const plural = (key: string, count: number, params?: Record<string, string | number>): string =>
+    tPlural('import_export', key, count, params);
   return (
     <Alert variant="warning" live="off">
       <AlertDescription>
@@ -135,7 +152,7 @@ export function ImportWarningsList({ warnings, as = 'h3' }: { warnings: readonly
         </Heading>
         <ul aria-labelledby={headingId} className="list-disc space-y-1 pl-4">
           {warnings.slice(0, REPORT_LIST_LIMIT).map((warning, position) => (
-            <li key={position}>{warningLabel(warning, t)}</li>
+            <li key={position}>{warningLabel(warning, t, { seoPresent, plural })}</li>
           ))}
         </ul>
         <MoreEntries total={warnings.length} />

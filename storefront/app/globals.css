@@ -675,6 +675,7 @@
 @layer components{
   .b2b-pricing-block { @apply flex flex-col gap-1; }
   .b2b-pricing-block--card { @apply text-[13px]; }
+  .b2b-pricing-block--listing { @apply text-[16px]; }
   .b2b-pricing-block--pdp { @apply text-[18px]; }
   .b2b-pricing-block__base { @apply flex items-baseline gap-[6px] text-[11px] text-muted; }
   .b2b-pricing-block__base--struck .b2b-pricing-block__amount,

@@ -29,7 +29,7 @@ import { DefaultChannelBadge } from './DefaultChannelBadge.js';
  * parallel on mount. The Add control offers only channels the entity is not
  * already in; Remove tries `fallbackToDefault: false` first and, on
  * `ENTITY_WOULD_HAVE_ZERO_CHANNELS`, asks the operator whether to rebind to the
- * system default. The mutation goes through the centralised
+ * system default — or, when the only channel is that default, says to add another first. The mutation goes through the centralised
  * `/api/v1/admin/sales-channels/:code/:entityType/:entityId` routes, so an
  * entity editor never needs membership endpoints of its own.
  *
@@ -231,11 +231,16 @@ export function EntityChannelMembership({
             err instanceof ApiError &&
             err.envelope.error.code === 'ENTITY_WOULD_HAVE_ZERO_CHANNELS'
           ) {
+            // Moving to the system default from the system default changes nothing.
+            if (target?.systemDefault) {
+              setError(t('membership.error.onlyDefault'));
+              return;
+            }
             const rebind = await confirm({
               message: (
                 <>
                   <p>{err.envelope.error.message}</p>
-                  <p className="mt-2">{t('membership.rebindConfirm', { entityType })}</p>
+                  <p className="mt-2">{t('membership.rebindConfirm')}</p>
                 </>
               ),
               confirmLabel: t('membership.action.rebind'),
@@ -284,7 +289,7 @@ export function EntityChannelMembership({
         <>
           {channels.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {emptyText ?? t('membership.empty', { entityType })}
+              {emptyText ?? t('membership.empty')}
             </p>
           ) : (
             <ul

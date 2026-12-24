@@ -213,6 +213,29 @@ describe('Tester (T106)', () => {
     expect(screen.getByText(k('tester.summary'))).toBeInTheDocument();
   });
 
+  it('says at the field that a live test needs the storefront address, and keeps the last report', async () => {
+    render();
+    expect(await screen.findByRole('option', { name: 'retail' })).toBeInTheDocument();
+    await enterList('/old\n');
+    fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
+    await screen.findByRole('table', { name: k('tester.report') });
+    state.calls.length = 0;
+    fireEvent.click(screen.getByRole('radio', { name: k('tester.mode.live') }));
+    const address = screen.getByLabelText(k('tester.field.baseUrl'));
+    for (const value of ['', 'staging.example.com']) {
+      fireEvent.change(address, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
+      expect(address).toHaveAccessibleDescription(new RegExp(k('tester.baseUrlInvalid')));
+    }
+    expect(state.calls).toEqual([]);
+    // Refused by the server: the report stays too.
+    fireEvent.change(address, { target: { value: 'https://staging.example.com' } });
+    state.refuse = { status: 422, code: 'URL_REDIRECT_TEST_TARGET_FORBIDDEN' };
+    fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: k('tester.report') })).toBeInTheDocument();
+  });
+
   it('reads the list from a file', async () => {
     render();
     const input = (await screen.findByLabelText(k('tester.upload'))) as HTMLInputElement;

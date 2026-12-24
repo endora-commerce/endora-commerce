@@ -486,7 +486,7 @@ zamówienia i liczbą dni dla próśb o opinię, które obowiązują wszędzie.
 | Słowa wstrzymujące opinię | brak | Zobacz [Publikacja](#publishing). |
 | Powiadomienia o opiniach do moderacji | włączone | Dotyczy całej platformy. Wyłączone: brak powiadomień o opiniach do moderacji. |
 | Prośby o opinię e-mailem | wyłączone | Zobacz [Prośby o opinię](#review-requests). |
-| Status zamówienia uruchamiający prośbę | `completed` | Kod statusu, po którym planowana jest prośba. Dotyczy całej platformy. |
+| Status zamówienia uruchamiający prośbę | `completed` | Status, po którym planowana jest prośba, wybierany z listy statusów zamówień sklepu. Zapisany status, którego już nie ma, jest pokazany jako *Nieznany status* i do czasu wybrania innego żadna prośba nie jest planowana. Dotyczy całej platformy; wybór wymaga `orders:read`. |
 | Dni do wysłania prośby | 7 | Od 0 do 90. Dotyczy całej platformy i zamówień, które osiągną ten status od tej chwili. |
 
 ## API sklepu {#storefront-api}

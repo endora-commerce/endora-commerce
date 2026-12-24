@@ -69,6 +69,34 @@ export function robotsPolicyForToken(token: unknown): StorefrontRobotsPolicy {
   throw new UnknownRobotsTokenError(token);
 }
 
+/**
+ * A page's own stored robots directive is not one of the four choices
+ * (`specs/220-page-robots-canonical/`). The column's check refuses such a value, so this takes a row
+ * written around it.
+ */
+export class UnknownPageRobotsTokenError extends Error {
+  constructor(readonly token: unknown) {
+    super(
+      `A page robots directive holds ${JSON.stringify(token) ?? String(token)}, which is not one of ` +
+        `${DEFAULT_ROBOTS_TOKENS.map((known) => `"${known}"`).join(', ')}.`,
+    );
+    this.name = 'UnknownPageRobotsTokenError';
+  }
+}
+
+/**
+ * Feature 220 (research R-2) — the pair a page's own stored directive stands for: the same four
+ * spellings as *Default robots*, read by the same map. Throws for any other value, for the reason
+ * {@link robotsPolicyForToken} gives: a page kept out of search must not be put back by a value
+ * nobody chose.
+ */
+export function pageRobotsForToken(token: unknown): StorefrontRobotsPolicy {
+  if (typeof token === 'string' && Object.hasOwn(POLICY_BY_TOKEN, token)) {
+    return { ...POLICY_BY_TOKEN[token as DefaultRobotsToken] };
+  }
+  throw new UnknownPageRobotsTokenError(token);
+}
+
 /** Whether filtered listings are kept out of search, per sales channel (`specs/218-filter-landing-pages/`, FR-071). */
 export const FILTERED_LISTINGS_SETTING_CODE = 'seo.noindex_filtered_listings';
 
@@ -103,32 +131,4 @@ export function filteredListingPolicyForToken(token: unknown): StorefrontListing
     return { ...LISTINGS_BY_TOKEN[token as FilteredListingsToken] };
   }
   throw new UnknownFilteredListingsTokenError(token);
-}
-
-/**
- * A page's own stored robots directive is not one of the four choices
- * (`specs/220-page-robots-canonical/`). The column's check refuses such a value, so this takes a row
- * written around it.
- */
-export class UnknownPageRobotsTokenError extends Error {
-  constructor(readonly token: unknown) {
-    super(
-      `A page robots directive holds ${JSON.stringify(token) ?? String(token)}, which is not one of ` +
-        `${DEFAULT_ROBOTS_TOKENS.map((known) => `"${known}"`).join(', ')}.`,
-    );
-    this.name = 'UnknownPageRobotsTokenError';
-  }
-}
-
-/**
- * Feature 220 (research R-2) — the pair a page's own stored directive stands for: the same four
- * spellings as *Default robots*, read by the same map. Throws for any other value, for the reason
- * {@link robotsPolicyForToken} gives: a page kept out of search must not be put back by a value
- * nobody chose.
- */
-export function pageRobotsForToken(token: unknown): StorefrontRobotsPolicy {
-  if (typeof token === 'string' && Object.hasOwn(POLICY_BY_TOKEN, token)) {
-    return { ...POLICY_BY_TOKEN[token as DefaultRobotsToken] };
-  }
-  throw new UnknownPageRobotsTokenError(token);
 }

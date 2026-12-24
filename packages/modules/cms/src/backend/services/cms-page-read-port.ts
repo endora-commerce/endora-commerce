@@ -76,6 +76,14 @@ export class CmsPageReadService implements CmsPageReadPort {
     );
   }
 
+  /** Spec 216 — the SEO sheet's key lookup: pages by own slug, never by a translation's. */
+  async listBySlugs(slugs: readonly string[]): Promise<CmsPageRecord[]> {
+    if (slugs.length === 0) return [];
+    const wanted = [...new Set(slugs.map((slug) => slug.normalize('NFC')))];
+    const pages = await this.emFactory().find(CmsPage, { slug: { $in: wanted } }, { orderBy: { slug: 'asc', id: 'asc' } });
+    return pages.map(toCmsPageRecord);
+  }
+
   /**
    * Feature 171 — every first slug segment the channel's pages hold, in every
    * language, lower-cased. A page served under its parent's path has its parent's

@@ -534,6 +534,9 @@ export const account = defineMessages({
     'account.newsletter.heading': 'Newsletter',
     'account.newsletter.subscribed': 'You are subscribed to our newsletter.',
     'account.newsletter.notSubscribed': 'You are not subscribed to our newsletter.',
+    /** Double opt-in: the sign-up waits for the link. */
+    'account.newsletter.pending':
+      'Almost there: check your inbox and confirm your subscription with the link we sent. No e-mail? Subscribe again to get a new one.',
     'account.newsletter.tags': 'Tags: {tags}',
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
@@ -1515,6 +1518,8 @@ export const account = defineMessages({
     'account.newsletter.heading': 'Newsletter',
     'account.newsletter.subscribed': 'Subskrybujesz nasz newsletter.',
     'account.newsletter.notSubscribed': 'Nie subskrybujesz naszego newslettera.',
+    'account.newsletter.pending':
+      'Jeszcze jeden krok: sprawdź skrzynkę i potwierdź subskrypcję linkiem, który wysłaliśmy. Nie ma e-maila? Zapisz się ponownie, aby dostać nowy.',
     'account.newsletter.tags': 'Tagi: {tags}',
     'account.newsletter.reason': 'Powód (opcjonalnie)',
     'account.newsletter.unsubscribe': 'Wypisz się',

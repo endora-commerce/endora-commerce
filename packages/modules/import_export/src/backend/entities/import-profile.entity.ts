@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 @GlobalEntity()
 @Entity({ tableName: 'import_profiles' })
 export class ImportProfile {
-  [OptionalProps]?: 'id' | 'sourceLanguageForGlobal' | 'createdAt' | 'updatedAt';
+  [OptionalProps]?: 'id' | 'sourceLanguageForGlobal' | 'allowSeoColumns' | 'createdAt' | 'updatedAt';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -34,6 +34,10 @@ export class ImportProfile {
 
   @Property({ type: 'json' })
   localeMapping!: PimLocaleMappingEntry[];
+
+  /** Spec 216 (FR-010) — **Allow SEO metadata columns**: a products import writes the file's `seo:*` columns. */
+  @Property({ type: 'boolean', default: false })
+  allowSeoColumns: boolean = false;
 
   @Property({ type: 'datetime' })
   createdAt: Date = new Date();

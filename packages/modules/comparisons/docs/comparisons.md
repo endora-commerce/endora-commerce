@@ -275,8 +275,9 @@ soft-delete bit.
 ## Anonymous → authenticated identity
 
 Anonymous customers carry the `compare_token` cookie (HttpOnly,
-SameSite=Lax, Path=/, Max-Age = 1 year). At sign-in the existing
-`onLogin` hook in `organizationsModule` extracts the cookie and calls
+SameSite=Lax, Path=/, Max-Age = 1 year). When a sign-in is
+complete, the step this module registers, `comparisons.adopt_guest_comparison`
+([sign-in steps](organizations.md#sign-in-steps)), reads the cookie and calls
 `ComparisonService.adoptAnonymousComparison(...)`:
 
 - Customer with no Comparison → the anonymous one is reassigned

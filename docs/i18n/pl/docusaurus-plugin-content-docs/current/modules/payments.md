@@ -88,6 +88,17 @@ Zdarzenia `payment.received.v1` i `payment.failed.v1` są nadal emitowane, bo op
 E-mail do kupującego o statusie płatności jest wysyłany tylko wtedy, gdy zgadza się z zamówieniem:
 „opłacone”, gdy zamówienie jest opłacone, „nieudane”, gdy jest nieudane.
 
+## E-mail o płatności {#payment-email}
+
+Kupujący dostaje e-mail, gdy płatność za jego zamówienie zostanie odebrana albo się nie powiedzie
+(`payment_status_changed`). E-mail wysyła zdarzenie, więc zamówienie opłacone wcześniej nie dostaje
+niczego później. E-mail używa kanału sprzedaży zamówienia i języka potwierdzenia zamówienia
+(`orderEmailLanguagePort` modułu `orders`).
+
+Wyłącza się go w panelu na ekranie **Maile transakcyjne**, w wierszu **Zmiana statusu płatności**.
+Wdrożenie, które dostarcza własny `paymentEmailSender`, wysyła e-mail samo; platforma wtedy go nie
+wysyła.
+
 ## Gdy rozliczona kwota różni się od należnej
 
 Rozliczenie jest księgowane tylko wtedy, gdy jego kwota i waluta zgadzają się z tym, co było

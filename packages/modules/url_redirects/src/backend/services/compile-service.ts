@@ -38,7 +38,15 @@ export interface CompileServiceDeps {
   readonly sources: CompilerSources;
   readonly store: RedirectMapStore;
   readonly emit: (event: typeof URL_REDIRECTS_MAP_COMPILED_EVENT, payload: UrlRedirectMapCompiledEvent) => void;
+  /**
+   * Issue #3113 — the modules of the registered address sources that are present now. A compile
+   * records them with its copy; absent, nothing is recorded and no copy is ever found changed.
+   */
+  readonly presentOwners?: () => readonly string[];
 }
+
+/** The owners as a copy records them: each once, sorted. */
+const ownerSet = (owners: readonly string[]): string[] => [...new Set(owners)].sort();
 
 export class RedirectCompileService {
   /** Per channel, the compile that has started and not finished. */
@@ -103,6 +111,25 @@ export class RedirectCompileService {
     );
   }
 
+  /**
+   * Issue #3113 — drops the copies compiled with other address-source owners than the ones present
+   * now, and answers their channels. A module switched while no process ran is seen here: a process
+   * that starts asks this once, after every owner has registered. A copy that records no owners
+   * counts as different. A failed read reaches the caller, and nothing is dropped.
+   */
+  async forgetChangedSinceCompile(channelIds: readonly string[]): Promise<string[]> {
+    const presentOwners = this.deps.presentOwners;
+    if (presentOwners === undefined || channelIds.length === 0) return [];
+    const recorded = await this.deps.store.readOwners(channelIds);
+    const now = JSON.stringify(ownerSet(presentOwners()));
+    const changed = channelIds.filter((_id, index) => {
+      const owners = recorded[index];
+      return owners === null || owners === undefined || JSON.stringify(owners) !== now;
+    });
+    if (changed.length > 0) await this.forget(changed);
+    return changed;
+  }
+
   async #read(tier: 'public' | 'lazy', channelId: string): Promise<CompiledRedirectMap> {
     const channel = (await this.deps.channels()).find((c) => c.id === channelId);
     if (channel === undefined || !channel.active) {
@@ -129,6 +156,9 @@ export class RedirectCompileService {
       await this.deps.store.forget([channelId]);
       return null;
     }
+    // Issue #3113 — taken before anything is read: an owner switched while this compile runs leaves
+    // a copy that records the owners before the switch, so it reads as changed, never as current.
+    const owners = this.deps.presentOwners === undefined ? undefined : ownerSet(this.deps.presentOwners());
     const [{ hosts }, sensitivity, settings] = await Promise.all([
       this.deps.validator.allowedHosts(channels),
       this.deps.validator.caseSensitivity([channelId]),
@@ -176,7 +206,7 @@ export class RedirectCompileService {
       // waited for the lock reads the rules after this commit and writes after this write, so
       // the last write is always the newest compile (review S2). Both tiers every time — the
       // copy may have been lost even when nothing changed. A failed write rolls the state back.
-      await this.deps.store.write(channelId, { publicMap: compiled.publicMap, lazySet: compiled.lazySet });
+      await this.deps.store.write(channelId, { publicMap: compiled.publicMap, lazySet: compiled.lazySet }, owners);
       return compiled;
     });
     if (result.publicChanged || result.lazyChanged) {

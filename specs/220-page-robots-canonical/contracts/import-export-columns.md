@@ -1,12 +1,9 @@
 # Contract: import and export columns (after spec 216 ships)
 
 Ruling OQ-4: the columns are defined here and shipped in PR-6 (with its documentation
-updates, English and Polish), which waits for
-`specs/216-seo-metadata-import-export/` to be merged. Until then spec 216's rule stands: `robots`,
-`canonical` and `seo:robots` columns are unknown and refuse the file (216 spec, ruling OQ-3), and spec
-216's sheet is not edited by any other PR of this feature.
+updates, English and Polish), on top of `specs/216-seo-metadata-import-export/`.
 
-## 1. SEO sheet (`seo_meta`, categories and CMS pages)
+## 1. SEO sheet (`seo-meta`, categories and CMS pages)
 
 Two optional columns, after `ogImageUrl`, exported always:
 
@@ -19,7 +16,9 @@ Spec 216's cell grammar applies unchanged: empty = no change, `INHERIT` = remove
 refused `not_emptyable`. A row whose resulting override holds no field (directives included) removes
 the override. The export writes the identity form for identity targets and the stored path for paths
 (never the page a path resolves to),
-so export → import of an unchanged file changes nothing (216 SC-equivalent).
+so export → import of an unchanged file changes nothing (216 SC-equivalent). One cell is an exception in
+the report alone: an unchanged identity target whose page was deleted since is refused
+`canonical_target_missing`, and the stored value stays.
 
 ## 2. Products file
 

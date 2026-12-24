@@ -31,6 +31,8 @@ kanału sprzedaży.
 | `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:read` lub `catalog:write`; strona CMS wymaga też `cms.read` lub `catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku; `directives` zawiera obowiązującą tam dyrektywę dla robotów i stronę kanoniczną oraz, dla każdego kanału sprzedaży, informację, gdzie strona kanoniczna obowiązuje |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania), łącznie z `robots` i `canonical`; odrzucona strona kanoniczna daje odpowiedź `422 SEO_CANONICAL_INVALID`, a produkt — `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Usunięcie nadpisania kategorii lub strony CMS w danym języku (`?locale=`); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
+| `GET /api/v1/admin/seo/meta-imports` | administrator (`catalog:write`) | 20 ostatnich importów arkusza metadanych SEO, od najnowszego: kiedy, nazwa pliku, kto, liczby i czy import można jeszcze cofnąć |
+| `POST /api/v1/admin/seo/meta-imports/:id/revert` | administrator (`catalog:write`) | Cofnięcie jednego z nich: każde nadpisanie kategorii lub strony CMS wraca do stanu sprzed importu, z wyjątkiem zmienionych później i tych, których stronę usunięto; te zostają i trafiają na listę konfliktów. Dla importu już cofniętego albo spoza 20 ostatnich odpowiedź to `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
 ## Roboty wyszukiwarek
 
@@ -966,6 +968,97 @@ globalnym.
 Tytuł i opis są skracane do 60 / 160 znaków z wielokropkiem. Skracanie odbywa się w jednej funkcji
 pomocniczej, więc zmiany limitów SEO wprowadza się w jednym miejscu.
 
+## Cofanie importu
+
+Zastosowany arkusz metadanych SEO — nadpisania kategorii i stron CMS zaimportowane w centrum
+importu i eksportu — można cofnąć w całości na ekranie SEO, w sekcji **Ostatnie importy**. Plik
+produktów nie ma takiego cofania: przed importem SEO, który być może trzeba będzie wycofać,
+wyeksportuj plik produktów.
+
+### Ostatnie importy
+
+Sekcja wymienia 20 ostatnich importów arkusza, od najnowszego: kiedy import się odbył, plik, kto go
+zaimportował, ile nadpisań utworzył, zmienił i usunął, oraz jego status.
+
+| Status | Znaczenie |
+| --- | --- |
+| *Można cofnąć* | Dostępny jest przycisk **Cofnij import**. |
+| *Cofnięty* | Każde nadpisanie, którego dotknął import, wróciło do stanu sprzed importu. |
+| *Cofnięty częściowo* | Cofnięcie przywróciło, co mogło, a resztę pozostawiło bez zmian: nadpisania zmienione po imporcie i nadpisania usuniętych stron. |
+| *Nie można już cofnąć* | Importu nie można już cofnąć. |
+
+Import starszy niż 20 ostatnich nie jest już wymieniany i nie można go cofnąć. Przeglądanie listy i
+cofanie importu wymagają tego samego uprawnienia co edytor SEO tych nadpisań (`catalog:write`); bez
+niego sekcja informuje o tym i niczego nie pokazuje.
+
+### Cofnięcie importu
+
+1. Otwórz **SEO** — paleta poleceń (⌘K / CTRL+K) znajduje ten ekran po słowach „import SEO” — i
+   przejdź do sekcji **Ostatnie importy**. Po zastosowaniu arkusza centrum importu i eksportu
+   prowadzi do niej bezpośrednio.
+2. W wierszu importu wybierz **Cofnij import**. Okno dialogowe podaje, co zostanie cofnięte:
+   nadpisania utworzone przez import (zostaną usunięte), zmienione (zostaną przywrócone) i usunięte
+   (zostaną odtworzone).
+3. Wybierz **Cofnij import** w oknie dialogowym. Sekcja poda wtedy, ile nadpisań przywrócono, i
+   wymieni te, które pozostawiono bez zmian.
+
+### Co przywraca cofnięcie
+
+Każde nadpisanie utworzone przez import jest usuwane, każde zmienione — przywracane, a każde
+usunięte — odtwarzane, za każdym razem ze **wszystkimi** wartościami sprzed importu, łącznie z
+dyrektywą robots i nadpisaniem adresu kanonicznego. Nadpisanie utworzone przez import, które ktoś
+później usunął, jest już w stanie sprzed importu i liczy się jako przywrócone.
+
+Nadpisanie zmienione przez kogoś po imporcie — edytowane w edytorze SEO, usunięte, zmienione przez
+późniejszy import albo, w przypadku nadpisania usuniętego przez import, utworzone ponownie dla tej
+samej strony i języka — **pozostaje bez zmian** i trafia na listę konfliktów: jego strona (odnośnik,
+nazwany kluczem strony z arkusza, dopóki strona istnieje, a po jej usunięciu typem i
+identyfikatorem, otwiera na niej edytor SEO i przenosi do
+edytora), język i powód (*Zmienione po imporcie*, *Usunięte po imporcie*). Lista
+obejmuje najwyżej 1 000 konfliktów; pozostałe są liczone. Reszta importu zostaje cofnięta. Edytor
+otwiera się w języku konfliktu, a ponowne kliknięcie odnośnika znów przenosi do edytora.
+
+Nadpisanie, którego kategorię lub stronę CMS później usunięto, również pozostaje bez zmian i trafia na
+listę jako *Usunięte po imporcie*: usuniętej strony nie można przywrócić, więc nic już z tego
+nadpisania nie korzysta.
+
+Cofnięcie to jeden wpis w dzienniku audytu, `seo_meta_override.import.revert`, wskazujący import i
+liczby, a każde nadpisanie, które zmienia, dociera do sklepu tak samo jak zapis w edytorze SEO.
+
+### Raz czy ponownie
+
+Cofnięcie, które cokolwiek przywróciło, jest ostateczne: import ma status *Cofnięty* albo *Cofnięty
+częściowo* i nie oferuje drugiego cofnięcia. Cofnięcie, które **niczego** nie przywróciło — każde
+nadpisanie, którego dotknął import, zmieniło się od tego czasu — pozostawia import bez zmian: wciąż
+ma status *Można cofnąć* (jego status cofnięcia pozostaje `none`), więc można go cofnąć później, na
+przykład po przywróceniu nadpisań, które były w konflikcie. Gdy pozostały tylko nadpisania usuniętych
+stron, cofnięcie także jest ostateczne: import ma status *Cofnięty częściowo*, bo usunięta strona nie
+może wrócić.
+
+Import już cofnięty albo spoza 20 ostatnich jest odrzucany komunikatem *„Ten import został już
+cofnięty albo nie należy już do 20 ostatnich.”* (`409 SEO_META_IMPORT_NOT_REVERTIBLE`): okno dialogowe
+się zamyka, sekcja wyświetla ten komunikat, a lista jest wczytywana ponownie.
+
+### Gdy moduł jest wyłączony
+
+Lista i cofanie należą do modułu `seo`, więc działają także przy wyłączonym `import_export`; znika
+tylko odnośnik do centrum importu. Gdy `seo` jest wyłączony, ekran SEO nie jest dostępny, a obie
+trasy odpowiadają `503 MODULE_DISABLED`; importy i to, czego potrzeba do ich cofnięcia, są
+zachowane i wracają po włączeniu modułu.
+
+### Dla własnego narzędzia
+
+- `GET /api/v1/admin/seo/meta-imports` — 20 ostatnich importów, od najnowszego: `id`, `createdAt`,
+  `fileName`, `importedByAdminUserId`, `importedByName` (`null`, gdy `admin_users` jest wyłączony,
+  albo dla importu, którego nie uruchomił zalogowany administrator), `counts` (`created`,
+  `updated`, `removed`, `unchanged`, `refused`), `revertible`, `undoStatus` (`none`, `reverted`,
+  `partially_reverted`) i `revertedAt`.
+- `POST /api/v1/admin/seo/meta-imports/:id/revert` — odpowiada polami `reverted`, `conflictCount`,
+  `conflicts` (`entityType`, `entityId`, `language`, `reason`: `changed_since_operation` albo
+  `missing`) i `undoStatus`; dla nieznanego importu `404 NOT_FOUND`.
+
+Obie wymagają uprawnienia `catalog:write`.
+
 ## Mapa witryny
 
 Każdy kanał sprzedaży ma własną mapę witryny: **indeks** pod adresem `/sitemap.xml` w sklepie
@@ -1063,7 +1156,9 @@ mówią to samo. To cecha strony, a nie ustawienie.
 Adres, który publiczna reguła przekierowania obowiązująca w kanale by przekierowała, jest w tym
 języku pomijany. Gdy *Przekierowania URL* są wyłączone, żaden adres nie jest pomijany z tego powodu.
 Adres wspólny dla dwóch stron pojawia się raz (zdarzenie `seo.sitemap.duplicate_address`
-w dzienniku). Gdy pominięta jest wersja w języku domyślnym, pozostałe nie wskazują `x-default`. Te
+w dzienniku). Gdy pominięta jest wersja w języku domyślnym, pozostałe nie wskazują `x-default`. Gdy
+język domyślny ma prefiks, `x-default` jest osobnym adresem (`/promo` obok `/pl/promo`): gdy obejmuje
+go publiczna reguła, wersje zostają w mapie i nie wskazują `x-default`, tak jak sama strona. Te
 kroki należą do `seo`: dotyczą każdego rodzaju jednakowo, także rodzaju dodanego przez inny moduł,
 i żaden rodzaj nie stosuje ich sam.
 
@@ -1304,6 +1399,9 @@ canonicalPath?). `robots` to jedna z czterech wartości *Domyślnej dyrektywy dl
 `canonicalPath`, zapisaną tak, jak ją wpisano); `null` dziedziczy. Wiersz produktu nie ma ani
 `salesChannelId`, ani `locale` (zakres globalny), ma `salesChannelId` (kanał) albo oba (kanał ×
 język); wiersz kategorii lub strony CMS ma `locale`. W wierszu produktu pole `null` dziedziczy, a `''` jest celowo puste.
+`SeoMetaImport` to jeden zastosowany import arkusza metadanych SEO, a `SeoMetaImportItem` — jedno
+zmienione przez niego nadpisanie z pełnym stanem przed zmianą i po niej; te wiersze są przechowywane
+dla 20 ostatnich importów.
 `ogImageUrl` nadpisania to adres `http(s)` albo ścieżka zaczynająca się od pojedynczego `/`; każda
 inna wartość jest odrzucana z `400 VALIDATION_FAILED`.
 

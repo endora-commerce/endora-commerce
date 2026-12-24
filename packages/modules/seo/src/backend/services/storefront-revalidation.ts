@@ -7,8 +7,12 @@ import {
   seoPageDirectivesChangedEventSchema,
 } from '@endora-commerce/contracts';
 
-/** At most this many tags in one call to the storefront's revalidate endpoint. */
-const TAGS_PER_CALL = 200;
+/**
+ * At most this many tags in one call to the storefront's revalidate endpoint: one call per event, since
+ * neither event names more pages. The calls run one after the other while the writer waits, and an import
+ * changes up to 50 000 pages, so their number counts, not their size.
+ */
+const TAGS_PER_CALL = 1000;
 
 /** What the handler needs of `StorefrontRevalidator`: a no-op while it is not configured, and it never throws. */
 export interface SeoStorefrontRevalidator {

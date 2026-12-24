@@ -232,7 +232,7 @@ describe('the product page composes no product URL of its own', () => {
 
   it('resolves the key before reading, in the page and in its metadata', () => {
     expect(page).toMatch(/productIdForKey\(slug, ctx\)/);
-    expect(page).toMatch(/resolveProductKey\(slug, anonymous\)/);
+    expect(page).toMatch(/resolveProductKey\(slug, reader\)/);
     expect(page).toMatch(/productById\(productId, ctx\)/);
     expect(page).toMatch(/canonical: product\.paths\.canonical/);
   });
