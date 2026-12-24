@@ -36,6 +36,7 @@ describe('category and CMS page language-scoped SEO overrides resolve (#2687)', 
         locale: string;
       };
       sources: Record<string, string>;
+      overrideLanguages: string[];
     };
   }
 
@@ -153,6 +154,14 @@ describe('category and CMS page language-scoped SEO overrides resolve (#2687)', 
         expect(meta.sources).toMatchObject({ title: 'set', description: 'derived' });
         // The Polish row is untouched by the English one.
         expect((await read(entity.type, entity.id(), '?locale=pl-PL')).resolved.title).toBe(full.title);
+      });
+
+      it('names every language with an override, whichever is read and whether a channel uses it', async () => {
+        await write(entity.type, entity.id(), { locale: 'cs-CZ', title: 'Ventily' });
+        expect((await read(entity.type, entity.id(), '?locale=pl-PL')).overrideLanguages).toEqual(['cs-CZ', 'en-US', 'pl-PL']);
+        const res = await h.app.inject({ method: 'DELETE', url: metaUrl(entity.type, entity.id(), '?locale=cs-CZ'), ...admin });
+        expect(res.statusCode, res.body).toBe(204);
+        expect((await read(entity.type, entity.id(), '?locale=cs-CZ')).overrideLanguages).toEqual(['en-US', 'pl-PL']);
       });
 
       it('a field the row leaves unset takes the derived rule', async () => {

@@ -1,4 +1,4 @@
-import { ogImageUrlSchema, type ScopedWriteOp, type SeoProductMetaField } from '@endora-commerce/contracts';
+import { SEO_PRODUCT_META_MAX, ogImageUrlSchema, type ScopedWriteOp, type SeoProductMetaField } from '@endora-commerce/contracts';
 
 /**
  * The value rules of `seo`'s metadata fields — one statement, read by the product write port
@@ -6,13 +6,7 @@ import { ogImageUrlSchema, type ScopedWriteOp, type SeoProductMetaField } from '
  * (spec 216, `seo-file-columns.ts`), so a file refuses exactly what the editor's save refuses.
  */
 
-const MAX_LENGTH: Readonly<Record<SeoProductMetaField, number>> = {
-  title: 160,
-  description: 400,
-  ogTitle: 160,
-  ogDescription: 400,
-  ogImageUrl: 2048,
-};
+const MAX_LENGTH: Readonly<Record<SeoProductMetaField, number>> = SEO_PRODUCT_META_MAX;
 
 /**
  * An `og:image` URL: `http(s)` with no credentials, or a site-relative path (R21). Checked at write
