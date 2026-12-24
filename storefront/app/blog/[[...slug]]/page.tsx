@@ -151,7 +151,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
           readPage(sp),
           t,
         ),
-        description: payload.category.metaDescription ?? undefined,
+        description: payload.category.metaDescription ?? null,
         keywords: payload.category.metaKeywords ?? undefined,
         alternates: { ...alternates, canonical: alternates.canonical },
       };
@@ -160,7 +160,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 
     return {
       title: payload.post.metaTitle ?? payload.post.name,
-      description: payload.post.metaDescription ?? undefined,
+      // `null`: an entry has its own description or none, never the layout's (issue #2955).
+      description: payload.post.metaDescription ?? null,
       keywords: payload.post.metaKeywords ?? undefined,
       alternates: { ...alternates, canonical: alternates.canonical },
     };

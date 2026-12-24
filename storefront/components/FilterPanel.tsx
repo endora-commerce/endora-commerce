@@ -66,6 +66,9 @@ export function FilterPanel(props: {
 
       <form action="" method="GET">
         {Object.entries(props.baseQuery)
+          // A filter change leads to page 1 (`specs/221-numbered-pagination/`
+          // FR-032), so `page` is not replayed.
+          .filter(([k]) => k !== 'page')
           // The two price bounds have real inputs below when the control is
           // shown; replaying them as hidden fields too would submit each name
           // twice and let the stale value win.
@@ -237,9 +240,9 @@ function buildHref(
 ): string {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(baseQuery)) {
-    // `cursor` is paging state — discard it when filters change so the
-    // listing rewinds to page 1.
-    if (k === 'cursor') continue;
+    // `cursor` and `page` are paging state — discard them when filters change
+    // so the listing rewinds to page 1 (`specs/221-numbered-pagination/` FR-032).
+    if (k === 'cursor' || k === 'page') continue;
     params.set(k, v);
   }
   for (const [key, values] of Object.entries(selected)) {

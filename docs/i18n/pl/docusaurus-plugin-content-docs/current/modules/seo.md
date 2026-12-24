@@ -628,8 +628,10 @@ potwierdzenia, a **Użyj dziedziczonego** pyta przed usunięciem pokazanego nadp
 **Sklep je wyświetla.** Strona kategorii i strona CMS biorą tytuł, opis oraz tytuł, opis i obraz
 Open Graph z tych nadpisań w języku, w którym strona jest wyświetlana, pole po polu; pole bez
 nadpisania zachowuje własną wartość strony — nazwę kategorii jako tytuł, własny meta tytuł, opis i
-obraz udostępniania strony CMS. Strona CMS wybrana jako strona główna ma swoje nadpisania pod
-adresem `/`. Zapisanie lub usunięcie nadpisania usuwa z pamięci podręcznej sklepu kopię nadpisań
+obraz udostępniania strony CMS. Kategoria bez nadpisania opisu oraz strona CMS bez nadpisania i bez
+własnego meta opisu nie mają opisu: ogólne zdanie o sklepie nigdy nie jest pokazywane jako ich opis.
+Strona CMS wybrana jako strona główna ma swoje nadpisania pod adresem `/`, a brakujący opis
+zastępuje tam ogólne zdanie o sklepie. Zapisanie lub usunięcie nadpisania usuwa z pamięci podręcznej sklepu kopię nadpisań
 tej kategorii lub strony, więc zmiana jest widoczna przy następnym żądaniu, gdy odświeżanie sklepu
 jest skonfigurowane (`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`), a w przeciwnym razie w ciągu pięciu
 minut. Gdy moduł `seo` jest wyłączony, obie strony pokazują własne metadane, a po ponownym włączeniu
