@@ -370,6 +370,8 @@ Odpowiedź z opiniami o produkcie zawiera tę informację w języku strony:
   informację dla *każdego zalogowanego klienta*, dopóki pokazuje starsze niezweryfikowane opinie.
 
 Za treść własnej informacji odpowiada sklep. Wpisz tylko to, co sklep naprawdę robi.
+Jeśli kanał pokazuje także opinie z innych kanałów (*Z każdego udostępniającego kanału*), ten tekst stoi również przy
+nich i musi być dla nich prawdziwy, na przykład gdy inny kanał przyjmuje opinie od każdego zalogowanego klienta.
 
 Wbudowana informacja składa się z reguł, według których działa moduł: które zamówienia potwierdzają
 zakup, jak są publikowane opinie w kanale i z jakich powodów można odrzucić opinię. Zmiana sposobu

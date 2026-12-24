@@ -624,8 +624,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   with its organisation (company or personal, Principle XI). There MUST be no submission path
   without a resolved customer and organisation.
 - **FR-010a** *(coordinator ruling of 2026-12-22, for the owner; to be confirmed)*: A session an
-  administrator opened on a customer's behalf MUST NOT write, edit or delete a review: each of the
-  three is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is validated, written
+  administrator opened on a customer's behalf MUST NOT write, edit or delete a review, nor report one: each of
+  the four is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is validated, written
   or counted.
   The storefront shows the form as unavailable with a short reason, and no purchase marker is given or
   offered in that state. Staff act on reviews only through moderation, under their own name.
@@ -760,7 +760,7 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   page language, beside the reviews, also when the product has no reviews yet.
 - **FR-037**: Listing tiles (category, search, catalogue listings rendered by the reference
   storefront) MUST show average stars and count for products with visible reviews when the channel's
-  listing-stars setting is on, using one batched read per listing page; the stars link to the
+  listing-stars setting is on, using one batched read for each 60 products of a listing page; the stars link to the
   product page's reviews section (`#reviews`), where the verification statement is shown.
 - **FR-038**: The product's `Product` structured data MUST carry `aggregateRating` (`ratingValue`
   rounded to one decimal, `ratingCount`, `reviewCount`, `bestRating` 5, `worstRating` 1) and a
@@ -875,7 +875,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   asks the customer to open the link in the e-mail again, and never says that it no longer works.
 - **FR-069**: The page MUST be shown in the customer's language, chosen from the link (its URL language
   prefix, set by the sender to the e-mail's language) and, failing that, from the request, by the
-  storefront's existing URL-language rule. It MUST offer exactly one primary action: for a signed-out
+  storefront's existing URL-language rule. It MUST offer exactly one primary action (none to a signed-in
+  account without access to the channel, `contracts/communication-consents.md`): for a signed-out
   visitor *Sign in to manage e-mail consents*, which goes through sign-in (and its second step or
   forced set-up, where the account has one) and returns to the account's *E-mail consents* list with
   focus on its heading; for a signed-in customer *Manage e-mail consents*, which goes straight

@@ -364,6 +364,8 @@ product's reviews carries that statement for the page's language:
   therefore keeps the *any signed-in customer* statement while its older unverified reviews are shown.
 
 The shop is responsible for what its own statement says. Write only what the shop really does.
+A channel that shares reviews shows your text beside reviews written on the other sharing channels too, so it has to
+be true of those as well, for example where another channel accepts reviews from any signed-in customer.
 
 The built-in statement is put together from the rules the module works by: which orders verify a
 purchase, how reviews are published on the channel, and the reasons a review can be rejected for.

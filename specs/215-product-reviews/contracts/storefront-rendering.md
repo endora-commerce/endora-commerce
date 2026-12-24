@@ -118,7 +118,7 @@ is shown without them otherwise. `catalog` and `search` have them; `c/[slug]` ge
 prop after the filter landing pages (`specs/218-filter-landing-pages/`), which change that page.
 
 - Listing routes (`storefront/app/(catalog)/c/[slug]`, `catalog`, `search`) fetch
-  `getProductReviewSummaries(productIds)` once per page (tag `product_reviews:summaries`) when
+  `getProductReviewSummaries(productIds)` once per 60 products of a page (tag `product_reviews:summaries`) when
   present, and pass `{ averageRating, reviewCount }` to `ProductCard` through a new optional `rating`
   prop; `ProductCard` renders `RatingStars` + count when the prop is set, nothing otherwise. The
   stars and count are a link to `<product URL>#reviews`, so the verification statement is one click
