@@ -1590,6 +1590,27 @@ Każdy komponent serwerowy `<Hook code="…" />` pobiera `/api/v1/cms/hooks/by-c
 kanałem i językiem i wyświetla każdy aktywny przypięty blok w kolejności `position`. Brak przypięć
 albo nieudane pobranie nic nie wyświetla — hooki nie mogą zepsuć wyświetlania strony.
 
+## Strony, do których prowadzi stopka {#footer-pages}
+
+Stopka wzorcowego storefrontu prowadzi do stron informacyjnych sklepu, jeżeli te strony istnieją.
+Szuka siedmiu slugów wśród opublikowanych stron kanału sprzedaży:
+
+| Slug | Link w stopce |
+| --- | --- |
+| `reklamacje` | Reklamacje i zwroty |
+| `dostawa` | Dostawa i płatności |
+| `certyfikaty` | Certyfikaty i zgodność |
+| `pomoc` | Centrum pomocy |
+| `regulamin` | Regulamin |
+| `polityka-prywatnosci` | Polityka prywatności |
+| `cookies` | Cookies |
+
+Aby dodać link, opublikuj w kanale stronę z takim slugiem. Może to być slug samej strony albo slug,
+który strona ma w dowolnym ze swoich języków. Link prowadzi pod adres strony w języku, w którym czyta
+odwiedzający, więc strona, która po angielsku ma slug `terms`, dostaje tam link `/en/terms`. Strona
+bez wersji w danym języku nie ma w nim linku, a slug bez opublikowanej strony nie ma linku wcale.
+Wszystko inne dodasz do stopki przez opisane wyżej hooki `footer.*`.
+
 ## API HTTP
 
 ### Panel administracyjny (`/api/v1/admin/cms`)

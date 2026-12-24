@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { LocalizedAnchor, LocalizedForm } from '../lib/i18n/localized-link';
-import { tForLocale } from '../lib/i18n/messages';
+import type { FooterLinks, FooterPageSlug } from '../lib/footer-links';
+import { tForLocale, type MessageKey } from '../lib/i18n/messages';
 import type { ModulePresenceSet } from '../lib/api/module-presence';
 import { format } from '../lib/i18n/format';
 import { REFERENCE_BRAND_MARK, REFERENCE_BRAND_NAME } from '../lib/theme/reference-brand';
@@ -16,6 +17,19 @@ import { REFERENCE_BRAND_MARK, REFERENCE_BRAND_NAME } from '../lib/theme/referen
 const COL_HEADING =
   'mb-[14px] font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#fafafa]';
 const COL_LINK = 'block py-[5px] text-[13px] text-[#a1a1aa] hover:text-white';
+
+/** The information pages of the "Support" column and of the legal row, each with its label. */
+const SUPPORT_PAGES = [
+  ['reklamacje', 'chrome.footer.support.returns'],
+  ['dostawa', 'chrome.footer.support.delivery'],
+  ['certyfikaty', 'chrome.footer.support.certificates'],
+  ['pomoc', 'chrome.footer.support.help'],
+] as const;
+const LEGAL_PAGES = [
+  ['regulamin', 'chrome.footer.terms'],
+  ['polityka-prywatnosci', 'chrome.footer.privacy'],
+  ['cookies', 'chrome.footer.cookies'],
+] as const;
 
 /**
  * Where the "Built with … Endora Commerce" credit points. The UTM parameters
@@ -64,21 +78,20 @@ export function Footer(props: {
    * footer link (Constitution XVII item 5, issue #666).
    */
   modules: ModulePresenceSet;
-  cmsLinks?: Array<{ path: string; title: string }>;
+  /** The links the shop's data decides (`getFooterLinks`). Required, so no caller renders a guess. */
+  links: FooterLinks;
   top?: ReactNode;
   bottom?: ReactNode;
   copyright?: ReactNode;
 }): ReactNode {
   const t = tForLocale(props.locale);
-  const supportLinks = props.cmsLinks && props.cmsLinks.length > 0
-    ? props.cmsLinks
-    : [
-        { path: 'kontakt', title: t('chrome.footer.support.contact') },
-        { path: 'reklamacje', title: t('chrome.footer.support.returns') },
-        { path: 'dostawa', title: t('chrome.footer.support.delivery') },
-        { path: 'certyfikaty', title: t('chrome.footer.support.certificates') },
-        { path: 'pomoc', title: t('chrome.footer.support.help') },
-      ];
+  const linksTo = (entries: ReadonlyArray<readonly [FooterPageSlug, MessageKey]>) =>
+    entries.flatMap(([slug, label]) => {
+      const href = props.links.pages[slug];
+      return href === undefined ? [] : [{ href, label: t(label) }];
+    });
+  const supportPages = linksTo(SUPPORT_PAGES);
+  const legalPages = linksTo(LEGAL_PAGES);
   const [builtWithBefore, builtWithAfter] = t('chrome.footer.builtWith').split('{heart}');
 
   return (
@@ -99,14 +112,9 @@ export function Footer(props: {
           <div>
             <h5 className={COL_HEADING}>{t('chrome.footer.shop')}</h5>
             <LocalizedAnchor className={COL_LINK} href="/catalog">{t('nav.catalog')}</LocalizedAnchor>
-            <LocalizedAnchor className={COL_LINK} href="/c/fasteners">
-              {t('chrome.shared.category.fasteners')}
-            </LocalizedAnchor>
-            <LocalizedAnchor className={COL_LINK} href="/c/tools">{t('chrome.shared.category.tools')}</LocalizedAnchor>
-            <LocalizedAnchor className={COL_LINK} href="/c/electronics">
-              {t('chrome.shared.category.electronics')}
-            </LocalizedAnchor>
-            <LocalizedAnchor className={COL_LINK} href="/c/safety">{t('chrome.shared.category.safety')}</LocalizedAnchor>
+            {props.links.categories.map(({ path, name }) => (
+              <LocalizedAnchor key={path} className={COL_LINK} href={path}>{name}</LocalizedAnchor>
+            ))}
             {props.modules.isPresent('quick_order') ? (
               <LocalizedAnchor className={COL_LINK} href="/quick-order">{t('nav.quickOrder')}</LocalizedAnchor>
             ) : null}
@@ -130,10 +138,9 @@ export function Footer(props: {
 
           <div>
             <h5 className={COL_HEADING}>{t('chrome.footer.support')}</h5>
-            {supportLinks.map((l) => (
-              <LocalizedAnchor key={l.path} className={COL_LINK} href={`/${l.path}`}>
-                {l.title}
-              </LocalizedAnchor>
+            <LocalizedAnchor className={COL_LINK} href="/kontakt">{t('chrome.footer.support.contact')}</LocalizedAnchor>
+            {supportPages.map(({ href, label }) => (
+              <LocalizedAnchor key={href} className={COL_LINK} href={href}>{label}</LocalizedAnchor>
             ))}
           </div>
 
@@ -159,17 +166,13 @@ export function Footer(props: {
         <div className="flex flex-wrap items-center justify-between gap-3 pt-[22px] text-[12px] text-[#a1a1aa]">
           <span>{format(t('chrome.footer.legal'), { year: String(new Date().getFullYear()) })}</span>
           {props.copyright}
-          <span className="inline-flex gap-4">
-            <LocalizedAnchor className="text-[#a1a1aa] hover:text-white" href="/regulamin">
-              {t('chrome.footer.terms')}
-            </LocalizedAnchor>
-            <LocalizedAnchor className="text-[#a1a1aa] hover:text-white" href="/polityka-prywatnosci">
-              {t('chrome.footer.privacy')}
-            </LocalizedAnchor>
-            <LocalizedAnchor className="text-[#a1a1aa] hover:text-white" href="/cookies">
-              {t('chrome.footer.cookies')}
-            </LocalizedAnchor>
-          </span>
+          {legalPages.length > 0 ? (
+            <span className="inline-flex gap-4">
+              {legalPages.map(({ href, label }) => (
+                <LocalizedAnchor key={href} className="text-[#a1a1aa] hover:text-white" href={href}>{label}</LocalizedAnchor>
+              ))}
+            </span>
+          ) : null}
         </div>
 
         <p className="mt-[22px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 border-t border-white/8 pt-[22px] text-[12px] text-[#a1a1aa]">

@@ -1,5 +1,6 @@
 import { CMS_STOREFRONT_CACHE_TAGS } from '@endora-commerce/contracts';
 import type {
+  CmsPageIndexEntry,
   CmsResolvedBlockByCode,
   CmsResolvedHook,
   CmsResolvedPage,
@@ -141,4 +142,17 @@ export async function getCmsHookByCode(
     revalidate: 60,
     tags: [CMS_STOREFRONT_CACHE_TAGS.hooks, CMS_STOREFRONT_CACHE_TAGS.hook(code)],
   });
+}
+
+/**
+ * The published pages of the request's sales channel, each with its address in every language it
+ * is served in. One shared entry per channel; the backend drops `pageIndex` whenever a page is
+ * saved, published, withdrawn or moved.
+ */
+export async function getCmsPageIndex(ctx: RequestContext): Promise<readonly CmsPageIndexEntry[]> {
+  const index = await readCmsRow<{ pages: CmsPageIndexEntry[] }>('/api/v1/cms/pages/by-channel', ctx, {
+    revalidate: 60,
+    tags: [CMS_STOREFRONT_CACHE_TAGS.pageIndex],
+  });
+  return index?.pages ?? [];
 }

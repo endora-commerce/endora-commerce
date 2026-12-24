@@ -1516,6 +1516,27 @@ renders every active attached Block in `position` order. Empty
 attachments + failed fetches both render nothing — Hooks must not break a
 page render.
 
+## Pages the footer links to {#footer-pages}
+
+The reference storefront's footer links the information pages of a shop when they exist. It looks for
+seven slugs among the published pages of the sales channel:
+
+| Slug | Link in the footer |
+| --- | --- |
+| `reklamacje` | Returns and complaints |
+| `dostawa` | Delivery and payment |
+| `certyfikaty` | Certificates and compliance |
+| `pomoc` | Help center |
+| `regulamin` | Terms and conditions |
+| `polityka-prywatnosci` | Privacy policy |
+| `cookies` | Cookies |
+
+To add a link, publish a page with that slug on the channel. The slug may be the page's own or the one
+it has in any of its languages. The link leads to the page's address in the language the visitor
+reads, so a page with the slug `terms` in English is linked as `/en/terms` there. A page that has no
+version in a language has no link in that language, and a slug with no published page has no link at
+all. Anything else goes into the footer through the `footer.*` hooks above.
+
 ## HTTP surface
 
 ### Admin (`/api/v1/admin/cms`)
