@@ -2,6 +2,7 @@ import { unitPriceHalfUp, isUuidShape } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CartCustomerContext,
+  CartReadPort,
   CartRecord,
   CartWithItems,
   CatalogProductReadPort,
@@ -10,7 +11,7 @@ import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type { CartLinePriceDrift, CartPlacementApplyPort } from '../../ports/index.js';
 import { toCartItemRecord, toCartRecord } from './cart-read-port.js';
-import { agreementOf, storedPriceDiffers, type CartLinePricing } from './cart-line-pricing.js';
+import { agreementOf, storedPriceDiffers, type CartLineAgreement, type CartLinePricing } from './cart-line-pricing.js';
 import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
@@ -180,6 +181,16 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     return lines.filter((line) => line.differs).map((line) => line.drift);
   }
 
+  async findSnapshotPriceDrift({ cart, items, organizationId }: Parameters<CartReadPort['findPriceDrift']>[0]): Promise<CartLinePriceDrift[]> {
+    if (items.length === 0) return [];
+    const lines = await this.#comparePrices(this.emFactory(), organizationId, cart, items, (item) => ({
+      quantity: item.quoteSeededQuantity,
+      unitPrice: item.agreedUnitPrice ?? null,
+      currency: item.agreedCurrency ?? null,
+    }));
+    return lines.filter((line) => line.differs).map((line) => line.drift);
+  }
+
   async refreshLinePrices(input: { cartId: string; organizationId: string | null }): Promise<void> {
     // command-coverage-ignore: brings the stored prices of the buyer's own
     // ephemeral basket up to date after a placement refused them — derived
@@ -226,15 +237,25 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
       { id: input.cartId },
       { fields: ['id', 'salesChannelId', 'customerAccountId', 'buyingForOrganizationId', 'buyingForTerms'] },
     );
+    return this.#comparePrices(em, input.organizationId, cart, items, agreementOf);
+  }
+
+  async #comparePrices<T extends Pick<CartItem, 'id' | 'productId' | 'variantId' | 'quantity' | 'unitPrice' | 'currency'>>(
+    em: EntityManager,
+    organizationId: string | null,
+    cart: Pick<Cart, 'id' | 'salesChannelId' | 'customerAccountId' | 'buyingForOrganizationId' | 'buyingForTerms'>,
+    items: readonly T[],
+    agreement: (item: T) => CartLineAgreement,
+  ): Promise<Array<{ item: T; differs: boolean; drift: CartLinePriceDrift }>> {
     if (!cart.salesChannelId) {
-      throw new Error(`[carts] cart ${input.cartId} records no sales channel to price it on.`);
+      throw new Error(`[carts] cart ${cart.id} records no sales channel to price it on.`);
     }
     // Placement is a signed-in buyer's, whoever places it.
     // D-287 P0 — the basket's customer, whose own group the lines were added
     // at; the drift check must price on it too or it would report drift on
     // every line of a customer with their own group.
     const ctx = await this.linePricing.contextFor(em, {
-      organizationId: input.organizationId,
+      organizationId,
       signedIn: true,
       salesChannelId: cart.salesChannelId,
       customerAccountId: cart.customerAccountId ?? null,
@@ -258,13 +279,13 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
                 product,
                 variantId: item.variantId ?? null,
                 quantity: item.quantity,
-                agreed: agreementOf(item),
+                agreed: agreement(item),
               },
             ]
           : [];
       }),
     );
-    const out: Array<{ item: CartItem; differs: boolean; drift: CartLinePriceDrift }> = [];
+    const out: Array<{ item: T; differs: boolean; drift: CartLinePriceDrift }> = [];
     for (const item of items) {
       const answer = answers.get(item.id) ?? null;
       const current = answer?.ok ? { unitPrice: answer.unitPrice, currency: answer.currency } : null;

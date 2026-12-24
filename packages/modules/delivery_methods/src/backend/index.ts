@@ -263,4 +263,3 @@ export const salesChannelBridges: ReadonlyArray<{
     emptyMeansEveryChannel: true,
   },
 ];
-
