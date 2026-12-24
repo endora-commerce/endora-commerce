@@ -85,8 +85,10 @@ function issuesWith(details: unknown, code: string): Array<Record<string, unknow
  *   SEO is off; names the columns.
  * - `not_utf8` — any import whose file is not UTF-8; names the first affected row and says to save
  *   the file as "CSV UTF-8".
- * - `unknown_column`, `missing_column`, `duplicate_column` — a refused header (`path: 'header'`, the
- *   SEO metadata sheet's; at most 20 details), one sentence naming the columns of each kind.
+ * - `unknown_column`, `missing_column`, `duplicate_column` — a refused header (`path: 'header'`, or the
+ *   column itself), one sentence naming the columns of each kind.
+ * - `empty_file`, `too_many_rows`, `verified_not_accepted` — an empty file, one over its format's
+ *   limit, and a reviews file with the `verified` column (issue #3130).
  *
  * `undefined` for any other refusal.
  */
@@ -97,9 +99,13 @@ export function issueMessage(err: unknown, t: Translate): string | undefined {
   if (columns.length > 0) return t('error.seoSwitchedOff', { columns: columns.join(', ') });
   const notUtf8 = issuesWith(details, 'not_utf8').find((issue) => typeof issue['row'] === 'number');
   if (notUtf8 !== undefined) return t('error.notUtf8', { row: notUtf8['row'] as number });
+  if (issuesWith(details, 'empty_file').length > 0) return t('error.emptyFile');
+  const tooMany = issuesWith(details, 'too_many_rows').find((issue) => typeof issue['rows'] === 'number' && typeof issue['max'] === 'number');
+  if (tooMany !== undefined) return t('error.tooManyRows', { rows: tooMany['rows'] as number, max: tooMany['max'] as number });
+  if (issuesWith(details, 'verified_not_accepted').length > 0) return t('error.verifiedNotAccepted');
   const header = HEADER_ISSUES.flatMap((code) => {
     const named = issuesWith(details, code).flatMap((issue) =>
-      issue['path'] === 'header' && typeof issue['column'] === 'string' ? [issue['column']] : [],
+      typeof issue['column'] === 'string' && (issue['path'] === 'header' || issue['path'] === issue['column']) ? [issue['column']] : [],
     );
     return named.length > 0 ? [t(`error.header.${code}`, { columns: named.join(', ') })] : [];
   });

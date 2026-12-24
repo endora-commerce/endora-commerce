@@ -95,7 +95,7 @@ describe('HomePage — the dashboard draws no filler (issue #1556)', () => {
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/catalog/products/new',
       '/price-lists',
-      '/import-export',
+      '/import-export#stock',
       '/quote-requests',
     ]);
     expect(within(region).queryAllByRole('button')).toEqual([]);

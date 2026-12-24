@@ -72,6 +72,28 @@ samym numerem wiersza. Odrzucona komórka, na przykład klucz URL kategorii uży
 kategorię, nie zatrzymuje reszty wiersza. Ostrzeżenie, na przykład klucz URL, który jest też starym
 adresem przekierowania URL, niczego nie odrzuca.
 
+## Plik odrzucony w całości {#refused-files}
+
+Plik może zostać odrzucony, zanim system odczyta którykolwiek wiersz. Nic nie jest wtedy importowane, a
+ekran importu podaje powód w języku operatora. W API odpowiedzią jest `400 VALIDATION_FAILED`; pola
+`message` i `issue` są po angielsku, a każdy wpis w `details` ma `code`:
+
+| `code` | Znaczenie | Dodatkowo we wpisie |
+| --- | --- | --- |
+| `empty_file` | Plik jest pusty | |
+| `missing_column` | Brakuje wymaganej kolumny; jeden wpis na kolumnę | `column` |
+| `unknown_column` | Przekierowania URL, opinie o produktach, strony filtrów, metadane SEO: kolumna, której format pliku nie zna; jeden wpis na kolumnę | `column` |
+| `duplicate_column` | Metadane SEO: ta sama kolumna dwa razy | `column` |
+| `too_many_rows` | Pliki produktów, przekierowania URL, opinie o produktach, strony filtrów, metadane SEO: więcej wierszy, niż może mieć jeden plik | `rows`, `max` |
+| `verified_not_accepted` | Opinie o produktach: kolumna `verified` | |
+| `not_utf8` | Plik nie jest w UTF-8 | `row` |
+
+Pozostałe błędy nagłówka w pliku produktów (nieznana kolumna, kanał lub język) nie mają `code`: ekran
+pokazuje ich angielski tekst po przetłumaczonym zdaniu.
+
+Adres `/import-export#<encja>`, na przykład `/import-export#url-redirects`, otwiera ekran przy karcie tej
+encji. Korzystają z niego *Importuj plik* na liście importów przekierowań, ekran SEO i lista produktów.
+
 ## Plik kategorii
 
 | Kolumna | Eksport | Import | Znaczenie |

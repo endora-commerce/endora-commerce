@@ -83,6 +83,14 @@ export interface ImportExportPorts {
 export interface ImportFileIssueDetail {
   readonly code: string;
   readonly column?: string;
+  /** `too_many_rows` — how many rows the file has, and how many it may have. */
+  readonly rows?: number;
+  readonly max?: number;
+}
+
+/** The issue of a file with more rows than its format takes (issue #3130). */
+export function tooManyRows(rows: number, max: number): { path: string; issue: string } & ImportFileIssueDetail {
+  return { path: 'rows', issue: `the file has ${rows} rows`, code: 'too_many_rows', rows, max };
 }
 
 export class ImportFileError extends Error {
@@ -260,7 +268,7 @@ export interface ImportExportAdapter {
    * a product's price, which is set in price books). Ignoring it would apply
    * the rest of the row and drop the value without a word.
    */
-  refusedHeader?: ReadonlyArray<{ readonly column: string; readonly code: ErrorCode; readonly message: string }>;
+  refusedHeader?: ReadonlyArray<{ readonly column: string; readonly code: ErrorCode; readonly message: string; /** The issue's own code, for a screen to word it by. */ readonly issueCode?: string }>;
   /**
    * Map the parsed CSV records onto the owner's import port and return its
    * report.
