@@ -86,8 +86,8 @@ function requestKeys(): string[] {
 }
 
 describe('admin permissions (contracts/admin-api.md)', () => {
-  it('names a read code and a moderation code', () => {
-    expect(PRODUCT_REVIEWS_PERMISSIONS).toEqual({ READ: 'product_reviews:read', MODERATE: 'product_reviews:moderate' });
+  it('names a read, a moderation and an import code', () => {
+    expect(PRODUCT_REVIEWS_PERMISSIONS).toEqual({ READ: 'product_reviews:read', MODERATE: 'product_reviews:moderate', IMPORT: 'product_reviews:import' });
   });
 });
 

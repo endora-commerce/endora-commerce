@@ -176,7 +176,10 @@ describe('the communication-consent register over HTTP', () => {
       await withModuleOff(CONTRIBUTOR, 'deactivated', async () => {
         const mine = consentsOf(await list());
         expect(mine.consents).toMatchObject([{ purposeCode: PURPOSE, label: null, text: TEXT }]);
-        expect(mine.offered).toBe(false);
+        // Another installed module asks for a consent of its own, so the page is offered until that one is off too.
+        await withModuleOff('product_reviews', 'deactivated', async () => {
+          expect(consentsOf(await list()).offered).toBe(false);
+        });
         expect((await remove()).statusCode).toBe(204);
         expect((await post(WITHDRAW, { token })).statusCode).toBe(204);
       });

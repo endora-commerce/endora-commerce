@@ -490,7 +490,7 @@ poniższych:
 - `products.download_asset_id` (produkty do pobrania)
 - `categories.main_image_asset_id` (główny obraz kategorii)
 - dokument Page Buildera — strona, blok lub szablon CMS, treść kategorii lub produktu, wpis bloga,
-  opis kategorii bloga, wprowadzenie lub stopka strony docelowej filtrów — zawierający identyfikator pod kluczem kończącym się na `assetId`
+  opis kategorii bloga, wprowadzenie lub stopka strony filtrów — zawierający identyfikator pod kluczem kończącym się na `assetId`
   (`assetId`, `iconAssetId`, `mainImageAssetId`, …). Identyfikator pod innym kluczem nigdy nie jest
   wyświetlany, więc nie jest odwołaniem: nie blokuje usunięcia i nie odsłania ukrytego pliku
 
