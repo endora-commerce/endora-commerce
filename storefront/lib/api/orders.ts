@@ -55,13 +55,15 @@ export type NextAction =
 
 /**
  * Resolve an order's status label for the active locale (feature 039):
- * statusName[locale] → statusDefaultName → raw status code.
+ * the page's language → its base language (`pl` for `pl-PL`, the way the seeded names are stored) →
+ * statusDefaultName → raw status code. An empty name counts as none.
  */
 export function resolveOrderStatusLabel(
   order: { status: string; statusName?: Record<string, string>; statusDefaultName?: string },
   locale: string,
 ): string {
-  return order.statusName?.[locale] ?? order.statusDefaultName ?? order.status;
+  const names = order.statusName ?? {};
+  return names[locale] || names[locale.split('-')[0] ?? ''] || order.statusDefaultName || order.status;
 }
 
 export interface OrderItem {

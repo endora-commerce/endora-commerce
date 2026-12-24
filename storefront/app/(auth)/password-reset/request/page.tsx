@@ -78,7 +78,8 @@ async function requestAction(formData: FormData): Promise<void> {
   // an e-mail that was not sent.
   let throttled = false;
   try {
-    await requestPasswordReset(email);
+    // The page's language and channel: the e-mail is written in them, and its link opens that page.
+    await requestPasswordReset(email, (await getServerContext()).ctx);
   } catch (err) {
     throttled = err instanceof StorefrontApiError && err.code === 'CUSTOMER_AUTHENTICATION_THROTTLED';
   }

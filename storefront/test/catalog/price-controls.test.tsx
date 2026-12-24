@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
+import { parseChromeQuery } from '../../lib/catalog/listing-query';
 import type { FilterDefinition } from '@endora-commerce/contracts';
 import {
   parseCatalogPriceQuery,
@@ -171,13 +172,17 @@ describe('the listing chrome parses the two price parameters the way the API doe
     expect(parsePriceBound('cheap')).toBeUndefined();
   });
 
-  it('forwards a contradictory range instead of hiding it', () => {
-    // FR-008 — the API answers `PRICE_RANGE_INVALID` and the buyer is told;
-    // silently dropping one bound would show them a page they did not ask for.
-    expect(parseCatalogPriceQuery({ minPrice: '100', maxPrice: '10' })).toEqual({
-      minPrice: 100,
-      maxPrice: 10,
-    });
+  it('reads a range typed the wrong way round the other way, in the query and in the links', () => {
+    // The API refuses such a range (`PRICE_RANGE_INVALID`), and the refusal was the error page.
+    const raw = { minPrice: '100', maxPrice: '10' };
+    expect(parseCatalogPriceQuery(raw)).toEqual({ minPrice: 10, maxPrice: 100 });
+    expect(parseChromeQuery(raw).baseQuery).toEqual({ minPrice: '10', maxPrice: '100' });
+  });
+
+  it('keeps one bound, and two equal ones, where they are', () => {
+    expect(parseCatalogPriceQuery({ minPrice: '100' })).toEqual({ minPrice: 100 });
+    expect(parseCatalogPriceQuery({ maxPrice: '10' })).toEqual({ maxPrice: 10 });
+    expect(parseCatalogPriceQuery({ minPrice: '10', maxPrice: '10' })).toEqual({ minPrice: 10, maxPrice: 10 });
   });
 
   it('knows when a price control is in use', () => {
