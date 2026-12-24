@@ -2,7 +2,14 @@
 
 Entity slug in the import/export centre: `product-reviews`. Parsing, upload limits, dry run, row
 numbering and the spreadsheet-cell guard are the centre's (`packages/modules/import_export/`); the
-adapter maps columns and `productReviewImportPort` validates against stored data.
+adapter reads the header, the cells and the row count (at most 20 000 rows, 10 MiB), and
+`productReviewImportPort` judges every value.
+
+*Implemented 2026-12-23.* Each refusal is a code of `PRODUCT_REVIEW_IMPORT_REFUSALS`
+(`packages/contracts/src/product-reviews.ts`), in the order the checks run, with a sentence of the
+module's bundle in the caller's language; the *Refusal* column below says what each means. A refused
+row does not stop the others. The report lists the first 5 000 refused rows and counts the rest, as
+the URL redirects report does.
 
 ## 1. Columns
 
@@ -14,14 +21,14 @@ adapter maps columns and `productReviewImportPort` validates against stored data
 | `body` | no | ≤ 5 000 characters after trim. | `body too long` |
 | `author_name` | no | ≤ 60; empty → *Anonymous customer*; a value containing `@` is refused. | `invalid author_name` |
 | `created_at` | yes | ISO 8601 date or date-time; not in the future. | `invalid created_at: …` |
-| `language` | yes | A language the row's channel offers (primary-language match). | `language not offered by channel: …` |
+| `language` | yes | A language the row's channel offers (an exact match first, then the primary language). | `language not offered by channel: …` |
 | `channel` | yes | A sales channel **code**. | `unknown channel: …` |
 | `status` | no | `approved` (default) \| `pending` \| `rejected`. Rejected rows get reason `other` and the system internal note *"Rejected in the source system; imported."* (FR-021, review N6). | `invalid status: …` |
 | `verified_at_source` | no | `true` \| `false` (default `false`). The operator attests that the previous shop verified the purchase and holds the evidence (FR-095); `true` → *Verified purchase (previous shop)*, otherwise *Imported, not verified* (FR-092). Never matched against this shop's orders. Refused on a row without `source` and `external_id` (review S10). | `invalid verified_at_source: …`; `verified_at_source requires source and external_id` |
 | `source` | **yes** | ≤ 64, `[a-z0-9_-]` (review S11). | `source required` |
 | `external_id` | **yes** | ≤ 128. With `source`, makes every row idempotent (SC-006). A row with `source = endora` whose `external_id` is the id of an existing review of this instance is a duplicate too. | `external_id required`; duplicates are skipped and counted |
 | `reply` | no | ≤ 2 000. | `reply too long` |
-| `reply_at` | no | ISO 8601; defaults to `created_at` when `reply` is set. | `invalid reply_at: …` |
+| `reply_at` | no | ISO 8601, not in the future; defaults to `created_at` when `reply` is set, ignored without one. | `invalid reply_at: …` |
 
 Imported reviews: `source = 'import'`, no author account, `external_source`/`external_id` from
 `source`/`external_id`. A product may receive several imported reviews (FR-014's one-per-customer

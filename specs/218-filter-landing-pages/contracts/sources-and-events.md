@@ -136,13 +136,16 @@ redirect rule file may therefore target a landing page as `target_type` `filter_
 who holds `filter_landing_pages:read`, or the system; for anyone else nothing is resolved, visible or
 named (research R-9).
 
-`changeEvents: ['filter_landing_pages.changed.v1']`, and the contract's optional `changedIds`
+`changeEvents: ['filter_landing_pages.changed.v1', 'sales_channels.membership_changed']`, and the contract's optional `changedIds`
 (spec 213 T089a; it replaced the `entityIdsFrom` proposed in issue #2682's amendment):
 
 ```ts
 changedIds?(event: string, payload: unknown): readonly string[] | '*'
 // 'filter_landing_pages.changed.v1' ⇒ filterLandingPagesChangedEventSchema.safeParse(payload)
-//   success ⇒ data.landingPageIds; failure ⇒ '*' (every landing page); another name ⇒ []
+//   success ⇒ data.landingPageIds; failure ⇒ '*' (every landing page)
+// 'sales_channels.membership_changed' ⇒ [] when payload.entityType names anything but 'category', else '*'
+//   (a channel's category assignments decide which categories it shows, issue #2680)
+// another name ⇒ []
 ```
 
 ## 5. Manifest edges

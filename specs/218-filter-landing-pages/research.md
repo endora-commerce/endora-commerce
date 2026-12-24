@@ -449,8 +449,8 @@ only, `contributes-to` edge), `entityType: 'filter_landing_page'`, `tracksMoves:
 
 | Member | Answer |
 | --- | --- |
-| `changeEvents` | `['filter_landing_pages.changed.v1']` |
-| `changedIds(eventName, payload)` | for `filter_landing_pages.changed.v1`: the payload's `landingPageIds` (parsed with the event schema; `[]` when it names none); a payload that does not parse ⇒ `'*'`, every landing page (the contract's answer where the source cannot say; cms answers the same); another event name ⇒ `[]`. The member of spec 213's `UrlAddressSource` contract (`packages/contracts/src/url-redirects.ts`, T089a) that replaced the `entityIdsFrom` proposed in the #2682 amendment |
+| `changeEvents` | `['filter_landing_pages.changed.v1', 'sales_channels.membership_changed']` — the second because a channel's category assignments decide which categories it shows (issue #2680), and so every landing address on it |
+| `changedIds(eventName, payload)` | for `filter_landing_pages.changed.v1`: the payload's `landingPageIds` (parsed with the event schema; `[]` when it names none); a payload that does not parse ⇒ `'*'`, every landing page (the contract's answer where the source cannot say; cms answers the same); `sales_channels.membership_changed` ⇒ `'*'`, or `[]` when the payload's `entityType` names anything but `category`; another event name ⇒ `[]`. The member of spec 213's `UrlAddressSource` contract (`packages/contracts/src/url-redirects.ts`, T089a) that replaced the `entityIdsFrom` proposed in the #2682 amendment |
 | `compileAddresses(channelId, ids)` | per servable id, `visibility: 'public'` and its logical path per language; unservable ids absent |
 | `visibleAddress(req, id, L)` | the path at L when servable, else `null` |
 | `classifyPaths(channelId, items)` | `live` only for the current address of a version that is **servable** at (channel, L) — the data-model §3 predicate `compileAddresses` already applies (active, filters valid, category reachable, language offered, channel active); otherwise not `live`, so 213 does not compile away a rule whose source answers 404 (review S3, spec FR-032). Never `former` |

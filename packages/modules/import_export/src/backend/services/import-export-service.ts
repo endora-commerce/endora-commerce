@@ -18,6 +18,7 @@ import { stockAdapter } from './adapters/stock.adapter.js';
 import { customersAdapter } from './adapters/customers.adapter.js';
 import { ordersAdapter } from './adapters/orders.adapter.js';
 import { filterLandingPagesAdapter } from './adapters/filter-landing-pages.adapter.js';
+import { productReviewsAdapter } from './adapters/product-reviews.adapter.js';
 import { urlRedirectsAdapter } from './adapters/url-redirects.adapter.js';
 
 /**
@@ -90,6 +91,7 @@ export class ImportExportService {
       customersAdapter(ports),
       ordersAdapter(ports),
       urlRedirectsAdapter(ports),
+      productReviewsAdapter(ports),
       filterLandingPagesAdapter(ports),
     ];
   }

@@ -90,6 +90,18 @@ export const SEO_META_STOREFRONT_CACHE_TAGS = {
 } as const;
 
 /**
+ * Feature 220 (`specs/220-page-robots-canonical/contracts/directives-api.md` §4) — the storefront's
+ * read of one page's robots directive and canonical override
+ * (`GET /api/v1/storefront/seo/directives/:entityType/:entityId`), kept 300 s. `seo` drops it when a
+ * directive of that page, or of a page whose canonical names it, changes
+ * (`SEO_PAGE_DIRECTIVES_CHANGED_EVENT`).
+ */
+export const SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS = {
+  /** One page's directive reads. */
+  entity: (entityType: 'product' | 'category' | 'cms_page', entityId: string): string => `seo:directives:${entityType}:${entityId}`,
+} as const;
+
+/**
  * Feature 196 — the storefront's public read of the newsletter consent definitions. `newsletter`
  * drops it after every committed definition write; the storefront's 60 s revalidation bounds
  * staleness when the drop is lost.

@@ -123,7 +123,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
           />
         </div>
         <div>
-          <div className="industria-catalog__title">
+          <div className={`industria-catalog__title${props.productCount === null ? ' mb-4' : ''}`}>
             <div>
               <h1>{props.heading}</h1>
               {props.productCount === null ? null : <p>{t.plural('commerce.listing.productCount', props.productCount)}</p>}

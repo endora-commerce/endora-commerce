@@ -27,6 +27,7 @@ import {
   type CategoryUrlKeyWriteOutcome,
 } from './category-url-keys.js';
 import type { FieldPath, ScopeLevel } from './product-scope-model.js';
+import type { SeoColumnFamily } from './seo.js';
 import type { ProductScopeStatus, ProductScopedWriteCell, ProductScopedWriteInput, ProductScopedWriteResult } from './product-scopes.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
@@ -3172,6 +3173,22 @@ export interface CatalogCategoryReadPort {
     categoryId: string,
     options?: EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogCategoryRecord>[]>;
+  /**
+   * Which of `categoryIds` the sales channel shows (issue #2680): each one that is reachable —
+   * live, active, every ancestor live and active — and, on a channel with category assignments,
+   * assigned together with every ancestor. A channel with no assignments shows every reachable
+   * category. `channelId` is a resolved channel; ids not shown are simply absent from the set.
+   */
+  servedOnChannel(categoryIds: readonly string[], channelId: string): Promise<Set<string>>;
+
+  /**
+   * Whether the sales channel has any assignment of a live category, that is whether it shows only
+   * its assigned categories (`true`) or every category (`false`) under the rule of
+   * {@link servedOnChannel}. An assignment of a deleted category does not count (ruling on
+   * PR #2921), so a channel whose only assigned categories are deleted answers `false`. A channel id
+   * that names no channel has no assignments and answers `false`.
+   */
+  channelRestrictsCategories(channelId: string): Promise<boolean>;
 
   /**
    * The category assignments of the given products (feature 075 / D-87).
@@ -3201,6 +3218,13 @@ export interface CatalogCategoryReadPort {
    * A caller that wants the live set narrows the rows it gets back.
    */
   listProductIdsInSubtree(categoryId: string): Promise<string[]>;
+
+  /**
+   * {@link listProductIdsInSubtree} over a set: the distinct ids of the products assigned to any of
+   * `categoryIds` or to any category below one of them, in one read (issue #2680). Structural in
+   * the same way. Optional: a caller without it asks {@link listProductIdsInSubtree} per id.
+   */
+  listProductIdsInSubtrees?(categoryIds: readonly string[]): Promise<string[]>;
 
   /**
    * Ids of the products assigned to `categoryId` itself — not to anything below
@@ -3261,8 +3285,8 @@ export interface CatalogCategoryReadPort {
   /**
    * Feature 214 — the effective URL key per channel language of each live category: its
    * Channel × language key, else its Channel key, else its Global key (`slug`). Every live category
-   * is answered for every language of the channel (categories are served on every channel; ruling
-   * OQ-2 — the visibility vs `sales_channel_categories` alignment is issue #2680, not 214).
+   * is answered for every language of the channel, also one the channel does not show (a key is
+   * stored whether or not it is shown; {@link servedOnChannel} answers that, issue #2680).
    * **Applies no reachability**: an inactive category, or one under an inactive ancestor, still has
    * keys here; a caller that links filters `isActive` and the ancestors itself. An unknown channel
    * answers an empty map. One statement per id chunk.
@@ -3272,12 +3296,11 @@ export interface CatalogCategoryReadPort {
   effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
   /**
    * Feature 218 (`specs/218-filter-landing-pages/contracts/sources-and-events.md` §6) — for each
-   * category among the ids that the channel's storefront serves, its effective logical path
-   * (`/c/<key>`) per language of the channel. Served means **reachable** (live, active, every
-   * ancestor the same) and **shown on the channel** (issue #2680): on a channel with category
-   * assignments, the category and every ancestor are assigned; on a channel with none, every
-   * category is shown. Any other id, and every id on an unknown channel, is absent. The paths are
-   * exactly the ones the category route answers (spec 214's `categoryStorefrontPaths`).
+   * **reachable** category among the ids (live, active, every ancestor the same — the tree's rule),
+   * its effective logical path (`/c/<key>`) per language of the channel. Only
+   * the categories the channel shows are answered, by the rule of {@link servedOnChannel} (#2680).
+   * Every other id, and every id on an unknown channel, is absent. Spec 214's `categoryStorefrontPaths`, wrapped: the
+   * paths are exactly the ones the category route and its address source answer.
    *
    * categoryId → languageCode (the channel's spelling) → logical path.
    */
@@ -3371,8 +3394,16 @@ export interface ProductImportRow {
   cells?: ProductImportCell[];
 }
 
-/** One cell of a {@link ProductImportRow}: a scoped write and the file column it came from. */
-export interface ProductImportCell extends ProductScopedWriteCell {
+/**
+ * One cell of a {@link ProductImportRow}: a scoped write and the file column it came from.
+ *
+ * Spec 216 (research R-14) — `field` also takes any SEO column family (`seo:<field>`, a row of
+ * `SEO_PRODUCT_FILE_COLUMNS`), so a column added to that table later reaches `importProducts` with
+ * no type change. A parameter type only (write direction): `FieldPath`, which published answers
+ * carry, is not widened.
+ */
+export interface ProductImportCell extends Omit<ProductScopedWriteCell, 'field'> {
+  field: FieldPath | SeoColumnFamily;
   /** Echoed in `BulkImportReport.fieldErrors[].column`; absent → `<field>@<scope>`. */
   column?: string;
 }

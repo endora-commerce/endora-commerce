@@ -42,7 +42,10 @@ import { describeSearchError } from './search-error-detail.js';
  *      product document under it, so a rename or a deactivation has to reach
  *      the index)
  *   - `category.deleted.v1` → mark the category subtree's products (issue
- *      #1971: the same projection drops a deleted category's slug)
+ *      #1971: the same projection drops a deleted category's slug), and on
+ *      each channel the category was assigned to compare the channel's
+ *      category scope as a category joining or leaving it does (issue #2680:
+ *      an assignment of a deleted category does not count)
  *   - `searchReindexPort.reindexProducts` (an organisation merge) → mark
  *   - `attribute.updated.v1` → refreshAttributeSettings (index settings, not
  *      per-product: unchanged)
@@ -89,6 +92,17 @@ interface CatalogEvents extends Record<string, EventBase> {
   };
 }
 
+/**
+ * Spec 216 (FR-047; OQ-7 ruled B on 2026-12-23) — whether a `product.updated.v1` names SEO values
+ * only: every changed field is `seo` (what every product SEO write names) or `seo:<field>` (each SEO
+ * field it changed). `search` indexes no SEO value, so such an event needs no re-index. No
+ * `changedFields`, or an empty list, is not SEO-only: it re-indexes as it always has.
+ */
+export function isSeoOnlyProductChange(changedFields: readonly string[] | undefined): boolean {
+  if (changedFields === undefined || changedFields.length === 0) return false;
+  return changedFields.every((field) => field === 'seo' || field.startsWith('seo:'));
+}
+
 /** The `settings.value_changed` payload this module reacts to. */
 export type SettingChangedPayload = CatalogEvents['settings.value_changed'];
 
@@ -102,7 +116,8 @@ export interface SearchEventSubscriberDeps {
    * a subscriber of its own over its own indexer — it is the inline mode over
    * `indexer`, the behaviour before R-22.
    */
-  indexSync?: Pick<SearchIndexSync, 'mark'> & Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty'>>;
+  indexSync?: Pick<SearchIndexSync, 'mark'> &
+    Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty' | 'categoryScope' | 'recordCategoryScope'>>;
   /**
    * Universal-getter for Settings — required when the LLM-toggle reactor
    * is enabled (feature 006). When undefined, the `settings.value_changed`
@@ -145,6 +160,16 @@ export interface SearchMarkFailure {
 const booleanSchema = z.boolean();
 
 /**
+ * Issue #2680 — the signal on which the category channel changes of a commit are handled together
+ * ({@link SearchEventSubscriber.handleCollectedCategoryChanges}). The bus dispatches a commit's events
+ * one after another, awaiting each subscriber, so neither a tick nor a timer spans a bulk import; but
+ * every event of the commit is queued before the first is dispatched, and one emitted meanwhile is
+ * queued behind them, so the signal finds the whole commit collected. Internal to `search`: nothing
+ * else may subscribe to it.
+ */
+export const SEARCH_CATEGORY_CHANGES_COLLECTED_EVENT = 'search.category_changes_collected.v1';
+
+/**
  * How long `attribute.updated.v1` waits for a running index-sync pass before giving up on the
  * settings rewrite (logged); the next full reindex sweep writes every setting again, and a
  * `searchable` flip also queues catalog's `search_reindex` operation. Short, because the event is
@@ -154,7 +179,8 @@ const booleanSchema = z.boolean();
 export const SEARCH_ATTRIBUTE_SETTINGS_WAIT_MS = 10_000;
 
 export class SearchEventSubscriber {
-  private readonly indexSync: Pick<SearchIndexSync, 'mark'> & Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty'>>;
+  private readonly indexSync: Pick<SearchIndexSync, 'mark'> &
+    Partial<Pick<SearchIndexSync, 'exclusive' | 'markSettingsDirty' | 'categoryScope' | 'recordCategoryScope'>>;
 
   constructor(private readonly deps: SearchEventSubscriberDeps) {
     this.indexSync =
@@ -169,6 +195,15 @@ export class SearchEventSubscriber {
   /** `product.created.v1` / `product.updated.v1`. */
   async onProductUpserted(productId: string, eventName: string): Promise<void> {
     await this.markProducts([productId], eventName);
+  }
+
+  /**
+   * `product.updated.v1` — marks the product, unless the write changed only SEO values
+   * ({@link isSeoOnlyProductChange}): no index document holds one, so the re-index would be waste.
+   */
+  async onProductUpdated(payload: { productId: string; changedFields?: readonly string[] }): Promise<void> {
+    if (isSeoOnlyProductChange(payload.changedFields)) return;
+    await this.onProductUpserted(payload.productId, 'product.updated.v1');
   }
 
   /**
@@ -208,8 +243,9 @@ export class SearchEventSubscriber {
    * The drain reconciles every channel index against the memberships it reads
    * — adding where the product is a member, removing where it is not — so an
    * `add` and a `remove` take the same mark. The channel is recorded with it,
-   * after the id, for `search.index.products_synced` (R-22 item 8). Every other
-   * member type (CMS pages, blog posts, …) is not in this index and is ignored.
+   * after the id, for `search.index.products_synced` (R-22 item 8). A category's
+   * change re-projects products (issue #2680, below); every other member type
+   * (CMS pages, blog posts, …) is not in this index and is ignored.
    */
   async onSalesChannelMembershipChanged(payload: {
     channelId: string;
@@ -217,8 +253,110 @@ export class SearchEventSubscriber {
     entityId: string;
     op: 'add' | 'remove';
   }): Promise<void> {
+    if (payload.entityType === 'category') {
+      await this.onCategoryChannelChanged(payload.entityId, payload.channelId);
+      return;
+    }
     if (payload.entityType !== 'product') return;
     await this.mark([payload.entityId], 'sales_channels.membership_changed', payload.channelId);
+  }
+
+  /**
+   * Issue #2680 — a document's categories are the ones its channel shows, so a category joining or
+   * leaving a channel re-projects products on it: the category's subtree, whose documents name it,
+   * or **every** product of the channel when its category scope changed — it went from no category
+   * assignment to some, or from some to none, which changes the rule for every category.
+   *
+   * The scope change is told from the state recorded for the channel's documents
+   * (`indexSync.categoryScope`), never from a count read now: several categories joining or leaving
+   * at once (`addManyToChannel`, an import) all read the final count, so no event of the batch
+   * would see the first or last one (#2878 review). A state not known, or a sync that keeps none,
+   * re-projects the whole channel. The new state is recorded only once the marks are stored, so a
+   * failed mark leaves the old one and the next change does the work again.
+   */
+  private async onCategoryChannelChanged(categoryId: string, channelId: string): Promise<void> {
+    this.collectCategoryChannelChange(channelId, [categoryId], 'sales_channels.membership_changed');
+    await this.handleCollectedCategoryChanges();
+  }
+
+  /**
+   * Take in a category's channel change without handling it — what the module's subscription of
+   * `sales_channels.membership_changed` does, so that a commit announcing many (a bulk import, an
+   * assignment of many categories) is handled once per channel by
+   * {@link handleCollectedCategoryChanges}, on the signal the module queues behind the commit's events
+   * (`SEARCH_CATEGORY_CHANGES_COLLECTED_EVENT`). Answers `true` when nothing was collected before,
+   * that is when the caller must queue that signal.
+   */
+  collectCategoryChannelChange(channelId: string, categoryIds: readonly string[], eventName: string): boolean {
+    const first = this.collectedCategoryChanges.size === 0;
+    const entry = this.collectedCategoryChanges.get(channelId);
+    if (entry) for (const id of categoryIds) entry.categoryIds.add(id);
+    else this.collectedCategoryChanges.set(channelId, { categoryIds: new Set(categoryIds), eventName });
+    return first;
+  }
+
+  /** The variant of {@link collectCategoryChannelChange} for a membership event's payload; `false` for any other member type. */
+  collectCategoryMembershipChange(payload: { channelId?: unknown; entityType?: unknown; entityId?: unknown }): boolean {
+    if (payload.entityType !== 'category' || typeof payload.channelId !== 'string' || typeof payload.entityId !== 'string') {
+      return false;
+    }
+    return this.collectCategoryChannelChange(payload.channelId, [payload.entityId], 'sales_channels.membership_changed');
+  }
+
+  /**
+   * Handle every category change collected so far, one channel at a time; resolves once every change
+   * collected before the call is handled. Passes run one after another.
+   */
+  handleCollectedCategoryChanges(): Promise<void> {
+    this.lastCategoryPass = this.lastCategoryPass.catch(() => undefined).then(async () => {
+      const collected = this.collectedCategoryChanges;
+      this.collectedCategoryChanges = new Map();
+      for (const [channelId, { categoryIds, eventName }] of collected) {
+        await this.reprojectCategoriesOnChannel([...categoryIds], channelId, eventName);
+      }
+    });
+    return this.lastCategoryPass;
+  }
+
+  private collectedCategoryChanges = new Map<string, { categoryIds: Set<string>; eventName: string }>();
+  private lastCategoryPass: Promise<void> = Promise.resolve();
+
+  /**
+   * The per-channel step of {@link onCategoryChannelChanged}, shared with {@link onCategoryDeleted}:
+   * compare the channel's recorded category scope with the one now, re-project the whole channel
+   * when it flipped and the categories' subtrees, in one read, when it did not, and record the new
+   * scope only once the marks are stored.
+   */
+  private async reprojectCategoriesOnChannel(categoryIds: readonly string[], channelId: string, eventName: string): Promise<void> {
+    let productIds: string[];
+    let restricted: boolean;
+    try {
+      restricted = await this.deps.indexer.channelHasCategoryAssignments(channelId);
+      const recorded = await this.indexSync.categoryScope?.(channelId);
+      productIds =
+        recorded !== restricted
+          ? await this.deps.indexer.channelProductIds(channelId)
+          : categoryIds.length === 1
+            ? await this.deps.indexer.categorySubtreeProductIds(categoryIds[0]!)
+            : await this.deps.indexer.categoriesSubtreeProductIds(categoryIds);
+    } catch (err) {
+      this.log(err, eventName);
+      return;
+    }
+    if (productIds.length > 0) {
+      try {
+        await this.indexSync.mark(productIds, { channelId });
+      } catch (err) {
+        this.log(err, eventName, { searchIndexMarkFailed: true, productIds: [...productIds], channelId });
+        return;
+      }
+    }
+    try {
+      await this.indexSync.recordCategoryScope?.(channelId, restricted);
+    } catch (err) {
+      // The marks are stored; an unrecorded state only makes the next change re-project the channel.
+      this.log(err, eventName);
+    }
   }
 
   /**
@@ -266,16 +404,33 @@ export class SearchEventSubscriber {
    * re-projected. The structural subtree walk still finds them, and the
    * projection no longer includes a soft-deleted category. Marked like
    * `category.updated.v1` (spec 202, R-22).
+   *
+   * Issue #2680 (ruling on PR #2921) — an assignment of a deleted
+   * category does not count, so deleting a channel's last assigned category
+   * makes that channel show every category. The category's channel rows stay,
+   * so its channels are listed and each takes the same step as a category
+   * leaving it: the whole channel re-projected when its scope flipped.
    */
   async onCategoryDeleted(categoryId: string): Promise<void> {
+    const eventName = 'category.deleted.v1';
     let productIds: string[];
     try {
       productIds = await this.deps.indexer.categorySubtreeProductIds(categoryId);
     } catch (err) {
-      this.log(err, 'category.deleted.v1');
+      this.log(err, eventName);
       return;
     }
-    if (productIds.length > 0) await this.mark(productIds, 'category.deleted.v1');
+    if (productIds.length > 0) await this.mark(productIds, eventName);
+
+    let channelIds: string[];
+    try {
+      channelIds = await this.deps.indexer.categoryChannelIds(categoryId);
+    } catch (err) {
+      this.log(err, eventName);
+      return;
+    }
+    for (const channelId of channelIds) this.collectCategoryChannelChange(channelId, [categoryId], eventName);
+    await this.handleCollectedCategoryChanges();
   }
 
   /**

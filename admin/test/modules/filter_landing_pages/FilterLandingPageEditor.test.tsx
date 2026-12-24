@@ -337,6 +337,14 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     expect(screen.getByText('/c/wiertarki/bosch-pro')).toBeInTheDocument();
   });
 
+  it.each([
+    ['pl-PL', [version({ languageCode: 'en-US', path: '/en/c/drills/bosch' }), version()]],
+    ['en-US', [version({ languageCode: 'en-US', path: '/en/c/drills/bosch' })]],
+  ])('opens on %s, the first language in the channel\'s order that the page has', async (language, languages) => {
+    await openStored(page({ languages }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: language }).getAttribute('aria-selected')).toBe('true'));
+  });
+
   it('shows each version its address and an approximate product count with the warnings', async () => {
     state.validate = [
       check({

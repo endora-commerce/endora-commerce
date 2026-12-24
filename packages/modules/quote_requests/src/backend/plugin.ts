@@ -16,6 +16,7 @@ import type {
   CustomFieldListFilterPort,
   CustomFieldValuePort,
   OrderReadPort,
+  OrderQuoteSourcePort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
@@ -48,6 +49,7 @@ import {
   type AdminContextResolver,
 } from './routes.admin.js';
 import { registerQuoteRequestsSalesRepRoutes } from './routes.sales-reps.js';
+import type { QuoteVisibility } from './services/quote-visibility.js';
 import type { QuoteLineVisibility } from './services/admin-product-visibility.js';
 import type { LineCatalog } from './services/line-catalog.js';
 import type { AccessorySuggestions } from './services/accessory-suggestions.js';
@@ -170,6 +172,8 @@ export interface QuoteRequestsModuleOptions {
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
   orders: OrderReadPort;
+  /** `specs/219-quote-base-document/` (research R-06) — `orders`' lock on a base quote a share closes. */
+  orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
   /**
    * `specs/199-quote-request-parties/` (FR-006) — the payer's billing address on the quote.
    */
@@ -224,6 +228,8 @@ export interface QuoteRequestsModuleOptions {
    * `organizations`', so it is resolved, not rebuilt.
    */
   salesRepAssignment: SalesRepAssignmentPort;
+  /** `specs/222-quote-request-visibility/` — the one rule over the setting `quote_requests.visibility`. */
+  quoteVisibility: QuoteVisibility;
   /**
    * Feature 153 — the quote PDF's service (choices, remembered template,
    * download, e-mail), resolved when the routes are mounted. Absent: the four
@@ -350,6 +356,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       salesRepAssignment: options.salesRepAssignment,
       adminUsers: options.adminUsers,
       permissions: options.permissions,
+      quoteVisibility: options.quoteVisibility,
     }),
   );
   // `specs/147-saved-views/` (US3) — the Quote Request list's saved views.
@@ -384,6 +391,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     notificationService,
     ...(options.notificationKick ? { notificationKick: options.notificationKick } : {}),
     salesRepAssignment,
+    quoteVisibility: options.quoteVisibility,
     catalogProducts: options.catalogProducts,
     channelMembership: options.channelMembership,
     catalogAvailability: options.catalogAvailability,
@@ -436,6 +444,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     notificationService,
     ...(options.notificationKick ? { notificationKick: options.notificationKick } : {}),
     salesRepAssignment,
+    quoteVisibility: options.quoteVisibility,
     catalogProducts: options.catalogProducts,
     catalogAvailability: options.catalogAvailability,
     customerAccounts: options.customerAccounts,
@@ -448,6 +457,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     // Never absent: a failed marker read after a committed write is swallowed, so it must be said.
     log: options.log ?? consoleLogger,
     partyCandidates,
+    ...(options.orderQuoteSource ? { orderQuoteSource: options.orderQuoteSource } : {}),
   });
 
   const expiryWorker = new RfqExpiryWorker({
@@ -491,6 +501,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     eventService,
     defer: options.deferAfterCommit,
     stillPresent: options.isStillPresent,
+    ...(options.log ? { log: { warn: (context: Record<string, unknown>, message: string) => options.log!.warn(context, message) } } : {}),
   });
 
   return {
@@ -545,6 +556,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
         emFactory: options.emFactory,
         requireAdmin: options.requireAdmin,
         salesRepAssignment,
+        quoteVisibility: options.quoteVisibility,
         organizations: options.organizations,
       });
 

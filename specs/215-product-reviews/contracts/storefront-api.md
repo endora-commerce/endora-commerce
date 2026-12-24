@@ -153,9 +153,13 @@ export const productReviewCreateInputSchema = z.object({
   rating: z.number().int().min(1).max(5),
   title: z.string().trim().max(120).optional(),
   body: z.string().trim().max(5000).optional(),
-  displayName: z.string().trim().min(1).max(60).refine((v) => !v.includes('@')).optional(),
+  displayName: z.string().trim().max(60).refine((v) => !v.includes('@')).optional(),
 }).strict();
 ```
+
+An omitted `displayName` is defaulted from the account; an **empty** one stores none, so the review is
+shown as *Anonymous customer*, which is what the form says beside an emptied field (FR-011). The same
+holds on `PATCH`, where omitting it keeps the stored name.
 
 `201` → `productReviewOwnSchema` (below). Refusals: `404 PRODUCT_NOT_FOUND` (unknown / unavailable,
 FR-015), `404 PRODUCT_REVIEWS_NOT_OFFERED`, `409 PRODUCT_REVIEW_ALREADY_EXISTS` (`details.reviewId`),
@@ -214,7 +218,7 @@ e-mail link and the account consent list are the register's own routes.
 
   ```ts
   export const productReviewRequestConsentStateSchema = z.object({
-    offered: z.boolean(),            // requests_enabled on the request channel
+    offered: z.boolean(),            // requests_enabled and channel_enabled on the request channel
     active: z.boolean(),             // an active consent exists
     grantedAt: z.string().datetime().nullable(),
     source: z.enum(['checkout', 'account']).nullable(),

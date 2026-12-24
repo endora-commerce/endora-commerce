@@ -45,6 +45,9 @@ export const rfqStatusSchema = z.enum([
   'Approved',
   'Completed',
   'Expired',
+  // `specs/219-quote-base-document/` (FR-050) — closed and final: replaced by a
+  // quote derived from it, whose share closed it. Neither cancelled, expired nor open.
+  'Superseded',
 ]);
 /**
  * The status of a quote request as the HTTP API answers it.
@@ -52,6 +55,29 @@ export const rfqStatusSchema = z.enum([
  * @extensible unknown values: treat it as closed, neither open nor orderable.
  */
 export type RfqStatus = z.infer<typeof rfqStatusSchema>;
+
+/**
+ * `specs/219-quote-base-document/` (contracts/admin-api.md §5) — another quote of
+ * the chain as a reader is allowed to see it: its id, its number and its status,
+ * and nothing else. A quote the reader may not open is never one of these.
+ */
+export const relatedQuoteSchema = z
+  .object({
+    id: uuidSchema,
+    businessId: z.string(),
+    status: rfqStatusSchema,
+  })
+  .strict();
+export type RelatedQuote = z.infer<typeof relatedQuoteSchema>;
+
+/**
+ * `specs/219-quote-base-document/` (FR-052, FR-053) — what sharing a derived
+ * quote does to its base quote: `close` sets it to `Superseded`, `keep_open`
+ * leaves it alone.
+ */
+export const BASE_QUOTE_ON_SHARE_VALUES = ['close', 'keep_open'] as const;
+export const baseQuoteOnShareSchema = z.enum(BASE_QUOTE_ON_SHARE_VALUES);
+export type BaseQuoteOnShare = z.infer<typeof baseQuoteOnShareSchema>;
 
 // ---------------------------------------------------------------------------
 // Items
@@ -191,6 +217,12 @@ export const rfqEventTypeSchema = z.enum([
   // and never a fill.
   'parties-changed',
   'parties-filled',
+  // `specs/219-quote-base-document/` (data-model §3) — the share of a quote derived from this
+  // one closed it (`Superseded`). A customer reply never carries the derived quote's id.
+  'superseded',
+  // `specs/219-quote-base-document/` (customer-api.md §2) — customer replies only: a quote was
+  // created based on this one. Projected at read time, never stored; its id is the derived quote's.
+  'derived-quote-created',
 ]);
 export type RfqEventType = z.infer<typeof rfqEventTypeSchema>;
 
@@ -203,6 +235,12 @@ export const quoteRequestEventSchema = z.object({
   actorRoleLabel: z.string().nullable(),
   payload: z.record(z.string(), z.unknown()),
   revisionId: uuidSchema.nullable(),
+  /**
+   * `specs/219-quote-base-document/` (customer-api.md §2) — **customer replies**: the other quote
+   * of the chain this event names, resolved for this reader (`null` = not readable). Absent on an
+   * event that names none.
+   */
+  relatedQuote: relatedQuoteSchema.nullable().optional(),
   createdAt: isoDateTimeSchema,
 });
 export type QuoteRequestEvent = z.infer<typeof quoteRequestEventSchema>;
@@ -389,6 +427,11 @@ export const quoteRequestHistoryEntryKindSchema = z.enum([
   // was filled.
   'parties_changed',
   'parties_filled',
+  // `specs/219-quote-base-document/` (FR-013, FR-058) — a quote was created based on this one
+  // (projected at read time from the derived quote's row, never stored), and this quote was
+  // closed by the share of one derived from it.
+  'derived_quote_created',
+  'superseded',
 ]);
 export type QuoteRequestHistoryEntryKind = z.infer<typeof quoteRequestHistoryEntryKindSchema>;
 
@@ -468,8 +511,18 @@ export const quoteRequestHistoryEntrySchema = z.object({
   reason: z.string().nullable(),
   /** `modified` entries only; `[]` = a modification that changed nothing listable. */
   changes: z.array(quoteRequestHistoryChangeSchema).nullable(),
-  /** Resubmission source. */
+  /**
+   * Resubmission source. `specs/219-quote-base-document/` (admin-api.md §6) — `null` when the
+   * reader may not open that quote.
+   */
   relatedQuoteRequestId: uuidSchema.nullable(),
+  /**
+   * `specs/219-quote-base-document/` (admin-api.md §6) — the other quote of the chain this entry
+   * names, as the reader may see it: the base on a `created`, `created_by_admin`, `submitted` or
+   * `resubmitted` entry, the derived quote on `derived_quote_created` and `superseded`. `null` when
+   * the reader may not open it; absent on an older backend.
+   */
+  relatedQuote: relatedQuoteSchema.nullable().optional(),
   /** `specs/199-quote-request-parties/` T036 — `parties_changed` / `parties_filled` entries only. */
   parties: z.array(quoteRequestHistoryPartyChangeSchema).optional(),
   /** Completion. */
@@ -807,6 +860,28 @@ export const quoteRequestSchema = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   /** `specs/199-quote-request-parties/` — payer, branch and contact ({@link quoteRequestPartiesSchema}). */
   parties: quoteRequestPartiesSchema.optional(),
+  /**
+   * `specs/219-quote-base-document/` (contracts/admin-api.md §5, customer-api.md §1) — the quote
+   * this one is based on, and the quotes based on it (newest first), each only when the reader may
+   * open it. A quote the reader may not open is absent: `null`, or not in the array. Absent on an
+   * older backend.
+   */
+  baseQuote: relatedQuoteSchema.nullable().optional(),
+  derivedQuotes: z.array(relatedQuoteSchema).optional(),
+  /**
+   * **Admin replies only** (`specs/219-quote-base-document/`, FR-014) — that a related quote
+   * exists outside the reader's reach; never how many, never which. A customer reply carries
+   * neither key.
+   */
+  baseQuoteOutOfReach: z.boolean().optional(),
+  derivedQuotesOutOfReach: z.boolean().optional(),
+  /**
+   * **Admin replies only** — what this quote's share does to its base; `null` without a base,
+   * with a closed one, when the base is out of reach or of another Organization.
+   */
+  baseQuoteOnShare: baseQuoteOnShareSchema.nullable().optional(),
+  /** **Admin replies only** — when the quote became `Superseded`. */
+  supersededAt: isoDateTimeSchema.nullable().optional(),
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
   version: z.number().int().nonnegative(),
@@ -1082,6 +1157,14 @@ export const adminCreateQuoteRequestLineSchema = z.object({
   lineDescription: z.string().trim().max(QUOTE_LINE_DESCRIPTION_MAX).nullable().optional(),
   /** Feature 159 — the `groups[].key` this line belongs to; absent or `null` = ungrouped. */
   groupKey: lineGroupKeySchema.nullable().optional(),
+  /**
+   * `specs/219-quote-base-document/` (research R-08) — the line of the base
+   * quote this line was carried from. It must be a line of `baseQuoteRequestId`,
+   * of the same product, named once, else `400 VALIDATION_FAILED`. The server
+   * then copies its variant, variant label and packaging; a `variantId` sent
+   * beside it must equal the stored one.
+   */
+  baseLineId: canonicalUuidSchema.optional(),
 });
 export type AdminCreateQuoteRequestLine = z.infer<typeof adminCreateQuoteRequestLineSchema>;
 
@@ -1148,10 +1231,87 @@ export const adminCreateQuoteRequestSchema = z
      * the administrator's rules inside the creating Command.
      */
     customFieldValues: customFieldValuesSchema.optional(),
+    /**
+     * `specs/219-quote-base-document/` (FR-003, FR-009) — the quote this one is
+     * based on. The caller must be able to read it, else `404 NOT_FOUND`, and it
+     * must be of the request's Organization, else
+     * `422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH`. Stored once; never changed.
+     */
+    baseQuoteRequestId: canonicalUuidSchema.optional(),
+    /**
+     * `specs/219-quote-base-document/` (FR-052) — what this quote's share does to
+     * its base. Absent with an open base: the default; with a closed base it is
+     * stored as `null` whatever was sent. Without a base it is refused.
+     */
+    baseQuoteOnShare: baseQuoteOnShareSchema.optional(),
   })
   // A new quote has no stored group, so a separator's `groupKey` must name one of the body's.
-  .superRefine((body, ctx) => refineLineGrouping(ctx, { ...body, groups: body.groups ?? [] }));
+  .superRefine((body, ctx) => {
+    refineLineGrouping(ctx, { ...body, groups: body.groups ?? [] });
+    if (body.baseQuoteOnShare !== undefined && body.baseQuoteRequestId === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['baseQuoteOnShare'],
+        message: 'A choice for the base quote needs a base quote.',
+      });
+    }
+  });
 export type AdminCreateQuoteRequest = z.infer<typeof adminCreateQuoteRequestSchema>;
+
+/**
+ * `GET /api/v1/admin/quote-requests/:id/derivation-draft`
+ * (`specs/219-quote-base-document/`, contracts/admin-api.md §1) — the prefill of
+ * the create screen for a quote based on `:id`. Reads only. The customer's
+ * proposed prices and the validity are never in it, not even as `null`.
+ * `null` for a party or the channel: it is no longer eligible, so the screen
+ * asks for another. `baseQuoteOnShareDefault` is `null` when the base is closed
+ * and no choice is offered.
+ */
+export const adminQuoteRequestDerivationDraftLineSchema = z
+  .object({
+    baseLineId: uuidSchema,
+    productId: uuidSchema,
+    productName: z.string(),
+    variantId: uuidSchema.nullable(),
+    variantLabel: z.string().nullable(),
+    packagingUnitName: z.string().nullable(),
+    packagingUnitBaseQuantity: z.number().finite().positive().nullable(),
+    quantity: z.number().int().positive(),
+    agreedUnitPrice: z.number().finite().nullable(),
+    lineNote: z.string().nullable(),
+    lineDescription: z.string().nullable(),
+    groupKey: lineGroupKeySchema.nullable(),
+  })
+  .strict();
+export const adminQuoteRequestDerivationDraftSchema = z
+  .object({
+    baseQuote: relatedQuoteSchema,
+    organizationId: uuidSchema,
+    customerAccountId: uuidSchema.nullable(),
+    payerOrganizationId: uuidSchema.nullable(),
+    salesChannelId: uuidSchema.nullable(),
+    currency: z.string().length(3),
+    headerNote: z.string().nullable(),
+    customFieldValues: z.record(z.string(), z.unknown()),
+    groups: z.array(z.object({ key: lineGroupKeySchema, name: z.string() }).strict()),
+    /** In display order. */
+    lines: z.array(adminQuoteRequestDerivationDraftLineSchema),
+    /** Anchored to the remaining lines. */
+    separators: z.array(separatorInputSchema),
+    /** Lines whose product the caller may no longer use, by A's stored name. */
+    leftOutLines: z.array(z.object({ productName: z.string(), variantLabel: z.string().nullable() }).strict()),
+    baseQuoteOnShareDefault: baseQuoteOnShareSchema.nullable(),
+  })
+  .strict();
+export type AdminQuoteRequestDerivationDraft = z.infer<typeof adminQuoteRequestDerivationDraftSchema>;
+
+/**
+ * `PUT /api/v1/admin/quote-requests/:id/base-quote-choice`
+ * (`specs/219-quote-base-document/`, contracts/admin-api.md §3) — change what the
+ * share of this draft does to its base quote. Honours `If-Match`.
+ */
+export const adminSetBaseQuoteChoiceSchema = z.object({ onShare: baseQuoteOnShareSchema }).strict();
+export type AdminSetBaseQuoteChoice = z.infer<typeof adminSetBaseQuoteChoiceSchema>;
 
 /**
  * `GET /api/v1/admin/quote-requests/create-defaults`
@@ -1311,6 +1471,11 @@ export interface RfqCreatedByAdminEventPayload {
   organizationId: string;
   adminUserId: string | null;
   origin: OriginReference | null;
+  /**
+   * `specs/219-quote-base-document/` (FR-042) — the quote this one is based on;
+   * absent for a quote without one.
+   */
+  baseQuoteRequestId?: string;
 }
 
 /** Spec 202 — every id lower-cased at parse, as on {@link adminCreateQuoteRequestLineSchema}. */
@@ -1377,11 +1542,16 @@ export type AdminApproveQuoteRequest = z.infer<typeof adminApproveQuoteRequestSc
 
 /**
  * `POST /api/v1/admin/quote-requests/:id/share`
- * (`specs/192-quote-request-draft-share/`, contracts/admin-api.md §1) — no
- * body: an empty object is accepted, any key refused. `If-Match` carries the
+ * (`specs/192-quote-request-draft-share/`, contracts/admin-api.md §1) — an
+ * empty object is accepted, any unknown key refused. `If-Match` carries the
  * version, as on `PATCH /:id`.
+ *
+ * `specs/219-quote-base-document/` (contracts/admin-api.md §4) —
+ * `confirmedBaseQuoteStatus` is the base quote's status as the confirmation
+ * showed it. A share set to close a base that is `Approved` at the lock is
+ * refused `409 RFQ_BASE_QUOTE_ACCEPTED` unless this says `Approved`.
  */
-export const adminShareQuoteRequestSchema = z.object({}).strict();
+export const adminShareQuoteRequestSchema = z.object({ confirmedBaseQuoteStatus: rfqStatusSchema.optional() }).strict();
 export type AdminShareQuoteRequest = z.infer<typeof adminShareQuoteRequestSchema>;
 
 export const adminCancelQuoteRequestSchema = z
@@ -1500,7 +1670,20 @@ export type QuoteRequestStatus =
   | 'Canceled'
   | 'Approved'
   | 'Completed'
-  | 'Expired';
+  | 'Expired'
+  // `specs/219-quote-base-document/` (FR-050) — closed and final, never open.
+  | 'Superseded';
+
+/**
+ * The module setting `quote_requests.visibility` (`specs/222-quote-request-visibility/`): which
+ * quote requests an administrator without `rfqs:see_all` sees among those of the Organizations
+ * they reach — `everyone` (the default): all of them; `own`: the ones they raised, the ones
+ * assigned to them and those of the Organizations they are assigned to.
+ */
+export const QUOTE_REQUEST_VISIBILITY_SETTING_CODE = 'quote_requests.visibility';
+/** The values of {@link QUOTE_REQUEST_VISIBILITY_SETTING_CODE}. */
+export const quoteRequestVisibilitySettingSchema = z.enum(['everyone', 'own']);
+export type QuoteRequestVisibilitySetting = z.infer<typeof quoteRequestVisibilitySettingSchema>;
 
 /** The statuses that mean "this quote is still live". */
 export const OPEN_QUOTE_REQUEST_STATUSES: readonly QuoteRequestStatus[] = [
@@ -1631,6 +1814,13 @@ export interface QuoteRequestLineRecord {
  * `organizations` counts the open quotes per organisation on the sales-rep
  * screen, which is where `OPEN_QUOTE_REQUEST_STATUSES` had been written out by
  * hand.
+ *
+ * **Who asks matters** (`specs/222-quote-request-visibility/` FR-005). While
+ * {@link QUOTE_REQUEST_VISIBILITY_SETTING_CODE} is `own`, a call made for an administrator without
+ * `rfqs:see_all` is narrowed to the quotes they may see: a hidden one answers as an unknown one,
+ * `null` or absent from a batch. The system, a customer and an API key are not narrowed. So a module
+ * that **stores a figure** derived from a quote reads it in a system scope (`withSystemScope`) first;
+ * otherwise what it stores for everybody depends on whose request computed it.
  *
  * **Owner off:** the seam fails closed — resolving this port throws
  * `ModuleDisabledError` and the call answers 503 `MODULE_DISABLED`, so nothing
@@ -2087,6 +2277,27 @@ export const RfqSharedEventV1Schema = z
   })
   .strict();
 export type RfqSharedEvent = z.infer<typeof RfqSharedEventV1Schema>;
+
+/**
+ * `specs/219-quote-base-document/` (FR-059) — a base quote was closed as *Superseded* by the share of a
+ * quote derived from it (`quote_request.supersede`, a child of `quote_request.share`). Emitted once,
+ * after the share's transaction commits, whether or not anyone listens. Not offered to webhooks. A
+ * customer-facing subscriber must check `sharedWithCustomer` of both quotes.
+ */
+export const RFQ_SUPERSEDED_EVENT = 'rfq.superseded.v1' as const;
+
+/** Payload of `rfq.superseded.v1`. */
+export const RfqSupersededEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    /** The base quote, now *Superseded*. */
+    rfqId: uuidSchema,
+    /** The derived quote whose share closed it. */
+    supersededByRfqId: uuidSchema,
+    organizationId: uuidSchema,
+  })
+  .strict();
+export type RfqSupersededEvent = z.infer<typeof RfqSupersededEventV1Schema>;
 
 /** The contact, the branch or the payer of a quote changed (`change_parties`, `fill_parties`). */
 export const RFQ_PARTIES_CHANGED_EVENT = 'rfq.parties_changed.v1' as const;

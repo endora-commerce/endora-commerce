@@ -26,6 +26,14 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
 - Data: `getProductReviewsPage(productId, page)` in `storefront/lib/api/product-reviews.ts`, tagged
   `PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS.product(productId)`; page from `?reviewsPage=` read through
   `storefront/lib/url-typed-values.ts` (positive integer, else 1).
+- **Streamed, never awaited** *(amended 2026-12-23, PR C3)*: `startProductReviews`
+  (`storefront/lib/reviews/product-reviews-read.ts`) starts the read once the product is known; the
+  inline summary, the section and the `Product` JSON-LD each wait for it inside their own `Suspense`, so
+  the first byte does not. The read never rejects and gives up after 3 s; without it the page has no
+  reviews and the plain `Product`. Consequence: the server still renders the reviews into the same
+  response, but a browser without JavaScript does not display them. *Coordinator ruling of
+  2026-12-23*, recorded in FR-035 and User Story 3. The form's own no-JavaScript path stays, for a page
+  whose scripts have not loaded yet.
 - Near the title: `RatingSummaryInline` (stars + average + count, an anchor link to `#reviews`, where
   the verification statement is), only when `reviewCount > 0`.
 - Section `<section id="reviews" aria-labelledby="reviews-heading">` placed before the related-products
@@ -52,7 +60,10 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
   - per review, signed-in non-author → *Report* (client, PR C) with a reason select.
 - Accessibility: WCAG 2.2 AA per `.claude/skills/ux-laws/SKILL.md`; the form works without JavaScript
   (server action + native radios); focus moves to the status message after submit.
-- No layout shift: the inline summary reserves its height; the section is below the fold.
+- No layout shift: the place of the inline summary is sent with the page, 24 px high and wide enough for
+  the longest count, and stays when there is nothing to show; the section is below the fold.
+- A link to `#reviews` arrives before the streamed section: `ScrollToReviews` goes to it once it is there,
+  unless the reader has scrolled.
 
 ## 3. Structured data — `withProductReviewsJsonLd`
 
@@ -96,11 +107,15 @@ export function withProductReviewsJsonLd(
   page **that have a display name**; an *Anonymous customer* review counts in `aggregateRating` but is
   not listed (FR-038, review N10), and `review` is omitted when none is left. The `labels.anonymous`
   parameter is therefore dropped from the signature. Nothing is added to any other JSON-LD object on the page.
-- `<JsonLd data={withProductReviewsJsonLd(product.structuredDataJsonLd, reviewsPage, …)} />` replaces
-  the current render call; the existing `<` escaping stays in `JsonLd`.
+- `<ProductJsonLd product={product.structuredDataJsonLd} reviews={reviews} />` replaces the current
+  render call and applies it once the reviews are read; the existing `<` escaping stays in `JsonLd`.
 - `seo.ts` is unchanged (research R-12 §4).
 
 ## 4. Listing tiles
+
+*Amended 2026-12-23 (PR C3):* a listing waits at most 500 ms for its averages (`readProductRatings`) and
+is shown without them otherwise. `catalog` and `search` have them; `c/[slug]` gets the same call and
+prop after the filter landing pages (`specs/218-filter-landing-pages/`), which change that page.
 
 - Listing routes (`storefront/app/(catalog)/c/[slug]`, `catalog`, `search`) fetch
   `getProductReviewSummaries(productIds)` once per page (tag `product_reviews:summaries`) when
@@ -119,6 +134,11 @@ export function withProductReviewsJsonLd(
   R-28), switching off sends `DELETE`; the consent text from the state read is shown beside it; shown
   while `offered || active`. On `409 COMMUNICATION_CONSENT_TEXT_CHANGED` the page re-reads the state
   and shows the new text with a message asking to confirm again.
+  The section answers for itself, under its own heading, which takes the focus: what was saved
+  (`?status=`), what failed (`?requestsError=<code>`, in words about the consent), and, when the state
+  cannot be read, one line with *Try again* and the way to *E-mail consents*. After every answer the box
+  shows what is stored. A consent that is active already is not posted again. In a session opened on the
+  customer's behalf there is no box, only *Withdraw the consent* while one is active.
 
 ## 6. Messages
 
@@ -166,7 +186,7 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
   see the company's orders. An order does not count if it was cancelled, refunded in full, or if the
   product was returned in full. A complaint settled with money while the customer kept the product,
   or a partial return, does not remove the mark. Reviews marked 'Not verified' come from customers
-  for whom we found no such order. Reviews marked 'Imported' come from our previous shop; 'Verified
+  for whom we found no such order. Reviews marked 'Imported, not verified' come from our previous shop; 'Verified
   purchase (previous shop)' means that shop confirmed the purchase. Every review is read by our staff
   before it is published. We publish positive and negative reviews alike and reject a review only for
   a listed reason (spam, offensive content, off-topic, personal data, not about the product, or
@@ -180,7 +200,7 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
   brane pod uwagę, jeśli zostało anulowane, w całości zwrócono za nie pieniądze albo produkt zwrócono
   w całości. Reklamacja rozpatrzona zwrotem pieniędzy, gdy klient zatrzymał produkt, ani częściowy
   zwrot nie odbierają oznaczenia. Opinie oznaczone „Niezweryfikowana” pochodzą od klientów, dla których
-  nie znaleźliśmy takiego zamówienia. Opinie oznaczone „Zaimportowana” pochodzą z naszego poprzedniego
+  nie znaleźliśmy takiego zamówienia. Opinie oznaczone „Zaimportowana, niezweryfikowana” pochodzą z naszego poprzedniego
   sklepu; „Zweryfikowany zakup (poprzedni sklep)” oznacza, że zakup potwierdził tamten sklep. Każdą
   opinię przed publikacją czyta nasz zespół. Publikujemy opinie pozytywne i negatywne i odrzucamy
   opinię wyłącznie z podanego powodu (spam, treści obraźliwe, nie na temat, dane osobowe, nie dotyczy
@@ -205,7 +225,7 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
 
 - `storefront/components/reviews/ReviewRequestConsentField.tsx`, rendered by
   `storefront/app/(commerce)/checkout/page.tsx` beside the existing optional-module sections, only when
-  `modules.isPresent('product_reviews')`, the shopper is signed in, and the consent state read answers
+  `modules.isPresent('product_reviews')`, the shopper is signed in, the account was read and nobody acts on its behalf, and the consent state read answers
   `offered && !active`. A native, **unticked** checkbox `name="reviewRequestConsent"` in its own
   `fieldset`, with the backend's consent text as its label; not pre-ticked, not required, not grouped
   with the terms acceptance or a newsletter box.

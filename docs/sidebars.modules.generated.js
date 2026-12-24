@@ -445,6 +445,7 @@ const modules = [
     label: 'Product reviews', key: 'product_reviews',
     link: { type: 'doc', id: 'modules/product-reviews/index' },
     items: [
+      'modules/product-reviews/import',
       'module-reference/product-reviews',
     ],
   },

@@ -1,12 +1,13 @@
 ---
 title: SEO
-description: Wyznaczanie meta tagów, indeks map witryny i jego pliki, ustawienia robots dla wyszukiwarek i llms.txt
+description: Wyznaczanie meta tagów, dyrektywa dla robotów i strona kanoniczna każdej strony, indeks map witryny i jego pliki, ustawienia robots dla wyszukiwarek i llms.txt
 ---
 
 # SEO (`seo`)
 
-Wyznaczanie meta tagów dla każdej strony, publiczna mapa witryny XML oraz to, co wyszukiwarki
-dowiadują się o całym sklepie danego kanału sprzedaży.
+Wyznaczanie meta tagów dla każdej strony, dyrektywa dla robotów i strona kanoniczna pojedynczej
+strony, publiczna mapa witryny XML oraz to, co wyszukiwarki dowiadują się o całym sklepie danego
+kanału sprzedaży.
 
 ## API publiczne
 
@@ -19,20 +20,21 @@ dowiadują się o całym sklepie danego kanału sprzedaży.
 | `GET /api/v1/storefront/seo/robots-policy` | sklep | Domyślna polityka robots kanału sprzedaży, którego dotyczy żądanie, w postaci `{ index, follow }` |
 | `GET /api/v1/storefront/seo/crawler-files` | sklep | To, z czego powstają pliki `robots.txt` i `llms.txt` kanału sprzedaży, którego dotyczy żądanie: jego własne instrukcje i dodatkowa treść wraz z polityką, nazwą sklepu i informacją, czy sklep jest otwarty dla anonimowych odwiedzających. Odpowiada także w sklepie dla nich zamkniętym |
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | sklep | Nadpisania kategorii lub strony CMS obowiązujące w danym języku kanału sprzedaży żądania (`?language=`, a bez niego nagłówek `Accept-Language` żądania, każde dopasowane do języków kanału), pole po polu; `null` tam, gdzie nadpisania nie ma. Opisywana jest tylko strona, którą klient może otworzyć w tym kanale: dla kategorii nieaktywnej lub leżącej pod nieaktywną kategorią, strony CMS, która nie jest opublikowana i aktywna albo której kanał nie udostępnia, języka, którego kanał nie obsługuje, oraz dla produktu odpowiedź to `404` |
+| `GET /api/v1/storefront/seo/directives/:entityType/:entityId` | sklep | Własna dyrektywa dla robotów produktu, kategorii lub strony CMS, adres jej strony kanonicznej tam, gdzie ta obowiązuje, oraz wersje językowe, których nie ma w mapie witryny — w danym języku kanału sprzedaży żądania (`?language=`, a bez niego `Accept-Language`). `404` dla strony lub języka, których kanał nie udostępnia — zob. [dla własnego sklepu](#page-robots-and-canonical-custom-storefront) |
 | `GET /api/v1/admin/seo/crawler-files/preview` | administrator (`settings:read`) | Podgląd pliku `robots.txt` albo `llms.txt` kanału sprzedaży — domyślnego kanału systemowego, gdy żaden nie został wskazany: część generowana przez jego sklep, pobrana z tego sklepu, obok zapisanego tekstu |
 | `GET /api/v1/admin/seo/sitemap` | administrator (`catalog:write`) | Jeden wiersz na kanał sprzedaży: adres sklepu, czy mapa jest udostępniana i dlaczego nie, stan jej budowania, ostatni błąd, host zgłoszony przez żądania mapy oraz liczba plików, adresów i rozmiar |
 | `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | administrator (`catalog:write`) | Żądanie pełnego przebudowania mapy tego kanału: `202`, gdy trafiło do kolejki, `200` ze stanem, w jakim się zakończyło, gdy mapa powstawała w trakcie żądania; dla kanału, który nie udostępnia mapy witryny, `409 SITEMAP_NOT_ADVERTISED` (przyczynę podaje `details.advertised`) i nic nie jest zlecane |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/status` | administrator (`catalog:write`) | Ten sam wiersz dla jednego kanału |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/files` | administrator (`catalog:write`) | Pliki mapy witryny tego kanału, każdy z typem, modułem, liczbą adresów, rozmiarem i datą ostatniej zmiany; plik wyłączonego modułu ma oznaczenie `withheld` |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Indeks map witryny tego kanału albo jeden z jego plików (`?file=`), do podglądu lub pobrania (`?download=1`); przed pierwszym zbudowaniem `409 SITEMAP_NOT_BUILT` |
-| `GET /api/v1/admin/seo/meta/product/:id` | administrator (`catalog:read`) | Metadane produktu w danym zakresie (`?channelId=`, `?languageCode=`): własna albo dziedziczona wartość każdego pola, wyznaczone metadane i źródło każdej wartości |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku |
-| `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
+| `GET /api/v1/admin/seo/meta/product/:id` | administrator (`catalog:read`) | Metadane produktu w danym zakresie (`?channelId=`, `?languageCode=`): własna albo dziedziczona wartość każdego pola, wyznaczone metadane i źródło każdej wartości; `directives` zawiera dyrektywę dla robotów i stronę kanoniczną w tym zakresie oraz informację, gdzie strona kanoniczna obowiązuje |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:read` lub `catalog:write`; strona CMS wymaga też `cms.read` lub `catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku; `directives` zawiera obowiązującą tam dyrektywę dla robotów i stronę kanoniczną oraz, dla każdego kanału sprzedaży, informację, gdzie strona kanoniczna obowiązuje |
+| `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania), łącznie z `robots` i `canonical`; odrzucona strona kanoniczna daje odpowiedź `422 SEO_CANONICAL_INVALID`, a produkt — `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Usunięcie nadpisania kategorii lub strony CMS w danym języku (`?locale=`); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
 
 ## Roboty wyszukiwarek
 
-**Ustawienia → SEO → Domyślne robots** decyduje o tym, co wyszukiwarki dowiadują się o każdej
+**Ustawienia → SEO → Domyślna dyrektywa dla robotów** decyduje o tym, co wyszukiwarki dowiadują się o każdej
 stronie sklepu danego kanału sprzedaży. To przełącznik, którym można wyłączyć cały sklep
 z wyników wyszukiwania — kopię testową, wersję demonstracyjną, sklep przed otwarciem — bez
 zmieniania jakiejkolwiek strony.
@@ -80,7 +82,7 @@ przed wprowadzeniem tego ustawienia.
 
 ### Dlaczego `robots.txt` pozostaje otwarty
 
-*Domyślne robots* nie zmienia pliku `robots.txt`, a kanał z `NOINDEX` nie może go zamykać wpisem
+*Domyślna dyrektywa dla robotów* nie zmienia pliku `robots.txt`, a kanał z `NOINDEX` nie może go zamykać wpisem
 `Disallow: /`. Robot musi pobrać stronę, żeby odczytać, że nie wolno jej indeksować; strona,
 której nie wolno mu pobrać, nadal może trafić do wyników — po samym adresie — jeśli linkują do
 niej inne witryny.
@@ -151,7 +153,7 @@ zostaną zaktualizowane: ekran Ustawień pokazuje wybór i tekst, a nic w takim 
 stosuje — jego `robots.txt` pozostaje plikiem, z którym sklep został zbudowany, a pliku
 `llms.txt` nie ma wcale. Ekran Ustawień
 informuje o tym tam, gdzie ma na to dowód: gdy sklep odpowiada backendowi, nie potwierdzając,
-że obsługuje te ustawienia, wiersz *Domyślne robots* i oba podglądy informują, że sklep może
+że obsługuje te ustawienia, wiersz *Domyślna dyrektywa dla robotów* i oba podglądy informują, że sklep może
 działać w starszej wersji, która ich nie stosuje. Lista plików do
 skopiowania oraz plik do usunięcia są podane w informacjach o wydaniu: sklep, który zachowa stary
 plik `app/robots.ts` obok nowej trasy, nadal serwuje stary plik, a build tego nie zgłasza.
@@ -303,7 +305,7 @@ mające własną wartość — tekst dla wszystkich kanałów ich nie dotyczy, a
 z nich podgląd pokazuje plik, który ten kanał faktycznie serwuje. Administratorowi, który nie
 może wyświetlać listy kanałów sprzedaży, pokazywany jest domyślny kanał systemowy.
 
-W kanale sprzedaży, w którym *Domyślne robots* ma wartość `NOINDEX`, podgląd informuje, że
+W kanale sprzedaży, w którym *Domyślna dyrektywa dla robotów* ma wartość `NOINDEX`, podgląd informuje, że
 `robots.txt` celowo pozostaje otwarty, i ostrzega, gdy Twój tekst zabrania wszystkim robotom
 pobierania czegokolwiek (`Disallow: /`) — zobacz
 [dlaczego `robots.txt` pozostaje otwarty](#dlaczego-robotstxt-pozostaje-otwarty).
@@ -320,7 +322,7 @@ przypadków Twój własny tekst jest nadal widoczny, osobno, a zapisywanie dzia�
 | --- | --- | --- |
 | *Nie udało się połączyć ze sklepem* | Sklep nie odpowiedział w ciągu trzech sekund, odrzucił połączenie, odpowiedział błędem lub przekierowaniem albo czymś, co nie jest tekstowym plikiem `robots.txt` | Sprawdź, czy sklep działa i czy **Storefront URL** kanału to jego rzeczywisty adres — taki, pod którym sklep sam odpowiada, a nie taki, który do niego przekierowuje. **Sprawdź ponownie** pyta jeszcze raz. Przyczynę podaje log serwera |
 | *Ten kanał sprzedaży nie ma skonfigurowanego adresu sklepu* | Nie ustawiono ani ustawienia **Storefront URL** kanału, ani zmiennej `STOREFRONT_BASE_URL`, więc nie ma adresu, pod który można zapytać | Ustaw **Ustawienia → Sales Channels → Storefront URL** dla tego kanału |
-| *Ten sklep nie potwierdził, że obsługuje własne instrukcje* | Sklep odpowiedział plikiem `robots.txt`, ale bez nagłówka, którym przedstawia się aktualny sklep. Najczęściej działa w wersji sprzed tej funkcji, która serwuje wyłącznie reguły generowane — pokazane jako plik — i ignoruje Twój tekst oraz *Domyślne robots*. Tak samo wygląda serwer proxy usuwający ten nagłówek oraz sklep zaktualizowany tylko częściowo | Zaktualizuj sklep — zobacz [sklep utworzony przed tą funkcją](#sklep-utworzony-przed-tą-funkcją) — i sprawdź poleceniem `curl -sI <sklep>/robots.txt`, czy dociera nagłówek `X-Endora-Crawler-Files`. Odpowiadający komunikat pojawia się w wierszu *Domyślne robots* |
+| *Ten sklep nie potwierdził, że obsługuje własne instrukcje* | Sklep odpowiedział plikiem `robots.txt`, ale bez nagłówka, którym przedstawia się aktualny sklep. Najczęściej działa w wersji sprzed tej funkcji, która serwuje wyłącznie reguły generowane — pokazane jako plik — i ignoruje Twój tekst oraz *Domyślna dyrektywa dla robotów*. Tak samo wygląda serwer proxy usuwający ten nagłówek oraz sklep zaktualizowany tylko częściowo | Zaktualizuj sklep — zobacz [sklep utworzony przed tą funkcją](#sklep-utworzony-przed-tą-funkcją) — i sprawdź poleceniem `curl -sI <sklep>/robots.txt`, czy dociera nagłówek `X-Endora-Crawler-Files`. Odpowiadający komunikat pojawia się w wierszu *Domyślna dyrektywa dla robotów* |
 | *Ten adres jest wspólny dla wszystkich kanałów sprzedaży* | Adres pochodzi ze zmiennej `STOREFRONT_BASE_URL`, jednej dla wszystkich kanałów, więc podgląd dotyczy tego wspólnego sklepu | Nic, jeśli instancja ma jeden sklep. Gdy każdy kanał ma własny sklep, ustaw **Storefront URL** każdego kanału |
 
 #### O co backend pyta sklep
@@ -352,7 +354,7 @@ Plik `robots.txt` określa, co robot może **pobrać**. Nie określa, co wyszuki
 Strona, której nie wolno pobrać, nadal może pojawić się w wynikach — po samym adresie, bez
 opisu — jeśli linkują do niej inne witryny.
 
-Aby wyłączyć sklep z wyników wyszukiwania, ustaw *Domyślne robots* na `NOINDEX`. I nie dodawaj do
+Aby wyłączyć sklep z wyników wyszukiwania, ustaw *Domyślna dyrektywa dla robotów* na `NOINDEX`. I nie dodawaj do
 tego `Disallow: /`: robot, któremu nie wolno pobrać strony, nigdy nie odczyta umieszczonego na
 niej `noindex`, więc reguła, która wygląda na mocniejszą, wyłącza tę, która działa. Nic, co
 zostanie tu wpisane, nie sprawi, że strona deklarująca `noindex` stanie się indeksowalna; może
@@ -447,14 +449,14 @@ robi, zależy od tego, który plik jej potrzebuje:
 
 - nieczytelne instrukcje `robots.txt` — wartość, która nie jest tekstem albo jest dłuższa, niż
   można zapisać — powodują błąd całej odpowiedzi, `500`, zamiast odpowiedzi z pustym tekstem;
-- nieczytelna wartość ustawienia *Domyślne robots* albo nieczytelna treść `llms.txt` jest
+- nieczytelna wartość ustawienia *Domyślna dyrektywa dla robotów* albo nieczytelna treść `llms.txt` jest
   **wymieniana z nazwy** w dodatkowym polu, `"unreadable": ["policy"]` albo
   `["llmsTxtAdditional"]`, a reszta odpowiedzi jest podawana. `index` i `follow` mają wtedy
   wartość `false`, a `llmsTxtAdditional` jest puste; żadnego z nich nie należy brać za zapisaną
   wartość.
 
 Dlatego plik `robots.txt`, który nie potrzebuje żadnej z tych rzeczy, jest nadal serwowany
-w kanale, którego wiersz *Domyślne robots* zawiera coś, czego nikt nie potrafi zinterpretować,
+w kanale, którego wiersz *Domyślna dyrektywa dla robotów* zawiera coś, czego nikt nie potrafi zinterpretować,
 a plik `llms.txt`, który potrzebuje obu, nie jest: dopóki którakolwiek jest wymieniona, należy
 odpowiadać `503`. Pola nie ma, gdy wszystko udało się odczytać; nieznane nazwy należy pomijać.
 Sam punkt `robots-policy` nadal odpowiada dla takiego wiersza `500`, więc strony zachowują
@@ -527,7 +529,7 @@ tyle, ile instrukcje `robots.txt`, a dłuższy jest odrzucany z komunikatem, kt�
 
 ### Kiedy plik `llms.txt` nie jest serwowany
 
-**Kanał sprzedaży, którego ustawienie *Domyślne robots* ma wartość `NOINDEX`, nie ma pliku
+**Kanał sprzedaży, którego ustawienie *Domyślna dyrektywa dla robotów* ma wartość `NOINDEX`, nie ma pliku
 `llms.txt`**, niezależnie od dodatkowej treści: sklep odpowiada na `/llms.txt` „nie znaleziono”.
 Sklep, który prosi wyszukiwarki, aby trzymały się z daleka, nie zaprasza jednocześnie asystentów
 AI. Tekst pozostaje zapisany i jest znów serwowany, gdy tylko kanał zezwoli na indeksowanie.
@@ -549,9 +551,9 @@ nagłówkiem **llms.txt serwowany obecnie** albo — gdy pole różni się od za
 z własną wartością oraz komunikaty dla sklepu, z którym nie można się połączyć albo który nie ma
 skonfigurowanego adresu, są takie same jak tam.
 
-W kanale sprzedaży, którego ustawienie *Domyślne robots* ma wartość `NOINDEX`, nie ma pliku do
+W kanale sprzedaży, którego ustawienie *Domyślna dyrektywa dla robotów* ma wartość `NOINDEX`, nie ma pliku do
 pokazania i podgląd informuje o tym zamiast bloku: **llms.txt nie jest serwowany**, wraz
-z przyczyną. Zmiana ustawienia *Domyślne robots* z powrotem i jej zapisanie przywraca blok.
+z przyczyną. Zmiana ustawienia *Domyślna dyrektywa dla robotów* z powrotem i jej zapisanie przywraca blok.
 
 Komunikat *Ten sklep nie potwierdził, że serwuje plik llms.txt* oznacza, że sklep odpowiedział
 bez nagłówka, którym przedstawia się aktualny sklep — najczęściej dlatego, że działa w wersji,
@@ -567,7 +569,7 @@ którym odpowiada jakiś serwer WWW, da się więc odróżnić od adresu, pod kt
 
 ### Ile trwa wprowadzenie zmiany i co się dzieje, gdy pliku nie da się odczytać
 
-Tak jak w przypadku `robots.txt`: zapisana zmiana — tekstu albo ustawienia *Domyślne robots* —
+Tak jak w przypadku `robots.txt`: zapisana zmiana — tekstu albo ustawienia *Domyślna dyrektywa dla robotów* —
 jest serwowana w ciągu około dwóch minut, a plik jest wysyłany z nagłówkami
 `Cache-Control: public, max-age=60` i `Vary: X-Sales-Channel`, więc to, co stoi
 [przed sklepem](#za-serwerem-proxy-lub-siecią-cdn), musi traktować `/llms.txt` tak samo jak
@@ -605,7 +607,7 @@ pobrania, umieszczenia w wynikach ani przeczytania i nie ma on mapy witryny. Pli
 własne instrukcje `robots.txt`, ani dodatkowa treść `llms.txt`: grupa napisana dla jednego robota
 zastąpiłaby dla niego `Disallow: /` i otworzyła mu sklep, a dodatkowa treść wskazywałaby strony,
 których nikt anonimowo nie przeczyta. Oba teksty są zachowywane i wracają do plików, gdy tylko
-sklep zostanie otwarty dla anonimowych odwiedzających. Z tego samego powodu *Domyślne robots* nie
+sklep zostanie otwarty dla anonimowych odwiedzających. Z tego samego powodu *Domyślna dyrektywa dla robotów* nie
 ma tu wpływu na żaden z plików: zamknięty sklep ustawiony na `NOINDEX` nadal ma swój `llms.txt`,
 bo ten plik nikogo do niczego nie zaprasza.
 
@@ -616,6 +618,260 @@ otwartego i — jak w każdym sklepie — serwuje generowany `robots.txt` i nie 
 
 Podglądy na ekranie Ustawień nie uwzględniają jeszcze zamkniętego sklepu: pokazują Twój tekst
 połączony z częścią generowaną, a zamknięty sklep serwuje powyższy plik bez niego.
+
+## Dyrektywa dla robotów i strona kanoniczna pojedynczej strony {#page-robots-and-canonical}
+
+*Domyślna dyrektywa dla robotów* dotyczy całego kanału sprzedaży. Dwa ustawienia dotyczą jednej
+strony — produktu, kategorii albo strony CMS — w jednym języku:
+
+- **Dyrektywa dla robotów** mówi, czy wyszukiwarki mogą pokazywać stronę w wynikach i czy mają
+  podążać za jej linkami. Wybierz *Wykluczaj z wyszukiwania, podążaj za linkami (NOINDEX, FOLLOW)*
+  dla strony potrzebnej w nawigacji, ale nie w wynikach wyszukiwania: kategorii, która grupuje
+  zaledwie dwa czy trzy produkty, albo strony zostawionej po jednej kampanii. Odwiedzający nadal
+  mogą ją otworzyć, a wyszukiwarki nadal docierają do stron, do których prowadzi. Opcje bez
+  podążania za linkami są na rzadkie przypadki, gdy linki ze strony nie powinny się liczyć.
+- **Strona kanoniczna** wskazuje stronę, którą wyszukiwarki mają pokazywać zamiast tej. Przydaje się
+  przy prawie identycznych stronach: dwóch produktach różniących się tylko wielkością opakowania albo
+  stronie CMS skopiowanej na potrzeby kampanii. Strona pozostaje dostępna i można na niej kupować,
+  a wyszukiwarki dostają prośbę, aby w jej miejsce pokazywały stronę wybraną.
+
+Jeśli nie masz powodu, zostaw oba ustawienia na *Nie ustawiono*. Strona bez tych ustawień mówi
+wyszukiwarkom to samo co przed ich wprowadzeniem.
+
+### Gdzie je ustawić {#page-robots-and-canonical-where}
+
+- **Produkt**: w edytorze produktu, na zakładce SEO, w grupie *Indeksowanie*. Ustawienia podlegają
+  zakresowi edytora — wszystkie kanały sprzedaży, jeden kanał albo jeden kanał w jednym języku — a
+  wygrywa wartość z najwęższego zakresu. Grupa pokazuje wartość, która *Obowiązuje tutaj*, i jej
+  źródło: *Ustawiono tutaj*, *Z kanału sprzedaży* albo *Ze wszystkich kanałów sprzedaży*. Dla
+  wszystkich kanałów sprzedaży nie ma czego dziedziczyć, więc *Nie ustawiono* oznacza tam, że
+  wyszukiwarki mogą pokazywać stronę i że jest ona własną stroną kanoniczną. Oba ustawienia
+  zapisuje jeden przycisk *Zapisz* razem z produktem, a dziennik audytu zapisuje je w tym samym
+  wpisie co pozostałe zmiany produktu.
+- **Kategoria lub strona CMS**: na ekranie SEO, w sekcji *Indeksowanie* pod meta tagami danego
+  języka. Wartość dotyczy tego języka we wszystkich kanałach sprzedaży i jest zapisywana razem z
+  polami powyżej, jako jeden wpis w dzienniku audytu.
+
+Pod polami lista *Gdzie obowiązuje strona kanoniczna* pokazuje każdy kanał sprzedaży i język, w
+których strona jest dostępna: czy strona kanoniczna tam obowiązuje i czy ta wersja językowa jest
+*Pominięta w mapie witryny*. Lista pokazuje zapisane ustawienia, więc po zmianie trzeba zapisać. Gdy
+strona wykluczona z wyszukiwania wskazuje też stronę kanoniczną, edytor ostrzega, że strona
+kanoniczna nie działa.
+
+### Co wygrywa, gdy ustawienia się różnią {#page-robots-and-canonical-precedence}
+
+Tabelę czyta się od góry. Decyduje pierwszy pasujący wiersz, z tym że *Domyślna dyrektywa dla
+robotów* i zakaz podążania za linkami dochodzą do tego, co postanowią pozostałe wiersze.
+
+| Kiedy | Co strona mówi wyszukiwarkom |
+| --- | --- |
+| Kanał sprzedaży jest zamknięty dla anonimowych odwiedzających | Nic. Każdy anonimowy odwiedzający, także robot wyszukiwarki, dostaje stronę logowania, więc ustawienia strony w ogóle nie są odczytywane |
+| *Domyślna dyrektywa dla robotów* coś ogranicza | Obowiązuje na każdej stronie kanału, ponad wszystkim, co niżej. Strona ustawiona na *Pokazuj w wyszukiwaniu* nie może jej znieść. Nie usuwa strony kanonicznej ani wersji językowych |
+| Strona jest wykluczona z wyszukiwania | „Nie pokazuj mnie”, bez strony kanonicznej i bez innych wersji językowych. To wygrywa ze stroną kanoniczną. Ta wersja językowa znika z mapy witryny, a pozostałe języki strony przestają ją wskazywać |
+| Strona wskazuje stronę kanoniczną, która obowiązuje | Adres kanoniczny strony to adres wybranej strony w tym samym języku, a strona nie wskazuje innych wersji językowych. Ta wersja językowa znika z mapy witryny, a pozostałe języki strony przestają ją wskazywać |
+| Strona wskazuje stronę kanoniczną, która nie obowiązuje | Tak, jakby ustawiono *Ta strona*: własny adres i własne wersje językowe |
+| Strona ma ustawione niepodążanie za linkami | „Nie podążaj za moimi linkami” dochodzi w każdym przypadku. Samo w sobie nic więcej nie zmienia: strona zostaje w wynikach, z własnym adresem i wersjami językowymi |
+| Filtrowany lub inaczej posortowany widok kategorii | Ustawienia kategorii obowiązują w każdym widoku jej listy: widok jest wykluczony z wyszukiwania, gdy kategoria jest, i wskazuje kategorię kanoniczną, gdy ta obowiązuje. W pozostałych przypadkach widok zachowuje własne reguły, jak dotąd |
+| Strona 2 i dalsze listy kategorii | Tak samo: ustawienie kategorii decyduje dla każdego numeru strony. W pozostałych przypadkach numerowane strony zachowują własne reguły |
+
+Ustawienie w jednym języku nie zmienia pozostałych. Kategoria wykluczona z wyszukiwania tylko po
+polsku zostaje w wynikach po angielsku, a jej wersja angielska przestaje wskazywać polską jako
+wersję językową. Gdy jest to domyślny język kanału, pozostałe wersje przestają też wskazywać wersję
+domyślną.
+
+Żadne z tych ustawień nie wpływa na strony wyszukiwania ani na listę katalogu.
+
+### Kiedy strona kanoniczna nie obowiązuje {#page-robots-and-canonical-inactive}
+
+Strona kanoniczna obowiązuje tylko tam, gdzie naprawdę może zostać pokazana zamiast tej strony.
+Jest sprawdzana w każdym kanale sprzedaży, w każdym języku, za każdym razem, gdy strona jest
+pokazywana, i nigdy nie dalej niż o jeden krok. Gdy nie obowiązuje, strona zachowuje własny adres, a
+lista *Gdzie obowiązuje strona kanoniczna* podaje przyczynę:
+
+| Lista pokazuje | Dlaczego |
+| --- | --- |
+| *Nie obowiązuje: wybrana strona już nie istnieje* | Została usunięta lub zarchiwizowana albo jest stroną CMS, a CMS jest wyłączony |
+| *Nie obowiązuje: odwiedzający nie mogą tu otworzyć wybranej strony* | Nie jest opublikowana lub aktywna, nie należy do tego kanału sprzedaży, nie jest pokazywana w tym języku, jest poza okresem publikacji albo nie jest pokazywana anonimowym odwiedzającym |
+| *Nie obowiązuje: wybrana strona jest wykluczona z wyszukiwania* | Jej własna dyrektywa dla robotów wyklucza ją z wyszukiwania w tym języku |
+| *Nie obowiązuje: wybrana strona wskazuje inną stronę kanoniczną* | Ma własną stronę kanoniczną, inną niż *Ta strona*, bez względu na to, czy tamta obowiązuje. Dwie strony wskazujące siebie nawzajem zachowują więc obie własny adres |
+| *Nie obowiązuje: adres przekierowuje* | Adres jest dawnym adresem wybranej strony albo reguła przekierowania z modułu przekierowań URL kieruje go gdzie indziej |
+| *Nie obowiązuje: wskazuje tę stronę* | Wpisana ścieżka to własny adres tej strony |
+| *Nie obowiązuje: ścieżka jest w innym języku* | Wpisana ścieżka należy do innego języka — zob. następną sekcję |
+| *Nie obowiązuje: ta strona jest wykluczona z wyszukiwania* | Własna dyrektywa dla robotów strony wygrywa z jej stroną kanoniczną |
+
+Tam, gdzie strona kanoniczna obowiązuje, lista pokazuje *Obowiązuje:* i użyty adres. *Nie ustawiono
+strony kanonicznej* znaczy, że nie ma czego stosować, a *Żaden kanał sprzedaży nie pokazuje tej
+strony w tym języku.* — że nie ma gdzie.
+
+To, czy wybraną stronę da się otworzyć, jest tylko raportowane, a nie odrzucane, bo może się to
+zmienić w każdej chwili. Zapis odrzuca tylko to, co nigdy nie zadziała: stronę wskazującą samą
+siebie, wybraną stronę, która już nie istnieje, oraz ścieżkę, która nie jest zwykłą ścieżką w
+sklepie — pełny adres z `https://`, ścieżkę z `?` lub `#`, ścieżkę zarezerwowaną przez system, taką
+jak `/api/…`, albo ścieżkę dłuższą niż 2048 znaków.
+
+### Wybór strony czy wpisanie ścieżki {#page-robots-and-canonical-target}
+
+Jeśli to możliwe, wybierz produkt, kategorię albo stronę CMS. Wybrana strona działa dalej, gdy
+zmieni się jej adres, obowiązuje w każdym języku, w którym jest pokazywana, i jest sprawdzana tak,
+jak opisano wyżej. Do wyświetlenia listy stron CMS w edytorze potrzebny jest włączony CMS i
+uprawnienie do odczytu stron CMS; bez nich edytor to sygnalizuje i zachowuje wybraną wcześniej
+stronę CMS.
+
+Ścieżkę wpisuj tylko dla strony, która nie jest żadną z nich, na przykład dla wpisu na blogu. Wpisz
+ją tak, jak wygląda w pasku adresu po adresie sklepu, razem z prefiksem języka: `/en/c/drills`.
+
+- **Ścieżka należy do jednego języka**: tego, który wskazuje jej prefiks, a bez prefiksu — do
+  domyślnego języka kanału. W pozostałych językach nie obowiązuje. Ścieżka ustawiona dla produktu we
+  wszystkich językach działa więc tylko w jednym z nich; lepiej wybrać stronę.
+- **Ścieżka jest sprawdzana jako strona, której jest adresem.** W każdym kanale sprzedaży, w języku
+  ścieżki, ścieżka będąca bieżącym adresem produktu, kategorii albo strony CMS jest traktowana
+  dokładnie tak, jakby wybrano tę stronę, a lista pokazuje *Wskazuje stronę:* oraz typ
+  i nazwę tej strony, a gdy nazwy nie da się odczytać — sam typ.
+  Używany jest wtedy własny adres tej strony, więc wielkość liter i ukośnik na końcu wpisanej ścieżki
+  nie mają znaczenia. Ta sama ścieżka może być adresem strony w jednym kanale sprzedaży, a w innym
+  nie, a strona, która przejmie ten adres później, zostanie rozpoznana bez ponownego zapisu.
+- **Ścieżka nigdy nie jest przepisywana.** Gdy adres strony się zmieni, ścieżka staje się jej dawnym
+  adresem, który przekierowuje, i strona kanoniczna przestaje obowiązywać. Wybrana strona nadążyłaby
+  za tą zmianą.
+- **Ścieżka, która nie jest adresem żadnego produktu, kategorii ani strony CMS**, jest używana tak,
+  jak ją wpisano, i oznaczona jako *Obowiązuje, nie sprawdzono względem strony*. Nie da się
+  sprawdzić, czy tę stronę można otworzyć i pokazywać w wynikach, więc upewnij się, że tak jest.
+
+### Strona główna {#page-robots-and-canonical-home}
+
+Strona główna nie ma własnej dyrektywy dla robotów ani strony kanonicznej. Strona CMS wybrana jako
+strona główna zachowuje swoje ustawienia, ale dopóki jest stroną główną, nie działają one: jej własny
+adres prowadzi na stronę główną. Każdy kanał sprzedaży wybiera własną stronę główną, więc w
+pozostałych kanałach ustawienia nadal obowiązują. Ekran SEO pokazuje, gdzie nie działają, a zaczynają
+tam znów działać, gdy stroną główną zostanie inna strona.
+
+Jako strona kanoniczna strona CMS wybrana jako główna oznacza stronę główną w języku danej strony,
+na przykład `/` albo `/en`. Można też wpisać `/` lub `/en` jako ścieżkę.
+
+### Ile trwa wprowadzenie zmiany {#page-robots-and-canonical-timing}
+
+- **W sklepie** zapis usuwa z pamięci podręcznej sklepu kopię ustawień strony, więc zmiana jest
+  widoczna przy następnym żądaniu, gdy odświeżanie sklepu jest skonfigurowane (`STOREFRONT_BASE_URL`,
+  `REVALIDATE_SECRET`), a w przeciwnym razie w ciągu pięciu minut.
+- **Gdy zmieni się wybrana strona** — jej adres, status lub jej własne ustawienia albo zostanie
+  usunięta — strony, które ją wybrały, nadążają od razu, na tych samych warunkach. Strony, które
+  wskazują ją wpisaną ścieżką, nadążają w ciągu pięciu minut, tak jak wszystkie, gdy zaczyna się lub
+  kończy jej okres publikacji.
+- **Mapa witryny** nadąża według własnego harmonogramu: zob.
+  [strony wyłączone z wyszukiwarek](#strony-wyłączone-z-wyszukiwarek) i
+  [kiedy mapa powstaje](#kiedy-mapa-powstaje).
+- **Wyszukiwarki** uwzględniają zmianę przy następnej wizycie na stronie, co może potrwać dni lub
+  tygodnie.
+
+### Kopiowanie produktu {#page-robots-and-canonical-copy}
+
+Duplikowanie produktu kopiuje jego metadane, ale nie dyrektywę dla robotów ani stronę kanoniczną.
+Skopiowane wykluczenie z wyszukiwania po cichu ukryłoby nową stronę, a skopiowana strona kanoniczna
+kierowałaby ją tam, gdzie wskazuje oryginał.
+
+### Gdy moduł jest wyłączony {#page-robots-and-canonical-off}
+
+Po wyłączeniu `seo` każda strona mówi wyszukiwarkom to, co mówiłaby bez tych ustawień. Nic nie jest
+usuwane, a po ponownym włączeniu modułu wszystkie ustawienia znów działają. Dopóki moduł jest
+wyłączony, ekran SEO jest niedostępny, a zapis produktu, który zmienia któreś z tych ustawień, jest
+odrzucany, tak jak każda zmiana pól SEO.
+
+### Kto może je zmieniać {#page-robots-and-canonical-permissions}
+
+Zmiana wymaga uprawnienia `catalog:write`. Administrator, który ma tylko `catalog:read`, otwiera
+ekran SEO tylko do odczytu: widzi meta tagi, oba ustawienia i to, gdzie obowiązują, ale wszystkie
+pola są zablokowane i nie ma przycisków zapisu ani usunięcia nadpisania. Karta map witryny, której
+żądania wymagają `catalog:write`, nie jest wtedy pokazywana. Strony CMS są dostępne tylko dla
+administratora, który ma też `cms.read`, bo ekran pokazuje własne teksty strony, także szkicu.
+Bez uprawnienia `sales_channels:read` lista miejsc, w których strona kanoniczna obowiązuje, podaje kod
+kanału sprzedaży zamiast jego nazwy.
+
+W edytorze produktu administrator, który może oglądać produkt, ale nie może go zmieniać, widzi oba
+ustawienia tylko do odczytu, tak jak pozostałe pola SEO produktu.
+
+### Dla własnego sklepu {#page-robots-and-canonical-custom-storefront}
+
+Ustawienia działają tylko w sklepie, który je odczytuje. Sklep referencyjny odczytuje je na stronach
+produktu, kategorii i CMS (`storefront/lib/api/seo-directives.ts` i `storefront/lib/seo/page-head.ts`,
+wywoływane z `storefront/app/(catalog)/p/[slug]/page.tsx`, `storefront/app/(catalog)/c/[slug]/page.tsx`
+i `storefront/app/(content)/[...slug]/page.tsx`). Mapa witryny uwzględnia je niezależnie od sklepu,
+bo buduje ją backend.
+
+**Odczyt.** `GET /api/v1/storefront/seo/directives/:entityType/:entityId`, gdzie `entityType` to
+`product`, `category` albo `cms_page`, ustala kanał sprzedaży z nagłówka `X-Sales-Channel` żądania,
+a bez niego bierze domyślny kanał systemowy; język bierze z `?language=`, a bez niego z
+`Accept-Language`, w obu przypadkach dopasowany do języków kanału:
+
+```json
+{
+  "data": {
+    "entityType": "category",
+    "entityId": "8c0f2a4e-0d7b-4f6e-9a51-3f2d1c9b7e10",
+    "language": "pl",
+    "defaultLanguage": "en",
+    "robots": { "index": false, "follow": true },
+    "canonicalPath": null,
+    "excludedLanguages": ["pl"]
+  }
+}
+```
+
+- `robots` to własna dyrektywa strony w tym języku, `null`, gdy żadnej nie ustawiono.
+- `canonicalPath` to adres strony kanonicznej tam, gdzie ta obowiązuje, w tym języku i z prefiksem
+  języka; `null`, gdy jej nie ustawiono albo nie obowiązuje.
+- `excludedLanguages` to języki, w których strona jest wykluczona z wyszukiwania albo ma
+  obowiązującą stronę kanoniczną. Nie wskazuj żadnego z nich jako wersji językowej strony i pomiń
+  wersję domyślną, gdy jest wśród nich `defaultLanguage`.
+- Kody języków są zapisane tak, jak zapisuje je kanał. Schemat to
+  `storefrontPageDirectivesResponseSchema` w `@endora-commerce/contracts`; pola, których nie znasz,
+  pomijaj.
+
+Te odpowiedzi znaczą „brak dyrektyw”: wyrenderuj własny nagłówek strony, dokładnie taki jak bez tej
+funkcji.
+
+| Odpowiedź | Znaczenie |
+| --- | --- |
+| `404` | Kanał nie udostępnia tej strony lub tego języka anonimowemu odwiedzającemu, moduł, do którego należy strona, jest wyłączony, albo backend jest starszy niż ta funkcja |
+| `503` `MODULE_DISABLED` | Moduł `seo` jest wyłączony |
+| `403` `SALES_CHANNEL_SIGN_IN_REQUIRED` | Kanał sprzedaży jest zamknięty dla anonimowych odwiedzających: jego strony nie są publiczne, więc ich nagłówki też nie |
+
+Każdy inny błąd traktuj tak samo: nagłówek to dodatek do strony, która i tak musi się wyrenderować.
+
+**Odczytuj zawsze anonimowo.** Nigdy nie wysyłaj z tym odczytem sesji kupującego. Sklep referencyjny
+przechowuje odpowiedź przez pięć minut we wspólnej pamięci podręcznej pod tagiem
+`SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity(entityType, entityId)` (`seo:directives:<type>:<id>`),
+który `seo` unieważnia przez punkt odświeżania sklepu, gdy zmienią się ustawienia strony albo jej
+wybrana strona. Odpowiedź zapisana pod wspólnym tagiem trafia do każdego odwiedzającego i każdego
+robota, więc nie może pochodzić z sesji kupującego: w zamkniętym sklepie ujawniłaby nagłówek strony,
+która nie jest publiczna. Jeśli przechowujesz ten odczyt, przechowuj tylko odpowiedź anonimową.
+
+**`resolvePageHead`.** `@endora-commerce/contracts` eksportuje jedną funkcję, która łączy własny
+nagłówek strony z odpowiedzią, dzięki czemu własny sklep stosuje tę samą tabelę co sklep
+referencyjny. Funkcja jest czysta i niczego nie importuje:
+
+```ts
+import { resolvePageHead } from '@endora-commerce/contracts';
+
+const head = resolvePageHead({
+  own: {
+    canonical: '/pl/c/wiertarki',
+    languages: { en: '/c/drills', pl: '/pl/c/wiertarki', 'x-default': '/c/drills' },
+  },
+  directives, // robots, canonicalPath, excludedLanguages i defaultLanguage z odpowiedzi albo null
+});
+// head.robots    — null: bez własnego znacznika robots strony; inaczej { index, follow }
+// head.canonical — null: bez linku kanonicznego
+// head.languages — null: bez alternatywnych wersji językowych
+```
+
+`own` to adres kanoniczny strony i jej wersje alternatywne, z kluczami będącymi kodami języków i
+`x-default`. Po każdej z powyższych odpowiedzi oraz dla strony głównej, która nie ma dyrektyw,
+przekaż `directives: null`; wynik to wtedy niezmienione `own`. `routeNoindex`, `listingNoindex` i
+`emptyLanding` to opcjonalne dane dla trasy, która sama jest wykluczona z wyszukiwania. *Domyślną
+dyrektywę dla robotów* zostaw tam, gdzie jest — w nagłówku z middleware i we własnym znaczniku robots
+layoutu — a znacznik strony emituj tylko wtedy, gdy `head.robots` nie jest `null`; robot wyszukiwarki
+stosuje najbardziej restrykcyjny z nich. Wspólne wektory testowe to `PAGE_HEAD_VECTORS` w
+`@endora-commerce/contracts/seo-page-head.vectors`.
 
 ## Wyznaczanie meta tagów
 
@@ -638,14 +894,16 @@ wyprowadzonej.
 
 **Edycja w edytorze produktu.** Sekcja SEO edytora produktu pokazuje każde pole w zakresie
 edytora, z „Użyj wartości z *zakresu nadrzędnego*”, i zapisuje je razem z resztą produktu jednym
-poleceniem (`product.scoped_values.save`) — jednym wpisem w dzienniku zdarzeń, którego komórki
+poleceniem (`product.scoped_values.save`) — jednym wpisem w dzienniku audytu, którego komórki
 mają nazwy `seo:<pole>@<zakres>`. Tytuł i tytuł Open Graph mają najwyżej 160 znaków, opisy 400, a
 adres obrazu 2 048; adres obrazu to adres `http(s)` bez danych użytkownika. Odrzucone pole odrzuca
 cały zapis. Ogólne `PUT` i `DELETE /api/v1/admin/seo/meta/product/:id` odpowiadają
 `422 VALIDATION_FAILED` (`reason: product_seo_saved_with_product`); edytor na ekranie SEO prowadzi
 w przypadku produktu do edytora produktu. Gdy moduł `seo` jest wyłączony, zapis produktu, który
 zawiera pola SEO, jest odrzucany z kodem `503 MODULE_DISABLED`; zapis bez nich działa bez zmian.
-Duplikowanie produktu kopiuje jego metadane we wszystkich zakresach.
+Duplikowanie produktu kopiuje jego metadane we wszystkich zakresach. Na tej samej zakładce, w tych
+samych zakresach, ustawia się dyrektywę dla robotów i stronę kanoniczną produktu: zob.
+[dyrektywa dla robotów i strona kanoniczna pojedynczej strony](#page-robots-and-canonical).
 
 **Odczyt.** `GET /api/v1/admin/seo/meta/product/:id` (`catalog:read`) zwraca w zakresie
 wskazanym przez `channelId` i `languageCode` własną wartość albo dziedziczenie każdego pola,
@@ -654,7 +912,7 @@ wyznaczone metadane i źródło każdej wartości. Język bez kanału jest odrzu
 oferuje — z kodem `422 SCOPE_INVALID`.
 
 **Dla innych modułów.** `seoProductMetaWritePort` odczytuje i zapisuje metadane produktu w
-dowolnym zakresie, w transakcji wywołującego, bez własnego wpisu w dzienniku zdarzeń; wywołują go
+dowolnym zakresie, w transakcji wywołującego, bez własnego wpisu w dzienniku audytu; wywołują go
 zapis i duplikowanie z modułu `catalog`, które najpierw sprawdzają zakres.
 
 **Strona produktu je wyświetla.** Strona produktu w sklepie bierze tytuł, opis i znaczniki Open
@@ -667,8 +925,9 @@ nadpisania wracają.
 Nadpisanie kategorii lub strony CMS należy do języka (`locale`) i obowiązuje we wszystkich
 kanałach sprzedaży; żądanie bez języka dotyczy nadpisania `en-US`. `channelId` dla kategorii lub
 strony CMS jest odrzucany z kodem `422 VALIDATION_FAILED`. Każde pole jest wyznaczane z nadpisania
-dla języka, a potem z wartości wyprowadzonej z encji (nazwa kategorii i automatyczne
-podsumowanie). Nadpisanie nigdy nie obowiązuje w innym języku.
+dla języka, a potem z samej strony: z nazwy kategorii albo z własnego meta tytułu i opisu strony CMS.
+Kategoria nie ma własnego opisu: bez nadpisania ekran nie pokazuje żadnego, a strona kategorii w
+sklepie też go nie ma. Nadpisanie nigdy nie obowiązuje w innym języku.
 
 **W panelu.** Edytor meta tagów na ekranie SEO wczytuje język kategorii lub strony od razu po jego
 wybraniu (**Załaduj** odczytuje go ponownie). Opuszczenie języka z niezapisanymi zmianami wymaga
@@ -688,7 +947,7 @@ modułu wszystkie nadpisania wracają. Nadpisania trafiają tylko na strony, kt�
 w kanale sprzedaży, w którym jest: strona opublikowana wyłącznie w innym kanale czy kategoria pod
 nieaktywną kategorią nie pokazuje z nich nic.
 
-**Każda zmiana trafia do dziennika zdarzeń.** Zapis nadpisania to jeden wpis
+**Każda zmiana trafia do dziennika audytu.** Zapis nadpisania to jeden wpis
 `seo_meta_override.upsert`, usunięcie — jeden wpis `seo_meta_override.delete`, każdy z pełnym
 nadpisaniem przed zmianą i po niej. Aby przywrócić wcześniejszą wersję, zapisz wartości ze stanu
 *przed* tego wpisu. Usunięcie nieistniejącego nadpisania niczego nie zmienia i nie tworzy wpisu.
@@ -764,7 +1023,7 @@ Kanał nie udostępnia mapy witryny, a jej trasy odpowiadają `404`, gdy:
 | Powód (`reason`) | Kiedy |
 | --- | --- |
 | `closed` | Kanał jest nieaktywny albo zamknięty dla anonimowych odwiedzających |
-| `noindex` | Ustawienie *Domyślne robots* zaczyna się od `NOINDEX` albo jego zapisanej wartości nie da się odczytać (zdarzenie `seo.sitemap.robots_unreadable` w dzienniku) |
+| `noindex` | Ustawienie *Domyślna dyrektywa dla robotów* zaczyna się od `NOINDEX` albo jego zapisanej wartości nie da się odczytać (zdarzenie `seo.sitemap.robots_unreadable` w dzienniku) |
 | `origin_unconfigured` | Kanał nie ma adresu sklepu: ani w ustawieniach, ani w `STOREFRONT_BASE_URL` |
 
 Decyzja zapada przy każdym żądaniu, więc zmiana nie czeka na budowanie. `robots.txt` takiego kanału
@@ -818,6 +1077,19 @@ przełącznika tego modułu; reguły *Przekierowań URL* nie. Wyłączenie `seo`
 zatrzymuje tych reguł, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań z dawnych kluczy:
 oba przełączniki są niezależne.
 
+### Strony wyłączone z wyszukiwarek
+
+Wersja językowa strony nie trafia do mapy, gdy własna dyrektywa dla robotów tej strony mówi w tym
+języku *nie indeksuj* albo gdy jej strona kanoniczna wskazuje inną stronę i obowiązuje tam. Taka
+wersja nie jest też podawana jako inna wersja językowa strony, a gdy jest to wersja w języku
+domyślnym, pozostałe nie wskazują `x-default`. Pozostałe wersje językowe zostają w mapie. Dotyczy to
+produktów, kategorii i stron CMS, bez względu na to, który moduł je wymienia. Strona CMS wybrana
+jako strona główna jest w mapie tylko jako strona główna, w pliku stałych stron, i jej dyrektywa dla
+robotów ani strona kanoniczna nie mają tam znaczenia.
+
+Strona kanoniczna, która nie obowiązuje — nie istnieje, nie można jej otworzyć w kanale, sama jest
+wyłączona z wyszukiwarek lub wskazuje dalej albo jest przekierowana — pozostawia stronę w mapie.
+
 ### Kiedy mapa powstaje
 
 Pliki powstają w tle, w procesie, w którym działają workery, i są zapisywane; żądanie tylko je
@@ -828,6 +1100,7 @@ pliki zawierające zmienioną stronę, a zapisywane są tylko te, których treś
 | Co się zmieniło | W mapie najpóźniej po |
 | --- | --- |
 | Produkt, kategoria, strona CMS, wpis lub kategoria bloga, przypisanie kategorii lub produktu do kanału, strona wybrana jako główna, import zbiorczy | 2 minutach |
+| Dyrektywa dla robotów lub strona kanoniczna strony — dla tej strony i każdej strony, w której wybrano ją jako stronę kanoniczną | 2 minutach |
 | Otwarcie lub zamknięcie okna publikacji produktu | 7 minutach |
 | Reguła przekierowania albo włączenie lub wyłączenie *Przekierowań URL* | 2 minutach i jednym odświeżeniu kanału |
 | Zmiana, która dotyka więcej niż dziesięciu plików jednego typu, na przykład duży import | 2 minutach i jednym odświeżeniu każdego kanału, którego dotyczy, po jednym kanale naraz |
@@ -836,6 +1109,13 @@ pliki zawierające zmienioną stronę, a zapisywane są tylko te, których treś
 Każdy kanał jest też odświeżany w całości co 6 godzin, co naprawia pominiętą zmianę, na przykład
 zapisaną bezpośrednio w bazie danych. Po nieudanym budowaniu nadal serwowane są poprzednie pliki,
 a kolejna próba następuje po pięciu minutach.
+
+Gdy strona wybrana jako strona kanoniczna zmieni adres lub przestanie być dostępna — zmieni się jej
+klucz URL, opuści kanał, zostanie wycofana z publikacji — w ciągu 2 minut w mapie zmienia się tylko
+ona. Strony, które ją wskazują, nadążają przy następnym pełnym budowaniu albo przy odświeżeniu co
+6 godzin. Strona, która wskazuje ją wpisaną ścieżką, dopiero wtedy nadąża także za zmianą jej
+dyrektywy dla robotów lub strony kanonicznej. W samym sklepie strona, która wskazuje ją wpisaną
+ścieżką, nadąża w ciągu pięciu minut.
 
 Dopóki pierwsze budowanie mapy kanału się nie zakończy, mapa odpowiada `503` z `Retry-After: 120`,
 a żądanie zleca to budowanie. Powtarzane żądania zlecają jedno budowanie.
@@ -959,6 +1239,9 @@ Przy wyłączonym `seo` nie ma mapy witryny: `/sitemap.xml` i jej pliki odpowiad
 `robots.txt` nie wskazuje żadnej mapy i nic nie jest budowane. Zapisane pliki pozostają. Po
 ponownym włączeniu `seo` są znów serwowane, a mapa każdego kanału jest odświeżana.
 
+Dyrektywy dla robotów i strony kanoniczne zapisane, gdy `seo` był wyłączony, działają w mapie
+witryny po jego ponownym włączeniu.
+
 ### Na ekranie SEO
 
 Karta *Mapa witryny*, jej pliki, ich podgląd i pobieranie oraz *Wygeneruj ponownie* wymagają
@@ -1006,14 +1289,17 @@ Te same problemy odnotowuje dziennik serwera:
 | `seo.sitemap.host_mismatch` | warn | Żądanie mapy witryny zgłosiło inny host; z `seenHost` i `configuredHost`, najwyżej raz na minutę na kanał i proces |
 | `seo.sitemap.build_failed` | error | Budowanie lub odświeżanie się nie udało, z `code` — `source_missing` (z `type` i `contributorModuleId`), `interrupted`, `redirects_unreadable`, `render_error` albo `error` — oraz `reason`. Nadal serwowana jest mapa zbudowana wcześniej |
 | `seo.sitemap.redirects_unreadable` | warn | Indeks wymienił `sitemap-pages.xml` bez policzenia adresów, bo nie dało się odczytać reguł przekierowań |
-| `seo.sitemap.robots_unreadable` | warn | Zapisanej wartości *Domyślne robots* kanału nie da się odczytać; kanał nie udostępnia mapy witryny |
+| `seo.sitemap.robots_unreadable` | warn | Zapisanej wartości *Domyślna dyrektywa dla robotów* kanału nie da się odczytać; kanał nie udostępnia mapy witryny |
 
 ## Encje
 
 `SeoMetaOverride` (entityType, entityId, salesChannelId?, locale?, title?, description?, ogTitle?,
-ogDescription?, ogImageUrl?). Wiersz produktu nie ma ani `salesChannelId`, ani `locale` (zakres
-globalny), ma `salesChannelId` (kanał) albo oba (kanał × język); wiersz kategorii lub strony CMS ma
-`locale`. W wierszu produktu pole `null` dziedziczy, a `''` jest celowo puste.
+ogDescription?, ogImageUrl?, robots?, canonicalKind?, canonicalEntityType?, canonicalEntityId?,
+canonicalPath?). `robots` to jedna z czterech wartości *Domyślnej dyrektywy dla robotów*;
+`canonicalKind` to `self`, `entity` (z `canonicalEntityType` i `canonicalEntityId`) albo `path` (z
+`canonicalPath`, zapisaną tak, jak ją wpisano); `null` dziedziczy. Wiersz produktu nie ma ani
+`salesChannelId`, ani `locale` (zakres globalny), ma `salesChannelId` (kanał) albo oba (kanał ×
+język); wiersz kategorii lub strony CMS ma `locale`. W wierszu produktu pole `null` dziedziczy, a `''` jest celowo puste.
 `ogImageUrl` nadpisania to adres `http(s)` albo ścieżka zaczynająca się od pojedynczego `/`; każda
 inna wartość jest odrzucana z `400 VALIDATION_FAILED`.
 
@@ -1059,3 +1345,12 @@ trafiają wtedy do mapy witryny najpóźniej po 2 minutach.
 `SitemapSource`, `SitemapEntity`, `SitemapEntry`, `SitemapChange` i `SitemapSourceChannel` zmieniają
 się tylko przez dodawanie: późniejsze wydanie może dodać opcjonalne pole. `createSitemapChangeRelay`
 jest stabilny. Karta na ekranie SEO pokazuje dodany rodzaj pod jego kodem.
+
+**Ścieżki prowadzące do twoich stron.** Obok `seoEntityType` zaimplementuj opcjonalne
+`entitiesAtPaths(channel, items)`, aby strona kanoniczna wpisana jako ścieżka do twoich adresów była
+sprawdzana jako twoja strona: odpowiedz, która encja zajmuje każdą parę języka i ścieżki w kanale —
+jako bieżący adres (`live`) albo jako dawny adres, który nadal przekierowujesz (`former`) — z
+kluczami z `addressClassKey`. Bez tego taka ścieżka pozostaje niesprawdzona. Gdy zmieni się dyrektywa
+dla robotów lub strona kanoniczna strony, `seo` emituje `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`
+(`seo.page_directives.changed`) na wewnętrznej szynie zdarzeń; to zdarzenie nie jest udostępniane
+webhookom.

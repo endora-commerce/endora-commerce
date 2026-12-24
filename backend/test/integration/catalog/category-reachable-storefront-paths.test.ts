@@ -8,13 +8,12 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 /**
  * `specs/218-filter-landing-pages/` T007 (`contracts/sources-and-events.md` §6, research R-16) —
  * `catalogCategoryReadPort.reachableStorefrontPaths`: for each **reachable** category among the ids
- * (live, active, every ancestor the same) that the channel shows, its effective logical path per
- * language of the channel. Which categories a channel shows is issue #2680's rule: with no category
- * assigned, every one; with any, those assigned together with every ancestor.
+ * (live, active, every ancestor the same), its effective logical path per language of the channel;
+ * and only the categories the channel shows (the rule of issue #2680).
  * A thin wrapper over spec 214's `categoryStorefrontPaths`, so the paths are exactly 214's.
  *
- * The channel lookup is a stub; the membership subquery is the kernel accessor's own statement over
- * the real `sales_channel_categories`.
+ * The channel and the membership are the kernel's ports in the composition; here they are stand-ins,
+ * the membership over the real table.
  */
 describe('218 T007 — catalogCategoryReadPort.reachableStorefrontPaths', () => {
   let db: TestDb;
@@ -41,7 +40,7 @@ describe('218 T007 — catalogCategoryReadPort.reachableStorefrontPaths', () => 
       undefined,
       {
         entityIdsInChannelSubquery: (channelId) => ({
-          sql: 'select scc."category_id" from "sales_channel_categories" scc where scc."sales_channel_id" = ?',
+          sql: 'select category_id from sales_channel_categories where sales_channel_id = ?',
           params: [channelId],
         }),
       },
@@ -98,6 +97,17 @@ describe('218 T007 — catalogCategoryReadPort.reachableStorefrontPaths', () => 
     const root = await category(k('open'));
     await assign(await category(k('deleted-assigned'), { deleted: true }));
     expect([...(await service.reachableStorefrontPaths([root], web.id)).keys()]).toEqual([root]);
+  });
+
+  it('omits the categories the channel does not show, and answers an upper-case id', async () => {
+    const member = await category(k('member'));
+    const stranger = await category(k('stranger'));
+    const inactiveMember = await category(k('inactive-member'), { active: false });
+    await assign(member, inactiveMember);
+
+    const paths = await service.reachableStorefrontPaths([member.toUpperCase(), stranger, inactiveMember], web.id);
+
+    expect([...paths.keys()]).toEqual([member]);
   });
 
   it('answers an empty map for an unknown channel and for no ids', async () => {

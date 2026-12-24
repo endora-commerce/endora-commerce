@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { SalesChannelCodeSchema } from './sales-channels.js';
-import type { ScopeRef, ScopedSource, SeoProductMetaField } from './product-scope-model.js';
+import type { ScopeRef, ScopedSource, SeoProductDirectiveField, SeoProductMetaField } from './product-scope-model.js';
 import type { ScopedFieldView } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
+import type { SeoDirectiveStatus } from './seo-page-directives.js';
 import { scopeRequestSchema } from './product-scopes.js';
 import {
   SITEMAP_FILE_NAME_RE,
@@ -81,6 +82,17 @@ export const ogImageUrlSchema = z
     { message: 'an http(s) URL or a path starting with a single /' },
   );
 
+/**
+ * `specs/220-page-robots-canonical/` — a page's robots directive, in the four *Default robots*
+ * spellings; stored as written and interpreted only in
+ * `packages/modules/seo/src/backend/services/robots-policy.ts`. Also exported from
+ * `seo-page-directives.ts`.
+ */
+export const SEO_PAGE_ROBOTS_TOKENS = ['INDEX, FOLLOW', 'NOINDEX, FOLLOW', 'INDEX, NOFOLLOW', 'NOINDEX, NOFOLLOW'] as const;
+export const seoPageRobotsTokenSchema = z.enum(SEO_PAGE_ROBOTS_TOKENS);
+/** A page's robots directive; `null` where it is stored means inherit. */
+export type SeoPageRobotsToken = z.infer<typeof seoPageRobotsTokenSchema>;
+
 export const upsertSeoMetaOverrideRequestSchema = z.object({
   /** Optional since feature 163 — see {@link seoMetaScopeQuerySchema} for the addressing rule. */
   locale: z.string().min(2).max(10).optional(),
@@ -91,6 +103,14 @@ export const upsertSeoMetaOverrideRequestSchema = z.object({
   ogTitle: z.string().min(1).max(160).nullable().optional(),
   ogDescription: z.string().min(1).max(400).nullable().optional(),
   ogImageUrl: ogImageUrlSchema.nullable().optional(),
+  /** Feature 220 — the page's robots directive; `null` = inherit. */
+  robots: seoPageRobotsTokenSchema.nullable().optional(),
+  /**
+   * Feature 220 — the canonical override cell (`self`, `<entityType>:<uuid>` or a storefront path;
+   * `parseSeoCanonicalOverride`); `null` = inherit. Parsed by the route, which refuses a bad cell
+   * with `422 SEO_CANONICAL_INVALID` and its reason.
+   */
+  canonical: z.string().nullable().optional(),
 });
 export type UpsertSeoMetaOverrideRequest = z.infer<typeof upsertSeoMetaOverrideRequestSchema>;
 
@@ -691,11 +711,100 @@ export interface SeoProductMetaPort {
   }): Promise<SeoProductMetaValues & { sources: Record<SeoProductMetaField, SeoProductMetaSource> }>;
   /** Admin: each field's view at one scope; an invalid scope → `422 SCOPE_INVALID`, never an empty view. */
   readScoped(productId: string, scope: ScopeRef): Promise<Record<SeoProductMetaField, ScopedFieldView<string>>>;
-  /** Overview: every scope holding a product row. */
-  listScopesForProduct(
-    productId: string,
-  ): Promise<Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[] }>>;
+  /**
+   * Spec 220 (`contracts/directives-api.md` §3) — the page directives at one scope: each field's view
+   * (the canonical as its §1 cell) and the canonical override's state on the scope's channel(s) —
+   * every active channel serving the product at Global, the channel's languages at Channel, the one
+   * language at Channel × language. An invalid scope → `422 SCOPE_INVALID`, as {@link readScoped}.
+   */
+  readDirectivesScoped(productId: string, scope: ScopeRef): Promise<SeoProductDirectivesScoped>;
+  /**
+   * Overview: every scope holding a product row, with the metadata fields it holds and (spec 220) the
+   * page directives it holds — a list of its own, so `fields` keeps its element type.
+   */
+  listScopesForProduct(productId: string): Promise<
+    Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[]; directives: SeoProductDirectiveField[] }>
+  >;
 }
+
+/**
+ * Every product field `seoProductMetaWritePort` writes: the five metadata fields and, since spec 220,
+ * the page directives.
+ */
+export type SeoProductWritableField = SeoProductMetaField | SeoProductDirectiveField;
+
+/** Spec 220 — {@link SeoProductMetaPort.readDirectivesScoped}'s answer, as the product SEO read carries it. */
+export interface SeoProductDirectivesScoped {
+  scoped: Record<SeoProductDirectiveField, ScopedFieldView<string>>;
+  status: SeoDirectiveStatus[];
+}
+
+/**
+ * Spec 216 — the displayed length above which a title (60) or a description (160) is likely cut in a
+ * search result. A file import warns above it (`seo_display_length`) and never refuses.
+ */
+export const SEO_TITLE_DISPLAY_LENGTH = 60;
+export const SEO_DESCRIPTION_DISPLAY_LENGTH = 160;
+
+/**
+ * Spec 216 (FR-060; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.1) — one SEO value
+ * column of an import/export file. Data only: how the column's stored value is read and how an
+ * import cell is checked belong to `seo`, in its binding of the same `field`.
+ */
+export interface SeoFileColumn {
+  /** The value's key in `seo`'s audit projection of an override and in the read port's `values` maps. */
+  readonly field: string;
+  /** As the file spells it: the products file's family (`seo:title`), or the sheet's header (`title`). */
+  readonly column: string;
+  /** 1-based order among the file's SEO value columns; exports write them in this order. */
+  readonly position: number;
+  /** `NULL` in the file: the deliberately empty value, or refused `not_emptyable`. */
+  readonly nullCell: 'empty_value' | 'not_emptyable';
+  /** Above this many characters the import report warns (`seo_display_length`); never a refusal. */
+  readonly displayLength?: number;
+}
+
+/**
+ * Spec 216 (FR-060; `contracts/products-csv-seo.md` §1a) — the products file's SEO columns. Each
+ * exists at Global, Channel and Channel × language and as source-locale columns (the scope suffixes
+ * are the products grammar's). Every rule about "the SEO columns" of the products file — the header
+ * grammar, the text and formula guard, the counts, the warnings, the profile opt-in, the off state,
+ * `catalog`'s import branch and the export order — reads this table, so a column added here needs
+ * no other change. Typed as rows, never `as const`: a row added later changes a value, not a type.
+ */
+export const SEO_PRODUCT_FILE_COLUMNS: readonly SeoFileColumn[] = Object.freeze([
+  Object.freeze({ field: 'title', column: 'seo:title', position: 1, nullCell: 'empty_value', displayLength: SEO_TITLE_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'description', column: 'seo:description', position: 2, nullCell: 'empty_value', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'canonical', column: 'seo:canonical', position: 7, nullCell: 'not_emptyable' }),
+] satisfies SeoFileColumn[]);
+
+/**
+ * Spec 216 — a products-file SEO column family: `seo:<field>` for any row of
+ * {@link SEO_PRODUCT_FILE_COLUMNS}. Open, not a closed set: a later row is a family with no type change.
+ */
+export type SeoColumnFamily = `seo:${string}`;
+
+/** Spec 216 (`contracts/ports.md` §11.3) — one product SEO cell for {@link SeoProductMetaWritePort.checkCells}. */
+export interface SeoProductCellCheck {
+  readonly productId: string;
+  readonly scope: ScopeRef;
+  /** A `field` of {@link SEO_PRODUCT_FILE_COLUMNS} (`title`, …). */
+  readonly field: string;
+  readonly op: ScopedWriteOp<string>;
+}
+
+/**
+ * The answer for one checked cell: accepted with the op to write and compare (normalised), or refused
+ * with its reason — a code reported as text (`too_long`, `unsafe_url`, `inherit_at_global`,
+ * `not_supported`, and whatever code a later column's check answers).
+ */
+export type SeoCellCheckAnswer =
+  | { readonly ok: true; readonly op: ScopedWriteOp<string> }
+  | { readonly ok: false; readonly code: string };
 
 /** A field's own value at a scope for an audit before-state: a text, an empty override, or none. */
 export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inherited: true };
@@ -710,9 +819,17 @@ export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inher
  *
  * Row mapping: G = (no channel, no locale); C = (channel, no locale); C×L = (channel, locale).
  * `set` → the column holds the value; `empty` → `''`; `inherit` → `NULL`, and a row whose every
- * column is `NULL` is deleted. Refuses (`422 SCOPED_VALUE_INVALID`) `inherit` at Global, an
- * over-long value (title 160, description 400, OG title 160, OG description 400, image URL 2048)
- * and an image URL that is not `http:` / `https:` or carries credentials (`unsafe_url`).
+ * column — the page directives included — is `NULL` is deleted. Refuses (`422 SCOPED_VALUE_INVALID`)
+ * `inherit` at Global, an over-long value (title 160, description 400, OG title 160, OG description
+ * 400, image URL 2048) and an image URL that is not `http:` / `https:` or carries credentials
+ * (`unsafe_url`).
+ *
+ * Spec 220 (`specs/220-page-robots-canonical/contracts/directives-api.md` §3) — it also takes the
+ * page directives, `robots` (one of `SEO_PAGE_ROBOTS_TOKENS`) and `canonical` (a §1 cell, read back
+ * as the same cell). Neither takes an empty override (`not_emptyable`); at Global the neutral
+ * *Index, follow* and `self` stand for no directive. A canonical cell with a §1 problem, one naming
+ * the product being written, or one naming a page that does not exist is refused with
+ * `fields[].field = 'seo:canonical'`, reason `invalid`, the message naming the specific reason.
  *
  * **No scope check:** it writes any scope it is given — membership and the channel's languages are
  * the caller's to check (`catalog`'s save resolves the scope first; a duplicate writes the copy's
@@ -725,18 +842,39 @@ export interface SeoProductMetaWritePort<EM = unknown> {
    * The current own values of the named fields at `scope`, for the caller's audit before-state:
    * one entry per named field — `{ own: text }`, `{ own: { empty: true } }` for an empty override,
    * `{ inherited: true }` for no own value there; `own` is never `null`
-   * (`contracts/seo-ports.md` §2).
+   * (`contracts/seo-ports.md` §2). A field this port does not store throws a plain `Error` (a
+   * programming error, never a refusal), rather than answering `{ inherited: true }` (spec 216).
    */
   readWithin(
     em: EM,
-    input: { productId: string; scope: ScopeRef; fields: SeoProductMetaField[] },
-  ): Promise<Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>>>;
+    input: { productId: string; scope: ScopeRef; fields: SeoProductWritableField[] },
+  ): Promise<Partial<Record<SeoProductWritableField, SeoProductMetaOwnValue>>>;
+  /**
+   * Applies `changes` at `scope` inside the caller's transaction and answers the own values before
+   * and after. A value it refuses throws `SCOPED_VALUE_INVALID` (422) naming `seo.<field>` and the
+   * reason; an op other than `set`, `empty` or `inherit` is `invalid`. A change to a field this port
+   * does not store throws a plain `Error` (a programming error) rather than being dropped (spec 216).
+   */
   applyWithin(
     em: EM,
     input: {
       productId: string;
       scope: ScopeRef;
-      changes: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>>;
+      changes: Partial<Record<SeoProductWritableField, ScopedWriteOp<string>>>;
     },
   ): Promise<{ before: Record<string, unknown>; after: Record<string, unknown> }>;
+  /**
+   * Spec 216 (FR-061, FR-062; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.3) —
+   * checks product SEO cells before any write, each on its own: one refusal never refuses another
+   * cell. Reads only and writes nothing, on no transaction of the caller's. Stored data a check needs
+   * is looked up once per page type per call, at most 1 000 ids per read; a page whose owner module
+   * is off does not exist for a check. Answers in input order; a field it does not know is
+   * `not_supported`. {@link applyWithin} keeps its own checks as the defence.
+   *
+   * **If it throws** (a read failing, a binding's bug), the caller's whole call fails before
+   * anything is written: `catalog`'s `importProducts` calls it once, before any row's plan or
+   * Command, so no row of that call is imported, on the dry run as on the import. A refusal of one
+   * cell is an answer, never a throw.
+   */
+  checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>;
 }

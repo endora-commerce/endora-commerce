@@ -124,6 +124,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CatalogRequestVisibility } from './hidden-product-guard.js';
 import { isNarrowed, type HiddenProducts, type ProductVisibilityClause } from './services/admin-product-visibility.js';
 import { adminProductListVisibility } from '@endora-commerce/contracts';
+import type { CategoryChannelVisibilityService } from './services/category-channel-visibility.service.js';
 
 /**
  * Spec 202 (FR-036, TM-14) — the admin product list answers are never stored by a browser or a
@@ -165,6 +166,11 @@ export interface CatalogAdminDeps {
   adminService: CatalogAdminService;
   /** Optional — wired by the catalog plugin once instantiated. */
   categoryAdminService?: CategoryAdminService;
+  /**
+   * Issue #2680 — a category's standing on every sales channel, for the category editor. Optional:
+   * a composition without the channel-membership port has no such route.
+   */
+  categoryChannelVisibilityService?: CategoryChannelVisibilityService;
   /**
    * Feature 172 — a product's Page Builder content attributes. Optional so a
    * composition without the Command Bus or the attribute read model keeps
@@ -1377,6 +1383,18 @@ export async function registerCatalogAdminRoutes(
     // Feature 214 (`contracts/admin-api.md` §2) — the category's URL keys: the Global key, its own
     // Channel and Channel × language keys, the effective key at every sales channel × language
     // with its source and storefront path, and what the upgrade renamed.
+    // Issue #2680 — per channel: whether the category is assigned, whether the channel has any
+    // category assignment, how many categories are assigned to it, and the ancestors of an
+    // assigned category that the channel lacks.
+    const visibilityService = deps.categoryChannelVisibilityService;
+    if (visibilityService) {
+      app.get<{ Params: { id: string } }>(
+        '/api/v1/admin/catalog/categories/:id/channel-visibility',
+        { preHandler: requireAdmin('catalog:read') },
+        async (request) => ({ data: await visibilityService.read(request.params.id) }),
+      );
+    }
+
     app.get<{ Params: { id: string } }>(
       '/api/v1/admin/catalog/categories/:id/url-keys',
       { preHandler: requireAdmin('catalog:read') },

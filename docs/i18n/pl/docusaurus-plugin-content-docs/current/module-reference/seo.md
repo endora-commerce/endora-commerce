@@ -43,7 +43,7 @@ _Brak._
 | Akcja | Otwiera | Uprawnienie |
 | --- | --- | --- |
 | `open-search-engine-robots` | `/settings` | `settings:read` |
-| `open-seo` | `/seo` | `catalog:write` |
+| `open-seo` | `/seo` | `catalog:read` |
 
 ## Ustawienia
 

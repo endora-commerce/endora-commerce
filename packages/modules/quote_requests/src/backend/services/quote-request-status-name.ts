@@ -8,8 +8,10 @@ export type QuoteRequestsTranslate = (key: string, language: TranslationLanguage
  * A Quote Request status's name in `language`, in this module's one wording —
  * the bundle keys its global-search results already name a status with — so
  * that every surface naming a status, here or in another module through
- * `QuoteRequestReadPort.statusName` (issue #455), says the same thing. A code
- * outside the closed set answers as it is: there is nothing to translate.
+ * `QuoteRequestReadPort.statusName` (issue #455), says the same thing. (A
+ * global-search result alone shows the sharing state in place of `Created from
+ * admin`.) A code outside the closed set answers as it is: there is nothing to
+ * translate.
  */
 export async function quoteRequestStatusName(
   translate: QuoteRequestsTranslate,

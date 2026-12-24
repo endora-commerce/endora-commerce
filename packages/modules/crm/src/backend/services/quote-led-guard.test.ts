@@ -7,7 +7,7 @@ vi.mock('@endora-commerce/platform/tenancy', async () => ({
   ...(await vi.importActual<object>('@endora-commerce/platform/tenancy')),
   getTenantContext: () => (actor === null ? undefined : { mode: 'all', actor }),
 }));
-import { QuoteLedGuard, quoteLedManaged, type QuoteLedManagedToken } from './quote-led-guard.js';
+import { QuoteLedGuard, QuoteLedQuotes, quoteLedManaged, type QuoteLedManagedToken } from './quote-led-guard.js';
 
 /**
  * `specs/209-quote-led-crm/` FR-003, FR-031, FR-032 (Q13), FR-005 (Q7) — the guard behind every
@@ -121,7 +121,12 @@ describe('QuoteLedGuard', () => {
       const settings = { get: vi.fn(async () => true) } as never;
       const execute = vi.fn(async () => [{ opportunity_id: OPP, quote_request_id: 'q1', quote_business_id: 'QR-1' }]);
       const mayOpenQuotes = vi.fn(async () => mayOpen);
-      return { g: new QuoteLedGuard(settings, () => true, mayOpenQuotes), em: { execute } as never, mayOpenQuotes };
+      return { g: new QuoteLedQuotes({
+        guard: new QuoteLedGuard(settings),
+        quotesNarrowed: async () => true,
+        mayOpenQuotes,
+        visibleQuoteIds: async (ids) => new Set(ids),
+      }), em: { execute } as never, mayOpenQuotes };
     }
 
     it('keeps the id for a reader who may open quotes', async () => {
@@ -137,6 +142,30 @@ describe('QuoteLedGuard', () => {
       const open = readerGuard(true);
       expect((await asAdmin(null, () => open.g.quotesForReader(open.em, [OPP]))).get(OPP)).toEqual({ businessId: 'QR-1' });
       expect(open.mayOpenQuotes).not.toHaveBeenCalled();
+    });
+
+    it('drops a quote hidden from the caller altogether, its number too', async () => {
+      const settings = { get: vi.fn(async () => true) } as never;
+      const em = {
+        execute: vi.fn(async () => [
+          { opportunity_id: OPP, quote_request_id: 'q1', quote_business_id: 'QR-1' },
+          { opportunity_id: 'opp-2', quote_request_id: 'q2', quote_business_id: 'QR-2' },
+        ]),
+      } as never;
+      const visibleQuoteIds = vi.fn(async () => new Set(['q2']));
+      const read = (narrowed: boolean) => {
+        const g = new QuoteLedQuotes({
+          guard: new QuoteLedGuard(settings),
+          quotesNarrowed: async () => narrowed,
+          mayOpenQuotes: async () => true,
+          visibleQuoteIds,
+        });
+        return asAdmin('admin-1', () => g.quotesForReader(em, [OPP, 'opp-2']));
+      };
+      // With the setting off nothing is asked and nothing is dropped.
+      expect([...(await read(false)).keys()]).toEqual([OPP, 'opp-2']);
+      expect(visibleQuoteIds).not.toHaveBeenCalled();
+      expect([...(await read(true))]).toEqual([['opp-2', { id: 'q2', businessId: 'QR-2' }]]);
     });
   });
 });

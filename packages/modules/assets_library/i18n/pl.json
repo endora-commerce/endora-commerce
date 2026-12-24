@@ -75,7 +75,7 @@
   "detail.referenceKind.task_attachment": "Załącznik zadania",
   "detail.referenceKind.admin_user_avatar": "Awatar autora",
   "detail.referenceKind.product_content": "Treść produktu",
-  "detail.referenceKind.filter_landing_page_content": "Treść strony docelowej filtrów",
+  "detail.referenceKind.filter_landing_page_content": "Treść strony filtrów",
   "detail.softDeleteTitle": "Przenieś zasób do kosza",
   "detail.softDeleteBlockedTitle": "Najpierw usuń wszystkie odwołania",
   "detail.softDelete": "Do kosza",

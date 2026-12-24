@@ -72,8 +72,9 @@ const SUBJECTS: readonly Subject[] = [
   {
     module: 'invoices',
     // `invoice-templates` left with `specs/152-compare-pdf-template/`: invoice
-    // templates are reached through `document_templates`' own action now.
-    actions: ['open-invoices'],
+    // templates are reached through `document_templates`' own action now. The debit notes of
+    // issue #2787 added `open-debit-notes` to the same manifest.
+    actions: ['open-debit-notes', 'open-invoices'],
     axis: 'deactivated',
     admin: invoicesAdmin,
   },

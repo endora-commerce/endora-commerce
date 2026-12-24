@@ -228,6 +228,15 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
     }
   });
 
+  it('stores no name when the author empties the field, on a new review and on an edit (FR-011)', async () => {
+    const own = async (res: Awaited<ReturnType<typeof submit>>) => productReviewOwnSchema.parse((res.json() as { data: unknown }).data);
+    expect((await own(await submit({ productId: SEED_PRODUCT_101_ID, rating: 5, displayName: '' }))).displayName).toBeNull();
+    const named = await own(await submit({ productId: SEED_PRODUCT_102_ID, rating: 5 }));
+    expect(named.displayName).toBe('Stub C.');
+    const edited = await own(await edit(named.id, { displayName: ' ', expectedVersion: named.version }));
+    expect(edited).toMatchObject({ displayName: null, version: named.version + 1 });
+  });
+
   it('eligibility computes wouldBeVerified only on a verified-buyers channel (review S13)', async () => {
     await setReviewSetting(h, CODES.SUBMISSION_POLICY, 'verified_buyers', [PR_CHANNEL_A]);
     expect(productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_103_ID)).json().data)).toMatchObject({

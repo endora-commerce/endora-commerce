@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { matchRedirect, type CompiledRedirectMap, type UrlAddressSource } from '@endora-commerce/contracts';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { confineReconcile } from '../url_redirects/helpers.js';
@@ -20,7 +21,9 @@ import { confineReconcile } from '../url_redirects/helpers.js';
  *   with the event dropped, the periodic reconcile records it (SC-005);
  * - a deactivated page's current address is no longer `live`, so an operator's "only when not
  *   found" rule at that address comes into force, and the automatic rule from the former address is
- *   kept, redirecting in one hop again once the page is back (FR-032).
+ *   kept, redirecting in one hop again once the page is back (FR-032);
+ * - a category assigned to the channel hides every other category there (issue #2680) and with them
+ *   their landing pages: within seconds, on that channel only, and with no automatic rule (T075a).
  *
  * A recording queue stands in for BullMQ and the test runs the reconcile itself, as the worker
  * would. The reconcile is confined to this file's channel, landing pages and categories
@@ -33,7 +36,7 @@ const CATEGORIES = '/api/v1/admin/catalog/categories';
 const LANDING = '/api/v1/admin/filter-landing-pages';
 const ENTITY_TYPE = 'filter_landing_page';
 /** Every landing page of the file, each filtered to its own value of the file's attribute. */
-const PAGE_NAMES = ['renamed', 'saws-one', 'saws-two', 'abc', 'while-off', 'fast', 'dropped', 'deact'];
+const PAGE_NAMES = ['renamed', 'saws-one', 'saws-two', 'abc', 'while-off', 'fast', 'dropped', 'deact', 'assigned', 'hidden'];
 
 interface Compiled {
   readonly publicMap: CompiledRedirectMap;
@@ -62,6 +65,8 @@ describe('filter landing pages — automatic redirects (218 T074)', () => {
   const tag = randomUUID().replace(/-/g, '').slice(0, 8);
   const prefix = `url_redirects:test-${tag}:`;
   const web = { id: randomUUID(), code: `t218r-${tag}` };
+  /** Only holds a category assignment (T075a). */
+  const other = { id: randomUUID(), code: `t218x-${tag}` };
   const brand = `flpr_brand_${tag}`;
   const categories: string[] = [];
   const pages = new Map<string, { id: string; version: number; body: LandingBody }>();
@@ -133,11 +138,13 @@ describe('filter landing pages — automatic redirects (218 T074)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer({ moduleOverrides: { urlRedirectReconcileQueue: queue, urlRedirectReconcileKeyPrefix: prefix } });
-    await sql(
-      `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency, prefix_default_language, active, created_at, updated_at)
-       values (?, ?, '{"en-US":"T218 redirects"}'::jsonb, 'pl-PL', '["pl-PL","en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', false, true, now(), now())`,
-      [web.id, web.code],
-    );
+    for (const channel of [web, other]) {
+      await sql(
+        `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency, prefix_default_language, active, created_at, updated_at)
+         values (?, ?, '{"en-US":"T218 redirects"}'::jsonb, 'pl-PL', '["pl-PL","en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', false, true, now(), now())`,
+        [channel.id, channel.code],
+      );
+    }
     const attribute = await h.app.inject({
       method: 'POST',
       url: '/api/v1/admin/catalog/attributes',
@@ -167,12 +174,13 @@ describe('filter landing pages — automatic redirects (218 T074)', () => {
     const keys = await h.redis.keys(`${prefix}*`);
     if (keys.length > 0) await h.redis.del(keys);
     await sql(`delete from filter_landing_pages where sales_channel_id = ?`, [web.id]);
+    await sql(`delete from sales_channel_categories where sales_channel_id in (?, ?)`, [web.id, other.id]);
     for (const id of [...categories].reverse()) await sql(`delete from categories where id = ?`, [id]);
     // The reconcile is confined to the web channel: deleting by channel removes every rule and known row.
     await sql(`delete from url_redirect_rules where sales_channel_id = ?`, [web.id]);
     await sql(`delete from url_redirect_known_addresses where sales_channel_id = ?`, [web.id]);
     await sql(`delete from url_redirect_channel_states where sales_channel_id = ?`, [web.id]);
-    await sql(`delete from sales_channels where id = ?`, [web.id]);
+    await sql(`delete from sales_channels where id in (?, ?)`, [web.id, other.id]);
     await teardownBackendServer(h);
   });
 
@@ -311,5 +319,65 @@ describe('filter landing pages — automatic redirects (218 T074)', () => {
     await reconcile();
     expect(await ask(former)).toMatchObject({ status: 308, location: current });
     expect(await ask(current)).toBeNull();
+  });
+
+  it("a channel's category assignments move its landing pages' addresses within seconds and create no automatic rule (T075a)", async () => {
+    const membership = h.container.resolve<SalesChannelMembershipPort>('salesChannelMembershipPort');
+    const shown = await category('shown');
+    const assigned = await landing('assigned', shown);
+    const hidden = await landing('hidden', drills);
+    // Assigned on the other channel throughout, so taking it off this one never leaves it on no channel.
+    await membership.addToChannel(other.id, 'category', shown);
+    await reconcile();
+
+    const known = async (id: string) =>
+      (
+        await sql<Array<{ logical_path: string }>>(
+          `select logical_path from url_redirect_known_addresses where entity_type = ? and entity_id = ? and sales_channel_id = ?`,
+          [ENTITY_TYPE, id, web.id],
+        )
+      ).map((row) => row.logical_path);
+    const automatic = async () =>
+      (await sql<Array<{ id: string }>>(`select id from url_redirect_rules where origin = 'automatic' and sales_channel_id = ? order by id`, [web.id])).map((row) => row.id);
+    /** The change's own drain, run as the worker would; never the periodic pass. */
+    const drained = async () => {
+      await vi.waitFor(() => expect(jobs.filter((job) => job.data.entityType === ENTITY_TYPE)).toHaveLength(1));
+      expect(await h.redis.smembers(`${prefix}reconcile-pending:${ENTITY_TYPE}`)).toContain('*');
+      await reconciler().drain(ENTITY_TYPE);
+      jobs.length = 0;
+    };
+    const paths = { assigned: at(slug('shown'), slug('assigned')), hidden: at(slug('drills'), slug('hidden')) };
+    expect([await known(assigned), await known(hidden)]).toEqual([[paths.assigned], [paths.hidden]]);
+    const before = await automatic();
+    jobs.length = 0;
+
+    // The first category assigned hides every other one.
+    await membership.addToChannel(web.id, 'category', shown);
+    await drained();
+    expect((await source().compileAddresses(web.id, [assigned, hidden])).get(assigned)?.paths.get('pl-PL')).toBe(paths.assigned);
+    expect((await source().compileAddresses(web.id, [hidden])).size).toBe(0);
+    expect((await source().classifyPaths(web.id, [{ languageCode: 'pl-PL', logicalPath: paths.hidden }])).size).toBe(0);
+    expect(await automatic()).toEqual(before);
+    expect(await ask(paths.hidden)).toBeNull();
+
+    // The last one removed shows them all again, at the same address.
+    await membership.removeFromChannel(web.id, 'category', shown);
+    await drained();
+    expect((await source().classifyPaths(web.id, [{ languageCode: 'pl-PL', logicalPath: paths.hidden }])).size).toBe(1);
+    expect(await known(hidden)).toEqual([paths.hidden]);
+    expect(await automatic()).toEqual(before);
+    expect(await ask(paths.hidden)).toBeNull();
+
+    // A product joining a channel is no category change.
+    h.container.resolve<{ emit(event: string, payload: unknown): void }>('eventBus').emit('sales_channels.membership_changed', {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      channelId: web.id,
+      entityType: 'product',
+      entityId: randomUUID(),
+      op: 'add',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(jobs.filter((job) => job.data.entityType === ENTITY_TYPE)).toEqual([]);
   });
 });

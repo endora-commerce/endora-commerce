@@ -33,13 +33,18 @@ describe('buildRuleMeta', () => {
     expect(meta.title.endsWith('…')).toBe(true);
   });
 
-  it('builds a category rule with a generated description', () => {
+  it.each([
+    ['en-US', 'Widgets'],
+    ['pl-PL', 'Gadżety'],
+  ])('names a category in %s and makes up no description for it (#2951)', (locale, name) => {
     const category = {
-      name: { 'en-US': 'Widgets' },
+      name: { 'en-US': 'Widgets', 'pl-PL': 'Gadżety' },
     } as unknown as CatalogCategoryRecord;
-    const meta = buildRuleMeta('category', { category }, 'en-US');
-    expect(meta.title).toBe('Widgets');
-    expect(meta.description).toBe('Browse Widgets.');
+    expect(buildRuleMeta('category', { category }, locale)).toEqual({
+      title: name,
+      description: '',
+      openGraph: { title: name, description: '', image: null },
+    });
   });
 });
 

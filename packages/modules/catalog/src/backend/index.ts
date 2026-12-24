@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
@@ -140,7 +141,11 @@ import {
   type TableMaintenanceProducer,
 } from './services/table-maintenance-queue.js';
 import { CategoryAdminService, type CategoryEventBus } from './services/category-admin.service.js';
-import { revalidateCategories, withCategoryRevalidationBatch } from './services/category-revalidation-batch.js';
+import {
+  CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT,
+  revalidateCategories,
+  withCategoryRevalidationBatch,
+} from './services/category-revalidation-batch.js';
 import {
   CategoryUpgradeAnnouncer,
   createCategoryUpgradeAnnounceQueue,
@@ -1178,7 +1183,16 @@ export function registerModule(ctx: ModuleContext): void {
               emFactory,
               eventBus,
               // Feature 174 (T084) — each product row through the scoped import's planner and writers.
-              importDeps: { membership, listAttributes: () => attributes.listAll(), urlKeys: () => urlKeys, governedChannels },
+              importDeps: {
+                membership,
+                listAttributes: () => attributes.listAll(),
+                urlKeys: () => urlKeys,
+                governedChannels,
+                // Spec 216 (FR-005, FR-061) — the products import's SEO cells: checked once per call and
+                // written inside each row's Command through `seo`'s write port, while `seo` is present
+                // (`refuses-without`: absent, its cells are refused `not_supported` and the rest applies).
+                seo: { isPresent: () => effectiveState.isPresent('seo'), port: () => seoProductMetaWrite },
+              },
               // Issue #409 — a products import that wrote asks for the vacuum of the tables it rewrote.
               requestTableMaintenance: () => catalogTableMaintenance.request(),
               // Feature 214 — a categories import posts `catalog:categories` once, however many keys it changed.
@@ -1647,6 +1661,7 @@ export function registerModule(ctx: ModuleContext): void {
       createCategoryAddressSource({
         emFactory: () => cradle().emFactory(),
         channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        membership: lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
         permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
       }),
       'catalog',
@@ -1798,8 +1813,34 @@ export function registerModule(ctx: ModuleContext): void {
     const formerKeys = Array.isArray(former) ? former.filter((key): key is string => typeof key === 'string') : [];
     cradle().catalogProductPageRevalidation.productRemoved(productId, formerKeys);
   });
+  /**
+   * Issue #2680 — whether a category's channel change waits for the storefront post below. Set by the
+   * first such change and cleared by the signal, which every event of the commit is queued before:
+   * all of a commit's events are queued before the first is dispatched, and one emitted meanwhile is
+   * queued behind them. Internal: nothing outside `catalog` may subscribe to the signal.
+   */
+  let categoryChannelsChanged = false;
+  ctx.subscribe(CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT as never, () => {
+    if (!categoryChannelsChanged) return;
+    categoryChannelsChanged = false;
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
+  });
   ctx.subscribe('sales_channels.membership_changed', (payload) => {
     const change = payload as { entityType?: unknown; entityId?: unknown; channelId?: unknown };
+    // Issue #2680 — which categories a channel shows follows its category assignments, and the
+    // storefront reads the tree per channel under `catalog:categories`: flushed as for a write.
+    // Collected (#2680): a commit assigning many categories posts the tag once, on the signal queued
+    // behind its events, as `search` re-projects them (`CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT`).
+    if (change.entityType === 'category') {
+      if (!categoryChannelsChanged) {
+        categoryChannelsChanged = true;
+        cradle().eventBus.emit(
+          CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT as never,
+          { eventId: randomUUID(), occurredAt: new Date().toISOString() } as never,
+        );
+      }
+      return;
+    }
     if (change.entityType === 'product' && typeof change.entityId === 'string') {
       const revalidation = cradle().catalogProductPageRevalidation;
       if (typeof change.channelId === 'string') revalidation.membershipChanged(change.entityId, change.channelId);

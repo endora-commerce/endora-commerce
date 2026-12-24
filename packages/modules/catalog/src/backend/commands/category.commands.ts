@@ -236,7 +236,8 @@ async function assertNoCycle(em: EntityManager, movedId: string, newParentId: st
 
 /**
  * `category.create` — the admin create (`POST …/categories`), and the port's
- * `create`. Binds the new category to the system-default sales channel inside
+ * `create`. A child copies its parent's channels (issue #2680); then a category in
+ * no channel is bound to the system-default sales channel inside
  * the Command's transaction (feature 005 / FR-011, issue #1970), so a create
  * that fails after the bind leaves neither the category nor its membership,
  * and the membership's own audit entry goes with them. Emits
@@ -249,7 +250,7 @@ export function makeCreateCategoryCommand(
      * The kernel's membership writer. Optional so narrow tests can construct
      * the Command without sales channels; every composition provides it.
      */
-    salesChannelMembership?: Pick<SalesChannelMembershipPort, 'bindToDefaultIfEmpty'> | undefined;
+    salesChannelMembership?: Pick<SalesChannelMembershipPort, 'bindToDefaultIfEmpty' | 'copyMemberships'> | undefined;
     /** Feature 214 — the one key writer; the service when absent. */
     urlKeys?: CategoryUrlKeyWriter | undefined;
     /** Feature 214 — emits `category.url_keys.updated.v1` beside `category.created.v1`. */
@@ -291,12 +292,15 @@ export function makeCreateCategoryCommand(
       );
       if (effects.after.urlKeys.length > 0) deps.emit?.(categoryUrlKeysUpdatedEvent(id));
       // After the row is written, on this `em`: the writer enlists in the open
-      // transaction, so the bridge row and its audit entry commit or roll back
-      // with the category.
-      await deps.salesChannelMembership?.bindToDefaultIfEmpty('category', created.id, {
-        em,
-        actorAdminUserId: actor.actorAdminUserId,
-      });
+      // transaction, so the bridge rows and their audit entries commit or roll back
+      // with the category. Issue #2680 (ruling (a)): a child first takes its
+      // parent's channels, so it is shown wherever the parent is; the default bind
+      // then binds only a category the copy left in no channel, as for a root.
+      const membershipOptions = { em, actorAdminUserId: actor.actorAdminUserId };
+      if (input.parentCategoryId) {
+        await deps.salesChannelMembership?.copyMemberships('category', input.parentCategoryId, created.id, membershipOptions);
+      }
+      await deps.salesChannelMembership?.bindToDefaultIfEmpty('category', created.id, membershipOptions);
       return {
         result: created,
         before: null,
@@ -613,7 +617,11 @@ export function makeUndoDisableFormerSpellingCommand(input: { categoryId: string
     objectType: 'category',
     objectId: categoryId,
     run: async ({ em }) => {
-      const kept = isUuidShape(renameId) ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId }) : null;
+      // Both ids are checked before the read, so a malformed one answers the same 404 as an unknown one.
+      const kept =
+        isUuidShape(renameId) && isUuidShape(categoryId)
+          ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId })
+          : null;
       const revert = kept?.legacyRedirectRevert ?? null;
       if (!kept || !revert) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This former spelling of the category has no disable to undo.');

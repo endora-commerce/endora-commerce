@@ -39,7 +39,7 @@ export interface CategorySelectProps {
    */
   ariaDescribedBy?: string | undefined;
   /** The field fails validation: `aria-invalid` and a destructive border on the combobox. */
-  invalid?: boolean;
+  invalid?: boolean | undefined;
   /** The field must be answered: `aria-required` on the combobox. */
   ariaRequired?: boolean;
   id?: string;

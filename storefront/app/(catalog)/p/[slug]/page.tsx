@@ -35,7 +35,8 @@ const PDP_API_BASE = publicApiBaseUrl();
 import { ParametryTab } from '../../../../components/attributes/ParametryTab';
 import { Hook } from '../../../../components/Hook';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
-import { JsonLd } from '../../../../lib/seo/JsonLd';
+import { ProductJsonLd, ProductReviewsSection, ProductReviewsSummaryLink } from '../../../../components/reviews/ProductReviews';
+import { startProductReviews } from '../../../../lib/reviews/product-reviews-read';
 import { ViewItemTracker } from '../../../../components/analytics/EcommerceTrackers';
 import { getStorefrontQuoteRequestSettings } from '../../../../lib/api/rfq';
 import { getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
@@ -64,6 +65,8 @@ import { cartActionFailure } from '../../../../lib/cart-action-failure';
 import { CART_ERRORS } from '../../../../lib/commerce-errors';
 import { errorFiguresQuery } from '../../../../lib/url-error-figures';
 import { withoutViewer } from '../../../../lib/api/client';
+import { getPageDirectives } from '../../../../lib/api/seo-directives';
+import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 
@@ -73,7 +76,7 @@ interface PageProps {
    * `variant` — a preselected variant SKU. The page language is the path's
    * (feature 167, OR-4); 163's interim `?lang=` is no longer read.
    */
-  searchParams?: Promise<{ variant?: string | string[] }>;
+  searchParams?: Promise<{ variant?: string | string[]; reviewsPage?: string | string[] }>;
 }
 
 /**
@@ -90,7 +93,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const search = searchParams ? await searchParams : {};
   const variantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale } = await getServerContext();
+  const { ctx, locale, modules } = await getServerContext();
   // Deliberately the anonymous answer, even for a signed-in buyer (issue
   // #265): this output is the crawler's and the social card's, it carries no
   // price to personalise, and asking it as the buyer would cost the shared
@@ -101,8 +104,16 @@ export async function generateMetadata({
     // own: the page answers the permanent redirect, so nothing here is indexed.
     const resolution = await resolveProductKey(slug, anonymous);
     if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
-    const product = await getProductBySlug(resolution.productId, anonymous);
-    const languages = alternateLanguages(product.paths);
+    // Spec 220 — the product's own robots directive and canonical override, read beside the
+    // product (it never rejects; `null` leaves the head as it was).
+    const [product, directives] = await Promise.all([
+      getProductBySlug(resolution.productId, anonymous),
+      getPageDirectives({ entityType: 'product', entityId: resolution.productId }, anonymous, modules),
+    ]);
+    const pageHead = pageHeadMetadata(
+      { canonical: product.paths.canonical, languages: alternateLanguages(product.paths) },
+      { directives },
+    );
     // Feature 002 (T052) — if `?variant=<sku>` is present and the
     // SKU is a known variant, surface the variant's identity in the
     // social card title so different variants get distinct previews
@@ -124,10 +135,13 @@ export async function generateMetadata({
       // should hold and the rest point at it. Feature 163 (FR-074) — both the
       // canonical and the `hreflang` alternates are the backend's paths, built
       // for the effective key per language; alternates only where the product
-      // is available to anonymous visitors.
+      // is available to anonymous visitors. Spec 220 — `resolvePageHead` over them: the product's
+      // `noindex` drops both, an active canonical override replaces the canonical and drops the
+      // alternates, and an excluded language version leaves them (`page-head-resolution.md` §3b).
+      ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
       alternates: {
-        canonical: product.paths.canonical,
-        ...(languages ? { languages } : {}),
+        canonical: pageHead.alternates.canonical,
+        ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
       },
       openGraph: {
         title: `${product.seo.openGraph.title}${titleSuffix}`,
@@ -154,6 +168,9 @@ export default async function ProductPage({
   // where it moved (FR-071, FR-072); then the product, read by id.
   const productId = await productIdForKey(slug, ctx);
   const product = await productById(productId, ctx);
+
+  // Started here and never awaited: the page is sent without waiting for its reviews.
+  const reviews = startProductReviews(product.id, search.reviewsPage, { ctx, modules });
 
   const primaryCategory = product.categories[0];
   const rfqSettings = await getStorefrontQuoteRequestSettings();
@@ -335,6 +352,7 @@ export default async function ProductPage({
             <span className="inline-flex gap-[6px]">
               {t('commerce.pdp.sku')} <strong className="font-medium text-fg">{product.sku}</strong>
             </span>
+            <ProductReviewsSummaryLink reviews={reviews} locale={locale} />
           </div>
           {/* Give the price extra breathing room (above + below) so it draws the
               eye on the PDP. In both-mode the net/gross switch pins to the price
@@ -561,6 +579,8 @@ export default async function ProductPage({
 
       {productTabs.length > 0 ? <ProductTabs tabs={productTabs} /> : null}
 
+      <ProductReviewsSection reviews={reviews} productPath={product.paths.canonical} variant={selectedVariantSku} locale={locale} />
+
       {product.links ? (
         <ProductLinksSections
           related={product.links.related}
@@ -575,7 +595,7 @@ export default async function ProductPage({
       ) : null}
       <Hook code="product.bottom" />
 
-      <JsonLd data={product.structuredDataJsonLd} />
+      <ProductJsonLd product={product.structuredDataJsonLd} reviews={reviews} />
     </div>
   );
 }

@@ -33,8 +33,8 @@ import { servableLandingPages, type ServablePage, type StoredLandingPage } from 
  *   answer one {@link TrackedAddress} per servable (page, language); landing pages have no
  *   dependents, and keep no former address of their own (`formerAddresses` is empty).
  * - **`changedIds`** reads the module's own `filter_landing_pages.changed.v1`, which every landing
- *   Command emits and the module's category subscribers re-emit in landing ids: see
- *   {@link changedLandingPageIds}.
+ *   Command emits and the module's category subscribers re-emit in landing ids, and the kernel's
+ *   `sales_channels.membership_changed` for a category: see {@link changedLandingPageIds}.
  * - **Administrators**: `visibleToAdmin`, `resolveKeys` and `labels` answer only for an administrator
  *   who may read landing pages (`filter_landing_pages:read`, the permission of the module's own
  *   list) or for the system (`adminUserId` `null`); to anyone else no page is visible, resolvable
@@ -42,6 +42,13 @@ import { servableLandingPages, type ServablePage, type StoredLandingPage } from 
  */
 
 export const LANDING_ADDRESS_ENTITY_TYPE = 'filter_landing_page';
+
+/**
+ * A category joining or leaving a channel: it can change which categories the channel shows (issue
+ * #2680), and with them the address of every landing page there. The rule itself is the catalog
+ * read's (`reachableStorefrontPaths`), not this module's.
+ */
+const MEMBERSHIP_CHANGED_EVENT = 'sales_channels.membership_changed';
 
 /** A stored landing page with what the address source names it by. */
 export interface LandingAddressPage extends StoredLandingPage {
@@ -84,9 +91,16 @@ export interface LandingAddressSourceDeps {
  *   category change caused it (`[]` when it names none);
  * - the same event with a payload that does not parse — `'*'`, every landing page: which pages it
  *   meant cannot be told, and the whole type is reconciled rather than waiting for the periodic pass;
- * - any other event — `[]`: no landing address moves on it (the source names only its own event).
+ * - `sales_channels.membership_changed` of a category, or one that names no entity type — `'*'`; of
+ *   any other entity type — `[]`. As in catalog's category source, the whole type is read again: the
+ *   contract has no "every id on this channel" answer, and one drain takes a burst of them together;
+ * - any other event — `[]`: no landing address moves on it.
  */
 export function changedLandingPageIds(event: string, payload: unknown): readonly string[] | '*' {
+  if (event === MEMBERSHIP_CHANGED_EVENT) {
+    const entityType = typeof payload === 'object' && payload !== null ? (payload as { readonly entityType?: unknown }).entityType : undefined;
+    return typeof entityType === 'string' && entityType !== 'category' ? [] : '*';
+  }
   if (event !== FILTER_LANDING_PAGES_CHANGED_EVENT) return [];
   const parsed = filterLandingPagesChangedEventSchema.safeParse(payload);
   return parsed.success ? parsed.data.landingPageIds : '*';
@@ -162,7 +176,7 @@ export function createLandingAddressSource(deps: LandingAddressSourceDeps): UrlA
 
   return {
     entityType: LANDING_ADDRESS_ENTITY_TYPE,
-    changeEvents: [FILTER_LANDING_PAGES_CHANGED_EVENT],
+    changeEvents: [FILTER_LANDING_PAGES_CHANGED_EVENT, MEMBERSHIP_CHANGED_EVENT],
     changedIds: changedLandingPageIds,
     tracksMoves: true,
 

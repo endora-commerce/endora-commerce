@@ -7,6 +7,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { Category, Product } from '../../helpers/package-entities.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 import { tapStatements, type TappedStatement } from '../../helpers/statement-tap.js';
 
 /**
@@ -71,6 +72,7 @@ describe('GET /api/v1/catalog/products?page=', () => {
     for (const slug of [CATEGORY, GROWING, UNCOUNTED]) {
       const category = em.create(Category, { name: `Spec 221 ${slug}`, slug });
       await em.persist(category).flush();
+      await assignCategoriesToRestrictedChannels(em, [category.id]);
       categoryIds.set(slug, category.id);
     }
     const pad = (i: number): string => String(i).padStart(3, '0');

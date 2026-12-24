@@ -168,7 +168,7 @@ describe('the registration (research R-9, contracts/sources-and-events.md §4)',
     expect(LANDING_ADDRESS_ENTITY_TYPE).toBe('filter_landing_page');
     expect(source.entityType).toBe('filter_landing_page');
     expect(source.tracksMoves).toBe(true);
-    expect(source.changeEvents).toEqual([FILTER_LANDING_PAGES_CHANGED_EVENT]);
+    expect(source.changeEvents).toEqual([FILTER_LANDING_PAGES_CHANGED_EVENT, 'sales_channels.membership_changed']);
     expect(source.changedIds).toBe(changedLandingPageIds);
     expect(() => parseUrlAddressSource(source)).not.toThrow();
   });
@@ -196,6 +196,22 @@ describe('changedIds — the landing pages a change event names', () => {
   it('answers no id for another event name: no landing address moves on it', () => {
     expect(changedLandingPageIds('category.updated.v1', { categoryId: DRILLS })).toEqual([]);
     expect(changedLandingPageIds('cms.content_changed.v1', event('write', [BOSCH]))).toEqual([]);
+  });
+
+  it("answers '*' for a channel's category membership change: it can change which categories the channel shows, so every page's address", () => {
+    const membership = (entityType: string) => ({
+      eventId: 'sales_channels.membership_changed:x',
+      occurredAt: '2026-12-23T10:00:00.000Z',
+      channelId: WEB,
+      entityType,
+      entityId: DRILLS,
+      op: 'add',
+    });
+    expect(changedLandingPageIds('sales_channels.membership_changed', membership('category'))).toBe('*');
+    expect(changedLandingPageIds('sales_channels.membership_changed', membership('product'))).toEqual([]);
+    expect(changedLandingPageIds('sales_channels.membership_changed', membership('cms_page'))).toEqual([]);
+    // One that does not say what joined or left cannot be ruled out.
+    expect(changedLandingPageIds('sales_channels.membership_changed', null)).toBe('*');
   });
 
   it("answers '*' — every landing page — for its own event with a payload it cannot read", () => {

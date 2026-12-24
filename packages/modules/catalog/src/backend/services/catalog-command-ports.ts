@@ -111,7 +111,9 @@ export function createCatalogProductCommandPort(deps: CatalogProductCommandPortD
     async applyScopedValues(id, input, options = {}) {
       const caller = callerOf(options);
       assertIntegrationCells(input.cells);
-      const { changedFields: _changed, ...result } = await runScopedImport(
+      // The connector writes no SEO cell (its deps carry no `seo`), so `seoRefused` is never set; it is
+      // stripped anyway, like `changedFields`, because neither is part of the port's answer.
+      const { changedFields: _changed, seoRefused: _seoRefused, ...result } = await runScopedImport(
         deps.commandBus(),
         deps.importDeps(),
         id,

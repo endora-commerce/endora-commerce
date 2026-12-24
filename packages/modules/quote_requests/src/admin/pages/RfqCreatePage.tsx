@@ -53,7 +53,11 @@ import { quoteNet } from '../quote-totals.js';
 import { useRfqNumberFormat } from '../number-format.js';
 import { createValidity } from '../validity.js';
 import { SHARE_FAILED_CODE, shareRefusalOf, type ShareRefusal } from '../share-refusal.js';
-import { shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
+import { baseQuoteShareSentence, shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
+import { StickyFormActionsRoom } from '../components/StickyFormActionsRoom.js';
+import { BaseQuoteChoice } from '../components/BaseQuoteChoice.js';
+import { LINK_MARK, LinkedSentence } from '../components/linked-sentence.js';
+import { rfqStatusLabels } from '../lib/labels.js';
 import type { RfqDetailArrival } from './rfq-page-notice.js';
 import { contactChoosable } from '../parties.js';
 import { usePartyCandidates } from '../party-candidates.js';
@@ -64,12 +68,19 @@ import {
   QUOTE_VALIDITY_DAYS_MAX,
   unitPriceDisplayText,
   adminQuoteRequestCreateDefaultsSchema,
+  adminQuoteRequestDerivationDraftSchema,
   type AdminQuoteRequestCreateDefaults,
+  type AdminQuoteRequestDerivationDraft,
+  type BaseQuoteOnShare,
   type AdminQuoteRequestWarning,
   type OrganizationSalesChannelOption,
   type OrganizationSalesChannelsResponse,
   isUuidShape,
+  OPEN_QUOTE_REQUEST_STATUSES,
 } from '@endora-commerce/contracts';
+
+/** Whether a base quote is still open (Created from admin, Pending or Approved). */
+const baseIsOpen = (status: string): boolean => (OPEN_QUOTE_REQUEST_STATUSES as readonly string[]).includes(status);
 
 /**
  * Admin "create a Quote Request on behalf of a customer" (feature 008 US4).
@@ -111,13 +122,52 @@ interface LineRow {
   name: string;
   quantityInput: string;
   agreedUnitPrice: string;
-  priceSource: 'resolved' | 'manual' | 'none';
+  /**
+   * `copied` (`specs/219-quote-base-document/`): the agreed price carried from the base quote. Like a
+   * typed one it is never prefilled over, until a channel of another currency clears it.
+   */
+  priceSource: 'resolved' | 'manual' | 'none' | 'copied';
   /**
    * `specs/202-product-visibility-rules/` (FR-043) — the product came with `noFixedPrice`: the
    * line shows the "no fixed price" marker while it has no agreed price above 0 (Q3).
    */
   noFixedPrice: boolean;
+  /**
+   * `specs/219-quote-base-document/` (FR-004) — a line carried from the base quote: the line it
+   * came from, and what the screen shows of it read-only and sends back unchanged. The server
+   * copies the variant and the packaging from that line, so neither is sent.
+   */
+  carried?: CarriedLine;
 }
+
+interface CarriedLine {
+  readonly baseLineId: string;
+  readonly variantLabel: string | null;
+  readonly packagingUnitName: string | null;
+  readonly packagingUnitBaseQuantity: number | null;
+  readonly lineNote: string | null;
+  readonly lineDescription: string | null;
+}
+
+/**
+ * `specs/219-quote-base-document/` — a separator carried from the base quote: a heading before the
+ * line `beforeLineKey` (it moves with that line), or at the end of its section when `null` or when
+ * that line was removed.
+ */
+interface CarriedSeparator {
+  readonly key: string;
+  readonly title: string;
+  readonly groupKey: string | null;
+  readonly beforeLineKey: string | null;
+}
+
+/** The read of the base quote's derivation draft, when the screen was opened with one. */
+type BaseDraftState =
+  | { readonly status: 'none' }
+  | { readonly status: 'loading' }
+  | { readonly status: 'failed' }
+  | { readonly status: 'notFound' }
+  | { readonly status: 'ready'; readonly draft: AdminQuoteRequestDerivationDraft };
 
 
 /**
@@ -136,6 +186,8 @@ interface LineRow {
  */
 interface OpenedWith {
   origin: { type: string; id: string } | null;
+  /** `specs/219-quote-base-document/` — the quote this one is based on (`?baseQuoteId=`); `''` = none. */
+  baseQuoteId: string;
   organizationId: string;
   customerAccountId: string;
   returnTo: string | null;
@@ -148,6 +200,7 @@ function readOpenedWith(params: URLSearchParams): OpenedWith {
   const id = params.get('originId') ?? '';
   return {
     origin: ORIGIN_TYPE.test(type) && isUuidShape(id) ? { type, id } : null,
+    baseQuoteId: isUuidShape(params.get('baseQuoteId') ?? '') ? (params.get('baseQuoteId') ?? '') : '',
     organizationId: params.get('organizationId') ?? '',
     customerAccountId: params.get('customerAccountId') ?? '',
     // A path of this application only, by the kit's one rule (`readReturnTo`).
@@ -209,6 +262,45 @@ function productLine(item: ProductBrowserItem, groupKey: string | null, key: str
   };
 }
 
+/** `specs/219-quote-base-document/` — a line of the derivation draft as a row of this screen. */
+function carriedLine(line: AdminQuoteRequestDerivationDraft['lines'][number]): LineRow {
+  return {
+    key: `base-${line.baseLineId}`,
+    groupKey: line.groupKey,
+    productId: line.productId,
+    sku: '',
+    name: line.productName,
+    quantityInput: String(line.quantity),
+    agreedUnitPrice: line.agreedUnitPrice === null ? '' : String(line.agreedUnitPrice),
+    priceSource: line.agreedUnitPrice === null ? 'none' : 'copied',
+    noFixedPrice: false,
+    carried: {
+      baseLineId: line.baseLineId,
+      variantLabel: line.variantLabel,
+      packagingUnitName: line.packagingUnitName,
+      packagingUnitBaseQuantity: line.packagingUnitBaseQuantity,
+      lineNote: line.lineNote,
+      lineDescription: line.lineDescription,
+    },
+  };
+}
+
+/**
+ * The draft's separators anchored to the line each stands before (`lineIndex` counts the lines of
+ * its section in display order; the section's length = after its last line).
+ */
+function carriedSeparators(draft: AdminQuoteRequestDerivationDraft, rows: readonly LineRow[]): CarriedSeparator[] {
+  return draft.separators.map((separator, index) => {
+    const section = rows.filter((row) => row.groupKey === separator.groupKey);
+    return {
+      key: `base-separator-${index}`,
+      title: separator.title,
+      groupKey: separator.groupKey,
+      beforeLineKey: section[separator.lineIndex]?.key ?? null,
+    };
+  });
+}
+
 /**
  * `specs/202-product-visibility-rules/` Q3 — a marked line shows the marker only while it has no
  * agreed price above 0: none yet, 0, or a value that is not a price. Never anything else: the
@@ -242,6 +334,19 @@ export function RfqCreatePage(): ReactNode {
   const [searchParams] = useSearchParams();
   // Read once: what the page was opened with does not change under the form.
   const [openedWith] = useState(() => readOpenedWith(searchParams));
+  // `specs/219-quote-base-document/` (FR-002, FR-004) — opened with a base quote: its derivation
+  // draft prefills the form. Nothing is stored until the operator saves.
+  const [baseDraft, setBaseDraft] = useState<BaseDraftState>(() =>
+    openedWith.baseQuoteId !== '' ? { status: 'loading' } : { status: 'none' },
+  );
+  const [baseAttempt, setBaseAttempt] = useState(0);
+  const draftReady = baseDraft.status === 'ready' ? baseDraft.draft : null;
+  /** What the share of the new quote does to the base; `null` while no choice is offered. */
+  const [baseChoice, setBaseChoice] = useState<BaseQuoteOnShare | null>(null);
+  const [separators, setSeparators] = useState<CarriedSeparator[]>([]);
+  /** A channel of another currency cleared the copied prices: said once, in a status line. */
+  const [pricesCleared, setPricesCleared] = useState(false);
+
   /** The origin handed on to `quote_request.create.origin`, where the module that owns it names the record. */
   const originZoneProps = useMemo(
     () => (openedWith.origin ? { originType: openedWith.origin.type, originId: openedWith.origin.id } : null),
@@ -527,6 +632,65 @@ export function RfqCreatePage(): ReactNode {
   const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
 
+  // `specs/219-quote-base-document/` — read the base's derivation draft and prefill the form from it,
+  // once. A 404 (unknown, or out of reach: one answer) shows no form; another failure keeps the form
+  // unsavable, with a retry.
+  const baseApplied = useRef(false);
+  useEffect(() => {
+    if (openedWith.baseQuoteId === '') return undefined;
+    let alive = true;
+    setBaseDraft({ status: 'loading' });
+    apiClient
+      .get<{ data: unknown }>(`/api/v1/admin/quote-requests/${openedWith.baseQuoteId}/derivation-draft`)
+      .then((res) => {
+        if (!alive) return;
+        const parsed = adminQuoteRequestDerivationDraftSchema.safeParse(res?.data);
+        if (!parsed.success) {
+          console.error('[quote_requests] the derivation draft answered a shape the contract does not describe', { issues: parsed.error.issues });
+          setBaseDraft({ status: 'failed' });
+          return;
+        }
+        const draft = parsed.data;
+        if (!baseApplied.current) {
+          baseApplied.current = true;
+          const rows = draft.lines.map(carriedLine);
+          setBranch({ organizationId: draft.organizationId, name: '', taxId: null, rootName: null });
+          if (draft.customerAccountId !== null) {
+            contactPickedRef.current = true;
+            setContactId(draft.customerAccountId);
+          }
+          if (draft.payerOrganizationId !== null) {
+            payerPickedRef.current = true;
+            setPayerId(draft.payerOrganizationId);
+          }
+          setHeaderNote(draft.headerNote ?? '');
+          setGroups(draft.groups.map((group) => ({ key: group.key, name: group.name })));
+          linesRef.current = rows;
+          setLines(rows);
+          setSeparators(carriedSeparators(draft, rows));
+          setBaseChoice(draft.baseQuoteOnShareDefault);
+        }
+        setBaseDraft({ status: 'ready', draft });
+      })
+      .catch((error: unknown) => {
+        if (!alive) return;
+        setBaseDraft(error instanceof ApiError && error.status === 404 ? { status: 'notFound' } : { status: 'failed' });
+      });
+    return (): void => {
+      alive = false;
+    };
+  }, [openedWith.baseQuoteId, baseAttempt]);
+
+  // The draft's channel, once the branch's channels are in and still one of them: chosen for the
+  // operator. A channel the draft dropped (`null`) leaves the existing choice to the operator.
+  const baseChannelApplied = useRef(false);
+  useEffect(() => {
+    if (baseChannelApplied.current || draftReady === null || draftReady.salesChannelId === null) return;
+    if (channelsFor !== organizationId || channelOptions === null) return;
+    baseChannelApplied.current = true;
+    if (channelOptions.some((c) => c.id === draftReady.salesChannelId)) setSalesChannelId(draftReady.salesChannelId);
+  }, [draftReady, channelsFor, organizationId, channelOptions]);
+
   // ---- agreed-price prefill (FR-031…FR-033, research R-11)
   //
   // Every question goes through one queue: at most four in flight, and an
@@ -590,7 +754,7 @@ export function RfqCreatePage(): ReactNode {
       const quantity = parsePositiveInt(row.quantityInput);
       // No channel settled yet, no price: a request is never sent without one
       // (owner decision 2026-10-29 "A"), so a channel-less price would answer nothing.
-      if (row.priceSource === 'manual' || quantity === null || !cust?.organizationId || channelRef.current === '') {
+      if (row.priceSource === 'manual' || row.priceSource === 'copied' || quantity === null || !cust?.organizationId || channelRef.current === '') {
         queue.forget(row.key);
         markResolving(row.key, false);
         return;
@@ -618,20 +782,34 @@ export function RfqCreatePage(): ReactNode {
     linesRef.current = lines;
   });
   const pricedForRef = useRef<string | null>(null);
+  // `specs/219-quote-base-document/` (research R-08) — a copied price holds while the channel's
+  // currency is the base's; a channel of another currency clears it, and that is said.
+  // On the base's own channel the quote keeps the base's currency, whatever that channel's default.
+  const onBaseChannel = draftReady !== null && draftReady.salesChannelId !== null && chosenChannelId === draftReady.salesChannelId;
+  const channelCurrency = onBaseChannel
+    ? draftReady.currency
+    : (channelOptions?.find((c) => c.id === chosenChannelId)?.defaultCurrency ?? null);
+  const copiedPricesHold = draftReady === null || channelCurrency === null || channelCurrency === draftReady.currency;
   useEffect(() => {
     // Identity and organization, not the object: re-reading the same customer is no change.
     const key = `${customer?.id ?? ''}:${customer?.organizationId ?? ''}:${chosenChannelId}`;
     if (pricedForRef.current === key) return;
     pricedForRef.current = key;
-    setLines((prev) =>
-      prev.some((row) => row.priceSource !== 'manual' && row.agreedUnitPrice !== '')
-        ? prev.map((row) =>
-            row.priceSource === 'manual' ? row : { ...row, agreedUnitPrice: '', priceSource: 'none' },
-          )
-        : prev,
-    );
-    for (const row of linesRef.current) prefill(row, customer);
-  }, [customer, chosenChannelId, prefill]);
+    const current = linesRef.current;
+    let clearedCopied = false;
+    const next = current.map((row) => {
+      if (row.priceSource === 'manual' || (row.priceSource === 'copied' && copiedPricesHold)) return row;
+      if (row.agreedUnitPrice === '') return row;
+      if (row.priceSource === 'copied') clearedCopied = true;
+      return { ...row, agreedUnitPrice: '', priceSource: 'none' as const };
+    });
+    if (next.some((row, index) => row !== current[index])) {
+      linesRef.current = next;
+      setLines(next);
+    }
+    if (clearedCopied) setPricesCleared(true);
+    for (const row of next) prefill(row, customer);
+  }, [customer, chosenChannelId, prefill, copiedPricesHold]);
 
   /**
    * Append products as lines, in the order given — a product already a line
@@ -716,7 +894,8 @@ export function RfqCreatePage(): ReactNode {
   // Issue #2001 — the currency the server stamps on every line of the request: the chosen
   // channel's default (`line-currency.ts`). Until a channel is chosen there is none to say,
   // and the amount is said alone, as the section summaries say it.
-  const currency = channelOptions?.find((c) => c.id === chosenChannelId)?.defaultCurrency ?? null;
+  // `specs/219-quote-base-document/` — on the base's own channel, the base's currency (research R-08).
+  const currency = channelCurrency;
   const money = (amount: number): string => (currency === null ? format.amount(amount) : format.money(amount, currency));
   // Feature 159 — every group needs a name before the request can be created.
   const groupsNamed = groups.every((group) => group.name.trim() !== '');
@@ -725,7 +904,10 @@ export function RfqCreatePage(): ReactNode {
   // Until the default is known the question could not name the validity the share writes.
   const defaultPending = defaultDays.status === 'loading' && !validityTouched;
   const refusedOnForm = lines.some((row) => refusedKeys.has(row.key));
+  // `specs/219-quote-base-document/` — opened with a base: nothing is saved before its draft is in.
+  const baseSettled = baseDraft.status === 'none' || baseDraft.status === 'ready';
   const canSave =
+    baseSettled &&
     partiesChosen &&
     lines.length > 0 &&
     linesSavable &&
@@ -744,6 +926,37 @@ export function RfqCreatePage(): ReactNode {
     ...groups.flatMap((group) => parsedLines.filter((l) => l.row.groupKey === group.key)),
     ...parsedLines.filter((l) => l.row.groupKey === null || !knownGroups.has(l.row.groupKey)),
   ];
+
+  /**
+   * `specs/219-quote-base-document/` — the carried separators as the create sends them: before the
+   * line each is anchored to, counted within that line's section; one whose line was removed goes to
+   * the end of its own section, and one of a group no longer on the form is dropped.
+   */
+  const sectionOf = (groupKey: string | null): string | null => (groupKey !== null && knownGroups.has(groupKey) ? groupKey : null);
+  const separatorsPayload = separators.flatMap((separator) => {
+    const anchor = separator.beforeLineKey === null ? undefined : orderedLines.find((l) => l.row.key === separator.beforeLineKey);
+    const groupKey = anchor ? sectionOf(anchor.row.groupKey) : separator.groupKey;
+    if (groupKey !== null && !knownGroups.has(groupKey)) return [];
+    const section = orderedLines.filter((l) => sectionOf(l.row.groupKey) === groupKey);
+    const lineIndex = anchor ? section.indexOf(anchor) : section.length;
+    return [{ title: separator.title, groupKey, lineIndex }];
+  });
+  /** The separators drawn at the end of a section: anchored there, or to a line no longer on it. */
+  const trailingSeparators = (groupKey: string | null): CarriedSeparator[] =>
+    separators.filter(
+      (separator) =>
+        (separator.beforeLineKey === null || !lines.some((row) => row.key === separator.beforeLineKey)) &&
+        (separator.groupKey === groupKey || (groupKey === null && separator.groupKey !== null && !knownGroups.has(separator.groupKey))),
+    );
+  const removeSeparator = (key: string): void => setSeparators((prev) => prev.filter((separator) => separator.key !== key));
+  /** The base's outcome, as one more sentence of the share question (`null`: nothing to say). */
+  const baseShareSentence =
+    draftReady === null
+      ? null
+      : baseQuoteShareSentence(tGroups, (status) => rfqStatusLabels.label(t, status as never), {
+          baseQuote: draftReady.baseQuote,
+          choice: baseChoice,
+        });
 
   /** Where the screen goes once the request exists. */
   const leaveFor = (id: string): void => {
@@ -773,8 +986,11 @@ export function RfqCreatePage(): ReactNode {
   const confirmShare = (days: number | null | undefined, existing?: { reference: string }): Promise<boolean> =>
     confirm({
       title: existing ? tGroups('share.confirm.title', { id: existing.reference }) : tGroups('create.confirm.title'),
-      message:
-        days === undefined
+      // `specs/219-quote-base-document/` — what happens to the base, in a paragraph of its own.
+      message: (
+        <>
+          <p>
+            {days === undefined
           ? tGroups('share.confirm.message', {
               customer: shareCustomerName(tGroups, customer),
               validity: tGroups('share.confirm.validityDefault'),
@@ -784,14 +1000,23 @@ export function RfqCreatePage(): ReactNode {
               days,
               now: new Date(),
               language,
-            }),
+            })}
+          </p>
+          {baseShareSentence !== null ? <p className="mt-2">{baseShareSentence}</p> : null}
+        </>
+      ),
       confirmLabel: existing ? tGroups('share.action') : tGroups('create.share'),
     });
 
   /** Shares a quote just created; lands on it either way. */
   const shareCreated = async (id: string, version: number): Promise<void> => {
     try {
-      await apiClient.post(`/api/v1/admin/quote-requests/${id}/share`, {}, { headers: { 'If-Match': `"${version}"` } });
+      await apiClient.post(
+        `/api/v1/admin/quote-requests/${id}/share`,
+        // `specs/219-quote-base-document/` (FR-055) — the base's status as the question showed it.
+        draftReady !== null ? { confirmedBaseQuoteStatus: draftReady.baseQuote.status } : {},
+        { headers: { 'If-Match': `"${version}"` } },
+      );
       leaveFor(id);
     } catch (err) {
       const refusal = shareRefusalOf(err);
@@ -814,6 +1039,8 @@ export function RfqCreatePage(): ReactNode {
     }
   };
 
+  // `specs/219-quote-base-document/` — the base's stored values, then what the operator changed.
+  const sentCustomFields = { ...(draftReady?.customFieldValues ?? {}), ...customFieldValues };
   const submit = (mode: 'save' | 'share'): Promise<void> => once(() => submitNow(mode));
   const submitNow = async (mode: 'save' | 'share'): Promise<void> => {
     if (!customer?.organizationId || !(mode === 'share' ? canShare : canSave)) return;
@@ -844,9 +1071,22 @@ export function RfqCreatePage(): ReactNode {
           ...(groups.length > 0
             ? { groupKey: l.row.groupKey !== null && knownGroups.has(l.row.groupKey) ? l.row.groupKey : null }
             : {}),
+          // `specs/219-quote-base-document/` (FR-004) — a carried line names the line it came from,
+          // and keeps its note and description.
+          ...(l.row.carried
+            ? {
+                baseLineId: l.row.carried.baseLineId,
+                ...(l.row.carried.lineNote !== null ? { lineNote: l.row.carried.lineNote } : {}),
+                ...(l.row.carried.lineDescription !== null ? { lineDescription: l.row.carried.lineDescription } : {}),
+              }
+            : {}),
         })),
+        ...(separatorsPayload.length > 0 ? { separators: separatorsPayload } : {}),
+        ...(draftReady !== null
+          ? { baseQuoteRequestId: draftReady.baseQuote.id, ...(baseChoice !== null ? { baseQuoteOnShare: baseChoice } : {}) }
+          : {}),
         ...(openedWith.origin ? { origin: openedWith.origin } : {}),
-        ...(canSeeCustomFields && Object.keys(customFieldValues).length > 0 ? { customFieldValues } : {}),
+        ...(canSeeCustomFields && Object.keys(sentCustomFields).length > 0 ? { customFieldValues: sentCustomFields } : {}),
       });
       const createdQuote = { id: res.data.id, businessId: res.data.businessId, version: res.data.version };
       // Feature 163 (FR-018) — accepted, but some lines are not available to
@@ -901,17 +1141,76 @@ export function RfqCreatePage(): ReactNode {
     }
   };
 
+  const back = openedWith.returnTo
+    ? // Opened from elsewhere: the way back leads there, and says only "Back".
+      { label: t('common.action.back'), to: openedWith.returnTo }
+    : { label: t('rfq.list.title'), to: '/quote-requests' };
+
+  // `specs/219-quote-base-document/` (contracts/ui.md §2) — an unknown base, or one out of reach (one
+  // answer): said once, and no form.
+  if (baseDraft.status === 'notFound') {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <PageHeader title={t('rfqCreate.title')} back={back} />
+        <Alert variant="destructive">
+          <AlertDescription>{tGroups('base.create.notFound')}</AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        title={t('rfqCreate.title')}
-        back={
-          // Opened from elsewhere: the way back leads there, and says only "Back".
-          openedWith.returnTo
-            ? { label: t('common.action.back'), to: openedWith.returnTo }
-            : { label: t('rfq.list.title'), to: '/quote-requests' }
-        }
+        title={draftReady !== null ? tGroups('base.create.title', { id: draftReady.baseQuote.businessId }) : t('rfqCreate.title')}
+        back={back}
       />
+      {draftReady !== null ? (
+        <div className="mb-4 space-y-3">
+          <Alert live="polite">
+            <AlertDescription>
+              {/* The number is a real link to the base quote (ui.md §3). */}
+              <p>
+                <LinkedSentence sentence={tGroups('base.create.banner', { id: LINK_MARK })} quote={draftReady.baseQuote} />
+              </p>
+              {/* What the share will do to the base, following the choice below (final review, item 8). */}
+              <p className="mt-1 font-medium">
+                {tGroups(
+                  baseChoice === 'close'
+                    ? 'base.create.onShare.close'
+                    : baseChoice === 'keep_open'
+                      ? 'base.create.onShare.keep'
+                      : // No choice offered: closed already, or open but not this share's to close (review round 4).
+                        baseIsOpen(draftReady.baseQuote.status)
+                        ? 'base.share.unchanged'
+                        : 'base.create.onShare.closed',
+                  { id: draftReady.baseQuote.businessId },
+                )}
+              </p>
+            </AlertDescription>
+          </Alert>
+          {draftReady.leftOutLines.length > 0 ? (
+            <Alert variant="warning" live="polite">
+              <AlertDescription>
+                {tGroups('base.create.leftOut', {
+                  names: draftReady.leftOutLines
+                    .map((line) => (line.variantLabel ? `${line.productName} (${line.variantLabel})` : line.productName))
+                    .join(', '),
+                })}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+      ) : baseDraft.status === 'failed' ? (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{t('rfq.detail.error.load')}</span>
+            <Button className="min-h-11 sm:min-h-8" variant="outline" size="sm" onClick={(): void => setBaseAttempt((n) => n + 1)}>
+              {t('rfq.detail.history.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {originZoneProps ? (
         <div className="mb-4 empty:hidden">
@@ -919,15 +1218,31 @@ export function RfqCreatePage(): ReactNode {
         </div>
       ) : null}
 
+      {/* Review round 4 — while a base loads (or failed to), the form takes no input: the arriving
+          draft would replace early edits, and early custom field values would be sent though the
+          remounted panel shows the base's. A disabled fieldset holds every control at once. */}
+      <fieldset disabled={!baseSettled} className="m-0 min-w-0 border-0 p-0">
       <Card className="mb-4">
         <CardHeader>
           {/* The card holds the buyer, the payer and the contact: the quote's parties, this module's own words (owner manual test 2026-12-04). */}
           <CardTitle>{tGroups('parties.section')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          <FormField label={tGroups('parties.branch')} id="organizationId">
+          <FormField
+            label={tGroups('parties.branch')}
+            id="organizationId"
+            // `specs/219-quote-base-document/` (FR-009) — a quote based on another one keeps its buyer:
+            // a neutral hint (review round 4); the refusal's sentence is kept for a refusal.
+            description={openedWith.baseQuoteId !== '' ? tGroups('base.create.buyerFromBase') : undefined}
+          >
             {(control) => (
-              <BranchPicker id={control.id} value={branch} onChange={chooseBranch} disabled={busy !== null || created !== null} />
+              <BranchPicker
+                id={control.id}
+                value={branch}
+                onChange={chooseBranch}
+                ariaDescribedBy={control['aria-describedby']}
+                disabled={busy !== null || created !== null || openedWith.baseQuoteId !== ''}
+              />
             )}
           </FormField>
           {openedWithoutOrg && branch === null ? (
@@ -1098,7 +1413,16 @@ export function RfqCreatePage(): ReactNode {
             }}
           />
 
-          {lines.length === 0 && groups.length === 0 ? (
+          {baseDraft.status === 'loading' ? (
+            // The base's lines are being read: said, and the form waits for them.
+            <div className="space-y-2" aria-hidden={false}>
+              <p role="status" className="text-sm text-muted-foreground">
+                {t('rfqCreate.loading')}
+              </p>
+              <div className="h-10 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+              <div className="h-10 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+            </div>
+          ) : lines.length === 0 && groups.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('rfqCreate.items.empty')}</p>
           ) : (
             <LineGroupsEditor<LineRow>
@@ -1122,7 +1446,12 @@ export function RfqCreatePage(): ReactNode {
               lines={lines}
               disabled={busy !== null}
               labels={groupLabels}
-              createGroupKey={(): string => `group-${(groupCounter.current += 1)}`}
+              createGroupKey={(): string => {
+                // A carried group keeps the base's key: never hand out one already on the form.
+                let key = `group-${(groupCounter.current += 1)}`;
+                while (groups.some((group) => group.key === key)) key = `group-${(groupCounter.current += 1)}`;
+                return key;
+              }}
               getLineLabel={(row): string => row.name}
               onChange={(next): void => {
                 setGroups(next.groups);
@@ -1147,17 +1476,24 @@ export function RfqCreatePage(): ReactNode {
                   )}
                 />
               )}
-              renderSectionFooter={(section): ReactNode =>
-                section.kind === 'group' && section.key !== null ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={(): void => openBrowser(section.key)}
-                  >
-                    {tGroups('lineGroups.addProduct')}
-                  </Button>
-                ) : null
-              }
+              renderSectionFooter={(section): ReactNode => {
+                const trailing = trailingSeparators(section.kind === 'group' ? section.key : null);
+                const add =
+                  section.kind === 'group' && section.key !== null ? (
+                    <Button variant="ghost" size="sm" onClick={(): void => openBrowser(section.key)}>
+                      {tGroups('lineGroups.addProduct')}
+                    </Button>
+                  ) : null;
+                if (trailing.length === 0) return add;
+                return (
+                  <div className="space-y-2">
+                    {trailing.map((separator) => (
+                      <SeparatorHeading key={separator.key} separator={separator} onRemove={removeSeparator} disabled={busy !== null} />
+                    ))}
+                    {add}
+                  </div>
+                );
+              }}
               renderLine={(row, slots): ReactNode => {
                   const { quantity, price, priceInvalid } = parsedByKey.get(row.key)!;
                   const rowId = `${itemsId}-${row.key}`;
@@ -1171,13 +1507,18 @@ export function RfqCreatePage(): ReactNode {
                   const qtyDescribedBy = [quantity === null ? `${rowId}-qty-reason` : null, refused ? `${rowId}-refused` : null]
                     .filter((id): id is string => id !== null)
                     .join(' ');
+                  const headings = separators.filter((separator) => separator.beforeLineKey === row.key);
                   return (
                     <>
                       <TableCell>
+                        {headings.map((separator) => (
+                          <SeparatorHeading key={separator.key} separator={separator} onRemove={removeSeparator} disabled={busy !== null} />
+                        ))}
                         <div id={`${rowId}-name`} data-line-name className="font-medium">
                           {row.name}
                         </div>
-                        <div className="font-mono text-xs text-muted-foreground">{row.sku}</div>
+                        {row.sku !== '' ? <div className="font-mono text-xs text-muted-foreground">{row.sku}</div> : null}
+                        {row.carried ? <CarriedLineFacts carried={row.carried} /> : null}
                         {showsNoFixedPrice(row, price) ? <NoFixedPriceMarker className="mt-1" /> : null}
                         {refused ? (
                           <p
@@ -1191,6 +1532,7 @@ export function RfqCreatePage(): ReactNode {
                         ) : null}
                       </TableCell>
                       <TableCell className="align-top">
+                        <SeparatorSpacer count={headings.length} />
                         <Input
                           id={`${rowId}-qty`}
                           // A refused create focuses this field: it clears the sticky bar (WCAG 2.4.11).
@@ -1210,6 +1552,7 @@ export function RfqCreatePage(): ReactNode {
                         ) : null}
                       </TableCell>
                       <TableCell className="align-top">
+                        <SeparatorSpacer count={headings.length} />
                         <Input
                           id={`${rowId}-price`}
                           type="number"
@@ -1235,6 +1578,7 @@ export function RfqCreatePage(): ReactNode {
                         ) : null}
                       </TableCell>
                       <TableCell className="align-top">
+                        <SeparatorSpacer count={headings.length} />
                         <div className="flex items-center gap-1">
                         {slots.handle}
                         {slots.moveMenu}
@@ -1256,6 +1600,12 @@ export function RfqCreatePage(): ReactNode {
                 }}
             />
           )}
+          {/* Mounted before it has text, so the clearing is announced (WCAG 4.1.3). */}
+          {draftReady !== null ? (
+            <p role="status" className="text-sm text-muted-foreground empty:hidden">
+              {pricesCleared ? tGroups('base.create.pricesCleared') : null}
+            </p>
+          ) : null}
           <div className="flex justify-end pt-2 text-sm font-medium">
             {t('rfqCreate.total')}: {money(total)}
           </div>
@@ -1321,15 +1671,44 @@ export function RfqCreatePage(): ReactNode {
       {canSeeCustomFields ? (
         <div className="mb-4">
           <CustomFieldValuesPanel
+            // The base's values arrive with its draft: the panel starts from them once they are in.
+            key={draftReady !== null ? 'base' : 'new'}
             chrome="card"
             entityType="quote_request"
-            values={EMPTY_VALUES}
+            values={draftReady?.customFieldValues ?? EMPTY_VALUES}
             onChange={setCustomFieldValues}
             fieldErrors={customFieldErrors}
             language={language}
           />
         </div>
       ) : null}
+
+      {/* `specs/219-quote-base-document/` (FR-052) — what this quote's share does to its base: chosen
+          here when the base is open, its default preselected from the draft; a closed base is said. */}
+      {draftReady !== null ? (
+        <Card className="mb-4">
+          <CardContent>
+            {baseChoice !== null ? (
+              <BaseQuoteChoice
+                baseNumber={draftReady.baseQuote.businessId}
+                value={baseChoice}
+                onChange={setBaseChoice}
+                disabled={busy !== null || created !== null}
+              />
+            ) : baseIsOpen(draftReady.baseQuote.status) ? (
+              <p className="text-sm">{tGroups('base.share.unchanged', { id: draftReady.baseQuote.businessId })}</p>
+            ) : (
+              <p className="text-sm">
+                {tGroups('base.choice.closed', {
+                  id: draftReady.baseQuote.businessId,
+                  status: rfqStatusLabels.label(t, draftReady.baseQuote.status),
+                })}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+      </fieldset>
 
       {created ? (
         <Alert variant="warning" live="assertive" className="mb-4">
@@ -1427,7 +1806,74 @@ export function RfqCreatePage(): ReactNode {
           )
         }
       />
+      {/* Below 1024 px the bar is fixed over the end of the form; this keeps that end reachable. */}
+      <StickyFormActionsRoom />
       {confirmDialog}
+    </div>
+  );
+}
+
+/**
+ * `specs/219-quote-base-document/` (FR-004) — what a carried line keeps from the base quote, read-only:
+ * its variant, its packaging, the customer's note and the representative's description.
+ */
+function CarriedLineFacts(props: { carried: CarriedLine }): ReactNode {
+  const t = useTranslation('quote_requests');
+  const { carried } = props;
+  return (
+    <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+      {carried.variantLabel !== null ? <div>({carried.variantLabel})</div> : null}
+      {carried.packagingUnitName !== null ? (
+        <div>
+          {t('base.create.packaging', {
+            name: carried.packagingUnitName,
+            quantity: carried.packagingUnitBaseQuantity ?? '',
+          })}
+        </div>
+      ) : null}
+      {carried.lineNote !== null ? <div>{carried.lineNote}</div> : null}
+      {carried.lineDescription !== null ? <div className="whitespace-pre-line">{carried.lineDescription}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * The height of one carried heading inside a line's first cell; the line's other cells start that much
+ * lower, so the quantity and the price sit beside the product, not beside its heading.
+ */
+const SEPARATOR_BLOCK = 'mb-2 h-14 sm:h-11';
+
+/** Pushes a line's other cells down past the headings drawn above its product. */
+function SeparatorSpacer(props: { count: number }): ReactNode {
+  return (
+    <>
+      {Array.from({ length: props.count }, (_, index) => (
+        <div key={index} aria-hidden="true" className={SEPARATOR_BLOCK} />
+      ))}
+    </>
+  );
+}
+
+/** A separator carried from the base quote: its title as a heading row, and a way to remove it. */
+function SeparatorHeading(props: { separator: CarriedSeparator; onRemove: (key: string) => void; disabled: boolean }): ReactNode {
+  const t = useTranslation('quote_requests');
+  const { separator } = props;
+  return (
+    <div data-separator="" className={`${SEPARATOR_BLOCK} flex items-center justify-between gap-2 border-b border-border`}>
+      <p className="text-sm font-semibold">
+        <span className="sr-only">{t('base.create.separator')}: </span>
+        {separator.title}
+      </p>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="min-h-11 sm:min-h-8"
+        disabled={props.disabled}
+        aria-label={t('base.create.separatorRemove', { title: separator.title })}
+        onClick={(): void => props.onRemove(separator.key)}
+      >
+        <Trash2 aria-hidden="true" />
+      </Button>
     </div>
   );
 }

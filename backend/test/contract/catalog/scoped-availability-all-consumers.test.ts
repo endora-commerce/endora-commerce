@@ -24,6 +24,7 @@ import { checkOutBasket, whenOrderCreatedSettled } from '../../helpers/quote-con
 import { Category } from '../../helpers/package-entities.js';
 import { readSitemap } from '../../helpers/sitemap.js';
 import { clearProductScopes, errorBodyOf, setChannelStatus } from '../../helpers/product-scope-fixture.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 
 /**
  * Feature 163, Phase 24 (T145) — the SC-007 sweep: every consumer of availability
@@ -214,6 +215,8 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
     const category = em.create(Category, { name: `Sweep ${RUN}`, slug: facetCategory });
     await em.persist(category).flush();
     facetCategoryId = category.id;
+    // Issue #2680 — seeded directly, so not bound to the harness's channels by the create path.
+    await assignCategoriesToRestrictedChannels(em, [category.id]);
     await sql(
       `insert into product_categories (product_id, category_id) values (?, ?), (?, ?), (?, ?)`,
       [on.id, facetCategoryId, off.id, facetCategoryId, archived.id, facetCategoryId],

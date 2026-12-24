@@ -26,6 +26,7 @@ import {
   parseLandingFilters,
   requestLandingSignature,
   type LandingRedirectPart,
+  filterLandingPageCsvRowSchema,
 } from './filter-landing-pages.js';
 import * as signatureSubpath from './filter-landing-page-signature.js';
 import { AdminZoneNameSchema, type AdminZoneProps } from './admin-contributions.js';
@@ -511,5 +512,23 @@ describe('the content editor zone (admin-api.md §6, research R-6)', () => {
     // @ts-expect-error -- only the two documents a landing page version stores are slots.
     const other: AdminZoneProps<'filter_landing_page.content.editor'>['slot'] = 'body';
     expect(other).toBe('body');
+  });
+});
+
+describe('filterLandingPageCsvRowSchema', () => {
+  it.each([
+    ['true', 'true'],
+    ['TRUE', 'true'],
+    ['PRAWDA', 'true'],
+    ['FALSE', 'false'],
+    ['Fałsz', 'false'],
+    [undefined, undefined],
+  ])('reads %s in the active column, as a spreadsheet may write it, as %s', (cell, active) => {
+    const row = { channel: 'web', code: 'bosch', language: 'pl-PL', slug: 'bosch', title: 'Bosch', heading: 'Bosch' };
+    expect(filterLandingPageCsvRowSchema.parse({ ...row, ...(cell === undefined ? {} : { active: cell }) }).active).toBe(active);
+  });
+
+  it('refuses any other word in the active column', () => {
+    expect(filterLandingPageCsvRowSchema.shape.active.safeParse('tak').success).toBe(false);
   });
 });

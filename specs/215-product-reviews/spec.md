@@ -222,8 +222,10 @@ A's reviews appear; with the module off the HTML contains none of it.
 **Acceptance Scenarios**:
 
 1. **Given** a product with approved reviews visible on the request's channel, **When** the product
-   page is requested without JavaScript, **Then** the HTML contains the summary, the first page of
-   reviews in newest-first order, and links to further pages.
+   page is requested, **Then** the response contains the summary, the first page of reviews in
+   newest-first order, and links to further pages, streamed after the rest of the page, which never
+   waits for them (*coordinator ruling of 2026-12-23*: a browser without JavaScript does not display
+   them).
 2. **Given** the same page, **When** its structured data is read, **Then** the `Product` object has
    an `aggregateRating` whose value and count equal the summary shown and a `review` array of the
    reviews rendered on that page that have a display name (an *Anonymous customer* review is counted
@@ -374,18 +376,17 @@ link withdraws the consent and a later completed order schedules nothing.
 11. **Given** the module is off and back on, **When** the sweep runs, **Then** consents granted before
    and not withdrawn meanwhile apply again; nothing was sent while it was off.
 12. **Given** a withdrawal link that cannot be used — mangled or truncated, altered, sealed under a
-   session key since rotated, its hand-off expired or missing, sealed for another purpose, or issued for
-   a consent that was withdrawn and has since been granted again — **When** the customer follows it (or presses
-   *Withdraw consent* after the hand-off lapsed), **Then** they land on the *This link no longer works*
+   session key since rotated, sealed for another purpose, or issued for
+   a consent that was withdrawn and has since been granted again — **When** the customer follows it, **Then** they land on the *This link no longer works*
    page in the link's language, which says only that the link no longer works and offers one primary
-   action, *Sign in to manage e-mail preferences*; every one of these cases shows the same page,
+   action, *Sign in to manage e-mail consents*; every one of these cases shows the same page,
    word for word (FR-068, owner ruling WL-1).
 13. **Given** that page and a signed-out customer, **When** they press *Sign in to manage e-mail
-   preferences* and sign in (with a second step if their account has one), **Then** they arrive on the
+   consents* and sign in (with a second step if their account has one), **Then** they arrive on the
    account's *E-mail consents* list with focus on its heading, where each active consent can be
    withdrawn in one click (FR-069).
 14. **Given** that page and a customer already signed in, **When** it renders, **Then** its one action
-   reads *Manage e-mail preferences* and goes straight to the same list, with no sign-in step (FR-069).
+   reads *Manage e-mail consents* and goes straight to the same list, with no sign-in step (FR-069).
 15. **Given** the sign-in page reached from that page, **When** its `next` value is edited to another
    origin or to a path that decodes to one, **Then** the customer is returned to the account home, never
    off the shop (FR-069).
@@ -395,7 +396,7 @@ link withdraws the consent and a later completed order schedules nothing.
 18. **Given** a customer withdrew a consent, later granted the same purpose again, and follows a link
    from an e-mail sent before the withdrawal, **When** it is checked, **Then** they land on *This link no
    longer works* — not on a confirmation, since the new consent is active and that link cannot withdraw
-   it — and *Manage e-mail preferences* (after sign-in when signed out) shows the active consent with its
+   it — and *Manage e-mail consents* (after sign-in when signed out) shows the active consent with its
    *Withdraw* control (FR-068).
 19. **Given** a customer's account was anonymised or deleted, **When** a link from an earlier e-mail is
    followed and confirmed, **Then** the usual confirmation is shown and nothing is written: no consent
@@ -565,8 +566,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - The instance's session key is rotated: every withdrawal link already sent stops working and lands on
   the *This link no longer works* page; the account consent list still withdraws (FR-068, FR-069).
 - A withdrawal link is opened in one browser (a mail client's viewer) and confirmed more than 15 minutes
-  later, or confirmed in another browser: the hand-off has lapsed or is missing, and the customer lands
-  on the same page.
+  later, or confirmed in another browser: the hand-off has lapsed or is missing, and the page asks the
+  customer to open the link in the e-mail again (FR-068).
 - The backend cannot be reached while a withdrawal link is checked or confirmed: the customer is **not**
   told the link no longer works; the confirmation page says the withdrawal could not be done right now
   and offers a retry (FR-068).
@@ -629,9 +630,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   The storefront shows the form as unavailable with a short reason, and no purchase marker is given or
   offered in that state. Staff act on reviews only through moderation, under their own name.
 - **FR-011**: A review MUST hold a rating (integer 1–5, required), a title (optional, ≤ 120
-  characters), a text (optional, ≤ 5 000 characters), a display name (1–60 characters, defaulted
-  from the account; none when the account has no name, shown as *Anonymous customer* in the reader's
-  language — PR B3a), the request's sales channel and content language, the product, and timestamps.
+  characters), a text (optional, ≤ 5 000 characters), a display name (0–60 characters, defaulted
+  from the account; none when the account has no name or the author empties the field, shown as
+  *Anonymous customer* in the reader's language — PR B3a), the request's sales channel and content language, the product, and timestamps.
   Title and text are plain text; markup is stored as typed and rendered escaped. The form shows,
   next to the display-name field, *Shown publicly as "…"* with the current value.
 - **FR-012**: A review MUST be marked *verified purchase* when the author can read an order (the
@@ -752,7 +753,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   marker and reply.
 - **FR-035**: The product page MUST server-render the summary and the first page of reviews (newest
   first) and link further pages with a URL that the server renders as well; the canonical URL of
-  every reviews page stays the product URL.
+  every reviews page stays the product URL. The reviews are part of the page's response but MUST NOT
+  delay it: they are streamed after the rest, so a browser without JavaScript does not display them,
+  and a slow or failed read costs only their own section (*coordinator ruling of 2026-12-23*).
 - **FR-036**: The reviews section MUST show the channel's verification statement (FR-090) in the
   page language, beside the reviews, also when the product has no reviews yet.
 - **FR-037**: Listing tiles (category, search, catalogue listings rendered by the reference
@@ -812,7 +815,10 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-061**: A due request MUST be sent once, through an operator-editable e-mail template in
   English and Polish, in the customer's preferred language on the order's channel, only if the
   customer's consent is still active; it lists only products available on that channel and not yet
-  reviewed by the customer; with none, nothing is sent.
+  reviewed by the customer, of which at least one unit was not returned; with none, nothing is sent.
+  While the operator has the e-mail switched off, no mail server is configured or the channel has no
+  storefront address, a due request waits, holds back no other channel's, and is not recorded as sent.
+  A process that dies between the mail server's acceptance and the commit sends that e-mail again.
 - **FR-062**: Each e-mail MUST carry a consent withdrawal link that withdraws the consent without
   signing in; the account area MUST offer the same toggle while the module is on, and the account
   area's consent list (the register's) at all times. A withdrawal stops every request not yet sent.
@@ -843,8 +849,7 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   reason.
 - **FR-068**: A withdrawal link that cannot withdraw MUST never end on a bare error (owner ruling WL-1).
   Every failure class — the token is unreadable (malformed, truncated, over-long), tampered with,
-  sealed under a session key since rotated, sealed for another purpose, its storefront hand-off has
-  expired or is missing, or it was issued for a consent that is withdrawn while a later consent for the
+  sealed under a session key since rotated, sealed for another purpose, or it was issued for a consent that is withdrawn while a later consent for the
   same purpose is active (superseded) — MUST land on **one** storefront page, *This link no longer works*, answered `200`,
   marked not indexable and not cached. The page MUST say only that the link no longer works: not which
   class occurred, not whether an account, a consent or a purpose exists, and the same words, status and
@@ -859,12 +864,14 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   one visitor's requests can deny withdrawal to others. A consent whose purpose is no longer registered stays withdrawable
   (`contracts/communication-consents.md` §1) and is not a failure either. The page belongs to the
   communication-consent register and renders whether `product_reviews` is on or off (FR-062).
+  A storefront hand-off that expired or is missing says nothing about the link: the withdrawal page then
+  asks the customer to open the link in the e-mail again, and never says that it no longer works.
 - **FR-069**: The page MUST be shown in the customer's language, chosen from the link (its URL language
   prefix, set by the sender to the e-mail's language) and, failing that, from the request, by the
   storefront's existing URL-language rule. It MUST offer exactly one primary action: for a signed-out
-  visitor *Sign in to manage e-mail preferences*, which goes through sign-in (and its second step or
+  visitor *Sign in to manage e-mail consents*, which goes through sign-in (and its second step or
   forced set-up, where the account has one) and returns to the account's *E-mail consents* list with
-  focus on its heading; for a signed-in customer *Manage e-mail preferences*, which goes straight
+  focus on its heading; for a signed-in customer *Manage e-mail consents*, which goes straight
   there. The return address MUST be a fixed same-origin path the page builds itself, never a value read
   from the request, and MUST pass the sign-in's same-origin validation (`storefront/lib/auth/next-path.ts`)
   on every hop, so that the page can never become an open redirect.
@@ -1160,6 +1167,9 @@ superseded consent refused) and §9 (the page), and tasks T122–T124 and T126�
   consent, by design (re-review K1, `contracts/communication-consents.md` §2), and a consent must stay
   withdrawable at any time. "Expired" means only the storefront's 15-minute hand-off cookie between
   following the link and confirming; an expired and a missing hand-off both land on the page.
+  *Coordinator ruling of 2026-12-23, awaiting the owner's confirmation*: a
+  lapsed or missing hand-off does not make the link dead, so the withdrawal page asks to open the link in
+  the e-mail again instead.
 - **WL-1b — the target is the account's *E-mail consents* list**, with a *Withdraw* control per
   active consent. The page cannot know which consent the link was for (an unusable token names
   nothing), and the review-request toggle disappears while `product_reviews` is off (FR-080); the
