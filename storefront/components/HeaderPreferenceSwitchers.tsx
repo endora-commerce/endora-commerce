@@ -21,7 +21,9 @@ import type { PageLanguagePaths } from '../lib/i18n/page-languages';
  * its Polish one, so each option leads to the page's own address in that language: the
  * server renders it from `paths` (issue #2880), and after a client-side navigation, which
  * does not render the header again, it comes from the page's `<link rel="alternate"
- * hreflang>`. Only a page that names neither gets its own path with the prefix swapped.
+ * hreflang>`. A page that names addresses, but none in a language, links that option to the
+ * language's home page (a prefix swap would 404). Only a page that names none gets its own path
+ * with the prefix swapped.
  * The query (filters, a page number, a variant) is kept on every option. Following an
  * option also writes the `lang` cookie (OR-11), which chooses where the next
  * unprefixed visit is sent; the click handler never cancels the navigation.
@@ -101,7 +103,14 @@ function LocaleLinks({ label, search, paths }: { label: string; search: string; 
           const code = language.languageCode;
           const served = serverPaths[code];
           const own = alternates[code.toLowerCase()] ?? (served ? alternatePath(served) : null);
-          const href = own ? withSearch(own, search) : localizePath(`${logicalPath}${search}`, state, code);
+          // The page names its addresses but none in this language: a prefix swap would 404, so
+          // the option leads to that language's home page instead.
+          const pageNamesAddresses = Object.keys(alternates).length > 0 || Object.keys(serverPaths).length > 0;
+          const href = own
+            ? withSearch(own, search)
+            : pageNamesAddresses
+              ? localizePath('/', state, code)
+              : localizePath(`${logicalPath}${search}`, state, code);
           return (
             <li key={code}>
               <a
