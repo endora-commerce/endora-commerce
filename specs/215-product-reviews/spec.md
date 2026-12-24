@@ -795,8 +795,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   defaults to `approved`; `verified_at_source` defaults to `false`; an empty `author_name` imports an
   anonymous review. A row imported as `rejected` gets reason `other` with the system note *Rejected
   in the source system; imported.*
-- **FR-052**: A dry run MUST validate every row and write nothing; the report lists every refused
-  row with its spreadsheet row number and reason.
+- **FR-052**: A dry run MUST validate every row and write nothing; the report lists the
+  refused rows with their spreadsheet row numbers and reasons, the first 5,000 of them, and counts the
+  rest (coordinator, 2026-12-23).
 - **FR-053**: A row whose `source` + `external_id` was already imported MUST be skipped (idempotent
   re-import, unconditional because both columns are required); a row with `source = endora` whose
   `external_id` is the id of an existing review of this instance is a duplicate too.

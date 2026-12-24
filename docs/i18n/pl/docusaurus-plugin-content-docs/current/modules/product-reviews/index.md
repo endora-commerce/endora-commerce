@@ -91,6 +91,19 @@ oznaczenie, podobnie jak reklamacja rozliczona pieniędzmi, w części albo w ca
 produkt i go używał. Nie ma znaczenia, czy pieniądze wróciły przelewem, czy przez bramkę płatniczą.
 Zamówienie zrefundowane w całości bez reklamacji się nie liczy.
 
+:::note
+
+**Płatność przy odbiorze:** takie zamówienie pozostaje nieopłacone, dopóki nie oznaczysz go jako opłacone
+(*Status płatności* na stronie zamówienia). Do tego czasu opinia nie ma oznaczenia zweryfikowanego zakupu, a kupujący
+nie dostanie [prośby o opinię](#when-requests-are-sent). Opinia napisana wcześniej dostaje oznaczenie po opłaceniu
+zamówienia. Jeśli w terminie prośby zamówienie nadal jest nieopłacone, prośba zostaje zamknięta na stałe, nawet
+jeśli później oznaczysz je jako opłacone.
+
+Termin mija 7 dni po tym, jak zamówienie osiągnie wybrany status. Jeśli kurier rozlicza się z Tobą później, ustaw
+**Dni do wysłania prośby** w **Ustawieniach** na dłuższy czas, do 90 dni. Dotyczy to wszystkich kanałów sprzedaży.
+
+:::
+
 Sklep sprawdza 20 najnowszych zamówień produktu, więc starsze, które by się kwalifikowało, nie zostanie
 znalezione, jeśli 20 nowszych się nie kwalifikuje.
 

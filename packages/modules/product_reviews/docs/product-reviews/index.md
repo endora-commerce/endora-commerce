@@ -93,6 +93,18 @@ and so does a complaint settled with money, in part or in full: that customer bo
 product. It makes no difference whether the money went back by bank transfer or through a payment
 gateway. An order refunded in full without a complaint does not count.
 
+:::note
+
+**Cash on delivery:** such an order stays unpaid until you mark it as paid (*Payment status* on the order's
+page). Until then its review is not marked as verified, and the buyer gets no
+[review request](#when-requests-are-sent). A review written earlier gets the marker once the order is paid. If the
+order is still unpaid when the request is due, the request is closed for good, even if you mark the order as paid later.
+
+The request is due 7 days after the order reaches the chosen status. If the courier settles with you later than that, set
+**Days before the request** in **Settings** to a longer time, up to 90 days. It applies to all sales channels.
+
+:::
+
 The shop looks at the customer's 20 newest orders of the product, so an older one that would qualify is
 not found behind 20 newer ones that do not.
 
