@@ -28,7 +28,7 @@ import {
  *
  * `changeset version` writes one changelog per package and one changeset lands
  * in every package it names, so the page a release tag produces has to be
- * **derived**: new sections per package, deduplicated by changeset id, grouped
+ * **derived**: new sections per package, one entry per changeset, grouped
  * by level, with the full text as an asset and a bounded Discord embed. Each
  * `it` below holds one of those derivations, and the last block runs the
  * script end to end on a throwaway repository with two tags, because the git
@@ -144,7 +144,7 @@ describe('a changelog is read as versions, levels and bullets', () => {
 });
 
 describe('the release is one list of changes, not one list per package', () => {
-  it('deduplicates by changeset id, ranks breaking first and counts the packages', () => {
+  it('deduplicates one changeset across packages, ranks breaking first and counts the packages', () => {
     const summary = release();
     expect(summary.packages.map((pkg) => pkg.packageName)).toEqual([
       '@endora-commerce/contracts',
@@ -175,6 +175,25 @@ describe('the release is one list of changes, not one list per package', () => {
       changes: 3,
       breaking: 2,
     });
+  });
+
+  it('keeps every changeset of one commit: they share the id and differ in the text', () => {
+    // `changeset version` prefixes an entry with the hash of the commit that added
+    // the changeset, so two changesets of one commit carry the same id.
+    const section = (name: string, entries: readonly string[]): PackageRelease =>
+      newSectionsOf({
+        path: `packages/${name}/CHANGELOG.md`,
+        before: null,
+        after: `# @endora-commerce/${name}\n\n## 0.2.0\n\n### Minor Changes\n\n${entries.join('\n')}\n`,
+      })!;
+    const summary = summarize([
+      section('contracts', ['- abc1234: A field is added.', '- abc1234: **Breaking.** A method is removed.']),
+      section('platform', ['- abc1234: A field is added.']),
+    ]);
+    expect(summary.changes.map((change) => [change.headline, change.breaking, change.packages])).toEqual([
+      ['A method is removed.', true, ['@endora-commerce/contracts']],
+      ['A field is added.', false, ['@endora-commerce/contracts', '@endora-commerce/platform']],
+    ]);
   });
 
   it('a headline is the first sentence of the unwrapped paragraph', () => {
@@ -215,6 +234,34 @@ describe('the three renderings stay inside their hosts’ limits', () => {
     const body = renderReleaseBody(long, OPTIONS);
     expect(body.length).toBeLessThanOrEqual(RELEASE_BODY_LIMIT);
     expect(body.trimEnd().endsWith('_Truncated: the full notes are in the attached `release-notes-v0.2.0.md`._')).toBe(true);
+  });
+
+  it('a release with many breaking changes keeps them in a cut body, and fits the Discord embed', () => {
+    const change = (i: number, breaking: boolean): ReleaseSummary['changes'][number] => ({
+      key: `k${i}`,
+      level: 'minor',
+      breaking,
+      headline: `${breaking ? 'break' : 'feature'}-${i} ${'word '.repeat(80)}`,
+      lead: `${breaking ? 'break' : 'feature'}-${i} ${'word '.repeat(80)}`,
+      text: '',
+      packages: ['@endora-commerce/platform'],
+    });
+    const summary: ReleaseSummary = {
+      packages: [],
+      changes: [
+        ...Array.from({ length: 40 }, (_, i) => change(i, true)),
+        ...Array.from({ length: 400 }, (_, i) => change(i, false)),
+      ],
+    };
+    const body = renderReleaseBody(summary, OPTIONS);
+    expect(body.length).toBeLessThanOrEqual(RELEASE_BODY_LIMIT);
+    expect(body.match(/^- break-/gm)).toHaveLength(40);
+    expect(body).toContain('_Truncated: the full notes are in the attached');
+    const description = renderDiscordPayload(summary, OPTIONS).embeds[0]!.description;
+    expect(description.length).toBeLessThanOrEqual(DISCORD_DESCRIPTION_LIMIT);
+    expect(description).toContain('carrying 440 changes, 40 of them breaking.');
+    expect(description).toContain('… and 432 more.');
+    expect(description).toContain('Release notes and the full changelog: https://');
   });
 
   it('the full notes keep every new section, demoted under the package heading', () => {
