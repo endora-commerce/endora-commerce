@@ -831,12 +831,17 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   at checkout (shown to a signed-in customer only while requests are on for the channel and the
   customer holds no active consent) or an **unticked** toggle in the account area. It is never
   pre-ticked, never bundled with accepting terms or a newsletter consent, and never inferred from a
-  purchase (owner ruling OQ-3).
+  purchase (owner ruling OQ-3). It holds on the sales channel it was given on and allows no e-mail from
+  another; the link of an e-mail withdraws the consent of its own channel. It names the sender: while the
+  shop has not stated the sender's legal name and the privacy policy's address for a channel, the consent
+  is not offered there and nothing is sent, and it stops counting while that name is another one
+  (coordinator, 2026-12-23).
 - **FR-065**: Each consent MUST be stored in the communication-consent register under the purpose
   `product_reviews.review_requests`, which this module declares by registration, and read and written
   only through the register's port; it MUST be stored with the time it was given, its source (`checkout` |
   `account`), the sales channel, the language, the exact text shown — the text as resolved with the
-  deployment's translation overrides (spec 206) — and its SHA-256 hash; the client sends the hash of
+  deployment's translation overrides (spec 206) — the sender's legal name, the text and the privacy policy
+  address shown under it, and the SHA-256 hash of what was shown; the client sends the hash of
   the text it displayed, and a grant whose hash does not match the current text is refused and
   nothing stored (at checkout: logged per FR-066). A withdrawal is stored with its time and source
   (`email_link` | `account`). Records are kept as a history: a renewed consent is a new record.

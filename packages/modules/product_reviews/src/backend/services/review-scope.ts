@@ -47,6 +47,8 @@ export interface ReviewScopeDeps {
   readonly settings: { get<T>(code: string, salesChannelId: string | null, schema: z.ZodType<T>): Promise<T> };
   /** `salesChannelResolutionPort.listAll`, resolved per call: the channels a shared pool is looked for in. */
   readonly channels: { listAll(): Promise<ReadonlyArray<{ readonly id: string }>> };
+  /** Whether the shop has stated who sends from the channel, without which nobody can agree to an e-mail. */
+  readonly consentSenderStated: (salesChannelId: string) => Promise<boolean>;
   /** Where a stored value that cannot be read is reported. */
   readonly log?: { warn(context: Record<string, unknown>, message: string): void };
 }
@@ -110,10 +112,15 @@ export class ReviewScope {
   }
 
   /**
-   * Whether the channel asks customers who agreed to review their orders by e-mail (FR-060). A channel
-   * that collects no reviews asks for none, whatever the switch says.
+   * Whether the channel asks customers who agreed to review their orders by e-mail (FR-060): it is switched
+   * on, and the shop has stated who sends from the channel and where its privacy policy is.
    */
   async requestsOffered(channelId: string): Promise<boolean> {
+    return (await this.requestsSwitchedOn(channelId)) && (await this.deps.consentSenderStated(channelId));
+  }
+
+  /** The switch alone. A channel that collects no reviews asks for none, whatever the switch says. */
+  async requestsSwitchedOn(channelId: string): Promise<boolean> {
     assertChannel(channelId);
     const [collected, requests] = await Promise.all([
       this.deps.settings.get(CODES.CHANNEL_ENABLED, channelId, z.boolean()),

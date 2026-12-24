@@ -151,6 +151,14 @@ usunięcia), każdy z wpisem audytu `address.anonymized`. Dzieje się tak równi
 operator usunął już tę organizację. Złożone zamówienia zachowują swoje kopie adresów. Wpisy audytu
 anonimizacji odnotowują, że dane usunięto, ale nie przechowują samych danych.
 
+:::warning
+
+Anonimizacja usuwa też zgody klienta na e-maile, a z nimi dowód, że zostały udzielone. Jeśli potrzebujesz tego
+dowodu dłużej, ustaw dłuższy okres przywracania, zanim zaczniesz usuwać konta. Dłużej przechowywane są wtedy także
+wszystkie inne dane usuniętego konta.
+
+:::
+
 Usuwane są też uzasadnienia, które operatorzy zapisali o kliencie: powód zablokowania konta, a w
 przypadku klienta indywidualnego także powody zablokowania i odrzucenia jego organizacji
 osobistej. Organizacja firmowa zachowuje swoje powody. Sama blokada lub odrzucenie zostaje, więc
