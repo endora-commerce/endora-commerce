@@ -1645,7 +1645,7 @@ export function AppShell(): ReactNode {
           // Issue #3152 — the same question about unsaved changes a sidebar link gets; a row
           // that leads to the screen already open leaves nothing behind.
           if (to === location.pathname + location.search) navigate(to);
-          else confirmLeaveScreen(() => navigate(to));
+          else confirmLeaveScreen(() => void navigate(to));
         }}
       />
     </div>

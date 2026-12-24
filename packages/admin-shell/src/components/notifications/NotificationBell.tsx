@@ -51,7 +51,7 @@ export function NotificationBell(): ReactElement {
     void markRead(entry.id);
     const to = entry.linkPath;
     // Issue #3152 — the same question about unsaved changes a link gets.
-    if (to) confirmLeaveScreen(() => navigate(to));
+    if (to) confirmLeaveScreen(() => void navigate(to));
   };
 
   const badge = formatUnreadBadge(unreadCount);
