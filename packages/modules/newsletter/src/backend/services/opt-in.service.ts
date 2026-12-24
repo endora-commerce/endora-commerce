@@ -50,10 +50,15 @@ export class NewsletterOptInService {
     subscriberId: string,
     salesChannelId: string | null,
     signupId: string | null = null,
+    language: string | null = null,
   ): Promise<string> {
     return this.tokens.mint(
       'confirm',
-      { id: subscriberId, ...(signupId === null ? {} : { signupId }) },
+      {
+        id: subscriberId,
+        ...(signupId === null ? {} : { signupId }),
+        ...(language === null ? {} : { language }),
+      },
       await this.confirmTtlSeconds(salesChannelId),
     );
   }

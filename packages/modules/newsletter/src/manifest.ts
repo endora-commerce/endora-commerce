@@ -130,6 +130,20 @@ export const manifest = defineModuleManifest({
     'transactional_emails',
   ],
   settings: newsletterSettingsManifest,
+  transactionalEmails: [
+    {
+      code: 'newsletter_confirmation',
+      name: 'Newsletter sign-up confirmation',
+      group: 'newsletter',
+      variables: [
+        {
+          key: 'confirmUrl',
+          label: 'Confirmation link',
+          sampleValue: 'https://shop.example/api/v1/newsletter/confirm?token=sample',
+        },
+      ],
+    },
+  ],
   activation: { settingCode: 'newsletter.enabled', default: true },
   /**
    * `ALREADY_SUBSCRIBED` — D-129's remaining sweep, MR 4

@@ -9,7 +9,9 @@ import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   type CustomerAccountAnonymizedEventV1,
   type CustomerAccountReadPort,
+  type EmailDefaultsRegistryPort,
   type LanguageReadPort,
+  type TemplateEmailPort,
 } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
@@ -30,6 +32,10 @@ import { NewsletterCampaignSubscriber } from './entities/newsletter-campaign-sub
 import { NewsletterCampaign } from './entities/newsletter-campaign.entity.js';
 import { NewsletterConsentDefinition } from './entities/newsletter-consent-definition.entity.js';
 import { NewsletterCustomField } from './entities/newsletter-custom-field.entity.js';
+import {
+  NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+  NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT,
+} from './email-templates/transactional-defaults.js';
 import { NewsletterEmailBlockSalesChannel } from './entities/newsletter-email-block-sales-channel.entity.js';
 import { NewsletterEmailBlock } from './entities/newsletter-email-block.entity.js';
 import { NewsletterEngagementEvent } from './entities/newsletter-engagement-event.entity.js';
@@ -178,6 +184,11 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const { salesChannelBridgeRegistry } = ctx.cradle<NewsletterCradle>();
     for (const bridge of salesChannelBridges) salesChannelBridgeRegistry.register(bridge);
+    lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort').register(
+      NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+      NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT,
+      'newsletter',
+    );
   });
 
   // `specs/192-organization-merge/` T052 — this module's part of an
@@ -279,6 +290,7 @@ export function registerModule(ctx: ModuleContext): void {
           // and a cradle read written into it resolves the name there — the
           // captured-registration shape `check:port-dependencies` refuses.
           mailer: lazyPort<NonNullable<NewsletterModuleOptions['mailer']>>(ctx, 'emailMailer'),
+          templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
           // An accessor, so nothing is awaited while this factory runs. The
           // opt-in policy is the only reader and it asks per subscribe.
           resolveDefaultChannelId: async () =>
