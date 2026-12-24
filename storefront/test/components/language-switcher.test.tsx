@@ -111,11 +111,13 @@ describe('LocaleSwitcher', () => {
     expect(html).toMatch(/href="\/en\/c\/drill-drivers\?color=red&amp;page=2"[^>]*>English</);
   });
 
-  it('swaps the prefix only for a language the page names no address in', () => {
+  it('leads to the home page of a language the page names no address in', () => {
+    // A prefix swap would be `/pl/p/drill`, which does not exist for a product shown only in English.
     currentPath = '/en/p/drill';
-    currentSearch = '';
+    currentSearch = 'color=red';
     const html = render(plEn, 'en-US', { 'en-US': '/en/p/drill' });
-    expect(html).toMatch(/href="\/pl\/p\/drill"[^>]*>Polski</);
+    expect(html).toMatch(/href="\/pl"[^>]*>Polski</);
+    expect(html).not.toMatch(/href="\/pl\/p\/drill/);
   });
 
   it('keeps an absolute address on the visitor\'s own host', () => {

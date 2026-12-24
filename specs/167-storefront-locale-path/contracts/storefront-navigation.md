@@ -103,6 +103,10 @@ exact set of reported lines.
   the language dictionary; group label from `messages.ts` (`header.language`, en + pl);
 - after hydration, each `href` is replaced by the document's
   `link[rel="alternate"][hreflang="<code>"]` when one exists (product pages);
+- when the page names addresses (the server's `paths` or the head's alternates) but none for a
+  language, that option's `href` is the language's home page, `localizePath('/', state, code)`, and
+  the query is not kept: a prefix swap would 404 for a product or post switched off in that language;
+  only a page that names no address at all keeps the prefix swap of `localizePath(logicalPath + search)`;
 - activating an option also writes `lang=<code>` (`path=/`, one year, `samesite=lax`) in a click
   handler that does not prevent the navigation (OR-11); without JavaScript the link still navigates
   and the cookie is not written;
