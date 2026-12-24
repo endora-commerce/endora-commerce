@@ -197,13 +197,15 @@ describe('category — page N\'s own head (S)', () => {
 });
 
 describe('/catalog — page N\'s own head (S)', () => {
-  it('page 1 has the catalogue\'s own title and its alternates', async () => {
+  it('page 1 carries the listing\'s own title and its alternates', async () => {
     const head = await catalogHead({});
     expect(head.alternates).toEqual({
       canonical: '/pl/catalog',
       languages: { 'pl-PL': '/pl/catalog', 'en-US': '/en/catalog', 'x-default': '/catalog' },
     });
+    // Not the layout's, which is the home page's.
     expect(head.title).toBe('Katalog');
+    expect(head).not.toHaveProperty('description');
   });
 
   it.each([

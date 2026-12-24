@@ -24,6 +24,7 @@ import { parseChromeQuery, type ListingChrome } from '../../../../../lib/catalog
 import { localizedPath } from '../../../../../lib/i18n/navigation';
 import { tForLocale } from '../../../../../lib/i18n/messages';
 import { notFoundOrRedirect } from '../../../../../lib/redirects/lazy-resolve';
+import { readProductRatings } from '../../../../../lib/reviews/product-reviews-read';
 import { getServerContext } from '../../../../../lib/server-context';
 import type { ResolvedCategory } from '../resolution';
 import { landingAddress, landingAlternateLanguages, landingAttributeFilters, type LandingAddress, type LandingPage } from './resolution';
@@ -103,7 +104,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
  */
 export default async function FilterLandingPage({ params, searchParams }: PageProps): Promise<ReactNode> {
   const { slug, landing: segment } = await params;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, urlState } = await getServerContext();
   const search = await searchParams;
   const pageRequest = readListingPageRequest(search, { textQuery: false, landingPage: true });
   if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
@@ -154,12 +155,14 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   const node = categoryNodeById(tree, category.categoryId);
   if (!node) return await notFoundOrRedirect();
   if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   // As on a category page: past the first page the visitor is paging through products.
   const firstPage = chrome.cursor === undefined && page === 1;
   return (
     <CategoryListing
       locale={locale}
+      urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}
       heading={landing.heading}
@@ -169,6 +172,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
         { href: landing.paths.canonical, label: landing.heading },
       ]}
       products={products}
+      ratings={ratings}
       filters={filters}
       selected={selected}
       chrome={chrome}

@@ -165,6 +165,10 @@ at that second one.
   a language blocks an automatic redirect when it sits at the same browser address, which is the
   old path under the language's prefix when the language has one. The new address is still
   recorded, so switching the setting back on does not create rules for older moves.
+- **When a page returns to its former address** — or another page takes it — the automatic rule from
+  that address stops within a few seconds. The storefront asks the backend before it follows an
+  automatic rule read more than 2 seconds earlier, and no browser or cache keeps an automatic
+  redirect. A visitor in those few seconds can still be sent to the other address.
 - **Rule limit** — a move that would take the channel past its rule limit is not recorded and the
   channel status shows the warning `automatic_overflow`; the move is retried on every pass and the
   warning goes once a pass records without reaching the limit.
@@ -244,7 +248,8 @@ address takes one redirect to its target.
 
 - **Redirects.** A `301`, `302`, `307` or `308` rule answers with that status and the target as
   `Location`. A permanent answer may be kept by a cache for an hour, per channel
-  (`Vary: X-Sales-Channel`); a temporary one is not kept. Nor is any answer to an address the
+  (`Vary: X-Sales-Channel`); a temporary one is not kept, and neither is an automatic redirect (see
+  *When a page returns to its former address*). Nor is any answer to an address the
   storefront would first send to a language chosen by the visitor's `Accept-Language` or language
   cookie, when the channel has a language rule: another visitor's language can meet another rule,
   so such an answer carries `Vary: Accept-Language, Cookie` and `Cache-Control: private, no-store`,

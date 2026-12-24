@@ -33,6 +33,7 @@ import { categoryNodeById } from '../../../../lib/catalog/category-tree';
 import { landingHrefOf, landingRedirectFor } from '../../../../lib/catalog/landing-pages';
 import { collectAttributeFilters, parseChromeQuery } from '../../../../lib/catalog/listing-query';
 import { localizedPath } from '../../../../lib/i18n/navigation';
+import { readProductRatings } from '../../../../lib/reviews/product-reviews-read';
 import {
   listingPageCanonical,
   listingPageHeadFields,
@@ -168,7 +169,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
  */
 export default async function CategoryPage({ params, searchParams }: PageProps): Promise<ReactNode> {
   const { slug } = await params;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, urlState } = await getServerContext();
   const sp = await searchParams;
 
   // Spec 221 (FR-002 – FR-004) — `page` before the key, on the raw query.
@@ -265,6 +266,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and here — before the count's boundary is returned — so the status is 404.
   if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   // The categories under this one belong to its landing view, like its content: not to page 2 and
   // further, and not to a listing the visitor has narrowed.
@@ -277,12 +279,14 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   return (
     <CategoryListing
       locale={locale}
+      urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}
       heading={node.name}
       productCount={node.productCount}
       trail={[{ href: basePath, label: node.name }]}
       products={products}
+      ratings={ratings}
       filters={filters}
       selected={attributeFilters}
       chrome={parsed}

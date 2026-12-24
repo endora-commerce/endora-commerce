@@ -22,6 +22,7 @@ import {
 import { isSameScope, resolveScopedContentLanguage } from '../components/scope-utils.js';
 import { cmsClient } from '../api/cms-client.js';
 import { useDuplicatedLanding } from '../components/duplicate-record.js';
+import { ignoreLoadCompletion } from './ignore-load-completion.js';
 
 interface FormState {
   name: string;
@@ -340,6 +341,8 @@ export function BlockEditor(): ReactNode {
           <PageBuilderEditor
             data={currentData}
             onChange={setDraftData}
+            // Issue #2961 — what the canvas completes while it loads is no draft: the first edit carries it.
+            onLoadNormalized={ignoreLoadCompletion}
             contentKey={`${id ?? 'new'}:${activeLanguage ?? ''}`}
             // Feature 151 — the translation's audit subject, and the version whose
             // change (a save) retires its *Restore previous content*.

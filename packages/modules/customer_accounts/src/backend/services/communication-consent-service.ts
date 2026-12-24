@@ -202,7 +202,7 @@ export class CommunicationConsentService implements CommunicationConsentPort {
   /** One unreadable name must not take the list, and with it the way to withdraw, from the customer. */
   private async labelOf(label: CommunicationConsentPurpose['labelMessage'], language: string): Promise<string | null> {
     try {
-      return await this.deps.translate(label.scope, label.key, language);
+      return await this.deps.translate(label.scope, label.key, translationLanguageOf(language) ?? 'en');
     } catch {
       return null;
     }

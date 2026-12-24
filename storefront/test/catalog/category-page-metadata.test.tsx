@@ -17,6 +17,7 @@ import type { CategoryKeyResolution, CategoryNode, ProductSummary } from '@endor
 const server = vi.hoisted(() => ({ locale: 'pl-PL' }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
+    urlState: { languages: [], aliases: [], current: '' },
     locale: server.locale,
     ctx: { salesChannelCode: 'web', locale: server.locale },
     modules: { isPresent: () => true, presentIds: [], absentIds: [] },

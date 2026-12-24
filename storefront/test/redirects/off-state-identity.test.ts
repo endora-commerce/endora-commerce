@@ -23,6 +23,9 @@ import { ORIGIN, channel, mapOf, nextTrailingSlashAnswer, request, wire, type Wi
  * routine runs here, so the comparison is between two trees and not between two descriptions. A
  * running pair of builds is compared by T056.
  *
+ * Two recorded answers were changed by hand since: the `301` from a former or fixed blog prefix is no
+ * longer kept by a cache (`private, no-store`), whatever this module's state.
+ *
  * `/gone` itself is not on the list: `gone` became a reserved, language-neutral segment with this
  * feature (`contracts/storefront-map.md` §6), whatever the module's state, so a CMS page slugged
  * `gone` is no longer served there — the change the upgrade note announces. `/pl/gone` is on it.

@@ -169,9 +169,11 @@ branch, and wires S.
 
 ## Follow-ups
 
-- Read deep pages from the nearer end (research R-4) if deep-page load shows in production.
-- Spec 220 §3c: the landing and `/catalog` rows' canonical becomes S for page N ≥ 2.
-- Aligning the blog's page N (research R-13 item 6).
+- Read deep pages from the nearer end (research R-4) if deep-page load shows in production. No issue
+  until a shop reports it.
+- Spec 220 §3c: the landing and `/catalog` rows' canonical becomes S for page N ≥ 2. Done in spec 220.
+- Aligning the blog's page N (research R-13 item 6): its canonical and title are done (#3036); its page
+  suffix and its reading of `page` are issue #3067.
 
 ## Complexity Tracking
 
