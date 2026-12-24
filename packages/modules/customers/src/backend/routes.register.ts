@@ -13,6 +13,7 @@ import {
   customerRegisterRequestSchema,
   requestScopeLanguage,
   type CustomerRegistrationOptionsResponse,
+  type CustomerSignInCompletionPort,
 } from '@endora-commerce/contracts';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 import type { CustomerRegistrationService } from './services/customer-registration-service.js';
@@ -25,7 +26,12 @@ import type { CustomerRegistrationService } from './services/customer-registrati
  */
 export interface CustomersRegisterDeps {
   registrationService: CustomerRegistrationService;
+  /** What a completed sign-in does with the guest basket and comparison: a registration signs in (issue #3096). */
+  signInCompletion: CustomerSignInCompletionPort;
 }
+
+/** The signed-out basket's cookie, as `carts` sets it and the storefront forwards it. */
+const ANON_CART_COOKIE_NAME = 'b2b_cart_anon';
 
 function setSessionCookie(
   reply: FastifyReply,
@@ -82,6 +88,14 @@ export async function registerCustomersRegisterRoutes(
           : {}),
       });
       setSessionCookie(reply, result.sessionCookieValue, result.sessionExpiresAt);
+      // Never throws for a step that failed, so the account and its session stand.
+      const { basketMerge, clearAnonymousCartCookie } = await deps.signInCompletion.complete({
+        customerAccountId: result.customerAccount.id,
+        cookies: request.cookies ?? {},
+        salesChannelId: null,
+        log: request.log,
+      });
+      if (clearAnonymousCartCookie) reply.clearCookie(ANON_CART_COOKIE_NAME, { path: '/' });
       reply.code(201);
       return {
         data: {
@@ -92,6 +106,7 @@ export async function registerCustomersRegisterRoutes(
             lastName: result.customerAccount.lastName,
             organizationId: result.customerAccount.organizationId ?? null,
           },
+          ...(basketMerge ? { basketMerge } : {}),
         },
       };
     },

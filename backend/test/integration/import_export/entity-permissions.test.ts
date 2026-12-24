@@ -177,9 +177,9 @@ describe('import_export — per-entity permissions [integration]', () => {
       expect(res.statusCode).toBe(200);
     });
 
-    it('is offered only the products and categories entities', async () => {
+    it('is offered only the products, categories and SEO metadata entities', async () => {
       const entities = await listed(cookies.catalogOnly);
-      expect(entities.map((e) => e.name).sort()).toEqual(['categories', 'products']);
+      expect(entities.map((e) => e.name).sort()).toEqual(['categories', 'products', 'seo-meta']);
       for (const entity of entities) {
         expect(entity).toMatchObject({ canExport: true, canImport: true });
       }

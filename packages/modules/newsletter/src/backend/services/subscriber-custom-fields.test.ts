@@ -84,6 +84,7 @@ describe('the subscribe Command applies the typed merge (T171)', () => {
       email: subscriber.email,
       salesChannelId: null,
       mode: 'single',
+      entry: 'public',
       owner: { kind: 'anonymous' },
       source: null,
       customFields: { age: 'abc', vip: true, born: 'tomorrow', company: 'Acme', other: 1 } as never,

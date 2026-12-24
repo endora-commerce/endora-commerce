@@ -64,6 +64,19 @@ endpoint generowania dodaje kolejną próbę, odmawia dopiero po sukcesie
 `mark_failed` także `status` przesyłki. Do zgłoszenia #637 obie odmowy były odpowiedzią
 `409 VALIDATION_FAILED`.
 
+## E-mail o przesyłce {#shipment-email}
+
+Kupujący dostaje e-mail, gdy dla jego zamówienia powstaje przesyłka (`shipment_created`): po
+**Wygeneruj przesyłkę**, przez API albo automatycznie po płatności, ale nie dla przesyłki otwartej
+jako `pending_manual`. Informuje, że przesyłka została przygotowana: przewoźnik niczego
+jeszcze nie potwierdził, a e-mail nie zawiera danych do śledzenia. Każde ponowne wygenerowanie
+przesyłki wysyła osobny e-mail. Przesyłki utworzone wcześniej nie wysyłają niczego później. E-mail
+używa kanału sprzedaży zamówienia i języka potwierdzenia zamówienia (`orderEmailLanguagePort`
+modułu `orders`).
+
+Wyłącza się go w panelu na ekranie **Maile transakcyjne**, w wierszu **Utworzenie przesyłki**. Wdrożenie,
+które dostarcza własny `shipmentEmailSender`, wysyła e-mail samo; platforma wtedy go nie wysyła.
+
 ## Cykl życia
 
 | Zdarzenie | Co je wywołuje | Skutek |

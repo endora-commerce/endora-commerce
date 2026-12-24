@@ -234,7 +234,8 @@ nie istnieje” — brak wiersza i `404 COMPARISON_NOT_FOUND` wystarczą, bez do
 ## Klient anonimowy → zalogowany
 
 Anonimowi klienci mają ciasteczko `compare_token` (HttpOnly, SameSite=Lax, Path=/, Max-Age = 1 rok).
-Przy logowaniu istniejący hook `onLogin` w `organizationsModule` odczytuje to ciasteczko i wywołuje
+Po zakończeniu logowania krok rejestrowany przez ten moduł, `comparisons.adopt_guest_comparison`
+([kroki logowania](organizations.md#sign-in-steps)), odczytuje to ciasteczko i wywołuje
 `ComparisonService.adoptAnonymousComparison(...)`:
 
 - Klient bez porównania → porównanie anonimowe zostaje do niego przypisane (ustawiane jest

@@ -4453,6 +4453,15 @@
         }
       }
     },
+    "/api/v1/admin/import/seo-meta": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/import/url-redirects": {
       "post": {
         "responses": {
@@ -8963,6 +8972,24 @@
     },
     "/api/v1/admin/seo/crawler-files/preview": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/seo/meta-imports": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/seo/meta-imports/{id}/revert": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"

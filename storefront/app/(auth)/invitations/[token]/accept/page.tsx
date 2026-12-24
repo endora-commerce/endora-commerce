@@ -126,9 +126,9 @@ async function acceptInvitationAction(formData: FormData): Promise<void> {
   // Issue #358 — the sign-in forwards the signed-out basket, so the backend may
   // have attached it to the new account: handled as `/login` handles it — the
   // drained anonymous cookie is dropped and the account page shows the notice.
-  if (login.cartMerge?.outcome === 'adopted' || login.cartMerge?.outcome === 'merged') {
+  if (login.basketMerge?.outcome === 'adopted' || login.basketMerge?.outcome === 'merged') {
     await clearAnonCartCookie();
-    await setCartMergeFlash(login.cartMerge.outcome);
+    await setCartMergeFlash(login.basketMerge.outcome);
   }
 
   return await localeRedirect('/account');

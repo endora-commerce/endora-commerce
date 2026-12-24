@@ -387,8 +387,9 @@ Ustawienia tworzy przy starcie backendu ManifestReconciler cyklu życia modułó
 
 ## Łączenie koszyków przy logowaniu
 
-`cart-service.ts#mergeAnonymousIntoCustomer()` jest wywoływane przez hook `onLogin` modułu
-`organizations`. Ilości powtarzających się pozycji są sumowane, a pozycje zsumowane i przeniesione
+`cart-service.ts#mergeAnonymousIntoCustomer()` jest wywoływane przez krok `carts.merge_guest_basket`,
+który ten moduł rejestruje na zakończenie logowania
+([kroki logowania](organizations.md#sign-in-steps)). Ilości powtarzających się pozycji są sumowane, a pozycje zsumowane i przeniesione
 otrzymują cenę, po której klient może je zamówić; ciasteczko koszyka anonimowego jest unieważniane w
 tej samej operacji. Anonimowy koszyk źródłowy dostaje `status` `'completed'` (a nie
 `'abandoned'`), aby wyszukiwanie porzuconych koszyków nie wysłało później zbędnego powiadomienia.

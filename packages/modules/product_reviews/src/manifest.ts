@@ -131,9 +131,11 @@ const settings = defineModuleSettingsManifest({
     {
       code: 'product_reviews.request_trigger_status',
       name: 'Order status that asks for a review',
-      description: 'The code of the order status after which the request is scheduled, e.g. completed.',
+      description: 'The order status after which the request is scheduled.',
       groupCode: 'product_reviews',
       valueType: 'string',
+      // Chosen from the configured statuses (issue #3133): a code no status has would never send a request.
+      referenceSource: 'orders.status',
       defaultValue: 'completed',
     },
     {

@@ -78,7 +78,7 @@ export interface SeoMetaExportRow {
  * centre's route gate is `catalog:write`); called after the caller's own commit.
  *
  * **Owner off:** resolving this port throws `ModuleDisabledError` (503); the centre withdraws
- * the `seo_meta` entity first, so the call is not reached.
+ * the `seo-meta` entity first, so the call is not reached.
  */
 export interface SeoMetaOverrideCommandPort {
   /**
@@ -108,6 +108,8 @@ export interface SeoMetaImportReport {
     | { kind: 'language_not_offered'; language: string; rows: number }
     | { kind: 'key_differs'; index: number }
   >;
+  /** The whole counts, when a list was cut at 1 000. */
+  truncated?: { errors: number; fieldErrors: number };
 }
 ```
 
@@ -273,6 +275,7 @@ display lengths are also each table row's `displayLength`, which reads the two c
 | `import_export` | `seoMetaOverrideCommandPort` | `degrades-without` | "The import/export centre stops offering the SEO metadata import, and refuses a products file with SEO columns when its profile allows them; every other entity is unaffected." |
 | `catalog` | `seoMetaOverrideReadPort` | `degrades-without` | "The products export carries no SEO columns." |
 | `catalog` | `seoProductMetaWritePort` (existing, `refuses-without`) | — | sentence rewritten to name the import (the manifest caps `whenAbsent` at 200 characters): "while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected" (PR-1 step A) |
+| `seo` *(2026-12-23, PR-3)* | `adminUserReadPort` | `degrades-without` (`admin_users`) | "The list of SEO metadata imports shows no administrator name." |
 
 The products file's SEO columns reach the centre through `catalog`'s export, not through
 `seoMetaOverrideReadPort`, which is why the first row names only the sheet. `seo`'s own
@@ -288,7 +291,7 @@ sales channels through the kernel's `salesChannelResolutionPort`.
   `{ columns, limit }`), with sentences in `packages/modules/import_export/i18n/{en,pl}.json`.
 - Too many rows (sheet) and a body that is not UTF-8 (every entity) are `400 VALIDATION_FAILED` —
   one status, the same the products file already uses for its row cap.
-- Row and cell refusal codes of the sheet (`not_found`, `ambiguous_key`, `ambiguous_language`,
+- Row and cell refusal codes of the sheet (`missing_identity`, `not_found`, `ambiguous_key`, `ambiguous_language`,
   `invalid_entity_type`, `product_in_products_file`, `invalid_language`, `DUPLICATE_IN_FILE`,
   `too_long`, `unsafe_url`, `not_emptyable`; *2026-12-23*: and whatever code a column's check
   answers — spec 220's included — which the products file now reports too) are report codes, translated by the admin's import

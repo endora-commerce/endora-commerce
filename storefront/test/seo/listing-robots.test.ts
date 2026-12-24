@@ -177,3 +177,45 @@ describe('the robots policy of filtered listings (SC-008)', () => {
     expect((await catalogHead(search)).robots).toEqual({ index: false, follow: false });
   });
 });
+
+/**
+ * Spec 218's filter threshold beside spec 220's page directives: both reach the category head through
+ * `resolvePageHead` (input F, `listingNoindex`), so neither loosens the other.
+ */
+describe('the filter threshold with the category\'s own directives (specs 218 and 220)', () => {
+  const TWO_FILTERS = { 'filter[attr.color]': ['red', 'blue'] };
+  const own = (robots: PageHeadDirectives['robots'], canonicalPath: string | null = null): PageHeadDirectives => ({
+    robots,
+    canonicalPath,
+    excludedLanguages: [],
+    defaultLanguage: 'pl-PL',
+  });
+
+  it('keeps the category\'s own nofollow on a state the threshold takes out of search', async () => {
+    request.headers = { 'x-robots-filtered-listings': '2' };
+    seo.directives = own({ index: true, follow: false });
+    const head = await categoryHead(TWO_FILTERS);
+    expect(head.robots).toEqual({ index: false, follow: false });
+    // No canonical (an explicit `null`, so the layout's own does not apply) and no alternates.
+    expect(head.alternates).toEqual({ canonical: null });
+  });
+
+  it('names no canonical override target on a state the threshold takes out of search', async () => {
+    request.headers = { 'x-robots-filtered-listings': '2' };
+    seo.directives = own(null, '/pl/c/narzedzia');
+    const head = await categoryHead(TWO_FILTERS);
+    expect(head.robots).toEqual({ index: false, follow: true });
+    // No canonical (an explicit `null`, so the layout's own does not apply) and no alternates.
+    expect(head.alternates).toEqual({ canonical: null });
+  });
+
+  it('applies the category\'s own directives below the threshold, as with no policy', async () => {
+    request.headers = { 'x-robots-filtered-listings': '2' };
+    seo.directives = own(null, '/pl/c/narzedzia');
+    expect((await categoryHead({ 'filter[attr.color]': 'red' })).alternates).toEqual({ canonical: '/pl/c/narzedzia' });
+    seo.directives = own({ index: false, follow: true });
+    const head = await categoryHead({ 'filter[attr.color]': 'red' });
+    expect(head.robots).toEqual({ index: false, follow: true });
+    expect(head.alternates).toEqual({ canonical: null });
+  });
+});

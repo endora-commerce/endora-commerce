@@ -643,6 +643,26 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     expect(screen.queryAllByRole('alert').filter((alert) => alert.textContent !== '')).toEqual([]);
   });
 
+  it('names what a save would still refuse instead of saying "no problems" (#3132)', async () => {
+    // One text per language of the page: the empty field is in the version whose tab is not open.
+    await openStored(page({ languages: [version(), version({ languageCode: 'en-US', title: '' })] }), {
+      bundle: { [MODULE]: en as Record<string, string>, core: {} },
+      language: 'en',
+    });
+    const outcome = await screen.findByText(en['check.done.addressesClean']);
+    const line = outcome.closest('[role="status"]')!;
+    expect(line.textContent).toContain('Before you save, complete: English (United States) – Page title.');
+    expect(line.textContent).not.toContain(en['check.done.clean']);
+
+    // Emptied in the open version, it is named at once; filled in again, the line says "no problems" only when nothing is left.
+    const title = () => screen.getByRole('textbox', { name: /^Page title/ });
+    fireEvent.change(title(), { target: { value: ' ' } });
+    await waitFor(() => expect(line.textContent?.match(/Page title/g)).toHaveLength(2));
+    fireEvent.change(title(), { target: { value: 'Wiertarki' } });
+    await waitFor(() => expect(line.textContent?.match(/Page title/g)).toHaveLength(1));
+    expect(screen.queryByText(en['check.done.clean'])).toBeNull();
+  });
+
   it('keeps the last answer on screen, marked busy, while the next check runs (T038 S2)', async () => {
     state.validate = [check(), check({ paths: [{ languageCode: 'pl-PL', path: '/c/wiertarki/bosch-x' }] })];
     const second = deferred();

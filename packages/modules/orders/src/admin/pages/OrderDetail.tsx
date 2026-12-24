@@ -72,6 +72,11 @@ interface OrderOrganization {
   isPersonal?: boolean;
   vatStatus: string;
 }
+/** A private person is charged VAT but is no VAT payer, so their status has a label of its own. */
+function orderVatStatusKey(organization: OrderOrganization): string {
+  const personal = organization.isPersonal && organization.vatStatus === 'vat_payer';
+  return `orderDetail.vatStatus.${organization.vatStatus}${personal ? '_personal' : ''}`;
+}
 interface OrderCustomer {
   id: string;
   firstName: string;
@@ -847,7 +852,7 @@ export function OrderDetail(): ReactNode {
                             ) : null}
                             <p className="text-muted-foreground">
                               {t('orderDetail.org.vat')}:{' '}
-                              {t(`orderDetail.vatStatus.${order.organization.vatStatus}`)}
+                              {t(orderVatStatusKey(order.organization))}
                             </p>
                           </>
                         ) : (

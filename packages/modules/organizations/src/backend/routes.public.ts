@@ -18,13 +18,9 @@ import {
   passwordResetConfirmSchema,
   passwordResetRequestSchema,
   registerOrganizationRequestSchema,
-  type CartMergeOutcome,
   type RegisterOrganizationRequest,
-  type CartMergeOutcomePublic,
   type CustomerAccountRecord,
   type CustomerAuthPort,
-  type CustomerSignInCompletion,
-  type CustomerSignInCompletionInput,
   type CustomerPasswordResetPort,
   type EmailMailerPort,
   type OrganizationPermissionPort,
@@ -36,6 +32,7 @@ import {
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 import { requestScopeLanguage, storefrontPagePathFor } from '@endora-commerce/contracts';
+import { completeCustomerSignIn, type CustomerSignInSteps } from './complete-customer-sign-in.js';
 import type { RegistrationService } from './services/registration-service.js';
 import type { EmailVerificationService } from './services/email-verification-service.js';
 import { readCustomerKnownDevice, rememberCustomerKnownDevice } from './known-device-cookie.js';
@@ -76,20 +73,8 @@ export interface OrganizationsPublicDeps {
    * returns the most recent one. Pure in-memory; cleared on process restart.
    */
   latestTokenByEmail?: Map<string, string>;
-  /**
-   * Optional post-login hook — the commerce module merges anonymous carts
-   * (`b2b_cart_anon`) and the comparisons module adopts the anonymous
-   * Comparison (`compare_token`) into the authenticated identity.
-   */
-  onLogin?: (ctx: {
-    customerAccountId: string;
-    /** Null for no-org Customer accounts (feature 026 US2). */
-    organizationId: string | null;
-    anonymousCartToken?: string;
-    anonymousCompareToken?: string;
-    /** Issue #1188 — the sign-in's channel when its request carries none; absent: the resolved one. */
-    salesChannelId?: string;
-  }) => Promise<{ cartMerge?: CartMergeOutcome }>;
+  /** What runs when a customer has signed in (issue #3096). */
+  signInSteps: CustomerSignInSteps;
   /** Dispatches verification email after registration. */
   mailer: EmailMailerPort;
   /** Feature 047 — optional admin-editable template path. */
@@ -119,6 +104,14 @@ export interface OrganizationsPublicDeps {
    */
   organizationRoles: Pick<OrganizationRoleReadPort, 'roleRef'>;
   organizationPermissions: () => Pick<OrganizationPermissionPort, 'effective'>;
+}
+
+/** The sales channel, the language and the storefront origin of an e-mail a request asks for. */
+interface MailScope {
+  channel: ReturnType<typeof currentSalesChannel>;
+  /** The channel language the request resolved to; `null`: the channel decides. */
+  language: string | null;
+  origin: string;
 }
 
 export async function registerOrganizationsPublicRoutes(
@@ -154,27 +147,15 @@ export async function registerOrganizationsPublicRoutes(
         deps.latestTokenByEmail.set(result.customerAccount.email, result.verificationToken);
         deps.latestTokenByEmail.set('__latest__', result.verificationToken);
       }
-      // Feature 167 — under the language prefix of the language the visitor
-      // registered in (the request's), else the channel default. Issue #1011 —
-      // the channel language the whole `Accept-Language` asks for
-      // (`requestScopeLanguage`, as the catalogue resolves it since #397): the tags
-      // in descending `q`, each matched against the channel's languages (exactly,
-      // then by base language), else the default. It used to be the header's first
-      // tag alone. A content language — which storefront page the link opens — so
-      // not `request.responseLanguage()`, the language the e-mail is worded in.
-      const pagePath = (path: string): string => {
-        const channel = currentSalesChannel();
-        return storefrontPagePathFor({
-          path,
-          channel,
-          requestedLanguage: channel ? requestScopeLanguage(channel, request.headers['accept-language']) : undefined,
-        });
-      };
+      // The e-mail goes out on the channel and in the language of the request, as
+      // the password reset does. Feature 167, issue #1011 — its link opens the
+      // storefront page of that same language.
+      const scope = await requestMailScope(request);
 
       // What happened is told to the submitted address, never in the reply: a
       // failed send is logged and the reply stays the same.
       try {
-        await sendRegistrationOutcome(result, body, pagePath);
+        await sendRegistrationOutcome(result, body, scope);
       } catch (err) {
         request.log.error({ err, outcome: result.outcome }, 'Failed to send the registration outcome email');
       }
@@ -200,8 +181,11 @@ export async function registerOrganizationsPublicRoutes(
   async function sendRegistrationOutcome(
     result: Awaited<ReturnType<RegistrationService['registerOrganization']>>,
     body: RegisterOrganizationRequest,
-    pagePath: (path: string) => string,
+    { channel, language, origin }: MailScope,
   ): Promise<void> {
+    const pagePath = (path: string): string => storefrontPagePathFor({ path, channel, requestedLanguage: language });
+    /** What the sender needs beside the message, for each of the three. */
+    const on = { salesChannelId: channel?.id ?? null, language };
     if (result.outcome === 'tax_id_registered') {
       const message = buildTaxIdRegisteredEmail({
         messageKey: randomUUID(),
@@ -216,6 +200,7 @@ export async function registerOrganizationsPublicRoutes(
             messageId: message.messageId,
             variables: { requestedName: result.requestedName, taxId: result.taxId },
             meta: message.meta,
+            ...on,
           })
         : false;
       if (!sentViaTemplate) await deps.mailer.send(message);
@@ -229,7 +214,7 @@ export async function registerOrganizationsPublicRoutes(
         recipientEmail: result.customerAccount.email,
         requestedName: body.organization.name,
         taxId: body.organization.taxId,
-        storefrontBaseUrl: deps.storefrontBaseUrl,
+        storefrontBaseUrl: origin,
         pagePath,
       });
       const confirmUrl = (message.meta as { confirmUrl?: string } | undefined)?.confirmUrl ?? '';
@@ -240,6 +225,7 @@ export async function registerOrganizationsPublicRoutes(
             messageId: message.messageId,
             variables: { requestedName: body.organization.name, taxId: body.organization.taxId, confirmUrl },
             meta: message.meta,
+            ...on,
           })
         : false;
       if (!sentViaTemplate) await deps.mailer.send(message);
@@ -251,7 +237,7 @@ export async function registerOrganizationsPublicRoutes(
       rawToken: result.verificationToken,
       recipientEmail: result.customerAccount.email,
       organizationName: result.organization.name,
-      storefrontBaseUrl: deps.storefrontBaseUrl,
+      storefrontBaseUrl: origin,
       pagePath,
     });
     const verifyUrl = (message.meta as { verifyUrl?: string } | undefined)?.verifyUrl ?? '';
@@ -262,6 +248,7 @@ export async function registerOrganizationsPublicRoutes(
           messageId: message.messageId,
           variables: { organizationName: result.organization.name, verifyUrl },
           meta: message.meta,
+          ...on,
         })
       : false;
     if (!sentViaTemplate) await deps.mailer.send(message);
@@ -320,7 +307,7 @@ export async function registerOrganizationsPublicRoutes(
       // Issue #368 — the step every route that establishes a customer session
       // runs; `mfa`'s second-step routes reach the same function through
       // `customerSignInCompletionPort`.
-      const completion = await completeCustomerSignIn(deps.onLogin, {
+      const completion = await completeCustomerSignIn(deps.signInSteps, {
         customerAccountId: result.customerAccount.id,
         organizationId: result.customerAccount.organizationId ?? null,
         cookies: (request as { cookies?: Record<string, string | undefined> }).cookies ?? {},
@@ -333,14 +320,15 @@ export async function registerOrganizationsPublicRoutes(
         data: {
           status: 'authenticated',
           customerAccount: await accountView(result.customerAccount, await request.responseLanguage()),
-          ...(completion.cartMerge ? { cartMerge: completion.cartMerge } : {}),
+          ...(completion.basketMerge ? { basketMerge: completion.basketMerge } : {}),
         },
       };
     },
   );
 
   /**
-   * The `customer_password_reset` e-mail (issue #1371), on the request's sales
+   * Where an e-mail a request asks for is sent from: the registration's outcome
+   * and `customer_password_reset` (issue #1371). On the request's sales
    * channel: the link opens that channel's storefront under the prefix of the
    * channel language the request resolved to (`requestScopeLanguage`, as the
    * verification link above), and the message is written in that language — so
@@ -352,9 +340,9 @@ export async function registerOrganizationsPublicRoutes(
    * runs in the worker process, which has no request. Nothing here depends on
    * whether an account has the address.
    */
-  const passwordResetScope = async (
+  const requestMailScope = async (
     request: FastifyRequest,
-  ): Promise<{ channel: ReturnType<typeof currentSalesChannel>; language: string | null; origin: string }> => {
+  ): Promise<MailScope> => {
     const channel = currentSalesChannel();
     const language = channel ? requestScopeLanguage(channel, request.headers['accept-language']) : null;
     const fallbackOrigin = deps.storefrontBaseUrl.replace(/\/+$/, '');
@@ -435,7 +423,7 @@ export async function registerOrganizationsPublicRoutes(
       // here: the worker process looks the address up, mints the token and
       // sends the link, so a known and an unknown address cost this request
       // the same. The job holds the request, never a token or a link.
-      const scope = await passwordResetScope(request);
+      const scope = await requestMailScope(request);
       const job = {
         normalizedEmail: normalizeEmailAddress(body.email),
         salesChannelId: scope.channel?.id ?? null,
@@ -509,71 +497,6 @@ function setSessionCookie(reply: FastifyReply, value: string, expiresAt: Date): 
   });
 }
 
-/** The merge outcomes after which the guest basket still exists, so its cookie is kept. */
-/**
- * What a completed customer sign-in does beyond issuing the session (issue
- * #368): hand the anonymous basket and comparison the request carried to the
- * post-sign-in hook — the composition's `organizationsLoginHook`, where
- * `carts` merges the basket (feature 027 R-09 / feature 037) and `comparisons`
- * adopts the comparison — and say what the response does with the basket's
- * cookie. The password sign-in calls it directly; a route that establishes the
- * session itself calls it through `customerSignInCompletionPort`.
- *
- * The hook is best-effort: a thrown error MUST NOT break the sign-in (037
- * FR-007/FR-008), so it is logged and answered as "nothing merged".
- *
- * The cookie is cleared when the source token has been consumed (adopted /
- * merged) or pointed at an empty basket (noop_empty). A failure and
- * noop_no_anon both leave it alone — failure so the buyer can retry on the next
- * sign-in, noop_no_anon because there was nothing to clear in the first place
- * (spec R-06). So does skipped_permission (`specs/170-organization-roles/`
- * owner ruling PR-12, FR-030a): the member's role lacks `carts.create`, the
- * guest basket was left unmerged and unchanged, and its cookie still points at
- * it.
- */
-export async function completeCustomerSignIn(
-  onLogin: OrganizationsPublicDeps['onLogin'],
-  input: {
-    customerAccountId: string;
-    organizationId: string | null;
-    cookies: Readonly<Record<string, string | undefined>>;
-    log: CustomerSignInCompletionInput['log'];
-    /** Issue #1188 — see {@link CustomerSignInCompletionInput.salesChannelId}. */
-    salesChannelId?: string | null;
-  },
-): Promise<CustomerSignInCompletion> {
-  if (!onLogin) return { cartMerge: null, clearAnonymousCartCookie: false };
-  const anon = input.cookies['b2b_cart_anon'];
-  const compareAnon = input.cookies['compare_token'];
-  let cartMerge: CartMergeOutcome | undefined;
-  try {
-    const hookResult = await onLogin({
-      customerAccountId: input.customerAccountId,
-      organizationId: input.organizationId,
-      ...(anon ? { anonymousCartToken: anon } : {}),
-      ...(compareAnon ? { anonymousCompareToken: compareAnon } : {}),
-      ...(input.salesChannelId ? { salesChannelId: input.salesChannelId } : {}),
-    });
-    cartMerge = hookResult.cartMerge;
-  } catch (err) {
-    input.log.error(
-      {
-        err,
-        customerAccountId: input.customerAccountId,
-        hadAnonToken: Boolean(anon),
-      },
-      'cart_merge_on_login_failed',
-    );
-  }
-  if (!cartMerge) return { cartMerge: null, clearAnonymousCartCookie: false };
-  return {
-    cartMerge: narrowCartMergeForHttp(cartMerge),
-    clearAnonymousCartCookie: !ANON_CART_COOKIE_KEPT.has(cartMerge.outcome),
-  };
-}
-
-const ANON_CART_COOKIE_KEPT: ReadonlySet<CartMergeOutcome['outcome']> = new Set(['noop_no_anon', 'skipped_permission']);
-
 /** `customerAccountSchema` without the session's role fields, which `accountView` adds (issue #599). */
 function serializeCustomerAccount(c: CustomerAccountRecord): Omit<CustomerAccount, 'organizationRole' | 'permissions'> {
   return {
@@ -589,24 +512,6 @@ function serializeCustomerAccount(c: CustomerAccountRecord): Omit<CustomerAccoun
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   };
-}
-
-/**
- * Collapse the internal `CartMergeOutcome` (with the two `noop_*` variants
- * and the line-count diagnostics) into the storefront-facing shape that
- * exposes only `outcome ∈ {adopted, merged, noop}` and the destination
- * cart id. See specs/037-cart-merge-on-login/contracts/cart-merge.md § 1.
- */
-function narrowCartMergeForHttp(internal: CartMergeOutcome): CartMergeOutcomePublic {
-  // `skipped_permission` (owner ruling PR-12, `specs/170-organization-roles/`)
-  // changed nothing the buyer sees in their own basket, so it is a `noop` here.
-  const outcome =
-    internal.outcome === 'noop_empty' ||
-    internal.outcome === 'noop_no_anon' ||
-    internal.outcome === 'skipped_permission'
-      ? 'noop'
-      : internal.outcome;
-  return { outcome, destinationCartId: internal.destinationCartId };
 }
 
 function isResetThrottled(err: unknown): err is HttpError {

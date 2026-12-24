@@ -179,7 +179,8 @@ operatorowi wpisywać ich klucze:
 `string_list` (uporządkowana lista kluczy). `referenceFilter` zawęża to, co
 można wybrać, i jest przyjmowane tylko razem z `referenceSource`; jego
 znaczenie określa moduł źródłowy (`catalog.attribute` rozumie
-`single_select`). Każde inne połączenie jest odrzucane przy parsowaniu
+`single_select`; `orders.status`, jeden z ustawionych statusów zamówień dla typu
+`string`, nie ma żadnego). Każde inne połączenie jest odrzucane przy parsowaniu
 manifestu. Nie powstaje nowy typ wartości: ustawienie wskazujące rekordy
 odczytuje się jak każde `string` lub `string_list`.
 

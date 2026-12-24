@@ -45,6 +45,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `organizations` | no | degrades-without `organizationRoleReadPort` — The import/export centre stops offering the Customers export; every other entity is unaffected. |
 | `product_reviews` | no | degrades-without `productReviewImportPort` — The import/export centre stops offering the Product reviews entity; every other entity is unaffected. |
 | `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — every administrator who may export or import products does so, as before the feature |
+| `seo` | no | degrades-without `seoMetaOverrideCommandPort` — The centre stops offering the SEO metadata import, and refuses a products file with SEO columns when its profile allows them; every other entity is unaffected. |
+| `seo` | no | degrades-without `seoMetaOverrideReadPort` — The import/export centre stops offering the SEO metadata entity; every other entity is unaffected. |
 | `url_redirects` | no | degrades-without `urlRedirectRuleCommandPort` — The import/export centre stops offering the URL redirects entity; every other entity is unaffected. |
 | `url_redirects` | no | degrades-without `urlRedirectRuleReadPort` — The import/export centre stops offering the URL redirects entity; every other entity is unaffected. |
 

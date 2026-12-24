@@ -7,6 +7,7 @@ import {
   TRANSLATION_CSV_MAX_ROWS,
   TRANSLATION_SURFACES,
   TranslationLanguageSchema,
+  delimiterOf,
   parseCsv,
   requiredCategories,
   serializeCsv,
@@ -397,17 +398,6 @@ function withIdentity(finding: TranslationImportFinding, identity: TranslationOv
 }
 
 const REPLACEMENT_CHARACTER = '\uFFFD';
-
-/**
- * The separator of the file, read from its header row: a semicolon when that
- * row has semicolons and no comma — no column name holds either, so the
- * header settles it — else a comma.
- */
-function delimiterOf(csv: string): ',' | ';' {
-  const text = csv.charCodeAt(0) === 0xfeff ? csv.slice(1) : csv;
-  const header = text.split(/\r?\n|\r/, 1)[0] ?? '';
-  return !header.includes(',') && header.includes(';') ? ';' : ',';
-}
 
 function stripUndefined<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;

@@ -422,6 +422,19 @@ export const manifest = defineModuleManifest({
         'non-deactivatable.',
     },
     {
+      // Spec 216 (`contracts/ports.md` §9, research R-5) — the products export's SEO columns.
+      moduleId: 'seo',
+      name: 'seoMetaOverrideReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the products export carries no SEO columns',
+      reason:
+        'Spec 216. The products export lists each product\'s own SEO values beside its catalog ' +
+        'values so a file round-trips. `exportScopedValues` probes `effectiveState.isPresent(\'seo\')` ' +
+        'before resolving the port, so while `seo` is off the file is the catalog file it was, and ' +
+        'the columns come back when it is switched on. Not `dependencies`: `seo` declares this ' +
+        'module, and this module is non-deactivatable.',
+    },
+    {
       moduleId: 'url_redirects',
       name: 'urlAddressSourceRegistry',
       kind: 'contributes-to',

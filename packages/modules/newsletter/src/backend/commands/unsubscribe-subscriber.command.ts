@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import { isUuidShape } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
@@ -34,13 +35,20 @@ export function makeUnsubscribeSubscriberCommand(input: {
     objectId: input.subscriberId,
     run: async ({ em }) => {
       if (!isUuidShape(input.subscriberId)) return { result: { ok: false, unsubscribed: null }, skipAudit: true };
-      const subscriber = await em.findOne(NewsletterSubscriber, { id: input.subscriberId });
+      const subscriber = await em.findOne(
+        NewsletterSubscriber,
+        { id: input.subscriberId },
+        // Locked, so a confirmation link followed at the same moment waits for this write, or this for it.
+        { lockMode: LockMode.PESSIMISTIC_WRITE },
+      );
       if (!subscriber) return { result: { ok: false, unsubscribed: null }, skipAudit: true };
       if (subscriber.status === 'unsubscribed') return { result: { ok: true, unsubscribed: null }, skipAudit: true };
       const unsubscribedAt = new Date();
       subscriber.status = 'unsubscribed';
       subscriber.unsubscribedAt = unsubscribedAt;
       subscriber.unsubscribeReason = input.reason ?? null;
+      // A sign-up that still waits for its link ends with the subscription.
+      subscriber.pendingSignup = null;
       const existing = await em.findOne(NewsletterSuppression, { email: subscriber.email });
       if (!existing) {
         em.create(NewsletterSuppression, {

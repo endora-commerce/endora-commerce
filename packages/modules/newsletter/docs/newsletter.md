@@ -181,7 +181,45 @@ signup again adds new records and keeps the earlier ones. The subscriber's
 consent; a signup that recorded none leaves it as it was, and is empty for a
 subscriber who never gave one. Under double opt-in the records are written at
 the signup, while the subscriber waits to confirm; confirming changes neither
-them nor *Latest consent*.
+them nor *Latest consent*. A signup of an address that is already subscribed is
+the exception: see below.
+
+### Double opt-in for an address already known {#double-opt-in-known-address}
+
+Under double opt-in a public form (the storefront's, the Page Builder block, the
+registration page) always answers that a confirmation was sent, and the e-mail
+goes out after the answer. What the link then does depends on the address:
+
+| The address | Until the link is followed | When it is followed |
+| --- | --- | --- |
+| is new, or has not confirmed yet | it is `pending` and gets no campaign | it becomes `active` |
+| unsubscribed before | it is `pending` and gets no campaign | it becomes `active` and is taken off the suppression list |
+| is subscribed | nothing changes: it keeps its status, tags and consents | the tags and custom fields of the signup are added, and each consent whose text differs from the one last given is recorded |
+
+An unsubscribe ends the earlier confirmation, so the address is asked again. The
+consent records of the earlier subscription stay, marked as withdrawn, and the
+new signup writes its own. *Confirmed* on the subscriber's page keeps the earlier
+time until the new link is followed; every confirmation is also an entry in the
+audit log. A link belongs to one signup: a link sent before the unsubscribe
+answers that it is no longer valid.
+
+One address is sent at most five confirmation e-mails in 24 hours. A signup above
+that is answered the same way and sends nothing; the link sent last still works.
+An address an operator adds is not counted and not limited. An address that
+bounced or complained is sent no confirmation, also when an operator adds it, and
+a signup leaves its status as it is; the form answers the same.
+
+Under single opt-in a signup makes the address active at once, also after an
+unsubscribe or after an operator deactivated it, unless it bounced or complained.
+
+The e-mail is sent once. A buyer who does not get it signs up again, which sends
+a new one.
+
+On the customer account the page shows the true state: a customer who
+unsubscribed and subscribes again there is told to confirm by e-mail, and one who
+is subscribed changes their tags at once. An address an operator adds through
+`POST /api/v1/admin/newsletter/subscribers` needs no second confirmation when it
+was confirmed once.
 
 A subscriber an operator adds (the admin screen or
 `POST /api/v1/admin/newsletter/subscribers`) is not held to the required
@@ -226,6 +264,20 @@ the suppression list, so it is not e-mailed again. When a customer account is
 anonymised, the subscribers it owns are deleted the same way, with their
 records, and their addresses stay suppressed. A subscriber who signed up
 without an account is not touched, even with the same address.
+
+Deleting a customer account does not end its subscription by itself: until the
+account is anonymised, by default 365 days later, the newsletter goes on. So
+the dialog that deletes a customer asks. When the account owns an active or
+pending subscription, it shows **Also unsubscribe from the newsletter**,
+already selected. Leave it selected for a normal unsubscribe, as described
+above: the records stay as proof, and no e-mail is sent. Clear it if the
+customer wants to close only the account. Restoring the account later does not
+subscribe the customer again. An operator without `newsletter:read` or
+`newsletter:write` is not asked, and the subscription goes on. A subscription made without an account is never
+offered, even with the same address.
+
+For an integration, `GET /api/v1/admin/newsletter/subscribers` takes
+`customerAccountId` and answers the subscriptions that account owns.
 
 The newsletter hears an anonymisation as it happens. One that happens while the
 newsletter is switched off is caught by a daily check, which also deletes the
@@ -487,6 +539,8 @@ only: a subscribe or resubscribe adds the consent source and the granted codes
 (`consentSource`, `consentCodes`), an unsubscribe the number of records it
 withdrew (`withdrawnConsentCount`), a delete the number of records deleted with
 the subscriber (`consentRecordCount`) — never a consent's text or language.
+A signup of an address that is already subscribed under double opt-in is marked
+`awaitingConfirmation`, and its confirmation names the codes it recorded.
 Deleting the subscribers of an anonymised customer account is one entry,
 `newsletter_subscriber.erase_for_account`, filed under the account with the
 numbers of subscribers and records deleted. The address is on the subscriber, the
@@ -559,7 +613,7 @@ described on the *Command Bus* architecture page.
 | --- | --- | --- |
 | `newsletter_subscriber.subscribe` | `NEWSLETTER_HOOKABLE_ACTIONS.subscribe` | An address with no subscriber signs up: `POST /api/v1/newsletter/subscribe` (also the Page Builder block), the customer account's newsletter page, or an operator adding a subscriber |
 | `newsletter_subscriber.resubscribe` | `NEWSLETTER_HOOKABLE_ACTIONS.resubscribe` | An address that already has a subscriber signs up again, through the same entry points |
-| `newsletter_subscriber.confirm` | `NEWSLETTER_HOOKABLE_ACTIONS.confirm` | A `pending` subscriber follows the double opt-in link and becomes `active` |
+| `newsletter_subscriber.confirm` | `NEWSLETTER_HOOKABLE_ACTIONS.confirm` | The double opt-in link is followed: a `pending` subscriber becomes `active`, or the newer signup of an `active` one is applied |
 
 All three offer both phases. The hook and the outbox row get the same data, and
 it contains ids and codes only: `subscriberId`, `status` (after the write),
@@ -574,9 +628,11 @@ practice:
   confirmation follows. To act once per newly active subscriber, act when
   `status` is `active` and `previousStatus` is not;
 - a re-submitted sign-up of a subscriber who is already active runs
-  `resubscribe` with `previousStatus` equal to `status`;
-- opening a confirmation link a second time, or a link for a subscriber who is
-  no longer pending, runs no hook.
+  `resubscribe` with `previousStatus` equal to `status`. Under double opt-in a
+  public signup changes nothing yet, so its `tagIds` are those from before; when
+  the link is followed, `confirm` runs with both statuses `active`;
+- opening a confirmation link a second time, or a link of a signup that no longer
+  waits, runs no hook.
 
 No caller passes extension input (`extensions`) to these writes yet. Unsubscribing,
 bounce and complaint suppression, deactivation and deletion are not hookable.

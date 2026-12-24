@@ -4,6 +4,7 @@ import { SalesChannelCodeSchema } from './sales-channels.js';
 import type { ScopeRef, ScopedSource, SeoProductDirectiveField, SeoProductMetaField } from './product-scope-model.js';
 import type { ScopedFieldView } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
+import type { AggregateCommandOptions } from './aggregate-ports.js';
 import type { SeoDirectiveStatus } from './seo-page-directives.js';
 import { scopeRequestSchema } from './product-scopes.js';
 import {
@@ -810,6 +811,45 @@ export type SeoCellCheckAnswer =
 export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inherited: true };
 
 /**
+ * Spec 216 (`contracts/ports.md` §1) — one stored product override row: its address and every value it
+ * holds, keyed by the projection key of `seo`'s audit state of an override (`title`, …, and a later
+ * column's key), as stored; an inherited key is absent. A row holding nothing is still listed, with
+ * `values: {}`. A key the caller has no column for is the caller's to skip.
+ */
+export interface SeoProductOverrideRow {
+  productId: string;
+  channelId: string | null;
+  languageCode: string | null;
+  values: Readonly<Record<string, SeoProductMetaOwnValue>>;
+}
+
+/**
+ * Container name: `seoMetaOverrideReadPort`. Owner: `seo` (spec 216, research R-5).
+ *
+ * The read port of the SEO metadata override aggregate. Reads only; no permission checked — the
+ * caller is the gate.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError` (503).
+ */
+export interface SeoMetaOverrideReadPort {
+  /**
+   * Every product override row, own values only, ordered by (productId, channelId, languageCode) —
+   * a missing channel or language first — and paged by an opaque cursor (`null` for the first page;
+   * `next: null` after the last). At most `limit` rows a page (1 – 1 000). For `catalog`'s products
+   * export: orphan filtering (a channel the product left, a language the channel dropped) is the
+   * caller's, which owns the membership rule.
+   */
+  listProductOverrides(cursor: string | null, limit: number): Promise<{ rows: SeoProductOverrideRow[]; next: string | null }>;
+  /**
+   * The SEO metadata sheet's rows: every stored override of a category that is not deleted, active or
+   * not, and of an existing CMS page, one holding nothing included. Ordered by page type, key and
+   * language and paged by an opaque cursor, `null` for the first page; `next: null` after the last.
+   * Each call reads the keys of every page with an override, so ask for few large pages.
+   */
+  exportSheetRows(cursor: string | null, limit: number): Promise<{ rows: SeoMetaExportRow[]; next: string | null }>;
+}
+
+/**
  * Container name: `seoProductMetaWritePort`. Owner: `seo` (feature 174, FR-091), registered by T121.
  *
  * Writes product metadata **on the caller's EntityManager**: no fork, no flush, no audit entry,
@@ -877,4 +917,186 @@ export interface SeoProductMetaWritePort<EM = unknown> {
    * cell is an answer, never a throw.
    */
   checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>;
+}
+
+// ────────────────────────────────────────────────────────────────────
+// The SEO metadata sheet — categories and CMS pages (spec 216, PR-3)
+// ────────────────────────────────────────────────────────────────────
+
+/** The most data rows one SEO sheet import takes; above it the whole file is refused (`400`). */
+export const SEO_META_SHEET_ROWS_MAX = 50_000;
+/** How many of the most recent SEO sheet imports are listed and can still be undone. */
+export const SEO_META_IMPORT_UNDO_DEPTH = 20;
+/** The most entries an SEO sheet report or undo answer lists of one kind; its counts are whole. */
+export const SEO_META_IMPORT_LIST_MAX = 1_000;
+
+/**
+ * Spec 216 (FR-060; `contracts/seo-meta-sheet.md` §2a) — the sheet's value columns, after its four
+ * identity columns. Every rule about "the sheet's SEO columns" reads this table, so a column added
+ * here needs no other change. `NULL` is refused in each: a category or CMS page has no deliberately
+ * empty value. Typed as rows, never `as const`: a row added later changes a value, not a type.
+ */
+export const SEO_META_SHEET_VALUE_COLUMNS: readonly SeoFileColumn[] = Object.freeze([
+  Object.freeze({ field: 'title', column: 'title', position: 5, nullCell: 'not_emptyable', displayLength: SEO_TITLE_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'description', column: 'description', position: 6, nullCell: 'not_emptyable', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'ogTitle', column: 'ogTitle', position: 7, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'ogDescription', column: 'ogDescription', position: 8, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'ogImageUrl', column: 'ogImageUrl', position: 9, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'robots', column: 'robots', position: 10, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'canonical', column: 'canonical', position: 11, nullCell: 'not_emptyable' }),
+] satisfies SeoFileColumn[]);
+
+/** The sheet's header: the identity columns, then {@link SEO_META_SHEET_VALUE_COLUMNS} by position. */
+export const SEO_META_SHEET_COLUMNS: readonly string[] = Object.freeze([
+  'entity_type',
+  'id',
+  'key',
+  'language',
+  ...[...SEO_META_SHEET_VALUE_COLUMNS].sort((a, b) => a.position - b.position).map((column) => column.column),
+]);
+
+/**
+ * What one value cell of the sheet asks for. An empty cell is not sent, and `NULL` is refused before
+ * the port: a category or a CMS page has no deliberately empty value.
+ */
+export type SeoSheetCellOp = { readonly op: 'set'; readonly value: string } | { readonly op: 'inherit' };
+
+/**
+ * One data row of the sheet, its position the array index. The identity is the file's own text,
+ * unchecked: a page type, id, key or language that names nothing is a refusal in the report
+ * ({@link SeoMetaOverrideCommandPort.importOverrides}), never a thrown error.
+ */
+export interface SeoMetaSheetRow {
+  /** `category` or `cms_page`; anything else refuses the row. */
+  readonly entityType: string;
+  /** The page's id. It wins over `key`. */
+  readonly id?: string;
+  /** The category's Global URL key, or the CMS page's own slug. */
+  readonly key?: string;
+  readonly language: string;
+  /** The non-empty value cells, keyed by the `field` of {@link SEO_META_SHEET_VALUE_COLUMNS}. */
+  readonly cells: Readonly<Record<string, SeoSheetCellOp>>;
+}
+
+/** One stored override as the sheet's export writes it. */
+export interface SeoMetaExportRow {
+  readonly entityType: 'category' | 'cms_page';
+  readonly id: string;
+  /** The category's Global URL key, or the CMS page's own slug. */
+  readonly key: string;
+  readonly language: string;
+  /** Every value of the row, keyed by its field, as stored; `null` = inherits. A reader skips a field it has no column for. */
+  readonly values: Readonly<Record<string, string | null>>;
+}
+
+export const seoMetaImportOutcomesSchema = z.object({
+  created: z.number().int().nonnegative(),
+  updated: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  refused: z.number().int().nonnegative(),
+});
+export type SeoMetaImportOutcomes = z.infer<typeof seoMetaImportOutcomesSchema>;
+
+/**
+ * What {@link SeoMetaOverrideCommandPort.importOverrides} answers. Positions are 0-based row
+ * indexes. The three lists hold at most {@link SEO_META_IMPORT_LIST_MAX} entries each; `truncated`,
+ * present when a refusal list was cut, says how many refusals there were. The outcomes are whole.
+ */
+export const seoMetaImportReportSchema = z.object({
+  dryRun: z.boolean(),
+  outcomes: seoMetaImportOutcomesSchema,
+  /** The applied import's id; `null` on a dry run or when nothing changed. */
+  importId: uuidSchema.nullable(),
+  errors: z.array(z.object({ index: z.number().int().nonnegative(), code: z.string() })),
+  fieldErrors: z.array(z.object({ index: z.number().int().nonnegative(), column: z.string(), code: z.string() })),
+  truncated: z.object({ errors: z.number().int().nonnegative(), fieldErrors: z.number().int().nonnegative() }).optional(),
+  warnings: z.array(
+    z.discriminatedUnion('kind', [
+      z.object({
+        kind: z.literal('seo_display_length'),
+        column: z.string(),
+        limit: z.number().int().positive(),
+        rows: z.number().int().positive(),
+        firstIndexes: z.array(z.number().int().nonnegative()),
+      }),
+      z.object({ kind: z.literal('language_not_offered'), language: z.string(), rows: z.number().int().positive() }),
+      z.object({ kind: z.literal('key_differs'), index: z.number().int().nonnegative() }),
+    ]),
+  ),
+});
+export type SeoMetaImportReport = z.infer<typeof seoMetaImportReportSchema>;
+
+/** Whether an import was undone: not at all, whole, or all but its conflicts. */
+export const seoMetaImportUndoStatusSchema = z.enum(['none', 'reverted', 'partially_reverted']);
+export type SeoMetaImportUndoStatus = z.infer<typeof seoMetaImportUndoStatusSchema>;
+
+export const seoMetaImportSchema = z.object({
+  id: uuidSchema,
+  createdAt: isoDateTimeSchema,
+  fileName: z.string().nullable(),
+  /** The administrator who imported; `null` when nobody signed in did. */
+  importedByAdminUserId: uuidSchema.nullable(),
+  /** That administrator's name; `null` while `admin_users` is off. */
+  importedByName: z.string().nullable(),
+  counts: seoMetaImportOutcomesSchema,
+  /** `false` once an undo restored anything or met only deleted pages, or beyond the {@link SEO_META_IMPORT_UNDO_DEPTH} most recent. */
+  revertible: z.boolean(),
+  undoStatus: seoMetaImportUndoStatusSchema,
+  revertedAt: isoDateTimeSchema.nullable(),
+});
+export type SeoMetaImport = z.infer<typeof seoMetaImportSchema>;
+
+/** `GET /api/v1/admin/seo/meta-imports` — the most recent imports, newest first. */
+export const seoMetaImportListResponseSchema = z.object({ data: z.array(seoMetaImportSchema) });
+export type SeoMetaImportListResponse = z.infer<typeof seoMetaImportListResponseSchema>;
+
+export const seoMetaImportRevertResultSchema = z.object({
+  /** Overrides back in the state before the import. */
+  reverted: z.number().int().nonnegative(),
+  /** Overrides left as they are; whole, while `conflicts` lists at most {@link SEO_META_IMPORT_LIST_MAX}. */
+  conflictCount: z.number().int().nonnegative(),
+  conflicts: z.array(
+    z.object({
+      entityType: storefrontSeoMetaEntityTypeSchema,
+      entityId: uuidSchema,
+      /** What the export writes into the sheet's `key` column; `null` when the page is gone. */
+      key: z.string().nullable(),
+      language: z.string(),
+      reason: z.enum(['changed_since_operation', 'missing']),
+    }),
+  ),
+  undoStatus: seoMetaImportUndoStatusSchema,
+});
+export type SeoMetaImportRevertResult = z.infer<typeof seoMetaImportRevertResultSchema>;
+
+/** `POST /api/v1/admin/seo/meta-imports/:id/revert`. */
+export const seoMetaImportRevertResponseSchema = z.object({ data: seoMetaImportRevertResultSchema });
+export type SeoMetaImportRevertResponse = z.infer<typeof seoMetaImportRevertResponseSchema>;
+
+/**
+ * Container name: `seoMetaOverrideCommandPort`. Owner: `seo` (spec 216, research R-9).
+ *
+ * The aggregate write port of the category and CMS-page SEO overrides
+ * (`specs/conventions/module-composition.md` item 2a): one audited Command per method with the
+ * ambient actor; no permission is checked, the caller is the gate; called after the caller's own
+ * commit.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError` (503).
+ */
+export interface SeoMetaOverrideCommandPort {
+  /**
+   * Checks the rows against stored data (page, language, values) and, unless `dryRun`, writes the
+   * accepted ones in one `seo_meta_override.import` Command. A refused row or cell is in the report
+   * and never thrown; the row's other cells apply. A dry run reads only, and a run that changes
+   * nothing records nothing (`importId: null`). More than {@link SEO_META_SHEET_ROWS_MAX} rows is
+   * `400 VALIDATION_FAILED`.
+   *
+   * `expectedVersion` is ignored: the aggregate has no version. An override changed while the
+   * import runs keeps every value the file does not name.
+   */
+  importOverrides(
+    rows: readonly SeoMetaSheetRow[],
+    options: AggregateCommandOptions & { readonly dryRun: boolean; readonly fileName?: string },
+  ): Promise<SeoMetaImportReport>;
 }

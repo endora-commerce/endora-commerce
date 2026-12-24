@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Clock, EyeOff, Hammer, Info, Map as MapIcon, XCircle } from 'lucide-react';
 import type { SeoEntityType, SitemapChannelFile, SitemapChannelStatus } from '@endora-commerce/contracts';
 import { ApiError, apiBaseUrl, apiClient, formatDateTime, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
@@ -31,6 +31,7 @@ import {
 import { CategorySelect, CmsPagePicker, ProductPicker, RowActionMenu, RowActionMenuItem } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { SeoMetaScopeEditor } from './SeoMetaScopeEditor.js';
+import { RecentImports } from '../components/RecentImports.js';
 import {
   seoEntityTypeLabels,
   sitemapAdvertisedLabels,
@@ -95,6 +96,8 @@ export function SeoPage(): ReactNode {
         {/* Issue #2926 — the card's reads take `catalog:write`; a reader gets the meta card alone. */}
         {hasPermission('catalog:write') ? <SitemapCard /> : null}
         <MetaEditorCard />
+        {/* Spec 216 (US5): the SEO metadata sheet's imports and their undo, at `#recent-imports`. */}
+        <RecentImports />
       </div>
     </>
   );
@@ -930,6 +933,15 @@ function isEntityId(value: string | null): value is string {
   return value !== null && isUuidShape(value);
 }
 
+/**
+ * A language tag as the meta-tag editor's free-text language field takes it: the override
+ * contract's 2–10 characters, shaped like `pl-PL`. The editor offers no list of languages — any
+ * tag can be typed — so this is the whole test; anything else keeps the editor's default.
+ */
+function isLanguageTag(value: string | null): value is string {
+  return value !== null && value.length >= 2 && value.length <= 10 && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(value);
+}
+
 function MetaEditorCard(): ReactNode {
   const t = useTranslation('core');
   const tSeo = useTranslation('seo');
@@ -942,24 +954,54 @@ function MetaEditorCard(): ReactNode {
   const entityType: SeoEntityType = chosenOffered ? chosenType : 'product';
   const entityId = chosenOffered ? chosenId : '';
   // Feature 163 (owner decision UX-4 = A) — `?entityType=product&entityId=<id>` opens the
-  // screen on that entity; the product editor's SEO link points here. Read on mount and
-  // on every navigation that changes them; an unknown or unoffered type is ignored, and is
-  // read again once the module presence resolves (it is fail-closed until then). The address is
-  // anybody's to write, so an id that is not a UUID is ignored too and sends nothing —
-  // it would otherwise become a path segment of the editor's admin requests (S-M1).
+  // screen on that entity; the product editor's SEO link points here. Applied on mount and on
+  // every navigation to such an address, the same one again included (each has its own location
+  // key); an unknown or unoffered type is ignored, and is read again once the module presence
+  // resolves (it is fail-closed until then). The address is anybody's to write, so an id that is
+  // not a UUID is ignored too and sends nothing — it would otherwise become a path segment of the
+  // editor's admin requests (S-M1). Spec 216 — `&language=<tag>` (a Recent imports conflict)
+  // opens the meta-tag editor on that language; a missing or malformed one leaves the editor's own
+  // default.
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const linkedType = searchParams.get('entityType');
   const linkedId = searchParams.get('entityId');
+  const linkedLanguage = searchParams.get('language');
+  /** The last deep link applied: its language, and a number bumped by every application. */
+  const [link, setLink] = useState<{ readonly language: string | null; readonly seq: number }>({ language: null, seq: 0 });
+  const appliedKeyRef = useRef<string | null>(null);
   useEffect(() => {
+    if (appliedKeyRef.current === location.key) return;
     if (!isOfferedType(offered, linkedType) || !isEntityId(linkedId)) return;
+    appliedKeyRef.current = location.key;
     setEntityType(linkedType);
     setEntityId(linkedId);
-  }, [offered, linkedType, linkedId]);
+    setLink((previous) => ({ language: isLanguageTag(linkedLanguage) ? linkedLanguage : null, seq: previous.seq + 1 }));
+  }, [offered, location.key, linkedType, linkedId, linkedLanguage]);
+
+  // Spec 216 (design audit T099, B4) — a deep link applied here (a Recent imports conflict, which
+  // only changes this page's address) brings the editor into view and puts focus on its heading:
+  // on a phone the card is screens away, and the link would otherwise seem to do nothing. Once per
+  // application, after the link took effect.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (link.seq === 0) return;
+    const card = cardRef.current;
+    // `scrollIntoView` is absent from some non-browser DOMs (jsdom).
+    if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'start' });
+    headingRef.current?.focus({ preventScroll: true });
+  }, [link.seq]);
+
+  /** An entity the operator picks is opened on the editor's default language, as before any link. */
+  const forgetLinkedLanguage = (): void => setLink((previous) => ({ ...previous, language: null }));
 
   return (
-    <Card>
+    <Card ref={cardRef} className="scroll-mt-4">
       <CardHeader>
-        <CardTitle>{t('seo.meta.title')}</CardTitle>
+        <CardTitle ref={headingRef} tabIndex={-1} className="focus:outline-none">
+          {t('seo.meta.title')}
+        </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-end gap-2">
@@ -970,6 +1012,7 @@ function MetaEditorCard(): ReactNode {
             onChange={(e): void => {
               setEntityType(e.target.value as SeoEntityType);
               setEntityId('');
+              forgetLinkedLanguage();
             }}
           >
             {offered.map((et) => (
@@ -979,7 +1022,14 @@ function MetaEditorCard(): ReactNode {
             ))}
           </Select>
           <div className="w-80">
-            <EntityPicker type={entityType} value={entityId} onChange={setEntityId} />
+            <EntityPicker
+              type={entityType}
+              value={entityId}
+              onChange={(id): void => {
+                setEntityId(id);
+                forgetLinkedLanguage();
+              }}
+            />
           </div>
         </div>
 
@@ -994,7 +1044,13 @@ function MetaEditorCard(): ReactNode {
             </Button>
           </div>
         ) : entityId.trim() && entityType !== 'product' ? (
-          <SeoMetaScopeEditor key={`${entityType}:${entityId}`} entityType={entityType} entityId={entityId} />
+          <SeoMetaScopeEditor
+            key={`${entityType}:${entityId}`}
+            entityType={entityType}
+            entityId={entityId}
+            linkedLanguage={link.language ?? undefined}
+            linkSeq={link.seq}
+          />
         ) : null}
       </CardContent>
     </Card>

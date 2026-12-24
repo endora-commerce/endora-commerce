@@ -284,6 +284,11 @@ plus the predefined edges and the universal `→ on_hold` / `→ cancelled` edge
 `/api/v1/admin/orders/statuses` + `/transitions` endpoints; the graph is
 cached in-process and re-validated on every edit.
 
+A module whose setting names one of these statuses declares the `string` setting with
+`referenceSource: 'orders.status'`: the Settings screen then offers the statuses by name, to
+administrators holding `orders:read`, instead of asking for a code. A saved code no status has is
+kept and shown as *Unknown status* until another one is chosen.
+
 An edit the graph's state refuses has its own code and a sentence in English
 and Polish, read in the operator's language. Until issue #627 these were
 `VALIDATION_FAILED`; the status is unchanged. The status code travels as
