@@ -185,8 +185,11 @@ wysłany przed wypisaniem odpowiada, że nie jest już ważny.
 Na jeden adres wychodzi najwyżej pięć e-maili z potwierdzeniem w ciągu 24 godzin. Zapis ponad ten
 limit dostaje tę samą odpowiedź i niczego nie wysyła; link wysłany jako ostatni nadal działa. Adres
 dodany przez operatora nie jest liczony ani ograniczany. Na adres, z którego wiadomość wróciła albo
-który zgłosił skargę, potwierdzenie nie wychodzi, a jego status się nie zmienia; formularz odpowiada
-tak samo.
+który zgłosił skargę, potwierdzenie nie wychodzi, także gdy doda go operator, a zapis nie zmienia jego
+statusu; formularz odpowiada tak samo.
+
+Przy pojedynczym potwierdzeniu zapis od razu uaktywnia adres, także po wypisaniu i po dezaktywacji
+przez operatora, chyba że wiadomość z niego wróciła albo zgłosił skargę.
 
 E-mail wychodzi raz. Kupujący, do którego nie dotarł, zapisuje się ponownie i dostaje nowy.
 

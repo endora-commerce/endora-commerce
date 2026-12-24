@@ -152,11 +152,11 @@ export function makeSubscribeSubscriberCommand(
           ...ownerColumns(plan.owner),
         });
       }
-      // An address that bounced or complained gets no e-mail, so it cannot confirm.
+      // An address that bounced or complained gets no e-mail: it cannot confirm, and
+      // no form or account makes it active again.
       const undeliverable = suppressed !== null && suppressed.reason !== 'unsubscribe';
       const mayConfirm = plan.mode === 'double' && !undeliverable;
       if (
-        plan.mode === 'double' &&
         undeliverable &&
         plan.entry !== 'operator' &&
         previousStatus !== null &&

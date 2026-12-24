@@ -206,8 +206,11 @@ answers that it is no longer valid.
 One address is sent at most five confirmation e-mails in 24 hours. A signup above
 that is answered the same way and sends nothing; the link sent last still works.
 An address an operator adds is not counted and not limited. An address that
-bounced or complained is sent no confirmation and keeps its status; the form
-answers the same.
+bounced or complained is sent no confirmation, also when an operator adds it, and
+a signup leaves its status as it is; the form answers the same.
+
+Under single opt-in a signup makes the address active at once, also after an
+unsubscribe or after an operator deactivated it, unless it bounced or complained.
 
 The e-mail is sent once. A buyer who does not get it signs up again, which sends
 a new one.
