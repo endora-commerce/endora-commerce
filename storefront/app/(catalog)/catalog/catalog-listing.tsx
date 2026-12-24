@@ -105,14 +105,11 @@ export async function catalogListing(
           />
         </div>
         <div>
-          <div className="industria-catalog__title">
+          <div className="industria-catalog__title mb-4">
             <div>
               <ListingHeading listing={listingPageHref('/catalog', query.baseQuery, 1)} page={pageInfo?.page}>
                 {heading}
               </ListingHeading>
-              <p>
-                {t.plural('commerce.listing.productCount', products.data.length)}
-              </p>
             </div>
           </div>
           <CatalogToolbar
