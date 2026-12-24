@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { getSessionCookie } from '../../../lib/session';
 import {
   NewsletterConsentRequiredError,
-  getNewsletterConsents,
+  getAccountNewsletterConsents,
   getSelfNewsletter,
   selfSubscribeNewsletter,
   selfUnsubscribeNewsletter,
@@ -41,10 +41,10 @@ export default async function AccountNewsletterPage({
   if (!session) return await localeRedirect('/login?next=/newsletter');
 
   const status = await getSelfNewsletter(session);
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, anonymousAccess } = await getServerContext();
   const t = tForLocale(locale);
   const sp = (await searchParams) ?? {};
-  const consents = status.subscribed ? [] : await getNewsletterConsents(ctx);
+  const consents = status.subscribed ? [] : await getAccountNewsletterConsents(ctx, anonymousAccess);
   const missing = sp.error === 'consent' ? newsletterConsentCodes((sp.missing ?? '').split(',')) : [];
   // A missing code this page does not show: the consents changed since it was rendered.
   const unknownMissing = sp.error === 'consent' && (missing.length === 0 || missing.some((code) => !consents.some((c) => c.code === code)));

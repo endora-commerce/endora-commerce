@@ -34,6 +34,7 @@ import { getCartItemCount } from '../lib/api/cart';
 import { getUnreadNotificationCount } from '../lib/api/customer-notifications';
 import { format } from '../lib/i18n/format';
 import { getMe, type MeResult } from '../lib/api/account';
+import { offersNewsletterSignup } from '../lib/api/newsletter';
 import { StorefrontApiError } from '../lib/api/client';
 import { getSalesChannelAccess } from '../lib/api/sales-channel';
 import { signOutAction } from '../lib/actions/sign-out';
@@ -250,6 +251,7 @@ export default async function RootLayout({
     sessionUnread,
     translationOverrides,
     footerLinks,
+    newsletterOffered,
   ] = await Promise.all([
     getActiveMegamenu(ctx),
     fetchDictionary({ ctx }),
@@ -286,6 +288,7 @@ export default async function RootLayout({
     loadTranslationOverrides(locale, ctx.salesChannelCode),
     // The footer's categories and information pages: two cached reads, never a failed render.
     getFooterLinks(ctx, locale, anonymousAccess, modules),
+    offersNewsletterSignup(ctx, { anonymousAccess, modules }),
   ]);
   const me = viewer.me;
   // Read beside the identity, counted only for a buyer the identity read confirmed.
@@ -400,7 +403,7 @@ export default async function RootLayout({
             links={footerLinks}
             modules={modules}
             newsletter={
-              modules.isPresent('newsletter') && ctx.salesChannelCode ? (
+              newsletterOffered && ctx.salesChannelCode ? (
                 <NewsletterSignup
                   place="footer"
                   channelCode={ctx.salesChannelCode}

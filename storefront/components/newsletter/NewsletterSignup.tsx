@@ -7,6 +7,7 @@ import {
 } from '../../lib/api/newsletter';
 import { localeRedirect } from '../../lib/i18n/navigation';
 import { tForLocale } from '../../lib/i18n/messages';
+import { CartSubmitButton } from '../CartSubmitButton';
 import { NewsletterConsentList } from './NewsletterConsentList';
 import { newsletterConsentCodes } from './consent-codes';
 
@@ -28,9 +29,9 @@ import { newsletterConsentCodes } from './consent-codes';
  * `outcome`, so each missing box is marked, as the account page does.
  *
  * `place="footer"` is the form at the foot of every page: the same sign-up in the footer's dark
- * column. The footer has no address of its own to come back to, so its refusal is worded on the
- * outcome page. It asks for no module status either: the layout renders it only while the
- * newsletter is present, and that read is not cached.
+ * column. The footer has no address of its own to come back to, so its refusal comes back
+ * to the form on the outcome page. It asks for no module status either: the layout renders it only
+ * where `offersNewsletterSignup` says so.
  */
 export async function NewsletterSignup({
   channelCode,
@@ -106,9 +107,7 @@ export async function NewsletterSignup({
           idPrefix="footer-newsletter-consent"
           className="newsletter-consents mb-3 flex flex-col gap-2 text-[12px] text-[#a1a1aa] [&_a]:text-[#d4d4d8] [&_a]:underline [&_a:hover]:text-white"
         />
-        <button type="submit" className="btn btn--primary btn--block btn--sm">
-          {t('chrome.footer.newsletter.submit')}
-        </button>
+        <CartSubmitButton className="btn btn--primary btn--block btn--sm" label={t('chrome.footer.newsletter.submit')} />
       </form>
     );
   }
@@ -128,9 +127,10 @@ export async function NewsletterSignup({
         aria-label={title ?? t('content.newsletter.signup.title')}
         className="flex-1 rounded border px-3 py-2 text-sm"
       />
-      <button type="submit" className="rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
-        {t('content.newsletter.signup.submit')}
-      </button>
+      <CartSubmitButton
+        className="btn btn--primary"
+        label={t('content.newsletter.signup.submit')}
+      />
       </div>
       <NewsletterConsentList
         consents={consents}

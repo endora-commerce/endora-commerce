@@ -100,7 +100,7 @@ export function Footer(props: {
     <footer className="mt-[64px] bg-[#18181b] pt-[56px] pb-[28px] text-[#d4d4d8] dark:bg-[#050507]">
       <div className="mx-auto max-w-[1360px] px-[24px]">
         {props.top}
-        <div className="grid grid-cols-[2fr_repeat(4,1fr)] gap-8 border-b border-white/8 pb-9 max-[920px]:grid-cols-2">
+        <div className={`grid gap-8 border-b border-white/8 pb-9 max-[920px]:grid-cols-2 ${props.newsletter ? 'grid-cols-[2fr_repeat(4,1fr)]' : 'grid-cols-[2fr_repeat(3,1fr)]'}`}>
           <div>
             <div className="flex items-center gap-2.5">
               <span className="industria-header__mark bg-white text-[#18181b]">{REFERENCE_BRAND_MARK}</span>

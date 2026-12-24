@@ -10,7 +10,7 @@ import { actionsOf, redirectOf } from '../url-errors/actions';
  */
 const POLISH = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
 
-const state = { locale: 'en-US', consents: [] as PublicNewsletterConsent[] };
+const state = { locale: 'en-US', consents: [] as PublicNewsletterConsent[], offered: true };
 const subscribeNewsletter = vi.fn();
 const localeRedirect = vi.fn(async (to: string) => {
   throw new Error(`redirect ${to}`);
@@ -27,13 +27,14 @@ const { NewsletterConsentRequiredError } = vi.hoisted(() => ({
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     urlState: { languages: [], aliases: [], current: state.locale },
-    ctx: { locale: state.locale },
+    ctx: { locale: state.locale, salesChannelCode: 'web' },
     locale: state.locale,
   }),
 }));
 vi.mock('../../lib/api/newsletter', () => ({
   getNewsletterStatus: async () => ({ enabled: true }),
   getNewsletterConsents: async () => state.consents,
+  offersNewsletterSignup: async () => state.offered,
   subscribeNewsletter: (input: unknown) => subscribeNewsletter(input),
   publicUnsubscribe: vi.fn(),
   NewsletterConsentRequiredError,
@@ -84,6 +85,27 @@ describe('/newsletter/subscribed', () => {
     expect(en).toContain(english);
     expect(en).not.toMatch(POLISH);
     expect(await page(SubscribedPage, 'pl-PL', { status })).toContain(polish);
+  });
+});
+
+describe('/newsletter/subscribed, the way on', () => {
+  it('offers the form again below the reason of a failed sign-up, and announces it', async () => {
+    const html = await page(SubscribedPage, 'en-US', { status: 'error' });
+    expect(html).toMatch(/<p role="alert"[^>]*>We could not complete/);
+    expect(html).toContain('id="newsletter-signup"');
+    expect(html).toContain('href="/"');
+  });
+
+  it('links home where the shop offers no form, and after a sign-up', async () => {
+    state.offered = false;
+    const refused = await page(SubscribedPage, 'en-US', { status: 'error' });
+    state.offered = true;
+    const done = await page(SubscribedPage, 'en-US', { status: 'pending' });
+    expect(done).toMatch(/<p role="status"[^>]*>Almost there/);
+    for (const html of [refused, done]) {
+      expect(html).not.toContain('<form');
+      expect(html).toContain('Go to the home page');
+    }
   });
 });
 
@@ -221,6 +243,9 @@ describe('NewsletterSignup consents (T055)', () => {
   it('the outcome page still words reason=consent', async () => {
     expect(await page(SubscribedPage, 'en-US', { status: 'error', reason: 'consent' })).toContain('Please accept the required consents to subscribe.');
     expect(await page(SubscribedPage, 'pl-PL', { status: 'error', reason: 'consent' })).toContain('Zaznacz wymagane zgody, aby się zapisać.');
+    state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter')];
+    const refused = { status: 'error', newsletter: 'error', reason: 'consent', missing: 'newsletter_marketing' };
+    expect(await page(SubscribedPage, 'en-US', refused)).toContain('Please accept this consent to subscribe.');
   });
 
   it('marks the missing codes it came back with, each with its error, in the page language', async () => {
