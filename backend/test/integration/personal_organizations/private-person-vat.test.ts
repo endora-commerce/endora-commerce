@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { roundHalfUp } from '@endora-commerce/contracts';
+import { roundHalfUp, type OrganizationCommandPort } from '@endora-commerce/contracts';
 import { Migration20261224T141309OrganizationsPersonalVatStatus } from '@endora-commerce/mod-organizations/migrations';
 import { manifest as customersManifest } from '../../../../packages/modules/customers/src/manifest.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
@@ -96,6 +96,16 @@ describe('a private person is charged VAT', () => {
     const { currentRevisionNumber } = await call<{ currentRevisionNumber: number }>('GET', `/api/v1/quote-requests/${id}`, buyer.cookies);
     await call('POST', `/api/v1/quote-requests/${id}/accept-revision`, buyer.cookies, { expectedRevisionNumber: currentRevisionNumber });
     return id;
+  }
+
+  async function migrate(): Promise<void> {
+    const em = h.em();
+    await em.transactional(async (tx) => {
+      const migration = new Migration20261224T141309OrganizationsPersonalVatStatus(tx.getDriver(), tx.config);
+      migration.setTransactionContext(tx.getTransactionContext()!);
+      await migration.up();
+      for (const query of migration.getQueries()) await tx.execute(query as string);
+    });
   }
 
   /** The gross each surface shows or charges for one piece, the basket already holding it. */
@@ -227,13 +237,7 @@ describe('a private person is charged VAT', () => {
     const before = await documents();
     for (const [name, rows] of Object.entries(before)) expect(rows, name).not.toEqual([]);
 
-    const em = h.em();
-    await em.transactional(async (tx) => {
-      const migration = new Migration20261224T141309OrganizationsPersonalVatStatus(tx.getDriver(), tx.config);
-      migration.setTransactionContext(tx.getTransactionContext()!);
-      await migration.up();
-      for (const query of migration.getQueries()) await tx.execute(query as string);
-    });
+    await migrate();
 
     expect(await vatStatusOf(buyer)).toBe('vat_payer');
     expect(await documents()).toEqual(before);
@@ -248,5 +252,28 @@ describe('a private person is charged VAT', () => {
     const fromQuote = await place(buyer);
     expect(fromQuote).toMatchObject({ subtotal: 80, taxTotal: 18.4 });
     expect(charged(fromQuote)).toBe(98.4);
+  });
+
+  // The entry each Command really writes, so that a change of its shape is noticed here.
+  it.each<[string, (organizationId: string) => Promise<unknown>]>([
+    [
+      'the admin panel',
+      (id) => call('PATCH', `/api/v1/admin/organizations/${id}`, ADMIN, { vatStatus: 'vat_exempt' }),
+    ],
+    [
+      'an integration',
+      (id) =>
+        (h.container as unknown as { resolve<T>(name: string): T })
+          .resolve<OrganizationCommandPort>('organizationCommandPort')
+          .update(id, { vatStatus: 'vat_exempt' }),
+    ],
+  ])('keeps the exemption set through %s', async (_who, exempt) => {
+    const [decided, byDefault] = [await register(), await register()];
+    await exempt(decided.organizationId);
+    await sql(`update "organizations" set "vat_status" = 'vat_exempt' where "id" = ?`, [byDefault.organizationId]);
+    expect(await vatStatusOf(decided)).toBe('vat_exempt');
+    await migrate();
+    expect(await vatStatusOf(decided)).toBe('vat_exempt');
+    expect(await vatStatusOf(byDefault)).toBe('vat_payer');
   });
 });

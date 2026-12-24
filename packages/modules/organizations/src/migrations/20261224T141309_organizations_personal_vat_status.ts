@@ -36,12 +36,14 @@ export class Migration20261224T141309OrganizationsPersonalVatStatus extends Migr
       update "organizations" o
          set "vat_status" = 'vat_payer', "updated_at" = now()
        where ${EXEMPT_PERSON} and not ${DECIDED}
-       returning o."id";`)) as unknown[];
+       returning o."deleted_at";`)) as Array<{ deleted_at: unknown }>;
     const left = (await this.execute(
-      `select o."id" from "organizations" o where ${EXEMPT_PERSON};`,
+      `select o."id" from "organizations" o where ${EXEMPT_PERSON} and o."deleted_at" is null;`,
     )) as unknown[];
+    // A deleted account is changed as well, and counted in neither number.
+    const active = changed.filter((row) => row.deleted_at === null).length;
     console.warn(
-      `[organizations] VAT status of private persons: ${changed.length} personal organization(s) changed from ` +
+      `[organizations] VAT status of private persons: ${active} personal organization(s) changed from ` +
         `vat_exempt to vat_payer, ${left.length} left vat_exempt because an operator or an integration set it.`,
     );
   }

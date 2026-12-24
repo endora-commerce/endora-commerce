@@ -124,8 +124,11 @@ describe('organizations — existing personal organizations are charged VAT', ()
   it('logs how many it changed and how many it left', async () => {
     await organization();
     await organization();
-    const kept = await organization();
-    await audited(kept, 'organization.admin_patch', { vatStatus: 'vat_payer' }, { vatStatus: 'vat_exempt', changedFields: ['vatStatus'] });
+    // A deleted account counts in neither number.
+    await organization({ deleted: true });
+    for (const kept of [await organization(), await organization({ deleted: true })]) {
+      await audited(kept, 'organization.admin_patch', { vatStatus: 'vat_payer' }, { vatStatus: 'vat_exempt', changedFields: ['vatStatus'] });
+    }
     const logged = await run('up');
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain('2 personal organization(s) changed from vat_exempt to vat_payer');
