@@ -167,7 +167,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
  */
 export default async function CategoryPage({ params, searchParams }: PageProps): Promise<ReactNode> {
   const { slug } = await params;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, urlState } = await getServerContext();
   const sp = await searchParams;
 
   // Spec 221 (FR-002 – FR-004) — `page` before the key, on the raw query.
@@ -277,6 +277,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   return (
     <CategoryListing
       locale={locale}
+      urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}
       heading={node.name}

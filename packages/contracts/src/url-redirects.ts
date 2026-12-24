@@ -634,6 +634,7 @@ const mapShape = {
   prefixes: z.record(z.string(), indexArray),
   patterns: z.record(z.string(), indexArray),
   patternSources: z.record(z.string(), z.string()),
+  automatic: indexArray.optional(),
 };
 
 /**
