@@ -89,12 +89,10 @@ import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js'
  * unsubscribing are consent records, so the bus stays required: consent that
  * was recorded nowhere is indistinguishable from consent that was never given.
  *
- * `resolveEmailBranding` is a **contribution point this module owns**, absent by
- * default. The logo and accent come from `transactional_emails`, which hands
- * them out through an `exposeBranding` callback a root holds — so a port would
- * make `newsletter` declare a dependency on a module that only *later* announces
- * the value. Absent, campaign email renders with the module's own neutral
- * fallback, which is what the harness has always exercised.
+ * `newsletterEmailBranding` reads the shop's e-mail logo and colour from
+ * `transactional_emails`' `emailBrandingAccessor`, at every e-mail. A root had to
+ * contribute it before issue #3112, so on an installation whose root contributes
+ * nothing every campaign went out with the neutral fallback.
  */
 
 export interface NewsletterCradle {
@@ -134,7 +132,14 @@ export interface NewsletterCradle {
     getById(id: string): Promise<ChannelUrlFacts | null>;
   };
   readonly salesChannelCodeIdPort: { idByCode(code: string): Promise<string | null> };
-  /** Contribution point: absent means campaign email renders with the neutral fallback. */
+  /**
+   * Owned by `transactional_emails`: the shop's e-mail logo and colour, per
+   * sales channel. `undefined` until that module has built the service.
+   */
+  readonly emailBrandingAccessor: () =>
+    | { resolve(salesChannelId: string | null): Promise<{ logoUrl: string; accentColor: string }> }
+    | undefined;
+  /** The branding of this module's e-mails; a composition may contribute its own. */
   readonly newsletterEmailBranding: NewsletterModuleOptions['resolveEmailBranding'];
   readonly newsletter: ReturnType<typeof newsletterModule>;
   /**
@@ -158,6 +163,9 @@ export interface NewsletterCradle {
     }): void;
   };
 }
+
+/** What an e-mail looks like when nothing says otherwise. */
+const NEUTRAL_BRANDING = { logoUrl: '', accentColor: '#1f2937' };
 
 export function registerModule(ctx: ModuleContext): void {
   /**
@@ -212,9 +220,13 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
-    // Contribution point, absent by default: no branding source, neutral email.
+    // The shop's e-mail branding, read at every e-mail. A composition that
+    // contributes its own replaces it (issue #3112).
     newsletterEmailBranding: ctx
-      .asFunction((): NewsletterCradle['newsletterEmailBranding'] => undefined)
+      .asFunction(
+        (): NewsletterCradle['newsletterEmailBranding'] => async (salesChannelId) =>
+          (await ctx.cradle<NewsletterCradle>().emailBrandingAccessor()?.resolve(salesChannelId)) ?? NEUTRAL_BRANDING,
+      )
       .singleton(),
 
     newsletter: ctx
@@ -328,9 +340,7 @@ export function registerModule(ctx: ModuleContext): void {
           },
           resolveEmailBranding: async (salesChannelId: string | null) => {
             const resolve = ctx.cradle<NewsletterCradle>().newsletterEmailBranding;
-            return resolve === undefined
-              ? { logoUrl: '', accentColor: '#1f2937' }
-              : resolve(salesChannelId);
+            return resolve === undefined ? NEUTRAL_BRANDING : resolve(salesChannelId);
           },
         });
         },

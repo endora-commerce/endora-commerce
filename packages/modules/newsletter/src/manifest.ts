@@ -127,6 +127,7 @@ export const manifest = defineModuleManifest({
     'email',
     'sales_channels',
     'settings',
+    'transactional_emails',
   ],
   settings: newsletterSettingsManifest,
   activation: { settingCode: 'newsletter.enabled', default: true },
