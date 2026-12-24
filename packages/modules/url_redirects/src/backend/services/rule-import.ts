@@ -90,6 +90,8 @@ function ambientViewer(): AdminViewerContext {
 interface RowState {
   readonly line: number;
   readonly row: UrlRedirectCsvRow;
+  /** The row's `target_type`, or the one its target shows ({@link targetTypeOf}); `undefined` for a row that needs none. */
+  targetType: string | undefined;
   outcome: UrlRedirectImportReportRow['outcome'] | null;
   issue: UrlRedirectIssue | null;
   warnings: string[];
@@ -104,6 +106,18 @@ interface RowState {
   normalized: NormalizedRule | null;
   /** The rule's id: the stored rule's for an update or a delete, a new one for a create. */
   id: string;
+}
+
+/**
+ * The type of an upsert row's target. The file's own `target_type` wins; without one, a target
+ * beginning with `/` is a path and one beginning with `http://` or `https://` a full URL (issue
+ * #3129: a list from another shop has no such column). `null` for a target that shows no type.
+ * The answer is only the type: the target then meets the checks a row that names it meets.
+ */
+function targetTypeOf(row: UrlRedirectCsvRow): string | undefined | null {
+  if (row.target_type !== undefined || row.target === undefined || row.status === '410' || row.action === 'delete') return row.target_type;
+  if (row.target.startsWith('/')) return 'path';
+  return /^https?:\/\//i.test(row.target) ? 'url' : null;
 }
 
 const refuse = (state: RowState, issue: UrlRedirectIssue): void => {
@@ -328,6 +342,7 @@ export class RuleImportService {
     const states: RowState[] = rows.map((row, index) => ({
       line: index + 1,
       row,
+      targetType: undefined,
       outcome: null,
       issue: null,
       warnings: [],
@@ -404,7 +419,13 @@ export class RuleImportService {
     const wanted = new Map<string, Set<string>>();
     for (const state of states) {
       if (state.outcome !== null || state.row.action === 'delete') continue;
-      const type = state.row.target_type;
+      const type = targetTypeOf(state.row);
+      if (type === null) {
+        const types = ['path', 'url', ...registry.list().map((entry) => entry.source.entityType)].join(', ');
+        refuse(state, { code: 'TARGET_TYPE_REQUIRED', details: { column: 'target_type', target: state.row.target ?? '', types } });
+        continue;
+      }
+      state.targetType = type;
       if (type === undefined || type === 'path' || type === 'url' || state.row.target === undefined) continue;
       if (registry.lookup(type) === null) {
         refuse(state, { code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', details: { entityType: type, target: state.row.target } });
@@ -434,19 +455,19 @@ export class RuleImportService {
     // --- The rule each upsert row asks for, in the shape a save takes -----------------------------
     for (const state of states) {
       if (state.outcome !== null || state.row.action === 'delete') continue;
-      const { row } = state;
+      const { row, targetType } = state;
       const status = Number(row.status) as 301 | 302 | 307 | 308 | 410;
       let target: UrlRedirectRuleInput['target'];
-      if (row.target_type === undefined || row.target === undefined) target = { kind: 'none' };
-      else if (row.target_type === 'path') target = { kind: 'path', path: row.target, ...(row.keep_remainder === 'true' ? { keepRemainder: true } : {}) };
-      else if (row.target_type === 'url') target = { kind: 'url', url: row.target };
+      if (targetType === undefined || row.target === undefined) target = { kind: 'none' };
+      else if (targetType === 'path') target = { kind: 'path', path: row.target, ...(row.keep_remainder === 'true' ? { keepRemainder: true } : {}) };
+      else if (targetType === 'url') target = { kind: 'url', url: row.target };
       else {
-        const id = resolved.get(row.target_type)?.get(row.target);
+        const id = resolved.get(targetType)?.get(row.target);
         if (id === undefined) {
-          refuse(state, { code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', details: { entityType: row.target_type, target: row.target } });
+          refuse(state, { code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', details: { entityType: targetType, target: row.target } });
           continue;
         }
-        target = { kind: 'entity', entityType: row.target_type, entityId: id };
+        target = { kind: 'entity', entityType: targetType, entityId: id };
       }
       const parsed = urlRedirectRuleInputSchema.safeParse({
         salesChannelId: state.salesChannelId,

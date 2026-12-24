@@ -256,6 +256,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const sourceRef = useRef<HTMLInputElement>(null);
   const targetPathRef = useRef<HTMLInputElement>(null);
   const targetUrlRef = useRef<HTMLInputElement>(null);
+  /** Around the entity picker: which control it renders depends on the entity type. */
+  const entityRef = useRef<HTMLDivElement>(null);
   const languageRef = useRef<HTMLSelectElement & HTMLInputElement>(null);
 
   // A read of the stored rule — the first one, or a reload after a conflict — becomes the draft.
@@ -421,7 +423,9 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
           ? languageRef.current
           : focusField === 'target'
             ? (targetPathRef.current ?? targetUrlRef.current)
-            : null;
+            : focusField === 'entity'
+              ? entityRef.current?.querySelector<HTMLElement>('input, button')
+              : null;
     target?.focus();
     setFocusField(null);
   }, [focusField, saving]);
@@ -754,15 +758,17 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
                       ))}
                     </Select>
                   </FormField>
-                  <EntityTargetPicker
-                    entityType={draft.entityType}
-                    entityId={draft.entityId}
-                    onChange={(next) => set('entityId', next)}
-                    disabled={disabled}
-                    resolvedAddress={resolvedAddress}
-                    storedLabel={storedLabel}
-                    error={errorOf('entity') ?? null}
-                  />
+                  <div ref={entityRef}>
+                    <EntityTargetPicker
+                      entityType={draft.entityType}
+                      entityId={draft.entityId}
+                      onChange={(next) => set('entityId', next)}
+                      disabled={disabled}
+                      resolvedAddress={resolvedAddress}
+                      storedLabel={storedLabel}
+                      error={errorOf('entity') ?? null}
+                    />
+                  </div>
                 </>
               ) : null}
             </div>

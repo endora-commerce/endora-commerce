@@ -136,6 +136,11 @@ describe('urlRedirectCsvRowSchema (contracts/csv-format.md)', () => {
     expect(urlRedirectCsvRowSchema.safeParse({ source: '/old' }).success).toBe(false);
     expect(urlRedirectCsvRowSchema.safeParse({ source: '/old', status: '410' }).success).toBe(true);
   });
+  it('takes a target without a target_type, which the import then reads from the target (issue #3129)', () => {
+    expect(urlRedirectCsvRowSchema.parse({ source: '/old', target: '/new' }).target_type).toBeUndefined();
+    const typeOnly = urlRedirectCsvRowSchema.safeParse({ source: '/old', target_type: 'path' });
+    expect(typeOnly.error?.issues.map((issue) => issue.path)).toEqual([['target']]);
+  });
   it('refuses an unknown column', () => {
     expect(urlRedirectCsvRowSchema.safeParse({ source: '/old', status: '410', colour: 'blue' }).success).toBe(false);
   });
