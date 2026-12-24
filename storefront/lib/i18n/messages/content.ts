@@ -28,8 +28,6 @@ export const content = defineMessages({
     'content.blog.categoryTitle': '{category} — Blog',
     /** `{tag}` is the tag's name. */
     'content.blog.tagTitle': '#{tag} — Blog',
-    /** A blog list's document title from page 2 on; `{title}` is the title of its page 1. */
-    'content.blog.pagedTitle': '{title} – page {page}',
     'content.blog.latestPosts': 'Latest posts',
     'content.blog.author': 'Author',
     'content.blog.noPosts': 'No posts yet — check back soon.',
@@ -88,7 +86,6 @@ export const content = defineMessages({
     'content.blog.title': 'Blog',
     'content.blog.categoryTitle': '{category} — Blog',
     'content.blog.tagTitle': '#{tag} — Blog',
-    'content.blog.pagedTitle': '{title} – strona {page}',
     'content.blog.latestPosts': 'Najnowsze wpisy',
     'content.blog.author': 'Autor',
     'content.blog.noPosts': 'Nie ma jeszcze wpisów — zajrzyj tu wkrótce.',

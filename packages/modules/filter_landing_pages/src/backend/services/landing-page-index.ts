@@ -32,7 +32,8 @@ import { landingProductFilter } from './landing-product-filter.js';
  * changes announce nothing to this module, so the 15 minutes are its bound — and a change drops the
  * records of the categories it names only: a category import would otherwise make every landing page
  * of the channel read its products again. A failed read leaves the previous answer; with none, the version counts
- * as non-empty, so a catalogue hiccup never withdraws an alternate.
+ * as non-empty, so a catalogue hiccup never withdraws an alternate. The category read carries it for
+ * the pages a list of links needs (`hasProducts`, FR-016), and does not wait long for it.
  */
 
 /**
@@ -46,6 +47,14 @@ export const LANDING_INDEX_TTL_MS = 60_000;
 export const LANDING_EMPTINESS_TTL_MS = 15 * 60_000;
 /** At most this many emptiness reads in flight per process. */
 export const LANDING_EMPTINESS_CONCURRENCY = 8;
+
+/**
+ * How many pages of a category the category read finds to list a product before it stops asking: the
+ * storefront's 24 links (FR-016) and one, as a landing page leaves itself out of them.
+ */
+export const LANDING_LINKS_CHECKED = 25;
+/** How long the category read waits for emptiness reads; a page not answered by then goes without `hasProducts`. */
+export const LANDING_LINKS_WAIT_MS = 300;
 
 /** A stored version, without its Page Builder documents (read on a resolve hit only). */
 export interface StoredLandingVersion {
@@ -258,16 +267,58 @@ export class LandingPageIndex {
   // The two storefront reads
   // -------------------------------------------------------------------------
 
-  /** §2 — the category's servable pages in `languageCode` (the channel's spelling), by position then heading. */
+  /**
+   * §2 — the category's servable pages in `languageCode` (the channel's spelling), by position then
+   * heading, the first ones with what the emptiness record says of them ({@link knownProducts}).
+   */
   async categoryLandingPages(channelId: string, categoryId: string, languageCode: string): Promise<StorefrontCategoryLandingIndex> {
     const index = await this.channelIndex(channelId);
-    const landingPages = (index.byCategory.get(categoryId) ?? [])
+    const entries = (index.byCategory.get(categoryId) ?? [])
       .flatMap((page) => {
         const version = page.versions.find((entry) => sameLanguage(entry.languageCode, languageCode));
-        return version === undefined ? [] : [{ id: page.id, signature: page.signature, path: version.path, heading: version.heading, position: page.position }];
+        return version === undefined ? [] : [{ id: page.id, heading: version.heading, position: page.position, page, version }];
       })
       .sort(byPositionThenHeading);
+    const known = await this.knownProducts(channelId, entries);
+    const landingPages = entries.map(({ id, heading, position, page, version }) => {
+      const hasProducts = known.get(id);
+      return { id, signature: page.signature, path: version.path, heading, position, ...(hasProducts === undefined ? {} : { hasProducts }) };
+    });
     return { categoryId, languageCode, landingPages };
+  }
+
+  /**
+   * What the emptiness record says of the pages a list of links needs, in its order: until
+   * {@link LANDING_LINKS_CHECKED} of them list a product, so a category with very many pages does not
+   * read them all. Records are read when missing or stale, for at most {@link LANDING_LINKS_WAIT_MS}:
+   * a slow catalogue never holds a category page. What was asked and not answered in time is
+   * recorded for the next request.
+   */
+  private async knownProducts(channelId: string, entries: readonly { page: ServablePage; version: ServableVersion }[]): Promise<Map<string, boolean>> {
+    const known = new Map<string, boolean>();
+    if (entries.length === 0) return known;
+    let late = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        late = true;
+        resolve();
+      }, LANDING_LINKS_WAIT_MS);
+    });
+    try {
+      let listed = 0;
+      for (let start = 0; start < entries.length && listed < LANDING_LINKS_CHECKED && !late; start += LANDING_EMPTINESS_CONCURRENCY) {
+        const reads = entries.slice(start, start + LANDING_EMPTINESS_CONCURRENCY).map(async ({ page, version }) => {
+          const nonEmpty = await this.nonEmpty(channelId, page, version.languageCode);
+          known.set(page.id, nonEmpty);
+          if (nonEmpty) listed += 1;
+        });
+        await Promise.race([Promise.all(reads), wait]);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    return known;
   }
 
   /**

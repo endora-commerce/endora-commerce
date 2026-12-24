@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { getSessionCookie, getAnonCartCookie, setAnonCartCookie } from '../../../lib/session';
+import { getSessionCookie, getAnonCartCookie } from '../../../lib/session';
 import {
   CART_UNAVAILABLE,
   getCart,
@@ -158,7 +158,6 @@ export default async function CheckoutPage(_props: {
   // cart page owns the copy that says so — sending the buyer there is one
   // absence explained in one place rather than two.
   if (cartResult === CART_UNAVAILABLE) return await localeRedirect('/cart');
-  if (cartResult.newAnonCookie) await setAnonCartCookie(cartResult.newAnonCookie);
   const cart = cartResult.cart;
   const canTransact = me?.organization?.canTransact ?? true;
   const creditAvailable = creditLimit?.availableAmount ?? 0;
