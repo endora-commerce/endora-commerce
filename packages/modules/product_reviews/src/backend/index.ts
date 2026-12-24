@@ -68,6 +68,7 @@ import {
   type ReviewRequestScheduler,
 } from './services/review-request-scheduler.js';
 import { createRequestDelayValidator } from './services/request-delay.js';
+import { createPageSizeValidator } from './services/page-size.js';
 import { ReviewRequestService } from './services/review-request.service.js';
 import { createVerificationStatementValidator } from './services/verification-statement.js';
 import { ReviewRetentionService } from './services/review-retention.service.js';
@@ -231,6 +232,7 @@ export function registerModule(ctx: ModuleContext): void {
     const validators = lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry');
     validators.register(createVerificationStatementValidator());
     validators.register(createRequestDelayValidator());
+    validators.register(createPageSizeValidator());
   });
   // --- end of Settings validation ------------------------------------------------------------------
 

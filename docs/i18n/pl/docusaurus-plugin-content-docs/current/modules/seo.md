@@ -1063,7 +1063,9 @@ mówią to samo. To cecha strony, a nie ustawienie.
 Adres, który publiczna reguła przekierowania obowiązująca w kanale by przekierowała, jest w tym
 języku pomijany. Gdy *Przekierowania URL* są wyłączone, żaden adres nie jest pomijany z tego powodu.
 Adres wspólny dla dwóch stron pojawia się raz (zdarzenie `seo.sitemap.duplicate_address`
-w dzienniku). Gdy pominięta jest wersja w języku domyślnym, pozostałe nie wskazują `x-default`. Te
+w dzienniku). Gdy pominięta jest wersja w języku domyślnym, pozostałe nie wskazują `x-default`. Gdy
+język domyślny ma prefiks, `x-default` jest osobnym adresem (`/promo` obok `/pl/promo`): gdy obejmuje
+go publiczna reguła, wersje zostają w mapie i nie wskazują `x-default`, tak jak sama strona. Te
 kroki należą do `seo`: dotyczą każdego rodzaju jednakowo, także rodzaju dodanego przez inny moduł,
 i żaden rodzaj nie stosuje ich sam.
 

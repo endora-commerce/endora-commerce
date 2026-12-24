@@ -429,7 +429,7 @@ export function overlayModulesFor(
     // built has none, and that is exactly the `unbuilt` case the guard exists for.
     if (judged || deployment === null) return;
     assertOverlayBuildFresh(roots, deployment, {
-      rebuild: options.rebuild ?? 'pnpm run build',
+      rebuild: options.rebuild ?? 'pnpm -C backend run build',
       ...(options.info === undefined ? {} : { info: options.info }),
     });
     // The layout is the sources' (FR-002 – FR-003): `tsc` emits no `package.json` and no

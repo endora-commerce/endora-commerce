@@ -14,7 +14,6 @@ import { actionsOf, form, redirectOf } from '../url-errors/actions';
 const state = {
   locale: 'en-US',
   subscribed: false,
-  status: null as string | null,
   consents: [] as PublicNewsletterConsent[],
   selfSubscribe: vi.fn(),
 };
@@ -44,7 +43,7 @@ vi.mock('../../lib/i18n/navigation', () => ({
   },
 }));
 vi.mock('../../lib/api/newsletter', () => ({
-  getSelfNewsletter: async () => ({ subscribed: state.subscribed, status: state.status, tags: [] }),
+  getSelfNewsletter: async () => ({ subscribed: state.subscribed, tags: [] }),
   getNewsletterConsents: async () => state.consents,
   selfSubscribeNewsletter: (...args: unknown[]) => state.selfSubscribe(...args),
   selfUnsubscribeNewsletter: async () => undefined,
@@ -77,15 +76,6 @@ beforeEach(() => {
 });
 
 describe('the account newsletter page’s consents (T054)', () => {
-  it('says that a sign-up waits for its link, in both languages', async () => {
-    state.status = 'pending';
-    expect(renderToString((await page()) as React.ReactElement)).toContain('check your inbox and confirm your subscription');
-    state.locale = 'pl-PL';
-    expect(renderToString((await page()) as React.ReactElement)).toContain('sprawdź skrzynkę i potwierdź subskrypcję');
-    state.status = null;
-    expect(renderToString((await page()) as React.ReactElement)).toContain('Nie subskrybujesz naszego newslettera.');
-  });
-
   it('renders the applicable definitions, the required ones required', async () => {
     const html = renderToString((await page()) as React.ReactElement);
     expect(html).toMatch(/name="consents" value="newsletter_marketing"[^>]*required=""|required=""[^>]*name="consents" value="newsletter_marketing"/);

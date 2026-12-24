@@ -41,7 +41,7 @@ describe('POST /api/v1/auth/customer/login — merge skipped for permission (PR-
     await teardownBackendServer(h);
   });
 
-  it('answers 200 with cartMerge.outcome = "noop" and keeps the b2b_cart_anon cookie', async () => {
+  it('answers 200 with basketMerge.outcome = "noop" and keeps the b2b_cart_anon cookie', async () => {
     const cartService = h.cartService();
     expect(cartService).not.toBeNull();
     const destinationCartId = randomUUID();
@@ -59,8 +59,8 @@ describe('POST /api/v1/auth/customer/login — merge skipped for permission (PR-
         cookies: { b2b_cart_anon: `anon-skipped-${Date.now()}` },
       });
       expect(res.statusCode, res.body).toBe(200);
-      const body = res.json() as { data: { cartMerge?: { outcome: string; destinationCartId: string } | null } };
-      expect(body.data.cartMerge).toEqual({ outcome: 'noop', destinationCartId });
+      const body = res.json() as { data: { basketMerge?: { outcome: string; destinationCartId: string } | null } };
+      expect(body.data.basketMerge).toEqual({ outcome: 'noop', destinationCartId });
       expect(clearsAnonCookie(res.headers['set-cookie']), 'the guest basket is still there; its cookie stays').toBe(false);
       expect(spy).toHaveBeenCalledOnce();
     } finally {

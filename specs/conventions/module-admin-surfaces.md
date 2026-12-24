@@ -208,7 +208,9 @@ read-only lists) needs no session, and a zone of such a host carries no handle.
    no participant; a participant that fails stays staged and the next Save writes only it. The
    count is the host's changes plus `session.dirtyCount`. A host with no Save of its own uses the
    kit's `SaveSessionActions`; every host shows `SaveSessionSummary` for a refusal or a partial
-   save. Save is shown when the operator may write the host record **or** any participant.
+   save — except a confirm dialog that is itself the session, such as the one that deletes a
+   customer, which words the refusal and the partial result as its own message. Such a dialog
+   waits for `AdminZone`'s `onSettled` before it acts, so no question is skipped while it loads. Save is shown when the operator may write the host record **or** any participant.
 3. **A panel joins through `useSaveParticipant`.** The contribution passes its `saveSession` prop,
    a module-local `key`, a translated `label` (its own module's catalogue), `writable` (its own
    write permission — a non-writable part never becomes dirty) and `loaded`, with `changeCount`,

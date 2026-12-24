@@ -7,7 +7,8 @@ export const NEWSLETTER_CONFIRMATION_EMAIL_CODE = 'newsletter_confirmation';
  * The e-mail a sign-up under double opt-in is confirmed from, in the two
  * languages the platform ships. An operator rewords it per channel and language.
  *
- * The link is also written into the body copy, so the plain-text part carries it.
+ * The link stands on the button alone: the plain-text part writes a button's
+ * address out, and in the body the long address would widen the e-mail on a phone.
  */
 export const NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT = {
   defaultSubject: {
@@ -25,8 +26,6 @@ export const NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT = {
           '',
           'This e-mail address was entered in our newsletter form. Click the button below to confirm that you want to receive the newsletter.',
           '',
-          'If the button does not work, open this link: {{var confirmUrl}}',
-          '',
           'If you did not ask for this, ignore this message: nothing changes until the link is opened.',
         ].join('\n'),
         ctaLabel: 'Confirm the subscription',
@@ -39,8 +38,6 @@ export const NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT = {
           'Dzień dobry,',
           '',
           'Ten adres e-mail podano w formularzu naszego newslettera. Kliknij przycisk poniżej, aby potwierdzić, że chcesz go otrzymywać.',
-          '',
-          'Jeśli przycisk nie działa, otwórz ten link: {{var confirmUrl}}',
           '',
           'Jeśli to nie była Twoja prośba, zignoruj tę wiadomość: bez otwarcia linku nic się nie zmieni.',
         ].join('\n'),

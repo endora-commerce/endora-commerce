@@ -47,6 +47,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     taker: randomUUID(),
     held: randomUUID(),
     heldPl: randomUUID(),
+    reservedArea: randomUUID(),
   };
   const categories = { drills: randomUUID(), abc: randomUUID(), promo: randomUUID(), taker: randomUUID() };
   /** A root category at a slug of this file's: `/c/<slug>` on every channel and in every language. */
@@ -97,6 +98,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     await pages.page(ids.cmsOff, slug('cms-off'));
     await pages.page(ids.held, slug('held'), { languages: ['en-US', 'pl-PL'] });
     await pages.page(ids.heldPl, slug('held-pl'), { languages: ['en-US', 'pl-PL'] });
+    await pages.page(ids.reservedArea, 'paid-orders', { languages: ['en-US', 'pl-PL'] });
     await category(categories.drills, 'cat-drills');
     await category(categories.abc, 'cat-a');
     await category(categories.promo, 'cat-promo');
@@ -155,6 +157,19 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     expect(x.warnings).toContainEqual({ ruleId: rule!.id, code: 'shadowed_by_live_page' });
     // Not on the channel where the new page is not served.
     expect(matchRedirect((await compile(channelY)).publicMap, en(`/${slug('drills')}`))).toMatchObject({ location: `/${slug('power-drills')}` });
+  });
+
+  it('a page that leaves the address of a protected storefront area writes no redirect there', async () => {
+    await pages.rename(ids.reservedArea, slug('was-paid-orders'));
+    await reconcile();
+    const rules = (await sql(`select count(*)::int as n from url_redirect_rules where target_entity_id = ?`, [ids.reservedArea])) as Array<{ n: number }>;
+    expect(rules[0]!.n).toBe(0);
+    const { publicMap } = await compile(channelX);
+    for (const request of [en('/paid-orders'), pl('/paid-orders')]) expect(matchRedirect(publicMap, request)).toBeNull();
+    // Its next move starts from the new address, which is no protected area.
+    await pages.rename(ids.reservedArea, slug('was-paid-orders-twice'));
+    await reconcile();
+    expect((await ruleOf(channelX, `/${slug('was-paid-orders')}`))?.target_entity_id).toBe(ids.reservedArea);
   });
 
   it('5 — a deleted page: its automatic rules are removed and its former addresses answer not found', async () => {
