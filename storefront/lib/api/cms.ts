@@ -8,6 +8,7 @@ import type {
 import {
   apiGet,
   apiGetForViewer,
+  isClosedToVisitor,
   StorefrontApiError,
   type FetchOptions,
   type RequestContext,
@@ -23,28 +24,17 @@ import {
  */
 
 /**
- * The read behind the page, block and hook readers (issue #2776).
+ * The read behind the page, block and hook readers (issue #2776): `apiGet`, which on a channel
+ * closed to anonymous visitors asks again as the signed-in buyer.
  *
- * **First, always, the anonymous read**: `apiGet`, no credential, `revalidate`
- * 60 plus the CMS tags. That is the shared Data Cache entry every visitor and
- * the crawler land on. On a channel open to anonymous visitors it is the only
- * request made, for a signed-in buyer too, exactly as before.
- *
- * **Only when the channel refuses it** with `403 SALES_CHANNEL_SIGN_IN_REQUIRED`
- * (a channel closed to anonymous visitors), and only when the request carries
- * the buyer's session, is the read repeated as the buyer, through
- * `apiGetForViewer`. With a session that call is `cache: 'no-store'` with no
- * `next` options, so the buyer's answer is never stored under, or served from,
- * the URL-keyed entry another visitor's request also computes.
- *
- * Without a session the refusal resolves to `null`. The middleware already
+ * Without a session that channel's refusal resolves to `null`. The middleware already
  * sends an anonymous visitor of a closed store to sign in for every document
  * path, so what reaches a reader here is a file-like address (`/logo.png`) or a
  * render whose channel flag could not be read. For both, "no content" (a 404,
  * the answer the same address gets on an open channel) is the right one, and it
  * reveals nothing: the content was never read.
  *
- * `null` also stands for a 404 from either read. Every other error propagates.
+ * `null` also stands for a 404. Every other error propagates.
  */
 async function readCmsRow<T>(
   path: string,
@@ -55,23 +45,13 @@ async function readCmsRow<T>(
     return (await apiGet<{ data: T }>(path, ctx, options)).data;
   } catch (err) {
     if (isNotFound(err)) return null;
-    if (!isSignInRequired(err)) throw err;
-    if (!ctx.viewerSession) return null;
-  }
-  try {
-    return (await apiGetForViewer<{ data: T }>(path, ctx, options)).data;
-  } catch (err) {
-    if (isNotFound(err)) return null;
+    if (isClosedToVisitor(err, ctx)) return null;
     throw err;
   }
 }
 
 function isNotFound(err: unknown): boolean {
   return err instanceof StorefrontApiError && err.status === 404;
-}
-
-function isSignInRequired(err: unknown): boolean {
-  return err instanceof StorefrontApiError && err.code === 'SALES_CHANNEL_SIGN_IN_REQUIRED';
 }
 
 /**
