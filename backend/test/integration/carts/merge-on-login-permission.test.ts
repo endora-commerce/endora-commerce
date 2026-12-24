@@ -135,7 +135,7 @@ describe('the sign-in merge under carts.create (PR-12)', () => {
 
     const res = await login('RESTRICTED', token);
     expect(res.statusCode, res.body).toBe(200);
-    expect((res.json() as { data: { cartMerge?: { outcome: string } } }).data.cartMerge?.outcome).toBe('noop');
+    expect((res.json() as { data: { basketMerge?: { outcome: string } } }).data.basketMerge?.outcome).toBe('noop');
     expect(await stored(cartId)).toEqual({ status: 'active', anonymous_cart_token: token, lines: 1 });
     expect(await mergeAudits(actor.id)).toBe(0);
   });
@@ -146,7 +146,7 @@ describe('the sign-in merge under carts.create (PR-12)', () => {
 
     const res = await login('MEMBER', token);
     expect(res.statusCode, res.body).toBe(200);
-    expect((res.json() as { data: { cartMerge?: { outcome: string } } }).data.cartMerge?.outcome).toBe('adopted');
+    expect((res.json() as { data: { basketMerge?: { outcome: string } } }).data.basketMerge?.outcome).toBe('adopted');
     expect(await stored(cartId)).toEqual({ status: 'completed', anonymous_cart_token: null, lines: 0 });
     expect(await mergeAudits(actor.id)).toBe(1);
 
@@ -154,7 +154,7 @@ describe('the sign-in merge under carts.create (PR-12)', () => {
     const second = await guestBasket();
     const again = await login('MEMBER', second.token);
     expect(again.statusCode, again.body).toBe(200);
-    expect((again.json() as { data: { cartMerge?: { outcome: string } } }).data.cartMerge?.outcome).toBe('merged');
+    expect((again.json() as { data: { basketMerge?: { outcome: string } } }).data.basketMerge?.outcome).toBe('merged');
     expect(await mergeAudits(actor.id)).toBe(2);
 
     // An empty guest basket: noop, and the basket is consumed (noop_empty).
@@ -168,13 +168,13 @@ describe('the sign-in merge under carts.create (PR-12)', () => {
     expect(removed.statusCode, removed.body).toBe(200);
     const emptyLogin = await login('MEMBER', empty.token);
     expect(emptyLogin.statusCode, emptyLogin.body).toBe(200);
-    expect((emptyLogin.json() as { data: { cartMerge?: { outcome: string } } }).data.cartMerge?.outcome).toBe('noop');
+    expect((emptyLogin.json() as { data: { basketMerge?: { outcome: string } } }).data.basketMerge?.outcome).toBe('noop');
     expect((await stored(empty.cartId)).status).toBe('completed');
     expect(await mergeAudits(actor.id)).toBe(2);
 
     // And a token naming no basket: noop.
     const none = await login('MEMBER', `anon-wp04-none-${randomUUID()}`);
     expect(none.statusCode, none.body).toBe(200);
-    expect((none.json() as { data: { cartMerge?: { outcome: string } } }).data.cartMerge?.outcome).toBe('noop');
+    expect((none.json() as { data: { basketMerge?: { outcome: string } } }).data.basketMerge?.outcome).toBe('noop');
   });
 });

@@ -432,8 +432,10 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
 
 ## Phase 10: Close
 
-- [ ] T090 Open the integration merge request into `master` after PR-8 and PR-9; run `backend-suite.yml`
+- [x] T090 Open the integration merge request into `master` after PR-8 and PR-9; run `backend-suite.yml`
   on the integration branch first and attach the run.
+  *(`backend-suite.yml` on the integration branch's final tree, `fa9462c8d7`: 7 of 7 jobs green, run
+  [51577998957](https://github.com/endora-commerce/endora-commerce/actions/runs/51577998957).)*
 - [x] T091 Update this file's FR → test map with the final test paths.
 
 ## Phase 11: Listing robots policy (PR-9) — US3 `[OQ-2]` `[R-A]` `[R-B]` `[R-C]`
