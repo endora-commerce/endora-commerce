@@ -2,7 +2,7 @@ import { permanentRedirect, redirect } from 'next/navigation';
 import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import type { CategoryKeyResolution, CategoryPagePaths } from '@endora-commerce/contracts';
 import { resolveCategoryKey } from '../../../../lib/api/catalog';
-import { StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
+import { isClosedToVisitor, StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
 
 /**
  * Feature 214 (`specs/214-category-url-keys/contracts/storefront-api.md` §3) — the category page's
@@ -49,7 +49,7 @@ export async function categoryForKey(
   } catch (err) {
     // Spec 213 — a key of no reachable category may still be a redirect rule's source. A key over
     // the route's length cap (414 from the router, before the resolve runs) names no category either.
-    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 414)) {
+    if ((err instanceof StorefrontApiError && (err.status === 404 || err.status === 414)) || isClosedToVisitor(err, ctx)) {
       return await notFoundOrRedirect();
     }
     throw err;

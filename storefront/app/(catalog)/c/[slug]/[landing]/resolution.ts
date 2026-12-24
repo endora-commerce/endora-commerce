@@ -1,7 +1,7 @@
 import { composeLandingRedirect } from '@endora-commerce/contracts/filter-landing-page-signature';
 import type { CategoryKeyResolution, StorefrontLandingResolution } from '@endora-commerce/contracts';
 import { resolveCategoryKey } from '../../../../../lib/api/catalog';
-import { StorefrontApiError, type RequestContext } from '../../../../../lib/api/client';
+import { isClosedToVisitor, StorefrontApiError, type RequestContext } from '../../../../../lib/api/client';
 import { resolveLandingPage } from '../../../../../lib/api/filter-landing-pages';
 import type { ModulePresenceSet } from '../../../../../lib/api/module-presence';
 import { isLandingPagePath, type ListingRedirect } from '../../../../../lib/catalog/landing-pages';
@@ -51,6 +51,7 @@ async function categoryKey(key: string, ctx: RequestContext): Promise<CategoryKe
     return await resolveCategoryKey(key, ctx);
   } catch (error) {
     if (error instanceof StorefrontApiError && (error.status === 404 || error.status === 414)) return null;
+    if (isClosedToVisitor(error, ctx)) return null;
     throw error;
   }
 }

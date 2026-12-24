@@ -66,7 +66,7 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { cartActionFailure } from '../../../../lib/cart-action-failure';
 import { CART_ERRORS } from '../../../../lib/commerce-errors';
 import { errorFiguresQuery } from '../../../../lib/url-error-figures';
-import { withoutViewer } from '../../../../lib/api/client';
+import { isSignInRequired, withoutViewer } from '../../../../lib/api/client';
 import { getPageDirectives } from '../../../../lib/api/seo-directives';
 import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
@@ -100,17 +100,23 @@ export async function generateMetadata({
   // #265): this output is the crawler's and the social card's, it carries no
   // price to personalise, and asking it as the buyer would cost the shared
   // Data Cache entry every visitor to this page reuses.
-  const anonymous = withoutViewer(ctx);
+  // Only a channel closed to anonymous visitors is asked as the buyer: it has no crawler, and the
+  // buyer's tab must name the product.
+  let reader = withoutViewer(ctx);
   try {
     // Feature 163 — the key first (K1). A redirect key has no metadata of its
     // own: the page answers the permanent redirect, so nothing here is indexed.
-    const resolution = await resolveProductKey(slug, anonymous);
+    const resolution = await resolveProductKey(slug, reader).catch((err: unknown) => {
+      if (!isSignInRequired(err) || !ctx.viewerSession) throw err;
+      reader = ctx;
+      return resolveProductKey(slug, reader);
+    });
     if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
     // Spec 220 — the product's own robots directive and canonical override, read beside the
     // product (it never rejects; `null` leaves the head as it was).
     const [product, directives] = await Promise.all([
-      getProductBySlug(resolution.productId, anonymous),
-      getPageDirectives({ entityType: 'product', entityId: resolution.productId }, anonymous, modules),
+      getProductBySlug(resolution.productId, reader),
+      getPageDirectives({ entityType: 'product', entityId: resolution.productId }, reader, modules),
     ]);
     // Issue #3041 — no language at an address a public URL redirect rule covers.
     const languages = await withoutRedirectedAlternates(alternateLanguages(product.paths));
@@ -177,7 +183,7 @@ export default async function ProductPage({
   const reviews = startProductReviews(product.id, search.reviewsPage, { ctx, modules });
 
   const primaryCategory = product.categories[0];
-  const rfqSettings = await getStorefrontQuoteRequestSettings();
+  const rfqSettings = await getStorefrontQuoteRequestSettings(ctx);
   const stock = await getStorefrontProductStock(product.id, ctx);
   const member = await readMember();
   const customerEmail = member?.customerAccount.email ?? null;
