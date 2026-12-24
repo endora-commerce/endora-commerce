@@ -8,7 +8,7 @@ function purpose(overrides: Record<string, unknown> = {}) {
   return {
     code: CODE,
     contributorModuleId: 'product_reviews',
-    resolveText: vi.fn(async (language: string) => `Agree (${language})`),
+    resolveText: vi.fn(async ({ language }: { language: string }) => `Agree (${language})`),
     labelMessage: { scope: 'product_reviews', key: 'consentPurpose.reviewRequests.label' },
     ...overrides,
   };

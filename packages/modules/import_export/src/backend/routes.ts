@@ -6,6 +6,7 @@ import {
   filterLandingPageImportQuerySchema,
   importChannelTargetListResponseSchema,
   importProfileListQuerySchema,
+  productReviewImportQuerySchema,
   productsImportQuerySchema,
   updateImportProfileRequestSchema,
   urlRedirectImportQuerySchema,
@@ -38,10 +39,12 @@ const IMPORT_BODY_LIMIT = 10 * 1024 * 1024;
  * about 200 bytes each. The server default (1 MiB) holds some 15 000 rows.
  */
 const URL_REDIRECTS_BODY_LIMIT = 20 * 1024 * 1024;
+/** Spec 215 — the largest product reviews file: 20 000 rows of about 500 bytes each. */
+const PRODUCT_REVIEWS_BODY_LIMIT = 10 * 1024 * 1024;
 /** Spec 218 — the largest filter landing pages file: up to 50 000 rows of about 400 bytes each. */
 const FILTER_LANDING_PAGES_BODY_LIMIT = 20 * 1024 * 1024;
 /** The entities whose report is worded by their owner, in the request's language. */
-const WORDED_REPORTS: ReadonlySet<string> = new Set(['url-redirects', 'filter-landing-pages']);
+const WORDED_REPORTS: ReadonlySet<string> = new Set(['url-redirects', 'product-reviews', 'filter-landing-pages']);
 /** A profile body: at most 100 entries x 16 targets of short strings fit well under this. */
 const PROFILE_BODY_LIMIT = 256 * 1024;
 
@@ -78,6 +81,8 @@ export async function registerImportExportRoutes(
     'inventory:read',
     'inventory:write',
     'orders:read',
+    'product_reviews:import',
+    'product_reviews:read',
     'url_redirects:read',
     'url_redirects:write',
   ]);
@@ -179,8 +184,8 @@ export async function registerImportExportRoutes(
         ? request.body
         : (request.body as unknown as Buffer | undefined)?.toString('utf8') ?? '';
     // Feature 174 (FR-048) — `profileId` / `dryRun` for products; spec 213 — `dryRun`,
-    // `flattenChains` and `fileName` for URL redirects; spec 218 — `dryRun` and `fileName` for
-    // filter landing pages; other entities take none.
+    // `flattenChains` and `fileName` for URL redirects; spec 215 and spec 218 — `dryRun` and
+    // `fileName` for product reviews and filter landing pages; other entities take none.
     const query: {
       profileId?: string | undefined;
       dryRun?: 'true' | 'false' | undefined;
@@ -191,15 +196,17 @@ export async function registerImportExportRoutes(
         ? productsImportQuerySchema.parse(request.query ?? {})
         : entity === 'url-redirects'
           ? urlRedirectImportQuerySchema.parse(request.query ?? {})
-          : entity === 'filter-landing-pages'
-            ? filterLandingPageImportQuerySchema.parse(request.query ?? {})
-            : {};
+          : entity === 'product-reviews'
+            ? productReviewImportQuerySchema.parse(request.query ?? {})
+            : entity === 'filter-landing-pages'
+              ? filterLandingPageImportQuerySchema.parse(request.query ?? {})
+              : {};
     const report = await service.importFromCsv(entity, body, {
       profileId: query.profileId,
       dryRun: query.dryRun === 'true',
       flattenChains: query.flattenChains === 'true',
       fileName: query.fileName,
-      // Spec 213 (T081a), spec 218 — a report its owner words is in the language this response is
+      // Spec 213 (T081a), specs 215 and 218 — a report its owner words is in the language this response is
       // answered in, the one the error envelope resolves (feature 155).
       ...(WORDED_REPORTS.has(entity) ? { language: await request.responseLanguage() } : {}),
       loadProfile: (id) => profiles.snapshot(id),
@@ -231,6 +238,16 @@ export async function registerImportExportRoutes(
       bodyLimit: URL_REDIRECTS_BODY_LIMIT,
     },
     async (request, reply) => importCsv('url-redirects', request, reply),
+  );
+
+  // Spec 215 — so has the product reviews file.
+  app.post<{ Body: string }>(
+    '/api/v1/admin/import/product-reviews',
+    {
+      preHandler: [anyImportExportCode, entityGate((entity) => service.importPermissionFor(entity), 'product-reviews')],
+      bodyLimit: PRODUCT_REVIEWS_BODY_LIMIT,
+    },
+    async (request, reply) => importCsv('product-reviews', request, reply),
   );
 
   // Spec 218 — so has the filter landing pages file.

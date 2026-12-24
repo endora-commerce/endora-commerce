@@ -18,7 +18,7 @@ import {
 } from '../../helpers/seed-crm.js';
 
 const MAPPINGS = `${CRM_API}/quote-trigger-mappings`;
-/** The trigger another module offers here — not one of CRM's seven built-ins. */
+/** The trigger another module offers here — not one of CRM's eight built-ins. */
 const TRIGGER = 'contract_signed';
 
 /**
@@ -109,7 +109,7 @@ describe('crm quote-led mode — a trigger another module registers (US6 3)', ()
       owner: 'blog',
       builtIn: false,
     });
-    expect(triggers.filter((trigger) => trigger.builtIn === true)).toHaveLength(7);
+    expect(triggers.filter((trigger) => trigger.builtIn === true)).toHaveLength(8);
 
     const current = (listed.json() as { data: { mappings: Array<{ triggerCode: string; opportunityStatusCode: string }> } })
       .data.mappings;

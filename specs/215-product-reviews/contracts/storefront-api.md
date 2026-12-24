@@ -218,7 +218,7 @@ e-mail link and the account consent list are the register's own routes.
 
   ```ts
   export const productReviewRequestConsentStateSchema = z.object({
-    offered: z.boolean(),            // requests_enabled on the request channel
+    offered: z.boolean(),            // requests_enabled and channel_enabled on the request channel
     active: z.boolean(),             // an active consent exists
     grantedAt: z.string().datetime().nullable(),
     source: z.enum(['checkout', 'account']).nullable(),
