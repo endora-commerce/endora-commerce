@@ -54,7 +54,7 @@ import { RuleService } from './services/rule.service.js';
 import { RuleImportService, type RuleImportChannel } from './services/rule-import.js';
 import { readRulesAtSources } from './services/rules-at-sources.js';
 import { createSnapshotReader } from './services/rule-standing.js';
-import { forgetMapsOnReactivation } from './services/reactivation.js';
+import { forgetMapsOnPresenceChange } from './services/reactivation.js';
 import { ResolveLimiter } from './services/resolve-limiter.js';
 import { createResolveHitCounter, RedirectResolveService } from './services/resolve.service.js';
 import { createRuleValidatorStore, RuleValidator } from './services/rule-validator.js';
@@ -715,12 +715,13 @@ export function registerModule(ctx: ModuleContext): void {
     });
     app.addHook('onClose', async () => stopTracking());
 
-    // Off → on (review S3): the subscribers were silent meanwhile, so the serving maps are dropped
-    // and the next read compiles. Registered whatever the presence, on purpose.
-    const stopForgetting = forgetMapsOnReactivation({
-      isPresent: () => effectiveState.isPresent('url_redirects'),
+    // This module back on (review S3), or a target's owner switched either way (issue #3068): the
+    // serving maps are dropped and the next read compiles. Registered whatever the presence, on purpose.
+    const stopForgetting = forgetMapsOnPresenceChange({
+      isPresent: (moduleId) => effectiveState.isPresent(moduleId),
       onPresenceInstalled: (listener) => effectiveState.onPresenceInstalled(listener),
-      forgetAll: async () => cradle.urlRedirectMapStore.forget((await channels()).map((channel) => channel.id)),
+      owners: () => cradle.urlAddressSourceRegistry.registered().map((entry) => entry.contributorModuleId),
+      forgetAll: async () => cradle.urlRedirectCompileService.forget((await channels()).map((channel) => channel.id)),
       log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
     });
     app.addHook('onClose', async () => stopForgetting());

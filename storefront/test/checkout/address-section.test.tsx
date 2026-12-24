@@ -56,6 +56,23 @@ describe('AddressSection', () => {
     // No saved picker when there are no saved addresses.
     expect(html).not.toContain('name="deliveryAddressId"');
   });
+
+  it('asks for the whole new address but not for the phone, which its label calls optional', () => {
+    const html = renderToString(
+      <AddressSection
+        deliveryAddresses={[]}
+        billingAddresses={[]}
+        locale="en-US"
+        countries={[{ code: 'PL', label: 'Poland' }]}
+      />,
+    );
+    const control = (name: string): string => new RegExp(`<(?:input|select)[^>]*name="${name}"[^>]*>`).exec(html)?.[0] ?? '';
+    for (const name of ['recipientName', 'street', 'postalCode', 'city', 'country']) {
+      expect(control(`delivery_${name}`), name).toContain('required');
+    }
+    expect(control('delivery_phone')).toContain('Phone (optional)');
+    expect(control('delivery_phone')).not.toContain('required');
+  });
 });
 
 /**

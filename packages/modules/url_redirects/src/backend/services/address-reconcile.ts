@@ -232,7 +232,7 @@ export interface TrackingContributor {
  * Marks the tracking types whose next reconcile must be a baseline (research R-8; Story 4
  * scenario 6): every type when this module comes back to present, an owner's types when it does.
  *
- * Level-triggered like `forgetMapsOnReactivation`: it keeps the presence it last saw per module
+ * Level-triggered like `forgetMapsOnPresenceChange`: it keeps the presence it last saw per module
  * and acts on a change from absent to present only. It runs on every presence install of this
  * process **and** before every reconcile, in one queue, so a job that starts right after the module
  * came back waits for the mark. An owner seen for the first time is recorded, not marked.

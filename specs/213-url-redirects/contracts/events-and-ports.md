@@ -104,7 +104,10 @@ active channel, so an event arriving while a job is queued or running adds ids i
 dropped, and ids left after a crash are drained by the next job or the 15-minute pass (re-review S4). The
 registry enumerates only sources whose contributing module is effectively present, and records the
 contributing module id on each entry; an absent source's entity type is **unknown**, never
-**missing** (research R-8: nothing is purged or re-baselined while its owner is off).
+**missing** (research R-8: nothing is purged or re-baselined while its owner is off). A contributing
+module's switch, either way, drops every channel's serving maps in each process that sees it, and
+the next read compiles (issue #3068): a rule with a target of that module is out of force while it is
+off and in force again when it is back.
 
 The optional `labels(ids, viewer, languageCode)` (T159) answers entity **names** — never addresses —
 for the ids the administrator may see under the owner's own admin read rule, the rule
