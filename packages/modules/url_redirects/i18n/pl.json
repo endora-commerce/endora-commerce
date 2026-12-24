@@ -361,6 +361,7 @@
   "tester.cancel": "Zatrzymaj test",
   "tester.download": "Pobierz raport",
   "tester.report": "Raport testu",
+  "tester.baseUrlInvalid": "Podaj adres sklepu zaczynający się od https://.",
   "tester.empty": "Wpisz co najmniej jeden adres.",
   "tester.failed": "Nie udało się uruchomić testu.",
   "tester.channelsFailed": "Nie udało się wczytać kanałów sprzedaży.",
