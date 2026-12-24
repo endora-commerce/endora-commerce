@@ -257,6 +257,20 @@ describe('RuleForm (T065)', () => {
   });
   afterEach(() => cleanup());
 
+  it('names each empty required field on save, sends nothing, and clears a field once filled', async () => {
+    render('/url-redirects/new');
+    const source = await screen.findByRole('textbox', { name: new RegExp(k('form.field.source')) });
+    const target = screen.getByRole('textbox', { name: new RegExp(k('form.field.targetPath')) });
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(source).toHaveFocus());
+    expect(source).toHaveAccessibleDescription(/common\.validation\.required/);
+    expect(target).toHaveAccessibleDescription(/common\.validation\.required/);
+    expect(state.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/rules'))).toEqual([]);
+    fireEvent.change(source, { target: { value: '/old' } });
+    expect(source).not.toHaveAccessibleDescription(/common\.validation\.required/);
+    expect(target).toHaveAccessibleDescription(/common\.validation\.required/);
+  });
+
   it('starts a new rule at 301 with a path target, on all channels, and saves it', async () => {
     render('/url-redirects/new');
     await screen.findByRole('heading', { name: k('pages.newRule.title') });
