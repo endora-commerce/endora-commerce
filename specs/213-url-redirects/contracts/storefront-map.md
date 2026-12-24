@@ -37,6 +37,13 @@ OQ-6; research R-20):
     `createChannelCache` keeps the last robots policy. A proxy's outage page must not switch every
     redirect off during the outage.
 
+- **An automatic rule is answered from a recent copy** (`readRecentRedirectMap`). Before the
+  middleware answers one, a copy older than 2 s is checked with the same conditional GET, within the
+  stale refresh budget of `createChannelCache`; the decision is then taken again. The compile drops
+  such a rule once a page is back at its source, and a copy up to 15 s old would send visitors from
+  a live page to an address that is gone. When the backend does not answer in time, the copy
+  answers. The answer is `private, no-store` (research R-13).
+
 ## 2. `CompiledRedirectMap` (format version 1)
 
 Types exported from `@endora-commerce/contracts/url-redirect-matcher`; Zod schema
@@ -71,6 +78,8 @@ interface CompiledRedirectMap {
   prefixes: Record<string, number[]>;   // normalised prefix (raw or language-keyed) → rule indexes
   patterns: Record<string, number[]>;   // first literal segment (or language-keyed) → rule indexes
   patternSources: Record<number, string>; // rule index → normalised pattern
+  // Indexes, ascending, of the rules with origin `automatic`; absent when there is none.
+  automatic?: number[];
   // Lazy set only (never in the public payload): rule index → the entity to ask about.
   entityTargets?: Record<number, { entityType: string; entityId: string }>;
 }
