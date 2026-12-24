@@ -14,6 +14,8 @@ import type { FilterDefinition } from '@endora-commerce/contracts';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const push = vi.fn();
+const startNavigation = vi.fn();
+vi.mock('../../components/NavigationFeedback', () => ({ startNavigation }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
   usePathname: () => '/c/drills',
@@ -35,6 +37,8 @@ let root: Root;
 
 beforeEach(() => {
   push.mockReset();
+  startNavigation.mockReset();
+  window.history.replaceState(null, '', '/c/drills');
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -114,6 +118,27 @@ describe('CatalogToolbar — page on a numbered listing (FR-032)', () => {
     renderToolbar({ cursor: 'b3BhcXVl' });
     clickRadio('List');
     expect(push).toHaveBeenCalledWith('/c/drills?view=list');
+  });
+});
+
+describe('CatalogToolbar — the progress bar (#2876)', () => {
+  it.each([
+    ['sort', () => choose('sort', 'name')],
+    ['page size', () => choose('limit', '96')],
+    ['view', () => clickRadio('List')],
+  ])('a new %s starts it once, before the router is asked', (_label, change) => {
+    renderToolbar({ limit: '48' });
+    change();
+    expect(startNavigation).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(startNavigation.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]!);
+  });
+
+  it('the view already shown starts nothing: that address never commits, so the bar would stay', () => {
+    window.history.replaceState(null, '', '/c/drills?limit=48&page=3');
+    renderToolbar({ limit: '48', page: '3' });
+    clickRadio('Grid');
+    expect(startNavigation).not.toHaveBeenCalled();
   });
 });
 
