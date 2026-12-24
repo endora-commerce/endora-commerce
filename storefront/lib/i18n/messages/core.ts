@@ -586,6 +586,7 @@ export const core = defineMessages({
     /** Feature 196 (FR-018): the newsletter's consents changed since the page was rendered. */
     'newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
     'newsletter.signup.required': 'required',
+    'newsletter.signup.topicsLegend': 'Topics',
     'newsletter.signup.pending': 'Almost done: check your inbox and confirm your subscription.',
     'newsletter.signup.active': 'Thank you, you are subscribed.',
     'newsletter.signup.consent': 'Please accept the consent to subscribe.',
@@ -1114,6 +1115,7 @@ export const core = defineMessages({
     'newsletter.signup.fields': 'Uzupełnij wymagane pola.',
     'newsletter.signup.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
     'newsletter.signup.required': 'wymagane',
+    'newsletter.signup.topicsLegend': 'Tematy',
     'newsletter.signup.pending': 'Prawie gotowe: sprawdź skrzynkę i potwierdź zapis.',
     'newsletter.signup.active': 'Dziękujemy, zapis jest aktywny.',
     'newsletter.signup.consent': 'Zaznacz zgodę, aby się zapisać.',

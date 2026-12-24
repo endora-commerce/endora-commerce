@@ -193,6 +193,7 @@
   "urlRedirects.checked": "Checked: {count} redirects would be created, changed or deleted; {refused} rows refused.",
   "urlRedirects.review.title": "Review before applying",
   "urlRedirects.review.scope": "Nothing has changed yet. Apply creates, changes and deletes the redirects below; refused rows are left out.",
+  "urlRedirects.review.nothing": "There is nothing to apply: no row of this file would change anything.",
   "urlRedirects.apply": "Apply",
   "urlRedirects.applying": "Applying…",
   "urlRedirects.cancel": "Cancel",

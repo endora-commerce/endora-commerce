@@ -324,7 +324,7 @@ export class NewsletterAutomationService {
     const subscriber = await em.findOneOrFail(NewsletterSubscriber, { id: subscriberId });
     const provider = await this.deps.resolveProvider();
     const sender = await this.deps.resolveSender();
-    const unsubscribeUrl = this.deps.links.unsubscribe(this.deps.optIn.mintUnsubscribeToken(subscriberId));
+    const unsubscribeUrl = this.deps.links.unsubscribe(this.deps.optIn.mintUnsubscribeToken(subscriberId, automation.language));
     const branded = await withEmailBranding(
       {
         subscriber: { email: subscriber.email },
