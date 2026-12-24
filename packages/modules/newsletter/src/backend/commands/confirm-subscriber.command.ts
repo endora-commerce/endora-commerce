@@ -10,6 +10,13 @@ import { mergeCustomFields, mergeTags, recordConsents } from './subscribe-subscr
 import { subscriberHookData, subscriberOutboxData } from './subscriber-hook-data.js';
 import { subscriberPlanConflict } from './subscriber-plan.js';
 
+export interface ConfirmSubscriberResult {
+  /** What the write's hooks are handed (issue #1843): ids and codes only. */
+  readonly subscriber: NewsletterSubscriberHookData;
+  /** `false` when the sign-up no longer waited: a second click that lost the race. */
+  readonly applied: boolean;
+}
+
 /**
  * `newsletter_subscriber.confirm` (feature 048 US1, issue #1381, Principle
  * XIII; `newsletter_confirm` before issue #1843).
@@ -34,14 +41,14 @@ export function makeConfirmSubscriberCommand(input: {
   subscriberId: string;
   /** The sign-up the link belongs to; none for a first one. */
   signupId?: string | null;
-}): Command<NewsletterSubscriberHookData> {
+}): Command<ConfirmSubscriberResult> {
   const ref = NEWSLETTER_HOOKABLE_ACTIONS.confirm;
   return {
     action: ref.action,
     objectType: ref.objectType,
     objectId: input.subscriberId,
-    hookData: (result) => result,
-    outboxData: subscriberOutboxData,
+    hookData: (result) => result.subscriber,
+    outboxData: (result) => subscriberOutboxData(result.subscriber),
     run: async ({ em }) => {
       const subscriber = isUuidShape(input.subscriberId)
         ? await em.findOne(
@@ -57,13 +64,16 @@ export function makeConfirmSubscriberCommand(input: {
       const proposal = waiting?.proposal;
       const waits = subscriber.status === 'pending' || (subscriber.status === 'active' && proposal !== undefined);
       if (!waits || (waiting?.id ?? null) !== (input.signupId ?? null)) {
-        return { result: await subscriberHookData(em, subscriber, previousStatus), skipAudit: true };
+        return {
+          result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: false },
+          skipAudit: true,
+        };
       }
       if (subscriber.status === 'active' && proposal) {
         subscriber.pendingSignup = null;
         const consentCodes = await applyProposal(em, subscriber, proposal);
         return {
-          result: await subscriberHookData(em, subscriber, previousStatus),
+          result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
           after: { status: 'active', consentSource: proposal.source, consentCodes },
         };
       }
@@ -77,7 +87,10 @@ export function makeConfirmSubscriberCommand(input: {
       // Feature 196 (FR-013) — confirming is `confirmedAt`; `consentAt` is the
       // grant time the subscribe Command recorded, and confirmation leaves it.
       await em.flush();
-      return { result: await subscriberHookData(em, subscriber, previousStatus), after: { status: 'active' } };
+      return {
+        result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
+        after: { status: 'active' },
+      };
     },
   };
 }

@@ -24,7 +24,10 @@ import type { ConsentGrant } from '../services/consent-catalog.service.js';
 import { subscriberHookData, subscriberOutboxData } from './subscriber-hook-data.js';
 import { subscriberPlanConflict } from './subscriber-plan.js';
 
-/** Confirmation e-mails one address is sent within {@link CONFIRMATION_SEND_WINDOW_MS}, whoever asks. */
+/**
+ * Confirmation e-mails one address is sent within {@link CONFIRMATION_SEND_WINDOW_MS}
+ * from the forms and the account; an operator's entry neither counts nor is limited.
+ */
 export const CONFIRMATION_SEND_LIMIT = 5;
 export const CONFIRMATION_SEND_WINDOW_MS = 24 * 60 * 60_000;
 
@@ -76,7 +79,12 @@ export interface SubscribeSubscriberPlan {
 export interface SubscribeSubscriberResult {
   /** What the write's hooks are handed (issue #1843): ids and codes only. */
   readonly subscriber: NewsletterSubscriberHookData;
-  /** The confirmation e-mail to send, `null` when none is due or the address had its share. */
+  /**
+   * Whether the sign-up reached the subscriber. `false` for one that waits for its
+   * link, and for one refused because the address bounced or complained.
+   */
+  readonly applied: boolean;
+  /** The confirmation e-mail to send, `null` when none is due, may be sent, or is left of the address's share. */
   readonly confirmation: { readonly signupId: string | null } | null;
 }
 
@@ -144,13 +152,32 @@ export function makeSubscribeSubscriberCommand(
           ...ownerColumns(plan.owner),
         });
       }
+      // An address that bounced or complained gets no e-mail, so it cannot confirm.
+      const undeliverable = suppressed !== null && suppressed.reason !== 'unsubscribe';
+      const mayConfirm = plan.mode === 'double' && !undeliverable;
+      if (
+        plan.mode === 'double' &&
+        undeliverable &&
+        plan.entry !== 'operator' &&
+        previousStatus !== null &&
+        previousStatus !== 'active'
+      ) {
+        return {
+          result: {
+            subscriber: await subscriberHookData(em, subscriber, previousStatus),
+            applied: false,
+            confirmation: null,
+          },
+          skipAudit: true,
+        };
+      }
       const grants = plan.consents.grants;
       const consentCodes = grants.map((grant) => grant.code).sort();
       if (plan.entry === 'public' && plan.mode === 'double' && subscriber.status === 'active') {
         // The subscription, its tags and its consents stay as they are until the
         // link is followed (`confirm-subscriber.command.ts`).
         // Where no e-mail may go out, the sign-up its last link belongs to stays.
-        const sends = takeConfirmationSend(subscriber, plan.consents.grantedAt);
+        const sends = mayConfirm && takeConfirmationSend(subscriber, plan.consents.grantedAt);
         const signupId = randomUUID();
         if (sends) {
           subscriber.pendingSignup = {
@@ -167,7 +194,11 @@ export function makeSubscribeSubscriberCommand(
         const confirmation = sends ? { signupId } : null;
         await em.flush();
         return {
-          result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), confirmation },
+          result: {
+            subscriber: await subscriberHookData(em, subscriber, previousStatus),
+            applied: false,
+            confirmation,
+          },
           after: {
             status: subscriber.status,
             source: plan.source,
@@ -199,7 +230,9 @@ export function makeSubscribeSubscriberCommand(
         subscriber.status = 'pending';
       }
       const confirmation =
-        subscriber.status === 'pending' && takeConfirmationSend(subscriber, plan.consents.grantedAt)
+        subscriber.status === 'pending' &&
+        mayConfirm &&
+        (plan.entry === 'operator' || takeConfirmationSend(subscriber, plan.consents.grantedAt))
           ? { signupId: subscriber.pendingSignup?.id ?? null }
           : null;
       // FR-012 — the grant time of the latest submission that recorded a
@@ -220,7 +253,7 @@ export function makeSubscribeSubscriberCommand(
       await recordConsents(em, subscriber.id, plan.consents);
 
       return {
-        result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), confirmation },
+        result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true, confirmation },
         // No address (#470, D-288): the subscriber is the customer's, and the
         // audit log is read without that reach. The entry names it by id.
         // Feature 196 — the codes granted, never their text or language.

@@ -281,7 +281,7 @@ export class NewsletterSubscriberService {
     const tagIdsBefore = existing
       ? (await em.find(NewsletterSubscriberTag, { subscriberId: existing.id })).map((link) => link.tagId)
       : [];
-    const { subscriber, confirmation } = await this.deps.commandBus.run(
+    const { subscriber, applied, confirmation } = await this.deps.commandBus.run(
       makeSubscribeSubscriberCommand({
         subscriberId: existing?.id ?? randomUUID(),
         isNew: existing === null,
@@ -297,13 +297,12 @@ export class NewsletterSubscriberService {
       }),
     );
 
-    await this.#enrol({ ...subscriber, tagIdsBefore });
-
-    this.deps.emitEvent?.('newsletter.subscribed.v1', {
-      subscriberId: subscriber.subscriberId,
-      email,
-      status: subscriber.status,
-    });
+    // A sign-up that waits for its link has subscribed nobody to anything yet:
+    // `confirm` enrols the address and emits the event.
+    if (applied) {
+      await this.#enrol({ ...subscriber, tagIdsBefore });
+      this.#emitSubscribed(subscriber, email);
+    }
 
     return {
       status: subscriber.status,
@@ -335,9 +334,18 @@ export class NewsletterSubscriberService {
       subscriber.status === 'active'
         ? (await em.find(NewsletterSubscriberTag, { subscriberId })).map((link) => link.tagId)
         : null;
-    const confirmed = await this.deps.commandBus.run(makeConfirmSubscriberCommand({ subscriberId, signupId }));
+    const { subscriber: confirmed, applied } = await this.deps.commandBus.run(
+      makeConfirmSubscriberCommand({ subscriberId, signupId }),
+    );
+    if (!applied) return { ok: confirmed.status === 'active' };
     await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds });
+    // A subscriber who was pending had the event with the sign-up.
+    if (confirmed.previousStatus === 'active') this.#emitSubscribed(confirmed, subscriber.email);
     return { ok: true };
+  }
+
+  #emitSubscribed({ subscriberId, status }: NewsletterSubscriberHookData, email: string): void {
+    this.deps.emitEvent?.('newsletter.subscribed.v1', { subscriberId, email, status });
   }
 
   /**
