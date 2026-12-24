@@ -80,6 +80,10 @@ describe('the product_reviews manifest', () => {
       { code: 'product_reviews.request_trigger_status', valueType: 'string', defaultValue: 'completed', enumOptions: undefined },
       { code: 'product_reviews.request_delay_days', valueType: 'number', defaultValue: 7, enumOptions: undefined },
     ]);
+    // Chosen from `orders`' statuses, not typed (issue #3133).
+    expect(settings.filter((setting) => setting.referenceSource !== undefined).map(({ code, referenceSource }) => [code, referenceSource])).toEqual([
+      ['product_reviews.request_trigger_status', 'orders.status'],
+    ]);
     for (const setting of settings) expect(setting.groupCode, setting.code).toBe('product_reviews');
     expect(manifest.settings!.groups.map((group) => group.code)).toEqual(['product_reviews']);
   });
