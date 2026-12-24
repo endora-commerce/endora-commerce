@@ -240,6 +240,8 @@ export const LEDGERED_MODULE_TABLE_NAMES: readonly string[] = [
   'quote_requests',
   'sales_channel_products',
   'search_phrase_records',
+  'seo_meta_import_items',
+  'seo_meta_imports',
   'seo_meta_overrides',
   'shopping_list_items',
   'shopping_lists',

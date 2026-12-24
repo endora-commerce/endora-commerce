@@ -771,6 +771,8 @@ const SEEDED_TABLES = [
   'megamenu_items',
   'megamenus',
   'analytics_events',
+  'seo_meta_import_items',
+  'seo_meta_imports',
   'sitemap_file',
   'sitemap_channel_host_check',
   'sitemap_channel_state',

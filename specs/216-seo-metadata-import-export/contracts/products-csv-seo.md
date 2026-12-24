@@ -135,7 +135,12 @@ reads "every changed field is `seo` or `seo:<field>`"; spec 220's directive hand
 
 ## 6. Export
 
-`GET /api/v1/admin/export/products.csv?columns=all|catalog|seo` (default `all`).
+`GET /api/v1/admin/export/products.csv?columns=all|catalog|seo` (default `catalog`).
+
+*(Coordinator ruling 2026-12-23, option A — supersedes "default `all`" and the unconditional byte order
+mark below)*: the default, `catalog`, is byte for byte the export before 216 with `seo` on or off — no
+byte order mark, no SEO column. `all` and `seo` add the SEO columns and start with a UTF-8 byte order
+mark. See spec.md § *Rulings*.
 
 - While `seo` is present, `all` writes, after the fixed columns, the Global SEO columns (`seo:title`, …)
   at which any product holds an own Global value, then the scoped SEO columns among the other scoped
@@ -160,8 +165,8 @@ reads "every changed field is `seo` or `seo:<field>`"; spec 220's directive hand
 - With `seo` absent: no SEO column; `columns=seo` answers `400` (not an option of this deployment).
 - `columns` belongs to the products export only. Other entities' exports ignore it, as the export
   route ignores every query parameter today.
-- The file begins with a UTF-8 byte order mark (`parseCsv` already strips one on import), so a
-  spreadsheet opens it as UTF-8.
+- `all` and `seo` begin with a UTF-8 byte order mark (`parseCsv` already strips one on import), so a
+  spreadsheet opens them as UTF-8; `catalog`, the default, does not (ruling 2026-12-23).
 
 Round trip: export → import unchanged, through any profile ⇒ no write, no audit entry, no event.
 *(2026-12-23, requirements from spec 220)*: including product scopes whose row holds only values of

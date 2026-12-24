@@ -302,20 +302,20 @@ runs both over the same fixture and asserts they agree for a **live** path, a **
 
 ## Phase 9: PR-6 — import/export (US5)
 
-- [ ] T070 [US5] Failing tests in spec 216's adapter tests (`IE/…/seo-meta.adapter.test.ts`) and the
+- [x] T070 [US5] Failing tests in spec 216's adapter tests (`IE/…/seo-meta.adapter.test.ts`) and the
   products-file tests: the columns of `import-export-columns.md`, each refusal per cell, `INHERIT`, the
   Global reset by neutral values (and `INHERIT` at Global refused), export → import unchanged; the **SEO
   sheet** run is one audited Command undoable as a whole; the **products file** writes per row and offers
   no whole-import undo (216 FR-033) (FR-040). `[OQ-4]`
-- [ ] T071 [US5] Implement in 216's adapter and `seo`'s command port; `seo` and import/export docs EN + PL;
+- [x] T071 [US5] Implement in 216's adapter and `seo`'s command port; `seo` and import/export docs EN + PL;
   changeset; verification.
 - [x] T070a / T071a [US5] *(2026-12-23, on 216's step A seams)* The products file's half, below the file
   adapter: the rows `seo:robots` and `seo:canonical` of `SEO_PRODUCT_FILE_COLUMNS`, their bindings in
   `SEO/src/backend/services/seo-file-columns.ts`, the write port over all value properties, the directive
   handler narrowed to `seo:robots` / `seo:canonical`, the report's sentences; tests there and in
   `BT/integration/catalog/products-import-seo.test.ts`.
-  Still open under T070 / T071, on 216's PR-1 step B and PR-3: the products adapter (header, opt-in,
-  export order), the SEO sheet with its undo and announcements, and the documentation.
+  The rest of T070 / T071 — the SEO sheet with its undo and announcements, and the documentation — follows
+  216's PR-3.
 
 ## Phase 10: PR-7 — documentation (core)
 

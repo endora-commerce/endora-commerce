@@ -4,6 +4,7 @@ import {
   SEO_META_CHANGED_EVENT,
   SEO_PAGE_DIRECTIVES_CHANGED_MAX_TARGETS,
   formatSeoCanonicalOverride,
+  parseSeoCanonicalOverride,
   type SeoCanonicalOverride,
   type SeoEntityType,
   type SeoMetaChangedEvent,
@@ -14,6 +15,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SeoMetaOverride } from '../entities/seo-meta-override.entity.js';
+import type { SeoPageRef } from '../services/seo-file-columns.js';
 
 /**
  * SEO meta overrides as Commands — feature 163 (`specs/163-product-data-scopes/`,
@@ -32,6 +34,9 @@ import { SeoMetaOverride } from '../entities/seo-meta-override.entity.js';
  * A row is addressed by (entity, channel?, locale?): `locale` only is the language
  * row, `channelId` only the channel row, both the channel × language row.
  */
+
+/** How many pages {@link pagesNaming} asks about in one read. */
+const NAMERS_CHUNK = 1000;
 
 /** Where an override row sits. At least one of the two is set. */
 export interface SeoMetaOverrideAddress {
@@ -114,6 +119,58 @@ export function seoMetaOverrideAuditState(row: SeoMetaOverride): Record<string, 
   };
 }
 
+/** The address keys of {@link seoMetaOverrideAuditState}; every other key of a state is a value. */
+export const SEO_META_OVERRIDE_ADDRESS_KEYS = ['entityType', 'entityId', 'channelId', 'locale'] as const;
+
+const isAddressKey = (key: string): boolean => (SEO_META_OVERRIDE_ADDRESS_KEYS as readonly string[]).includes(key);
+
+/** Spec 216 — true when every value key is `null`: over the projection, not over a list of columns. */
+export function seoMetaOverrideHoldsNothing(state: SeoMetaOverrideState): boolean {
+  return Object.entries(state).every(([key, value]) => isAddressKey(key) || value === null || value === undefined);
+}
+
+/**
+ * Spec 216 — the value keys whose values differ, sorted. A state that is `null` (no row), or that
+ * lacks a key the other has, reads as `null` there: an import recorded before a column existed does
+ * not differ from a row holding nothing in it.
+ */
+export function changedSeoMetaKeys(before: SeoMetaOverrideState | null, after: SeoMetaOverrideState | null): string[] {
+  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+  return [...keys].filter((key) => !isAddressKey(key) && (before?.[key] ?? null) !== (after?.[key] ?? null)).sort();
+}
+
+/** The canonical cell of a state, which only ever holds what {@link seoMetaOverrideAuditState} or a column's check wrote. */
+function storableCanonical(cell: string): SeoCanonicalOverride {
+  const parsed = parseSeoCanonicalOverride(cell);
+  if (!parsed.ok) throw new Error(`applySeoMetaOverrideState: an SEO override cannot store the canonical "${cell}" (${parsed.problem}).`);
+  return parsed.value;
+}
+
+/** How each value key of the projection is written back: the inverse of {@link seoMetaOverrideAuditState}. */
+const WRITE_VALUE: Readonly<Record<string, (row: SeoMetaOverride, value: string | null) => void>> = {
+  title: (row, value) => void (row.title = value),
+  description: (row, value) => void (row.description = value),
+  ogTitle: (row, value) => void (row.ogTitle = value),
+  ogDescription: (row, value) => void (row.ogDescription = value),
+  ogImageUrl: (row, value) => void (row.ogImageUrl = value),
+  robots: (row, value) => void (row.robots = value as SeoPageRobotsToken | null),
+  canonical: (row, value) => applyCanonical(row, value === null ? null : storableCanonical(value)),
+};
+
+/**
+ * Spec 216 — writes **every** value of `state` onto `row`; a key the state lacks is written `null`.
+ * The address is not written. Throws on a value this row cannot hold, which would otherwise be
+ * audited as written and stored nowhere.
+ */
+export function applySeoMetaOverrideState(row: SeoMetaOverride, state: SeoMetaOverrideState): void {
+  for (const [key, value] of Object.entries(state)) {
+    if (!isAddressKey(key) && value != null && (WRITE_VALUE[key] === undefined || typeof value !== 'string')) {
+      throw new Error(`applySeoMetaOverrideState: an SEO override cannot store "${key}". Add it to the projection and its inverse.`);
+    }
+  }
+  for (const [key, write] of Object.entries(WRITE_VALUE)) write(row, (state[key] as string | null | undefined) ?? null);
+}
+
 /** Writes the canonical override as exactly one of the shapes the migration's check holds. */
 function applyCanonical(row: SeoMetaOverride, canonical: SeoCanonicalOverride | null): void {
   row.canonicalKind = canonical?.kind ?? null;
@@ -159,12 +216,27 @@ export function directiveAnnouncements(
  * cache window (ruling OQ-1).
  */
 async function announceDirectives(em: EntityManager, address: SeoMetaOverrideAddress, announce: AnnounceSeoPageDirectives): Promise<void> {
-  const namers = await em.find(
-    SeoMetaOverride,
-    { canonicalKind: 'entity', canonicalEntityType: address.entityType, canonicalEntityId: address.entityId },
-    { fields: ['entityType', 'entityId'] },
-  );
-  for (const event of directiveAnnouncements([address, ...namers])) announce(event);
+  for (const event of directiveAnnouncements([address, ...(await pagesNaming(em, [address]))])) announce(event);
+}
+
+/** The pages whose stored canonical names one of `pages` by identity, read at most {@link NAMERS_CHUNK} pages at a time. */
+export async function pagesNaming(em: EntityManager, pages: readonly SeoPageRef[]): Promise<SeoPageRef[]> {
+  const idsByType = new Map<SeoEntityType, Set<string>>();
+  for (const { entityType, entityId } of pages) idsByType.set(entityType, (idsByType.get(entityType) ?? new Set()).add(entityId));
+  const namers: SeoPageRef[] = [];
+  for (const [entityType, ids] of idsByType) {
+    const all = [...ids];
+    for (let start = 0; start < all.length; start += NAMERS_CHUNK) {
+      namers.push(
+        ...(await em.find(
+          SeoMetaOverride,
+          { canonicalKind: 'entity', canonicalEntityType: entityType, canonicalEntityId: { $in: all.slice(start, start + NAMERS_CHUNK) } },
+          { fields: ['entityType', 'entityId'] },
+        )),
+      );
+    }
+  }
+  return namers;
 }
 
 /** The `where` that finds exactly the addressed row — a `null` half matches only `null`. */

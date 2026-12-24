@@ -1360,6 +1360,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'contributes to the settings store; `SETTING_VALUE_SHAPE_MISMATCH` is not reused, because ' +
       'the value has the right type and the sentence has to name the limit.',
   },
+  SEO_META_IMPORT_NOT_REVERTIBLE: {
+    to: 'seo',
+    reason:
+      'Minted for the undo of an SEO metadata sheet import ' +
+      '(`specs/216-seo-metadata-import-export/`, FR-032), which did not exist when the prefix chain ' +
+      'was deleted: the import was already undone, or is no longer among the 20 most recent.',
+  },
   RFQ_PRICE_PROPOSAL_NOT_ALLOWED: {
     to: 'quote_requests',
     reason:
@@ -3501,6 +3508,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'its 30 s for the category key namespace, which a categories file past the lock bound holds ' +
       'exclusively. The noun is the category URL key namespace, a `catalog` lock; the one raise ' +
       'site is the category key writer.',
+  },
+  IMPORT_EXPORT_TOO_MANY_COLUMNS: {
+    to: 'import_export',
+    reason:
+      'Minted by spec 216 (`contracts/products-csv-seo.md` §6) for a products export whose SEO ' +
+      'columns, asked for with `?columns=all` or `?columns=seo`, would take the file past 500 ' +
+      'columns. The noun is the import/export file; the one raise site is the products adapter.',
   },
   CATEGORIES_IMPORT_IN_PROGRESS: {
     to: 'catalog',

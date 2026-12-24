@@ -36,8 +36,8 @@ export const manifest = defineModuleManifest({
       name: 'cmsPageReadPort',
       kind: 'degrades-without',
       whenAbsent:
-        'Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap ' +
-        'while CMS is off; the sitemap stays served.',
+        'CMS pages get no meta tags and are withheld from the sitemap, which stays served. The SEO ' +
+        'metadata sheet is not offered, and undoing its import names no CMS page by key.',
       reason:
         'Spec 217 (FR-075, ruling NF-3). SEO reads a CMS page only to describe it or to edit its ' +
         'metadata, and with CMS absent there is no such page: presence is asked before the port, ' +
@@ -57,6 +57,17 @@ export const manifest = defineModuleManifest({
         'asked before the port is resolved, so with URL redirects absent nothing is omitted — ' +
         'which is right, because nothing redirects, and a canonical override whose target redirects is not ' +
         'active (spec 220). Not `dependencies`: the two modules are independent switches (ruling OQ-1).',
+    },
+    {
+      moduleId: 'admin_users',
+      name: 'adminUserReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The list of SEO metadata imports shows no administrator name.',
+      reason:
+        'Spec 216 (FR-030). The list of imports says who imported. The name is read by id through ' +
+        'adminUserReadPort.findByIds, once per list, deleted administrators included. Presence is ' +
+        'asked before the port is resolved (services/admin-names.ts); absent, the name is null and ' +
+        'the id stays. A call made while it is present is never caught.',
     },
   ],
   settings: {
@@ -159,6 +170,8 @@ export const manifest = defineModuleManifest({
     { code: 'SITEMAP_NOT_ADVERTISED' },
     // Spec 220 — a canonical override cell refused by the admin write (`contracts/directives-api.md` §2).
     { code: 'SEO_CANONICAL_INVALID' },
+    // Spec 216 (FR-032) — the undo of an SEO sheet import that is already undone or too old.
+    { code: 'SEO_META_IMPORT_NOT_REVERTIBLE' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
@@ -175,7 +188,8 @@ export const manifest = defineModuleManifest({
       // The code that opens the screen, read-only at least (issue #2926); its meta editor's read.
       requiredPermission: 'catalog:read',
       entryApiRoute: '/api/v1/admin/seo/meta/:entityType/:entityId',
-      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines', 'noindex', 'canonical'],
+      // Spec 216 (FR-051): Recent imports and their undo live on this screen.
+      keywords: ['seo', 'sitemap', 'sitemap index', 'meta', 'search engines', 'noindex', 'canonical', 'seo import', 'seo export'],
       keywordsKey: 'actions.openSeo.keywords',
       weight: 120,
     },

@@ -54,6 +54,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `prompt_actions` | no | contributes-to `promptActionToolRegistry` |
 | `search` | no | degrades-without `searchQueryPort` — the storefront product listing is served from PostgreSQL instead of the search index |
 | `search` | no | degrades-without `searchReindexPort` — an attribute’s `searchable` flip, or an organization merge, rebuilds no search index |
+| `seo` | no | degrades-without `seoMetaOverrideReadPort` — the products export carries no SEO columns |
 | `seo` | no | degrades-without `seoProductMetaPort` — product pages show metadata derived from the name and description, and old URL keys answer not-found |
 | `seo` | no | refuses-without `seoProductMetaWritePort` — while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected |
 | `seo` | no | contributes-to `seoSitemapSourceRegistry` |

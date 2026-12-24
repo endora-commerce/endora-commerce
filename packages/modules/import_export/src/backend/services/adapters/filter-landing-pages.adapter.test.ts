@@ -133,6 +133,28 @@ describe('the import', () => {
   });
 });
 
+/** Issue #3006 — a landing pages file saved with semicolons, as Excel on a Polish Windows writes "CSV UTF-8". */
+describe('a semicolon-separated file (#3006)', () => {
+  it('reads its columns, a bare comma and a quoted semicolon in a cell being text', async () => {
+    const csv =
+      '\uFEFFchannel;code;language;category;filters;slug;title;heading\r\n' +
+      `web;bosch;pl-PL;${row.category};brand=bosch;bosch;"Bosch; wiertarki";Wiertarki, Bosch\r\n`;
+    const report = await service.importFromCsv(ENTITY, csv, { dryRun: true });
+    expect(report.errors).toEqual([]);
+    expect(importRows.mock.calls[0]![0]).toEqual([
+      { channel: 'web', code: 'bosch', language: 'pl-PL', category: row.category, filters: 'brand=bosch', slug: 'bosch', title: 'Bosch; wiertarki', heading: 'Wiertarki, Bosch' },
+    ]);
+  });
+
+  it('reads back exactly the cells an export wrote, re-saved with semicolons', async () => {
+    const exported = parseCsv(await service.exportToCsv(ENTITY));
+    const quote = (cell: string): string => (/[;"\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell);
+    const resaved = exported.map((line) => line.map(quote).join(';')).join('\r\n');
+    await service.importFromCsv(ENTITY, resaved, { dryRun: true });
+    expect(importRows).toHaveBeenCalledWith([row], expect.objectContaining({ dryRun: true }));
+  });
+});
+
 describe('who is offered the entity', () => {
   it('gates the export on :read and the import on :write', async () => {
     const offered = async (code: string) => (await service.listEntities(async (held) => held === code)).map(({ name, canExport, canImport }) => ({ name, canExport, canImport }));

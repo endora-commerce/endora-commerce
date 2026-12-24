@@ -1,4 +1,4 @@
-import type { BulkImportWarning } from '@endora-commerce/contracts';
+import type { BulkImportWarning, ImportExportReportWarning } from '@endora-commerce/contracts';
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
 import { warningRowNumber } from './warning-row-number.js';
 
@@ -17,12 +17,36 @@ type Translate = (key: string, params?: Record<string, string | number>) => stri
 export { warningRowNumber };
 
 /**
+ * A warning of either report: the owner port's ({@link BulkImportWarning}, which the one-step import
+ * and the products import answer) or the centre's own (`importExportReportWarningSchema`, which the
+ * SEO metadata sheet answers).
+ */
+export type ReportWarning = BulkImportWarning | ImportExportReportWarning;
+
+/** The fields a warning's sentence reads, every one optional: any {@link ReportWarning} is one. */
+type WarningFields = Omit<BulkImportWarning, 'kind'> & { readonly kind: string };
+
+/**
  * One run warning's sentence. `BulkImportWarningKind` is `@extensible` (D-302): a kind without a
  * sentence here names the row and column it carries, otherwise it is a generic warning, and a
  * field the screen does not know is ignored. Every field is optional, so a known kind missing one
  * of the fields its sentence needs falls back the same way.
  */
-export function warningLabel(warning: BulkImportWarning, t: Translate): string {
+export function warningLabel(
+  input: ReportWarning,
+  t: Translate,
+  /**
+   * Spec 216 (FR-040) — whether `seo` is present. Absent counts as present. While it is off the
+   * profile dialog hides *Allow SEO metadata columns*, so `seo_columns_ignored` says why the columns
+   * were ignored instead of sending the operator to a setting they cannot see.
+   */
+  options: {
+    seoPresent?: boolean;
+    /** Spec 216 — a count's sentence in the language's plural forms (`tPlural` of this namespace). */
+    plural?: (key: string, count: number, params?: Record<string, string | number>) => string;
+  } = {},
+): string {
+  const warning: WarningFields = input;
   const row = warningRowNumber(warning);
   const column = typeof warning.column === 'string' ? warning.column : undefined;
   if (warning.kind === 'unmapped_locale' && typeof warning.locale === 'string') {
@@ -40,6 +64,36 @@ export function warningLabel(warning: BulkImportWarning, t: Translate): string {
     Array.isArray(warning.ruleIds)
   ) {
     return t('report.warning.urlKeyShadowsRedirect', { row, column, key: warning.key, rules: warning.ruleIds.length });
+  }
+  // Spec 216 — the products file's own SEO warnings, which no owner port answers (their fields are
+  // the centre report's, `importExportImportReportSchema`).
+  const fields = warning as unknown as Record<string, unknown>;
+  const numbers = (value: unknown): number[] | undefined =>
+    Array.isArray(value) && value.every((entry) => typeof entry === 'number') ? (value as number[]) : undefined;
+  if (String(warning.kind) === 'seo_columns_ignored' && Array.isArray(fields['columns']) && typeof fields['cells'] === 'number') {
+    const key = options.seoPresent === false ? 'report.warning.seoColumnsIgnoredSeoOff' : 'report.warning.seoColumnsIgnored';
+    return t(key, { columns: (fields['columns'] as unknown[]).map(String).join(', '), cells: fields['cells'] });
+  }
+  const firstRows = numbers(fields['firstRows']);
+  if (
+    String(warning.kind) === 'seo_display_length' &&
+    column !== undefined &&
+    typeof fields['limit'] === 'number' &&
+    typeof fields['rows'] === 'number' &&
+    firstRows !== undefined
+  ) {
+    return t('report.warning.seoDisplayLength', { column, limit: fields['limit'], rows: fields['rows'], firstRows: firstRows.join(', ') });
+  }
+  // Spec 216 — the SEO metadata sheet's warnings (`contracts/seo-meta-sheet.md` §6). `key_differs`
+  // names its row as `rowNumber`, the CSV record with the header as row 1 (coordinator, round 2).
+  if (String(warning.kind) === 'language_not_offered' && typeof fields['language'] === 'string' && typeof fields['rows'] === 'number') {
+    const params = { language: fields['language'], rows: fields['rows'] };
+    return options.plural
+      ? options.plural('report.warning.languageNotOffered', fields['rows'], params)
+      : t('report.warning.languageNotOffered.other', { ...params, count: fields['rows'] });
+  }
+  if (String(warning.kind) === 'key_differs' && typeof fields['rowNumber'] === 'number') {
+    return t('report.warning.keyDiffers', { row: fields['rowNumber'] });
   }
   const kind = String(warning.kind);
   if (row !== undefined && column !== undefined) return t('report.warning.genericAt', { row, column, kind });
@@ -61,6 +115,8 @@ export const fieldErrorLabels = defineEnumLabels({
   not_emptyable: 'fieldError.not_emptyable',
   required_empty: 'fieldError.required_empty',
   too_long: 'fieldError.too_long',
+  // Spec 216 — an Open Graph image URL that is neither an http(s) address nor a site path.
+  unsafe_url: 'fieldError.unsafe_url',
   language_not_offered: 'fieldError.language_not_offered',
   not_supported: 'fieldError.not_supported',
   subject_not_found: 'fieldError.subject_not_found',
@@ -83,6 +139,27 @@ export const fieldErrorLabels = defineEnumLabels({
   canonical_target_self: 'fieldError.canonical_target_self',
   canonical_target_missing: 'fieldError.canonical_target_missing',
 });
+
+/**
+ * Spec 216 — the codes of a refused row that carry their own sentence: the SEO metadata sheet's
+ * (`contracts/seo-meta-sheet.md` §2, §4, §5). A row whose code is not here is shown by its reason,
+ * as it came.
+ */
+export const rowErrorCodeLabels = defineEnumLabels({
+  not_found: 'rowError.code.not_found',
+  ambiguous_key: 'rowError.code.ambiguous_key',
+  invalid_entity_type: 'rowError.code.invalid_entity_type',
+  product_in_products_file: 'rowError.code.product_in_products_file',
+  invalid_language: 'rowError.code.invalid_language',
+  missing_identity: 'rowError.code.missing_identity',
+  ambiguous_language: 'rowError.code.ambiguous_language',
+  DUPLICATE_IN_FILE: 'rowError.code.DUPLICATE_IN_FILE',
+});
+
+/** A refused row's sentence: its code's label when it has one, else the reason as it came. */
+export function rowErrorReason(error: { reason: string; code?: string | undefined }, t: Translate): string {
+  return rowErrorCodeLabels.has(error.code) ? rowErrorCodeLabels.label(t, error.code) : error.reason;
+}
 
 /** What a one-step import's report comes to, for the sentence beside its trigger. */
 export type ImportOutcome = 'imported' | 'partial' | 'empty' | 'rolledBack';

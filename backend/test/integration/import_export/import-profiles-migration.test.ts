@@ -27,7 +27,9 @@ describe('174 — import_profiles migration [integration]', () => {
       `select column_name, data_type, is_nullable from information_schema.columns
         where table_name = 'import_profiles' order by column_name`,
     );
+    // Spec 216 (T013) added `allow_seo_columns`; its own migration test holds its default.
     expect(columns.map((c) => [c.column_name, c.data_type, c.is_nullable])).toEqual([
+      ['allow_seo_columns', 'boolean', 'NO'],
       ['created_at', 'timestamp with time zone', 'NO'],
       ['entity', 'character varying', 'NO'],
       ['id', 'uuid', 'NO'],

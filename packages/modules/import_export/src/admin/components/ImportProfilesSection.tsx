@@ -4,6 +4,7 @@ import type { ImportProfile } from '@endora-commerce/contracts';
 import {
   Alert,
   AlertDescription,
+  Badge,
   Button,
   Card,
   CardContent,
@@ -17,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
-import { cn } from '@endora-commerce/admin-kit/lib';
+import { cn, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { deleteProfile, errorMessage } from './import-profiles-api.js';
@@ -55,6 +56,8 @@ export function ImportProfilesSection({
   ref,
 }: ImportProfilesSectionProps): ReactNode {
   const t = useTranslation('import_export');
+  // Spec 216 (FR-042) — the opt-in's badge is an SEO surface: absent while `seo` is off.
+  const seoPresent = useModulePresence().isPresent('seo');
   const titleId = useId();
   const contentId = useId();
   const describedId = useId();
@@ -177,7 +180,15 @@ export function ImportProfilesSection({
               <TableBody>
                 {profiles.map((profile) => (
                   <TableRow key={profile.id}>
-                    <TableCell className="font-medium">{profile.name}</TableCell>
+                    <TableCell className="font-medium">
+                      {profile.name}{' '}
+                      {seoPresent && profile.allowSeoColumns ? (
+                        <Badge variant="secondary" className="ml-2 align-middle">
+                          <span aria-hidden="true">{t('importProfiles.seoBadge')}</span>
+                          <span className="sr-only">{t('importProfiles.seoBadgeDescription')}</span>
+                        </Badge>
+                      ) : null}
+                    </TableCell>
                     <TableCell>
                       {profile.sourceLanguageForGlobal ?? (
                         <span className="text-muted-foreground">{t('importProfiles.noGlobalSource')}</span>

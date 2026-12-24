@@ -90,12 +90,13 @@ describe('import_export — off state [integration]', () => {
       'url-redirects',
       'product-reviews',
       'filter-landing-pages',
+      'seo-meta',
     ]);
   });
 
   it('drops the Stock entity while `inventory` is deactivated, and nothing else', async () => {
     await withModuleOff('inventory', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects', 'product-reviews', 'filter-landing-pages']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects', 'product-reviews', 'filter-landing-pages', 'seo-meta']);
 
       // The entity this deployment does not have — the same 404 an unknown
       // slug gets, not a 503 an operator has to interpret.
@@ -154,7 +155,7 @@ describe('import_export — off state [integration]', () => {
   it('drops the URL redirects entity while `url_redirects` is deactivated, and nothing else', async () => {
     // `specs/213-url-redirects/` — the rules' CSV is `url_redirects`' entity.
     await withModuleOff('url_redirects', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'product-reviews', 'filter-landing-pages']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'product-reviews', 'filter-landing-pages', 'seo-meta']);
       expect(await exportStatus('url-redirects')).toBe(404);
       expect(await exportStatus('products')).toBe(200);
     });
@@ -165,7 +166,7 @@ describe('import_export — off state [integration]', () => {
 
   it('drops the Product reviews entity while `product_reviews` is deactivated, and nothing else', async () => {
     await withModuleOff('product_reviews', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'url-redirects', 'filter-landing-pages']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'url-redirects', 'filter-landing-pages', 'seo-meta']);
       expect(await exportStatus('product-reviews')).toBe(404);
       expect(await exportStatus('products')).toBe(200);
     });
@@ -177,7 +178,7 @@ describe('import_export — off state [integration]', () => {
   it('drops the Filter landing pages entity while `filter_landing_pages` is deactivated, and nothing else', async () => {
     // `specs/218-filter-landing-pages/` — the pages' CSV is `filter_landing_pages`' entity.
     await withModuleOff('filter_landing_pages', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'url-redirects', 'product-reviews']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'url-redirects', 'product-reviews', 'seo-meta']);
       expect(await exportStatus('filter-landing-pages')).toBe(404);
       expect(await exportStatus('products')).toBe(200);
     });
@@ -189,6 +190,7 @@ describe('import_export — off state [integration]', () => {
   it('drops the catalogue entities while `catalog` is platform-unavailable', async () => {
     await withModuleOff('catalog', 'platform-unavailable', async () => {
       // Stock and the product reviews go with them: their sheets are keyed by SKU, which is `catalog`'s.
+      // So does the SEO metadata sheet, whose rows name categories.
       // The landing pages entity stays: its owner is present in this flip. A deployment cannot reach
       // that state, because `catalog` is a binding dependency of `filter_landing_pages`.
       expect(await offeredEntities()).toEqual(['customers', 'orders', 'url-redirects', 'filter-landing-pages']);
@@ -208,6 +210,7 @@ describe('import_export — off state [integration]', () => {
       'url-redirects',
       'product-reviews',
       'filter-landing-pages',
+      'seo-meta',
     ]);
   });
 });
