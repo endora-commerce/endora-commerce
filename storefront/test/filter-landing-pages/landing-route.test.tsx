@@ -3,7 +3,7 @@ import { LANDING_REDIRECT_COMPOSITION_VECTORS } from '@endora-commerce/contracts
 import { StorefrontApiError } from '../../lib/api/client';
 import { tForLocale } from '../../lib/i18n/messages';
 import { NO_DESCRIPTION, resolvedDescriptions } from '../seo/resolved-head';
-import { BOSCH, DRILLS_ID, hrefs, html, indexEntry, landing, resetShop, shop, status, url } from './harness';
+import { BOSCH, CATEGORY, DRILLS_ID, hrefs, html, indexEntry, landing, resetShop, shop, status, url } from './harness';
 
 /**
  * `specs/218-filter-landing-pages/` T041, T041a (US1; FR-010 – FR-013, FR-018, FR-019, FR-023) — the
@@ -60,6 +60,16 @@ describe('what the address answers', () => {
 
   it('is temporary for the category key of another language', async () => {
     expect(await status(open({}, 'drills'))).toBe('307 /c/wiertarki/bosch');
+  });
+
+  // The App Router hands a page its segments percent-encoded.
+  it('resolves an old category spelling outside ASCII as the key it spells', async () => {
+    shop.resolveCategoryKey.mockImplementation(async (key: string) => {
+      if (key === 'Śruby_M8') return { kind: 'redirect', key: 'wiertarki', languageCode: 'pl-PL', path: '/c/wiertarki', permanent: true };
+      if (key === 'wiertarki') return CATEGORY;
+      throw new StorefrontApiError(404, 'CATEGORY_NOT_FOUND', 'x');
+    });
+    expect(await status(open({}, encodeURIComponent('Śruby_M8')))).toBe('308 /c/wiertarki/bosch');
   });
 
   it('carries the query over the redirect', async () => {
