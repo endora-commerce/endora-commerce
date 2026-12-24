@@ -108,14 +108,18 @@ export async function withEmailBranding(
   };
 }
 
+/** Content of the e-mail, so in the e-mail's language and not in a bundle. */
+const UNSUBSCRIBE_LINE = {
+  en: 'You receive this e-mail because this address is subscribed to our newsletter.\n<a href="{{var unsubscribeUrl}}">Unsubscribe</a>',
+  pl: 'Otrzymujesz tę wiadomość, bo zapisano ten adres do naszego newslettera.\n<a href="{{var unsubscribeUrl}}">Wypisz się</a>',
+};
+
 /**
  * `content` with a line that says why the e-mail arrives and holds the
  * unsubscribe link, for a composition whose author left the link out (FR-029).
  */
 function withUnsubscribeLine(content: ContentTree, language: string | undefined): ContentTree {
-  const text = isPolishLocale(language)
-    ? 'Otrzymujesz tę wiadomość, bo zapisano ten adres do naszego newslettera.\n<a href="{{var unsubscribeUrl}}">Wypisz się</a>'
-    : 'You receive this e-mail because this address is subscribed to our newsletter.\n<a href="{{var unsubscribeUrl}}">Unsubscribe</a>';
+  const text = UNSUBSCRIBE_LINE[isPolishLocale(language) ? 'pl' : 'en'];
   const nodes = Array.isArray(content['content']) ? (content['content'] as unknown[]) : [];
   return {
     ...content,
