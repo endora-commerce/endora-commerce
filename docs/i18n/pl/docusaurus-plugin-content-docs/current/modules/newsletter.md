@@ -83,7 +83,12 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   już przebieg, nie jest ponownie dopuszczany; po przełączeniu na **Przy każdym dopasowaniu
   wyzwalacza** taki subskrybent może wejść ponownie przy najbliższym dopasowaniu.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
-  tym samym edytorem Puck i wstawiane przez `EmailInsertBlock` tam, gdzie to skonfigurowano.
+  tym samym edytorem Puck. Blok **Insert block** wstawia taki fragment do kampanii lub kroku
+  automatyzacji po jego kodzie; nieaktywny jest pomijany. Moduł ma od razu
+  `newsletter_default_header` i `newsletter_default_footer`.
+- **Link do wypisania** — e-mail, którego treść nie zawiera linku do wypisania, dostaje na końcu wiersz
+  z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po
+  angielsku. Widać go w podglądzie.
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
   `unsubscribeUrl`, `webviewUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
   variable** w panelu działa w temacie i w treści.
