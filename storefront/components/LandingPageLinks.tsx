@@ -20,8 +20,11 @@ export function LandingPageLinks({ pages, locale }: { pages: readonly CategoryLa
       </h2>
       <ul className="m-0 flex list-none gap-2 p-0 max-md:overflow-x-auto max-md:py-1 md:flex-wrap">
         {pages.slice(0, LANDING_PAGE_LINKS_MAX).map((page) => (
-          <li key={page.id} className="shrink-0">
-            <LocalizedLink href={page.path} className="btn btn--outline btn--sm max-md:min-h-touch">
+          <li key={page.id} className="max-w-full max-md:shrink-0">
+            <LocalizedLink
+              href={page.path}
+              className="btn btn--outline btn--sm max-w-full whitespace-normal [overflow-wrap:anywhere] max-md:min-h-touch max-md:max-w-[240px]"
+            >
               {page.heading}
             </LocalizedLink>
           </li>
